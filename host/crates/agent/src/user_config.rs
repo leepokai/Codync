@@ -51,15 +51,15 @@ pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 
 /// OpenCode's configs for a process started with `env` in `cwd`, the one that wins first: the inline
 /// `OPENCODE_CONFIG_CONTENT`, the project's `.opencode` folder, its `opencode.json(c)`, the `OPENCODE_CONFIG` file,
-/// then the user's. <https://opencode.ai/docs/config/#precedence-order>
-pub(crate) fn opencode_configs(env: &[(String, String)], cwd: &Path) -> impl Iterator<Item = Value> {
+/// then the user's (no `cwd`: none of a project's). <https://opencode.ai/docs/config/#precedence-order>
+pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> impl Iterator<Item = Value> {
     let inline = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
     let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| parse_json(&c));
     let project = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
     let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
-    let files: Vec<PathBuf> = project
-        .map(|f| cwd.join(f))
+    let files: Vec<PathBuf> = cwd
         .into_iter()
+        .flat_map(|cwd| project.map(|f| cwd.join(f)))
         .chain(var(env, "OPENCODE_CONFIG"))
         .chain(user.into_iter().flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]))
         .collect();
@@ -117,7 +117,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("work/.opencode")).expect("dir");
         let work = dir.join("work");
         let user = ("XDG_CONFIG_HOME".to_owned(), dir.join("user").to_string_lossy().into_owned());
-        let first = |env: &[(String, String)]| opencode_configs(env, &work).next().map(|c| c["at"].clone());
+        let first = |env: &[(String, String)]| opencode_configs(env, Some(&work)).next().map(|c| c["at"].clone());
         std::fs::write(dir.join("user/opencode/opencode.json"), r#"{"at": "user"}"#).expect("write");
         assert_eq!(first(std::slice::from_ref(&user)), Some("user".into()));
         std::fs::write(work.join("opencode.json"), r#"{"at": "project"}"#).expect("write");

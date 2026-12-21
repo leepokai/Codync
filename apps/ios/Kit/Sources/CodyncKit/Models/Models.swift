@@ -110,7 +110,7 @@ public struct Location: Codable, Hashable, Sendable {
 public struct PermissionOption: Codable, Hashable, Sendable, Identifiable {
     public var optionId: String
     public var name: String
-    /// allow_once | allow_always | reject_once | reject_always
+    /// allow_once | allow_conversation | allow_always | reject_once | reject_always
     public var kind: String
     public var id: String { optionId }
 }

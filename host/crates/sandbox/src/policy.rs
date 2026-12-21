@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::env::EnvFilter;
 
 /// Whether the process tree may use the network.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Network {
     /// Unrestricted.
@@ -13,6 +13,11 @@ pub enum Network {
     On,
     /// No connections in or out (Linux 6.7+ blocks TCP only, see [`crate::probe`]).
     Off,
+    /// Connections out only to these TCP ports of this computer (127.0.0.1), where the caller runs a proxy; no UDP and
+    /// no name lookups. Where the kernel can't tell them from the rest ([`crate::ports_gap`]) a tree doesn't start.
+    /// Under bubblewrap only [`crate::exec`] sets them up, through [`crate::enter_relay`]; the tree has a loopback of its
+    /// own there, so what it listens on isn't reached from outside.
+    Ports(Vec<u16>),
 }
 
 /// The rules for one process tree. Everything is readable unless hidden; nothing is writable unless listed.
@@ -107,7 +112,7 @@ impl Policy {
             locked: dedup(all(&self.locked)?.into_iter().chain(links(&self.locked)?).collect()),
             hidden: dedup(all(&self.hidden)?.into_iter().chain(host).collect()),
             readable: dedup(all(&self.readable)?),
-            network: self.network,
+            network: self.network.clone(),
             env: self.env.clone(),
             keyring: self.keyring,
         })

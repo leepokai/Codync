@@ -279,6 +279,11 @@ pub enum Field {
     Sandbox,
     /// The folders it may change, while Codync's sandbox holds it.
     SandboxFolders,
+    /// Where it may connect to, while Codync's sandbox holds it; the domains it may reach and this computer's ports,
+    /// where that is limited.
+    SandboxNetwork,
+    SandboxDomains,
+    SandboxPorts,
     /// Threads outside apps start on it stay isolated.
     AppThreads,
     /// The most threads it runs at once; only on a host that sends `maxThreads`.
@@ -325,7 +330,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 52] = [
+pub const FIELDS: [Field; 55] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -356,6 +361,9 @@ pub const FIELDS: [Field; 52] = [
     Field::ThreadWorktrees,
     Field::Sandbox,
     Field::SandboxFolders,
+    Field::SandboxNetwork,
+    Field::SandboxDomains,
+    Field::SandboxPorts,
     Field::AppThreads,
     // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
     // work without the user. A group's are in its own form.
@@ -450,6 +458,8 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
+    /// A domain or a port being typed on the sandbox fields.
+    pub sandbox_item: Editor,
     pub notify: bool,
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,

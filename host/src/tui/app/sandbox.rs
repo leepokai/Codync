@@ -7,6 +7,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{After, App, Bot, Confirm, ConfirmAct, Entry, FIELDS, Field, Form, Kind, Overlay, cycle};
+use crate::sandbox::Network;
 use crate::tui::l10n::{fill, tr};
 
 /// What holds the bot, or what the user chose to.
@@ -39,6 +40,30 @@ pub struct BotSandbox {
     pub apps_unavailable: Option<String>,
     #[serde(default)]
     pub folders: Vec<Folder>,
+    /// Where it may connect to in Codync's sandbox; none from a host that can't limit it yet.
+    #[serde(default)]
+    pub network: Option<Network>,
+    /// On the allowlist: what it may reach without asking.
+    #[serde(default)]
+    pub domains: Vec<String>,
+    /// This computer's ports it may connect to where the network isn't open.
+    #[serde(default)]
+    pub local_ports: Vec<u16>,
+    /// Why this computer can't limit the network.
+    #[serde(default)]
+    pub network_unavailable: Option<String>,
+}
+
+/// The networks in the order `←/→` walks them.
+const NETWORKS: [Network; 3] = [Network::Open, Network::Allowlist, Network::ModelOnly];
+
+/// As the apps name one.
+pub fn network_label(network: Network) -> &'static str {
+    match network {
+        Network::Open => "Anywhere",
+        Network::Allowlist => "Allowlist",
+        Network::ModelOnly => "Model only",
+    }
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -138,6 +163,19 @@ impl BotSandbox {
         }
     }
 
+    /// What its network setting means, or why this computer can't limit it.
+    pub fn network_about(&self) -> String {
+        if let Some(why) = &self.network_unavailable {
+            return fill(&tr("Not available here: {reason}"), &[("reason", why)]);
+        }
+        tr(match self.network.unwrap_or_default() {
+            Network::Open => "It can connect anywhere.",
+            Network::Allowlist => "Only its model and the domains below. It asks you about any other.",
+            Network::ModelOnly => "Only its model. The commands it runs can't connect anywhere else.",
+        })
+        .into_owned()
+    }
+
     /// The folders the user added.
     fn added(&self) -> Vec<&str> {
         self.folders.iter().filter(|f| f.kind == "added").map(|f| f.path.as_str()).collect()
@@ -187,6 +225,20 @@ impl App {
         let field = f.current();
         let sandbox = self.bots.get(&f.bot_id)?.sandbox.clone()?;
         let switches = matches!(k.code, KeyCode::Left | KeyCode::Right | KeyCode::Char(' '));
+        let saves = match field {
+            Field::Sandbox | Field::SandboxNetwork | Field::AppThreads => switches,
+            Field::SandboxFolders => k.code == KeyCode::Char('x'),
+            Field::SandboxDomains | Field::SandboxPorts => {
+                let key = if f.sandbox_item.text.is_empty() { KeyCode::Backspace } else { KeyCode::Enter };
+                k.code == key || (k.code == KeyCode::Delete && key == KeyCode::Backspace)
+            }
+            _ => false,
+        };
+        // Each list goes out whole: one made of a list still being saved would undo or repeat that change.
+        if saves && self.sandbox_saving {
+            self.flash("Saving…");
+            return Some(false);
+        }
         match field {
             Field::Sandbox if switches => {
                 let agent = self.bots.get(&f.bot_id).map(|b| self.agent_name(&b.backend)).unwrap_or_default();
@@ -211,6 +263,38 @@ impl App {
                         self.set_sandbox(&f.bot_id, &json!({"writable": rest}));
                     }
                     _ => return None,
+                }
+                Some(false)
+            }
+            Field::SandboxNetwork if switches => {
+                let at = sandbox.network.unwrap_or_default();
+                let i = NETWORKS.iter().position(|n| *n == at).unwrap_or(0);
+                let next = NETWORKS[cycle(i, if k.code == KeyCode::Left { -1 } else { 1 }, NETWORKS.len())];
+                if sandbox.network_unavailable.is_none() {
+                    self.set_sandbox(&f.bot_id, &json!({"network": next}));
+                } else if at == Network::Open {
+                    self.flash(&sandbox.network_about());
+                } else {
+                    // Limited where this computer can't: it can only be let go.
+                    self.set_sandbox(&f.bot_id, &json!({"network": Network::Open}));
+                }
+                Some(false)
+            }
+            Field::SandboxDomains => {
+                let typed = f.sandbox_item.text.clone();
+                let next = list_key(f, k, &sandbox.domains, |typed| Some(typed.to_owned()))?;
+                if let Some(domains) = next {
+                    self.set_sandbox_list(&f.bot_id, &json!({"domains": domains}), field, typed);
+                }
+                Some(false)
+            }
+            Field::SandboxPorts => {
+                let typed = f.sandbox_item.text.clone();
+                let next = list_key(f, k, &sandbox.local_ports, |typed| typed.parse().ok().filter(|p| *p >= 1024))?;
+                if let Some(ports) = next {
+                    self.set_sandbox_list(&f.bot_id, &json!({"localPorts": ports}), field, typed);
+                } else if k.code == KeyCode::Enter && !f.sandbox_item.text.is_empty() {
+                    self.flash("A port is a number from 1024 to 65535");
                 }
                 Some(false)
             }
@@ -246,24 +330,45 @@ impl App {
         }));
     }
 
-    /// The folder picker chose `path` for the form's sandbox folders; whether that is where it was opened from.
-    pub(super) fn sandbox_folder_chosen(&self, f: &Form, path: &str) -> bool {
-        if f.current() != Field::SandboxFolders {
-            return false;
+    /// The folder picker chose `path` for bot `id`'s sandbox folders.
+    pub(super) fn sandbox_folder_chosen(&mut self, id: &str, path: &str) {
+        let Some(sandbox) = self.bots.get(id).and_then(|b| b.sandbox.as_ref()) else { return };
+        if sandbox.folders.iter().any(|folder| folder.path == path) {
+            return;
         }
-        if let Some(sandbox) = self.bots.get(&f.bot_id).and_then(|b| b.sandbox.as_ref())
-            && !sandbox.folders.iter().any(|folder| folder.path == path)
-        {
-            let mut folders = sandbox.added();
-            folders.push(path);
-            self.set_sandbox(&f.bot_id, &json!({"writable": folders}));
+        if self.sandbox_saving {
+            self.flash("Saving…");
+            return;
         }
-        true
+        let mut folders = sandbox.added();
+        folders.push(path);
+        let change = json!({"writable": folders});
+        self.set_sandbox(id, &change);
     }
 
     /// Saves a change of bot `id`'s setting; it shows once the host took it, and a refusal says why.
-    pub(super) fn set_sandbox(&self, id: &str, change: &Value) {
-        self.call("setBotSandbox", json!({"botId": id, "change": change}), After::BotSandbox);
+    pub(super) fn set_sandbox(&mut self, id: &str, change: &Value) {
+        self.save_sandbox(id, change, After::SandboxSaved);
+    }
+
+    /// Saves a list the user types into; `typed` is what was added, empty when one was removed.
+    fn set_sandbox_list(&mut self, id: &str, change: &Value, field: Field, typed: String) {
+        self.save_sandbox(id, change, After::SandboxItem(field, typed));
+    }
+
+    fn save_sandbox(&mut self, id: &str, change: &Value, after: After) {
+        self.sandbox_saving = true;
+        self.call("setBotSandbox", json!({"botId": id, "change": change}), after);
+    }
+
+    /// The host refused `typed`: it is back on its field, unless the user went on.
+    pub(super) fn sandbox_item_refused(&mut self, field: Field, typed: &str) {
+        if let Some(Overlay::Form(f)) = self.overlays.last_mut()
+            && f.current() == field
+            && f.sandbox_item.text.is_empty()
+        {
+            f.sandbox_item.insert(typed);
+        }
     }
 
     /// Either method answered with the bot: its sandbox as it is now.
@@ -272,6 +377,44 @@ impl App {
             bot.sandbox = BotSandbox::parse(&v["bot"]["sandbox"]);
         }
     }
+}
+
+/// A key on a list the user types into: `←/→` picks, `⌫` removes the picked one, typing and `↵` adds what `read` makes
+/// of it. None for a key the form handles (what was typed is dropped); the list to save when it changed.
+#[expect(clippy::option_option, reason = "not a key of the list, a key that changes nothing, or the new list")]
+fn list_key<T: Clone + PartialEq>(
+    f: &mut Form,
+    k: KeyEvent,
+    list: &[T],
+    read: impl Fn(&str) -> Option<T>,
+) -> Option<Option<Vec<T>>> {
+    let typing = !f.sandbox_item.text.is_empty();
+    match k.code {
+        KeyCode::Left | KeyCode::Right if !typing && !list.is_empty() => {
+            f.sub = cycle(f.sub, if k.code == KeyCode::Left { -1 } else { 1 }, list.len());
+        }
+        KeyCode::Backspace | KeyCode::Delete if !typing && f.sub < list.len() => {
+            let mut rest = list.to_vec();
+            rest.remove(f.sub);
+            f.sub = f.sub.min(rest.len().saturating_sub(1));
+            return Some(Some(rest));
+        }
+        KeyCode::Enter if typing => {
+            // One that can't be read stays to be fixed.
+            let Some(item) = read(f.sandbox_item.text.trim()) else { return Some(None) };
+            f.sandbox_item.clear();
+            if !list.contains(&item) {
+                return Some(Some([list, &[item]].concat()));
+            }
+        }
+        KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down | KeyCode::Esc | KeyCode::Enter => {
+            f.sandbox_item.clear();
+            return None;
+        }
+        _ if !f.sandbox_item.key(k) => return None,
+        _ => {}
+    }
+    Some(None)
 }
 
 #[cfg(test)]
@@ -336,11 +479,13 @@ mod tests {
         assert!(!agents.apps_isolated() && !agents.apps_locked(), "back to the user's own value");
     }
 
-    /// The next `setBotSandbox` body.
-    async fn sent(requests: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Value {
+    /// The next `setBotSandbox` body, which the host then takes.
+    async fn sent(app: &mut App, requests: &mut tokio::sync::mpsc::UnboundedReceiver<String>) -> Value {
         loop {
             let request = next_request(requests).await;
             if request.starts_with("POST /api/setBotSandbox") {
+                assert!(app.sandbox_saving, "another change waits for this one's answer");
+                app.on_msg(Msg::Reply(After::SandboxSaved, Ok(json!({}))));
                 let body = request.rsplit("\r\n\r\n").next().expect("a body");
                 return serde_json::from_str(body).expect("JSON");
             }
@@ -361,7 +506,7 @@ mod tests {
         assert!(!app.field_shown(&f, Field::SandboxFolders), "no folders while nothing holds it");
         f.field = at(Field::Sandbox);
         let Some(Overlay::Form(mut f)) = app.form_key(f, KeyEvent::from(KeyCode::Right)) else { panic!("it stays") };
-        assert_eq!(sent(&mut requests).await, json!({"botId": "b", "change": {"hold": "codync"}}));
+        assert_eq!(sent(&mut app, &mut requests).await, json!({"botId": "b", "change": {"hold": "codync"}}));
         assert!(!f.dirty(), "not part of the form's save");
 
         let held = json!({"bot": {"id": "b", "sandbox": wire(&json!({"hold": "codync", "inEffect": "codync"}))}});
@@ -372,13 +517,13 @@ mod tests {
         let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Right)) else { panic!("it stays") };
         let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char('x'))) else { panic!("it stays") };
         assert_eq!(
-            sent(&mut requests).await,
+            sent(&mut app, &mut requests).await,
             json!({"botId": "b", "change": {"writable": []}}),
             "only an added folder goes, never the bot's own"
         );
         app.overlays.push(Overlay::Form(f));
         app.folder_chosen("/code/new".into());
-        assert_eq!(sent(&mut requests).await["change"], json!({"writable": ["/code/lib", "/code/new"]}));
+        assert_eq!(sent(&mut app, &mut requests).await["change"], json!({"writable": ["/code/lib", "/code/new"]}));
 
         app.bots.insert("b".into(), bot(&json!({})));
         let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the form") };
@@ -386,8 +531,72 @@ mod tests {
         assert!(app.form_key(f, KeyEvent::from(KeyCode::Right)).is_none());
         assert!(matches!(app.overlays.as_slice(), [Overlay::Form(_), Overlay::Confirm(_)]), "asked over the form");
         app.on_key(KeyEvent::from(KeyCode::Enter));
-        assert_eq!(sent(&mut requests).await["change"], json!({"isolateApps": false}));
+        assert_eq!(sent(&mut app, &mut requests).await["change"], json!({"isolateApps": false}));
         assert!(matches!(app.overlays.as_slice(), [Overlay::Form(_)]));
+    }
+
+    #[tokio::test]
+    async fn the_network_fields_show_where_they_count_and_save_at_once() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(crate::tui::net::Client::new(&base, Some("token")), tx, String::new());
+        let held = |change: Value| {
+            let mut v =
+                json!({"hold": "codync", "inEffect": "codync", "network": "open", "domains": [], "localPorts": []});
+            v.as_object_mut().expect("an object").extend(change.as_object().expect("a change").clone());
+            bot(&v)
+        };
+        app.bots.insert("b".into(), held(json!({})));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        let shown = |app: &App, f: &Form| {
+            [Field::SandboxNetwork, Field::SandboxDomains, Field::SandboxPorts].map(|field| app.field_shown(f, field))
+        };
+        assert_eq!(shown(&app, &f), [true, false, false], "nothing to list while it connects anywhere");
+        f.field = FIELDS.iter().position(|x| *x == Field::SandboxNetwork).expect("the field");
+        let Some(Overlay::Form(mut f)) = app.form_key(f, KeyEvent::from(KeyCode::Right)) else { panic!("it stays") };
+        assert_eq!(sent(&mut app, &mut requests).await["change"], json!({"network": "allowlist"}));
+
+        app.bots.insert("b".into(), held(json!({"network": "modelOnly"})));
+        assert_eq!(shown(&app, &f), [true, false, true]);
+        app.bots.insert("b".into(), held(json!({"network": "allowlist", "domains": ["a.com"], "localPorts": [1234]})));
+        assert_eq!(shown(&app, &f), [true, true, true]);
+        let type_in = |app: &mut App, mut f: Box<Form>, field: Field, text: &str| {
+            f.field = FIELDS.iter().position(|x| *x == field).expect("the field");
+            for key in text.chars().map(KeyCode::Char).chain([KeyCode::Enter]) {
+                let Some(Overlay::Form(next)) = app.form_key(f, KeyEvent::from(key)) else { panic!("it stays") };
+                f = next;
+            }
+            f
+        };
+        f = type_in(&mut app, f, Field::SandboxDomains, "b.com");
+        assert_eq!(sent(&mut app, &mut requests).await["change"], json!({"domains": ["a.com", "b.com"]}));
+        assert_eq!(f.sandbox_item.text, "", "room for the next one");
+        app.overlays.push(Overlay::Form(f));
+        let refused = After::SandboxItem(Field::SandboxDomains, "b com".into());
+        app.on_msg(Msg::Reply(refused, Err("“b com” isn't a domain".into())));
+        let Some(Overlay::Form(back)) = app.overlays.pop() else { panic!("it stays") };
+        assert_eq!(back.sandbox_item.text, "b com", "one the host refused comes back to be fixed");
+        f = back;
+        f.sandbox_item.clear();
+        app.overlays.push(Overlay::Form(f));
+        app.on_paste("c.com");
+        let Some(Overlay::Form(pasted)) = app.overlays.pop() else { panic!("it stays") };
+        assert_eq!(pasted.sandbox_item.text, "c.com", "pasted text goes in the field, not the chat behind the form");
+        f = pasted;
+        f.sandbox_item.clear();
+        f = type_in(&mut app, f, Field::SandboxPorts, "80");
+        assert_eq!(f.sandbox_item.text, "80", "one the host won't take stays to be fixed, and nothing is sent");
+        f.sandbox_item.clear();
+        f = type_in(&mut app, f, Field::SandboxPorts, "11434");
+        f = type_in(&mut app, f, Field::SandboxPorts, "3000");
+        assert_eq!(f.sandbox_item.text, "3000", "one typed before the host answered waits, it isn't lost");
+        f.sandbox_item.clear();
+        assert_eq!(sent(&mut app, &mut requests).await["change"], json!({"localPorts": [1234, 11434]}));
+        f.field = FIELDS.iter().position(|x| *x == Field::SandboxDomains).expect("the field");
+        let _ = app.form_key(f, KeyEvent::from(KeyCode::Backspace));
+        assert_eq!(sent(&mut app, &mut requests).await["change"], json!({"domains": []}));
     }
 
     #[tokio::test]

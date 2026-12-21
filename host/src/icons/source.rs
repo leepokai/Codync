@@ -60,7 +60,7 @@ async fn fetch(raw: &str) -> Result<Vec<u8>> {
     bail!("Too many image redirects")
 }
 
-fn public_ip(ip: IpAddr) -> bool {
+pub(crate) fn public_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => public_v4(ip),
         IpAddr::V6(ip) => public_v6(ip),

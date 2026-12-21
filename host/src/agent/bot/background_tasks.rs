@@ -189,6 +189,7 @@ impl Actor {
         }
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
+        self.network.turn_began();
         self.agent_turn = Some(AgentTurn::Own(id));
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
@@ -382,6 +383,7 @@ mod tests {
         actor.agent_turn = None;
         actor.keep_background_hold();
         assert_eq!(own_turn_at(actor), Access::Allow);
+        assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
     }
 
     #[test]

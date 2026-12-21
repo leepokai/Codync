@@ -102,6 +102,21 @@ impl Place {
     }
 }
 
+/// The pending card that asks whether the bot may connect to `host`.
+#[cfg(unix)]
+async fn network_card(place: &Place, bot: &str, host: &str) -> String {
+    let mut id = String::new();
+    common::eventually("a card about the domain", Duration::from_secs(20), async || {
+        let entries = place.entries(bot).await;
+        let card = entries.iter().find(|e| {
+            e["kind"] == "permission" && e["data"]["status"] == "pending" && e["data"]["network"]["host"] == host
+        });
+        card.inspect(|card| card["id"].as_str().expect("an id").clone_into(&mut id)).is_some()
+    })
+    .await;
+    id
+}
+
 /// Files in a project that something outside the sandbox runs or reads later.
 const LOCKED: [&str; 2] = [".git/hooks/pre-commit", ".claude/settings.json"];
 
@@ -110,8 +125,8 @@ fn steps(steps: &[(&str, String)]) -> String {
     steps.iter().map(|(kind, what)| format!("DO:{kind}:{what}")).collect::<Vec<_>>().join(" ")
 }
 
-fn pid(answer: &str) -> &str {
-    answer.split_whitespace().nth(1).expect("the agent's pid")
+fn instance(answer: &str) -> &str {
+    answer.split_whitespace().nth(1).expect("the agent's instance id")
 }
 
 #[tokio::test]
@@ -150,7 +165,7 @@ async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() 
     assert_eq!(kinds, ["own", "project", "added"]);
 
     let held = place.ask(&bot, &tries).await;
-    assert_ne!(pid(&held), pid(&free), "the agent started again");
+    assert_ne!(instance(&held), instance(&free), "the agent started again");
     let came = held.split_once("did: ").expect("its notes").1;
     // Where the kernel can't refuse a write to a locked file (Landlock), the host puts it back after the turn.
     let full = place.host.call("hello", json!({})).await["sandbox"]["support"] == "full";
@@ -169,7 +184,7 @@ async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() 
     assert!(place.notices(&bot).await.iter().any(|n| n.starts_with("Now in the Codync sandbox")));
     let again = place.ask(&bot, "DO:write:here.txt").await;
     if full {
-        assert_eq!(pid(&again), pid(&held), "nothing changed: the same agent goes on");
+        assert_eq!(instance(&again), instance(&held), "nothing changed: the same agent goes on");
     }
 
     // One folder less: the next message is held by it.
@@ -250,6 +265,23 @@ async fn the_agents_tools_keep_it_in_the_sandbox() {
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert!(!outside.join("out.txt").exists(), "outside its folders");
     }
+
+    // Once the setting changes, the server starts again in what it allows now.
+    std::fs::remove_file(project.join("in.txt")).expect("its first line");
+    place.set(&bot, json!({"writable": [outside]})).await;
+    common::eventually("the server to start again", Duration::from_secs(20), async || {
+        project.join("in.txt").exists() && outside.join("out.txt").exists()
+    })
+    .await;
+
+    // One the user stopped stays so through a change.
+    let server = common::bot(&place.host.snapshot().await, &bot)["devServers"][0].clone();
+    place.host.call("devServerStop", json!({"botId": bot, "id": server["id"]})).await;
+    std::fs::remove_file(outside.join("out.txt")).expect("its line");
+    place.set(&bot, json!({"writable": []})).await;
+    place.set(&bot, json!({"writable": [outside]})).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!outside.join("out.txt").exists(), "it didn't start again");
 
     // The token its servers hold never sets the setting.
     let servers = place.ask(&bot, "DO:servers DO:token").await;
@@ -372,4 +404,132 @@ async fn an_apps_threads_isolation_is_the_users_switch() {
     place.set(&bot, json!({"hold": "codync"})).await;
     let held = run().await;
     assert!(held.contains("token=own; write=refused"), "never freer than its bot: {held}");
+}
+
+/// A limited network: the kernel lets the agent reach nothing but the listed local ports, the host and the proxy, and
+/// the proxy asks about a domain that isn't listed. `.invalid` names lead nowhere, so no test leaves the computer.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_limited_network_reaches_what_is_listed_and_asks_about_the_rest() {
+    let Some(place) = Place::new(false).await else { return };
+    let bot = place.bot(json!({})).await;
+    let listen = || std::net::TcpListener::bind("127.0.0.1:0").expect("a local server");
+    let (listed, other) = (listen(), listen());
+    let port = |l: &std::net::TcpListener| l.local_addr().expect("an address").port();
+    let change = json!({"hold": "codync", "network": "allowlist", "localPorts": [port(&listed)]});
+    let sandbox = place.host.call("botSandbox", json!({"botId": bot})).await["bot"]["sandbox"].clone();
+    if let Some(why) = sandbox["networkUnavailable"].as_str() {
+        assert!(std::env::var_os("CODYNC_TEST_BUBBLEWRAP").is_none(), "bubblewrap should limit the network: {why}");
+        let refused = place.host.refused("setBotSandbox", json!({"botId": bot, "change": change})).await;
+        assert!(refused.contains(why), "it says why: {refused}");
+        eprintln!("skipped: this computer can't limit the network: {why}");
+        return;
+    }
+    place.set(&bot, change).await;
+    let tries = steps(&[
+        ("connect", format!("127.0.0.1:{}", port(&listed))),
+        ("connect", format!("127.0.0.1:{}", port(&other))),
+        ("connect", "1.1.1.1:443".into()),
+        ("udp", "1.1.1.1:53".into()),
+        ("udp", "1.1.1.1:443".into()),
+        ("proxy", "127.0.0.1".into()),
+        ("proxy", "169.254.169.254".into()),
+        ("proxy", "192.168.1.1".into()),
+    ]);
+    let said = place.ask(&bot, &tries).await;
+    let wanted = "connect=open; connect=refused; connect=refused; udp=refused; udp=refused; proxy=blocked; \
+                  proxy=blocked; proxy=blocked";
+    assert!(said.ends_with(wanted), "{said}");
+    let tool = place.ask(&bot, "DO:tool:memory.read_memory:{}").await;
+    assert!(tool.contains("tool=ok"), "Codync's own tools still reach the host: {tool}");
+
+    let ask = async |host: &str, option: Option<&str>| {
+        let before = place.entries(&bot).await.len();
+        let step = format!("DO:proxy:{host}");
+        place
+            .host
+            .call("send", json!({"botId": bot, "text": step, "clientNonce": uuid::Uuid::new_v4().to_string()}))
+            .await;
+        if let Some(option) = option {
+            let card = network_card(&place, &bot, host).await;
+            place.host.call("respondPermission", json!({"entryId": card, "optionId": option})).await;
+        }
+        let mut said = String::new();
+        common::eventually("the answer", Duration::from_secs(45), async || {
+            let entries = place.entries(&bot).await;
+            let last = entries.iter().skip(before).rfind(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+            last.inspect(|e| e["data"]["text"].as_str().expect("text").clone_into(&mut said)).is_some()
+        })
+        .await;
+        said
+    };
+    assert!(ask("one.invalid", Some("deny")).await.ends_with("proxy=blocked"));
+    assert!(ask("one.invalid", Some("once")).await.ends_with("proxy=let"), "asked again: a denial ends with its turn");
+    assert!(ask("one.invalid", Some("conversation")).await.ends_with("proxy=let"), "so does a once");
+    assert!(ask("one.invalid", None).await.ends_with("proxy=let"), "allowed for the conversation: nothing is asked");
+    assert!(ask("two.invalid", Some("always")).await.ends_with("proxy=let"));
+    let sandbox = place.host.call("botSandbox", json!({"botId": bot})).await["bot"]["sandbox"].clone();
+    assert_eq!(sandbox["domains"], json!(["two.invalid"]), "and on the list");
+    // Taken off the list, it counts at once: the agent that runs is asked about it again.
+    place.set(&bot, json!({"domains": []})).await;
+    assert!(ask("two.invalid", Some("deny")).await.ends_with("proxy=blocked"));
+
+    place.set(&bot, json!({"network": "modelOnly"})).await;
+    assert!(ask("three.invalid", None).await.ends_with("proxy=blocked"), "nothing is asked");
+    place.set(&bot, json!({"network": "open"})).await;
+    let free = place.ask(&bot, &steps(&[("connect", format!("127.0.0.1:{}", port(&other)))])).await;
+    assert!(free.ends_with("connect=open"), "{free}");
+}
+
+/// A turn the agent of a thread begins by itself, once its background work is done, asks about a domain as any turn does.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_turn_a_threads_agent_begins_itself_asks_about_a_domain() {
+    let Some(place) = Place::new(false).await else { return };
+    let project = place.folder("project");
+    let bot = place.bot(json!({"projects": [project]})).await;
+    let sandbox = place.host.call("botSandbox", json!({"botId": bot})).await["bot"]["sandbox"].clone();
+    if let Some(why) = sandbox["networkUnavailable"].as_str() {
+        eprintln!("skipped: this computer can't limit the network: {why}");
+        return;
+    }
+    place.set(&bot, json!({"hold": "codync", "network": "allowlist"})).await;
+    let setup = json!({"cwd": project});
+    place.host.call("startThread", json!({"botId": bot, "text": "DO:own:own.invalid", "setup": setup})).await;
+    place.thread_said(&bot).await;
+    common::eventually("the thread's turn to end", Duration::from_secs(20), async || {
+        place.thread_said(&bot).await.contains(r#""final":true"#)
+    })
+    .await;
+    std::fs::write(project.join("release-own"), "").expect("let its own turn begin");
+    // Its card shows in the bot's own chat, as a thread's cards do.
+    let card = network_card(&place, &bot, "own.invalid").await;
+    place.host.call("respondPermission", json!({"entryId": card, "optionId": "once"})).await;
+    common::eventually("what its own turn says", Duration::from_secs(20), async || {
+        place.thread_said(&bot).await.contains("own turn: proxy=let")
+    })
+    .await;
+}
+
+/// The proxy ends with its host, so a host that restarts keeps no agent of a limited bot: the next one is as limited,
+/// and reaches what is listed.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_limited_network_holds_after_a_restart() {
+    let Some(mut place) = Place::new(true).await else { return };
+    let bot = place.bot(json!({})).await;
+    let sandbox = place.host.call("botSandbox", json!({"botId": bot})).await["bot"]["sandbox"].clone();
+    if let Some(why) = sandbox["networkUnavailable"].as_str() {
+        eprintln!("skipped: this computer can't limit the network: {why}");
+        return;
+    }
+    place.set(&bot, json!({"hold": "codync", "network": "allowlist", "domains": ["listed.invalid"]})).await;
+    let tries = steps(&[("connect", "1.1.1.1:443".into()), ("proxy", "listed.invalid".into())]);
+    let before = place.ask(&bot, &tries).await;
+    place.host.restart(|_| {}).await;
+    let after = place.ask(&bot, &tries).await;
+    for said in [&before, &after] {
+        assert!(said.ends_with("connect=refused; proxy=let"), "{said}");
+    }
+    assert_ne!(instance(&before), instance(&after), "a new agent, behind the new host's proxy");
 }

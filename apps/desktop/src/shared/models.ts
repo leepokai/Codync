@@ -405,6 +405,23 @@ export interface BotSandbox {
   /** Why it can't hold an outside app's thread on it. */
   appsUnavailable: string | null
   folders: SandboxFolder[]
+  /** Where it may connect to in Codync's sandbox; missing from a host that can't limit it yet. */
+  network?: SandboxNetwork
+  /** On `allowlist`: what it may reach without asking (`example.com`, `*.example.com`). */
+  domains?: string[]
+  /** This computer's ports it may connect to where the network isn't `open`. */
+  localPorts?: number[]
+  /** Why this computer can't limit the network. */
+  networkUnavailable?: string | null
+}
+
+/** Anywhere, its model and a list (it asks about the rest), or its model alone. */
+export type SandboxNetwork = 'open' | 'allowlist' | 'modelOnly'
+
+/** What a network card asks: may `bot` connect to `host`. */
+export interface NetworkRequest {
+  host: string
+  bot: string
 }
 
 /** A folder a sandboxed bot may change; `refused` says why the sandbox keeps it read only all the same. */
@@ -419,14 +436,19 @@ export interface SandboxChange {
   hold?: BotSandbox['hold']
   writable?: string[]
   isolateApps?: boolean
+  network?: SandboxNetwork
+  domains?: string[]
+  localPorts?: number[]
 }
 
 /** `sandbox` as it shows while `change` is being saved. A folder taken out goes at once, so a second change made before
  * the host answers doesn't send it back; one added shows once the host has checked it. */
-export function sandboxWhileSaving(sandbox: BotSandbox, { writable, ...shown }: SandboxChange): BotSandbox {
+export function sandboxWhileSaving(sandbox: BotSandbox, { writable, domains, localPorts, ...shown }: SandboxChange): BotSandbox {
   return {
     ...sandbox,
     ...shown,
+    domains: domains ? sandbox.domains?.filter((d) => domains.includes(d)) : sandbox.domains,
+    localPorts: localPorts ? sandbox.localPorts?.filter((p) => localPorts.includes(p)) : sandbox.localPorts,
     inEffect: sandbox.inEffect === 'agent' ? 'agent' : shown.hold ?? sandbox.inEffect,
     folders: writable ? sandbox.folders.filter((f) => f.kind !== 'added' || writable.includes(f.path)) : sandbox.folders,
   }
@@ -481,7 +503,7 @@ export interface FileDiff {
 export interface PermissionOption {
   optionId: string
   name: string
-  /** allow_once | allow_always | reject_once | reject_always */
+  /** allow_once | allow_conversation | allow_always | reject_once | reject_always */
   kind: string
 }
 
@@ -740,6 +762,8 @@ export interface EntryData {
   locations?: { path: string; line?: number }[]
   options?: PermissionOption[]
   selected?: string
+  /** permission: the bot's sandbox asks whether it may connect to this domain (`isNetworkRequest`). */
+  network?: NetworkRequest
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
   /** What the bot asks the user to choose (`request_decision`). */

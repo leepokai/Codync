@@ -20,6 +20,7 @@ pub mod mcp_names;
 pub mod models_chain;
 pub mod modes;
 pub mod native;
+pub mod network;
 pub mod node;
 #[cfg(feature = "usage")]
 pub mod opencode;

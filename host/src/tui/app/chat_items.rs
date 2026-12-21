@@ -154,7 +154,12 @@ mod tests {
             data: json!({"text": "Review it", "conversation": {"id": conversation, "name": "Dex", "status": "sent"}}),
             created_at: 0,
         };
-        let entries = [asked("dex"), asked("dex"), asked("owen"), asked("dex")];
+        let mut relay = asked("dex");
+        relay.kind = Kind::User;
+        assert!(relay.conversation().is_none());
+        relay.data["from"] = "host".into();
+        assert_eq!(relay.conversation(), Some("dex"));
+        let entries = [asked("dex"), relay, asked("owen"), asked("dex")];
         let refs: Vec<&Entry> = entries.iter().collect();
         let runs: Vec<usize> = group(&refs, true)
             .iter()

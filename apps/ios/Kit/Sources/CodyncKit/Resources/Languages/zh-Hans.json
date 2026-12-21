@@ -2340,6 +2340,7 @@
   "Run step": "运行步骤",
   "Run workflow": "运行工作流",
   "History": "历史",
+  "History only": "仅保留记录",
   "Today {time}": "今天 {time}",
   "{seconds} s": "{seconds} 秒",
   "Tell the assistant what to do": "告诉智能体要做什么",

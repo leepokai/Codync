@@ -2340,6 +2340,7 @@
   "Run step": "執行步驟",
   "Run workflow": "執行工作流程",
   "History": "歷史",
+  "History only": "僅保留紀錄",
   "Today {time}": "今天 {time}",
   "{seconds} s": "{seconds} 秒",
   "Tell the assistant what to do": "告訴智慧體要做什麼",

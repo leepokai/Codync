@@ -342,8 +342,22 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
   const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
   const steps = useMemo(() => workingSteps(entries), [entries])
+  const jump = store.conversationJump
   // `reveal`: a task's card loads older pages until the chat has it.
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
+  useEffect(() => {
+    if (jump?.botId !== botId || !entries.length) return
+    let active = true
+    void (async () => {
+      const found = () => store.allEntries(botId).some((entry) => entry.id === jump.entryId)
+      for (let page = 0; active && !found() && page < 5 && store.canLoadOlder(botId); page++) await store.loadOlder(botId)
+      if (active && store.conversationJump === jump) {
+        if (found()) setRevealed({ entryId: jump.entryId })
+        store.jumpToExchange(botId)
+      }
+    })()
+    return () => { active = false }
+  }, [jump, botId, !!entries.length])
   useEffect(() => {
     if (!reveal) return
     let current = true

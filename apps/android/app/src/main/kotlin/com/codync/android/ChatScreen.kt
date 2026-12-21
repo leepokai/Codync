@@ -121,6 +121,10 @@ import kotlinx.coroutines.delay
     // holds it, paged back for while the rows loaded don't (iOS `card(for:in:)`), again once a page the chat asked for
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
+    val jump = state.conversationJump?.takeIf { it.first == bot.id }
+    LaunchedEffect(jump, historyKey(bot.id) in state.busy) {
+        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { reveal(it) }
+    }
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
     LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
     LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }
@@ -231,10 +235,12 @@ import kotlinx.coroutines.delay
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.conversation?.topic ?: bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
                 }
-                ConnectionSubtitle(state, devServerSummary(bot.devServers))
+                if (bot.conversation?.topic?.let { it != bot.name } == true) {
+                    Text(bot.name, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
         }
         HeaderButton("list.bullet", "Full conversation") { store.showTrace(true) }

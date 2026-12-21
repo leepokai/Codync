@@ -210,3 +210,7 @@ in the message's `callWords`, not its text, and a later host entry a thread quot
 report-due note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
 
 A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking side as `bot_reply`. Only the asking conclusion enters the home prompt. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).
+
+## Conversation submissions
+
+Private summaries come from the shared `report_conclusion` tool. The host still frames a delivered result with its source and level. Public answer text cannot create a private submission.

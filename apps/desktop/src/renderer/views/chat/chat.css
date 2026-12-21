@@ -576,6 +576,13 @@ button.bubble-quote:focus-visible {
   flex: none;
 }
 
+.conversation-preview {
+  width: 100%;
+  max-height: 144px;
+  overflow: hidden;
+}
+.conversation-expanded { display: contents; }
+.conversation-expand { color: var(--accent); }
 .conversation-speaker {
   max-width: 100%;
 }

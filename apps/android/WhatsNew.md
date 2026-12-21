@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
 - 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
 - 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
@@ -35,6 +36,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
+- Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
 - Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
 - After a switch or fallback, the permissions menu shows the active agent’s mode.
 - Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.

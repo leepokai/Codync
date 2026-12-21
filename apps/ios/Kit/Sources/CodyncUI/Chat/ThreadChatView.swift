@@ -342,7 +342,7 @@ struct ThreadChatView: View {
         case .conversation(let entries):
             ConversationCapsuleRow(botId: botId, entries: entries) { id in
                 Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
-                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
+                if model.bots[id] != nil { pushedChat = PushedChat(id: id, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
             }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.

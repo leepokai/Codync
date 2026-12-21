@@ -2340,6 +2340,7 @@
   "Run step": "Run step",
   "Run workflow": "Run workflow",
   "History": "History",
+  "History only": "Historique uniquement",
   "Today {time}": "Today {time}",
   "{seconds} s": "{seconds} s",
   "Tell the assistant what to do": "Tell the assistant what to do",

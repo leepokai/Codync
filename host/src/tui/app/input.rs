@@ -73,6 +73,7 @@ impl App {
                 Field::Name => Some(&mut f.name),
                 Field::Instructions => Some(&mut f.instructions),
                 Field::Model => Some(&mut f.model),
+                Field::SandboxDomains | Field::SandboxPorts => Some(&mut f.sandbox_item),
                 _ => None,
             },
             Overlay::Market(m) => Some(&mut m.query),

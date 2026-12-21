@@ -219,6 +219,9 @@ impl Actor {
         } else if self.cfg.plan || conn.puts_back() {
             // What its sandbox can't block (Linux) is put back by this process.
             Some(Tie::Sandbox)
+        } else if conn.proxy.is_some() {
+            // Its connections out go through this process.
+            Some(Tie::Network)
         } else if self.turn.is_some() {
             self.turn_tie()
         } else {

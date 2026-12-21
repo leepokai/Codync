@@ -7,7 +7,7 @@ import { messagePreview } from '../lib/message-preview'
 import { useModels } from '../lib/observable'
 import type { AppModel, RosterItem } from '../store/app-model'
 import type { BotStore } from '../store/bot-store'
-import { permissionHeadline, permissionOptionLabel, sortedOptions } from './chat/requests'
+import { networkTitle, permissionHeadline, permissionOptionLabel, sortedOptions } from './chat/requests'
 import { toolTitle } from './chat/tool-labels'
 import { trNow } from '../lib/tr-now.ts'
 
@@ -137,7 +137,7 @@ function pendingCards({ ref, bot, store }: RosterItem): IslandPermission[] {
         entryId: e.id,
         bot: { customIcon: author.customIcon, name: author.name, shape: author.avatarShape, color: author.avatarColor, backend: store.backendName(author.backend) },
         headline: e.data.decision ? trNow('Asks you to choose') : permissionHeadline(e.data.toolKind, trNow),
-        title: e.data.decision ? (e.data.question ?? '') : (toolTitle(e.data, trNow) ?? e.data.title ?? ''),
+        title: e.data.decision ? (e.data.question ?? '') : (networkTitle(e.data, trNow) ?? toolTitle(e.data, trNow) ?? e.data.title ?? ''),
         options: e.data.decision
           ? (e.data.choices ?? []).map((c) => ({ id: c, label: c, kind: 'choice' }))
           : sortedOptions(e.data.options ?? []).map((o) => ({ id: o.optionId, label: permissionOptionLabel(o, trNow), kind: o.kind })),

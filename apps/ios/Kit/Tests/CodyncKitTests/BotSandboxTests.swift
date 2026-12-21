@@ -66,11 +66,38 @@ private extension BotSandbox {
     #expect(BotSandbox(appsUnavailable: "no").appsCaption.text.contains("ask before every action"))
 }
 
+@Test func aBotsNetworkDecodesAndAnOlderHostsHasNone() throws {
+    let bot = try JSONDecoder().decode(Bot.self, from: Data("""
+    {"id":"b","sandbox":{"hold":"codync","isolateApps":true,"inEffect":"codync","folders":[],"network":"modelOnly",
+      "domains":["*.example.com"],"localPorts":[11434],"networkUnavailable":null}}
+    """.utf8))
+    let sandbox = try #require(bot.sandbox)
+    #expect(sandbox.network == .modelOnly && sandbox.domains == ["*.example.com"] && sandbox.localPorts == [11434])
+    #expect(BotSandbox().network == nil)
+    let sent = String(decoding: try JSONEncoder().encode(SandboxChange(network: .allowlist)), as: UTF8.self)
+    #expect(sent == #"{"network":"allowlist"}"#)
+}
+
+@Test func theNetworkPickerClosesWhereTheComputerCantLimitItUnlessTheBotIsLimitedAlready() {
+    #expect(BotSandbox(network: .open).networkCaption.text == "It can connect anywhere." && BotSandbox(network: .open).networkPicks)
+    var sandbox = BotSandbox(network: .open, networkUnavailable: "no namespaces")
+    #expect(sandbox.networkCaption.values == ["reason": "no namespaces"] && !sandbox.networkPicks)
+    sandbox.network = .modelOnly
+    #expect(sandbox.networkPicks, "it can be let go")
+}
+
+@Test func onlyAPortTheHostTakesCanBeAdded() {
+    #expect(["11434", " 3000 ", "80", "70000", "12ab", ""].map(BotSandbox.typedPort) == [11434, 3000, nil, nil, nil, nil])
+}
+
 @Test func aFolderTakenOutGoesAtOnceSoASecondChangeLeavesItOut() {
     let two = BotSandbox(folders: folders + [.init(path: "/code/api", kind: "added")])
     let first = two.whileSaving(SandboxChange(writable: two.added.filter { $0 != "/code/lib" }))
     #expect(first.added == ["/code/api"] && first.folders.count == 3)
     #expect(two.whileSaving(SandboxChange(writable: two.added + ["/code/new"])).folders == two.folders)
+    let limited = BotSandbox(network: .allowlist, domains: ["a.com", "b.com"])
+        .whileSaving(SandboxChange(domains: ["a.com", "c com"]))
+    #expect(limited.domains == ["a.com"], "one the host may refuse doesn't show before it is checked")
     let held = BotSandbox(folders: folders).whileSaving(SandboxChange(hold: .codync))
     #expect(held.hold == .codync && held.inEffect == .codync)
     #expect(BotSandbox(inEffect: .agent).whileSaving(SandboxChange(hold: .codync, isolateApps: false)).inEffect == .agent)

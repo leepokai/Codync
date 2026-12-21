@@ -6,7 +6,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{
-    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads, tilde,
+    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads,
+    network_label, tilde,
 };
 use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
@@ -266,6 +267,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let agent = app.agent_name(&bot.backend);
             sandbox.fixed(&agent).unwrap_or_else(|| sandbox.about(&agent))
         }
+        Field::SandboxNetwork => app.bots.get(&f.bot_id)?.sandbox.as_ref()?.network_about(),
+        Field::SandboxDomains => {
+            tr("A domain such as example.com. *.example.com covers its subdomains.").into_owned()
+        }
+        Field::SandboxPorts => tr("A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's.").into_owned(),
         Field::AppThreads => app.bots.get(&f.bot_id)?.sandbox.as_ref()?.apps_about(),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
@@ -281,6 +287,46 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         _ => return None,
     };
     Some((line, t.dim))
+}
+
+/// A list the user types into: its items, the one at `picked` marked (none: the field isn't the focused one), then what
+/// is being typed, or `example` while there is nothing. Where it ends.
+#[expect(clippy::too_many_arguments, reason = "a drawing helper: where, what and how")]
+fn typed_list(
+    buf: &mut Buffer,
+    vx: u16,
+    y: u16,
+    right: u16,
+    items: &[String],
+    (typed, example): (&Editor, &str),
+    picked: Option<usize>,
+    base: Style,
+) -> u16 {
+    let t = theme();
+    let active = picked.is_some();
+    let picked = picked.filter(|_| typed.text.is_empty());
+    let mut x = vx;
+    for (j, item) in items.iter().enumerate() {
+        let s = if picked == Some(j) { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
+        if x + u(w(item)) >= right {
+            put(buf, x, y, 2, "…", t.dim.patch(base));
+            break;
+        }
+        x = put(buf, x, y, u(w(item)), item, s.patch(base)) + 2;
+    }
+    if active || items.is_empty() {
+        let (text, style) = match (typed.text.as_str(), items.is_empty()) {
+            ("", true) => (example, t.dim),
+            ("", false) => ("+ add", t.dim),
+            (typed, _) => (typed, t.bold),
+        };
+        let end = put(buf, x, y, right.saturating_sub(x), text, style.patch(base));
+        if active {
+            let at = if typed.text.is_empty() { x } else { end.min(x + u(w(&typed.text[..typed.cursor]))) };
+            set_cursor(Position::new(at, y));
+        }
+    }
+    x
 }
 
 pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
@@ -341,6 +387,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Folder => "Workspace",
             Field::Sandbox => "Sandbox",
             Field::SandboxFolders => "Folders it can change",
+            Field::SandboxNetwork => "Sandbox network",
+            Field::SandboxDomains => "Domains",
+            Field::SandboxPorts => "Local ports",
             Field::AppThreads => "Outside apps' threads",
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
@@ -611,6 +660,31 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     put(buf, vx, y + 1, vw, &truncate(&line, usize::from(vw)), t.dim.patch(base));
                 }
             }
+            Field::SandboxNetwork => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
+                    let label = tr(network_label(s.network.unwrap_or_default()));
+                    put(buf, vx, y, vw, &format!("‹ {label} ›"), t.text.patch(base));
+                }
+            }
+            Field::SandboxDomains | Field::SandboxPorts => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
+                    let (items, example) = if *field == Field::SandboxDomains {
+                        (s.domains.clone(), "registry.npmjs.org")
+                    } else {
+                        (s.local_ports.iter().map(u16::to_string).collect(), "11434")
+                    };
+                    typed_list(
+                        buf,
+                        vx,
+                        y,
+                        inner.right(),
+                        &items,
+                        (&f.sandbox_item, example),
+                        active.then_some(f.sub),
+                        base,
+                    );
+                }
+            }
             Field::AppThreads => {
                 if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.sandbox.as_ref()) {
                     let x = put(buf, vx, y, vw, switch(s.apps_isolated()), t.text.patch(base));
@@ -623,33 +697,16 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                 let project = app.shared_project(f).unwrap_or_default();
                 let names =
                     f.shared_folders.as_ref().and_then(|s| s.get(project)).map(Vec::as_slice).unwrap_or_default();
-                let typing = !f.shared_name.text.is_empty();
-                let mut x = vx;
-                for (j, name) in names.iter().enumerate() {
-                    let picked = active && !typing && j == f.sub;
-                    let s = if picked { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-                    if x + u(w(name)) >= inner.right() {
-                        put(buf, x, y, 2, "…", t.dim.patch(base));
-                        break;
-                    }
-                    x = put(buf, x, y, u(w(name)), name, s.patch(base)) + 2;
-                }
-                if active || names.is_empty() {
-                    let room = inner.right().saturating_sub(x);
-                    let e = &f.shared_name;
-                    let (text, style) = match (e.text.as_str(), names.is_empty()) {
-                        ("", true) => ("node_modules", t.dim),
-                        ("", false) => ("+ add", t.dim),
-                        (typed, _) => (typed, t.bold),
-                    };
-                    let end = put(buf, x, y, room, text, style.patch(base));
-                    if active {
-                        set_cursor(Position::new(
-                            if e.text.is_empty() { x } else { end.min(x + u(w(&e.text[..e.cursor]))) },
-                            y,
-                        ));
-                    }
-                }
+                let x = typed_list(
+                    buf,
+                    vx,
+                    y,
+                    inner.right(),
+                    names,
+                    (&f.shared_name, "node_modules"),
+                    active.then_some(f.sub),
+                    base,
+                );
                 // Whose folders these are.
                 let name = folder_name(project);
                 if usize::from(x.saturating_sub(vx)) + w(&name) + 16 < usize::from(vw) {
@@ -804,7 +861,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::Folder => "↵ project folder · backspace own folder · tab next field",
         Field::Projects => "←→ pick · ↵ add · d make default · x remove · tab next",
         Field::SandboxFolders => "←→ pick · ↵ add · x remove · tab next",
-        Field::SharedFolders => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
+        Field::SharedFolders | Field::SandboxDomains => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
+        Field::SandboxPorts => "type digits ↵ add · ←→ pick · ⌫ remove · tab next",
         Field::Connectors => "←→ move · space toggle · tab next",
         Field::ModelOptions => "←→ move · space change · tab next",
         Field::SlowNearLimit | Field::PauseNearLimit if f.brake(f.current()).is_some_and(|b| b.on) => {
@@ -840,6 +898,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::ThreadWorktrees
         | Field::WorktreeMode
         | Field::Sandbox
+        | Field::SandboxNetwork
         | Field::AppThreads
         | Field::Color
         | Field::Shape

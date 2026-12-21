@@ -437,6 +437,7 @@ impl Actor {
         }
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
+        self.network.turn_began();
         let answer = acp.session(&sid).prompt(prompt).await;
         let handoff = if answer.is_ok() { PlanFeedbackHandoff::Sent } else { PlanFeedbackHandoff::Failed };
         if !feedback.is_empty()
@@ -902,6 +903,7 @@ impl Actor {
         self.close_seg();
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_network_cards();
         self.expire_unbound_kept(true);
         self.expire_action_cards(false);
         for entry_id in self.tools.values() {

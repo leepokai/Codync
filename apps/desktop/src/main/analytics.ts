@@ -152,12 +152,14 @@ function bufferedHideQueue(host: HostController) {
   return queue
 }
 
-/** Buffered hide discards retry through the local host; other events wait for its first answer, then are best effort. */
-export function track(host: HostController, event: AnalyticsEvent) {
+/**
+ * Buffered hide discards retry through the local host; other events wait for its first answer, then are best effort.
+ * Resolves once the host has it (or dropped it), for a caller about to stop the host.
+ */
+export function track(host: HostController, event: AnalyticsEvent): Promise<void> {
   if (event.event === 'island_buffered_hide_completion_discarded') {
     if (prefs.get(ENABLED) !== false) bufferedHideQueue(host).track(hideReport(event))
-    return
+    return Promise.resolve()
   }
-  // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
-  hostAttached(host).then(() => host.call('track', trackBody(event))).catch(() => {})
+  return hostAttached(host).then(() => host.call('track', trackBody(event))).then(() => {}, () => {})
 }

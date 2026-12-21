@@ -171,6 +171,11 @@ pub enum Cmd {
         action: String,
         reply: super::Handover<String>,
     },
+    /// Its sandboxed agent wants to reach a domain the bot's list doesn't have (`sandbox::Proxy`, which waits on
+    /// `Actor::network` for the answer).
+    ReachHost {
+        host: String,
+    },
     /// An action's card this actor posted no longer waits (pressed or expired), for its status line.
     CardSettled {
         entry_id: String,

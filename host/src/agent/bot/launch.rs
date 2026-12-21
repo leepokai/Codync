@@ -362,6 +362,7 @@ impl Conn {
             on_profile: None,
             codex_home: None,
             locks: None,
+            proxy: None,
             under: None,
         }
     }

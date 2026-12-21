@@ -20,7 +20,11 @@ struct BotSandboxSection: View {
                            options: choices.map { ($0.id, $0.label.shown, $0.caption.shown) },
                            disabled: Set(choices.filter(\.disabled).map(\.id)))
             }
-            if sandbox.inEffect == .codync { folders.transition(.opacity) }
+            .disabled(saving)
+            if sandbox.inEffect == .codync {
+                folders.disabled(saving).transition(.opacity)
+                if sandbox.network != nil { BotSandboxNetwork(bot: bot, sandbox: sandbox, saving: saving).transition(.opacity) }
+            }
             VStack(alignment: .leading, spacing: 14) {
                 heading("Threads outside apps start here")
                 appThreads
@@ -43,6 +47,8 @@ struct BotSandboxSection: View {
         }
     }
 
+    private var saving: Bool { model.sandboxSaving.contains(bot.id) }
+
     private func heading(_ title: String) -> some View {
         Text(L10n.tr(title)).font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary)
     }
@@ -53,14 +59,11 @@ struct BotSandboxSection: View {
                 IconButton("Add folder", systemImage: "plus") { picking = true }.padding(.vertical, -8)
             }
             ForEach(sandbox.folders) { row($0) }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.tr("The network isn't limited yet."))
-                if let gaps = model.hello?.sandbox?.gaps, !gaps.isEmpty {
-                    Text("\(Text(L10n.tr("Partly supported")).foregroundStyle(Palette.attention)): \(gaps.map { L10n.tr($0) }.joined(separator: "; "))")
-                }
+            if let gaps = model.hello?.sandbox?.gaps, !gaps.isEmpty {
+                Text("\(Text(L10n.tr("Partly supported")).foregroundStyle(Palette.attention)): \(gaps.map { L10n.tr($0) }.joined(separator: "; "))")
+                    .font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .font(.caption).foregroundStyle(Palette.secondary).lineSpacing(2)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -105,7 +108,7 @@ struct BotSandboxSection: View {
             }
         }
         .toggleStyle(.codync)
-        .disabled(sandbox.appsLocked)
+        .disabled(sandbox.appsLocked || saving)
         .confirmation("Run outside apps' threads without a sandbox?", isPresented: $confirming, message: [
             L10n.tr("Levels below Allow then act on your computer directly too. For example:"),
             "• " + L10n.tr("A thread Cursor started reads a harmful web page, and follows it to your SSH keys."),

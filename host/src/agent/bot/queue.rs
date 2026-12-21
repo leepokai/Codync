@@ -143,12 +143,14 @@ impl Actor {
             Cmd::ShowAction { kind, title, detail, action, reply } => {
                 reply.answer(|| self.show_action(kind, &title, &detail, &action));
             }
+            Cmd::ReachHost { host } => self.ask_to_reach(host),
             Cmd::CardSettled { entry_id } => self.card_settled(&entry_id),
             Cmd::NewSession(by) => {
                 // Only the running turn stops: queued messages and follow-ups run in the new session; queued
                 // workflow steps still run, each in its own.
                 self.cancel_turn().await;
                 self.forget_session();
+                self.network.forget();
                 let drawn = by == StartedBy::User;
                 // Before the new start is marked, so no agent is ever told what came before the divider.
                 if drawn {
@@ -507,6 +509,7 @@ impl Actor {
         for id in ids {
             self.answer_permission(&id, None).await;
         }
+        self.expire_network_cards();
         crate::actions::turn_stopped(&self.hub, &self.cfg.id);
         self.action_cards.clear();
         if let (Some(c), Some(sid)) = (&self.conn, &self.turn_session) {
@@ -1187,12 +1190,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_request_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_request_boundary(Access::Ask).await;
+        Box::pin(assert_request_boundary(Access::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_request_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_request_boundary(Access::Auto).await;
+        Box::pin(assert_request_boundary(Access::Auto)).await;
     }
 
     async fn assert_reply_boundary(access: Access) {
@@ -1293,12 +1296,12 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_thread_held_to_ask_retires_turbo_before_its_prompt() {
-        assert_thread_boundary(Level::Ask).await;
+        Box::pin(assert_thread_boundary(Level::Ask)).await;
     }
 
     #[tokio::test]
     async fn a_thread_held_to_auto_retires_turbo_before_its_prompt() {
-        assert_thread_boundary(Level::Auto).await;
+        Box::pin(assert_thread_boundary(Level::Auto)).await;
     }
 
     #[tokio::test]

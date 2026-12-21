@@ -1020,7 +1020,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     expect(working.slice(0, -1)).toEqual(['Open thread', 'Rename', 'Open chat', 'New thread', 'Stop', 'Copy title'])
     // Where it works (its folder, or its worktree's branch) over Copy path, in Copy folder path's place.
     expect(working.at(-1)).toMatch(/.+Copy path$/)
-    await menu.getByRole('menuitem', { name: 'Stop' }).click()
+    await menu.getByRole('menuitem', { name: 'Stop', exact: true }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(section.locator('[data-thread-row="Long job"]')).toHaveAttribute('data-work-status', 'stopped')
     await item('Long job').click({ button: 'right' })

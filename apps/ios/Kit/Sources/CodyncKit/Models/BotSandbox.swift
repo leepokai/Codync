@@ -16,6 +16,19 @@ public struct BotSandbox: Codable, Hashable, Sendable {
     /// Why it can't hold an outside app's thread on it.
     public var appsUnavailable: String?
     public var folders: [Folder]
+    /// Where it may connect to in Codync's sandbox; nil from a host that can't limit it yet.
+    public var network: Network?
+    /// On `allowlist`: what it may reach without asking (`example.com`, `*.example.com`).
+    public var domains: [String]?
+    /// This computer's ports it may connect to where the network isn't `open`.
+    public var localPorts: [Int]?
+    /// Why this computer can't limit the network.
+    public var networkUnavailable: String?
+
+    /// Anywhere, its model and a list (it asks about the rest), or its model alone.
+    public enum Network: String, Codable, Sendable, CaseIterable {
+        case open, allowlist, modelOnly
+    }
 
     public enum Holder: String, Codable, Sendable {
         case off, codync, agent
@@ -61,7 +74,8 @@ public struct BotSandbox: Codable, Hashable, Sendable {
     }
 
     public init(hold: Holder = .off, isolateApps: Bool = true, inEffect: Holder = .off, own: Own? = nil,
-                unavailable: Unavailable? = nil, appsUnavailable: String? = nil, folders: [Folder] = []) {
+                unavailable: Unavailable? = nil, appsUnavailable: String? = nil, folders: [Folder] = [],
+                network: Network? = nil, domains: [String]? = nil, localPorts: [Int]? = nil, networkUnavailable: String? = nil) {
         self.hold = hold
         self.isolateApps = isolateApps
         self.inEffect = inEffect
@@ -69,6 +83,21 @@ public struct BotSandbox: Codable, Hashable, Sendable {
         self.unavailable = unavailable
         self.appsUnavailable = appsUnavailable
         self.folders = folders
+        self.network = network
+        self.domains = domains
+        self.localPorts = localPorts
+        self.networkUnavailable = networkUnavailable
+    }
+}
+
+/// What the sandbox asks on an approval card (`EntryData.network`): may `bot` connect to `host`.
+public struct NetworkRequest: Codable, Hashable, Sendable {
+    public var host: String
+    public var bot: String
+
+    public init(host: String, bot: String) {
+        self.host = host
+        self.bot = bot
     }
 }
 
@@ -77,11 +106,18 @@ public struct SandboxChange: Encodable, Hashable, Sendable {
     public var hold: BotSandbox.Holder?
     public var writable: [String]?
     public var isolateApps: Bool?
+    public var network: BotSandbox.Network?
+    public var domains: [String]?
+    public var localPorts: [Int]?
 
-    public init(hold: BotSandbox.Holder? = nil, writable: [String]? = nil, isolateApps: Bool? = nil) {
+    public init(hold: BotSandbox.Holder? = nil, writable: [String]? = nil, isolateApps: Bool? = nil,
+                network: BotSandbox.Network? = nil, domains: [String]? = nil, localPorts: [Int]? = nil) {
         self.hold = hold
         self.writable = writable
         self.isolateApps = isolateApps
+        self.network = network
+        self.domains = domains
+        self.localPorts = localPorts
     }
 }
 
@@ -165,7 +201,39 @@ public extension BotSandbox {
         if let writable = change.writable {
             shown.folders.removeAll { $0.kind == "added" && !writable.contains($0.path) }
         }
+        if let network = change.network { shown.network = network }
+        if let domains = change.domains { shown.domains?.removeAll { !domains.contains($0) } }
+        if let localPorts = change.localPorts { shown.localPorts?.removeAll { !localPorts.contains($0) } }
         return shown
+    }
+
+    /// What its network setting means, or why this computer can't limit it.
+    var networkCaption: Phrase {
+        if let networkUnavailable { return Phrase("Not available here: {reason}", ["reason": networkUnavailable]) }
+        return switch network ?? .open {
+        case .open: Phrase("It can connect anywhere.")
+        case .allowlist: Phrase("Only its model and the domains below. It asks you about any other.")
+        case .modelOnly: Phrase("Only its model. The commands it runs can't connect anywhere else.")
+        }
+    }
+
+    /// The picker can change: the computer can limit the network, or the bot is already limited and can be let go.
+    var networkPicks: Bool { networkUnavailable == nil || (network ?? .open) != .open }
+
+    /// A typed port the host takes (1024 to 65535); nil for anything else.
+    static func typedPort(_ text: String) -> Int? {
+        Int(text.trimmingCharacters(in: .whitespaces)).flatMap { (1024...65_535).contains($0) ? $0 : nil }
+    }
+}
+
+public extension BotSandbox.Network {
+    /// As the Network picker names it.
+    var label: String {
+        switch self {
+        case .open: "Anywhere"
+        case .allowlist: "Allowlist"
+        case .modelOnly: "Model only"
+        }
     }
 }
 

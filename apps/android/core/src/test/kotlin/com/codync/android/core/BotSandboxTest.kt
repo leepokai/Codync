@@ -49,6 +49,27 @@ class BotSandboxTest {
         assertEquals(listOf(Holder.Off, Holder.Codync), open(sandbox.copy(hold = Holder.Codync, inEffect = Holder.Codync)))
     }
 
+    @Test fun `a bot's network decodes and an older host's has none`() {
+        val sandbox = requireNotNull(bot("""{"id":"b","name":"Scout","sandbox":{"hold":"codync","inEffect":"codync","network":"modelOnly",
+            "domains":["*.example.com"],"localPorts":[11434],"networkUnavailable":null}}""").sandbox)
+        assertEquals(BotSandbox.Network.ModelOnly, sandbox.network)
+        assertEquals(listOf("*.example.com") to listOf(11434), sandbox.domains to sandbox.localPorts)
+        assertNull(requireNotNull(bot("""{"id":"b","name":"Scout","sandbox":{"hold":"off"}}""").sandbox).network)
+    }
+
+    @Test fun `the network picker closes where the computer can't limit it unless the bot is limited already`() {
+        val open = BotSandbox(network = BotSandbox.Network.Open)
+        assertTrue(open.networkPicks && open.networkCaption.text == "It can connect anywhere.")
+        val cant = open.copy(networkUnavailable = "no namespaces")
+        assertEquals(mapOf("reason" to "no namespaces"), cant.networkCaption.values)
+        assertFalse(cant.networkPicks)
+        assertTrue("it can be let go", cant.copy(network = BotSandbox.Network.ModelOnly).networkPicks)
+    }
+
+    @Test fun `only a port the host takes can be added`() {
+        assertEquals(listOf(11434, 3000, null, null, null, null), listOf("11434", " 3000 ", "80", "70000", "12ab", "").map(BotSandbox::typedPort))
+    }
+
     @Test fun `the apps' switch is locked on only while Codync's sandbox holds the bot`() {
         assertTrue(BotSandbox().appsIsolated && !BotSandbox().appsLocked)
         val off = BotSandbox(isolateApps = false)

@@ -30,24 +30,36 @@ on:
   push:
     branches: ["release/**"]
   pull_request:
-    # A release PR into main already runs on its branch's push.
+    # A release PR into main already runs on its branch's push. labeled: the ready-to-merge label starts a pull
+    # request's final run (final-run.yml).
     branches-ignore: [main]
+    types: [opened, synchronize, reopened, labeled]
     paths: ["tools/agent-upstream/**", ".github/workflows/agent-upstream.yml", "host/crates/agent/**", "host/src/agent/**", "host/crates/sandbox/**", "host/src/sandbox/**", "host/src/chat/work/plan/**"]
 
 permissions:
   contents: read
 
-# A targeted manual run (only or scenario) has a group of its own, so it never cancels the full run of the same branch.
+# A targeted manual run (only or scenario) has a group of its own, so it never cancels the full run of the same branch;
+# so has another label's run (which runs nothing).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.scenario }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.only }}-${{ inputs.scenario }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
+  # The pull request's final run decides whether the jobs run now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
+
   check:
     # The release gate requires `agent-upstream / check` (tools/pr-gate.py RELEASE_CHECKS): a targeted manual run tests
     # only part of the agents, so it reports under another name and never stands in for the full check.
     name: ${{ (inputs.only || inputs.scenario) && 'check (targeted)' || 'check' }}
-    if: inputs.only != 'cursor'
+    needs: final
+    if: needs.final.outputs.run == 'true' && inputs.only != 'cursor'
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -87,6 +99,15 @@ jobs:
           curl -fsSL https://hermes-agent.nousresearch.com/install.sh -o /tmp/hermes-install.sh && bash /tmp/hermes-install.sh < /dev/null
           curl -fsSL https://antigravity.google/cli/install.sh | bash
           for dir in "$HOME/.local/bin" "$HOME/.opencode/bin" "$HOME/.hermes/bin"; do echo "$dir" >> "$GITHUB_PATH"; done
+      # uv for the registry's Python agents (fast-agent, minion-code), which the step below installs as a host does.
+      - if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # #762: the registry's npm and Python builds, installed once into the build folder and started from there, timed
+      # against the old `npx -y` / `uvx` start (both answer ACP `initialize`, no model asked).
+      - name: The registry's npm and Python builds start from their install
+        if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
+        working-directory: host
+        run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
       - name: The scenarios on each new adapter
         working-directory: tools/agent-upstream
         # The inputs reach the shell as variables, never spliced into the script.
@@ -96,11 +117,40 @@ jobs:
           ALL: ${{ github.event_name != 'schedule' && '--all' || '' }}
         run: node check.mjs "$GITHUB_WORKSPACE/host/target/debug/codync-host" ${ALL:+"$ALL"} ${ONLY:+--only "$ONLY"} ${SCENARIO:+--scenario "$SCENARIO"}
 
+  # #762 on Windows: the registry's npm and Python builds installed as a host does and started from their install, an
+  # npm launcher's `.cmd` and a uv tool's `.exe` through cmd.exe (registry/real.rs). Only the builds, no agent CLI.
+  registry-builds-windows:
+    if: (!inputs.only || inputs.only == 'pi') && (!inputs.scenario || contains(format(',{0},', inputs.scenario), ',npm-build,'))
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      # zizmor's cache-poisoning: as in check, it restores only what the scheduled run on main saved.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host # zizmor: ignore[cache-poisoning] -- see the comment above the step
+          shared-key: agent-upstream-windows
+          save-if: ${{ github.event_name == 'schedule' }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: The registry's npm and Python builds start from their install
+        working-directory: host
+        run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
+
   # Cursor's one real turn (accepted.json `real`): aimock can't stand in for Cursor's own RPC, so it calls the model on the
   # account behind CURSOR_API_KEY, pinned to the cheapest model. Only this job has the agent-upstream environment, and
   # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.
   cursor:
-    if: inputs.only == 'cursor' || (!inputs.only && !inputs.scenario)
+    needs: final
+    if: needs.final.outputs.run == 'true' && (inputs.only == 'cursor' || (!inputs.only && !inputs.scenario))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: agent-upstream
@@ -156,7 +206,7 @@ jobs:
 
   # Leaves the issue alone while one is open, so a breakage starts the fixing routine once.
   report:
-    needs: [check, cursor]
+    needs: [check, registry-builds-windows, cursor]
     if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:

@@ -1,4 +1,5 @@
-import type { Entry, PermissionOption } from '@shared/models'
+import { fill } from '../../../shared/fill.ts'
+import type { Entry, EntryData, NetworkRequest, PermissionOption } from '@shared/models'
 
 const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
 
@@ -20,7 +21,7 @@ export function permissionHeadline(toolKind: string | undefined, tr: (text: stri
   }
 }
 
-const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 }
+const rank: Record<string, number> = { allow_once: 0, allow_conversation: 1, allow_always: 2, reject_once: 3, reject_always: 4 }
 
 export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
@@ -29,6 +30,8 @@ export const sortedOptions = (options: PermissionOption[]) => [...options].sort(
  * `create_issue`"); Codync's standard label for its kind only when the agent sent no name.
  */
 export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => string): string {
+  // Codync's own kind (a network card's): its name is there for apps that don't know it.
+  if (o.kind === 'allow_conversation') return tr('Allow for this conversation')
   const name = nativeName(o.name)
   if (name) return name
   switch (o.kind) {
@@ -44,6 +47,13 @@ export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => st
       return ''
   }
 }
+
+/** Whether an approval card is the bot's sandbox asking about a domain that isn't on its allowlist. */
+export const isNetworkRequest = (data: EntryData): data is EntryData & { network: NetworkRequest } => typeof data.network?.host === 'string'
+
+/** How a network card reads in a line; null for any other request. */
+export const networkTitle = (data: EntryData, tr: (s: string) => string): string | null =>
+  isNetworkRequest(data) ? fill(tr('Connect to {host}'), { host: data.network.host }) : null
 
 /** Whether an approval card asks to let another computer's bot use this computer (a `remoteGrant` stored action). */
 export const isGrantRequest = (data: { actionKind?: string }) => data.actionKind === 'remoteGrant'
@@ -63,6 +73,7 @@ export function permissionOutcomeLabel(
   switch (status) {
     case 'answered': {
       const chosen = options?.find((o) => o.optionId === selected)
+      if (chosen?.kind === 'allow_conversation') return tr('Allowed for this conversation')
       const name = nativeName(chosen?.name)
       if (name) return name
       switch (chosen?.kind) {

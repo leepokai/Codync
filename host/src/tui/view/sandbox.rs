@@ -7,14 +7,13 @@ use super::super::l10n::tr;
 use super::forms::folder_name;
 use super::style::theme;
 
-/// Under what holds the bot, while Codync's sandbox does: what it doesn't limit yet, and what this computer can't
-/// enforce.
+/// Under what holds the bot, while Codync's sandbox does: what this computer can't enforce.
 pub(super) fn lines(app: &App, bot: &Bot) -> Vec<(String, Style)> {
     let t = theme();
     if bot.held_by_codync().is_none() {
         return Vec::new();
     }
-    let mut lines = vec![(tr("The network isn't limited yet.").into_owned(), t.secondary)];
+    let mut lines = Vec::new();
     if !app.sandbox_gaps.is_empty() {
         let gaps: Vec<_> = app.sandbox_gaps.iter().map(|gap| tr(gap)).collect();
         lines.push((format!("{}: {}", tr("Partly supported"), gaps.join("; ")), t.amber));

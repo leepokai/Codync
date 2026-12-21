@@ -161,6 +161,16 @@ How approval cards work: [Conversations](/docs/conversations#approval-cards).
 
 **It never works outside instead.** When the sandbox can't start, can't hold the agent, or the work is in a folder that isn't listed, the bot doesn't start and the chat says why, with a button that opens these settings.
 
+**Network.** In the Codync sandbox you can also limit where the bot connects:
+
+| Network | The bot can connect to |
+| --- | --- |
+| **Anywhere** | Everything. This is the choice until you change it. |
+| **Allowlist** | Its model and the domains in the list. For any other, the chat shows a card. |
+| **Model only** | Its model. The commands it runs can't connect anywhere else, and nothing asks you. |
+
+When a bot on **Allowlist** wants a domain that isn't in the list, the connection waits while the card asks: **Allow once** (until the bot's reply ends), **Allow for this conversation**, **Always allow** (adds the domain to the list) or **Deny**. Under **Domains**, press **+** to add one yourself: `example.com`, or `*.example.com` for its subdomains. Under **Local ports**, add the ports of programs on the computer the bot needs, such as `11434` for Ollama, `1234` for LM Studio, or a server you're building. Plan threads, side questions and dev servers of the bot follow the same choice.
+
 **Threads outside apps start here: Run in a sandbox.** This one is on from the start. Threads that [another app](/docs/mcp-access) starts on the bot, at a level below Allow, can change only their own folder. If you turn it off, those threads run at the app's level straight on your computer: they can read every file your account can, Codync's sign-in files included. A thread that reads a harmful web page could be led to your SSH keys, for example. So Codync asks you once more, and the settings show **Not isolated** for as long as it's off. Turn it off only if you trust every app you connect. While the bot itself is in the Codync sandbox, its app threads always are too.
 
 Only you change these settings, in Codync's apps: the bot, its threads and outside apps can't.
@@ -170,11 +180,12 @@ Only you change these settings, in Codync's apps: the bot, its threads and outsi
 - **macOS**, and **Linux** with `bubblewrap`.
 - **Linux without `bubblewrap`:** **Partly supported**, with what's missing listed in the section. Protected files are put back after each reply instead of being refused, and the agent starts again for each reply. The bot can't start a dev server there.
 - **Windows:** **Codync sandbox** can't hold a bot yet, and the section says why. Threads outside apps start in a project are still isolated (Windows 11 with the [needed update](/docs/conversations#plan-threads)).
+- **Network** can be limited on a Mac, and on Linux with bubblewrap installed. Elsewhere the section says why it can't. On Linux a bot with a limited network can't start dev servers.
 - Some agents hand their work to a program outside their own process, such as Hermes, Cline and Devin. The sandbox can't hold them.
 
-**What it doesn't limit:** the network isn't limited yet, so the bot can still send what it can read. What the bot asks others to do happens outside its sandbox: **Use the computer**, work on your other computers, connectors, and messages to a bot that isn't in one.
+**What it doesn't limit:** with the network on **Anywhere**, the bot can send out what it can read. An allowlist limits where it connects, not what it sends there: a bot that may reach `github.com` can push to it. Programs that don't use the computer's proxy settings can't connect at all on **Allowlist** and **Model only**. What the bot asks others to do happens outside its sandbox: **Use the computer**, work on your other computers, connectors, and messages to a bot that isn't in one.
 
-In the terminal UI these are the **Sandbox**, **Folders it can change** and **Outside apps' threads** fields of the bot's form.
+In the terminal UI these are the **Sandbox**, **Folders it can change**, **Sandbox network**, **Domains**, **Local ports** and **Outside apps' threads** fields of the bot's form.
 
 ## Limits
 

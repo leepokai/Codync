@@ -3,15 +3,11 @@
 //! about the package on every start, cached or not: about 2 s of a Pi bot's 4.6 s start, and no start at all without
 //! the registry (#762).
 
-use super::{Failed, InstallError, Why as _, safe_component};
+use super::{Failed, InstallError, Why as _, run_installer, safe_component};
 use crate::shell;
-use anyhow::{Context as _, anyhow};
+use anyhow::anyhow;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
-
-/// How long one `npm install` may take: the first Codex download took minutes.
-const INSTALL_AT_MOST: Duration = Duration::from_mins(20);
 
 /// A registry `npx.package`, `[@scope/]name[@version]`, checked before it becomes an npm argument or a path: no flag,
 /// URL, git, file or alias spec, and a name that is one folder (two with its scope) under `node_modules`.
@@ -59,23 +55,15 @@ fn word(s: &str) -> bool {
 /// `npm install`s `spec` into the empty folder `dir`. The packages' install scripts run, as under `npx`: about half
 /// the registry's npm agents need theirs (a postinstall that fetches the agent's own binary, or `node-pty`'s).
 pub(super) async fn install(dir: &Path, spec: Spec<'_>) -> Result<(), Failed> {
-    let install = tokio::process::Command::new(shell::program("npm"))
-        .arg("install")
-        .arg("--prefix")
-        .arg(dir)
-        .args(["--no-audit", "--no-fund", "--no-update-notifier", "--", spec.spec])
-        .current_dir(dir)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let out = match tokio::time::timeout(INSTALL_AT_MOST, install).await {
-        Ok(out) => out.context("running npm").why(InstallError::NpmMissing)?,
-        Err(_) => return Err(Failed::new(InstallError::Timeout, anyhow!("npm install timed out"))),
-    };
-    if !out.status.success() {
-        let error = npm_error(&String::from_utf8_lossy(&out.stderr)).to_owned();
-        return Err(Failed::new(InstallError::Npm, anyhow!("npm install failed: {error}")));
-    }
+    let mut install = tokio::process::Command::new(shell::program("npm"));
+    install.arg("install").arg("--prefix").arg(dir).args([
+        "--no-audit",
+        "--no-fund",
+        "--no-update-notifier",
+        "--",
+        spec.spec,
+    ]);
+    run_installer(install, dir, "npm install", npm_error, (InstallError::NpmMissing, InstallError::Npm)).await?;
     bin(dir, spec)
         .await
         .map(drop)

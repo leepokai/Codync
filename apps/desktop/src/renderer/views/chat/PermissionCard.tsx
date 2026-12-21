@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { Entry, EntryData, FileDiff, PermissionOption } from '@shared/models'
+import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -8,7 +8,7 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { grantOptionLabel, isGrantRequest, permissionHeadline, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, sortedOptions } from './requests'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionHeadline, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, sortedOptions } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
@@ -16,7 +16,7 @@ import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
 
 /** How a request reads: the host's sentence for an MCP tool, else its own title as `requestName` reads it. */
 function requestWords(d: EntryData, tr: (s: string) => string): { name: string; source: string | null; literal: boolean } {
-  const title = toolTitle(d, tr)
+  const title = networkTitle(d, tr) ?? toolTitle(d, tr)
   return title ? { name: title, source: null, literal: false } : requestName(d.title ?? '')
 }
 
@@ -80,6 +80,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
     )
   }
   if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
+  if (isNetworkRequest(d)) return <NetworkCard entry={entry} network={d.network} hostName={hostName} answering={answering} respond={respond} />
   const { name, source, literal } = requestWords(d, tr)
   const params = toolParams(d) ?? requestParams(detail)
   const shownParams = expanded ? params : params?.slice(0, 4)
@@ -150,6 +151,37 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
           {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{d.detail}</Text> : null}
         </VStack>
         <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, trNow)} />
+      </VStack>
+    </div>
+  )
+}
+
+/** The bot's sandbox asking about a domain that isn't on its allowlist: the connection waits for the answer. */
+function NetworkCard({ entry, network, hostName, answering, respond }: {
+  entry: Entry
+  network: NetworkRequest
+  hostName: string
+  answering: string | null
+  respond: (option: string | null) => void
+}) {
+  const tr = useTr()
+  return (
+    <div className="agent-inset">
+      <VStack gap={12} className="permission-card approval-card">
+        <VStack gap={8}>
+          <HStack gap={6}>
+            <Icon name="globe" size={12} color="var(--secondary)" />
+            <Text size="caption" tone="secondary" truncate grow>{tr('Sandbox')}</Text>
+          </HStack>
+          <VStack gap={2}>
+            <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">
+              {fill(tr('{name} wants to connect to {host}'), { name: network.bot, host: network.host })}
+            </Text>
+            <Text size="caption" tone="tertiary">{`${hostName} · ${tr('Not on its allowlist')}`}</Text>
+            <ThreadLine entry={entry} />
+          </VStack>
+        </VStack>
+        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
       </VStack>
     </div>
   )

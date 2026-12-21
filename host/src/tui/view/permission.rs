@@ -10,11 +10,16 @@ use super::buffer::u;
 use super::style::{spin, theme};
 use super::time::clock;
 use super::transcript::Built;
+use crate::agent::bot::NETWORK;
 use crate::chat::decision::{Answers, Status};
 
 /// An answer's label: the agent's own name for it, since only its words say the real scope ("Always allow
-/// `create_issue`"); Codync's standard label for its kind, in the app's language, only when the name is blank.
+/// `create_issue`"); Codync's standard label for its kind, in the app's language, only when the name is blank or the
+/// kind is Codync's own (a network card's, named for apps that don't know it).
 fn option_label(name: &str, kind: &str) -> String {
+    if kind == "allow_conversation" {
+        return tr("Allow for this conversation").into_owned();
+    }
     native_or(name, || match kind {
         "allow_once" => Some("Allow once"),
         "allow_always" => Some("Always allow"),
@@ -26,6 +31,9 @@ fn option_label(name: &str, kind: &str) -> String {
 
 /// What a decided card says was answered: the chosen option's own name, or Codync's outcome words when it has none.
 fn outcome_label(name: &str, kind: &str) -> String {
+    if kind == "allow_conversation" {
+        return tr("Allowed for this conversation").into_owned();
+    }
     native_or(name, || match kind {
         "allow_once" => Some("Allowed once"),
         "allow_always" => Some("Always allowed"),
@@ -180,6 +188,9 @@ pub(super) fn tool_title(data: &serde_json::Value) -> Option<&str> {
 /// A call's title as every row shows it: in the app's language (`fallback` when it has none), and for one of the
 /// `remote` tools, the computer it worked on beside it (`Read a file · vps`).
 pub(super) fn shown_tool_title(data: &serde_json::Value, fallback: &str) -> String {
+    if let Some(host) = data[NETWORK]["host"].as_str() {
+        return fill(&tr("Connect to {host}"), &[("host", host)]);
+    }
     let title = tr(tool_title(data).unwrap_or(fallback)).into_owned();
     match remote_computer(data) {
         Some(computer) => format!("{title} · {computer}"),
@@ -256,7 +267,11 @@ pub(super) fn permission_card(out: &mut Built, app: &App, e: &Entry, b: &Bot, wi
             card_row(out, vec![Span::styled(more, t.dim)], inner);
         }
     }
-    if let Some(detail) = e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && e.data["command"].is_null()) {
+    if e.data[NETWORK].is_object() {
+        card_row(out, vec![Span::styled(tr("Not on its allowlist").into_owned(), t.secondary)], inner);
+    } else if let Some(detail) =
+        e.data["detail"].as_str().filter(|d| !d.trim().is_empty() && e.data["command"].is_null())
+    {
         // As the apps show it: wrapped, up to the length a team change's card is held to.
         let detail: String = detail.chars().take(crate::chat::own_action::MAX_CARD_DETAIL).collect();
         for l in md::wrap(&[Span::styled(detail, t.secondary)], inner, &[], &[]) {

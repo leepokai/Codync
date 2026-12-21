@@ -1105,6 +1105,9 @@ impl App {
         {
             return;
         }
+        if matches!(after, After::SandboxSaved | After::SandboxItem(..)) {
+            self.sandbox_saving = false;
+        }
         let v = match r {
             Ok(v) => v,
             Err(e) => {
@@ -1127,6 +1130,10 @@ impl App {
                             p.busy = false;
                         }
                     }
+                    After::SandboxItem(field, typed) => {
+                        self.sandbox_item_refused(field, &typed);
+                        self.flash(&e);
+                    }
                     _ => self.flash(&e),
                 }
                 return;
@@ -1136,7 +1143,7 @@ impl App {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
             After::Recalled(to, thread) => self.recalled(to, thread, v),
-            After::BotSandbox => self.sandbox_answered(&v),
+            After::BotSandbox | After::SandboxSaved | After::SandboxItem(..) => self.sandbox_answered(&v),
             After::Nothing
             | After::Read(_)
             | After::Queued(_)

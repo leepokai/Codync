@@ -76,6 +76,8 @@ public final class BotStore {
     public internal(set) var workflowRunReload = 0
     /// Per bot, bumped when its other computers changed (`botComputers` event): its open Computer page asks again.
     public internal(set) var botComputersReload: [String: Int] = [:]
+    /// The bots whose Sandbox change the host hasn't answered yet.
+    public internal(set) var sandboxSaving: Set<String> = []
     public internal(set) var deletedWorkflows: Set<String> = []
     /// The host's version and `minApp`, kept even when the rest of its `hello` can't be read.
     public internal(set) var hostVersion: HostVersion?

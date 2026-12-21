@@ -113,6 +113,25 @@ pub fn install(port: u16) -> Result<()> {
     spawn_supervisor(&supervisor, &args)
 }
 
+/// Where Windows keeps a Run entry's on/off, as Task Manager's Startup apps switch sets it.
+const STARTUP_APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Whether Windows starts the host at sign-in. The desktop app keeps it in step with its Open at login
+/// (docs/guides/updates.md#at-login); the Run entry stays, so the app still finds and starts the service.
+pub fn set_login_start(on: bool) -> Result<()> {
+    windows_registry::CURRENT_USER
+        .create(STARTUP_APPROVED)
+        .and_then(|key| key.set_bytes(VALUE, windows_registry::Type::Bytes, &startup_approved(on)))
+        .with_context(|| format!("setting HKCU\\{STARTUP_APPROVED}\\{VALUE}"))
+}
+
+/// The value's first byte is 2 for on and 3 for off; the rest is when it was turned off (left 0).
+const fn startup_approved(on: bool) -> [u8; 12] {
+    let mut value = [0; 12];
+    value[0] = if on { 2 } else { 3 };
+    value
+}
+
 /// Best effort: every step tolerates "already gone".
 pub fn uninstall() {
     let _ = windows_registry::CURRENT_USER.create(RUN_KEY).and_then(|key| key.remove_value(VALUE));

@@ -64,6 +64,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var diffs: [FileDiff]?
     public var locations: [Location]?
     public var options: [PermissionOption]?
+    /// permission: the bot's sandbox asks whether it may connect to a domain that isn't on its allowlist.
+    public var network: NetworkRequest?
     /// Additive notice card (its `status` is a `DecisionStatus`). Permission options retain their existing object format.
     public var decision: Bool?
     public var question: String?

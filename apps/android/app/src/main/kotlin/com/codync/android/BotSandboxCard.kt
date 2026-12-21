@@ -60,9 +60,10 @@ import kotlinx.serialization.json.jsonPrimitive
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 ValueRow("Folders it can change") { IconButton("Add folder", "plus", enabled = enabled) { picking = true } }
                 for (folder in sandbox.folders) FolderRow(folder, enabled) { store.setBotSandbox(bot, writable = sandbox.added - folder.path) }
-                Limits(sandboxGaps(state))
+                Gaps(sandboxGaps(state))
             }
         }
+        if (sandbox.inEffect == BotSandbox.Holder.Codync && sandbox.network != null) row { SandboxNetworkRows(store, bot, sandbox, enabled) }
         row {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 GroupHeading("Threads outside apps start here")
@@ -94,9 +95,9 @@ import kotlinx.serialization.json.jsonPrimitive
     }
 }
 
-@Composable private fun shown(phrase: BotSandbox.Phrase) = fill(tr(phrase.text), phrase.values)
+@Composable internal fun shown(phrase: BotSandbox.Phrase) = fill(tr(phrase.text), phrase.values)
 
-@Composable private fun GroupHeading(title: String) = Text(tr(title), style = Type.footnote.semibold, color = Palette.secondary)
+@Composable internal fun GroupHeading(title: String) = Text(tr(title), style = Type.footnote.semibold, color = Palette.secondary)
 
 /** One way to hold the bot, with a checkmark on the one in use; one that can't be picked says why. */
 @Composable private fun ChoiceRow(choice: BotSandbox.Choice, selected: Boolean, enabled: Boolean, pick: () -> Unit) {
@@ -124,18 +125,14 @@ import kotlinx.serialization.json.jsonPrimitive
     }
 }
 
-/** What the sandbox doesn't hold yet, and on this computer ([gaps]). */
-@Composable private fun Limits(gaps: List<String>) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(tr("The network isn't limited yet."), style = Type.caption, color = Palette.secondary)
-        if (gaps.isNotEmpty()) {
-            val attention = Palette.attention
-            val partly = tr("Partly supported")
-            val list = gaps.map { tr(it) }.joinToString("; ")
-            Text(buildAnnotatedString { withStyle(SpanStyle(color = attention)) { append(partly) }; append(": $list") }, style = Type.caption,
-                color = Palette.secondary)
-        }
-    }
+/** What the sandbox doesn't hold on this computer ([gaps]). */
+@Composable private fun Gaps(gaps: List<String>) {
+    if (gaps.isEmpty()) return
+    val attention = Palette.attention
+    val partly = tr("Partly supported")
+    val list = gaps.map { tr(it) }.joinToString("; ")
+    Text(buildAnnotatedString { withStyle(SpanStyle(color = attention)) { append(partly) }; append(": $list") }, style = Type.caption,
+        color = Palette.secondary)
 }
 
 @Composable private fun AppsTitle(isolated: Boolean) {

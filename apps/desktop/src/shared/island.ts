@@ -77,7 +77,7 @@ export interface IslandBot {
 export interface IslandOption {
   id: string
   label: string
-  /** allow_once | allow_always | reject_once | reject_always, or another the agent sent. */
+  /** allow_once | allow_conversation | allow_always | reject_once | reject_always, or another the agent sent. */
   kind: string
 }
 

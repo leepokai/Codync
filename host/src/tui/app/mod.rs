@@ -63,7 +63,7 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
-pub use sandbox::Folder as SandboxFolder;
+pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
@@ -263,6 +263,8 @@ pub struct App {
     pub reply: Option<String>,
     /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
     pub esc_at: Option<Instant>,
+    /// A bot's Sandbox change the host hasn't answered yet: another waits for it.
+    pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
@@ -386,6 +388,7 @@ impl App {
             error: None,
             mismatch: None,
             bots: HashMap::new(),
+            sandbox_saving: false,
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,

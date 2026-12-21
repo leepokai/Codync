@@ -191,7 +191,7 @@ async function sandbox() {
   mkdirSync(home, { recursive: true })
   // Written at every start: `headless` tells the e2e specs whether this run keeps its windows off the screen.
   const headless = Boolean(flags.cdp) && !flags.headed
-  const saveRecord = (hostPid) => writeFileSync(recordFile, `${JSON.stringify({ worktree: root, port, headless, hostPid }, null, 2)}\n`)
+  const saveRecord = (hostPid, appGroup) => writeFileSync(recordFile, `${JSON.stringify({ worktree: root, port, headless, hostPid, appGroup }, null, 2)}\n`)
   saveRecord()
 
   const host = buildHost()
@@ -279,6 +279,7 @@ async function sandbox() {
     console.log(`  sign a phone into it       npm run phone-account -- --ios <simulator udid> | --android <adb serial> --name ${name}\n`)
   }
   app = startApp(appEnv)
+  if (cdp && !windows) saveRecord(hostProcess.pid, app.child.pid)
   app.child.on('exit', (code) => stop(code ?? 0))
   app.child.on('error', (e) => {
     console.error(`Couldn't start electron-vite: ${e.message}`)

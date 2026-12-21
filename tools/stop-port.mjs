@@ -81,6 +81,19 @@ export const stopPort = async (port, log = console.log, expectedPid) => {
 
 const prefix = '.codync-dev-'
 
+// A killed supervisor cannot close Electron. On Unix dev.mjs gives electron-vite and its
+// children a dedicated process group. Check that group before signalling a DevTools listener.
+export async function stopDevTools(port, appGroup) {
+  for (const pid of listeners(port)) {
+    const group = Number(run('ps', ['-o', 'pgid=', '-p', String(pid)]).trim())
+    if (!group || group !== appGroup) {
+      if (!listeners(port).includes(pid)) continue
+      throw new Error(`DevTools port ${port} belongs to another process group.`)
+    }
+    if (!await stopPort(port, console.log, pid)) throw new Error(`Could not stop DevTools on ${port}.`)
+  }
+}
+
 /** Prefer the worktree default. Never guess between multiple named sandboxes. */
 export function sandboxOf(worktree, name, home = homedir()) {
   const matches = []
@@ -109,7 +122,9 @@ async function stopSandbox(args) {
   if (!Number.isInteger(port) || port < 19300 || port > 19399) throw new Error('Invalid sandbox port.')
   // The host exit stops Electron and its cloud. Never signal a new listener on a stale sandbox port.
   if (!await stopPort(port, console.log, hostPid ?? null)) throw new Error(`Could not stop ${name}.`)
-  if (isWorktreeAvd(avdName(name)) && await stopAvd(avdName(name))) console.log(`Stopped Android emulator ${avdName(name)}`)
+  const avd = avdName(name)
+  if (isWorktreeAvd(avd) && await stopAvd(avd)) console.log(`Stopped Android emulator ${avd}`)
+  if (box.appGroup) await stopDevTools(port + 10000, box.appGroup)
 }
 
 const main = async () => {

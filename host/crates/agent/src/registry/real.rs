@@ -3,25 +3,59 @@
 //! upstream check (`.github/workflows/agent-upstream.yml`), never on a maintainer's computer.
 
 use super::*;
-use crate::acp::Acp;
+use crate::acp::{Acp, exit_tail};
 use serde_json::json;
 
 /// The builds checked: Pi's adapter and every Python-only agent of the registry.
 const BUILDS: &[&str] = &["pi-acp", "fast-agent", "minion-code"];
 
+/// Only fixed labels may reach CI. Agent errors can include credentials, paths and prompt text.
+fn exit_category(tail: &str) -> &'static str {
+    const CAUSES: &[(&str, &str)] = &[
+        ("WinError 32]", "sharing violation"),
+        ("WinError 5]", "access denied"),
+        ("WinError 206]", "path too long"),
+        ("WinError 10048]", "address in use"),
+        ("database is locked", "database locked"),
+        ("PermissionError", "permission denied"),
+        ("FileNotFoundError", "file missing"),
+        ("FileExistsError", "file exists"),
+        ("UnicodeEncodeError", "encoding"),
+        ("UnicodeDecodeError", "decoding"),
+        ("ImportError", "import"),
+        ("ModuleNotFoundError", "missing module"),
+        ("ValidationError", "validation"),
+        ("OperationalError", "database operation"),
+        ("OSError", "OS error"),
+        ("RuntimeError", "runtime"),
+        ("Traceback (most recent call last)", "other traceback"),
+    ];
+    if tail.trim().is_empty() {
+        return "empty stderr";
+    }
+    CAUSES.iter().find(|(pattern, _)| tail.contains(pattern)).map_or("other stderr", |(_, label)| label)
+}
+
 /// How long `cmd` takes from its start to its answer to ACP `initialize` (no model is asked).
 async fn initialize(cmd: &str, cwd: &Path, env: &[(String, String)]) -> Result<Duration> {
     let began = std::time::Instant::now();
-    let (acp, _rx) = Acp::spawn(cmd, &cwd.to_string_lossy(), env)?;
+    let (acp, mut rx) = Acp::spawn(cmd, &cwd.to_string_lossy(), env).map_err(|_| anyhow!("spawn failed"))?;
     let answer = tokio::time::timeout(
         Duration::from_mins(3),
         acp.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}})),
     )
     .await;
     let elapsed = began.elapsed();
+    let result = match answer {
+        Ok(Ok(_)) => Ok(elapsed),
+        Err(_) => Err(anyhow!("initialize timed out")),
+        Ok(Err(error)) => match exit_tail(&error, &mut rx).await {
+            Some(tail) => Err(anyhow!("exited ({})", exit_category(&tail))),
+            None => Err(anyhow!("initialize failed without exit detail")),
+        },
+    };
     acp.kill().await;
-    answer.context("no answer to initialize")??;
-    Ok(elapsed)
+    result
 }
 
 /// The command a host started before #762.
@@ -48,8 +82,8 @@ async fn real_registry_builds_start_from_their_install() {
         let began = std::time::Instant::now();
         let cmd = match command(&agent, |_| {}).await {
             Ok(cmd) => cmd,
-            Err(e) => {
-                failures.push(format!("{id} ({kind:?}): install failed: {e:#}"));
+            Err(_) => {
+                failures.push(format!("{id} ({kind:?}): install failed"));
                 continue;
             }
         };
@@ -59,17 +93,16 @@ async fn real_registry_builds_start_from_their_install() {
         // Each way twice, the second timed: the first run of the old way fills npm's or uv's cache, and the second is a
         // start as a host made it every time.
         let old = old_cmd(&agent).acp();
-        let _ = initialize(&old, &cwd, &[]).await;
-        let _ = initialize(&cmd.acp(), &cwd, &[]).await;
+        let cold_old = initialize(&old, &cwd, &[]).await;
+        let cold_new = initialize(&cmd.acp(), &cwd, &[]).await;
+        println!("{id} warm-up: runner {cold_old:?}, install {cold_new:?}");
         let (new, old) = (initialize(&cmd.acp(), &cwd, &[]).await, initialize(&old, &cwd, &[]).await);
         println!(
-            "{id} {} ({kind:?}): installed in {:.1} s; initialize from the install {}, through {} {}; started as {}",
-            agent["version"],
+            "{id} ({kind:?}): installed in {:.1} s; initialize from the install {}, through {} {}",
             installed_in.as_secs_f64(),
             new.as_ref().map_or_else(|e| format!("failed: {e:#}"), |t| format!("{:.2} s", t.as_secs_f64())),
             if kind == Some(Launch::Npx) { "npx" } else { "uvx" },
             old.as_ref().map_or_else(|e| format!("failed: {e:#}"), |t| format!("{:.2} s", t.as_secs_f64())),
-            cmd.acp(),
         );
         // An agent that doesn't start the old way either (minion-code 0.1.44 exits at once) fails only its install.
         if !installed || !reused || (new.is_err() && old.is_ok()) {
@@ -79,4 +112,16 @@ async fn real_registry_builds_start_from_their_install() {
     }
     let _ = std::fs::remove_dir_all(&cwd);
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[tokio::test]
+async fn registry_exit_diagnostics_never_echo_child_output() {
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let cmd = format!(
+        r#"{python} -c "import sys; sys.stdin.readline(); sys.exit('PermissionError: [WinError 32] private')" "#
+    );
+    let error = initialize(&cmd, Path::new(env!("CARGO_MANIFEST_DIR")), &[]).await.unwrap_err();
+    assert_eq!(format!("{error:#}"), "exited (sharing violation)");
+    assert_eq!(exit_category("private"), "other stderr");
+    assert_eq!(exit_category(""), "empty stderr");
 }

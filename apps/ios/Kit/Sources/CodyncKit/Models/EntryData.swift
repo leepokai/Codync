@@ -85,6 +85,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// notice: info | error
     public var style: String?
     /// notice: a request between two bots, opening their conversation.
+    public var conversationAnchor: String?
     public var conversation: ConversationLink?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).

@@ -121,6 +121,10 @@ import kotlinx.coroutines.delay
     // holds it, paged back for while the rows loaded don't (iOS `card(for:in:)`), again once a page the chat asked for
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
+    val jump = state.conversationJump?.takeIf { it.first == bot.id }
+    LaunchedEffect(jump, historyKey(bot.id) in state.busy) {
+        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { reveal(it) }
+    }
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
     LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
     LaunchedEffect(asked, historyKey(bot.id) in state.busy) { if (asked != null && askedCard == null) store.pageToCard(bot.id, asked) }

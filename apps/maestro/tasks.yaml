@@ -147,8 +147,8 @@ onFlowComplete:
     timeout: 10000
 - assertNotVisible: "Threads"
 - assertNotVisible: "Details"
-- tapOn: "What it was told"
-- assertVisible: ".*HOLD:audit.*"
+- assertVisible: ".*From ${output.bot.name}.*"
+- assertNotVisible: ".*HOLD:audit.*"
 # The thread's box takes files, as the chat's does.
 - assertVisible: "Add files"
 # A message written while the task's turn runs waits over the composer, where Remove takes it back.

@@ -1,6 +1,6 @@
 # Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): the
 # question of a delegated thread leaves a row in the bot's chat that opens their conversation, which leads on to the
-# thread, the chat's answer there says "From the chat", and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
+# thread, the answer there links back to the named bot, and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
 # card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
@@ -30,7 +30,7 @@ onFlowComplete:
 - takeScreenshot: thread-sources-conversation
 - tapOn: ".*From thread Keep it ${output.run}.*"
 - extendedWaitUntil:
-    visible: ".*From the chat.*"
+    visible: ".*From ${output.bot.name}.*"
     timeout: 20000
 - runScript:
     file: thread-sources.js

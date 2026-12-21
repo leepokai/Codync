@@ -704,6 +704,7 @@ export interface ToolLabel {
 }
 
 export interface EntryData {
+  conversationAnchor?: string
   conversation?: ConversationLink
   conclusion?: Conclusion
   foldable?: boolean

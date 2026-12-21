@@ -90,6 +90,7 @@ fun List<Entry>.joinedBy(entry: Entry): Boolean =
     !entry.conversationId.isNullOrEmpty() && firstOrNull()?.conversationId == entry.conversationId && lastOrNull()?.conclusion == null
 
 /** The conversation this notice leads to, null for any other entry: a message of it, or what it settled on. */
+val Entry.conversationAnchor: String? get() = data.word("conversationAnchor")
 val Entry.conversationId: String? get() = conversationLink?.id ?: conclusion?.conversation
 
 private fun JsonObject.word(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull

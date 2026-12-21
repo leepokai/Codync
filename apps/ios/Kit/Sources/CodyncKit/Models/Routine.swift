@@ -1,5 +1,12 @@
 import Foundation
 
+/// What a routine waits for: `agent`'s id, its `name`, and what the user has to do (`sign_in`, `install`).
+public struct RoutineSetupNeed: Codable, Hashable, Sendable {
+    public var agent: String
+    public var name: String
+    public var setup: String
+}
+
 public struct Routine: Codable, Identifiable, Hashable, Sendable {
     public var id: String
     public var botId: String
@@ -15,6 +22,15 @@ public struct Routine: Codable, Identifiable, Hashable, Sendable {
     public var lastError: String?
     /// The folder its runs work in, each in a thread of its own; nil = the bot's folder.
     public var folder: String?
+    /// Its agent needs the user (a sign-in, an install): its scheduled runs wait until that agent works.
+    public var needsSetup: RoutineSetupNeed?
+
+    /// A routine waiting for its agent: the line saying so, untranslated with its `{agent}` filled in by `tr`.
+    public func waitingLine(_ tr: (String) -> String = { $0 }) -> String? {
+        guard let needsSetup else { return nil }
+        let text = needsSetup.setup == "install" ? "Waiting for {agent} to be installed" : "Waiting for {agent} sign-in"
+        return tr(text).replacingOccurrences(of: "{agent}", with: needsSetup.name)
+    }
 
     /// A run's time limit when none is set (seconds).
     public static let defaultTimeout = 3600

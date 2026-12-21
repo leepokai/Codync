@@ -1,14 +1,13 @@
 import type { Bot, BotDraft } from '@shared/models'
-import { GROUP, NEAR_USAGE, PAUSE, SLOW, WITHOUT_YOU, shown, type Limit, type LimitSpec } from '@shared/limits'
+import { AGENT_MESSAGING, GROUP, NEAR_USAGE, PAUSE, SLOW, WITHOUT_YOU, shown, type Limit, type LimitSpec } from '@shared/limits'
 import { fill } from '@shared/fill'
 import { useEffect, useState } from 'react'
 import { CardSection, Reveal, SegmentedChoice, Stepper, ValueRow } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
-import { Text } from '../../components/Text'
 import { SEEDED_THREADS } from '@shared/work'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { SwitchRow } from './parts'
+import { GroupLabel, SwitchRow } from './parts'
 
 type Set = <K extends keyof BotDraft>(key: K, value: BotDraft[K]) => void
 
@@ -23,7 +22,8 @@ export function LimitsSection({ draft, saved, set }: { draft: BotDraft; saved: B
   const without = shown(WITHOUT_YOU, saved.limits)
   const usage = saved.slowNearLimit !== null || saved.pauseNearLimit !== null || near.length > 0
   const threads = saved.maxThreads !== null
-  if (!threads && !usage && without.length === 0) return null
+  const messaging = saved.agentMessaging !== null
+  if (!threads && !usage && without.length === 0 && !messaging) return null
   const setLimit = (key: string, limit: Limit) => set('limits', { ...draft.limits, [key]: limit })
   return (
     <CardSection title="Limits" fold="bot.limits">
@@ -49,8 +49,17 @@ export function LimitsSection({ draft, saved, set }: { draft: BotDraft; saved: B
         />
       ) : null}
       {near.map((spec) => <LimitRow key={spec.key} spec={spec} limit={limitOf(draft, saved, spec.key)} set={setLimit} />)}
-      {without.length ? <GroupLabel title="Work without you" /> : null}
+      {without.length || messaging ? <GroupLabel title="Work without you" /> : null}
       {without.map((spec) => <LimitRow key={spec.key} spec={spec} limit={limitOf(draft, saved, spec.key)} set={setLimit} />)}
+      {/* Only for an agent with its own session messaging Codync can close (its bot says). */}
+      {messaging ? (
+        <SwitchRow
+          title={AGENT_MESSAGING.title}
+          detail={AGENT_MESSAGING.detail}
+          on={draft.agentMessaging ?? saved.agentMessaging ?? false}
+          onChange={(on) => set('agentMessaging', on)}
+        />
+      ) : null}
     </CardSection>
   )
 }
@@ -109,12 +118,6 @@ export function GroupLimitsSection({ limits, saved, set }: { limits: Record<stri
       {specs.map((spec) => <LimitRow key={spec.key} spec={spec} limit={limitOf({ limits }, saved, spec.key)} set={set} />)}
     </CardSection>
   )
-}
-
-/** A group of brakes' heading inside the card. */
-function GroupLabel({ title }: { title: string }) {
-  const tr = useTr()
-  return <Text as="div" size="footnote" weight="semibold" tone="secondary">{tr(title)}</Text>
 }
 
 /** One limit of the host's `limits` map. */

@@ -306,13 +306,18 @@ class FallbacksTest {
         assertEquals(Login("claude", "w"), agents.loginSeats(Login("codex"), "Default", "New")[1].login)
     }
 
-    @Test fun `a chat's box leaves out a default login waiting on a sign-in, unless it's in use`() {
+    @Test fun `a default login that isn't there is left out, unless it's in use, and an agent without a login with it`() {
         val claude = AgentBackend("claude", "Claude", signedIn = false,
             loginProfiles = listOf(LoginProfile("w", "Work", signedIn = true), LoginProfile("x", signedIn = false)))
-        assertEquals(listOf<String?>("w"), claude.readyLogins(Login("codex")))
-        assertEquals(listOf<String?>("w", "x"), claude.readyLogins(Login("claude", "x")))
-        assertEquals(null, claude.readyLogins(Login("claude")))
-        assertEquals(null, claude.copy(signedIn = true).readyLogins(Login("codex")))
+        fun logins(agent: AgentBackend, on: Login) = listOf(agent).loginSeats(on, "Default", "New").map { it.login.loginProfile }
+        assertEquals(listOf<String?>("w"), logins(claude, Login("codex")))
+        assertEquals(listOf<String?>("w", "x"), logins(claude, Login("claude", "x")))
+        assertEquals(listOf(null, "w"), logins(claude, Login("claude")))
+        assertEquals("the host decides", listOf(null, "w"), logins(claude.copy(defaultLogin = true), Login("codex")))
+        val dirac = AgentBackend("dirac", "Dirac", available = true, defaultLogin = false, loginProfiles = emptyList())
+        assertEquals(emptyList<String?>(), logins(dirac, Login("claude")))
+        assertEquals(listOf<String?>(null), logins(dirac, Login("dirac")))
+        assertEquals(emptyList<FallbackChoice>(), addChoices(listOf(dirac), Fallback("claude"), listOf(Fallback("claude"))) { null })
     }
 
     @Test fun `plus offers a login the chain has again on a model it doesn't run, until its models run out`() {

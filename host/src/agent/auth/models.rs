@@ -1,6 +1,6 @@
 //! The models an agent offers, read from a session it opens for that alone.
 
-use super::{Started, probe_dir, start_downloaded};
+use super::{Started, agent::start_for_models, probe_dir};
 use crate::LockExt;
 use anyhow::{Result, bail};
 use codync_agent::acp::Incoming;
@@ -57,7 +57,7 @@ impl std::error::Error for TimedOut {}
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
-    let Started { acp, mut inbox, report, .. } = start_downloaded(&hub.store, backend, login_profile).await?;
+    let Started { acp, mut inbox, report, .. } = start_for_models(&hub.store, backend, login_profile).await?;
     crate::analytics::agent_server_started(hub, backend, report);
     let result = tokio::time::timeout(Duration::from_mins(1), async {
         let request = acp.request("session/new", json!({"cwd": probe_dir(), "mcpServers": []}));
@@ -128,7 +128,7 @@ mod tests {
         assert_eq!(ids(json!([{"id": "plan", "name": "Plan"}])), ["plan"], "its own modes stay its only ones");
     }
 
-    /// A registry agent nobody installed or used stays so, whichever way its build comes (an archive, npx, uvx): its
+    /// A registry agent nobody installed or used stays so, whichever way its build comes (an archive, npm, uv): its
     /// model list says it isn't installed, without fetching or running it. One a bot runs on still lists its models.
     #[cfg(unix)]
     #[tokio::test]
@@ -140,11 +140,23 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let ran = dir.join("ran");
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/models_agent.py");
-        // Stand-ins for both runners: each leaves `ran` behind, then is an agent.
-        for runner in ["npx", "uvx"] {
-            let script = format!("#!/bin/sh\ntouch '{}'\nexec python3 '{}'\n", ran.display(), fixture.display());
-            std::fs::write(dir.join(runner), script).unwrap();
-            std::fs::set_permissions(dir.join(runner), std::fs::Permissions::from_mode(0o755)).unwrap();
+        // Stand-ins for both installers: each leaves `ran` behind. uv's then installs the agent as its build's command
+        // (`uv tool install -- <package>` puts it in `$UV_TOOL_BIN_DIR`); npm's fails, as no bot runs on that one.
+        let agent_script = format!("#!/bin/sh\nexec python3 '{}'\n", fixture.display());
+        let installers = [
+            ("npm", "exit 1".to_owned()),
+            (
+                "uv",
+                format!(
+                    "mkdir -p \"$UV_TOOL_BIN_DIR\"\nprintf '%s' '{agent_script}' > \"$UV_TOOL_BIN_DIR/codync-probe-only\"\n\
+                     chmod +x \"$UV_TOOL_BIN_DIR/codync-probe-only\""
+                ),
+            ),
+        ];
+        for (installer, then) in installers {
+            let script = format!("#!/bin/sh\ntouch '{}'\n{then}\n", ran.display());
+            std::fs::write(dir.join(installer), script).unwrap();
+            std::fs::set_permissions(dir.join(installer), std::fs::Permissions::from_mode(0o755)).unwrap();
         }
         // The lookup finds the stand-ins, and the launch runs them rather than the computer's own.
         let path = format!("{}:{}", dir.display(), std::env::var("PATH").unwrap_or_default());
@@ -167,7 +179,8 @@ mod tests {
         let search_path = codync_agent::backends::TestSearchPath::set(dir.clone());
         let mut answers = Vec::new();
         for id in ["probe-only-archive", "probe-only-npx", "probe-only-uvx"] {
-            answers.push((id, models(&hub, id, None).await.map_err(|e| e.to_string())));
+            let answer = models(&hub, id, None).await.map_err(|e| e.to_string());
+            answers.push((id, answer, data.join("agents").join(id).exists()));
         }
         let ran_unused = ran.exists();
         let bot = json!({"id": "uses-uvx", "name": "b", "backend": "probe-only-uvx", "cwd": dir});
@@ -179,19 +192,25 @@ mod tests {
         let ran_unused = ran_unused || ran.exists();
         // What its first start on it notes (`auth/used.rs`).
         hub.store.kv_set("agent.used.probe-only-uvx", "1").unwrap();
+        // Usage permits a model refresh, but never a download during a new bot's sign-in check.
+        let check = super::super::start_downloaded(&hub.store, "probe-only-uvx", None).await;
+        let ran_during_check = ran.exists();
         let used = models(&hub, "probe-only-uvx", None).await;
         drop(search_path);
         std::fs::remove_file(data.join("registry.json")).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
 
-        for (id, answer) in answers {
+        let _ = std::fs::remove_dir_all(data.join("agents").join("probe-only-uvx"));
+        for (id, answer, installed) in answers {
             assert_eq!(
                 answer.unwrap_err(),
                 format!("{id} isn't installed yet: Codync downloads it the first time a bot starts on it")
             );
-            assert!(!data.join("agents").join(id).exists(), "{id}: nothing was installed");
+            assert!(!installed, "{id}: nothing was installed");
         }
-        assert!(!ran_unused, "neither npx nor uvx ran");
+        assert!(!ran_unused, "neither npm nor uv ran");
+        assert!(!ran_during_check, "a past launch must not let the sign-in check run uv");
+        assert!(check.is_err_and(|e| e.is::<super::super::agent::NotDownloaded>()));
         assert!(configured.is_err(), "a bot that never started on it hasn't installed it");
         assert!(changed.is_err(), "a session says nothing of the agent a running host's bot is on");
         assert_eq!(used.unwrap()["models"][0]["id"], "default-flash", "a bot runs on it");

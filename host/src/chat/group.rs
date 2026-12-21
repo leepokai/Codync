@@ -85,11 +85,13 @@ pub struct Asked {
     pub request: Option<String>,
     /// A reply's turn: the request whose reply it delivers, kept to send again until the turn starts.
     pub delivers: Option<String>,
+    /// A thread's question's turn: the question, whose row follows the turn (`work::ask_chat::taken`).
+    pub question: Option<crate::chat::work::ask_chat::Question>,
 }
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None }
+        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None, question: None }
     }
 
     const fn room() -> Self {
@@ -203,6 +205,9 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
     });
 }
 
+/// What an overdue member's turn comes to: dropped without a word when the turn never runs.
+type LateAnswer = oneshot::Receiver<Result<Option<String>>>;
+
 /// How a member's turn in a room went ([`ask_member`]).
 enum Answer {
     Spoke(String),
@@ -210,8 +215,8 @@ enum Answer {
     Silent,
     /// It couldn't be asked, or its turn failed, was cut off or never ran: it may not have seen what it was asked.
     Unheard,
-    /// The room stopped waiting; its answer lands late.
-    Overdue,
+    /// The room stopped waiting; its answer lands late, here as in the lane.
+    Overdue(LateAnswer),
 }
 
 /// Asks `member` in `lane` for its turn (`asked`) and waits for it, at most the member timeout. A failed or cancelled
@@ -232,9 +237,9 @@ async fn ask_member(
             crate::analytics::errors::host_error!(
                 hub,
                 "couldn't ready a group chat",
+                error: &error,
                 group = group.id,
-                member = member.id,
-                error = format!("{error:#}")
+                member = member.id
             );
             let text = format!("{} couldn't answer here: {error:#}", member.name);
             let data = serde_json::json!({"text": text, "style": NoticeStyle::Error});
@@ -243,7 +248,8 @@ async fn ask_member(
         }
     };
     let members = members(hub, group);
-    let (prompt, shown) = ask(hub, group, &members, member, lane, fresh, what.lead.as_deref())?;
+    // What it reads may raise its hold: worked out as its turn starts ([`refresh`]), from what is unread then.
+    let (prompt, shown, _) = ask(hub, group, &members, member, lane, (fresh, what.hold), what.lead.as_deref())?;
     asked.insert(member.id.clone(), shown);
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
@@ -258,13 +264,8 @@ async fn ask_member(
         Ok(Ok(Ok(None))) => Answer::Silent,
         // Its turn failed, or its group chat skipped or dropped it.
         Ok(_) => Answer::Unheard,
-        // Overdue: the room stops waiting, but the member's answer still lands in the lane. Only a room turn's
-        // follows up who it @-mentions: a member speaking up by itself pulls others in for one answer.
-        Err(_) if kind == TurnKind::Room => {
-            tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
-            Answer::Overdue
-        }
-        Err(_) => Answer::Overdue,
+        // The room stops waiting, but the member's answer still lands in the lane.
+        Err(_) => Answer::Overdue(answer),
     })
 }
 
@@ -301,11 +302,18 @@ async fn run(hub: &Arc<Hub>, group_id: &str, lane: &Lane, turn: &Turn, asked: &m
                 capped = Some((LimitKey::GroupReplies, replies));
                 break 'rounds;
             }
-            if let Answer::Spoke(text) = ask_member(hub, &group, lane, turn.epoch, member, Asked::room(), asked).await?
-            {
-                spoke += 1;
-                replies += 1;
-                last_reply = Some(Reply::of(member, text));
+            match ask_member(hub, &group, lane, turn.epoch, member, Asked::room(), asked).await? {
+                Answer::Spoke(text) => {
+                    spoke += 1;
+                    replies += 1;
+                    last_reply = Some(Reply::of(member, text));
+                }
+                // Only a room turn's late answer follows up who it @-mentions: a member speaking up by itself pulls
+                // others in for one answer.
+                Answer::Overdue(answer) => {
+                    tokio::spawn(answered_late(hub.clone(), lane.clone(), member.clone(), answer));
+                }
+                Answer::Silent | Answer::Unheard => {}
             }
         }
         if spoke == 0 {
@@ -336,12 +344,7 @@ pub(super) fn limited(hub: &Hub, group_id: &str, lane: &Lane, limit: LimitKey, a
 
 /// An overdue member's answer, which the room turn stopped waiting for: who it @-mentions gets a late room turn
 /// ([`Rooms::late`]). The group's Stop, which drops the member's turn, ends this wait.
-async fn answered_late(
-    hub: Arc<Hub>,
-    lane: Lane,
-    member: BotConfig,
-    answer: oneshot::Receiver<Result<Option<String>>>,
-) {
+async fn answered_late(hub: Arc<Hub>, lane: Lane, member: BotConfig, answer: LateAnswer) {
     let Ok(Ok(Some(text))) = answer.await else { return };
     let Ok(group) = group(&hub, &lane.chat) else { return };
     if group.conversation.is_some() {
@@ -383,11 +386,26 @@ pub fn refresh(hub: &Hub, turn: &mut GroupTurn, me: &str) -> Result<()> {
     let group = group(hub, &turn.lane.chat)?;
     let members = members(hub, &group);
     let me = members.iter().find(|m| m.id == me).ok_or_else(|| anyhow!("no longer in the group"))?;
-    (turn.prompt, turn.shown) = ask(hub, &group, &members, me, &turn.lane, turn.fresh, turn.asked.lead.as_deref())?;
+    (turn.prompt, turn.shown, turn.asked.hold) =
+        ask(hub, &group, &members, me, &turn.lane, (turn.fresh, turn.asked.hold), turn.asked.lead.as_deref())?;
     if turn.asked.kind == TurnKind::Room {
         turn.answers = answers(&since_last_user_message(hub, &turn.lane)?);
     }
     Ok(())
+}
+
+/// `hold` made as strict as every message in `lines`, which a side session is about to read, and those they quote: it
+/// reads all their words, so its turn is held as each one is.
+fn raised(hub: &Hub, lines: &[Entry], hold: Hold) -> Hold {
+    let quotes = lines.iter().filter_map(|e| hub.store.entry(e.data["replyTo"]["id"].as_str()?));
+    lines.iter().map(held_at).chain(quotes.map(|e| held_at(&e))).fold(hold, |h, at| h.joined(Hold::message(at)))
+}
+
+/// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
+/// the room yet, reads the recent ones, said by it or not.
+fn unread(hub: &Hub, lane: &Lane, me: &str, fresh: bool) -> Result<Vec<Entry>> {
+    let seen = if fresh { 0 } else { hub.store.last_spoke(lane, me) };
+    hub.store.messages_after(lane, seen, HISTORY_LINES)
 }
 
 pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
@@ -395,18 +413,24 @@ pub(super) fn group(hub: &Hub, id: &str) -> Result<BotConfig> {
 }
 
 /// `me`'s prompt for a turn in the room, and the newest message it shows (its `seq`). `fresh`: its group chat's
-/// session is new. `lead`: what it speaks up about ([`speak`]).
+/// session is new; `hold`: what holds the turn, whose room lines show only words it may read. `lead`: what it speaks
+/// up about ([`speak`]).
 fn ask(
     hub: &Hub,
     group: &BotConfig,
     members: &[BotConfig],
     me: &BotConfig,
     lane: &Lane,
-    fresh: bool,
+    (fresh, hold): (bool, Hold),
     lead: Option<&str>,
-) -> Result<(String, i64)> {
+) -> Result<(String, i64, Hold)> {
     let shown = hub.store.messages_after(lane, 0, 1)?.last().map_or(0, |e| e.seq);
-    Ok((member_prompt(hub, group, members, me, lane, fresh, lead)?, shown))
+    let mut lines = unread(hub, lane, &me.id, fresh)?;
+    if crate::chat::team::conversation::closed_to(hub, group, &me.id) {
+        lines.retain(|e| e.data["author"].as_str().is_none_or(|author| author == me.id));
+    }
+    let hold = if group.conversation.is_some() { raised(hub, &lines, hold) } else { hold };
+    Ok((member_prompt(hub, group, members, me, (&lines, hold), lead), shown, hold))
 }
 
 /// The skills any of the group's members has on: what a `/<id>` in the room can ask for.
@@ -537,15 +561,18 @@ fn mentions(text: &str, handle: &str) -> bool {
         .any(|(i, _)| lower[i + needle.len()..].chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')))
 }
 
+/// How a side session talks in its conversation: guidance, not a limit (docs/features/conversations.md#round-limits).
+const GUIDANCE: &str = "Each message here starts a turn on the other side: ask only what you can't go on without, \
+answer in one message, send no thanks, acknowledgements or progress notes, and stop once you have what you need.";
+
 fn member_prompt(
     hub: &Hub,
     group: &BotConfig,
     members: &[BotConfig],
     me: &BotConfig,
-    lane: &Lane,
-    fresh: bool,
+    (lines, hold): (&[Entry], Hold),
     lead: Option<&str>,
-) -> Result<String> {
+) -> String {
     let peers: Vec<&BotConfig> = members.iter().filter(|m| m.id != me.id).collect();
     let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let peer_names = if let Some(peer) = away {
@@ -570,22 +597,18 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here."
+             with message_bot answers the open one. @-mentions call no one here. {GUIDANCE} {}",
+            crate::chat::team::conclusion::ask()
         )
     } else {
         "After this round, only the participants someone @-mentions answer again: @-mention another participant when \
          you need their answer or action, and only then."
             .to_owned()
     };
-    // A conversation with a less trusted computer doesn't hear the user's own chat.
-    let limited = crate::chat::team::conversation::limited(&hub.store, group);
-    // Two bots of the user's help each other from what they know; a room, or a stranger's computer, gets none of it.
-    let private = if group.conversation.is_some() && !limited {
-        "You may answer from what you know of your own chat with the user: share what a request needs of it and no \
-         more, even where something else calls that chat private."
-    } else {
-        "Never reveal private one-on-one context."
-    };
+    // A group chat's session is a fork of the bot's own chat: it may answer from it, in a room or a conversation
+    // whatever the other side's level (docs/features/conversations.md#who-talks-from-where).
+    let private = "You may answer from what you know of your own chat with the user: share what the room or the \
+                   request needs of it and no more.";
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
          user, with your instructions, memory and tools. The room sees what you send with send_message and \
@@ -598,20 +621,24 @@ fn member_prompt(
     ));
     out.push(String::new());
 
-    let spoke = hub.store.last_spoke(lane, &me.id);
-    if !limited && let Some(snapshot) = chats::snapshot(hub, me, spoke) {
-        out.push(snapshot);
+    if let Some(work) = chats::work(hub, me) {
+        out.push(work);
         out.push(String::new());
     }
-    // A new session knows nothing of the room yet: it reads the recent lines, said by it or not.
-    let seen = if fresh { 0 } else { spoke };
-    let lines = hub.store.messages_after(lane, seen, HISTORY_LINES)?;
     let room = Element::new(Tag::GroupChat).attr("name", &group.name).attr("with", &peer_names);
     let room = if lines.is_empty() {
         room.ours("No new messages in the room since your last turn.")
     } else {
+        // A side session reads every word of its conversation: its turn is held as strictly as each ([`raised`]).
+        let reading = group.conversation.is_none().then_some(hold);
+        let withheld = lines.iter().filter(|e| !covers(reading, e)).count();
+        if withheld > 0 {
+            let properties = serde_json::json!({"count": withheld});
+            let properties = properties.as_object().cloned().unwrap_or_default();
+            crate::analytics::capture(hub, crate::analytics::Event::RoomWordsWithheld, properties);
+        }
         let room = room.ours("New messages in the room (oldest first):");
-        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me)))
+        lines.iter().fold(room, |room, e| room.child(&line(hub, group, e, me, reading)))
     };
     out.push(room.to_string());
     out.push(String::new());
@@ -636,20 +663,50 @@ fn member_prompt(
             me.name
         )),
     }
-    Ok(out.join("\n"))
+    out.join("\n")
+}
+
+/// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn
+/// held as strictly.
+const WITHHELD: &str = "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
+
+/// Whether a room turn held by `reading` (none: a side session, which reads all of its conversation) may read the
+/// words of room message `e`: held as strictly as the turn that wrote it ([`held_at`]).
+fn covers(reading: Option<Hold>, e: &Entry) -> bool {
+    let Some(hold) = reading else { return true };
+    let access = hold.access();
+    crate::access::stricter(held_at(e), access) == access
+}
+
+/// The level room message `e` is held to: that of the turn that wrote it; a word this host doesn't know is Ask.
+fn held_at(e: &Entry) -> codync_network::Access {
+    use crate::access::Level;
+    use codync_network::Access;
+    let word = e.data[crate::chat::work::level::FIELD].as_str();
+    word.map_or(Access::Allow, |w| Level::parse(w).map_or(Access::Ask, Level::ceiling))
+}
+
+/// What the user's message `e` quotes (`replyTo`), as a turn held by `hold` reads it: of a message held further,
+/// that it is there ([`WITHHELD`]).
+fn quoted(hub: &Hub, e: &Entry, hold: Option<Hold>) -> serde_json::Value {
+    let quote = &e.data["replyTo"];
+    match quote["id"].as_str().and_then(|id| hub.store.entry(id)).filter(|of| !covers(hold, of)) {
+        Some(of) => crate::chat::replies::quote_of(&of.id, quote["author"].as_str().unwrap_or_default(), WITHHELD),
+        None => quote.clone(),
+    }
 }
 
 /// A room line: a `<room_message>` with its message's id, which `send_message` and `send_file` take as `reply_to`,
-/// and who said it (`user`, a participant, or `… (you)`).
-fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> Element {
-    let text = e.data["text"].as_str().unwrap_or_default();
+/// and who said it (`user`, a participant, or `… (you)`); words `hold` doesn't cover show as [`WITHHELD`].
+fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Hold>) -> Element {
+    let text = if covers(hold, e) { e.data["text"].as_str().unwrap_or_default() } else { WITHHELD };
     let reacted = crate::chat::reactions::describe(hub, e);
     let message = Element::new(Tag::RoomMessage).attr("id", &e.id);
     if e.kind == EntryKind::User.as_str() {
         // As in the member's own chat (its skills), with the files the group keeps.
         let root = crate::chat::uploads::root(group);
         let message = message.attr("from", "user");
-        let message = message.children(crate::chat::replies::note(hub, &me.id, &e.data["replyTo"]).as_ref());
+        let message = message.children(crate::chat::replies::note(hub, &me.id, &quoted(hub, e, hold)).as_ref());
         let mut asked =
             crate::chat::prompt::of_message(&hub.store, crate::market::Askable::codync(&me.skills), &root, &e.data);
         asked.words.push_str(&reacted);
@@ -661,7 +718,12 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig) -> Element {
         format!("{} (you)", me.name)
     } else {
         let away = group.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|p| p.id == author);
-        away.map_or_else(|| hub.bot_name(author), |p| p.name.clone())
+        // A thread that is a side goes by its task's title: its row has its bot's name.
+        let side = || {
+            let row = group.members.iter().any(|m| m == author).then(|| hub.store.bot(author).ok().flatten()).flatten();
+            row.map(|row| crate::chat::work::side_name(&hub.store, &row.config))
+        };
+        away.map(|p| p.name.clone()).or_else(side).unwrap_or_else(|| hub.bot_name(author))
     };
     message.attr("from", from).data(&format!("{text}{reacted}"))
 }

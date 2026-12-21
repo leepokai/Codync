@@ -3,15 +3,23 @@
 use super::{Inner, locked};
 use crate::roster::Role;
 use crate::types::{Address, Peer};
-use crate::wire::Agent;
+use crate::wire::{Agent, Edition, Offer};
 use anyhow::{Result, anyhow, bail};
 use iroh::EndpointId;
 
 /// What a computer offered when it last answered, and whether the last try got through.
-#[derive(Clone, PartialEq, Eq)]
 pub(super) struct Seen {
     agents: Vec<Agent>,
+    /// Which of its offers `agents` is, when it said.
+    edition: Option<Edition>,
     answered: bool,
+}
+
+impl Seen {
+    /// Whether what is kept comes after `offer`, of the same start of that computer.
+    fn newer_than(&self, offer: &Offer) -> bool {
+        self.edition.as_ref().zip(offer.edition.as_ref()).is_some_and(|(k, o)| k.run == o.run && k.count > o.count)
+    }
 }
 
 /// The computer name an address uses for this one before it is in a network.
@@ -44,16 +52,19 @@ fn bounded(agents: Vec<Agent>) -> Vec<Agent> {
 }
 
 impl Inner {
-    /// Notes that `id` answered with `agents`, or (`None`) that it didn't.
-    pub(super) fn saw(&self, id: EndpointId, agents: Option<Vec<Agent>>) {
+    /// Notes that `id` answered with `offer`, or (`None`) that it didn't. An offer older than the one kept (two hellos
+    /// at once can arrive the other way round) says only that it answers.
+    pub(super) fn saw(&self, id: EndpointId, offer: Option<Offer>) {
         let mut seen = locked(&self.seen);
-        let changed = if let Some(agents) = agents {
-            let now = Seen { agents: bounded(agents), answered: true };
-            seen.insert(id, now.clone()).is_none_or(|before| before != now)
-        } else {
-            let heard = seen.entry(id).or_insert(Seen { agents: Vec::new(), answered: false });
-            std::mem::replace(&mut heard.answered, false)
-        };
+        let heard = seen.entry(id).or_insert(Seen { agents: Vec::new(), edition: None, answered: false });
+        let answered = offer.is_some();
+        let mut changed = std::mem::replace(&mut heard.answered, answered) != answered;
+        if let Some(offer) = offer.filter(|o| !heard.newer_than(o)) {
+            let agents = bounded(offer.agents);
+            changed |= heard.agents != agents;
+            heard.agents = agents;
+            heard.edition = offer.edition;
+        }
         drop(seen);
         if changed {
             self.changed.send_replace(());
@@ -124,7 +135,10 @@ impl Inner {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Node;
+    use super::super::testing::agent;
     use super::*;
+    use crate::types::Connector;
     use crate::wire::AgentKind;
 
     #[test]
@@ -140,5 +154,38 @@ mod tests {
         assert_eq!(kept[1].id, "bot-0");
         assert!(kept[1].name.len() <= MAX_AGENT_NAME && kept[1].name.chars().all(|c| c == 'é'));
         assert_eq!(kept[1].about.len(), MAX_ABOUT);
+    }
+
+    #[tokio::test]
+    async fn an_older_offer_that_arrives_late_does_not_undo_a_newer_one() {
+        let dir = std::env::temp_dir().join(format!("codync-network-offers-{}", crate::wire::random_hex(8)));
+        let (node, _inbox) = Node::start(&dir, &Connector::Private).await.expect("start an isolated node");
+        let desk = iroh::SecretKey::generate().public();
+        let offer = |run: &str, count: u64, ids: &[&str]| {
+            let agents = ids.iter().map(|id| agent(id).0).collect();
+            Some(Offer { agents, edition: Some(Edition { run: run.into(), count }) })
+        };
+        let kept = || -> Vec<String> { locked(&node.inner.seen)[&desk].agents.iter().map(|a| a.id.clone()).collect() };
+        node.inner.saw(desk, offer("a", 4, &["reviewer"]));
+        node.inner.saw(desk, None);
+        node.inner.saw(desk, offer("a", 3, &[]));
+        assert_eq!(kept(), ["reviewer"], "the late answer is the older one");
+        assert!(locked(&node.inner.seen)[&desk].answered, "it still says the computer answers");
+        node.inner.saw(desk, offer("a", 5, &[]));
+        assert!(kept().is_empty(), "a newer offer of none");
+        node.inner.saw(desk, offer("b", 0, &["coder"]));
+        assert_eq!(kept(), ["coder"], "a restarted computer counts from the beginning");
+        node.inner.saw(desk, Some(Offer { agents: vec![agent("lead").0], edition: None }));
+        assert_eq!(kept(), ["lead"], "an older version doesn't count");
+        node.shutdown().await;
+        std::fs::remove_dir_all(dir).expect("remove isolated state");
+    }
+
+    /// Versions before editions send and read hellos without one.
+    #[test]
+    fn an_offer_reads_with_and_without_its_edition() {
+        let old: Offer = serde_json::from_value(serde_json::json!({"agents": []})).expect("an older hello");
+        assert!(old.edition.is_none());
+        assert_eq!(serde_json::to_value(old).expect("JSON"), serde_json::json!({"agents": []}));
     }
 }

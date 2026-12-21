@@ -78,12 +78,21 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     assert!(history["entries"].as_array().unwrap().is_empty(), "{history}");
     let change = json!({"file": "MEMORY.md", "old": "short", "new": "long"});
     let refused = host.tool_refused(&auto, "edit_memory", change).await;
-    assert!(refused.contains("Only in a turn the user started"), "{refused}");
+    assert!(refused.contains("Only in your own chat with the user can memory lose or change a line"), "{refused}");
     let secret = json!({"file": "MEMORY.md", "append": "- The Wi-Fi password is hunter22"});
-    assert!(host.tool_refused(&auto, "edit_memory", secret).await.contains("never stored"));
+    let refused = host.tool_refused(&auto, "edit_memory", secret).await;
+    assert!(refused.contains("looks like a secret (password)") && !refused.contains("hunter22"), "{refused}");
+    // Put together here, so the repository's own gitleaks hook doesn't flag this file.
+    let pat = format!("{}{}", "ghp_", "R8xK2mP9qL4vN7wT3yH6jB1cF5dG0sA2eZ8u");
+    let github = json!({"file": "MEMORY.md", "append": format!("- CI token {pat}")});
+    let refused = host.tool_refused(&auto, "edit_memory", github).await;
+    assert!(refused.contains("looks like a secret (github-pat)") && !refused.contains(&pat), "{refused}");
+    // Words about secrets hold none: they save.
+    let plain = json!({"file": "MEMORY.md", "append": "- API key renewal is due on 2027-01-15"});
+    assert_eq!(host.tool(&auto, "edit_memory", plain).await["status"], "saved");
     assert_eq!(
         host.tool(&auto, "read_memory", json!({"file": "MEMORY.md"})).await["content"],
-        "- Prefers short replies\n"
+        "- Prefers short replies\n- API key renewal is due on 2027-01-15\n"
     );
     let found = host.tool(&auto, "search_memory", json!({"query": "short"})).await;
     assert_eq!(found["results"][0]["file"], "MEMORY.md");
@@ -112,7 +121,7 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     assert_eq!(texts(&host, &bot, false).await, ["Likes green tea"]);
     let found = host.tool(&bot, "search_memory", json!({"query": "green tea"})).await;
     assert!(found["results"][0]["source"].is_string(), "learned from that message: {found}");
-    // There MEMORY.md may pass its cap: what the user asks to remember is never turned away for space.
+    // MEMORY.md may pass its recommended size: a write is never turned away for space.
     let over = json!({"file": "MEMORY.md", "shared": true, "content": filler(5, 99)});
     assert_eq!(host.tool(&bot, "edit_memory", over).await["status"], "saved");
 
@@ -133,9 +142,11 @@ async fn a_bot_keeps_its_memory_and_only_the_users_own_turn_changes_it() {
     let refused = host.tool_refused(&bot, "edit_memory", back).await;
     assert!(refused.contains("had this forgotten"), "{refused}");
 
-    // Outside it, a MEMORY.md past its cap takes nothing more: that goes in a note until dreaming tidies it.
+    // Outside it too, a MEMORY.md past its size takes the line, with a warning to move detail into notes.
     let movie = json!({"file": "MEMORY.md", "shared": true, "append": "- Favourite film is Spirited Away"});
-    assert!(host.tool_refused(&bot, "edit_memory", movie).await.contains("has no room"));
+    let saved = host.tool(&bot, "edit_memory", movie).await;
+    assert_eq!((&saved["status"], &saved["warnings"]), (&json!("saved"), &json!(["full"])), "{saved}");
+    assert!(saved["note"].as_str().unwrap().contains("move detail into notes"), "{saved}");
     let film = "---\ndescription: Films the user loves\n---\n- Spirited Away\n";
     let note = json!({"file": "films/favourites.md", "shared": true, "content": film});
     assert_eq!(host.tool(&bot, "edit_memory", note).await["status"], "saved");
@@ -326,9 +337,9 @@ async fn instructions_reach_every_harness_and_survive_compaction() {
     host.reply(&standard, "again").await;
     host.reply(&standard, "and again").await;
     let prompts = host.prompts(&standard);
-    assert!(prompts[1].starts_with("<memory_update>\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
+    assert!(prompts[1].starts_with("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{}", prompts[1]);
     assert!(!prompts[1].contains("Plays the piano"), "named, not sent: {}", prompts[1]);
-    assert!(!prompts[2].contains("<memory_update>"), "told once");
+    assert!(!prompts[2].contains("<warm_patch kind=\"memory\">"), "told once");
     assert_eq!(host.requests(&standard, "session/new").len(), 1);
 
     // Others get it in the first message, and again once after the agent reports a compaction.
@@ -378,8 +389,8 @@ async fn a_session_taken_up_again_isnt_told_again_what_it_heard() {
         prompts[1].contains("Memory updated: your MEMORY.md.") && prompts[1].contains("Reopens Again"),
         "{prompts:?}"
     );
-    assert_eq!(told("<memory_update>"), 1, "{prompts:?}");
-    assert_eq!(told("<agent_profile_update>"), 1, "{prompts:?}");
+    assert_eq!(told("<warm_patch kind=\"memory\">"), 1, "{prompts:?}");
+    assert_eq!(told("<warm_patch kind=\"profile\">"), 1, "{prompts:?}");
 }
 
 /// A first prompt that failed may never have reached the agent: its retry (even after a host restart) still

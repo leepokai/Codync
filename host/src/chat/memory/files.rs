@@ -8,6 +8,7 @@ use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use anyhow::{Context, Result, anyhow, bail};
+use codync_mem::check::Warning;
 use codync_mem::files::{self as mf, Author, Cause, Change, Version};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -234,26 +235,30 @@ fn found(hub: &Hub, layer: Option<&str>, name: &str, after: Option<&OnDisk>) -> 
         return Ok(());
     };
     let asked = turn.message.is_some();
-    if let Err(error) = admit(hub, layer, name, before.as_deref(), content, asked, super::person(&cfg)) {
-        // Put back what was there, as it was recorded, and tell the bot why.
-        let path = path_of(layer, name)?;
-        put(&path, before.as_deref())?;
-        let (mtime, size) = regular(&path, name).unwrap_or_default();
-        if before.is_some() {
-            hub.store.memory_write(|c, _, _| mf::observed(c, layer, name, mtime, size))?;
+    let warnings = match admit(hub, layer, name, before.as_deref(), content, asked, super::person(&cfg)) {
+        Ok(warnings) => warnings,
+        Err(error) => {
+            // Put back what was there, as it was recorded, and tell the bot why.
+            let path = path_of(layer, name)?;
+            put(&path, before.as_deref())?;
+            let (mtime, size) = regular(&path, name).unwrap_or_default();
+            if before.is_some() {
+                hub.store.memory_write(|c, _, _| mf::observed(c, layer, name, mtime, size))?;
+            }
+            tracing::info!(bot = %cfg.id, file = name, reason = %error, "put back a bot's memory change");
+            super::put_back(&hub.store, &cfg.id, &turn.session, name, &error.to_string());
+            return Ok(());
         }
-        tracing::info!(bot = %cfg.id, file = name, reason = %error, "put back a bot's memory change");
-        super::put_back(&hub.store, &cfg.id, &turn.session, name, &error.to_string());
-        return Ok(());
-    }
+    };
     let change = Change { author: Author::Bot, author_bot: Some(&cfg.id), message: turn.message.as_deref(), ..change };
     record_bot_change(hub, &cfg, Some(&turn.session), before.as_deref(), &change, asked)?;
+    super::saved_with_warnings(&hub.store, &cfg.id, &turn.session, name, &warnings);
     Ok(())
 }
 
 /// Whether a bot's change to a file may stand: what it brings in may be memory, and a bot may change it outside a
 /// turn the user started in its own chat (`asked`); a bot that keeps nothing about the user (`person` false) adds
-/// nothing to the shared layer.
+/// nothing to the shared layer. Returns what the saved change should still hear (sizes, a missing description).
 fn admit(
     hub: &Hub,
     layer: Option<&str>,
@@ -262,12 +267,13 @@ fn admit(
     after: Option<&str>,
     asked: bool,
     person: bool,
-) -> Result<()> {
-    if let Some(content) = after {
-        mf::check_change(layer, name, before, content, asked, person)?;
-    }
+) -> Result<Vec<Warning>> {
+    let warnings = match after {
+        Some(content) => mf::check_change(layer, name, before, content, person)?,
+        None => Vec::new(),
+    };
     hub.store.memory_read(|c| mf::admit(c, layer, before, after, asked))?;
-    Ok(())
+    Ok(warnings)
 }
 
 /// Records a bot's change, with what it had forgotten when the user asked for it, and tells the other sessions;
@@ -330,7 +336,7 @@ pub fn write(
     content: Option<&str>,
     expected: Option<&str>,
     writer: Writer<'_>,
-) -> Result<Version> {
+) -> Result<Saved> {
     // Held until the change is recorded, so another writer can't pass the same compare-and-swap meanwhile.
     let _one = SCANNING.locked();
     let now = read(layer, name)?;
@@ -340,17 +346,20 @@ pub fn write(
         return Err(Conflict { name: name.to_owned() }.into());
     }
     let asked = writer.message.is_some();
-    if writer.author == Author::Bot {
-        admit(hub, layer, name, now.as_deref(), content, asked, writer.bot.is_none_or(super::person))?;
-    }
+    let warnings = if writer.author == Author::Bot {
+        admit(hub, layer, name, now.as_deref(), content, asked, writer.bot.is_none_or(super::person))?
+    } else {
+        Vec::new()
+    };
     if now.as_deref() == content {
-        return hub
+        let version = hub
             .store
             .memory_read(|c| {
                 let file = mf::get(c, layer, name)?.ok_or(codync_mem::store::Error::NotFound)?;
                 mf::version(c, file.version)?.ok_or(codync_mem::store::Error::NotFound)
             })
-            .context("the file has no recorded version");
+            .context("the file has no recorded version")?;
+        return Ok(Saved { version, warnings });
     }
     let path = path_of(layer, name)?;
     put(&path, content)?;
@@ -366,13 +375,21 @@ pub fn write(
         mtime,
         size,
     };
-    match writer.bot {
+    let version = match writer.bot {
         Some(cfg) if writer.author == Author::Bot => {
-            record_bot_change(hub, cfg, writer.session, now.as_deref(), &change, asked)
+            record_bot_change(hub, cfg, writer.session, now.as_deref(), &change, asked)?
         }
         // The user's own edit in an app: what it takes out is forgotten, what it puts back no longer is.
-        _ => record(hub, &change, now.as_deref(), writer.author == Author::App),
-    }
+        _ => record(hub, &change, now.as_deref(), writer.author == Author::App)?,
+    };
+    Ok(Saved { version, warnings })
+}
+
+/// A host write that went through: the version it made, and what a bot's write should still hear (`edit_memory`
+/// answers with it; the user's edits in an app get theirs from `check_users`).
+pub struct Saved {
+    pub version: Version,
+    pub warnings: Vec<Warning>,
 }
 
 /// A host write found the file changed since its caller read it: nothing was written.

@@ -1,10 +1,9 @@
 import { test, expect } from '@playwright/test'
-import { resolve } from 'node:path'
 import type { Hello } from '../src/shared/models'
-import { api, attach } from './sandbox.ts'
+import { api, attach, e2eModule } from './sandbox.ts'
 
 // The window loads it from the dev server, which serves files under apps/ by path.
-const fixture = `/@fs${resolve(__dirname, 'update-keeps-work-fixture.tsx')}`
+const fixture = e2eModule('update-keeps-work-fixture.tsx')
 const KEEPS = "Bots and threads won't be interrupted."
 
 test('a Mac host says it keeps bots working through an update', async () => {

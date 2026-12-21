@@ -12,6 +12,7 @@ mod editor;
 mod events;
 mod fallbacks;
 mod find;
+mod folder_trust;
 mod forms;
 mod group_form;
 mod input;
@@ -33,6 +34,7 @@ mod queue;
 mod rewind;
 mod roster;
 mod runs;
+mod sandbox;
 mod section_order;
 pub mod setups;
 mod slash;
@@ -44,7 +46,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
 pub use chat_items::{Item, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
@@ -59,6 +61,7 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
+pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
@@ -138,6 +141,8 @@ pub struct App {
     /// Phones waiting for this computer to let them in (`pairingRequests`), oldest first.
     pub pairing_requests: Vec<Value>,
     pub backends: Vec<Value>,
+    /// What this computer's sandbox can't enforce (`hello.sandbox.gaps`).
+    pub sandbox_gaps: Vec<String>,
     pub custom_icons: bool,
     pub selected: Option<String>,
     pub focus: Focus,
@@ -189,6 +194,8 @@ pub struct App {
     pub reply: Option<String>,
     /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
     pub esc_at: Option<Instant>,
+    /// A bot's Sandbox change the host hasn't answered yet: another waits for it.
+    pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
@@ -296,6 +303,7 @@ impl App {
             error: None,
             mismatch: None,
             bots: HashMap::new(),
+            sandbox_saving: false,
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,
@@ -304,6 +312,7 @@ impl App {
             cloud: Value::Null,
             pairing_requests: vec![],
             backends: vec![],
+            sandbox_gaps: Vec::new(),
             custom_icons: false,
             selected: None,
             focus: Focus::Roster,

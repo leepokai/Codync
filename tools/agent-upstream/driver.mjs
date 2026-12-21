@@ -21,7 +21,7 @@ export function completed(answer, entries = []) {
 
 /** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
  * callback), `asked` holds every request's mark and model the mock saw. */
-export function driver({ request, send, asked, backend, mode, home }) {
+export function driver({ request, send, asked, backend, mode, home, model }) {
   const api = async (method, body = {}) => {
     const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await response.text();
@@ -32,6 +32,8 @@ export function driver({ request, send, asked, backend, mode, home }) {
     api,
     backend,
     home,
+    /** A real agent's pinned model (accepted.json `model`). */
+    model,
     sleep,
     /** Waits until the agent has begun its answer: an agent entry of the bot is in the chat. */
     streaming: (botId) => t.until(async () => (await t.history(botId)).some((e) => e.kind === "agent"), "the answer to stream", 100),
@@ -41,10 +43,10 @@ export function driver({ request, send, asked, backend, mode, home }) {
     /** Whether a request of `mark`'s turn reached the model. */
     asked: (mark) => asked.some((r) => r.mark === mark),
     requests: (mark) => asked.filter((r) => r.mark === mark),
-    /** Waits until `check` holds, polling every `every` ms, for at most a minute. */
-    async until(check, what, every = 500) {
+    /** Waits until `check` holds, polling every `every` ms, for at most `seconds`. */
+    async until(check, what, every = 500, seconds = 60) {
       // sleep-ok: the poll interval of a loop that ends on `check` or its deadline.
-      for (const end = Date.now() + 60_000; Date.now() < end; await sleep(every)) if (await check()) return;
+      for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(every)) if (await check()) return;
       throw new Error(`timed out waiting for ${what}`);
     },
     /** Waits until the user message holding `text` is in the chat. */

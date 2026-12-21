@@ -61,10 +61,18 @@ class ComputerNotificationsTest {
 
     @Test fun aPickedLevelKeepsItsMenuWhileTheComputerIsAway() {
         compose.setContent { Hosted {
-            ComputerNotificationsControl(NotificationLevel.Needed, false, true, {}, {})
+            ComputerNotificationsControl(NotificationLevel.Needed, null, true, {}, {})
         } }
         compose.onAllNodes(isToggleable()).assertCountEquals(0)
         compose.onNodeWithText(NotificationLevel.Needed.summary).assertIsDisplayed()
+    }
+
+    @Test fun aConnectedComputerWithoutLevelsKeepsTheSwitchForTheImportantDefault() {
+        compose.setContent { Hosted {
+            ComputerNotificationsControl(NotificationLevel.Important, false, true, {}, {})
+        } }
+        compose.onNode(isToggleable()).assertIsOn()
+        compose.onNodeWithText(NotificationLevel.Important.summary).assertDoesNotExist()
     }
 
     @Test fun aHostWithLevelsOffersTheFourAndSaysWhatThePickedOneDoes() {

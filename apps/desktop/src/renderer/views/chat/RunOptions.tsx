@@ -9,6 +9,7 @@ import { DropdownMenu } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import type { MenuItem } from '../../components/Menu'
 import { Text } from '../../components/Text'
+import { cacheSwitches } from '../../lib/compaction-options'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { useAgentModels, type AgentModelsState } from '../bots/agent-models'
@@ -58,6 +59,7 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
     pick: (b, loginProfile) => choose({ backend: b.id, loginProfile }, b.id === run.login.backend ? run.model : DEFAULT_MODEL),
   })
   const state = picks ? chatFallback(bot, now) : null
+  const switches = cacheSwitches(bot, save, store.backendName(bot.backend))
   return (
     <ModelPicker
       backend={run.login.backend}
@@ -66,9 +68,9 @@ export function BotRunOptions({ bot }: { bot: Bot }) {
       set={(m) => choose(run.login, m)}
       fast={(own.catalog?.fastMode || bot.fastMode) ? { on: bot.fastMode, set: (on) => save({ fastMode: on }) } : null}
       modes={ways}
-      compaction={bot.compaction !== null ? {
+      compaction={bot.compaction !== null || switches.warm ? {
         selection: bot.compaction, sizes: bot.compactionTokens, own: bot.agentCompactSize,
-        pick: (compaction) => save({ compaction }),
+        pick: (compaction) => save({ compaction }), ...switches,
       } : null}
       locked={run.fallback ? tr("The bot's own settings, which its fallbacks follow. Change them in Settings.") : null}
       status={state && fallbackStatus(state, store.hello?.backends ?? [], name, now, tr, () => store.switchBack(bot.id))}

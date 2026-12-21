@@ -187,7 +187,7 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 
 | Dependency | Version | Source/license and role |
 | --- | --- | --- |
-| Gradle | 9.6.0 | [Gradle](https://gradle.org/releases/), Apache-2.0; checksum-pinned wrapper |
+| Gradle | 9.9.4 | [Gradle](https://gradle.org/releases/), Apache-2.0; checksum-pinned wrapper |
 | Android Gradle plugin | 9.4.1 | [Compatibility](https://developer.android.com/build/releases/agp-9-4-0-release-notes), Apache-2.0; SDK 36 build |
 | Kotlin and Compose compiler | 2.4.20 | [Kotlin](https://kotlinlang.org/docs/releases.html), Apache-2.0 |
 | Compose BOM | 2026.09.00 | [AndroidX](https://developer.android.com/develop/ui/compose/bom/bom-mapping), Apache-2.0; UI components |

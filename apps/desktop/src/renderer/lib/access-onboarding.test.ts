@@ -8,16 +8,17 @@ test('macOS setup combines three permissions and optional GitHub support', () =>
 })
 
 test('other desktops only show supported permissions followed by optional support', () => {
-  assert.deepEqual(accessPages('linux').map((page) => page.id), ['helper', 'portal', 'star'])
+  assert.deepEqual(accessPages('linux').map((page) => page.id), ['portal', 'helper', 'star'])
   assert.deepEqual(accessPages('win32').map((page) => page.id), ['control', 'star'])
 })
 
 test('a completed permission can continue before the whole computer is ready', () => {
-  const screen = { enabled: true, connected: true, capture: true, input: false } as ScreenState
+  const screen = { enabled: true, connected: true, capture: true, input: false, computerUse: false } as ScreenState
   assert.equal(accessPageReady('helper', 'input', screen), true)
   assert.equal(accessPageReady('capture', 'input', screen), true)
   assert.equal(accessPageReady('input', 'input', screen), false)
   assert.equal(accessPageReady('portal', 'portal', screen), false)
+  assert.equal(accessPageReady('portal', 'enable', { ...screen, enabled: false, computerUse: true }), true, 'X11: bots need nothing more')
   assert.equal(accessPageReady('helper', 'background', screen), false)
   assert.equal(accessPageReady('capture', 'host', screen), false)
   assert.equal(accessPageReady('capture', 'unavailable', screen), false)

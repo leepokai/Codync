@@ -79,6 +79,17 @@ data class Bot(
     val compactionTokens: CompactionTokens? = null,
     /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
     val agentCompactSize: Long? = null,
+    /** Compact while idle, beside [compaction] (null exactly where that is); [idleCompactionFrom] `agent` where the user's
+     *  own agent settings decide it ([CacheSetting]). */
+    val idleCompaction: Boolean? = null,
+    val idleCompactionFrom: String? = null,
+    /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
+     *  starts a new session with a summary. */
+    val idleCompactionVia: String? = null,
+    /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
+     *  [cacheWarmingFrom] is `agent` when unknown. */
+    val cacheWarming: Boolean? = null,
+    val cacheWarmingFrom: String? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,
@@ -153,6 +164,9 @@ data class Bot(
      *  Continue. Null from an older host: no setting to show. */
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default). Null for an agent
+     *  with none Codync can close, or an older host: no switch to show. */
+    val agentMessaging: Boolean? = null,
     /** Its limits on runaway work, by key (`limits`, each off by default; a group's on its room turns). Null from an older
      *  host: none to show. Keys this app doesn't know are kept and never shown. */
     val limits: Map<String, Limit>? = null,
@@ -179,6 +193,9 @@ data class Bot(
     val customIcon: CustomIcon? = null,
     /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
     val projectSettings: ProjectSettings? = null,
+    /** What its Sandbox section shows; null for a group, and from an older host. */
+    @Serializable(with = BotSandboxSerializer::class)
+    val sandbox: BotSandbox? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }

@@ -5,28 +5,35 @@
 //! microseconds, so async callers use them directly; the one bulk read (a fresh
 //! client's catch-up) is capped per bot, and the history search runs through `spawn_blocking`.
 
+mod actions;
 mod archive;
 mod bots;
 mod devices;
+mod durable;
 mod entries;
 mod limits;
 mod memory;
 mod model;
 mod plans;
+mod remote_activity;
 mod schema;
 mod workspaces;
 
+pub use actions::{ActionRow, ActionState, Move};
 pub use archive::Archived;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
+pub(crate) use durable::{Durable, Put, Reason, Unreadable, no_upgrade};
 pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, ProjectChoice,
-    THREAD_PREFIX, WorktreeMode, is_group_chat_id, is_side_id, message_text, run_session_key,
+    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule, ProjectChoice,
+    THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id, message_text,
+    run_session_key,
 };
 pub use plans::Plan;
+pub use remote_activity::RemoteActivity;
 pub use schema::SCHEMA;
 
 use crate::LockExt;

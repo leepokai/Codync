@@ -3,7 +3,7 @@
 
 use super::{Conn, ServerWatch};
 use crate::store::BotConfig;
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use codync_agent::acp::{self, Acp, Capabilities, Incoming};
 use codync_agent::backends::{self, Launch, LaunchTrail, Server};
 use codync_agent::registry::{Candidate, Cmd};
@@ -21,8 +21,12 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
+/// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
+/// itself, through its `/compact` (`agent::idle_compaction`).
 pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
-    acp::claude::session_meta(system, &claude_options(cfg, sandboxed))
+    let mut options = claude_options(cfg, sandboxed);
+    codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    acp::claude::session_meta(system, &options)
 }
 
 /// Claude Code's own memory and its auto-dream stay off, so Codync's is the bot's one memory, unless the user kept
@@ -41,14 +45,15 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread) runs none of Claude Code's own
-    // sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's own permission profile.
+    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread; a bot's when its user turned it
+    // on) runs none of Claude Code's own sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's
+    // own permission profile.
     if sandboxed {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
     }
-    // Threads talk through Codync's `tell_thread`, which the user sees and which reaches any agent, never behind its
-    // back through Claude Code's own session messaging. A thread the user started without a bot has no `tell_thread`.
-    if cfg.is_thread() && !cfg.plain {
+    // Bots, threads and groups talk through Codync, never behind its back through Claude Code's own session
+    // messaging, unless the user allowed it in Limits (`agent::session_messaging`).
+    if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
     json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
@@ -57,7 +62,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
-    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -85,7 +90,7 @@ pub(crate) async fn resolve_candidate(
     Ok((backends::prepare_launch(&cfg.backend, server, cmd, env).await?, server))
 }
 
-fn has_own_command(cfg: &BotConfig) -> bool {
+pub(super) fn has_own_command(cfg: &BotConfig) -> bool {
     cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty())
 }
 
@@ -101,18 +106,18 @@ pub(crate) async fn select_model(acp: &Acp, res: &Value, sid: &str, cfg: &BotCon
     let mut current = res.clone();
     if selected.is_some() {
         if let Some(config_id) = acp::models::model_config(res).and_then(|c| c["id"].as_str()) {
-            let answer = set(config_id, model).await.map_err(|e| model_error(model, &e))?;
+            let answer = set(config_id, model).await.map_err(|e| model_error(model, e))?;
             if answer["configOptions"].is_array() {
                 current = answer;
             }
         } else {
             acp.request("session/set_model", json!({"sessionId": sid, "modelId": model}))
                 .await
-                .map_err(|e| model_error(model, &e))?;
+                .map_err(|e| model_error(model, e))?;
         }
     }
     for (id, value) in options {
-        let answer = set(id, value).await.map_err(|e| model_error(&format!("{model} with {id}={value}"), &e))?;
+        let answer = set(id, value).await.map_err(|e| option_error(model, id, value, &e))?;
         if answer["configOptions"].is_array() {
             current = answer;
         }
@@ -140,9 +145,24 @@ fn model_choice<'a>(
     (model, options)
 }
 
-fn model_error(model: &str, e: &anyhow::Error) -> anyhow::Error {
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
+/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
-    acp::Failure::error(acp::FailureKind::NoModel, format!("Couldn't select model {model}: {e:#}"))
+    let message = format!("Couldn't select model {model}");
+    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
+        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
+    }
+    e.context(message)
+}
+
+/// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
+fn option_error(model: &str, id: &str, value: &str, e: &anyhow::Error) -> anyhow::Error {
+    tracing::warn!(model, option = id, error = format!("{e:#}"), "couldn't set a model option");
+    super::StartFailure::error(
+        super::StartKind::OptionRefused,
+        format!("Couldn't select model {model} with {id}={value}: {e:#}"),
+    )
 }
 
 /// A Cursor model variant ([`cursor_variant`](acp::models::cursor_variant)): when the agent lists plain
@@ -228,14 +248,16 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
         return Ok(conn);
     }
     crate::analytics::agent_server_started(hub, &cfg.backend, trail.gave_up());
-    Err(last_err.unwrap_or_else(|| anyhow!("agent failed to start")))
+    Err(last_err.unwrap_or_else(|| super::StartFailure::error(super::StartKind::NoneStarted, "agent failed to start")))
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
-/// A thread's is: its task waits on that work, and the user follows it there.
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
+/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
+    OwnTurns,
     Unreported,
 }
 
@@ -251,6 +273,7 @@ pub(crate) async fn start_agent(
     budget: Duration,
     background: Background,
 ) -> Result<Conn> {
+    crate::agent::shim::cleared().await;
     let turn = acp::first_session::turn(backend).await;
     let (acp, mut rx) = match crate::agent::shim::shim() {
         Some(shim) => Acp::spawn_shimmed(command, cwd, env, shim).await?,
@@ -259,9 +282,12 @@ pub(crate) async fn start_agent(
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
-    if background == Background::Reported
-        && let Value::Object(asks) = acp::claude::background_tasks_meta()
-    {
+    let asks = match background {
+        Background::Reported => acp::claude::background_tasks_meta(),
+        Background::OwnTurns => acp::claude::own_turns_meta(),
+        Background::Unreported => Value::Null,
+    };
+    if let Value::Object(asks) = asks {
         meta.extend(asks);
     }
     let init = tokio::time::timeout(
@@ -317,6 +343,7 @@ impl Conn {
             init,
             command: command.to_owned(),
             turbo: command.split_whitespace().any(|part| part == codync_agent::turbo::SKIP_PERMISSIONS),
+            trusted: codync_agent::trust::in_command(command),
             servers: if sessions.drops_servers() { ServerWatch::Unseen } else { ServerWatch::Off },
             sessions,
             loaded: HashMap::new(),
@@ -325,15 +352,18 @@ impl Conn {
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),
+            current_model: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
-            modes_unread: None,
             reports_compaction: false,
+            sources: codync_agent::native::codex::citations::Sources::default(),
             usage: HashMap::new(),
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,
             locks: None,
+            proxy: None,
+            under: None,
         }
     }
 }
@@ -341,6 +371,18 @@ impl Conn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the agent's own refusal is a model it won't take: a request that timed out or whose agent quit keeps its
+    /// kind, so the model isn't read as one the agent dropped.
+    #[test]
+    fn only_a_refusal_is_a_refused_model() {
+        let refused = anyhow::Error::new(acp::RpcError { code: -32602, message: "invalid model".into(), kind: None });
+        let kind = |e: &anyhow::Error| e.downcast_ref::<acp::Failure>().map(|f| f.kind);
+        assert_eq!(kind(&model_error("gpt-old", refused)), Some(acp::FailureKind::NoModel));
+        let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
+        assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
+        assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
+    }
 
     #[tokio::test]
     async fn an_outdated_agent_that_quits_at_start_is_told_to_update() {
@@ -729,23 +771,27 @@ mod tests {
         };
         let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
         assert_eq!(limit(json!(300_000)), 300_000);
-        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
             assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
         }
     }
 
     #[test]
-    fn only_a_bots_thread_refuses_claude_codes_own_session_messaging() {
+    fn every_bot_session_refuses_claude_codes_own_session_messaging_unless_the_user_allows_it() {
         let settings = |more: Value| {
             let mut cfg = json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app"});
             cfg.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
             claude_options(&serde_json::from_value(cfg).unwrap(), false)["settings"].clone()
         };
-        let thread = settings(json!({"threadOf": "b"}));
-        assert_eq!(thread["crossSessionInbound"], "refuse");
-        assert_eq!(thread["permissions"]["deny"], json!(["ListAgents"]));
-        for kept in [json!({}), json!({"threadOf": "b", "plain": true})] {
+        // The bot's chat, a thread, a group chat; `null`: a client sending back a bot that had no switch.
+        for closed in [json!({}), json!({"threadOf": "b"}), json!({"threadOf": "b", "agentMessaging": null})] {
+            let closed = settings(closed);
+            assert_eq!(closed["crossSessionInbound"], "refuse", "{closed}");
+            assert_eq!(closed["permissions"]["deny"], json!(["ListAgents"]), "{closed}");
+        }
+        // Turned on in Limits, or a thread without a bot (the agent on its own).
+        for kept in [json!({"agentMessaging": true}), json!({"threadOf": "b", "plain": true})] {
             let kept = settings(kept);
             assert!(kept.get("crossSessionInbound").is_none(), "{kept}");
             assert!(kept["permissions"].get("deny").is_none(), "{kept}");
@@ -759,6 +805,17 @@ mod tests {
                 .unwrap();
         assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
         assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
+    fn claude_codes_own_idle_compaction_is_always_off_in_codyncs_launch() {
+        // Even where the user's own settings turn it on: Codync runs its `/compact` for them instead.
+        let cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
+        )
+        .unwrap();
+        let meta = claude_meta(&cfg, false, "system");
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
     }
 
     #[test]

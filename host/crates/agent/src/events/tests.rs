@@ -87,8 +87,13 @@ fn commands_are_kept_as_the_agent_names_them() {
     assert_eq!(
         listed,
         Event::Commands(vec![
-            Command { name: "review".into(), description: Some(" Review ".into()), hint: Some("what".into()) },
-            Command { name: "/compact".into(), description: None, hint: None },
+            Command {
+                name: "review".into(),
+                description: Some(" Review ".into()),
+                hint: Some("what".into()),
+                skill_file: None
+            },
+            Command { name: "/compact".into(), description: None, hint: None, skill_file: None },
         ])
     );
 }

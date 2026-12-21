@@ -23,7 +23,8 @@ import java.io.File
 import java.io.IOException
 
 /** A sign-in that ended without an account, and why. */
-internal class SignInError(val reason: SignInFailure, message: String, cause: Throwable? = null) : IOException(message, cause)
+internal class SignInError(val reason: SignInFailure, message: String, cause: Throwable? = null, val kind: SignInCause? = null) :
+    IOException(message, cause)
 
 data class SavedAccount(val userId: String, val sessionId: String, val email: String, val avatar: String?) {
     /** The real address: [email] holds a label for an account without one (`observe`). */
@@ -74,7 +75,9 @@ object NativeAccounts {
 
     /** [name] words the messages as the iPhone does (`AccountSession.signIn`), so they share its translations. */
     private suspend fun oauthSignIn(provider: OAuthProvider, name: String) {
-        require(Clerk.isInitialized.value) { "Wait for sign-in to finish loading." }
+        if (!Clerk.isInitialized.value) {
+            throw SignInError(SignInFailure.Error, "Wait for sign-in to finish loading.", kind = if (configured) SignInCause.NotReady else SignInCause.NotConfigured)
+        }
         when (val result = Clerk.auth.signInWithOAuth(provider)) {
             is ClerkResult.Failure -> throw signInError(result)
             is ClerkResult.Success -> {
@@ -126,7 +129,9 @@ object NativeAccounts {
             cause?.isTimeout == true -> SignInFailure.Timeout
             else -> SignInFailure.Error
         }
-        return SignInError(reason, "Couldn't sign in. Check your connection and try again.", cause)
+        val kind = if (reason != SignInFailure.Error) null
+            else SignInCause.of(cause, provider = cause is SSOCancellationException, answered = failure.error != null || failure.code != null)
+        return SignInError(reason, "Couldn't sign in. Check your connection and try again.", cause, kind)
     }
 
     suspend fun switch(account: SavedAccount) {

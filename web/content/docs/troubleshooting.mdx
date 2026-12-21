@@ -2,12 +2,26 @@ Most problems show up as a status next to a computer's name or a message in the 
 
 ## The host isn't running
 
-The desktop app says **The host isn't running**, with **Try again**. In a terminal, commands such as `codync-host pair` say "codync-host isn't running here. Start it with `codync-host install` (or `serve`)."
+The desktop app says **The host isn't running**, with **Try again**, and a line saying why. When it says another program answers on the host's port, quit that program. When it says another build of the host is running and couldn't be replaced, quit the copy of Codync it names (an older or moved app, or a host you started yourself). The app first replaces another build on its own. In a terminal, commands such as `codync-host pair` say "codync-host isn't running here. Start it with `codync-host install` (or `serve`)."
 
 1. Choose **Try again** in the desktop app.
 2. In a terminal, run `codync-host status` to see whether the background service is installed and running, and `codync-host install` to set it up again. On a Mac with the app, the host is at `/Applications/Codync.app/Contents/Resources/codync-host`. Your bots and chats stay.
 3. **Linux:** run `codync-host install` from a real login session (an SSH login, not `sudo su user`), and `sudo loginctl enable-linger "$USER"` so it keeps running after you log out. `journalctl --user -u codync-host -f` shows its log. See [Linux servers](/docs/linux-servers#install).
 4. **Windows:** security software may have stopped it or removed its startup entry. See [Windows and antivirus](/docs/windows-antivirus).
+
+## Quitting Codync stops it
+
+On macOS and Windows, **Quit Codync** (⌘Q or Ctrl+Q) asks for confirmation before stopping the app and its bundled host. Your bots stop, routines such as **Check in** pause, and your phone can't reach this computer until Codync opens again. To keep everything running, close the window. Codync stays in the menu bar or system tray.
+
+With **Open at login** on, signing in starts the app and host without opening a chat window. With it off, both wait for you to open Codync. You can change this in Settings.
+
+On Linux, quitting the app leaves the independently installed host running. If you want to stop that host or one left running by an older app, use the command for your system.
+
+- **Mac:** `/Applications/Codync.app/Contents/Resources/codync-host stop`
+- **Windows (PowerShell):** `& "$env:LOCALAPPDATA\Programs\codync-desktop\resources\codync-host.exe" stop`
+- **Linux:** `codync-host stop`
+
+To keep it from starting at login, run `uninstall` instead of `stop`. Your bots, chats and pairings stay. On macOS and Windows, opening the app sets up the bundled service again. On Linux, run `codync-host install` to restore it. To stop one bot's routine instead, pause it in that bot's settings ([Routines](/docs/routines#test-pause-delete)).
 
 ## The phone can't reach the computer
 
@@ -15,7 +29,7 @@ The computer's status shows next to its name above its bots, and at the top of i
 
 | Status | What it means | What to do |
 | --- | --- | --- |
-| **Offline** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the **Reconnect** button (the circular arrow) on the computer's heading. Check that the computer is on and the host runs (above). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
+| **Offline** | The phone can't reach the computer's host. | Codync keeps trying on its own; to try again right away, tap the **Reconnect** button (the circular arrow) on the computer's heading. Check that the computer is on and Codync is open on it: quitting Codync stops it ([above](#quitting-codync-stops-it)). Away from its network, the phone needs the relay: the computer must be in your account with **Reach from anywhere** on. Otherwise use the same Wi-Fi or Tailscale. See [Remote access](/docs/remote-access#how-the-phone-picks-a-route). |
 | **No access** | The computer no longer lets this phone in, for example after its access was revoked or the computer left the account. | Ask for access again, or pair again. See [Removing a device's access](/docs/remote-access#removing-a-devices-access). |
 | **Not paired** | This phone has no pairing with that computer. | Show a pairing code on the computer and scan it. See [Pairing](/docs/remote-access#pairing). |
 | **Needs update** | The phone app and the computer's Codync are too far apart in version. | See [the next section](#needs-update). |
@@ -56,7 +70,8 @@ On a minimal Linux system or container the host needs the system's certificates:
 
 - **"Codync Screen is not running"** in the desktop app: on that computer, open Codync → **Settings → Computer access** and set it up again. See [Set up computer access](/docs/computer-use#set-up-computer-access).
 - **A bot says "Waiting: … is using this computer"**: another bot's turn (or another thread's) is using the screen. The bot waits up to 2 minutes; if the computer is still taken, it does other work first or tells you. See [Let a bot use the computer](/docs/computer-use#let-a-bot-use-the-computer).
-- **Linux**: the screen needs a display and the GStreamer plugins listed in [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server).
+- **A bot's chat says the computer "needs screen approval"** (Linux with GNOME or KDE): on that computer, open Codync → **Settings → Computer access** and press **Choose screen and allow control**. Some desktops, such as GNOME 42, forget the approval at each restart.
+- **Remote screen is missing on Linux**: the **Computers** page says why under the computer. It needs a display and the GStreamer plugins listed in [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). Bots on X11 and Sway work without it.
 
 ## A bot seems stuck
 

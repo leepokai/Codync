@@ -41,8 +41,7 @@ export const NEAR_USAGE: LimitSpec[] = [
 export const WITHOUT_YOU: LimitSpec[] = [
   spec('waitingRequests', 'Limit waiting requests to bots', "Refuse the bot's requests to other bots while this many wait to start.", [4, 100, 4, 16]),
   spec('waitingTasks', 'Limit waiting tasks', "The bot can't add more tasks to its box while this many wait to start.", [5, 100, 5, 20]),
-  spec('threadMessages', 'Limit messages between threads', "One task's thread can't send the bot's other threads more than this many messages.", [5, 100, 5, 20]),
-  spec('botRounds', 'Limit bot-to-bot rounds', 'How many times bots can pass a request back and forth before it stops.', [2, 50, 2, 8]),
+  spec('conversationRounds', 'Limit conversation rounds', 'How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.', [2, 50, 2, 8]),
   spec('followUpChain', 'Limit follow-ups in a row', 'After this many follow-ups in a row without a word from you, the bot stops and asks you.', [4, 100, 4, 24]),
   spec('waitingFollowUps', 'Limit waiting follow-ups', "The bot can't set more follow-ups while this many wait.", [2, 50, 2, 10]),
   spec('routineQueue', 'Limit queued routine runs', "A routine of this bot's refuses new runs while this many wait to start; a webhook tries again later.", [4, 100, 4, 16]),
@@ -50,6 +49,13 @@ export const WITHOUT_YOU: LimitSpec[] = [
   spec('createdRoutines', 'Limit routines per change', 'With Manage team on, one change by the bot saves at most this many routines.', [5, 50, 5, 20]),
   spec('watchdogWakes', 'Space out watchdog wake-ups', 'Wake the bot for one stuck thread at most once in this long. Off: as often as the watchdog looks, every 5 minutes.', [15, 240, 15, 60], 'minutes'),
 ]
+
+/** Allow the agent's own session messaging: a flat switch of a bot's own (`agentMessaging`), with no number, last in
+ * Work without you (docs/features/bot-collaboration.md#the-agents-own-session-messaging). */
+export const AGENT_MESSAGING = {
+  title: "Allow the agent's own session messaging",
+  detail: "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+}
 
 /** A group's limits on its room turns. */
 export const GROUP: LimitSpec[] = [

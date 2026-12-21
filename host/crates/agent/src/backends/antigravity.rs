@@ -37,6 +37,8 @@ pub enum Fallback {
     SignedInWithRegistry,
     /// `agy acp` didn't start, or didn't answer `initialize` like the official server.
     LaunchFailed,
+    /// The CLI on the search path is a build its maker archived (the Kimi CLI's `kimi`, not Kimi Code's).
+    Archived,
 }
 
 impl Fallback {
@@ -48,6 +50,7 @@ impl Fallback {
             Self::VersionCheckTimedOut => "version_check_timed_out",
             Self::SignedInWithRegistry => "signed_in_with_registry",
             Self::LaunchFailed => "launch_failed",
+            Self::Archived => "archived",
         }
     }
 

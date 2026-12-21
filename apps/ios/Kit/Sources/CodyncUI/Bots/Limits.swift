@@ -12,7 +12,8 @@ struct BotLimits: View {
     private var withoutYou: [Limit.Key] { Limit.Key.withoutYou.filter { draft.limits?[$0.rawValue] != nil } }
 
     var body: some View {
-        if draft.maxThreads != nil || draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil {
+        if draft.maxThreads != nil || draft.slowNearLimit != nil || draft.pauseNearLimit != nil || draft.limits != nil
+            || draft.agentMessaging != nil {
             CardSection("Limits", fold: "bot.limits") {
                 // Only from a host with a box (its bots say).
                 if let threads = draft.maxThreads {
@@ -27,9 +28,16 @@ struct BotLimits: View {
                       detail: "Near an agent's usage limit, work bots hand each other without you pauses until you press Continue.",
                       on: \.pauseNearLimit, percent: \.pauseNearLimitPercent)
                 ForEach(nearUsage, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
-                if !withoutYou.isEmpty {
+                if !withoutYou.isEmpty || draft.agentMessaging != nil {
                     LimitsHeading("Work without you")
                     ForEach(withoutYou, id: \.self) { LimitRows(key: $0, limits: $draft.limits) }
+                }
+                // Only for an agent with its own session messaging Codync can close (its bot says).
+                if let allowed = draft.agentMessaging {
+                    SwitchRow("Allow the agent's own session messaging",
+                              detail: "The agent's own tools can message its other sessions on this computer, outside Codync, where you don't see them. Off: bots and threads talk only through Codync.",
+                              isOn: Binding(get: { allowed }, set: { draft.agentMessaging = $0 }))
+                        .accessibilityIdentifier("agent-messaging")
                 }
             }
             .animation(Motion.layout, value: draft.maxThreads)

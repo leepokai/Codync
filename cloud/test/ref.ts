@@ -8,6 +8,11 @@ import { expand, extract } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { ml_kem768_x25519 as xwing } from "@noble/post-quantum/hybrid.js";
 
+// Clerk's verifyToken requires a session category. OAuth access tokens use their own type.
+export function clerkHeader(typ = "JWT") {
+  return { alg: "RS256", typ, kid: "ins_test", cat: typ === "JWT" ? "cl_B7d4PD111AAA" : undefined };
+}
+
 // ---- encoding ----
 
 export const enc = new TextEncoder();

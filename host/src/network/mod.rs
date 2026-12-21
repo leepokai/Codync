@@ -9,6 +9,7 @@
 //! bot requests (`chat::team::remote`).
 
 mod api;
+pub mod calls;
 mod handles;
 pub(crate) mod saved;
 pub mod sessions;
@@ -89,6 +90,12 @@ pub struct Target {
 impl Network {
     pub fn slots(&self) -> Vec<Slot> {
         self.slots.locked().clone()
+    }
+
+    /// Takes back letter `id` wherever it still waits for a computer that is away, so it never goes
+    /// (`Node::forget`). False when it isn't waiting anywhere.
+    pub fn take_back(&self, id: &str) -> bool {
+        self.slots().iter().any(|s| s.node.forget(id))
     }
 
     /// A network by its id or its name; the only one when `which` is `None`.
@@ -382,17 +389,22 @@ fn take_in(
     let (id, name, connector) = (saved.id.clone(), saved.name.clone(), saved.connector.clone());
     let slot = Slot { id, name, connector, node: Arc::new(node) };
     hub.network.slots.locked().push(slot.clone());
-    tokio::spawn(watch(hub.clone(), slot.node.changes()));
+    tokio::spawn(watch(hub.clone(), slot.id.clone(), slot.node.changes()));
     publish(hub);
     tokio::spawn(crate::chat::team::remote::listen(hub.clone(), slot.id.clone(), inbox));
+    calls::serve(hub, &slot);
     tracing::info!(network = slot.name, computer = slot.node.name().as_deref().unwrap_or("(none yet)"), "network on");
     slot
 }
 
 /// Tells this computer's apps and paired phones what the networks look like now, after every
 /// change a node reports. Ends when the node goes (leaving the network).
-async fn watch(hub: Arc<Hub>, mut changes: tokio::sync::watch::Receiver<()>) {
+async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::Receiver<()>) {
     while changes.changed().await.is_ok() {
+        // Its slot, looked up each time: holding it would keep the node, and this loop, alive after leaving.
+        if let Ok(slot) = hub.network.slot(Some(&network)) {
+            crate::remote_work::prune(&hub, &network, Some(&slot));
+        }
         emit(&hub);
     }
 }

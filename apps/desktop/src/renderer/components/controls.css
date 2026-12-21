@@ -240,6 +240,10 @@
 .choice-row-label {
   flex: 1;
 }
+/* Its name fades; the line that says why stays readable. */
+.choice-row[data-disabled] .choice-row-label > :first-child {
+  opacity: 0.4;
+}
 /* The checkmark beside a choice: its space is kept when it's off. */
 .check-slot {
   display: flex;

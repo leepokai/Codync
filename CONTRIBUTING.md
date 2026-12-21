@@ -14,6 +14,19 @@ Thanks for helping! **We'd rather get an issue than a pull request.** Bugs and i
 
 The [issue templates](.github/ISSUE_TEMPLATE/) have a field for each of these.
 
+## Credit for your ideas
+
+**When we use your idea of how to fix or build something, we name you as a co-author**, whether it came from an issue
+or a pull request. You don't have to write any code.
+
+- Our commits that use it carry your name (`Co-authored-by`).
+- Our pull request links back to your issue or pull request and thanks you there.
+- The first time, unless you already had a pull request merged, ours also gets a comment with the link that adds you to
+  the [Codync Discord](https://discord.codync.dev) with the **Contributor** role.
+
+An issue that only reports a problem, or whose suggested approach we don't use, doesn't make you a co-author. We still
+reply, and we're thankful for it all the same.
+
 ## Pull requests
 
 Pull requests are open, but please know this before you write one: **we will very likely close a pull request from
@@ -25,10 +38,7 @@ about your work. There are two reasons:
 - **Quality**: every change has to be tested in each app it touches and on a real host, and we can vouch for that best
   with code we wrote and tested ourselves.
 
-When we use your approach, from a pull request or an issue, our commit names you as a co-author (`Co-authored-by`) and
-our pull request links back to yours or to your issue and mentions you there. The first time that happens, unless you
-already had a pull request merged, ours also gets a comment with the link that adds you to the
-[Codync Discord](https://discord.codync.dev) with the **Contributor** role, as a merged pull request of your own would.
+When our version uses your approach, [you get the credit](#credit-for-your-ideas).
 
 If you open one:
 
@@ -40,6 +50,28 @@ If you open one:
 
 Every pull request and issue gets a security check first, then we read it and decide whether to build our own version
 ([how we review](docs/guides/issue-pr-review.md)).
+
+## Cloud computer providers
+
+Do you run a cloud computer or sandbox service and want it in Codync Cloud? When you open the issue or pull request,
+please also email [kevin@codync.dev](mailto:kevin@codync.dev) to see whether you can provide a test API key or credits,
+so we can test creating, sleeping, waking and deleting a computer on your service end to end. Send a key only by email,
+never in an issue, a pull request or a comment: those are public. A test key helps us try your service; it doesn't mean
+we will add it.
+
+## Codync Dev accounts
+
+Signing in to a development build (Codync Dev) makes an account in our development environment, which is only for
+testing and holds few accounts. **A Codync Dev account nobody has used for 30 days is deleted automatically**, without a
+notice. Signing in, using a Codync Dev app, and a computer connected to the development cloud all count as use.
+
+With the account go its email address, its signed-in devices and their access to your computers, the computers
+listed in it, its cloud assistants, and the provider keys saved for Codync Cloud: a cloud computer is stopped but
+stays in your provider account, and the secrets stored on it can't be opened again. Bots and chats on your own
+computer stay there.
+
+To come back, sign in again: you get a new, empty account. Accounts of the released Codync app are separate and never
+touched by this.
 
 ## Build and dependency changes
 

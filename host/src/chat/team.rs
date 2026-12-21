@@ -219,10 +219,10 @@ impl BotReply {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
         match (self.via, &self.outcome) {
             (Via::MessageBot, Ok(text)) => {
-                format!("{name} replied to your message_bot request {id} (\"{quote}\"):\n\n{text}")
+                format!("{name} replied to your send_message request {id} (\"{quote}\"):\n\n{text}")
             }
             (Via::MessageBot, Err(detail)) => {
-                format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}")
+                format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")
             }
             (Via::TellThread, Ok(text)) => format!("{name} answered your message (\"{quote}\"):\n\n{text}"),
             (Via::TellThread, Err(detail)) => format!("{name} couldn't answer your message (\"{quote}\"): {detail}"),
@@ -236,11 +236,11 @@ impl BotReply {
         match &self.outcome {
             Ok(text) => reply
                 .attr("outcome", Outcome::Replied)
-                .data(&format!("{name} replied to your message_bot request {id} (\"{quote}\"):"))
+                .data(&format!("{name} replied to your send_message request {id} (\"{quote}\"):"))
                 .data(text),
             Err(detail) => reply
                 .attr("outcome", Outcome::Failed)
-                .data(&format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}")),
+                .data(&format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")),
         }
         .to_string()
     }
@@ -874,7 +874,11 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     // From a thread, the reply goes back to it, and it waits for it.
     let asker = thread_reply::asking(hub, turn);
     if source.id == to {
-        bail!(if asker.is_some() { "that is your own bot: use ask_chat" } else { "a bot cannot message itself" });
+        bail!(if asker.is_some() {
+            "that is your own bot: only delegated work can ask its coordinator"
+        } else {
+            "a bot cannot message itself"
+        });
     }
     let by = app_of(hub, turn);
     let target = recipient_bot(hub, to)?;
@@ -934,7 +938,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
 
 fn query_prompt(text: &str) -> String {
     Element::new(Tag::ThreadMessage)
-        .data("Your coordinator asks about your finished work. Answer from the context here. Do not perform new work or contact the original thread. If more work is necessary, tell the coordinator to resume it explicitly.")
+        .data("Your coordinator asks about your finished work. Answer from the context here. Do not perform new work or contact the original thread. Your conclusion stays in conversation history only. If more work is necessary, tell the coordinator to resume it explicitly.")
         .data(text).to_string()
 }
 

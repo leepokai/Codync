@@ -158,7 +158,7 @@ def prompt(request):
         return
     # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
     # run's thread as a <bot_reply> of its own, and the run's result uses it.
-    answered = re.search(r"replied to your message_bot request [^\n]*:\n+([^\n]+)", text)
+    answered = re.search(r"replied to your send_message request [^\n]*:\n+([^\n]+)", text)
     if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})

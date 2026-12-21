@@ -144,20 +144,32 @@ pub struct Said {
 
 /// A query has no outstanding work in the original thread. Settle each side
 /// against this exchange, even if the user already resumed the underlying task.
-pub fn query_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) -> bool {
+pub fn query_ended(hub: &Hub, bot: &str, group: &str, reply: Option<&str>, ended: &Ended<'_>) -> bool {
     let Some(talk) = conversation::get(&hub.store, group).filter(|c| conversation::own_work(hub, c)) else {
+        return false;
+    };
+    // A coordinator may also have asked a different bot from this conversation.
+    // Only its reply to the request addressed to this particular thread settles here.
+    let delivery = if is_thread(hub, bot) {
+        if reply.is_some() {
+            return false;
+        }
+        Delivery::History
+    } else if reply
+        .and_then(|id| conversation::record(hub, id))
+        .is_some_and(|request| request.from == bot && request.to != bot && talk.members.contains(&request.to))
+    {
+        Delivery::Home
+    } else {
         return false;
     };
     if hub.routines.stopping() {
         return true;
     }
-    if ended.card_open || conversation::busy(hub, bot, group) {
-        return false;
-    }
     let side = chats::id(group, bot);
     let said =
         Said { text: ended.said.map(str::to_owned), held: hub.ceilings.access(&side), hops: ended.hops, report: false };
-    conclude(hub, &talk, bot, &said, if is_thread(hub, bot) { Delivery::History } else { Delivery::Home });
+    conclude(hub, &talk, bot, &said, delivery);
     true
 }
 

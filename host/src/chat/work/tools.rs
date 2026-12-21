@@ -751,7 +751,8 @@ mod tests {
             let say = |chat: &str| {
                 hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks).expect("saved");
                 hub.work.answering("thread-1", 8);
-                call_now(&hub, chat, TELL, &json!({"thread": "i1", "text": "go on"})).expect("told");
+                call_now(&hub, chat, TELL, &json!({"thread": "i1", "text": "go on","resume":status=="done"}))
+                    .expect("told");
                 (hub.work.hops("thread-1"), tasks::load(&hub.store, "b1")[0].hops)
             };
             hub.set_runtime("b1", |r| r.message = None);

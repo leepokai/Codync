@@ -45,7 +45,7 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
             "You can't check the room from here: don't send it again."
         }
         (Server::Chat, "send_message") => {
-            "Delivery is uncertain. Check the destination first and don't send it again unless it failed."
+            "Check the destination first (search_history for your chat). Don't send it again unless it failed."
         }
         (Server::Chat, "send_file") => {
             "Look for it with search_history before sending it again; without that tool, don't send it again."

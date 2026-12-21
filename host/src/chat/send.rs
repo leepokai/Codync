@@ -97,6 +97,9 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
     let runtime = hub.runtime(caller);
     ensure!(source == ChatOf::Bot || runtime.turn_runs() && !runtime.turn_ended(), "no turn is running");
     ensure!(source != ChatOf::Plan, "a plan thread cannot send messages");
+    if source == ChatOf::ThreadSide {
+        ensure!(message.intent.is_none() && message.now.is_none(), "a side session cannot steer work");
+    }
     let text = &message.text;
     match destination {
         Destination::User => {

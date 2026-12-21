@@ -650,7 +650,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     task(&host, &mika, &id, |t| t["awaiting"] == "bot").await;
     host.restart(|_| {}).await;
     let cut = result(&host, &id, "Heard bot:").await;
-    assert!(cut.contains("couldn't finish your message_bot request"), "{cut}");
+    assert!(cut.contains("couldn't finish your send_message request"), "{cut}");
 }
 
 /// The modes of the session of `bot`'s agent that first heard `words`, in order.

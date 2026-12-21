@@ -106,7 +106,7 @@ pub(super) fn stuck(task: &Task, evidence: &str) -> String {
         .attr("task", &task.id)
         .data(&format!(
             "Task \"{}\" ({}) looks stuck: {evidence}. Look at it (work_status, recall_task) and do one thing: \
-             send_message to thread:<taskId> its thread what to change, steer_task it (stop, or replace it with a better brief), or, if \
+             send_message to thread:<taskId> with what to change, steer_task it (stop, or replace it with a better brief), or, if \
              it is fine, reply exactly (pass). This is Codync checking on your work, not the user speaking: if you \
              act, tell the user in a sentence what you did.",
             task.title, task.id

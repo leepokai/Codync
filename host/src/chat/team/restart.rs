@@ -7,7 +7,7 @@
 use super::conversation::{self, End, Record};
 use super::{
     Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, Via, heard, relayed,
-    relaying_key, request_prompt, send_reply, visible_bot,
+    relaying_key, request_prompt, send_reply, visible,
 };
 use crate::agent::bot::Delivery;
 use crate::analytics::errors::host_error;
@@ -83,18 +83,10 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         return;
     }
     let text = entry.data["text"].as_str().unwrap_or_default();
-    let query = asker.is_none()
-        && hub
-            .store
-            .bot(&record.to)
-            .ok()
-            .flatten()
-            .is_some_and(|r| !r.deleted && r.config.in_box() && r.config.owner() == record.from);
-    let recipient = if query {
-        hub.store.bot(&record.to).ok().flatten().map(|r| r.config).ok_or_else(|| anyhow::anyhow!(RECIPIENT_GONE))
-    } else {
-        visible_bot(hub, &record.to)
-    };
+    let row = hub.store.bot(&record.to).ok().flatten().filter(|row| !row.deleted);
+    let query = asker.is_none() && row.as_ref().is_some_and(|r| r.config.in_box() && r.config.owner() == record.from);
+    let recipient =
+        row.filter(|row| query || visible(row)).map(|r| r.config).ok_or_else(|| anyhow::anyhow!(RECIPIENT_GONE));
     let name = recipient.as_ref().map_or_else(|_| hub.bot_name(&record.to), |cfg| cfg.name.clone());
     let sender = sender(&record, asker.as_ref()).to_owned();
     hub.team.readmit(&sender);

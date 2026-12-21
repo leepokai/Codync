@@ -174,17 +174,17 @@ async fn send_file(hub: &Arc<Hub>, bot: &str, args: &Value) -> Result<Value> {
 mod tests {
     use super::*;
 
-    /// Issue #402: a bot can reply-quote a message, so `send_message` and `send_file` take an optional `reply_to` id.
+    /// Issue #402: a bot can reply-quote a message, so `send_message` and `send_file` take an optional quote id.
     #[test]
-    fn send_tools_take_an_optional_reply_to() {
+    fn send_tools_take_an_optional_quote() {
         let tools = tools();
-        for name in ["send_message", SEND_FILE] {
+        for (name, field) in [("send_message", "quote"), (SEND_FILE, "reply_to")] {
             let tool = tools.as_array().into_iter().flatten().find(|t| t["name"] == name).expect("tool is listed");
             let schema = &tool["inputSchema"];
-            assert_eq!(schema["properties"]["reply_to"]["type"], "string", "{name} takes reply_to");
+            assert_eq!(schema["properties"][field]["type"], "string", "{name} takes {field}");
             assert!(
-                !schema["required"].as_array().into_iter().flatten().any(|r| r == "reply_to"),
-                "{name}'s reply_to is optional"
+                !schema["required"].as_array().into_iter().flatten().any(|r| r == field),
+                "{name}'s {field} is optional"
             );
         }
     }

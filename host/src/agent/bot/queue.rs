@@ -833,7 +833,13 @@ impl Actor {
             let report = turn.asked.kind == TurnKind::Report;
             let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
             let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
-                && crate::chat::team::conclusion::query_ended(&self.hub, side, group, &ended);
+                && crate::chat::team::conclusion::query_ended(
+                    &self.hub,
+                    side,
+                    group,
+                    turn.asked.delivers.as_deref(),
+                    &ended,
+                );
             if !query {
                 crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
             }

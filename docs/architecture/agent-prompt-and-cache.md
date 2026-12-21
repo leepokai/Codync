@@ -288,3 +288,7 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
 **Remote computers.** The `<computers>` block (which of the user's computers the bot may use, and their state) lives
 in Codync's instructions; while warm, a change to it is a `computers` warm patch, and the rebase renders the block
 anew ([remote computers and groups](../plans/remote-computers-and-groups.md)).
+
+## Conversation submissions
+
+Chat tools include `report_conclusion` for the whole session family. The host authorizes calls at runtime. Only the conversation turn guidance describes submission. No warm patch registers a tool.

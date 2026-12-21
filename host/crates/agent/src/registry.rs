@@ -860,8 +860,11 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         let agent = json!({"id": id, "version": "0.10.66", "distribution": {"uvx": entry}});
         let dir = build_dir(&agent).unwrap();
         let bin = dir.join("bin");
-        let python =
-            dir.join("tool/fast-agent-acp").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
+        let python = dir.join("tool").join("fast-agent-acp").join(if cfg!(windows) {
+            "Scripts/python.exe"
+        } else {
+            "bin/python"
+        });
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::create_dir_all(python.parent().unwrap()).unwrap();
         std::fs::write(&python, "").unwrap();

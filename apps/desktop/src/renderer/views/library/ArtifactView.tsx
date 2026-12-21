@@ -50,7 +50,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
       close()
     }}>
       <div className={topChromeStyle}>
-        <div className="scroll-edge top top-fade tw:absolute tw:[inset:0_0_-32px]" />
+        <div className="scroll-edge top top-fade tw:[grid-area:auto]! tw:absolute tw:[inset:0_0_-32px]" />
         <div className="top-chrome-row tw:flex tw:w-full tw:items-center tw:gap-2 tw:[&_>_*]:pointer-events-auto">
           <MacChatButton className="ringed" title="Close artifact" icon="xmark" direction={[-1, 0]} onClick={close} />
           <Spacer />

@@ -1,4 +1,4 @@
-import { introCardStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
+import { chatRowStyle, introCardStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -169,7 +169,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
       <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" inert={panel.covered}>
         <div className={topChromeStyle}>
-          <div className="scroll-edge top top-fade tw:absolute tw:[inset:0_0_-32px]" />
+          <div className="scroll-edge top top-fade tw:[grid-area:auto]! tw:absolute tw:[inset:0_0_-32px]" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
           {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} /></>, bar.end) : null}
@@ -374,11 +374,11 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   if (item.kind === 'separator') {
     return <TimeSeparator date={item.date} />
   }
-  if (item.kind === 'requests') return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
-  if (item.kind === 'conversation') return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><ConversationCapsule botId={item.entry.botId} entries={item.entries} /></div>
+  if (item.kind === 'requests') return <div className={`${chatRowStyle} group-start`}><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
+  if (item.kind === 'conversation') return <div className={`${chatRowStyle} notice`}><ConversationCapsule botId={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
-  if (e.kind === 'notice' && e.data.call) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
+  if (e.kind === 'notice' && e.data.call) return <div className={`${chatRowStyle} notice`}><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
 }

@@ -19,14 +19,7 @@
    its box would start inside the chrome's padding and leave hard edges; auto placement makes it cover the whole
    chrome, and it reaches 32px below it. */
 .top-fade {
-  grid-area: auto !important;
   --edge-solid: 20%;
-}
-/* Half a point at every resolution (the shared hairline is 1 px at 1x). */
-.chat-hairline {
-  height: 0.5px;
-  background: var(--border);
-  flex: none;
 }
 /* A new session: a hairline either side of its label. */
 .session-divider::before,

@@ -11,7 +11,6 @@ import type { Feature } from '../lib/whats-new'
 import { clipFailed, clipUrl } from '../lib/whats-new-clips'
 import { openLink } from '../store/analytics'
 import { FormSheet } from './marketplace/pieces'
-import './whats-new.css'
 
 /**
  * The highlights of the releases this device hasn't seen, once, over the chat window: each one's clip over its name
@@ -55,7 +54,7 @@ function FeatureStory({ feature }: { feature: Feature }) {
           {/* A new element when Reduce Motion changes: `autoPlay` alone doesn't stop a clip that's playing. */}
           <video key={still ? 'still' : 'play'} src={clip} autoPlay={!still} muted loop playsInline aria-hidden onError={clipFailed} />
           {film ? (
-            <Action className="whats-new-film tw:absolute tw:right-2 tw:bottom-2 tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border:0] tw:rounded-full tw:[background:rgba(0,_0,_0,_0.55)] tw:[color:#fff]" title={tr('Watch the full video')} aria-label={tr('Watch the full video')} onClick={() => openLink(film, 'whats_new_film')}>
+            <Action className="whats-new-film tw:backdrop-blur-[10px] tw:absolute tw:right-2 tw:bottom-2 tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border:0] tw:rounded-full tw:[background:rgba(0,_0,_0,_0.55)] tw:[color:#fff]" title={tr('Watch the full video')} aria-label={tr('Watch the full video')} onClick={() => openLink(film, 'whats_new_film')}>
               <Icon name="play.fill" size={11} />
             </Action>
           ) : null}

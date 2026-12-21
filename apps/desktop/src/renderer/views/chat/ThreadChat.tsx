@@ -1,4 +1,4 @@
-import { messageBodyStyle, messageStyle, threadChatStyle, threadOptionStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
+import { chatRowStyle, messageBodyStyle, messageStyle, threadChatStyle, threadOptionStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -169,25 +169,25 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
 
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
-    if (it.kind === 'requests') return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
+    if (it.kind === 'requests') return <div className={`${chatRowStyle} group-start`}><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
     if (it.kind === 'conversation') {
-      return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+      return <div className={`${chatRowStyle} notice`}><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
     }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
-    const cls = start ? 'chat-row group-start' : 'chat-row'
+    const cls = start ? `${chatRowStyle} group-start` : chatRowStyle
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
     if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} openArtifact={openArtifact} />
-    if (e.id === told?.id) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start"><Told entry={e} /></div>
+    if (e.id === told?.id) return <div className={`${chatRowStyle} group-start`}><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
-      return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
+      return <div className={`${chatRowStyle} notice`}><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
     }
     if (e.data.planWork?.length) {
       const [first] = e.data.planWork
-      return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first && openTask ? () => openTask(first) : undefined} /></div>
+      return <div className={`${chatRowStyle} notice`}><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first && openTask ? () => openTask(first) : undefined} /></div>
     }
     if (e.kind === 'user') {
       return (
@@ -231,7 +231,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root} inert={panel.covered}>
         <div className={topChromeStyle}>
-          <div className="scroll-edge top top-fade tw:absolute tw:[inset:0_0_-32px]" />
+          <div className="scroll-edge top top-fade tw:[grid-area:auto]! tw:absolute tw:[inset:0_0_-32px]" />
           {bar.title ? createPortal(<>
             <div className={titlePillStyle} title={task.title}>
               <HStack as="span" gap={7} className="thread-title tw:min-w-0">

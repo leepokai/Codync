@@ -14,7 +14,9 @@ const base = /^@(base-ui|floating-ui)\//
 export const rendererControls = {
   meta: { type: 'problem', schema: [] },
   create(context) {
-    const shared = context.filename.includes('/renderer/components/')
+    const filename = context.filename.replaceAll('\\', '/')
+    const shared = filename.includes('/renderer/components/')
+    const factories = new Set(['createElement'])
     const imports = new Map()
     const report = (node, message) => context.report({ node, message })
     function allowedSlot(node) {
@@ -31,6 +33,9 @@ export const rendererControls = {
         const source = node.source.value
         // xterm owns the terminal grid and selection geometry.
         if (source !== '@xterm/xterm/css/xterm.css' && source.endsWith('.css') && !/^\.\.?\//.test(source)) report(node, styles)
+        if (source === 'react') {
+          for (const spec of node.specifiers) if (spec.imported?.name === 'createElement') factories.add(spec.local.name)
+        }
         if (!base.test(source)) return
         for (const spec of node.specifiers) {
           if (spec.type === 'ImportSpecifier') imports.set(spec.local.name, source + ':' + spec.imported.name)
@@ -43,16 +48,42 @@ export const rendererControls = {
         const name = node.callee.property?.name ?? node.callee.name
         const value = node.arguments[0]?.value
         if (!shared && name === 'require' && base.test(value)) report(node, behavior)
-        if (name === 'createElement' && native.has(value)) report(node, controls)
+        if (factories.has(name) && (native.has(value) || ['select', 'dialog', 'datalist'].includes(value))) report(node, controls)
       },
       JSXOpeningElement(node) {
         if (native.has(node.name.name) && !allowedSlot(node)) report(node, controls)
       },
       JSXAttribute(node) {
         const value = node.value?.expression ?? node.value
-        if (node.name.name === 'role' && /^(button|switch|radio|radiogroup|toolbar|tab|tablist|tooltip|checkbox|slider|combobox)$/.test(value?.value)) report(node, controls)
-        if (node.name.name === 'className' && value?.type === 'TemplateLiteral' &&
-          value.quasis.slice(0, -1).some(q => /\btw:\S*$/.test(q.value.raw))) report(node, styles)
+        // ComposerMenu's list is driven by an IME-aware contenteditable, which must keep focus.
+        if (node.name.name === 'role' && /^(option|listbox)$/.test(value?.value) && !filename.endsWith('/views/chat/ComposerMenu.tsx')) report(node, controls)
+        if (node.name.name === 'role' && /^(menu|menuitem|progressbar|button|switch|radio|radiogroup|toolbar|tab|tablist|tooltip|checkbox|slider|combobox)$/.test(value?.value)) report(node, controls)
+      },
+      TemplateLiteral(node) {
+        if (node.quasis.slice(0, -1).some(q => /\btw:\S*$/.test(q.value.raw))) report(node, styles)
+      },
+    }
+  },
+}
+
+// Keep theme variables, Chromium integration, masks, animation and contextual selectors in CSS.
+// A standalone component's layout and appearance belong beside the component in Tailwind.
+export const rendererStyles = {
+  meta: { type: 'problem', schema: [] },
+  create(context) {
+    const theme = context.filename.replaceAll('\\', '/').endsWith('/styles/theme.css')
+    return {
+      Atrule(node) {
+        if (node.name === 'apply' || (node.name === 'import' && !theme)) context.report({ node, message: styles })
+      },
+      Rule(node) {
+        if (theme || !/^\.[\w-]+$/.test(context.sourceCode.getText(node.prelude))) return
+        if (context.sourceCode.getAncestors(node).some(parent => parent.type === 'Atrule' && /^(container|media|supports)$/.test(parent.name))) return
+        for (const decl of node.block.children) {
+          if (decl.type !== 'Declaration') continue
+          if (/^(--|-webkit-|animation|mask-|backdrop-filter$|transform-origin$|transition$)/.test(decl.property)) continue
+          context.report({ node: decl, message: styles })
+        }
       },
     }
   },

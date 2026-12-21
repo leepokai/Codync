@@ -6,7 +6,12 @@ import { openLink, reportMarkdownMarker } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import './markdown.css'
+
+const headingStyle = [
+  'tw:[font-size:calc(20px_*_var(--md-scale))] tw:font-bold',
+  'tw:[font-size:calc(18px_*_var(--md-scale))] tw:font-semibold',
+  'tw:[font-size:var(--conversation)] tw:font-bold',
+]
 
 const mdSpacedStyle = 'md-spaced tw:[line-height:calc(1.2em_+_4px_*_var(--md-scale))] tw:[margin:calc(-2px_*_var(--md-scale))_0]'
 
@@ -50,7 +55,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {
       return <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere ${mdSpacedStyle} md-body tw:[font-size:var(--conversation)]`}>{inline(block.text)}</div>
     case 'heading':
       return (
-        <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere ${mdSpacedStyle} md-heading-${Math.min(block.level, 3)}`}>
+        <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere ${mdSpacedStyle} ${headingStyle[Math.min(block.level, 3) - 1]}`}>
           {inline(block.text)}
         </div>
       )

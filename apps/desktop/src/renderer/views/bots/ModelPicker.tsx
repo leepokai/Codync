@@ -182,7 +182,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </Action>
       )}
-      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker tw:w-95 tw:[max-height:var(--available-height)] tw:flex tw:flex-col tw:overflow-hidden">
+      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker tw:p-0! tw:w-95 tw:[max-height:var(--available-height)] tw:flex tw:flex-col tw:overflow-hidden">
         {status ? (
           <div className="model-picker-status tw:flex-none tw:flex tw:flex-wrap tw:items-center tw:[gap:4px_8px] tw:[min-height:calc(36px_*_var(--scale))] tw:[padding:4px_6px_4px_12px] tw:bg-group" title={status.line}>
             {status.head ? (
@@ -237,7 +237,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                       <AgentIcon registry={store.agentRegistry(backend)} size={14} />
                       <Text size="callout" tone="text" truncate>{o.name}</Text>
                       {o.id === value ? check : null}
-                      <span className="model-picker-space" />
+                      <span className="model-picker-space tw:flex-1!" />
                       {i < 9 ? <kbd className="model-picker-kbd tw:[padding:1px_5px] tw:[border-radius:4px] tw:bg-field tw:[font:inherit] tw:[font-size:var(--text-caption)] tw:text-tertiary">{shortcut}{i + 1}</kbd> : null}
                     </Result>
                   </Fragment>
@@ -246,7 +246,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                   <Result value={custom} className={modelPickerRowStyle}>
                     <Icon name="plus" size={11} color="var(--secondary)" />
                     <Text size="callout" tone="text" truncate>{custom}</Text>
-                    <span className="model-picker-space" />
+                    <span className="model-picker-space tw:flex-1!" />
                     <Text size="caption" tone="tertiary">{tr('Model ID')}</Text>
                   </Result>
                 ) : null}

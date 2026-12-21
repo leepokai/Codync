@@ -1,4 +1,5 @@
-import { rendererControls } from './tools/renderer-controls.mjs'
+import css from '@eslint/css'
+import { rendererControls, rendererStyles } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
 import { defineConfig } from 'eslint/config'
 import tseslint from 'typescript-eslint'
@@ -102,6 +103,17 @@ const elementScreenshot = {
 
 export default defineConfig([
   { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**'] },
+  {
+    files: ['src/renderer/**/*.css'],
+    language: 'css/css',
+    plugins: { css, codync: { rules: { 'renderer-styles': rendererStyles } } },
+    rules: { 'codync/renderer-styles': 'error' },
+  },
+  {
+    files: ['src/renderer/styles/theme.css'],
+    // Tailwind's prefix and source extensions to @import are PostCSS syntax.
+    languageOptions: { tolerant: true },
+  },
   {
     plugins: { local },
     rules: { 'local/disable-reason': 'error' },

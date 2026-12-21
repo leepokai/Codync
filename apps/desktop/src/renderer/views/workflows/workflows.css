@@ -10,13 +10,6 @@
   /* Over the row's own centering (set on the element). */
   align-items: flex-start !important;
 }
-.workflow-port-label {
-  position: absolute;
-  right: 16px;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
 .workflow-toolbar,
 .workflow-tools,
 .workflow-zoom,

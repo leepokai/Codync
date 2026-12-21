@@ -1,8 +1,5 @@
 /* The model's panel (ModelPicker): a rail of agents, the models under a search field, the effort column, and a footer
    of speed, summarizing and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
-.model-picker {
-  padding: 0 !important;
-}
 .model-picker-add:hover {
   background: none !important;
 }
@@ -24,9 +21,6 @@
 .model-picker-row:not([aria-disabled], :disabled):hover,
 .model-picker-row[aria-expanded='true'] {
   background: var(--field);
-}
-.model-picker-space {
-  flex: 1 !important;
 }
 /* The steps up to the one chosen, filled with a fine dot grid. */
 .model-effort-fill {

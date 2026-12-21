@@ -222,6 +222,7 @@ mod tests {
                     id,
                     &talk.id,
                     &Ended {
+                        topic: None,
                         explicit: Some(&format!("report {id} {round}")),
                         said: Some(&raw),
                         hops: 0,

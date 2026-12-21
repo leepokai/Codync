@@ -865,6 +865,7 @@ impl Actor {
             let ended = crate::chat::team::conclusion::Ended {
                 said: original,
                 explicit,
+                topic: draft.as_ref().and_then(|d| d.topic.as_deref()),
                 hops,
                 report,
                 card_open,

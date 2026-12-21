@@ -128,6 +128,7 @@ pub struct Ended<'a> {
     pub said: Option<&'a str>,
     /// A private submission by this side, independent of any public messages.
     pub explicit: Option<&'a str>,
+    pub topic: Option<&'a str>,
     /// How far into its chain it was (`limit::hops`).
     pub hops: u8,
     /// It was asked for a task's report, which comes home by itself when it said nothing (`group::speak`).
@@ -185,7 +186,7 @@ pub fn query_ended(hub: &Hub, bot: &str, group: &str, reply: Option<&str>, ended
     if delivery == Delivery::Home && text.is_none() {
         return true;
     }
-    let said = Said::new(hub, &side, group, text, ended.hops, false);
+    let said = Said::new(hub, &side, group, text, ended);
     conclude(hub, &talk, bot, &said, hub.store.last_seq(group), delivery);
     true
 }
@@ -217,14 +218,13 @@ fn forget(hub: &Hub, side: &str) {
 }
 
 impl Said {
-    fn new(hub: &Hub, side: &str, group: &str, text: Option<(String, bool)>, hops: u8, report: bool) -> Self {
-        let topic = text.as_ref().filter(|(_, private)| *private).and_then(|_| submission::finish(hub, side)?.topic);
+    fn new(hub: &Hub, side: &str, group: &str, text: Option<(String, bool)>, ended: &Ended<'_>) -> Self {
         Self {
-            topic,
+            topic: ended.topic.map(str::to_owned),
             text,
             held: Level::of(hub.ceilings.access(side)),
-            hops,
-            report,
+            hops: ended.hops,
+            report: ended.report,
             boundary: covered(&hub.store, group).unwrap_or(-1),
             through: hub.store.last_seq(group),
         }
@@ -234,7 +234,7 @@ impl Said {
 /// `bot`'s side session in `group` ended a turn (`ended`). Once the conversation is settled, the conclusion goes home:
 /// its own, and that of a side whose turn ended while this one still ran.
 pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
-    let Ended { said, explicit, hops, report, card_open, waiting } = *ended;
+    let Ended { said, explicit, report, card_open, waiting, .. } = *ended;
     if hub.routines.stopping() {
         return;
     }
@@ -250,7 +250,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let text = explicit
             .map(|s| (s.trim().to_owned(), true))
             .or_else(|| said.filter(|_| report).map(|s| (s.to_owned(), false)));
-        let said = Said::new(hub, &side, group, text, hops, report);
+        let said = Said::new(hub, &side, group, text, ended);
         let mut waiting = hub.unsettled.locked();
         if let Err(error) = hub.store.kv_set_json(&format!("{WAITING}{side}"), &said) {
             tracing::warn!(error = format!("{error:#}"), "couldn't save completed side");
@@ -740,7 +740,15 @@ mod tests {
                     &ending,
                     "thread-1",
                     &talk,
-                    &Ended { explicit: said, said, hops: 0, report: false, card_open: false, waiting: &[] },
+                    &Ended {
+                        topic: None,
+                        explicit: said,
+                        said,
+                        hops: 0,
+                        report: false,
+                        card_open: false,
+                        waiting: &[],
+                    },
                 );
             });
             let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -848,7 +856,7 @@ mod tests {
                 &hub,
                 "a",
                 &talk.id,
-                &Ended { explicit: None, said: None, hops: 0, report, card_open: false, waiting: &[] },
+                &Ended { topic: None, explicit: None, said: None, hops: 0, report, card_open: false, waiting: &[] },
             );
             let events = hub.analytics.take_events();
             assert_eq!(events.iter().filter(|e| e["event"] == "conclusion_lost").count(), lost, "report: {report}");
@@ -873,8 +881,15 @@ mod tests {
             rt.started_at = Some(1);
         });
         assert!(!settled(&hub, &talk), "a question still belongs to the active round");
-        let report =
-            Ended { explicit: None, said: Some("original"), hops: 0, report: true, card_open: false, waiting: &[] };
+        let report = Ended {
+            topic: None,
+            explicit: None,
+            said: Some("original"),
+            hops: 0,
+            report: true,
+            card_open: false,
+            waiting: &[],
+        };
         turn_ended(&hub, "a", &talk.id, &report);
         assert!(take(&hub, "a").expect("the earlier report").prompt.contains("original"));
     }
@@ -892,6 +907,7 @@ mod tests {
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
         let side = chats::id(&talk.id, "b");
         let said = |said: Option<&'static str>| Ended {
+            topic: None,
             explicit: said,
             said,
             hops: 0,
@@ -942,8 +958,15 @@ mod tests {
         let next = |member| next_exchange(&hub.store, group, &chats::id(group, member)).expect("read");
         hub.add_entry(&Lane::main(group), EntryKind::User, 1, &json!({"text": "hi"}));
         let early = Element::new(Tag::Conclusion).data("early").to_string();
-        let mut end =
-            Ended { explicit: None, said: Some(&early), hops: 0, report: false, card_open: true, waiting: &[] };
+        let mut end = Ended {
+            topic: None,
+            explicit: None,
+            said: Some(&early),
+            hops: 0,
+            report: false,
+            card_open: true,
+            waiting: &[],
+        };
         turn_ended(&hub, "a", group, &end);
         assert!(next("a").is_none());
         end.card_open = false;

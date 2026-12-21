@@ -9,7 +9,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { avdName, stopAvd } from './android-emulator.mjs'
+import { avdName, isWorktreeAvd, stopAvd } from './android-emulator.mjs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -109,7 +109,7 @@ async function stopSandbox(args) {
   if (!Number.isInteger(port) || port < 19300 || port > 19399) throw new Error('Invalid sandbox port.')
   // The host exit stops Electron and its cloud. Never signal a new listener on a stale sandbox port.
   if (!await stopPort(port, console.log, hostPid ?? null)) throw new Error(`Could not stop ${name}.`)
-  if (await stopAvd(avdName(name))) console.log(`Stopped Android emulator ${avdName(name)}`)
+  if (isWorktreeAvd(avdName(name)) && await stopAvd(avdName(name))) console.log(`Stopped Android emulator ${avdName(name)}`)
 }
 
 const main = async () => {

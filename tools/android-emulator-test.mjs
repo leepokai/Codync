@@ -32,20 +32,24 @@ test('sandbox cleanup checks the AVD again and stops only the requested emulator
     writeFileSync(join(home, 'platform-tools/adb'), `#!/bin/sh
 case "$*" in
   devices)
+    if [ "$FAIL" = poll ] && [ -f "$HOME/stopped" ]; then exit 2; fi
     printf 'List of devices attached\\nemulator-5556\\tdevice\\n'
     if [ ! -f "$HOME/stopped" ]; then printf 'emulator-5554\\tdevice\\n'; fi ;;
   '-s emulator-5556 emu avd name') echo codync-b ;;
   '-s emulator-5554 emu avd name')
     if [ -n "$SWAP" ] && [ -f "$HOME/seen" ]; then echo codync-b; else echo codync-a; fi
     touch "$HOME/seen" ;;
-  *kill) echo "$*" >> "$HOME/stopped" ;;
+  *kill) if [ "$FAIL" = kill ]; then exit 2; fi; echo "$*" >> "$HOME/stopped" ;;
 esac
 `, { mode: 0o755 })
-    const run = (swap) => execFileSync(process.execPath, [join(import.meta.dirname, 'stop-port.mjs'), '--sandbox', '--dir', root, '--name', 'a'], {
-      env: { ...process.env, HOME: home, PATH: home + ':' + process.env.PATH, ANDROID_HOME: home, SWAP: swap }, stdio: 'pipe',
+    const run = (swap, fail = '') => execFileSync(process.execPath, [join(import.meta.dirname, 'stop-port.mjs'), '--sandbox', '--dir', root, '--name', 'a'], {
+      env: { ...process.env, HOME: home, PATH: home + ':' + process.env.PATH, ANDROID_HOME: home, SWAP: swap, FAIL: fail }, stdio: 'pipe',
     })
     assert.throws(() => run('yes'), /changed before shutdown/)
     assert.equal(existsSync(join(home, 'stopped')), false)
+    assert.throws(() => run('', 'kill'), /emu kill/)
+    assert.throws(() => run('', 'poll'), /devices/)
+    rmSync(join(home, 'stopped'))
     run('')
     run('')
     assert.equal(readFileSync(join(home, 'stopped'), 'utf8'), '-s emulator-5554 emu kill\n')

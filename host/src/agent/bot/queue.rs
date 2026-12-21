@@ -644,7 +644,7 @@ impl Actor {
                         );
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.side()) {
+                    if let Err(error) = self.prepare_group(&mut turn) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -808,6 +808,27 @@ impl Actor {
             work::turn_over(&self.hub, &self.cfg.id, matches!(outcome, Outcome::Stopped));
             false
         }
+    }
+
+    /// Only a live, dequeued turn may consume a boundary. A queued NewSession could cancel a running turn.
+    fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
+        let side = &self.cfg.id;
+        let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {
+            crate::chat::team::conclusion::next_exchange(&self.hub.store, &turn.lane.chat, side)?
+        } else {
+            None
+        };
+        turn.fresh |= exchange.is_some();
+        crate::chat::group::refresh(&self.hub, turn, self.side())?;
+        if let Some((key, boundary)) = exchange {
+            self.forget_session();
+            self.network.forget();
+            self.forget_parked();
+            self.drop_handoff();
+            self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
+            self.hub.store.kv_set(&key, &boundary)?;
+        }
+        Ok(())
     }
 
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {

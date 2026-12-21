@@ -90,6 +90,22 @@ fn settled_key(side: &str) -> String {
     format!("conversation.settled.{side}")
 }
 
+fn boundary_key(group: &str) -> String {
+    format!("conversation.boundary.{group}")
+}
+
+/// Each side crosses a settled exchange independently, even if only its peer wrote a conclusion.
+/// Keep this separate from the pending delivery, which can disappear before either side speaks again.
+pub(crate) fn next_exchange(
+    store: &crate::store::Store,
+    group: &str,
+    side: &str,
+) -> anyhow::Result<Option<(String, String)>> {
+    let Some(boundary) = store.kv_read(&boundary_key(group))? else { return Ok(None) };
+    let key = format!("conversation.started.{side}");
+    Ok((store.kv_read(&key)?.as_ref() != Some(&boundary)).then_some((key, boundary)))
+}
+
 /// A conclusion on its way home.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -161,30 +177,39 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
     let Some(talk) = conversation::get(&hub.store, group) else { return };
     if card_open || !waiting.is_empty() {
         goes_on(hub, bot, group);
-    } else {
+        return;
+    }
+    {
         let side = chats::id(group, bot);
         // Held as strictly as the turn that said it, which may have read words held further than the conversation is.
         let held = hub.ceilings.access(&side);
         hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
     }
-    for member in &talk.members {
-        let side = chats::id(group, member);
-        if !hub.unsettled.locked().contains_key(&side) || !settled(hub, &talk, member) {
-            continue;
+    // Both conclusions cover the same snapshot, even if handing one home starts more work immediately.
+    let newest = hub.store.last_seq(group);
+    if !settled(hub, &talk) {
+        return;
+    }
+    let ready: Vec<_> = {
+        let mut waiting = hub.unsettled.locked();
+        if hub.store.last_seq(group) != newest {
+            return;
         }
-        // Let go before the conclusion goes home, which may take a box's lock.
-        let said = hub.unsettled.locked().remove(&side);
-        if let Some(said) = said {
-            conclude(hub, &talk, member, &said);
-        }
+        talk.members
+            .iter()
+            .filter_map(|member| waiting.remove(&chats::id(group, member)).map(|said| (member, said)))
+            .collect()
+    };
+    // Let go before the conclusion goes home, which may take a box's lock.
+    for (member, said) in ready {
+        conclude(hub, &talk, member, &said, newest);
     }
 }
 
 /// Settled conversation `talk`'s conclusion goes home to `bot`, whose side there last `said` that.
-fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
+fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64) {
     let group = talk.id.as_str();
     let side = chats::id(group, bot);
-    let newest = hub.store.last_seq(group);
     let since = hub.store.kv_get(&settled_key(&side)).and_then(|s| s.parse::<i64>().ok());
     if since == Some(newest) {
         return;
@@ -195,7 +220,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
     let (turn, hops, report, said) = (said.held, said.hops, said.report, said.text.as_deref());
     let wrote = said.map(written).filter(|(_, written)| *written).map(|(text, _)| (text, true, turn));
     let found = wrote
-        .or_else(|| said_since(hub, group, bot, since.unwrap_or(0)).map(|(text, held)| (text, false, held)))
+        .or_else(|| said_since(hub, group, bot, since.unwrap_or(0), newest).map(|(text, held)| (text, false, held)))
         .or_else(|| said.map(|said| (written(said).0, false, turn)));
     let Some((text, written, held)) = found.filter(|(text, ..)| !text.trim().is_empty()) else {
         if !report {
@@ -213,13 +238,19 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
         work: conversation::own_work(hub, talk),
         hops,
     };
-    if let Err(error) = hub
-        .store
-        .kv_set_json(&pending_key(&side, newest), &conclusion)
-        .and_then(|()| hub.store.kv_set(&settled_key(&side), &newest.to_string()))
-    {
-        tracing::warn!(chat = %side, error = format!("{error:#}"), "couldn't keep a conversation's conclusion");
-        return;
+    match hub.store.save_conclusion(
+        &settled_key(&side),
+        newest,
+        &pending_key(&side, newest),
+        &conclusion,
+        &boundary_key(group),
+    ) {
+        Ok(true) => {}
+        Ok(false) => return,
+        Err(error) => {
+            tracing::warn!(chat = %side, error = format!("{error:#}"), "couldn't keep a conversation's conclusion");
+            return;
+        }
     }
     show(hub, bot, &conclusion);
     let properties = json!({
@@ -274,7 +305,7 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
 
 /// Whether nothing in `talk` will move on without a new message: no request in it open, nothing `bot` started there
 /// running, and no turn of a side session of this computer's running there.
-fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
+fn settled(hub: &Hub, talk: &BotConfig) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
     let runs = |id: &str| {
         let runtime = hub.runtime(id);
@@ -292,8 +323,10 @@ fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
                 .flatten()
                 .is_some_and(|row| row.config.in_box() && (runs(member) || work::works(&hub.store, &row.config)))
     };
-    !conversation::busy(hub, bot, &talk.id)
-        && talk.members.iter().all(|m| !open(m) && !thread_works(m) && !runs(&chats::id(&talk.id, m)))
+    hub.store.waiting_cards(&talk.id).is_ok_and(|cards| cards.is_empty())
+        && talk.members.iter().all(|m| {
+            !open(m) && !thread_works(m) && !runs(&chats::id(&talk.id, m)) && !conversation::busy(hub, m, &talk.id)
+        })
 }
 
 /// The conclusion in `said`, when its turn wrote one, else all of it.
@@ -311,8 +344,8 @@ fn written(said: &str) -> (String, bool) {
 
 /// `bot`'s final messages in conversation `group` after entry `since`, oldest first, and the strictest level among them;
 /// `None` when it said none.
-fn said_since(hub: &Hub, group: &str, bot: &str, since: i64) -> Option<(String, Access)> {
-    let lines = hub.store.history(group, i64::MAX, LAST_LINES).ok()?;
+fn said_since(hub: &Hub, group: &str, bot: &str, since: i64, newest: i64) -> Option<(String, Access)> {
+    let lines = hub.store.history(group, newest.saturating_add(1), LAST_LINES).ok()?;
     let (said, levels): (Vec<String>, Vec<Access>) = lines
         .into_iter()
         .filter(|e| e.seq > since && e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot)
@@ -756,11 +789,11 @@ mod tests {
             });
         };
         works(1);
-        assert!(!settled(&hub, &talk, "a"), "b's turn runs");
+        assert!(!settled(&hub, &talk), "b's turn runs");
         hub.mark_turn_ended(&side);
-        assert!(settled(&hub, &talk, "a"), "b's turn ended, though its status shows it");
+        assert!(settled(&hub, &talk), "b's turn ended, though its status shows it");
         works(2);
-        assert!(!settled(&hub, &talk, "a"), "its next turn runs like any other");
+        assert!(!settled(&hub, &talk), "its next turn runs like any other");
 
         // a's turn ends meanwhile, as one the room stopped waiting for does: b's end settles both sides.
         turn_ended(&hub, "a", &talk.id, &said(Some("a is done")));
@@ -777,6 +810,37 @@ mod tests {
         hub.mark_turn_ended(&side);
         turn_ended(&hub, "b", &talk.id, &said(None));
         assert!(!take(&hub, "a").expect("the first").prompt.contains("waiting for b"));
+    }
+
+    #[tokio::test]
+    async fn only_a_settled_exchange_refreshes_each_side_once() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
+        let group = &talk.id;
+        let next = |member| next_exchange(&hub.store, group, &chats::id(group, member)).expect("read");
+        hub.add_entry(&Lane::main(group), EntryKind::User, 1, &json!({"text": "hi"}));
+        let early = Element::new(Tag::Conclusion).data("early").to_string();
+        let mut end = Ended { said: Some(&early), hops: 0, report: false, card_open: true, waiting: &[] };
+        turn_ended(&hub, "a", group, &end);
+        assert!(next("a").is_none());
+        end.card_open = false;
+        end.waiting = &["request"];
+        turn_ended(&hub, "a", group, &end);
+        assert!(next("b").is_none());
+        end.waiting = &[];
+        end.said = Some("done");
+        turn_ended(&hub, "a", group, &end);
+        let (key, seq) = next("b").expect("the peer speaks first");
+        hub.store.kv_set(&key, &seq).expect("started");
+        turn_ended(&hub, "a", group, &end);
+        assert!(next("b").is_none(), "duplicate end keeps the new session");
+        assert!(next("a").is_some(), "the other side still needs a new fork");
+        assert_eq!(take(&hub, "a").expect("concluded").keys.len(), 1);
     }
 
     #[tokio::test]

@@ -238,7 +238,7 @@ async fn ask_member(
     asked: &mut HashMap<String, i64>,
 ) -> Result<Answer> {
     // Its group chat answers, so the member's own chat never holds the room up, nor the room the chat.
-    let (chat, fresh) = match chats::ready(hub, &group.id, member) {
+    let (chat, fresh) = match chats::ready(hub, group, member) {
         Ok(ready) => ready,
         Err(error) => {
             crate::analytics::errors::host_error!(

@@ -1,7 +1,7 @@
 //! A member's chat in a group: another chat of the bot's, with the tools, rules and instructions of its own chat
 //! (`message_bot` aside, outside two bots' conversation: the room talks by @-mention), so the room never waits on the bot's own chat and the chat
 //! never waits on the room. One per (member, group), with its own actor, agent process and session, kept across room
-//! turns so it remembers the room, and started over after [`MAX_TURNS`] of them. It is a side row of the bot's
+//! turns so it remembers the room, and (in ordinary rooms only) started over after [`MAX_TURNS`] of them. It is a side row of the bot's
 //! (`BotConfig::is_group_chat`) outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's
 //! own, in the bot's box, and reports back here (`chat::group::speak`). Its session begins as a fork of the bot's own
 //! chat (`agent::bot::fork`), so it knows that chat up to then; each room turn shows it the work the bot has under way
@@ -81,16 +81,16 @@ pub(crate) fn round(store: &Store, chat: &str) -> &'static str {
 /// The chat of `member` in `group`, ready for a room turn: its row follows the member's setup (sent to its
 /// actor when it changed), its actor runs, and a session that took [`MAX_TURNS`] starts over. Its id, and whether its
 /// session is new (it then reads the room's recent lines, not only those since it last spoke).
-pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, bool)> {
-    let (id, saved, lost) = sync(hub, group, member)?;
+pub fn ready(hub: &Arc<Hub>, group: &BotConfig, member: &BotConfig) -> Result<(String, bool)> {
+    let (id, saved, lost) = sync(hub, &group.id, member)?;
     let key = turns_key(&id);
     let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
     // Only between its turns: an overdue reply still running there keeps its session and lands late (`chat::group`).
-    if turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
+    if group.conversation.is_none() && turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
         hub.send_cmd(&id, Cmd::NewSession(StartedBy::Rollover))?;
         turns = 0;
     }
-    hub.store.kv_set(&key, &(turns + 1).to_string())?;
+    hub.store.kv_set(&key, &turns.saturating_add(1).to_string())?;
     Ok((id, turns == 0 || lost))
 }
 

@@ -49,7 +49,7 @@ iana-time-zone = "0.1.65"
 if-addrs = "0.15.0"
 percent-encoding = "2.3"
 portable-pty = "0.9.0"
-qrcode = { version = "0.15.0", default-features = false }
+qrcode = { version = "0.15.0", default-features = false, features = ["std"] }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
 regex = "1.12.3"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "stream"] }

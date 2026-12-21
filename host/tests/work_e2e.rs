@@ -3852,3 +3852,25 @@ async fn a_fork_answer_never_joins_a_reopened_thread_or_replays_after_restart() 
         1
     );
 }
+
+#[tokio::test]
+async fn a_queued_question_survives_restart_without_restarting_work() {
+    let mut host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Ship|wait for CI").await;
+    reply(&host, &bot, "Relayed:").await;
+    let done = task(&host, &bot, "Ship", "done").await;
+    host.reply(&bot, "TELL Ship|HOLD:firstquery").await;
+    wait("first fork busy", async || sibling_heard(&host, &bot, "HOLD:firstquery")).await;
+    host.reply(&bot, "TELL Ship|status please queued").await;
+    assert!(sibling_heard(&host, &bot, "status please queued").is_none());
+    host.restart(|_| {}).await;
+    release(&host, &bot, "firstquery");
+    wait("queued fork heard", async || sibling_heard(&host, &bot, "status please queued")).await;
+    reply(&host, &bot, "Fork answered once").await;
+    let after = task(&host, &bot, "Ship", "done").await;
+    assert_eq!(after["result"], done["result"]);
+    let thread = done["thread"].as_str().unwrap();
+    assert!(concluded(&host, thread).await.is_empty());
+    assert!(!json!(history(&host, thread).await).to_string().contains("status please queued"));
+}

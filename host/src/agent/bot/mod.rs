@@ -79,7 +79,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, mode_request};
+pub(crate) use modes::{antigravity_cli_usable, configured_mode, mode_request, running_mode};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};

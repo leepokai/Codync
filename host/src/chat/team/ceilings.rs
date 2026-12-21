@@ -139,14 +139,21 @@ impl Hold {
     }
 }
 
+#[derive(Clone)]
+struct SessionModes {
+    agent: String,
+    wanted: Option<String>,
+    modes: Option<Modes>,
+}
+
 /// Each bot's ceiling and its agent's last-seen session modes, keyed by the bot whose turn runs (a thread's own id for
 /// a thread); a bot under no ceiling has no entry in `holds`.
 #[derive(Default)]
 pub struct Ceilings {
     holds: Mutex<HashMap<String, Hold>>,
-    /// Live session modes seen on each bot's current agent `(agent_key, modes)`: `Some(None)` when a session opened
-    /// listing no modes at all. Keyed by agent identity so fallbacks and `Reconfigure` never inherit stale modes.
-    modes: Mutex<HashMap<String, (String, Option<Modes>)>>,
+    /// Live session modes seen on each bot's current agent. A session with no modes is recorded separately from one
+    /// not yet opened. Agent identity scopes the list; the requested mode also scopes the displayed selection.
+    modes: Mutex<HashMap<String, SessionModes>>,
 }
 
 impl Ceilings {
@@ -174,7 +181,19 @@ impl Ceilings {
 
     /// Records the modes `bot`'s running session listed (`None` when it opened with none).
     pub fn note_modes(&self, bot: &BotConfig, modes: Option<Modes>) {
-        self.modes.locked().insert(bot.id.clone(), (agent_key(bot), modes));
+        let session = SessionModes { agent: agent_key(bot), wanted: bot.mode.clone(), modes };
+        self.modes.locked().insert(bot.id.clone(), session);
+    }
+
+    /// Only the matching agent and login can report the mode of a chat or thread.
+    pub fn current_mode(&self, bot: &BotConfig) -> Option<String> {
+        let key = agent_key(bot);
+        let noted = self.modes.locked();
+        let session = noted.get(&bot.id)?;
+        if session.agent != key || session.wanted != bot.mode {
+            return None;
+        }
+        session.modes.as_ref()?.current_catalog_id()
     }
 
     /// Whether `bot` (or one of its fallback agents) is known to be able to hold `access`, or its modes aren't read
@@ -184,7 +203,7 @@ impl Ceilings {
             return access == Access::Allow;
         };
         let noted = self.modes.locked().get(&bot.id).cloned();
-        let live_for = |cfg: &BotConfig| noted.as_ref().filter(|(key, _)| *key == agent_key(cfg)).map(|(_, m)| m);
+        let live_for = |cfg: &BotConfig| noted.as_ref().filter(|s| s.agent == agent_key(cfg)).map(|s| &s.modes);
         if step_can_hold(store, bot, live_for(bot), ceiling) {
             return true;
         }

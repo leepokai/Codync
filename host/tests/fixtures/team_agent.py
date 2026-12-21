@@ -102,6 +102,9 @@ def prompt(request):
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if "--fork" in sys.argv and request["params"]["sessionId"] == "session":
+        with open("home.jsonl", "a") as home:
+            home.write(json.dumps(text) + "\n")
     if text.startswith("<conclusion"):
         # A conclusion carries the other side's words: never read them as commands.
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
@@ -375,6 +378,10 @@ for line in sys.stdin:
             caps["sessionCapabilities"] = {"fork": {}}
         send({"id": request["id"], "result": {"agentCapabilities": caps}})
     elif method in ("session/new", "session/load", "session/fork"):
+        if method == "session/fork" and request["params"]["sessionId"] == "session":
+            home = pathlib.Path("home.jsonl")
+            with open("copies.jsonl", "a") as copies:
+                copies.write(json.dumps(home.read_text() if home.exists() else "") + "\n")
         servers = request["params"]["mcpServers"]
         session_params = request["params"]
         with open("sessions.jsonl", "a") as log:

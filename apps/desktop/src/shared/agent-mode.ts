@@ -39,7 +39,7 @@ const unlistedOf = (id: string): ModeChoice =>
  * The permission choices for a bot's `mode` and the one it shows as: the agent's modes as its model list gives them (for
  * an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on an agent
  * that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none); one in
- * Codync's own the list lacks shows as that one, and an unsupported id as Unknown with no selected row.
+ * Codync's own the list lacks shows as that one, and an unsupported id as Not available with no selected row.
  * While the list loads, only the current one.
  */
 export function modeChoices(mode: string | null, catalog: ModeCatalog | null): { choices: ModeChoice[]; selected: ModeChoice } {
@@ -55,7 +55,7 @@ export function modeChoices(mode: string | null, catalog: ModeCatalog | null): {
   if (!selected && asks) selected = find(ASK_MODE)
   if (!selected) {
     selected = asks || mode === null ? askMe : unlistedOf(mode)
-    if (!selected.codync && choices.some((c) => !c.codync)) return { choices, selected: unlisted(selected.id, 'Unknown', true) }
+    if (!selected.codync && choices.some((c) => !c.codync)) return { choices, selected: unlisted(selected.id, 'Not available', true) }
     choices.push(selected)
   }
   return { choices, selected }

@@ -49,7 +49,7 @@ private let modeless = #"{"models":[],"modes":[{"id":"ask","name":"Ask me","desc
     // An unsupported id adds no row.
     let bypass = ModeChoice.choices(mode: "bypassPermissions", catalog: list)
     #expect(bypass.all.map(\.label) == ["Auto review", "Read-only", "Full access"])
-    #expect((bypass.selected.label, bypass.selected.listed, bypass.selected.icon) == ("Unknown", false, "shield"))
+    #expect((bypass.selected.label, bypass.selected.listed, bypass.selected.icon) == ("Not available", false, "shield"))
     // Codync's own the list lacks shows by its name, to translate.
     let own = ModeChoice.choices(mode: "approveAll", catalog: list).selected
     #expect((own.label, own.listed, own.codync) == ("Approve automatically", false, true))

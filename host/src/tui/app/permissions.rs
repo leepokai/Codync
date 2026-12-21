@@ -34,7 +34,7 @@ impl ModeChoice {
             None | Some(AUTO | ASK) => tr("Ask me").into_owned(),
             Some(APPROVE) => tr("Approve automatically").into_owned(),
             Some(id) if loading => id.to_owned(),
-            Some(_) => tr("Unknown").into_owned(),
+            Some(_) => tr("Not available").into_owned(),
         };
         Self { mode: None, label, note: None }
     }
@@ -115,7 +115,7 @@ impl App {
         if matches!(id, AUTO | ASK | APPROVE) || modes.iter().all(|m| matches!(m.id.as_str(), ASK | APPROVE)) {
             return id;
         }
-        "Unknown"
+        "Not available"
     }
 
     pub(super) fn cycle_mode(&mut self, f: &mut Form, scope: Scope, d: isize) {
@@ -167,7 +167,7 @@ mod tests {
         f.chat.mode = None;
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Ask me"]);
         f.chat.mode = Some("bypassPermissions".into());
-        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Unknown");
+        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Not available");
         app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.chat.mode.as_deref(), Some("auto"));
 

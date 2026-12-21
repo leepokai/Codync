@@ -43,7 +43,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
     /// The permission choices for a bot's `mode` and the one it shows as: the agent's modes as its model list gives
     /// them (for an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on
     /// an agent that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none);
-    /// one in Codync's own the list lacks shows as that one, and an unsupported id as Unknown. While the list loads (`catalog` nil), only the current one.
+    /// one in Codync's own the list lacks shows as that one, and an unsupported id as Not available. While the list loads (`catalog` nil), only the current one.
     public static func choices(mode: String?, catalog: AgentModels?) -> (all: [ModeChoice], selected: ModeChoice) {
         guard let modes = catalog?.modes else {
             let current = mode.map { $0 == AgentMode.auto ? unlisted($0, "Auto", codync: true) : unlisted($0) } ?? askMe
@@ -57,7 +57,7 @@ public struct ModeChoice: Identifiable, Hashable, Sendable {
             return (all, found)
         }
         let shown = asks ? askMe : unlisted(mode ?? "")
-        guard shown.codync || all.allSatisfy(\.codync) else { return (all, unlisted(shown.id, "Unknown", codync: true)) }
+        guard shown.codync || all.allSatisfy(\.codync) else { return (all, unlisted(shown.id, "Not available", codync: true)) }
         all.append(shown)
         return (all, shown)
     }

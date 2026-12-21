@@ -1705,6 +1705,10 @@ mod tests {
         changed = on.clone();
         changed.mode = Some("read-only".into());
         assert_eq!(hub.ceilings.current_mode(&changed), None);
+        // A host override still answers requests even when the session has its own mode.
+        changed.mode = Some(codync_agent::modes::APPROVE.into());
+        hub.ceilings.note_modes(&changed, codync_agent::modes::Modes::from_session(&session, "codex"));
+        assert_eq!(crate::agent::bot::running_mode(&hub, &changed), changed.mode);
         hub.ceilings.forget(&thread.id);
         thread.mode = None;
         hub.store.save_bot(&thread).expect("saved");

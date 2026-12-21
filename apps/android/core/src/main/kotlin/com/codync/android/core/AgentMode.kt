@@ -52,7 +52,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
          * The permission choices for a bot's [mode] and the one it shows as: the agent's modes as its model list gives
          * them (for an agent without modes, Codync's Ask me and Approve automatically). A bot without a mode, or in Auto on
          * an agent that lacks it, works in the agent's default and asks: Ask me (an unlisted one where the list has none);
-         * one in Codync's own the list lacks shows as that one, and an unsupported id as Unknown. While the list loads ([catalog] null), only the current one.
+         * one in Codync's own the list lacks shows as that one, and an unsupported id as Not available. While the list loads ([catalog] null), only the current one.
          */
         fun choices(mode: String?, catalog: AgentModels?): Pair<List<ModeChoice>, ModeChoice> {
             val modes = catalog?.modes
@@ -69,7 +69,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
             val found = all.firstOrNull { it.id == mode } ?: all.firstOrNull { asks && it.id == AgentMode.ASK }
             if (found != null) return all to found
             val shown = if (asks) askMe else unlisted(mode)
-            if (!shown.codync && all.any { !it.codync }) return all to unlisted(shown.id, "Unknown", codync = true)
+            if (!shown.codync && all.any { !it.codync }) return all to unlisted(shown.id, "Not available", codync = true)
             return all + shown to shown
         }
     }

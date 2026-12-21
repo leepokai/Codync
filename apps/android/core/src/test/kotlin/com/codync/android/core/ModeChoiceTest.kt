@@ -50,7 +50,7 @@ class ModeChoiceTest {
         assertEquals(listOf("Ask me"), labels("auto", AgentModels(emptyList(), modes = emptyList())))
         // An unsupported id adds no row.
         val bypass = selected("bypassPermissions", codex)
-        assertEquals("Unknown" to false, bypass.label to bypass.listed)
+        assertEquals("Not available" to false, bypass.label to bypass.listed)
         assertEquals(listOf("Auto review", "Read-only", "Full access"), labels("bypassPermissions", codex))
         // Codync's own the list lacks: by its name, to translate.
         val own = selected("approveAll", codex)

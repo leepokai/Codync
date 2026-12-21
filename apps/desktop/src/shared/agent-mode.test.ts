@@ -48,7 +48,7 @@ test('a bot never shows as more careful than it is', () => {
   assert.deepEqual(labels('auto', { modes: [] }), ['Ask me'])
   // An unsupported id neither adds a row nor marks a preset selected.
   const other = modeChoices('bypassPermissions', codex)
-  assert.deepEqual([other.selected.label, other.selected.listed, other.selected.codync], ['Unknown', false, true])
+  assert.deepEqual([other.selected.label, other.selected.listed, other.selected.codync], ['Not available', false, true])
   const own = modeChoices('approveAll', codex)
   assert.deepEqual([own.selected.label, own.selected.listed, own.selected.codync], ['Approve automatically', false, true])
   assert.deepEqual(other.choices.map((c) => c.id), codex.modes.map((m) => m.id))

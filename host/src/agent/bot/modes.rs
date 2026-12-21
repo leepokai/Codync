@@ -25,6 +25,10 @@ use std::time::Duration;
 /// Display only. Never write this projection into the user's choice. The session takes
 /// precedence over the saved id. A cached catalog cannot confirm a live permission.
 pub(crate) fn running_mode(hub: &Hub, on: &BotConfig) -> Option<String> {
+    // The host still answers the agent's requests when its approval override is active.
+    if hub.ceilings.approves_agent_requests(on) {
+        return on.mode.clone();
+    }
     hub.ceilings.current_mode(on).or_else(|| on.mode.clone())
 }
 

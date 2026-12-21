@@ -184,7 +184,6 @@ pub async fn sleep_loop(hub: Arc<Hub>) {
             )
         {
             tracing::warn!(version = order.version, "the cloud's update didn't install; sleeping without it this time");
-            tried = None;
             answer = request(&hub, wake_at, Some(&order.version)).await;
             outcome = match sleep_outcome(&answer) {
                 SleepOutcome::Asleep => SleepOutcome::Declined,
@@ -192,9 +191,9 @@ pub async fn sleep_loop(hub: Arc<Hub>) {
             };
         }
         analytics::cloud_sleep_asked(&hub, outcome, wake_at.is_some());
+        remember_order(&mut tried, &answer);
         match answer {
             Ok(Some(order)) => {
-                tried = Some(order.version.clone());
                 update_to(&hub, order);
                 active = Instant::now();
             }
@@ -277,6 +276,13 @@ fn sleep_body(wake_at: Option<i64>, analytics: bool, decline: Option<&str>) -> V
     body
 }
 
+/// Keep declining a failed release until the cloud accepts sleep or proposes another release.
+fn remember_order(tried: &mut Option<String>, answer: &Result<Option<UpdateOrder>>) {
+    if let Ok(order) = answer {
+        *tried = order.as_ref().map(|o| o.version.clone());
+    }
+}
+
 /// Whether the cloud named `order` again after this process asked the updater for it (`tried`) and no update is
 /// running now: the host still runs its old version, so that install failed.
 fn failed_before(tried: Option<&str>, order: &UpdateOrder, running: bool) -> bool {
@@ -354,6 +360,16 @@ mod tests {
             sleep_body(None, true, Some("2.64.3")),
             json!({"wakeAt": null, "analytics": true, "declineUpdate": "2.64.3"})
         );
+    }
+
+    #[test]
+    fn a_refused_sleep_does_not_retry_the_failed_release_until_wake() {
+        let mut tried = None;
+        remember_order(&mut tried, &Ok(Some(UpdateOrder { version: "2.64.3".into(), force: false })));
+        remember_order(&mut tried, &Err(anyhow::anyhow!("offline")));
+        assert_eq!(tried.as_deref(), Some("2.64.3"));
+        remember_order(&mut tried, &Ok(None));
+        assert_eq!(tried, None);
     }
 
     #[test]

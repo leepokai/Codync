@@ -78,6 +78,15 @@ public extension Bot {
 }
 
 public extension Backend {
+    /// Agent rows allowed by Extensions' current view: disabled and uninstalled entries require the explicit switch.
+    static func visibleMarketplaceAgents(_ agents: [Backend], query: String, showHidden: Bool) -> [Backend] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return agents.filter { backend in
+            (showHidden || (backend.installed == true && backend.isEnabled))
+                && (needle.isEmpty || backend.name.localizedCaseInsensitiveContains(needle))
+        }
+    }
+
     /// The logins a step can run on: the computer's own (nil, first) and the login profiles that are signed in.
     var stepLogins: [String?] { [nil] + (loginProfiles ?? []).filter(\.signedIn).map(\.id) }
 

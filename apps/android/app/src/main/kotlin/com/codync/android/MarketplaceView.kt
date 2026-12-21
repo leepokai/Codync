@@ -47,6 +47,7 @@ import com.codync.android.core.AgentBackend
 import com.codync.android.core.MarketConnector
 import com.codync.android.core.MarketSkill
 import com.codync.android.core.latest
+import com.codync.android.core.visibleMarketplaceAgents
 import com.codync.android.design.*
 import com.kyant.shapes.Capsule
 import com.kyant.shapes.RoundedRectangle
@@ -90,7 +91,7 @@ import kotlinx.coroutines.launch
     var agent by remember { mutableStateOf<AgentTarget?>(null) }
     var addingNode by remember { mutableStateOf(false) }
     var showCredentials by remember { mutableStateOf(false) }
-    /// Disabled agents stay out of Extensions too, until asked for (a search always finds them).
+    /// Disabled and not installed agents stay hidden until the explicit switch reveals them, including during search.
     var showDisabled by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     var pinnedIds by remember(state.computer.id) { mutableStateOf(AgentPins.load(context, state.computer.id)) }
@@ -109,8 +110,7 @@ import kotlinx.coroutines.launch
     val backends = agentBackends(state)
     val allAgents = backends.filter { it.available || it.installed || it.curated }
     val disabledCount = allAgents.count { !(it.installed && it.isEnabled) }
-    val agents = (if (showDisabled || query.isNotEmpty()) allAgents else allAgents.filter { it.installed && it.isEnabled })
-        .filter { query.isEmpty() || it.name.contains(query, ignoreCase = true) }
+    val agents = visibleMarketplaceAgents(allAgents, query, showDisabled)
     val shownSkills = if (query.isEmpty()) skills else skills.filter { it.name.contains(query, true) || it.description.contains(query, true) }
     val inset = Modifier.padding(horizontal = 44.dp)
     val needsNode = backends.any { it.needsNode }

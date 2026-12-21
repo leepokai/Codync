@@ -1,7 +1,17 @@
 import type { HostClient } from '../../client/host-client'
+import type { Backend } from '@shared/models'
 
 // Marketplace wire types (host/src/market/): connectors are MCP servers,
 // skills are instruction folders; agents come from `Hello.backends`. (kit Market.swift)
+
+/** Agent rows allowed by Extensions' current view: disabled and uninstalled entries require the explicit switch. */
+export function visibleMarketplaceAgents(backends: Backend[], query: string, showHidden: boolean): Backend[] {
+  const needle = query.trim().toLowerCase()
+  return backends.filter((backend) =>
+    (showHidden || (backend.installed === true && backend.enabled !== false))
+      && (!needle || backend.name.toLowerCase().includes(needle)),
+  )
+}
 
 export interface InstalledConnector {
   id: string

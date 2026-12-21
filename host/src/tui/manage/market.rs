@@ -90,12 +90,12 @@ impl App {
                     .filter(|b| b["available"] == true || b["installed"] == true || b["curated"] == true)
                     .collect();
                 let node = pool.iter().any(|b| b["node"] == "missing").then_some(Row::Node);
-                // Disabled or not installed agents stay out of Extensions too, until asked for (a search always finds them);
+                // Disabled and not installed agents stay hidden until the explicit switch reveals them, including during search;
                 // this terminal's pinned agents come first, in the order they were pinned.
                 let mut agents: Vec<&Value> = pool
                     .iter()
                     .copied()
-                    .filter(|b| m.show_disabled || !q.is_empty() || (b["enabled"] != false && b["installed"] == true))
+                    .filter(|b| m.show_disabled || (b["enabled"] != false && b["installed"] == true))
                     .filter(|b| hit(b, &["name", "id"]))
                     .collect();
                 let pins = &self.pinned_agents;
@@ -472,7 +472,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn disabled_agents_hide_in_extensions_until_shown_and_pinned_come_first() {
+    async fn hidden_agents_stay_hidden_during_search_until_shown_and_pins_come_first() {
         let mut app = open();
         app.backends = vec![
             json!({"id": "a", "name": "A", "available": true, "installed": true, "enabled": false}),
@@ -487,7 +487,14 @@ mod tests {
             "pinned first, disabled and not installed hidden"
         );
         let Some(Overlay::Market(mut m)) = app.overlays.pop() else { panic!("the marketplace is open") };
+        m.query = Editor::with("d");
+        assert!(agent_ids(&app.market_rows(&m)).is_empty(), "search does not reveal a hidden agent by itself");
+        m.query = Editor::with("a");
         m.show_disabled = true;
+        assert_eq!(agent_ids(&app.market_rows(&m)), ["a"], "the switch reveals a disabled search match");
+        m.query = Editor::with("d");
+        assert_eq!(agent_ids(&app.market_rows(&m)), ["d"], "the switch reveals an uninstalled search match");
+        m.query = Editor::with("");
         assert_eq!(agent_ids(&app.market_rows(&m)), ["c", "a", "b", "d"]);
         app.overlays.push(Overlay::Market(m));
         app.toggle_pinned_agent("b");

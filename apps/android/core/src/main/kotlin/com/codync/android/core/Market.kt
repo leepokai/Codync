@@ -56,6 +56,15 @@ data class PluginListing(val connectors: List<InstalledConnector>, val skills: L
     val installedSkillId: String get() = installedId ?: source.lowercase()
 }
 
+/** Agent rows allowed by Extensions' current view: disabled and uninstalled entries require the explicit switch. */
+fun visibleMarketplaceAgents(backends: List<AgentBackend>, query: String, showHidden: Boolean): List<AgentBackend> {
+    val needle = query.trim()
+    return backends.filter { backend ->
+        (showHidden || (backend.installed && backend.isEnabled)) &&
+            (needle.isEmpty() || backend.name.contains(needle, ignoreCase = true))
+    }
+}
+
 /** Registry metadata stays in memory. The Extensions tabs scroll through it. */
 data class CatalogPage<T>(val items: List<T> = emptyList()) {
     fun append(page: List<T>, id: (T) -> String): CatalogPage<T> {

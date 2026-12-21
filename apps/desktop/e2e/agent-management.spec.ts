@@ -71,9 +71,11 @@ test('an agent can be pinned, disabled and shown again, and an in-use one cannot
 
     // The sheet closes; the agent is out of the list until disabled agents are shown.
     await page.getByRole('button', { name: 'Close' }).first().click()
+    await page.locator('.market-search input').fill(agentName)
     await expect(agentCard(page, agentName)).toHaveCount(0)
     await page.locator('button.switch', { hasText: 'Show disabled and not installed agents' }).click()
     await expect(agentCard(page, agentName)).toBeVisible()
+    await page.locator('.market-search input').fill('')
 
     // Back on, through the sheet again, so the host is left as it was found.
     await agentCard(page, agentName).locator('.agent-card').click()

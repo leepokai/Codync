@@ -19,7 +19,7 @@ import { hasConnectorPage, rowAction } from './installed-connector'
 import { SkillSheet, type SkillRef } from './SkillSheet'
 import { useModel } from '../../lib/observable'
 import { ConnectorCatalog } from './connector-catalog'
-import { errorText, market, needsSignIn, type ExtensionFocus, type InstalledConnector, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
+import { errorText, market, needsSignIn, visibleMarketplaceAgents, type ExtensionFocus, type InstalledConnector, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
 import { LoginProfilesPanel } from './LoginProfilesPanel'
 import { AgentsPanel, ConnectorsPanel, MarketPanel, SkillsPanel } from './MarketplacePanel'
 import { AppLogo, ExtensionTabs, FormSheet, ItemGrid, ItemRow, MarketSection, ScreenHeader, ServiceLogo, SkillGlyph, SlideStack } from './pieces'
@@ -69,7 +69,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   }, [focus])
   const [showInstalled, setShowInstalled] = useState(false)
   const [showCredentials, setShowCredentials] = useState(false)
-  /** Disabled or not installed agents stay out of Extensions too, until asked for (a search always finds them). */
+  /** Disabled and not installed agents stay hidden until the explicit switch reveals them, including during search. */
   const [showDisabled, setShowDisabled] = useState(false)
   const [pinnedIds] = usePref(agentPins(store.computer.id))
 
@@ -77,8 +77,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   const matches = (text: string | null | undefined) => (text ?? '').toLowerCase().includes(query.toLowerCase())
   const allAgents = (store.hello?.backends ?? []).filter((b) => b.available || b.installed === true || b.curated === true)
   const disabledCount = allAgents.filter((b) => !(b.installed === true && agentEnabled(b))).length
-  const visibleAgents = showDisabled || query ? allAgents : allAgents.filter((b) => b.installed === true && agentEnabled(b))
-  const agents = query ? visibleAgents.filter((b) => matches(b.name)) : visibleAgents
+  const agents = visibleMarketplaceAgents(allAgents, query, showDisabled)
   const shownSkills = query ? skills.filter((s) => matches(s.name) || matches(s.description)) : skills
   const installedCount = plugins.installedConnectors.length + plugins.installedSkills.length
   const installedConnectorPreview = plugins.installedConnectors.slice(0, 3)

@@ -27,7 +27,7 @@ pub(crate) fn merge_opencode_config(env: &mut Vec<(String, String)>, change: imp
     let theirs = theirs.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).filter(|c| !c.trim().is_empty());
     let mut config = match theirs {
         None => Value::Object(serde_json::Map::new()),
-        Some(c) => match json_text(&c) {
+        Some(c) => match parse_json(&c) {
             Some(config @ Value::Object(_)) => config,
             _ => return,
         },
@@ -38,10 +38,11 @@ pub(crate) fn merge_opencode_config(env: &mut Vec<(String, String)>, change: imp
 
 /// A JSON (or JSONC) settings file; none when it's missing or unreadable, which leaves the agent's default.
 pub(crate) fn json_file(path: &Path) -> Option<Value> {
-    json_text(&std::fs::read_to_string(path).ok()?)
+    parse_json(&std::fs::read_to_string(path).ok()?)
 }
 
-fn json_text(text: &str) -> Option<Value> {
+/// JSON, or JSONC.
+pub(crate) fn parse_json(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok().or_else(|| serde_json::from_str(&strip_comments(text)).ok())
 }
 
@@ -53,7 +54,7 @@ pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 /// then the user's. <https://opencode.ai/docs/config/#precedence-order>
 pub(crate) fn opencode_configs(env: &[(String, String)], cwd: &Path) -> impl Iterator<Item = Value> {
     let inline = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
-    let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| json_text(&c));
+    let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| parse_json(&c));
     let project = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
     let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
     let files: Vec<PathBuf> = project

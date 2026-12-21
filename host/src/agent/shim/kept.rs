@@ -40,6 +40,9 @@ pub(crate) struct Kept {
     /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
     pub profile: Option<String>,
     pub command: String,
+    /// The sandbox the agent started in, its folders and its servers' token (`sandbox::started_under`); none outside it
+    /// with the computer's own token.
+    pub under: Option<String>,
     /// The agent's `initialize` answer.
     pub init: Value,
     /// What the turn had shown so far, for what the agent says next to land on it: its tool calls' entries by call
@@ -73,7 +76,7 @@ pub(crate) struct Kept {
     pub renamed: Option<codync_agent::mcp_names::Renamed>,
     /// What the agent reported running in the background (a command, a monitor), which it still runs.
     pub background: Vec<crate::hub::TrackedBackgroundTask>,
-    // Actor rows without independent reply tracking can already be at version 4.
+    // Older hosts can write version 5 without independent reply tracking.
     #[serde(default)]
     pub independent_turns: HashSet<(Option<String>, String)>,
     pub pending_report: Option<crate::chat::work::PendingReport>,
@@ -94,7 +97,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match (from, value) {
@@ -124,6 +127,11 @@ impl Durable for Kept {
             // Version 3 didn't keep the session's model.
             (3, Value::Object(mut row)) => {
                 row.insert("model".into(), Value::Null);
+                Ok(Value::Object(row))
+            }
+            // Version 4 didn't record launch isolation: an agent that needs it starts again.
+            (4, Value::Object(mut row)) => {
+                row.insert("under".into(), Value::Null);
                 Ok(Value::Object(row))
             }
             (from, _) => crate::store::no_upgrade(Self::KIND, from),
@@ -435,6 +443,7 @@ mod tests {
             backend: "claude".into(),
             profile: profile.map(str::to_owned),
             command: "claude-agent-acp".into(),
+            under: None,
             init: json!({}),
             tools: HashMap::new(),
             plan_entry: None,
@@ -506,17 +515,19 @@ mod tests {
         v1["pending_limit_notice"] = Value::Null;
         v1["last_chunk_unrecognized_limit"] = json!(false);
         v1["model"] = Value::Null;
+        v1["under"] = Value::Null;
         assert_eq!(serde_json::to_value(&read).unwrap(), v1);
 
         let v2 = stored(include_str!("../../../tests/fixtures/durable/actor/v2.json"));
         let v3 = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
         let v4 = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
-        let unset = v4.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
+        let v5 = stored(include_str!("../../../tests/fixtures/durable/actor/v5.json"));
+        let unset = v5.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
         assert_eq!(unset, 0, "the current sample sets every field");
 
         // The report's deadline uses this process's monotonic clock and can round to a nearby millisecond.
         let due = crate::store::now_ms() + 60_000;
-        for (version, mut sample) in [(2, v2), (3, v3), (4, v4)] {
+        for (version, mut sample) in [(2, v2), (3, v3), (4, v4), (5, v5)] {
             assert!(sample["pending_report"]["due"].is_i64(), "a Unix millisecond deadline");
             sample["pending_report"]["due"] = due.into();
             let read = read_sample(version, sample.clone());
@@ -531,6 +542,9 @@ mod tests {
             if version < 4 {
                 sample["model"] = Value::Null;
             }
+            if version < 5 {
+                sample["under"] = Value::Null;
+            }
             assert_eq!(written, sample, "actor row version {version}");
         }
     }
@@ -541,6 +555,7 @@ mod tests {
             (2, include_str!("../../../tests/fixtures/durable/actor/v2.json")),
             (3, include_str!("../../../tests/fixtures/durable/actor/v3.json")),
             (4, include_str!("../../../tests/fixtures/durable/actor/v4.json")),
+            (5, include_str!("../../../tests/fixtures/durable/actor/v5.json")),
         ] {
             let mut row: Value = serde_json::from_str(sample).unwrap();
             let fields = row.as_object_mut().unwrap();
@@ -552,7 +567,8 @@ mod tests {
             assert!(read.pending_report.is_none());
             assert_eq!(read.pending_limit_notice.is_some(), version >= 3);
             assert_eq!(read.last_chunk_unrecognized_limit, version >= 3);
-            assert_eq!(read.model.as_deref(), (version == 4).then_some("gateway/glm-5"));
+            assert_eq!(read.model.as_deref(), (version >= 4).then_some("gateway/glm-5"));
+            assert_eq!(read.under.as_deref(), (version == 5).then_some("bot false [\"/home/me/app\"]"));
         }
     }
 
@@ -572,6 +588,7 @@ mod tests {
             "pending_limit_notice",
             "last_chunk_unrecognized_limit",
             "model",
+            "under",
         ] {
             old.as_object_mut().unwrap().remove(added);
         }
@@ -587,6 +604,7 @@ mod tests {
         assert!(read.independent_turns.is_empty());
         assert!(read.pending_report.is_none());
         assert!(read.model.is_none());
+        assert!(read.under.is_none());
         old.as_object_mut().unwrap().remove("modes");
         let failed = import(&old).expect_err("from before the modes were kept");
         assert_eq!((failed.version, failed.reason), (Some(0), Reason::Upgrade));

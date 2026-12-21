@@ -256,6 +256,8 @@ struct BotSettingsForm: View {
                 }
             }
 
+            if let bot, let sandbox = bot.sandbox { BotSandboxSection(bot: bot, sandbox: sandbox) }
+
             BotLimits(draft: $draft, unlimitedThreads: model.hello?.unlimitedThreads == true,
                       mostThreads: model.hello?.maxThreadsLimit ?? Bot.olderMaxThreads)
 

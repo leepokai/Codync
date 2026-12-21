@@ -658,6 +658,21 @@ impl Actor {
         }
     }
 
+    /// Retires a guarded agent after its turn for a fresh snapshot, unless work or reopen cleanup still holds it.
+    pub(super) async fn retire_locked(&mut self) {
+        if self.turn.is_none()
+            && !self.runs_in_background()
+            && let Some(conn) = self
+                .conn
+                .as_ref()
+                .filter(|c| c.has_lock_snapshot() && c.sessions.reopen().is_some() && c.unprepared_reopen.is_none())
+            && !background_work(&conn.acp).await
+            && conn.rx.is_empty()
+        {
+            self.retire(Retired::SandboxTurnEnded).await;
+        }
+    }
+
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see
     /// `acp::may_end_session`): the next turn reopens it instead of finding it dead.
     pub(super) async fn close_reopenable(&mut self, sid: &str) {
@@ -914,6 +929,25 @@ mod tests {
     #[cfg(unix)]
     fn reply_completed() -> Incoming {
         work_update(&json!({"sessionUpdate": "async_task_state_update", "asyncTaskId": "reply", "state": "completed"}))
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn guarded_retirement_keeps_a_sibling_reply_alive() {
+        let (mut fixture, locked) = locked_settings().await;
+        let actor = &mut fixture.actor;
+        assert!(actor.conn.as_ref().unwrap().sessions.reopen().is_some());
+        actor.on_incoming(Some(reply_started())).await;
+        assert!(actor.turn.is_none() && actor.runs_in_background());
+
+        actor.retire_locked().await;
+        assert!(actor.conn.is_some(), "the independent reply still holds the agent");
+
+        actor.on_incoming(Some(reply_completed())).await;
+        assert!(!actor.runs_in_background());
+        actor.retire_locked().await;
+        assert!(actor.conn.is_none(), "the next turn needs a fresh launch snapshot");
+        fs::remove_dir_all(locked.parent().unwrap()).unwrap();
     }
 
     #[cfg(unix)]

@@ -30,7 +30,8 @@ pub(crate) fn source_at_turn_start(hub: &Hub, cfg: &BotConfig) -> Source {
 
 /// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
 /// across restarts (`Allow` for anything else). Auto only where the OS sandbox holds its agent
-/// (`sandbox::Profile::AppThread`): elsewhere its turns run at Ask, where the user approves each of its requests.
+/// (`sandbox::app_thread`) or the user let its bot's app threads run outside it: elsewhere its turns run at Ask, where
+/// the user approves each of its requests.
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
     ceiling_of(hub, cfg).0
 }
@@ -40,17 +41,11 @@ pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
     let Some(by) = super::external::of_thread(&hub.store, cfg) else { return (Access::Allow, false) };
     let given = by.level.ceiling();
     if given != Access::Auto {
-        // Only Auto depends on the sandbox: the folder and agent checks behind the profile are skipped.
+        // Only Auto depends on the sandbox: the folder and agent checks behind it are skipped.
         return (given, false);
     }
-    // Auto is below Allow: the thread is held.
-    let ceiling = unsandboxed(given, crate::sandbox::Profile::with_app(&hub.store, cfg, true));
-    (ceiling, ceiling != given)
-}
-
-/// `ceiling`, held to Ask when the thread's agent runs outside the OS sandbox (`profile` Off).
-fn unsandboxed(ceiling: Access, profile: crate::sandbox::Profile) -> Access {
-    if ceiling == Access::Auto && profile == crate::sandbox::Profile::Off { Access::Ask } else { ceiling }
+    let unheld = crate::sandbox::app_thread(&hub.store, cfg).is_some_and(|app| app.unheld);
+    (if unheld { Access::Ask } else { given }, unheld)
 }
 
 /// `work_added` for a task that came from `source`.
@@ -393,16 +388,6 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
 mod tests {
     use super::*;
     use crate::store::Store;
-
-    #[test]
-    fn auto_holds_only_where_the_sandbox_holds_the_agent() {
-        use crate::sandbox::Profile;
-        assert_eq!(unsandboxed(Access::Auto, Profile::Off), Access::Ask, "outside the sandbox: Ask");
-        assert_eq!(unsandboxed(Access::Auto, Profile::AppThread), Access::Auto);
-        assert_eq!(unsandboxed(Access::Auto, Profile::PlanReadOnly), Access::Auto, "a plan thread is held too");
-        assert_eq!(unsandboxed(Access::Ask, Profile::Off), Access::Ask);
-        assert_eq!(unsandboxed(Access::Allow, Profile::Off), Access::Allow, "Allow has no ceiling");
-    }
 
     #[test]
     fn a_rows_title_is_the_first_line_cut_to_a_titles_length() {

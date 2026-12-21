@@ -121,11 +121,12 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 4) is written while the host
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 5) is written while the host
 runs, not only as it stops, so the next host takes the agent over however this one ended. Version 1 upgrades with
 `running: false` because it only recorded clean stops. Version 2 upgrades with no held Antigravity limit notice or
-unrecognized limit flag, and version 3 with no saved session model. Independent replies and pending reports are
-kept when present and default to none on rows without them.
+unrecognized limit flag, and version 3 with no saved session model. Version 4 had no record of the agent's launch
+isolation, so a later turn that needs it starts the agent again. Independent replies and pending reports are kept
+when present and default to none on rows without them.
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
   bot reads as idle, via `sync_row`), and at once when an incoming line or command changes its shape (tie, a tool call,
@@ -139,11 +140,12 @@ kept when present and default to none on rows without them.
 - a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
   still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
 - while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
-  turn of the agent's own, a group or workflow turn, a switch, keeper grants, a plan thread's sandbox, a ceiling over an
-  idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
-  its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
-  once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
-  after a crash. A pending failed-reopen cleanup also suppresses crash checkpoints: its guard is live on this host.
+  turn of the agent's own, a group or workflow turn, a switch, keeper grants, a plan thread's sandbox or one with
+  files to restore, a ceiling over an idle agent, a prompt not out yet) there is no row: the next host stops the agent
+  as one no row names and resumes its turn the old way if marked. A prompt going out clears the row first and writes
+  it back with the prompt's id once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so
+  a stopped turn never comes back after a crash. A pending failed-reopen cleanup also suppresses crash checkpoints:
+  its guard is live on this host.
 - When the agent goes (stopped, restarted, exited) the row is deleted.
 
 Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state

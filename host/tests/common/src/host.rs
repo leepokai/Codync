@@ -73,6 +73,10 @@ pub fn stop_shims(home: &Path) {
     }
 }
 
+fn temp_home() -> PathBuf {
+    std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()))
+}
+
 impl Host {
     pub async fn start() -> Self {
         Self::start_with(&[]).await
@@ -80,12 +84,21 @@ impl Host {
 
     /// [`Self::start`] with `env` on top of the test host's own.
     pub async fn start_with(env: &[(&str, &OsStr)]) -> Self {
-        Self::start_from(Path::new(&super::host_binary()), env).await
+        Self::start_in(temp_home(), env).await
+    }
+
+    /// [`Self::start_with`] on data folder `home`, made and removed with the host: outside the temporary folders for a
+    /// bot whose own folder the OS sandbox must hold.
+    pub async fn start_in(home: PathBuf, env: &[(&str, &OsStr)]) -> Self {
+        Self::start_binary_in(Path::new(&super::host_binary()), home, env).await
     }
 
     /// Starts an older binary for a test that upgrades through [`Self::restart`].
     pub async fn start_from(binary: &Path, env: &[(&str, &OsStr)]) -> Self {
-        let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
+        Self::start_binary_in(binary, temp_home(), env).await
+    }
+
+    async fn start_binary_in(binary: &Path, home: PathBuf, env: &[(&str, &OsStr)]) -> Self {
         let (child, base) = super::serve_binary(binary, &home, env, None).await;
         let token = std::fs::read_to_string(home.join("token"))
             .expect("a host that answers has written its token")

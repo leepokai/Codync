@@ -368,6 +368,7 @@ impl Actor {
         hold_session_options(&mut conn, kept, self.cfg.mode.as_deref());
         // Its login profile isn't removed under it while it runs, as when this host starts one.
         conn.on_profile = kept.profile.as_deref().map(crate::agent::login_profiles::Running::on);
+        conn.took_over(kept.under.clone());
         conn.independent_turns.clone_from(&kept.independent_turns);
         let independent_reply = !conn.independent_turns.is_empty();
         let due_report_awaits_replay = kept.pending_report.as_ref().is_some_and(|report| report.due <= Instant::now())
@@ -489,7 +490,8 @@ impl Actor {
         } else if conn.acp.holds() {
             // A cloud computer's keeper grants end with this process.
             Some(Tie::Grants)
-        } else if self.cfg.plan {
+        } else if self.cfg.plan || conn.has_lock_snapshot() {
+            // What its sandbox can't block (Linux) is put back by this process.
             Some(Tie::Sandbox)
         } else if self.turn.is_some() {
             self.turn_tie()
@@ -611,6 +613,7 @@ impl Actor {
             backend: self.cfg.backend.clone(),
             profile: conn.on_profile.as_ref().map(|running| running.id().to_owned()),
             command: conn.command.clone(),
+            under: conn.under.clone(),
             init: conn.init.clone(),
             tools: self.tools.clone(),
             plan_entry: self.plan_entry.clone(),
@@ -2130,6 +2133,7 @@ mod tests {
     const STORED: &[(&str, Row)] = &[
         ("init", Row::Actor("init")),
         ("command", Row::Actor("command")),
+        ("under", Row::Actor("under")),
         ("independent_turns", Row::Actor("independent_turns")),
         ("fast_options", Row::Actor("fast_option")),
         ("current_model", Row::Actor("model")),
@@ -2180,7 +2184,7 @@ mod tests {
     /// A field marked `#[handoff(durable)]` that no row stores, or a row key nothing fills, fails here.
     #[test]
     fn every_durable_field_has_its_place_in_a_row() {
-        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let actor = keys(include_str!("../../../tests/fixtures/durable/actor/v5.json"));
         let turn = keys(include_str!("../../../tests/fixtures/durable/turn/v2.json"));
         let mut durable: Vec<&str> = Actor::HANDOFF_DURABLE.iter().chain(Conn::HANDOFF_DURABLE).copied().collect();
         let mut mapped: Vec<&str> = STORED.iter().map(|(field, _)| *field).collect();
@@ -2210,7 +2214,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-restore", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub, cfg, &dir, codync_network::Access::Allow, None).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v4.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v5.json")).unwrap();
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         let lane = fixture.actor.lane.clone();
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);
@@ -2237,7 +2241,7 @@ mod tests {
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, None).await;
         let actor = &mut fixture.actor;
         let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v4.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v5.json")).unwrap();
         let lane = actor.lane.clone();
         let marked = Inflight { started: 1, follow_up: None, hold: Some(Hold::message(Access::Ask)), own_row: false };
         actor.restore_turn(&lane, &kept, (7, 3), &marked);
@@ -2269,7 +2273,7 @@ mod tests {
         let cfg = turbo_cfg("adopt-forget", &dir, None, false);
         let hub = crate::chat::calls::context::tests::hub();
         let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, codync_network::Access::Allow, Some(false)).await;
-        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v4.json")).unwrap();
+        let kept: Kept = serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v5.json")).unwrap();
         shim::save(&hub.store, &fixture.actor.cfg.id, &kept).expect("saved");
         assert!(shim::left_running(&hub.store, &fixture.actor.cfg.id));
         let conn = fixture.actor.conn.take().expect("connected");
@@ -2296,7 +2300,7 @@ mod tests {
             .add_entry(&lane, EntryKind::Agent, 3, &json!({"text": "Half", "final": false, "author": "bot"}))
             .expect("entry created");
         let mut kept: Kept =
-            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v4.json")).unwrap();
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v5.json")).unwrap();
         kept.seg = Some(OpenSeg { kind: SegKind::Text, entry: entry.id.clone(), text: "Half a sentence".into() });
         let marked = Inflight { started: 1, follow_up: None, hold: None, own_row: false };
         fixture.actor.restore_turn(&lane, &kept, (7, 3), &marked);

@@ -78,6 +78,8 @@ pub enum After {
     Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
+    /// A bot's sandbox, changed or read again (`setBotSandbox`, `botSandbox`).
+    BotSandbox,
     /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
     /// shown so again (its offer open again).
     ProjectSettings {

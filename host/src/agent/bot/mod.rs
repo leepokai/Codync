@@ -357,12 +357,16 @@ pub(crate) struct Conn {
     /// The `CODEX_HOME` the process started with, when it isn't Codex's own default.
     #[handoff(derived = "not handed over: only read as a process starts")]
     codex_home: Option<String>,
-    /// Launch snapshot for guarded cleanup; present exactly when this process started in the OS sandbox.
-    #[handoff(live = "a plan thread's agent in the OS sandbox is never handed over (`Tie::Sandbox`)")]
+    /// Locked paths the kernel can't protect, or an empty snapshot if the sandbox protects them all.
+    #[handoff(live = "an agent with paths to put back is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
     #[cfg(test)]
     #[handoff(derived = "set only by the fixture")]
     fixture_lock_snapshot: bool,
+    /// The sandbox, its folders and the servers' token the process started with (`sandbox::started_under`): its next
+    /// turn needs the same, or starts it again.
+    #[handoff(durable)]
+    under: Option<String>,
 }
 
 impl Conn {
@@ -377,6 +381,13 @@ impl Conn {
 
     fn has_lock_snapshot(&self) -> bool {
         self.locks.as_ref().is_some_and(|locks| !locks.is_empty())
+    }
+
+    /// Notes what an agent taken over from the last host started under. One in the sandbox has nothing to put back: an
+    /// agent with paths to put back is never handed over.
+    fn took_over(&mut self, under: Option<String>) {
+        self.locks = under.as_deref().is_some_and(crate::sandbox::is_sandboxed).then(Arc::default);
+        self.under = under;
     }
 
     pub(crate) fn adapter(&self) -> Adapter {
@@ -844,6 +855,7 @@ impl Actor {
             Some(sid) if release.failed => self.close_reopenable(&sid).await,
             _ => {}
         }
+        self.retire_locked().await;
         self.stop_spent().await;
         self.keep_row().await;
     }

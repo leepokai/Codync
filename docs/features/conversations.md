@@ -377,6 +377,13 @@ time. Do not infer missing historical exchanges from XML, timestamps or task sta
 historical standalone private blocks from outward messages. Examples in fenced code remain literal.
 
 The tab uses the submitted subject, then the originating task title, then the existing conversation name.
+The host resolves the opposite participant for each viewing chat. A finished task can still supply a thread
+title without becoming eligible for work. Sibling threads apply the same title visibility rules to retained
+tasks. When that information is gone, use a generic thread label.
+
+A link may include `data.conversationAnchor`, the ID of the actual exchange entry in the destination.
+A grouped capsule opens at its first available anchor. Clients that cannot locate it in accessible history
+still open the conversation. They never use text matching or timestamps to pick a substitute.
 The header keeps the participants and access level. Long messages expand in place. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
 host relays use this same entry point. A typed user message always breaks the run.

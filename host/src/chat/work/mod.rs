@@ -499,14 +499,12 @@ pub fn card_actor(card: &Entry) -> String {
     }
 }
 
-/// The task thread `cfg` works on.
+/// A direct follow-up stays local through retries, a host restart and replies
+/// to a request it sent. External apps retain their original permissions.
 pub fn direct(hub: &Hub, cfg: &BotConfig) -> bool {
-    task_of(&hub.store, cfg).is_none_or(|task| task.source.is_user() && task.started_by.is_none())
-        || hub
-            .runtime(&cfg.id)
-            .message
-            .and_then(|id| hub.store.entry(&id))
-            .is_some_and(|entry| users_words(&entry.data))
+    task_of(&hub.store, cfg).is_none_or(|task| {
+        task.reply_to == tasks::ReplyTo::Thread || task.source.is_user() && task.started_by.is_none()
+    }) || hub.runtime(&cfg.id).message.and_then(|id| hub.store.entry(&id)).is_some_and(|entry| users_words(&entry.data))
 }
 
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {

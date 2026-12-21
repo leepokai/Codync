@@ -139,7 +139,7 @@ const TOLD_LONGEST: usize = 280;
 /// Said after each message the user writes to a thread, so the thread knows who speaks and where its answer
 /// goes.
 const IN_THREAD: &str = "The user wrote this to you directly, in this task's thread, which they read. Answer here. \
-If the chat still has work pending, include its result in your final message.";
+Use send_message to user only in this window. Do not contact the coordinator for this question.";
 
 /// Said with what the bot's chat passes on to a thread (`tell_thread`), so the thread knows it isn't the user there.
 const RELAYED: &str = "Your chat passed this on to you while you work on this task (it may carry what the user said \

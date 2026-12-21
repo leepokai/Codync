@@ -3207,7 +3207,7 @@ async fn user_thread_turns_reply_here_without_contacting_the_coordinator() {
     let thread = history(&host, done["thread"].as_str().unwrap()).await;
     assert_eq!(thread.iter().filter(|e| e["data"]["text"] == "Only here" && e["data"]["final"] == true).count(), 1);
     let chat = history(&host, &bot).await;
-    assert!(capsules(&chat, "asked").is_empty());
+    assert_eq!(capsules(&chat, "asked").len(), 0);
     assert!(!json!(chat).to_string().contains("Only here"));
 }
 
@@ -3822,7 +3822,38 @@ async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     reply(&host, &bot, "Fork answered once").await;
     let after = task(&host, &bot, "Ship", "done").await;
     assert_eq!(after["result"], done["result"]);
-    assert!(concluded(&host, done["thread"].as_str().unwrap()).await.is_empty());
+    assert_eq!(concluded(&host, done["thread"].as_str().unwrap()).await.len(), 0);
     release(&host, &bot, "occupied");
     task(&host, &bot, "Occupied", "done").await;
+}
+
+#[tokio::test]
+async fn a_fork_answer_never_joins_a_reopened_thread_or_replays_after_restart() {
+    let mut host = Host::start().await;
+    let bot = bot_with(&host, 1).await;
+    host.reply(&bot, "ADD Ship|wait for CI").await;
+    reply(&host, &bot, "Relayed:").await;
+    let done = task(&host, &bot, "Ship", "done").await;
+    host.reply(&bot, "TELL Ship|status please HOLD:query").await;
+    wait("fork running", async || sibling_heard(&host, &bot, "status please HOLD:query")).await;
+    tell(&host, &bot, &done, "HOLD:direct").await;
+    task(&host, &bot, "Ship", "working").await;
+    release(&host, &bot, "query");
+    reply(&host, &bot, "Fork answered once").await;
+    release(&host, &bot, "direct");
+    task(&host, &bot, "Ship", "done").await;
+    host.restart(|_| {}).await;
+    host.reply(&bot, "TELL Ship|check again|resume").await;
+    result(&host, &bot, "Ship", "Heard check again").await;
+    wait("normal report", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    let thread = done["thread"].as_str().unwrap();
+    assert_eq!(concluded(&host, thread).await.len(), 0);
+    assert!(!json!(history(&host, thread).await).to_string().contains("status please"));
+    let chat = history(&host, &bot).await;
+    assert_eq!(
+        chat.iter()
+            .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true && e["data"]["text"] == "Fork answered once")
+            .count(),
+        1
+    );
 }

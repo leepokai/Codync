@@ -131,7 +131,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
             hub.team.push(request, true);
         }
         Ok(_) if !query && !started && local.is_some_and(|row| !row.sends()) => {
-            lifetime.end(&End::Failed(CLOSED), "failed")
+            lifetime.end(&End::Failed(CLOSED), "failed");
         }
         Ok(_) if started => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
         Ok(cfg) => {

@@ -294,7 +294,9 @@ pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
             if !prompts::opening(task, words) {
                 note(&mut task.notes, words);
             }
-            task.told.push(words.to_owned());
+            if task.reply_to != tasks::ReplyTo::Thread {
+                task.told.push(words.to_owned());
+            }
         }
         let over = task.told.len().saturating_sub(TOLD_KEPT);
         task.told.drain(..over);

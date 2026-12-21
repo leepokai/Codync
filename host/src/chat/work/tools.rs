@@ -102,9 +102,7 @@ pub fn thread_may(chat: ChatOf, name: &str) -> bool {
         _ if name == OPEN => false,
         // The bot's chat in a group: its own chat's tools, but for opening a plan.
         ChatOf::Group => true,
-        ChatOf::Thread => !chat_only(name),
-        // A thread's side session answers there: it asks its chat nothing.
-        ChatOf::ThreadSide => !chat_only(name),
+        ChatOf::Thread | ChatOf::ThreadSide => !chat_only(name),
     }
 }
 
@@ -842,7 +840,8 @@ mod tests {
         assert!(posted.iter().any(|e| Passed::of(&e.data) == Some(Passed::Told)), "shown as passed on");
 
         // Its turn ended: the words reopen it, to plan on with them.
-        let told = call_now(&hub, "b1", TELL, &json!({"thread": "p2", "text": "how far?"})).expect("told");
+        let told = call_now(&hub, "b1", TELL, &json!({"thread": "p2", "text": "continue planning","resume":true}))
+            .expect("told");
         assert!(!told["note"].to_string().contains("reports to you again"), "a plan never reports: {told}");
 
         let first = call_now(&hub, "b1", "steer_task", &json!({"task": "p1", "how": "first"})).expect_err("a plan");

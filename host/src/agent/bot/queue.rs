@@ -832,7 +832,11 @@ impl Actor {
             let group = &turn.lane.chat;
             let report = turn.asked.kind == TurnKind::Report;
             let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
-            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
+                && crate::chat::team::conclusion::query_ended(&self.hub, side, group, &ended);
+            if !query {
+                crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            }
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.
             if let Some(question) = &turn.asked.question {

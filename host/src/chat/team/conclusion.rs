@@ -142,6 +142,31 @@ pub struct Said {
     report: bool,
 }
 
+/// A query has no outstanding work in the original thread. Settle each side
+/// against this exchange, even if the user already resumed the underlying task.
+pub fn query_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) -> bool {
+    let Some(talk) = conversation::get(&hub.store, group).filter(|c| conversation::own_work(hub, c)) else {
+        return false;
+    };
+    if hub.routines.stopping() {
+        return true;
+    }
+    if ended.card_open || conversation::busy(hub, bot, group) {
+        return false;
+    }
+    let side = chats::id(group, bot);
+    let said =
+        Said { text: ended.said.map(str::to_owned), held: hub.ceilings.access(&side), hops: ended.hops, report: false };
+    conclude(hub, &talk, bot, &said, if is_thread(hub, bot) { Delivery::History } else { Delivery::Home });
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Home,
+    History,
+}
+
 /// Side session → what its last turn said, until its conversation settles: the end of another side's turn may be what
 /// settles it, a turn the room stopped waiting for included.
 pub type Unsettled = Mutex<HashMap<String, Said>>;
@@ -175,13 +200,13 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         // Let go before the conclusion goes home, which may take a box's lock.
         let said = hub.unsettled.locked().remove(&side);
         if let Some(said) = said {
-            conclude(hub, &talk, member, &said);
+            conclude(hub, &talk, member, &said, Delivery::Home);
         }
     }
 }
 
 /// Settled conversation `talk`'s conclusion goes home to `bot`, whose side there last `said` that.
-fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
+fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, delivery: Delivery) {
     let group = talk.id.as_str();
     let side = chats::id(group, bot);
     let newest = hub.store.last_seq(group);
@@ -215,7 +240,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
     };
     // The only request to a thread from its own coordinator is a query.
     // Its fork never delivers home, even if that task has since resumed.
-    if conclusion.work && is_thread(hub, bot) {
+    if delivery == Delivery::History {
         if let Err(error) = hub.store.kv_set(&settled_key(&side), &newest.to_string()) {
             tracing::warn!(error = format!("{error:#}"), "could not record query boundary");
         }
@@ -322,7 +347,7 @@ fn said_since(hub: &Hub, group: &str, bot: &str, since: i64) -> Option<(String, 
     let (said, levels): (Vec<String>, Vec<Access>) = lines
         .into_iter()
         .filter(|e| e.seq > since && e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot)
-        .filter(|e| e.data["final"] == true)
+        .filter(|e| e.data["final"] == true && e.data["request"].is_null())
         .filter_map(|e| Some((written(e.data["text"].as_str()?).0, work::level::of(&e.data))))
         .filter(|(text, _)| !text.trim().is_empty())
         .unzip();

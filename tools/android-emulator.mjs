@@ -25,31 +25,37 @@ const CONFIG = {
 }
 
 export const avdName = (sandbox) => AVD_PREFIX + sandbox
-/** Throws unless `avd` is an AVD of ours: the prefix, then one plain file name (no separator, no `..`), so its files stay
+/** Whether `avd` is an AVD of ours: the prefix, then one plain file name (no separator, no `..`), so its files stay
  * inside avdHome(). */
+export const isWorktreeAvd = (avd) => avd.startsWith(AVD_PREFIX) && /^[A-Za-z0-9._-]+$/.test(avd) && !avd.includes('..')
+
 function mustBeOurs(avd) {
-  if (!avd.startsWith(AVD_PREFIX) || !/^[A-Za-z0-9._-]+$/.test(avd) || avd.includes('..')) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
+  if (!isWorktreeAvd(avd)) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
 }
 const sdk = () => process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk')
 const avdHome = () => process.env.ANDROID_AVD_HOME || join(homedir(), '.android/avd')
 const tool = (...parts) => join(sdk(), ...parts)
 const adbPath = () => (existsSync(tool('platform-tools', 'adb')) ? tool('platform-tools', 'adb') : 'adb')
 
+const checkedAdb = (...args) => execFileSync(adbPath(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
+
 function adb(...args) {
   try {
-    return execFileSync(adbPath(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    return checkedAdb(...args)
   } catch {
     return ''
   }
 }
 
 /** The serials of every running emulator. */
-export const emulators = () => adb('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
+export const emulators = (query = adb) => query('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
+
+const runningName = (serial, query = adb) => query('-s', serial, 'emu', 'avd', 'name').split('\n')[0].trim()
 
 /** The adb serial of the running emulator of this AVD, else null (`adb emu avd name` asks each emulator). */
-export function serialOf(avd) {
-  const serials = emulators()
-  return serials.find((s) => adb('-s', s, 'emu', 'avd', 'name').split('\n')[0].trim() === avd) ?? null
+export function serialOf(avd, query = adb) {
+  const serials = emulators(query)
+  return serials.find((s) => runningName(s, query) === avd) ?? null
 }
 
 export const avdExists = (avd) => existsSync(join(avdHome(), `${avd}.ini`))
@@ -66,10 +72,12 @@ export function createAvd(avd) {
 
 /** Stops the AVD's emulator and waits until adb no longer lists it; false when it wasn't running, throws when it won't stop. */
 export async function stopAvd(avd) {
-  const serial = serialOf(avd)
+  mustBeOurs(avd)
+  const serial = serialOf(avd, avdExists(avd) ? checkedAdb : adb)
   if (!serial) return false
-  adb('-s', serial, 'emu', 'kill')
-  await until(() => !emulators().includes(serial), { timeout: 30_000, every: 500, what: `${avd} (${serial}) stopping after emu kill` })
+  if (runningName(serial) !== avd) throw new Error(`${serial} changed before shutdown.`)
+  checkedAdb('-s', serial, 'emu', 'kill')
+  await until(() => !emulators(checkedAdb).includes(serial), { timeout: 30_000, every: 500, what: `${avd} (${serial}) stopping after emu kill` })
   return true
 }
 

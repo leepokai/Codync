@@ -11,10 +11,4 @@ class NotificationLevelPushTest {
         assertEquals("needed", body.getValue("level").jsonPrimitive.content)
         assertEquals("ticket", body.getValue("ticket").jsonPrimitive.content)
     }
-
-    @Test fun `a silent push goes on the quiet channel`() {
-        assertEquals(NotificationDisplay.QUIET, NotificationDisplay.alertChannel(mapOf("silent" to "1")))
-        assertEquals(NotificationDisplay.ALERTS, NotificationDisplay.alertChannel(emptyMap()))
-        assertEquals(NotificationDisplay.ALERTS, NotificationDisplay.alertChannel(mapOf("silent" to "0")))
-    }
 }

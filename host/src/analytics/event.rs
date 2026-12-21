@@ -447,8 +447,7 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided;
-    /// `silent`: that level held its sound).
+    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided).
     AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
     /// needed" already went (both arrived before 2.62.0; `kind`: `done`; `reason`: `cardWaits`).

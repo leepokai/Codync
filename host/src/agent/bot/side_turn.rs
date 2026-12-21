@@ -63,7 +63,7 @@ impl Actor {
         })
     }
 
-    pub(super) fn restore_side(&self, saved: &SideTurn) -> Result<GroupTurn, Unkept> {
+    pub(super) fn restore_side(&self, saved: &SideTurn) -> Result<(GroupTurn, Hold), Unkept> {
         let talk = conversation::get(&self.hub.store, &saved.group).ok_or(Unkept::NoMark)?;
         if talk.conversation.as_ref().is_none_or(|c| c.peer.is_some())
             || !self.cfg.is_group_chat()
@@ -85,16 +85,19 @@ impl Actor {
         let asked =
             Asked { kind, request, delivers, hold: read, hops: saved.hops, lead: None, fallback: None, question: None };
         // The old room waiter ended with the host. complete_group routes the result through the rebuilt request.
-        Ok(GroupTurn {
-            lane: Lane::main(&saved.group),
-            asked,
-            shown: saved.shown,
-            local_conversation: true,
-            prompt: String::new(),
-            epoch: 0,
-            fresh: false,
-            reply: tokio::sync::oneshot::channel().0,
-            answers: vec![],
-        })
+        Ok((
+            GroupTurn {
+                lane: Lane::main(&saved.group),
+                asked,
+                shown: saved.shown,
+                local_conversation: true,
+                prompt: String::new(),
+                epoch: 0,
+                fresh: false,
+                reply: tokio::sync::oneshot::channel().0,
+                answers: vec![],
+            },
+            now,
+        ))
     }
 }

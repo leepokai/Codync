@@ -263,6 +263,7 @@ async fn ask_member(
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
     let group_turn = GroupTurn {
         local_conversation: group.conversation.as_ref().is_some_and(|c| c.peer.is_none())
+            && (kind != TurnKind::Request || !member.is_thread()) // A sibling request is tell_thread.
             && what.delivers.as_deref().is_none_or(|id| crate::chat::team::restart::local_reply(hub, id)),
         lane: lane.clone(),
         asked: what,

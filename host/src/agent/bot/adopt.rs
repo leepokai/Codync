@@ -105,7 +105,6 @@ impl Actor {
         if self.cfg.plan {
             return Err(Unkept::PlanThread);
         }
-        let side = kept.side.as_ref().map(|side| self.restore_side(side)).transpose()?;
         let marked = kept
             .side
             .as_ref()
@@ -118,8 +117,13 @@ impl Actor {
         }
         let (Some(prompt), Some(turn)) = (kept.prompt, kept.turn) else { return Err(Unkept::NoMark) };
         let Attached { acp, inbox, answer } = attach(kept, Some(prompt), &self.cfg.id).await?;
+        // Rules can change while attach waits. Install exactly the hold checked after it returns.
+        if let Some(saved) = &kept.side {
+            let (side, hold) = self.restore_side(saved)?;
+            self.active_group = Some(side);
+            self.hub.ceilings.hold(&self.cfg.id, hold);
+        }
         self.restore_conn(Conn::new(acp, inbox, kept.init.clone(), &kept.command), kept);
-        self.active_group = side;
         self.restore_turn(lane, kept, (prompt, turn), &marked);
         self.keep_cards(&kept.cards);
         // Its calls waiting on Codync's own actions still wait: their cards are this turn's.
@@ -157,7 +161,9 @@ impl Actor {
     fn restore_turn(&mut self, lane: &Lane, kept: &Kept, (prompt, turn): (i64, i64), marked: &Inflight) {
         self.turn_carried = marked.hold;
         self.own_row = marked.own_row;
-        self.begin_task_source();
+        if self.active_group.is_none() {
+            self.begin_task_source();
+        }
         if let Some(chain) = marked.follow_up {
             // Still the follow-up's turn, as `resume_interrupted` keeps it.
             self.host_turn = Some(HostTurn::FollowUp);
@@ -714,6 +720,7 @@ mod tests {
         actor.restore_turn(&lane, &kept, (7, 3), &marked);
         assert_eq!(hub.ceilings.access(&actor.cfg.id), Access::Ask);
 
+        kept.side = None; // This is an ordinary turn with its own inflight mark.
         kept.backend.clone_from(&actor.cfg.backend);
         let free = Inflight { hold: None, own_row: true, ..marked };
         hub.store.put(&actor.cfg.id, Some(&free)).expect("saved");

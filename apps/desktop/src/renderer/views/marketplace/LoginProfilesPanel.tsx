@@ -36,11 +36,11 @@ export function LoginProfilesPanel({ agents, query, focus, focusLogin, onAgent }
     if (focus) list.current?.querySelector(`[data-agent="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' })
   }, [focus])
   return (
-    <div ref={list} className="market-panel-scroll scroll-edges fade-in">
+    <div ref={list} className="market-panel-scroll tw:flex-1 tw:min-h-0 tw:overflow-y-auto scroll-edges fade-in">
       {shown.length === 0 ? (
         <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agent here takes login profiles yet.')}</Text>
       ) : (
-        <div className="login-profiles-panel">
+        <div className="login-profiles-panel tw:flex tw:flex-col tw:gap-6">
           <Text size="footnote" tone="secondary">{tr('A bot picks its login profile under Agent in its settings. Bots that pick none use the default one.')}</Text>
           {shown.map((b) => <AgentLogins key={`${store.computer.id}:${b.id}`} backend={b} startLogin={focus === b.id ? focusLogin : undefined} onAgent={() => onAgent(b)} />)}
         </div>
@@ -81,7 +81,7 @@ function AgentLogins({ backend, startLogin, onAgent }: { backend: Backend; start
   }
 
   return (
-    <div data-agent={backend.id} className="agent-logins">
+    <div data-agent={backend.id} className="agent-logins tw:flex tw:flex-col tw:gap-4">
       <LoginProfiles
         backend={backend}
         footer={null}

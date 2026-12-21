@@ -1,41 +1,9 @@
-.computer-access { overflow: auto; width: 100%; animation: computer-access-appear 180ms ease-out; }
+.computer-access { animation: computer-access-appear 180ms ease-out; }
 @keyframes computer-access-appear { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-.settings-page > .computer-access { height: 100%; }
-.modal-content > .computer-access { flex: 1; min-height: 0; }
-/* What the page is for, in one sentence lined up with the section's title; then whatever stops the setup. */
-.computer-access .computer-access-lead { font-size: var(--text-body); max-width: 60ch; padding: 0 2px; margin-bottom: 16px; }
-.computer-access-header > :last-child { margin-bottom: 0; }
-.computer-access p { color: var(--secondary); font-size: var(--text-callout); line-height: 1.6; margin: 0; text-wrap: pretty; }
-/* The steps share one card row: each lines up with the card's padding, a hairline between two. */
-.computer-access-row { display: flex; align-items: flex-start; gap: 14px; }
-.computer-access-steps .computer-access-row { padding: 14px 0; }
-.computer-access-steps .computer-access-row:first-child { padding-top: 4px; }
-.computer-access-steps .computer-access-row:last-child { padding-bottom: 4px; }
 .computer-access-steps .computer-access-row + .computer-access-row { border-top: 1px solid var(--border); }
 @media (min-resolution: 2dppx) { .computer-access-steps .computer-access-row + .computer-access-row { border-top-width: .5px; } }
-/* The badge carries the state: a check when granted, the step's symbol otherwise. */
-.computer-access-badge { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: rgba(var(--text-rgb), .06); color: var(--tertiary); transition: background var(--fade), color var(--fade); }
-.computer-access-row.current .computer-access-badge { background: rgba(var(--text-rgb), .12); color: var(--text); }
-.computer-access-row.granted .computer-access-badge { background: var(--accent-fill); color: var(--on-accent); }
-.computer-access-row-body { flex: 1; min-width: 0; }
-.computer-access h2 { font-size: var(--text-body); line-height: 28px; font-weight: 600; margin: 0; transition: color var(--fade); }
-.computer-access-steps h2 { font-weight: 500; }
 /* A step that can't be acted on yet recedes. */
 .computer-access-row.waiting:not(:has(button)) h2 { color: var(--secondary); }
 .computer-access-row.waiting:not(:has(button)) p { color: var(--tertiary); }
-.computer-access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.computer-access-actions:not(:empty) { margin-top: 12px; }
-.computer-access .styled-button { min-height: 30px; font-size: var(--text-caption); padding: 6px 12px; }
-.computer-access .styled-button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
-.computer-access .computer-access-inline-note { flex-basis: 100%; font-size: var(--text-caption); margin-bottom: 2px; }
-.computer-access-inline-note strong { font-weight: 500; color: var(--text); }
-.computer-access .card-section-footer p { font-size: var(--text-caption); line-height: 1.4; }
 .computer-access .card-section-footer p + p { margin-top: 4px; }
-.computer-access-footer { display: flex; justify-content: flex-end; }
-/* Filled like a card, so no outline. */
-.computer-access-notice { display: flex; align-items: flex-start; gap: 12px; background: var(--surface); border-radius: var(--radius-l); padding: 14px 16px; margin-bottom: 20px; }
-.computer-access-notice > :first-child { margin-top: 2px; color: var(--secondary); }
-.computer-access-notice strong { font-size: var(--text-callout); font-weight: 500; }
-.computer-access-notice p { font-size: var(--text-caption); margin-top: 3px; }
-.computer-access-notice.error strong, .computer-access-notice.error > :first-child { color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { .computer-access { animation: none; } }

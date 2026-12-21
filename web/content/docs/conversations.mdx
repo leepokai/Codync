@@ -20,9 +20,10 @@ To see more, turn on **Show thinking details** in Settings, under **Chat**. It's
 
 Everything else the agent did (its narration, thinking, tool calls, diffs and plans) is in **Full conversation**:
 
-- **iPhone:** touch and hold a bot message, then **Show what it did**.
-- **Desktop:** hover a bot message and choose **More message actions**, then **Show what it did**, or right-click the message.
+- **iPhone, Android and desktop:** choose the list icon at the top of the chat to open **Full conversation**.
 - **Terminal UI:** `t` opens the trace pane, `T` opens it full screen, and `o` shows the last turn's steps.
+
+On desktop, hover over a message and click **Copy** beside **Reply**. To copy just part of a message, select the words and right-click. For pictures, open **More message actions** to copy the image or its name. On iPhone and Android, touch and hold a message for **Copy**.
 
 When a Claude Code bot hands part of its work to a subagent, the subagent's steps sit indented under the step that started it, here and in a task's thread. Once the subagent is done, that step also shows its type, the tokens it used and how long it took, such as **general-purpose · 42.3k tokens · 6 s**; one that runs in the background reads **in background** instead. Other agents don't say which subagent did what, so their steps stay in one list.
 

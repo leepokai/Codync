@@ -21,8 +21,7 @@ test('a tool call the agent sends twice is one step that completes', async () =>
 
     const answer = page.locator('.message.agent', { hasText: 'done' }).last()
     await expect(answer).toBeVisible({ timeout: 20_000 })
-    await answer.locator('.bubble').click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Show what it did' }).click()
+    await page.getByRole('button', { name: 'Full conversation', exact: true }).click()
     const trace = page.locator('.trace-content')
     await expect(trace.getByText('printf beta', { exact: true })).toHaveCount(1)
     await expect(trace.getByText('printf gamma', { exact: true })).toHaveCount(1)

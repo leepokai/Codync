@@ -219,13 +219,15 @@ import kotlinx.coroutines.delay
 
 /** The glass back button, the title (tapping it opens the bot's details; null: nothing to open) and the connection under it. */
 @Composable private fun ChatHeader(bot: Bot, state: AppState, store: AppStore, openFind: () -> Unit, openDetails: (() -> Unit)?) {
-    Box(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp)) {
-        Box(Modifier.align(Alignment.CenterStart)) { GlassBackButton { store.openBot(state.backTo) } }
+    Row(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp).padding(horizontal = 16.dp).height(44.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        GlassBackButton { store.openBot(state.backTo) }
         val label = tr("{name}, view details").replace("{name}", bot.name)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
-        // As wide as the buttons beside it leave, the same on both sides so it stays in the middle.
-        val beside = if (state.screen == null) 52.dp else 104.dp
-        Box(Modifier.align(Alignment.Center).padding(horizontal = beside).then(tap)) {
+        // Measure the actions first so a long title never covers history, search or the computer.
+        Box(Modifier.weight(1f).then(tap), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
@@ -235,14 +237,13 @@ import kotlinx.coroutines.delay
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
         }
-        Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HeaderButton("magnifyingglass", "Find in conversation", action = openFind)
-            // The corner is the computer: it pulses while this bot is operating it (watch, then take over).
-            val screen = state.screen
-            if (screen != null) {
-                val operating = screen.agentBot == bot.id
-                ComputerButton(operating, Modifier) { store.openScreen(bot.id.takeIf { operating }) }
-            }
+        HeaderButton("list.bullet", "Full conversation") { store.showTrace(true) }
+        HeaderButton("magnifyingglass", "Find in conversation", action = openFind)
+        // The corner is the computer: it pulses while this bot is operating it (watch, then take over).
+        val screen = state.screen
+        if (screen != null) {
+            val operating = screen.agentBot == bot.id
+            ComputerButton(operating, Modifier) { store.openScreen(bot.id.takeIf { operating }) }
         }
     }
 }
@@ -373,7 +374,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
                     }
-                    else ChatRow(item.entry, item.groupStart, bot, state, store, openTrace = { store.showTrace(true) },
+                    else ChatRow(item.entry, item.groupStart, bot, state, store,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply = if (item.entry.isReplyable && state.mismatch == null) { { reply(item.entry) } } else null,
                         selectText = if (state.supportsReplyPart) { { selectText(item.entry) } } else null, connect = connect,

@@ -1,3 +1,5 @@
+import { agentTileStyle } from '../../styles/shared'
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -100,43 +102,43 @@ export function InstallSheet({ backend, step, back }: {
   return (
     <SheetPage>
       <ScreenHeader title={step === 'node' ? 'Add Node.js' : 'Install'} onBack={back} />
-      <div className={`install-sheet${details ? ' with-details' : ''}`}>
-        <VStack gap={16} className="install-summary">
+      <div className={`install-sheet tw:flex-1 tw:min-h-0 tw:flex tw:flex-col tw:justify-center tw:gap-3 tw:[padding:8px_24px_0] tw:[&.with-details]:justify-start tw:[&.with-details]:pt-3 tw:[&.with-details_.install-log]:flex-1 tw:[&.with-details_.install-log]:h-auto tw:[&.with-details_.install-log]:min-h-35 tw:[&.with-details_.install-log]:py-2 tw:[&.with-details_.install-log]:px-2.5 ${details ? ' with-details' : ''}`}>
+        <VStack gap={16} className="install-summary tw:w-full">
           <HStack gap={12}>
             {step === 'node'
-              ? <span className="agent-tile install-tile"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
+              ? <span className={`${agentTileStyle} install-tile tw:w-11 tw:h-11 tw:[border-radius:12px]`}><Icon name="shippingbox" size={22} color="var(--text)" /></span>
               : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} radius={12} />}
             <VStack gap={2} grow shrink>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>
               <Text size="caption" tone="tertiary" truncate>{fill(tr('On {name}'), { name: store.hostName })}</Text>
             </VStack>
           </HStack>
-          <HStack gap={12} align="flex-start" className="install-status" role="status" aria-live="polite">
+          <HStack gap={12} align="flex-start" className="install-status tw:p-3.5 tw:[border-radius:var(--radius-l)] tw:bg-field" role="status" aria-live="polite">
             <PhaseMark phase={phase} />
             <VStack gap={2} grow shrink>
               <Text size="body" weight="medium" tone="text">{tr(texts.title)}</Text>
               <Text size="subheadline" tone={texts.raw ? 'danger' : 'secondary'} lines={3} className="selectable">{detail}</Text>
               {(phase === 'installing' || phase === 'needsInput') && terminal.latest ? (
-                <Text size="caption" tone="tertiary" mono truncate className="install-latest">{terminal.latest}</Text>
+                <Text size="caption" tone="tertiary" mono truncate className="install-latest tw:mt-1 tw:max-w-full">{terminal.latest}</Text>
               ) : null}
             </VStack>
           </HStack>
-          {command ? <Text size="caption" mono tone="secondary" className="install-command selectable">{command}</Text> : null}
+          {command ? <Text size="caption" mono tone="secondary" className="install-command tw:py-2 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:bg-field tw:wrap-anywhere selectable">{command}</Text> : null}
         </VStack>
-        <HStack gap={4} className="install-details-bar">
-          <button className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
+        <HStack gap={4} className="install-details-bar tw:min-h-6">
+          <Action className="press install-details-toggle tw:inline-flex tw:items-center tw:gap-1 tw:py-0.5 tw:px-1 tw:[margin-left:-4px] tw:[border-radius:var(--radius-xs)] tw:hover:bg-field" aria-expanded={details} onClick={toggleDetails}>
             <Text size="caption" weight="medium" tone="secondary">{tr('Details')}</Text>
-            <Icon name="chevron.right" size={9} weight="semibold" color="var(--secondary)" className={`install-chevron${details ? ' open' : ''}`} />
-          </button>
+            <Icon name="chevron.right" size={9} weight="semibold" color="var(--secondary)" className={`install-chevron tw:[transition:transform_0.2s_ease] tw:[&.open]:[transform:rotate(90deg)] tw:motion-reduce:[transition:none] ${details ? ' open' : ''}`} />
+          </Action>
           <Spacer />
           {details ? <IconButton title={copied ? 'Copied' : 'Copy log'} icon={copied ? 'checkmark' : 'doc.on.doc'} size={24} onClick={() => copy(terminal.text())} /> : null}
         </HStack>
         {/* Mounted while folded, so it keeps the whole log and opens on it at once. */}
-        <div className="install-log" aria-hidden={!details}>
-          <div ref={surface} className="setup-terminal-surface" />
+        <div className="install-log tw:h-0 tw:overflow-hidden tw:[border-radius:var(--radius-m)] tw:bg-field tw:[transition:height_0.25s_ease,_padding_0.25s_ease] tw:[&_.xterm]:h-full tw:[&_.xterm-viewport]:[scrollbar-width:none] tw:[&_.setup-terminal-surface]:h-full tw:motion-reduce:[transition:none]" aria-hidden={!details}>
+          <div ref={surface} className="setup-terminal-surface tw:w-full tw:h-full" />
         </div>
       </div>
-      <HStack gap={8} className="install-actions">
+      <HStack gap={8} className="install-actions tw:[padding:12px_24px_16px]">
         {phase === 'failed' ? <Button kind="secondary" onClick={() => copy(terminal.text())}>{copied ? 'Copied' : 'Copy log'}</Button> : null}
         {isLivePhase(phase) ? <Button kind="secondary" onClick={stop}>Stop</Button> : null}
         <Spacer />
@@ -152,7 +154,7 @@ export function InstallSheet({ backend, step, back }: {
 /** How it stands, at a glance: the orb while it works, a mark once it waits or ended. */
 function PhaseMark({ phase }: { phase: InstallPhase }) {
   return (
-    <span className="install-mark" aria-hidden>
+    <span className="install-mark tw:grid tw:[place-items:center] tw:flex-none tw:w-5.5 tw:h-5.5" aria-hidden>
       {phase === 'done' ? <Icon name="checkmark.circle.fill" size={20} color="var(--text)" />
         : phase === 'failed' ? <Icon name="exclamationmark.circle.fill" size={20} color="var(--danger)" />
         : phase === 'needsInput' ? <Icon name="exclamationmark.bubble.fill" size={20} color="var(--attention)" />

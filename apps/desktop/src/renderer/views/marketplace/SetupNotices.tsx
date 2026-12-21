@@ -1,3 +1,4 @@
+import { nodeNoticeStyle } from '../../styles/shared'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { NotificationDot } from '../../components/NotificationDot'
@@ -29,7 +30,7 @@ export function SetupNotices({ agents, onOpen }: { agents: Backend[]; onOpen: (b
           onOpen(backend)
         }
         return (
-          <div key={notice.term} className="node-notice setup-notice fade-in" role="status">
+          <div key={notice.term} className={`${nodeNoticeStyle} setup-notice tw:[padding:10px_10px_10px_12px] fade-in`} role="status">
             {backend ? <AgentTile registry={backend.registry ?? backend.id} icon={16} tile={28} radius={8} /> : <Icon name="shippingbox" size={15} color="var(--secondary)" />}
             <VStack as="span" gap={2} grow shrink>
               <Text size="subheadline" weight="semibold" tone="text" truncate>{fill(tr(noticeTitle(notice)), { name })}</Text>

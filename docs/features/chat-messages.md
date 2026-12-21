@@ -240,8 +240,11 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation remains available through a message's Show what it did (its touch-and-hold
-menu on the iPhone and Android, its actions on the desktop). It contains narration, all
+Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
+On desktop, hovering over a text message or focusing its action row exposes Copy beside the reaction and reply actions.
+More appears for extra actions such as copying an image or its name and deleting a failed message.
+Right-click still copies a selection. The phones keep Copy in the long-press menu.
+Full conversation contains narration, all
 thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
 On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
 `tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last

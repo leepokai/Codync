@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { clockTime } from '@shared/clock-time'
 import { fill } from '@shared/fill'
 import { useState } from 'react'
@@ -13,10 +14,20 @@ import { Field } from '../marketplace/pieces'
 import './handoff.css'
 import { useTr } from '../../lib/use-language'
 
+const handoffTextStyle = [
+  'handoff-text tw:m-0 tw:[font-size:var(--text-callout)] tw:text-secondary tw:whitespace-pre-wrap tw:wrap-anywhere',
+  'tw:select-text tw:[line-height:1.45]',
+].join(' ')
+
+const agentSwitchCarriedStyle = [
+  'agent-switch-carried tw:[font-size:var(--text-caption)] tw:py-2.5 tw:px-3 tw:[border-radius:var(--radius-m)]',
+  'tw:[background:var(--bubble-agent)] tw:max-h-80 tw:overflow-auto',
+].join(' ')
+
 
 function Line({ icon, text }: { icon: string; text?: string }) {
   return (
-    <span className="handoff-line">
+    <span className="handoff-line tw:inline-flex tw:items-center tw:gap-1.5 tw:[font-size:var(--text-callout)] tw:text-secondary tw:min-w-0 tw:[&_span]:wrap-anywhere">
       <Icon name={icon} size={11} />
       <span>{text}</span>
     </span>
@@ -27,7 +38,7 @@ function Line({ icon, text }: { icon: string; text?: string }) {
 function SwitchSide({ backend, name }: { backend: string; name?: string }) {
   const store = useLiveStore()
   return (
-    <span className="switch-side">
+    <span className="switch-side tw:min-w-0 tw:inline-flex tw:items-center tw:gap-1 tw:text-text">
       <AgentIcon registry={store.agentRegistry(backend)} size={12} />
       <span>{name}</span>
     </span>
@@ -43,11 +54,11 @@ export function SwitchDivider({ change }: { change: AgentSwitch }) {
   const reset = !change.back && change.reason === 'usageLimit' && change.resetsAt != null
     ? fill(tr('Resets {time}'), { time: clockTime(change.resetsAt, Date.now()) }) : null
   const line = (
-    <span className="switch-divider-line">
+    <span className="switch-divider-line tw:flex-wrap tw:justify-center tw:wrap-anywhere tw:inline-flex tw:items-center tw:gap-1.5 tw:min-w-0">
       {change.manual ? <Icon name="arrow.left.arrow.right" size={11} /> : null}
       {change.state ? <span>{tr(change.resumed ? 'Same session' : SWITCH_STATE[change.state])}</span> : null}
       <SwitchSide backend={change.from} name={change.fromName} />
-      <span className="switch-target">
+      <span className="switch-target tw:inline-flex tw:items-center tw:gap-1.5 tw:min-w-0">
         <Icon name="arrow.right" size={9} />
         <SwitchSide backend={change.to} name={change.toName} />
       </span>
@@ -57,10 +68,10 @@ export function SwitchDivider({ change }: { change: AgentSwitch }) {
   )
   return (
     <VStack gap={8}>
-      <div className="switch-divider">
-        {change.carried ? <button className="switch-divider-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</button> : line}
+      <div className="switch-divider tw:flex tw:items-center tw:gap-3 tw:text-secondary tw:[font-size:var(--text-caption)]">
+        {change.carried ? <Action className="switch-divider-toggle tw:min-w-0 tw:inline-flex tw:text-inherit tw:[font:inherit] tw:[background:none] tw:[border:0] tw:p-0 tw:cursor-pointer" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</Action> : line}
       </div>
-      {expanded && change.carried ? <pre className="handoff-text agent-switch-carried fade-in">{change.carried}</pre> : null}
+      {expanded && change.carried ? <pre className={`${handoffTextStyle} ${agentSwitchCarriedStyle} fade-in`}>{change.carried}</pre> : null}
     </VStack>
   )
 }
@@ -70,10 +81,10 @@ export function AgentSwitchNotice({ entry, carried }: { entry: Entry; carried: s
   const [expanded, setExpanded] = useState(false)
   const line = <Line icon="arrow.turn.down.right" text={entry.data.text} />
   return (
-    <div className="handoff-folded">
+    <div className="handoff-folded tw:max-w-155">
       {carried ? (
         <Disclosure expanded={expanded} onToggle={() => setExpanded(!expanded)} label={line}>
-          <pre className="handoff-text agent-switch-carried fade-in">{carried}</pre>
+          <pre className={`${handoffTextStyle} ${agentSwitchCarriedStyle} fade-in`}>{carried}</pre>
         </Disclosure>
       ) : line}
     </div>
@@ -87,10 +98,10 @@ export function HandoffNotice({ entry, card }: { entry: Entry; card: HandoffCard
   const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const carried = <pre className="handoff-text handoff-carried">{card.text}</pre>
+  const carried = <pre className={`${handoffTextStyle} handoff-carried tw:[font-family:var(--mono,_ui-monospace,_monospace)] tw:max-h-80 tw:overflow-auto`}>{card.text}</pre>
   if (card.status !== 'draft') {
     return (
-      <div className="handoff-folded">
+      <div className="handoff-folded tw:max-w-155">
         <Disclosure expanded={expanded} onToggle={() => setExpanded(!expanded)} label={<Line icon="arrow.triangle.branch" text={entry.data.text} />}>
           {carried}
         </Disclosure>
@@ -104,12 +115,12 @@ export function HandoffNotice({ entry, card }: { entry: Entry; card: HandoffCard
     setSaving(false)
   }
   return (
-    <div className="handoff-card">
+    <div className="handoff-card tw:flex tw:flex-col tw:gap-2.5 tw:p-3 tw:[border-radius:var(--radius-l)] tw:[background:var(--bubble-agent)] tw:max-w-140">
       <Line icon="arrow.triangle.branch" text={entry.data.text} />
       <Disclosure expanded={expanded} onToggle={() => setExpanded(!expanded)} label={<Text size="footnote" weight="medium">{tr(`What it carries`)}</Text>}>
         {carried}
       </Disclosure>
-      <div className="handoff-actions">
+      <div className="handoff-actions tw:flex tw:items-center tw:gap-2">
         {store.answering.has(entry.id) ? <Spinner /> : <>
           <Button kind="secondary" onClick={() => store.keepConversation(entry)}>Keep this conversation</Button>
           <IconButton title="Edit what it carries" icon="pencil" onClick={() => setDraft(card.text ?? '')} />

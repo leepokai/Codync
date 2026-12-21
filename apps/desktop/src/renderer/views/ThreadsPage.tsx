@@ -1,3 +1,5 @@
+import { threadRowStyle } from '../styles/shared'
+import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
 import { agentOf, groupParts, NO_BOT_GROUP, OWN_FOLDER_GROUP, plansFoldKey, statusGroupTitle, taskLine, threadSections, type ThreadGroup, type ThreadRowOf, type WorkTask } from '@shared/work'
@@ -27,6 +29,11 @@ import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
 import './computer-roster.css'
 import './threads-page.css'
+
+const threadMoreStyle = [
+  'thread-more tw:absolute tw:[top:50%] tw:right-1 tw:[translate:0_-50%] tw:opacity-0',
+  'tw:[transition:opacity_var(--hover)] tw:focus-visible:opacity-100',
+].join(' ')
 
 /** The thread the Threads page shows: a task of a bot's. */
 export interface ThreadPick {
@@ -107,7 +114,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
   )
   // Grouped by status, each heading also counts its threads.
   const byStatus = grouping === 'status'
-  const label = (title: string, count?: number) => <HStack gap={5} className="thread-label">
+  const label = (title: string, count?: number) => <HStack gap={5} className="thread-label tw:[padding:14px_10px_4px]">
     <Text size="caption" tone="tertiary" grow>{tr(title)}</Text>
     {count === undefined ? null : <Text size="caption" tone="tertiary" tabular>{count}</Text>}
   </HStack>
@@ -120,13 +127,13 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
     const plansMark = plansFolded ? foldedGroupMark(plans) : null
     const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
     return <>
-      {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
-        <button className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
+      {plans.length ? <div className="thread-plans tw:mb-1.5" role="group" aria-label={tr('Plans')}>
+        <Action className="thread-plans-toggle tw:flex tw:items-center tw:gap-1 tw:w-full tw:[padding:2px_10px_2px_30px] tw:[background:none] tw:[border:0] tw:cursor-pointer" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
           <Text size="caption" tone="tertiary">{tr('Plans')}</Text>
-          {plansMark ? <span className="thread-mark"><ThreadStatusMark mark={plansMark.mark} /></span> : null}
+          {plansMark ? <span className="thread-mark tw:flex tw:flex-none"><ThreadStatusMark mark={plansMark.mark} /></span> : null}
           <FoldChevron folded={plansFolded} />
-        </button>
-        <Folding folded={plansFolded}><div className="thread-group-rows">{plans.map(line)}</div></Folding>
+        </Action>
+        <Folding folded={plansFolded}><div className="thread-group-rows tw:[&_.thread-row]:pl-7.5">{plans.map(line)}</div></Folding>
       </div> : null}
       {threads.map(line)}
     </>
@@ -166,14 +173,14 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
                   <ListSectionHeading
                     leading={kind === 'bot' ? (plain ? <NoBotAvatar size={16} /> : <BotAvatar bot={of.bot} size={16} animated={false} />) : <Icon name={({ folder: 'folder', routine: 'clock', computer: 'desktopcomputer' } as const)[kind]} size={12} color="var(--secondary)" />}
                     title={title}
-                    mark={loud ? <span className="thread-mark"><ThreadStatusMark mark={loud.mark} /></span> : null}
+                    mark={loud ? <span className="thread-mark tw:flex tw:flex-none"><ThreadStatusMark mark={loud.mark} /></span> : null}
                     folded={isFolded}
                     onFold={() => setFolded(toggled(folded, group.key))}
                     add={starter ? { title: 'New thread', action: () => start(starter) } : null}
                   />
                   <Folding folded={isFolded}>
                     {/* A routine's runs are told apart by when they started. */}
-                    <div className="thread-group-rows">{groupRows(group)}</div>
+                    <div className="thread-group-rows tw:[&_.thread-row]:pl-7.5">{groupRows(group)}</div>
                   </Folding>
                 </div>
               )
@@ -186,9 +193,9 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           {label('Recent')}
           {shownRecent.map((r) => row(r))}
           {recent.length > shownRecent.length ? (
-            <button className="thread-row thread-more" onClick={() => setMore(true)}>
+            <Action className={`${threadRowStyle} ${threadMoreStyle}`} onClick={() => setMore(true)}>
               <Text tone="tertiary">{tr('Show more')}</Text>
-            </button>
+            </Action>
           ) : null}
         </section>
       ) : null}
@@ -228,17 +235,17 @@ function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items
   const [more, setMore] = useState(false)
   const Open = open ? 'button' : 'div'
   return (
-    <div className={`thread-item ${more || context.open ? 'menu-open' : ''}`} data-flip={flip} onContextMenu={context.onContextMenu}>
-      <Open className={`thread-row ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
-        <span className="thread-agent">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
-        {task.fallback ? <span className="thread-fallback fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
+    <div className={`thread-item tw:relative tw:[&:hover_.thread-more]:opacity-100 tw:[&.menu-open_.thread-more]:opacity-100 tw:[&:hover_.thread-mark]:[visibility:hidden] tw:[&.menu-open_.thread-mark]:[visibility:hidden] tw:[&:hover_.thread-row]:pr-8 tw:[&.menu-open_.thread-row]:pr-8 tw:[&.menu-open_.thread-row]:bg-field ${more || context.open ? 'menu-open' : ''}`} data-flip={flip} onContextMenu={context.onContextMenu}>
+      <Open className={`${threadRowStyle} ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
+        <span className="thread-agent tw:flex tw:flex-none tw:w-3.5">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
+        {task.fallback ? <span className="thread-fallback tw:flex tw:flex-none fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
         {plan ? <Icon name="list.bullet.clipboard" size={11} color="var(--secondary)" title={tr('Plan')} /> : null}
         <Text tone="text" truncate grow>{label}</Text>
         {task.pr ? <PullRowMark pr={task.pr} /> : null}
-        <span className="thread-mark"><ThreadStatusMark mark={mark} /></span>
+        <span className="thread-mark tw:flex tw:flex-none"><ThreadStatusMark mark={mark} /></span>
       </Open>
       <IconButton
-        className="thread-more"
+        className={threadMoreStyle}
         title={tr('More actions for {name}').replaceAll('{name}', () => task.title)}
         icon="ellipsis"
         size={24}
@@ -291,9 +298,9 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
   }
   if (task) {
     return (
-      <div className="empty-detail">
-        <div className="detail-drag drag" />
-        <Text as="div" size="headline" tone="text" className="empty-detail-message">{task.title}</Text>
+      <div className="empty-detail tw:h-full tw:p-8 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3.5">
+        <div className="detail-drag tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:h-13.5 drag" />
+        <Text as="div" size="headline" tone="text" className="empty-detail-message tw:max-w-105 tw:text-center">{task.title}</Text>
         <Text as="div" size="callout" tone="secondary">{taskLine(task, tr)}</Text>
       </div>
     )
@@ -308,8 +315,8 @@ export function ThreadDetail({ roster, picked, pick, starting, start, openChat }
     ?? (plain ? { ref: { computerId: plain.ref.computerId, botId: '' }, store: plain.store, bot: null } : bots.find((r) => r.bot.lead) ?? bots[0])
   if (!first) {
     return (
-      <div className="empty-detail">
-        <div className="detail-drag drag" />
+      <div className="empty-detail tw:h-full tw:p-8 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3.5">
+        <div className="detail-drag tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:h-13.5 drag" />
         <Icon name="checklist" size={34} color="var(--tertiary)" />
       </div>
     )

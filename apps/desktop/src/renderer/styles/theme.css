@@ -1,20 +1,48 @@
-/* Black and white: a white (or #181818) ground, quiet grey steps of the ink over it, and color that comes only
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme) prefix(tw);
+@import "tailwindcss/utilities.css" layer(utilities) prefix(tw) source(none);
+@source "../**/*.{ts,tsx}";
+
+@theme inline {
+  --spacing: 4px;
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-window-chrome: var(--window-chrome);
+  --color-text: var(--text);
+  --color-secondary: var(--secondary);
+  --color-tertiary: var(--tertiary);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-panel: var(--panel);
+  --color-chat-agent: var(--chat-agent);
+  --color-chat-user: var(--chat-user);
+  --color-field: var(--field);
+  --color-group: var(--group);
+  --color-sheet: var(--sheet);
+  --color-border: var(--border);
+  --color-danger: var(--danger);
+  --color-danger-fill: var(--danger-fill);
+  --color-on-danger: var(--on-danger);
+}
+
+/* Black and white: a white (or #212121) ground, quiet grey steps of the ink over it, and color that comes only
    from the bots; amber marks "needs you" and red marks errors. Values per docs/design/visual-language.md. */
 :root {
   color-scheme: light dark;
   --background: #ffffff;
-  --surface: #f6f6f6;
+  --surface: #f9f9f9;
   /* The window's bar and rail: a step off the list column beside them, in either theme. */
-  --window-chrome: color-mix(in srgb, var(--surface), var(--text) 5%);
+  --window-chrome: var(--surface);
   --bubble-agent: #f0f0f0;
-  --bubble-user: #e2e2e2;
+  --bubble-user: #f4f4f4;
   --border: rgba(26, 28, 31, 0.078);
-  --text: #1a1c1f;
+  --text: #0d0d0d;
   --text-rgb: 26, 28, 31;
-  --secondary: #5f6062;
+  --secondary: #5d5d5d;
   --tertiary: #8e8f90;
-  --accent-fill: #1a1c1f;
-  --accent: #1a1c1f;
+  --accent-fill: #0d0d0d;
+  --accent: #0d0d0d;
   --on-accent: #ffffff;
   --accent-dim: #d9d9d9;
   --danger: #e02e2a;
@@ -37,10 +65,10 @@
   /* Floating menus and account panel. */
   --panel: #ffffff;
   /* The Mac chat's bubbles (a step stronger than the iPhone's). */
-  --chat-agent: #eeeeee;
-  --chat-user: #e2e2e2;
+  --chat-agent: transparent;
+  --chat-user: #f4f4f4;
   /* Floating transcript controls (chevrons, Jump to latest, inspector actions). */
-  --chat-button: #eeeeee;
+  --chat-button: #f4f4f4;
   /* Light: the message box is the page color; dark: a lighter fill. */
   --composer-fill: var(--background);
   /* The 1px outline on floating layers: the message box, sheets, dialogs and menus. */
@@ -63,10 +91,10 @@
   --chip-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 
   /* Corner radii and shadows: one scale for every surface. */
-  --radius-xs: 7.5px;
+  --radius-xs: 8px;
   --radius-s: 10px;
-  --radius-m: 12.5px;
-  --radius-l: 15px;
+  --radius-m: 12px;
+  --radius-l: 16px;
   --radius-xl: 20px;
   --radius-pill: 999px;
   --shadow-s: 0 2px 20px rgba(0, 0, 0, 0.06);
@@ -115,18 +143,18 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #181818;
-    --surface: #141414;
+    --background: #212121;
+    --surface: #171717;
     --bubble-agent: #1c1c1c;
     --bubble-user: #3a3a3a;
     --border: rgba(255, 255, 255, 0.084);
-    --text: #dfdfdf;
+    --text: #ffffff;
     --star: #f5c542;
     --text-rgb: 255, 255, 255;
-    --secondary: #bcbcbc;
+    --secondary: #cdcdcd;
     --tertiary: #8b8b8b;
-    --accent-fill: #dfdfdf;
-    --accent: #dfdfdf;
+    --accent-fill: #ffffff;
+    --accent: #ffffff;
     --on-accent: #2d2d2d;
     --accent-dim: #333333;
     --danger: #ff6764;
@@ -140,11 +168,11 @@
     --pr-closed: #f85149;
     --removed: #f0a7a7;
     --panel: #2d2d2d;
-    --chat-agent: #262626;
-    --chat-user: #363636;
+    --chat-agent: transparent;
+    --chat-user: #303030;
     --chat-button: #303030;
-    --composer-fill: #2d2d2d;
-    --chrome-fill: #181818;
+    --composer-fill: #303030;
+    --chrome-fill: #212121;
     --chrome-stroke: rgba(255, 255, 255, 0.084);
     --stroke-strong: rgba(255, 255, 255, 0.156);
     --roster-selected: rgba(255, 255, 255, 0.078);
@@ -172,6 +200,7 @@
   }
 }
 
+@layer base {
 *,
 *::before,
 *::after {
@@ -191,8 +220,8 @@ body {
   color: var(--text);
   font-family: var(--font);
   font-size: calc(14px * var(--scale));
-  font-weight: 430;
-  line-height: normal;
+  font-weight: 400;
+  line-height: 1.42857;
   -webkit-font-smoothing: antialiased;
   user-select: none;
   cursor: default;
@@ -268,20 +297,6 @@ a {
   color: inherit;
 }
 
-/* Layout and text primitives (components/Stack.tsx, Text.tsx). */
-.hstack {
-  display: flex;
-}
-.vstack {
-  display: flex;
-  flex-direction: column;
-}
-.spacer {
-  flex: 1;
-}
-.icon-slot {
-  flex: none;
-}
 .truncate {
   min-width: 0;
   /* Never wider than its box: in a column that doesn't stretch it (align flex-start), a nowrap line would
@@ -330,3 +345,4 @@ h3 {
   -webkit-app-region: no-drag;
 }
 
+}

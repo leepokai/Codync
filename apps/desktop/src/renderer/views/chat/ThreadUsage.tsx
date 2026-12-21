@@ -69,7 +69,7 @@ function PlanWindow({ window: w }: { window: UsageWindow }) {
         <Text weight="medium" tone="text" grow truncate>{tr(windowTitle(w))}</Text>
         <Text size="footnote" tone="secondary" tabular>{windowReading(w, tr)}</Text>
       </HStack>
-      <ProgressBar className={`usage-ticks ${planLevel(w.percent)}`} value={Math.min(1, Math.max(0, w.percent / 100))} label={windowReading(w, tr)} />
+      <ProgressBar className={`usage-ticks tw:[&_.progress-fill]:[background:currentColor] ${planLevel(w.percent)}`} value={Math.min(1, Math.max(0, w.percent / 100))} label={windowReading(w, tr)} />
       {reset ? <Text size="caption" tone="tertiary">{resetLine(reset)}</Text> : null}
     </VStack>
   )

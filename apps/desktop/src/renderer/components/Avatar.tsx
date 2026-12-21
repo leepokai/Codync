@@ -246,7 +246,7 @@ export function BotAvatar({ bot, size = 40, animated = true }: { bot: Bot; size?
  */
 function AvatarCluster<T>({ items, size, keyOf, cell }: { items: T[]; size: number; keyOf: (item: T, index: number) => string; cell: (item: T, side: number) => ReactNode }) {
   const place = (index: number, side: number, corner: CSSProperties) => (
-    <div key={keyOf(items[index]!, index)} className="avatar-slot" style={corner}>
+    <div key={keyOf(items[index]!, index)} className="avatar-slot tw:absolute" style={corner}>
       {cell(items[index]!, side)}
     </div>
   )
@@ -254,7 +254,7 @@ function AvatarCluster<T>({ items, size, keyOf, cell }: { items: T[]; size: numb
   switch (items.length) {
     case 0:
       content = (
-        <div className="avatar-empty">
+        <div className="avatar-empty tw:grid tw:[place-items:center] tw:w-full tw:h-full tw:text-secondary">
           <Icon name="person.2" size={size * 0.4} />
         </div>
       )
@@ -280,13 +280,13 @@ function AvatarCluster<T>({ items, size, keyOf, cell }: { items: T[]; size: numb
         items.length === 4 ? (
           place(3, size * 0.5, { bottom: 0, right: 0 })
         ) : (
-          <div key="more" className="avatar-more" style={{ width: size * 0.5, height: size * 0.5, fontSize: size * 0.24 }}>
+          <div key="more" className="avatar-more tw:absolute tw:right-0 tw:bottom-0 tw:grid tw:[place-items:center] tw:[font-family:ui-rounded,_var(--font)] tw:font-bold tw:text-secondary" style={{ width: size * 0.5, height: size * 0.5, fontSize: size * 0.24 }}>
             +{items.length - 3}
           </div>
         ),
       ]
   }
-  return <div aria-hidden className="avatar-frame" style={{ width: size, height: size }}>{content}</div>
+  return <div aria-hidden className="avatar-frame tw:relative tw:flex-none" style={{ width: size, height: size }}>{content}</div>
 }
 
 /** A group chat's face: its members' characters in a cluster. */
@@ -312,7 +312,7 @@ const characterFace: AvatarFace = { kind: 'character' }
 /** Avatar with the needs-you badge (the row's notification dot says what is unread), around its `face`. */
 export function AvatarWithStatus({ bot, members = [], size = 44, face = characterFace }: { bot: Bot; members?: Bot[]; size?: number; face?: AvatarFace }) {
   return (
-    <div className={`avatar-frame ${bot.lead ? 'lead-avatar' : ''}`} style={{ width: size, height: size }}>
+    <div className={`avatar-frame tw:relative tw:flex-none ${bot.lead ? 'lead-avatar tw:[&_>_.avatar-badge]:bottom-auto tw:[&_>_.avatar-badge]:top-0' : ''}`} style={{ width: size, height: size }}>
       {face.kind === 'picture' ? (
         <AgentIcon registry={face.registry} size={size} />
       ) : face.kind === 'groupPictures' ? (
@@ -321,13 +321,13 @@ export function AvatarWithStatus({ bot, members = [], size = 44, face = characte
         <BotOrGroupAvatar bot={bot} members={members} size={size} />
       )}
       {face.kind === 'badge' ? (
-        <span className="avatar-agent" style={{ width: size * 0.4, height: size * 0.4 }}>
+        <span className="avatar-agent tw:absolute tw:left-0 tw:bottom-0 tw:grid tw:[place-items:center] tw:overflow-hidden tw:rounded-full tw:bg-background" style={{ width: size * 0.4, height: size * 0.4 }}>
           <AgentIcon registry={face.registry} size={size * 0.28} />
         </span>
       ) : null}
       {bot.lead ? <LeadAgentBadge size={Math.max(12, size * 0.34)} /> : null}
       {outsideStatus(bot) === 'needsYou' ? (
-        <div className="avatar-badge needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
+        <div className="avatar-badge tw:absolute tw:right-0 tw:bottom-0 tw:rounded-full tw:[box-shadow:0_0_0_2px_var(--background)] tw:[&.needs-you]:grid tw:[&.needs-you]:[place-items:center] tw:[&.needs-you]:[background:var(--warning)] tw:[&.needs-you]:[color:var(--on-warning)] needs-you" style={{ width: size * 0.36, height: size * 0.36 }}>
           <Icon name="exclamationmark" size={size * 0.2} weight="black" scaled={false} />
         </div>
       ) : null}
@@ -339,7 +339,7 @@ export function AvatarWithStatus({ bot, members = [], size = 44, face = characte
 export function NoBotAvatar({ size = 40 }: { size?: number }) {
   // The system's empty-person mark: a conversation with no one's bot in it, only the agent.
   return (
-    <span aria-hidden className="no-bot-avatar" style={{ width: size, height: size }}>
+    <span aria-hidden className="no-bot-avatar tw:flex-none tw:grid tw:[place-items:center]" style={{ width: size, height: size }}>
       <Icon name="app.dashed" size={size} color="var(--secondary)" />
     </span>
   )

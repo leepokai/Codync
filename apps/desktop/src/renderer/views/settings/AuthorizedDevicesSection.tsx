@@ -54,11 +54,11 @@ export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
                   ? [<Text key="none" tone="secondary">{tr(`None yet. Pair a phone, or approve one from your account.`)}</Text>]
                   : []),
                 ...devices.map((device) => (
-                  <HStack key={device.key} gap={8} className="settings-row settings-appear">
+                  <HStack key={device.key} gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
                     <IconSlot width={18} tone="secondary">
                       <Icon name={deviceIcon(device.platform)} size={13} />
                     </IconSlot>
-                    <VStack grow className="settings-stack">
+                    <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
                       <span>{device.name}</span>
                       <Text size="caption" tone="tertiary">{deviceDetail(device, tr)}</Text>
                     </VStack>

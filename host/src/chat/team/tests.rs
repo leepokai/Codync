@@ -812,8 +812,6 @@ async fn a_restart_holds_a_waiting_answer_to_the_row_the_user_lowered_meanwhile(
     f.until(|| f.idle("a") && f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
-    assert!(read.contains("reply: work"));
-    assert!(!read.contains("only for b"));
     f.shutdown().await;
 }
 
@@ -1405,6 +1403,8 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
     f.until(|| f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(read.contains("reply: work"));
+    assert!(!read.contains("only for b"));
     f.shutdown().await;
 }
 

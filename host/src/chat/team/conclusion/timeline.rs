@@ -86,6 +86,31 @@ mod tests {
     use codync_network::Access;
 
     #[tokio::test]
+    async fn earlier_messages_only_identify_explicit_local_reports() {
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        let b = bot("b", "Bo", "/tmp");
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        let lane = Lane::main(&talk.id);
+        let raw = format!("{}done{}", Tag::Conclusion.open(), Tag::Conclusion.close());
+        for (author, text) in [("a", raw.as_str()), ("b", "ordinary"), ("unknown", raw.as_str())] {
+            hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"final":true,"author":author,"text":text})).unwrap();
+        }
+        let rows = hub.store.history(&talk.id, i64::MAX, 10).unwrap();
+        let local = wire(&hub.store, &rows[0]);
+        assert_eq!(local["data"]["text"], words::EMPTY);
+        assert_eq!(local["data"]["reports"][0]["to"], "Ada");
+        assert_eq!(local["data"]["reports"][0]["text"], "done");
+        assert_eq!(wire(&hub.store, &rows[1]), json!(rows[1]));
+        let unknown = wire(&hub.store, &rows[2]);
+        assert_eq!(unknown["data"]["text"], words::EMPTY);
+        assert!(unknown["data"]["reports"].is_null());
+    }
+
+    #[tokio::test]
     async fn both_sides_keep_their_own_report_at_each_round_after_delivery() {
         let hub = hub();
         let a = bot("a", "Ada", "/tmp");

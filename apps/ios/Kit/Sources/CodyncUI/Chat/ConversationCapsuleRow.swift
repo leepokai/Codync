@@ -133,7 +133,7 @@ struct RoundReports: View {
                     }
                 }
                 .font(.subheadline)
-                if report.text == entry.data.text {
+                if report.text.trimmingCharacters(in: .whitespacesAndNewlines) == entry.data.text?.trimmingCharacters(in: .whitespacesAndNewlines) {
                     Text("↑ \(L10n.tr("Same as the message above"))").font(.footnote).foregroundStyle(Palette.secondary)
                 } else {
                     Text(report.text).textSelection(.enabled)

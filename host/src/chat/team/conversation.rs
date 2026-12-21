@@ -752,7 +752,7 @@ pub fn turn_ended(
     for id in started {
         let Some(request) = hub.team.take(&id) else { continue };
         match (said, report, result) {
-            (Some(text), ..) => request.complete(&super::conclusion::outward(text), true, held),
+            (Some(text), ..) => request.complete(text, true, held),
             (None, Some(report), _) => request.complete(report, false, held),
             (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
             (None, None, Ok(_)) => request.fail(&no_reply::no_text()),

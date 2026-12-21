@@ -27,6 +27,7 @@ pub fn split(text: &str) -> (String, Option<String>) {
             && fence.is_none()
             && indent < 4
             && let Some(rest) = start.strip_prefix(&open)
+            && (!rest.contains(&close) || rest.trim_end().ends_with(&close))
         {
             part = rest;
             body = Some(String::new());
@@ -67,9 +68,13 @@ mod tests {
         let block = format!("{}private{}", Tag::Conclusion.open(), Tag::Conclusion.close());
         assert_eq!(outward(&block), EMPTY);
         assert_eq!(outward(&format!("answer\n{block}\n{block}")), "answer");
-        for example in
-            [format!("Use {block}"), format!("`{block}`"), format!("    {block}"), format!("~~~xml\n{block}\n~~~")]
-        {
+        for example in [
+            format!("{block} is an example."),
+            format!("Use {block}"),
+            format!("`{block}`"),
+            format!("    {block}"),
+            format!("~~~xml\n{block}\n~~~"),
+        ] {
             assert_eq!(outward(&example), example);
         }
     }

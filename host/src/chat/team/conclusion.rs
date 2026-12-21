@@ -303,8 +303,7 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
     analytics::capture(hub, Event::ConclusionLost, properties.as_object().cloned().unwrap_or_default());
 }
 
-/// Whether nothing in `talk` will move on without a new message: no request in it open, nothing `bot` started there
-/// running, and no turn of a side session of this computer's running there.
+/// Neither side has a request, card, running turn or work that can continue this exchange.
 fn settled(hub: &Hub, talk: &BotConfig) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
     let runs = |id: &str| {

@@ -97,21 +97,16 @@ impl Store {
         value: &impl serde::Serialize,
         boundary: &str,
     ) -> Result<bool> {
+        const ADVANCE: &str =
+            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2";
         let value = serde_json::to_string(value)?;
         let mut db = self.db.locked();
         let tx = db.transaction()?;
-        if tx.execute(
-            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2",
-            params![settled, newest],
-        )? == 0
-        {
+        if tx.execute(ADVANCE, params![settled, newest])? == 0 {
             return Ok(false);
         }
         tx.execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?1,?2)", params![pending, value])?;
-        tx.execute(
-            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2",
-            params![boundary, newest],
-        )?;
+        tx.execute(ADVANCE, params![boundary, newest])?;
         tx.commit()?;
         Ok(true)
     }

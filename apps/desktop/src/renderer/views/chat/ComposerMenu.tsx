@@ -1,4 +1,3 @@
-import { menuPanelStyle, menuRowStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
@@ -74,8 +73,8 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
   }, [menu.index, list])
   if (!mounted) return null
   return (
-    <div className={`composer-menu tw:absolute tw:left-0 tw:right-0 tw:[bottom:calc(100%_+_8px)] tw:z-20 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-l)] tw:[box-shadow:var(--shadow-m)] tw:overflow-hidden tw:opacity-0 tw:[transform:translateY(4px)] tw:[transition:opacity_var(--fade),_transform_var(--layout)] tw:[&.shown]:opacity-100 tw:[&.shown]:[transform:none] tw:[&_.menu-panel]:max-h-75 tw:[&_.menu-section]:[padding:8px_10px_2px] ${shown ? 'shown' : ''}`} inert={!open}>
-      <div className={menuPanelStyle} role="listbox" aria-label={label}>
+    <div className={`composer-menu ${shown ? 'shown' : ''}`} inert={!open}>
+      <div className="menu-panel" role="listbox" aria-label={label}>
         {list.map((item, i) => {
           const { key, icon, title, detail, unavailable } = row(item)
           const group = groupOf(item)
@@ -88,14 +87,14 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
                 ref={(el) => { rows.current[i] = el }}
                 role="option"
                 aria-selected={i === menu.index}
-                className={`${menuRowStyle} ${i === menu.index ? 'highlight' : ''} ${unavailable ? 'unavailable' : ''}`}
+                className={`menu-row ${i === menu.index ? 'highlight' : ''} ${unavailable ? 'unavailable' : ''}`}
                 title={detail || title}
                 onMouseEnter={() => menu.hover(i)}
                 // Keep the caret in the field.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => menu.pick(item)}
               >
-                <span className="menu-icon tw:min-w-4.5 tw:flex tw:justify-center tw:flex-none">{icon}</span>
+                <span className="menu-icon">{icon}</span>
                 <Text truncate>{title}</Text>
                 <Text truncate grow tone="secondary">{detail}</Text>
               </Action>

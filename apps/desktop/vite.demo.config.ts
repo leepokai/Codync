@@ -1,4 +1,3 @@
-import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
@@ -18,6 +17,6 @@ export default defineConfig({
   // Absolute, so assets resolve however the host serves the page (folder URL or index.html).
   base: '/demo/desktop/',
   resolve: { alias: { '@shared': resolve('src/shared') } },
-  plugins: [react(), alwaysDark, tailwindcss()],
+  plugins: [react(), alwaysDark],
   build: { outDir: resolve('../../web/public/demo/desktop'), emptyOutDir: true, chunkSizeWarningLimit: 1500 },
 })

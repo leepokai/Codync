@@ -1,4 +1,3 @@
-import { settingsCardStyle, settingsCodeStyle } from '../../styles/shared'
 import { SSH_LINGER_COMMAND, isWindowsShell, type SSHProfile, type SSHStatus } from '@shared/ssh'
 import { Button, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -36,12 +35,12 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
   const problem = status.kind === 'retrying' || status.kind === 'failed' || status.kind === 'notInstalled'
   const active = status.kind === 'connected' || status.kind === 'connecting' || status.kind === 'retrying' || status.kind === 'installing'
   return (
-    <div className={`${settingsCardStyle} settings-appear`}>
-      <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+    <div className="settings-card settings-appear">
+      <div className="settings-row">
         <IconSlot width={22} tone="secondary">
           <Icon name="terminal" size={13} />
         </IconSlot>
-        <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+        <VStack grow className="settings-stack">
           <Text size="callout" weight="medium">{profile.name || profile.host}</Text>
           <Text size="caption" tone={problem ? 'attention' : 'secondary'}>{line}</Text>
         </VStack>
@@ -59,7 +58,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
           <VStack gap={6}>
             <Text size="caption" tone="secondary">
               First connection to {status.name}. Check that its host key fingerprint matches what the computer's owner sees (
-              <code className="settings-mono tw:[font-family:var(--mono)]">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>).
+              <code className="settings-mono">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code>).
             </Text>
             {status.fingerprints.map((f) => (
               <Text key={f} size="caption" mono className="selectable">{f}</Text>
@@ -72,9 +71,9 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         ) : null}
       </Reveal>
       <Reveal show={status.kind === 'notInstalled' && !dev && !windows}>
-        <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+        <HStack gap={8} className="settings-row">
           {status.kind === 'notInstalled' && status.failure?.output ? (
-            <span className={`${settingsCodeStyle} settings-output tw:whitespace-pre-wrap tw:wrap-anywhere selectable`}>{status.failure.output}</span>
+            <span className="settings-code settings-output selectable">{status.failure.output}</span>
           ) : <Spacer />}
           <Button onClick={() => ssh.install(profile.id)}>Install</Button>
         </HStack>
@@ -83,7 +82,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         <VStack gap={6}>
           <Text size="caption" tone="secondary">{named('To keep codync-host running on {name} after you log out, run this there:')}</Text>
           <HStack gap={6}>
-            <span className={`${settingsCodeStyle} selectable`}>{SSH_LINGER_COMMAND}</span>
+            <span className="settings-code selectable">{SSH_LINGER_COMMAND}</span>
             <IconButton title="Copy command" icon="doc.on.doc" onClick={() => { analytics.track({ event: 'link_opened', link: 'install_command' }); window.codync.app.copy(SSH_LINGER_COMMAND) }} />
           </HStack>
         </VStack>

@@ -1,3 +1,4 @@
+import './invite-sheet.css'
 import type { ReactElement } from 'react'
 import appIcon from '../../../resources/icon.png'
 import { Button } from '../components/Controls'
@@ -26,10 +27,10 @@ export function InviteSheet({ open, icon, title, message, url, action, onAnswer 
     <Sheet open={open} onClose={() => onAnswer(false)} width={400} dismissOnDim>
       <VStack>
         <ModalHeader icon={icon} title={tr(title)} onClose={null} />
-        <VStack gap={16} className="invite-sheet-body tw:[padding:0_20px_20px]">
-          <Text as="div" size="body" tone="secondary" className="invite-sheet-message tw:[line-height:1.5]">{tr(message)}</Text>
+        <VStack gap={16} className="invite-sheet-body">
+          <Text as="div" size="body" tone="secondary" className="invite-sheet-message">{tr(message)}</Text>
           <HStack gap={10}>
-            <img src={appIcon} alt="" className="invite-sheet-app-icon tw:w-8 tw:h-8 tw:flex-none" draggable={false} />
+            <img src={appIcon} alt="" className="invite-sheet-app-icon" draggable={false} />
             <Text size="callout" tone="secondary">{url.replace(/^https?:\/\//, '')}</Text>
           </HStack>
           <HStack gap={8} justify="flex-end" wrap>

@@ -1,4 +1,3 @@
-import { macChatButtonStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '@shared/artifacts'
@@ -12,11 +11,6 @@ import { useStore } from '../../store/context'
 import { Composer } from '../chat/Composer'
 import { MacChatButton } from '../chat/MacChatButton'
 import { ArtifactFrame, artifactShareItems, renameArtifact, TitleField } from './ArtifactParts'
-
-const artifactLayerStyle = [
-  'artifact-layer tw:absolute tw:inset-0 tw:z-7 tw:flex tw:flex-col tw:bg-background',
-  'tw:[&_>_.composer-dock]:relative',
-].join(' ')
 
 /**
  * An artifact full size over its chat (Grok Bot's artifact view): close, its title (click to rename) and share on top, and a
@@ -40,7 +34,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
   return (
-    <div ref={back} tabIndex={-1} className={cameBack ? artifactLayerStyle : `${artifactLayerStyle} fade-in`} onKeyDown={(e) => {
+    <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : `artifact-layer fade-in`} onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
       // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -49,35 +43,35 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
       e.stopPropagation()
       close()
     }}>
-      <div className={topChromeStyle}>
-        <div className="scroll-edge top top-fade tw:[grid-area:auto]! tw:absolute tw:[inset:0_0_-32px]" />
-        <div className="top-chrome-row tw:flex tw:w-full tw:items-center tw:gap-2 tw:[&_>_*]:pointer-events-auto">
+      <div className="top-chrome">
+        <div className="scroll-edge top top-fade" />
+        <div className="top-chrome-row">
           <MacChatButton className="ringed" title="Close artifact" icon="xmark" direction={[-1, 0]} onClick={close} />
           <Spacer />
           {artifact ? (
-            <DropdownMenu className={`${macChatButtonStyle} ringed artifact-share tw:w-8 tw:h-8`} title={tr('Share artifact')} items={() => artifactShareItems(store, artifact, setError)}>
+            <DropdownMenu className="mac-chat-button ringed artifact-share" title={tr('Share artifact')} items={() => artifactShareItems(store, artifact, setError)}>
               <Icon name="square.and.arrow.up" size={16} weight="medium" />
             </DropdownMenu>
           ) : null}
         </div>
         {artifact ? <ArtifactTitle artifact={artifact} onError={setError} onDone={focusLayer} /> : null}
       </div>
-      <div className="artifact-body tw:flex-1 tw:min-h-0">
+      <div className="artifact-body">
         {html ? (
           <ArtifactFrame id={artifactId} html={html} title={artifact?.title ?? ''} />
         ) : failed ? (
-          <VStack gap={6} className="artifact-state tw:h-full tw:grid tw:[place-content:center] tw:text-center tw:[padding:60px_24px_0]">
+          <VStack gap={6} className="artifact-state">
             <Text size="body" weight="semibold">{tr("Couldn't open the artifact")}</Text>
             <Text size="caption" tone="secondary">{failed}</Text>
           </VStack>
         ) : (
-          <div className="artifact-state tw:h-full tw:grid tw:[place-content:center] tw:text-center tw:[padding:60px_24px_0]">
+          <div className="artifact-state">
             <Spinner size={18} />
           </div>
         )}
       </div>
-      <div className="composer-dock tw:absolute tw:left-0 tw:right-0 tw:bottom-0 tw:z-4 tw:flex-none">
-        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error tw:[max-width:var(--column)] tw:my-0 tw:mx-auto tw:[padding:0_24px_6px]">{error}</Text> : null}
+      <div className="composer-dock">
+        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
         {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
             even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
             to reply to. */}
@@ -110,7 +104,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
     return (
       <TitleField
         initial={artifact.title}
-        className={`${titlePillStyle} artifact-title-field tw:min-w-60 tw:[font:inherit] tw:[font-size:var(--text-body)] tw:text-center tw:text-text tw:[border:none] tw:outline-none`}
+        className="title-pill artifact-title-field"
         done={(title) => {
           setEditing(false)
           renameArtifact(store, artifact, title, onError)
@@ -119,7 +113,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
     )
   }
   return (
-    <Action className={titlePillStyle} title={tr('Rename artifact')} onClick={() => setEditing(true)}>
+    <Action className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
       <HStack as="span" gap={7}>
         <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
         <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>

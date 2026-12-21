@@ -11,7 +11,7 @@ import { useTr } from '../../lib/use-language'
 export function FailedSendLine({ retry, disabled }: { retry?: () => void; disabled?: boolean }) {
   const tr = useTr()
   return (
-    <HStack as="span" gap={4} className="failed-send tw:[font-size:var(--text-caption)]">
+    <HStack as="span" gap={4} className="failed-send">
       <Icon name="exclamationmark.circle" size={12} color="var(--danger)" />
       <Text size="caption" tone="secondary">{tr('Failed to send')}</Text>
       {retry ? (

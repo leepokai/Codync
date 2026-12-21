@@ -19,7 +19,7 @@ export function RoutineNotice({ entry, count, open }: { entry: Entry; count: num
   return (
     <HStack gap={4} justify="center">
       <Action
-        className="chat-routine-notice tw:flex tw:items-center tw:gap-1.5 tw:py-2.5 tw:px-0 tw:my-0 tw:mx-auto tw:[font-size:var(--text-caption)] tw:text-secondary"
+        className="chat-routine-notice"
         onClick={() => {
           analytics.track({ event: 'routine_notice_opened', count })
           open()

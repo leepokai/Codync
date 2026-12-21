@@ -1,4 +1,3 @@
-import { memoryContentStyle, memoryEmptyStyle } from '../../styles/shared'
 import { useEffect, useMemo, useState } from 'react'
 import { CardSection, IconButton, Switch, TabChoice } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -115,48 +114,48 @@ export function MemoryCard({ botId }: { botId: string }) {
       {bot.harnessMemory !== null
         // Codync's memory is on whenever the harness's is off, so turning this on always leaves both on: ask first.
         ? <Switch on={bot.harnessMemory} onChange={(on) => on ? setBothOn('harnessMemory') : host.setHarnessMemory(bot, false)} label={own} className="memory-harness-switch" />
-        : <Text tone="secondary" className="memory-harness-shared tw:flex-1 tw:text-end">{tr('Shared')}</Text>}
+        : <Text tone="secondary" className="memory-harness-shared">{tr('Shared')}</Text>}
     </HStack>] : []),
     ...codyncRows(bot, harness, host, tr, () => setBothOn('codyncMemory')),
   ] : []
 
   return <>
-    <div className="memory-panel tw:flex tw:flex-col tw:gap-2.5 tw:[&_>_.tab-choice]:flex-wrap">
+    <div className="memory-panel">
       <TabChoice label="Memory" selection={section} options={sections} onChange={(next) => {
         setSection(next)
         setNotice(null)
         // Claude Code writes its notes outside Codync, so nothing moves `memoryRev`: read them again on the way in.
         if (next === 'harness') void memory.load()
       }} />
-      {memory.error && <CardSection><p role="alert" className="memory-error tw:text-danger tw:whitespace-pre-wrap">{tr(memory.error)}</p></CardSection>}
-      {!view && !memory.error && <CardSection><p className="memory-muted tw:text-secondary">{tr('Loading memory…')}</p></CardSection>}
+      {memory.error && <CardSection><p role="alert" className="memory-error">{tr(memory.error)}</p></CardSection>}
+      {!view && !memory.error && <CardSection><p className="memory-muted">{tr('Loading memory…')}</p></CardSection>}
       {switches.length > 0 && <CardSection>{switches}</CardSection>}
-      {notice && layer && <p role="status" className={`fade-in ${notice.error ? 'memory-error tw:text-danger tw:whitespace-pre-wrap' : 'memory-attention tw:[color:var(--attention)]'}`}>{notice.lines.map((l) => tr(l)).join(' ')}</p>}
+      {notice && layer && <p role="status" className={`fade-in ${notice.error ? 'memory-error' : 'memory-attention'}`}>{notice.lines.map((l) => tr(l)).join(' ')}</p>}
       {layer && <MemoryLayerView key={`${botId} ${section}`} memory={memory} shared={shared} layer={layer} notes={notesIn(shared)} editable={edits}
         openNote={(name) => setFile({ name, shared })} noteItems={noteItems(shared)}
         newNote={() => edit({ kind: 'new', shared })} importNotes={() => edit({ kind: 'import' })} />}
       {view && (section === 'dreams' || section === 'harness') && <CardSection>
         {view && section === 'dreams' && [
-          <div key="note" className="memory-layer-note tw:flex tw:items-start tw:gap-2 tw:[&_>_p]:flex-1 tw:[&_>_p]:min-w-0">
-            <p className="memory-muted tw:text-secondary">{tr('Between chats the bot tidies its memory from your own words.')}</p>
+          <div key="note" className="memory-layer-note">
+            <p className="memory-muted">{tr('Between chats the bot tidies its memory from your own words.')}</p>
             <IconButton title="About dreaming" icon="info.circle" onClick={() => setInfo('dreams')} />
           </div>,
           ...(bot ? [<DreamSettings key="settings" bot={bot} />] : []),
           ...(view.dreamFailure ? [<DreamFailureRow key="failure" failure={view.dreamFailure} />] : []),
-          ...(view.dreams.length ? [] : [<div key="empty" className={memoryEmptyStyle}><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
-          ...view.dreams.map((dream) => <div className={`${memoryContentStyle} fade-in`} key={dream.id}>
+          ...(view.dreams.length ? [] : [<div key="empty" className="memory-empty"><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
+          ...view.dreams.map((dream) => <div className="memory-content fade-in" key={dream.id}>
             <strong>{relativeTime.day(dream.at, tr)}{dream.undone ? tr(' · undone') : ''}</strong>
             {dream.added.map((c) => <Text key={`a${c.id}`} tone="added" className="line-clamp memory-clamp" title={c.text}>+ {c.text}</Text>)}
             {dream.archived.map((c) => <Text key={`r${c.id}`} tone="removed" className="line-clamp memory-clamp" title={c.text}>− {c.text}</Text>)}
-            {(dream.files ?? []).map((f) => <span key={`f${f.version}`} className="memory-muted tw:text-secondary">{tr('Added to {name}').replaceAll('{name}', () => f.name)}</span>)}
+            {(dream.files ?? []).map((f) => <span key={`f${f.version}`} className="memory-muted">{tr('Added to {name}').replaceAll('{name}', () => f.name)}</span>)}
           </div>),
         ]}
-        {view?.projectMemory && section === 'harness' && <div className={memoryContentStyle}>
-          <p className="memory-muted tw:text-secondary">{tr("Claude Code's own notes, read-only here.")}</p>
-          <small className="memory-muted tw:text-secondary">{view.projectMemory.path}</small>
+        {view?.projectMemory && section === 'harness' && <div className="memory-content">
+          <p className="memory-muted">{tr("Claude Code's own notes, read-only here.")}</p>
+          <small className="memory-muted">{view.projectMemory.path}</small>
           {view.projectMemory.text
-            ? <pre className="memory-history tw:whitespace-pre-wrap tw:wrap-anywhere tw:[font:inherit] tw:select-text tw:m-0">{view.projectMemory.text}</pre>
-            : <div className={memoryEmptyStyle}><Icon name="brain" size={20} color="var(--tertiary)" /><span>{tr("Nothing yet. Claude Code's notes show up here once it saves some.")}</span></div>}
+            ? <pre className="memory-history">{view.projectMemory.text}</pre>
+            : <div className="memory-empty"><Icon name="brain" size={20} color="var(--tertiary)" /><span>{tr("Nothing yet. Claude Code's notes show up here once it saves some.")}</span></div>}
         </div>}
       </CardSection>}
     </div>
@@ -197,13 +196,13 @@ export function MemoryCard({ botId }: { botId: string }) {
 /** The last dream run's failure, until a run succeeds: when, how many in a row, and the agent's error. */
 function DreamFailureRow({ failure }: { failure: DreamFailure }) {
   const tr = useTr()
-  return <div className={`${memoryContentStyle} fade-in`}>
+  return <div className="memory-content fade-in">
     <HStack gap={6}>
       <Icon name="exclamationmark.triangle" size={14} color="var(--attention)" />
       <Text tone="attention" weight="semibold">{tr('Dreaming failed')} · {relativeTime.day(failure.at, tr)}</Text>
     </HStack>
-    <span className="memory-muted tw:text-secondary">{tr('Tried {count} times in a row. It tries again later; until then nothing new is remembered.')
+    <span className="memory-muted">{tr('Tried {count} times in a row. It tries again later; until then nothing new is remembered.')
       .replaceAll('{count}', () => String(failure.failures))}</span>
-    <small className="memory-muted tw:text-secondary">{failure.error}</small>
+    <small className="memory-muted">{failure.error}</small>
   </div>
 }

@@ -56,8 +56,8 @@ export function WorkflowChat({ workflowId, roster, openChat }: {
   const chosen = picked ? bots.find((r) => r.ref.botId === picked.botId) : undefined
   const first = chosen ?? plain ?? bots[0]
   return (
-    <div className="workflow-chat tw:flex tw:flex-col tw:h-full tw:[&_.composer-toolbar-space]:hidden tw:[&_.thread-option]:[flex:0_1_auto] tw:[&_.thread-option]:min-w-11 tw:[&_.thread-option:last-of-type]:mr-auto tw:[&_.composer-mic-group]:shrink-0 tw:[&_.composer-send]:shrink-0 tw:[container-type:inline-size]">
-      <HStack gap={4} className="workflow-chat-bar tw:flex-none tw:h-11 tw:[padding:0_10px_0_16px]">
+    <div className="workflow-chat">
+      <HStack gap={4} className="workflow-chat-bar">
         <Text weight="semibold" tone="text" grow>{tr('Chat')}</Text>
         {chats.length ? <IconButton title="Previous chats" icon="clock" size={26} buttonRef={historyButton} menuOpen={listing} onClick={() => setListing((o) => !o)} /> : null}
         {current ? <IconButton title="New chat" icon="square.and.pencil" size={26} onClick={() => setShown('new')} /> : null}
@@ -65,7 +65,7 @@ export function WorkflowChat({ workflowId, roster, openChat }: {
       </HStack>
       {/* The thread's title and details stay in the panel: the window's bar is the canvas's. */}
       <WindowBarSlots.Provider value={NO_BAR_SLOTS}>
-        <div className="workflow-chat-body tw:relative tw:flex-1 tw:min-h-0">
+        <div className="workflow-chat-body">
           {current ? (
             <ThreadChat key={`${current.at.botId}/${current.task.id}`} bot={current.of.bot} task={current.task} openChat={() => openChat(current.of.ref)} />
           ) : first ? (

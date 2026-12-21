@@ -1,4 +1,3 @@
-import { dashedCardStyle, outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton, Switch } from '../../components/Controls'
@@ -12,7 +11,6 @@ import { errorText, followUpLine, isActiveRun, runLabel, scheduleLine, waitingLi
 import { RoutineEditorView } from './RoutineEditorView'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
-
 
 /** The open editor: on a routine, or (`routineId` null) setting up a new one. `id` is one per opening. */
 interface EditorTarget {
@@ -120,12 +118,12 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
     <>
       {/* What the bot set for itself to do later, ahead of what it does on a schedule. */}
       {followUps.length > 0 ? (
-        <VStack gap={10} className="routines tw:text-text tw:[font-size:var(--text-body)] tw:font-normal">
-          <Text size="body" weight="semibold" className="routines-title tw:pl-0.5">{tr(`Later`)}</Text>
+        <VStack gap={10} className="routines">
+          <Text size="body" weight="semibold" className="routines-title">{tr(`Later`)}</Text>
           <VStack gap={8}>
             {followUps.map((followUp) => (
-              <HStack key={followUp.id} gap={10} align="flex-start" className={`${dashedCardStyle} follow-up-card`}>
-                <IconSlot width={14} tone="secondary" className="follow-up-icon tw:pt-0.5"><Icon name="clock" size={13} /></IconSlot>
+              <HStack key={followUp.id} gap={10} align="flex-start" className={`outlined-card dashed follow-up-card`}>
+                <IconSlot width={14} tone="secondary" className="follow-up-icon"><Icon name="clock" size={13} /></IconSlot>
                 <VStack gap={3} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>
                   <Text size="caption" tone="secondary" tabular>{followUpLine(followUp, locale)}</Text>
@@ -136,24 +134,24 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           </VStack>
         </VStack>
       ) : null}
-      <VStack gap={onClose ? 16 : 10} className="routines tw:text-text tw:[font-size:var(--text-body)] tw:font-normal">
+      <VStack gap={onClose ? 16 : 10} className="routines">
         <HStack>
-          <Text size="body" weight="semibold" className="routines-title tw:pl-0.5">{tr(`Routines`)}</Text>
+          <Text size="body" weight="semibold" className="routines-title">{tr(`Routines`)}</Text>
           <Spacer />
           <IconButton title="Set up a routine" icon="plus" disabled={store.isOffline} onClick={() => open(null)} />
           {onClose ? <IconButton title="Close routines" icon="xmark" onClick={onClose} /> : null}
         </HStack>
         {loadError ? <Text size="caption" tone="danger">{loadError}</Text> : null}
-        {error ? <Text size="caption" tone="danger" className="routines-error tw:select-text">{error}</Text> : null}
+        {error ? <Text size="caption" tone="danger" className="routines-error">{error}</Text> : null}
         {routines.length === 0 ? (
-          <Text as="div" size="callout" tone="secondary" className={`${outlinedCardStyle} routines-empty tw:p-3.5 tw:[line-height:1.45]`}>
+          <Text as="div" size="callout" tone="secondary" className={`outlined-card routines-empty`}>
             {loaded ? tr(`No routines yet. Ask the bot for one, or set it up yourself with +.`) : tr(`Loading routines…`)}
           </Text>
         ) : (
           <VStack gap={8}>
             {routines.map((routine) => (
-              <HStack key={routine.id} gap={12} className={`${outlinedCardStyle} routines-card tw:py-0 tw:px-3.5`}>
-                <Action className="routine-row tw:flex tw:flex-col tw:[gap:3px] tw:py-2.5 tw:px-0 tw:flex-1 tw:min-w-0 tw:text-left" onClick={() => open(routine.id)}>
+              <HStack key={routine.id} gap={12} className={`outlined-card routines-card`}>
+                <Action className="routine-row" onClick={() => open(routine.id)}>
                   <Text tone="text">{routine.name}</Text>
                   <Text size="caption" tone={routine.lastError || routine.needsSetup ? 'danger' : 'secondary'}>{summary(routine)}</Text>
                 </Action>

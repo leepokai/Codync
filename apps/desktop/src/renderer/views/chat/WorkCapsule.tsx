@@ -1,4 +1,3 @@
-import { workCapsuleStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import { isGroup } from '@shared/models'
@@ -29,11 +28,11 @@ export function WorkCapsule({ botId, open }: { botId: string; open: () => void }
     <>
       <ComposerReveal open={label !== null}>
         {label ? (
-          <div className="work-capsule-slot tw:w-full tw:[max-width:var(--column)] tw:my-0 tw:mx-auto tw:[padding:0_14px_8px]">
-            <HStack gap={2} className={label.stops ? workCapsuleStyle : `${workCapsuleStyle} plain`}>
-              <Action className="work-capsule-open tw:flex tw:items-center tw:gap-1.5 tw:min-w-0 tw:h-full tw:pr-1.5 tw:flex-1" onClick={open}>
+          <div className="work-capsule-slot">
+            <HStack gap={2} className={label.stops ? 'work-capsule' : `work-capsule plain`}>
+              <Action className="work-capsule-open" onClick={open}>
                 <WorkDot mark={WORK_MARK[label.mark]} />
-                <Text size="callout" tone="secondary" className="work-capsule-lead tw:flex-none">{tr('Work')} ·</Text>
+                <Text size="callout" tone="secondary" className="work-capsule-lead">{tr('Work')} ·</Text>
                 <Text size="callout" tone={label.mark === 'needsYou' ? 'attention' : 'text'} truncate>{label.text}</Text>
                 {label.since !== null ? <Timer since={label.since} /> : null}
               </Action>

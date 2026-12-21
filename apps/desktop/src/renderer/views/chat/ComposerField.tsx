@@ -120,10 +120,10 @@ export function ComposerField({ field, value, placeholder, label, capsules, onCh
   }
 
   return (
-    <div className="composer-field tw:flex-1 tw:min-w-0 tw:relative tw:overflow-clip">
+    <div className="composer-field">
       <div
         ref={field}
-        className="composer-input tw:block tw:w-full tw:[min-height:calc(var(--line)_+_10px)] tw:[max-height:calc(var(--line)_*_8_+_10px)] tw:overflow-y-auto tw:[font-size:var(--conversation)] tw:[line-height:var(--line)] tw:[padding:5px_0] tw:text-text tw:whitespace-pre-wrap tw:[overflow-wrap:break-word] tw:outline-none tw:select-text tw:[cursor:text]"
+        className="composer-input"
         contentEditable="plaintext-only"
         suppressContentEditableWarning
         role="textbox"

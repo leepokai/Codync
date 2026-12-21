@@ -1,3 +1,4 @@
+import './network.css'
 import { useEffect, useState } from 'react'
 import type { Network, NetworkComputer } from '@shared/network'
 import { SESSION_WAKES } from '@shared/limits'
@@ -90,7 +91,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
 
   return (
     <VStack gap={14}>
-      <div className="settings-section-header tw:flex tw:items-center tw:min-h-6 tw:[padding:0_0_10px_2px]">
+      <div className="settings-section-header">
         <Text as="h3" size="body" weight="semibold" tone="text">{heading ?? tr('Network')}</Text>
       </div>
       {nets.map((net) => (

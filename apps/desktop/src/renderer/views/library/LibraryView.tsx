@@ -1,4 +1,3 @@
-import { iconButtonStyle, outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, LibraryItem } from '@shared/artifacts'
@@ -44,14 +43,14 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
     <VStack gap={20}>
       {error ? <Text size="caption" tone="danger" role="alert">{error}</Text> : null}
       {items.length === 0 ? (
-        <VStack gap={4} className={`${outlinedCardStyle} library-empty tw:py-3.5 tw:px-4`}>
+        <VStack gap={4} className={`outlined-card library-empty`}>
           <Text size="callout" weight="semibold">{tr('Library is empty')}</Text>
           <Text size="callout" tone="secondary">{fill(tr('Artifacts {name} makes and files shared in this chat show here.'), { name: store.bots.get(botId)?.name ?? '' })}</Text>
         </VStack>
       ) : (
         libraryGroups(items).map(({ group, items }) => (
-          <section key={group} className="details-section tw:flex tw:flex-col tw:gap-2.5 tw:min-w-0">
-            <Text className="details-section-title tw:pl-0.5 tw:[font-size:var(--text-body)] tw:font-semibold tw:text-text">{tr(group)}</Text>
+          <section key={group} className="details-section">
+            <Text className="details-section-title">{tr(group)}</Text>
             <VStack gap={6}>
               {items.map((item) =>
                 item.kind === 'artifact' ? (
@@ -74,9 +73,9 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
 /** One line of the Library: what it is, its name, and what can be done with it. */
 function Row({ leading, children, trailing }: { leading: ReactNode; children: ReactNode; trailing?: ReactNode }) {
   return (
-    <HStack gap={4} className={`${outlinedCardStyle} library-row tw:min-h-11.5 tw:[padding:4px_6px_4px_14px]`}>
-      <HStack gap={10} grow className="library-row-main tw:min-w-0">
-        <span className="library-row-icon tw:grid tw:[place-items:center] tw:w-7 tw:flex-none">{leading}</span>
+    <HStack gap={4} className={`outlined-card library-row`}>
+      <HStack gap={10} grow className="library-row-main">
+        <span className="library-row-icon">{leading}</span>
         {children}
       </HStack>
       {trailing}
@@ -90,7 +89,7 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
   const [renaming, setRenaming] = useState(false)
   const menu = (
     <DropdownMenu
-      className={`${iconButtonStyle} library-row-menu tw:w-7 tw:h-7 tw:[border-radius:var(--radius-xs)] tw:opacity-0 tw:[transition:opacity_var(--hover)]`}
+      className="icon-button library-row-menu"
       title={tr('More actions')}
       items={() => [
         { title: 'Open', icon: 'doc.text', action: open },
@@ -107,7 +106,7 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
       <Row leading={icon} trailing={menu}>
         <TitleField
           initial={artifact.title}
-          className="library-row-field tw:flex-1 tw:min-w-0 tw:py-1.5 tw:px-0 tw:[font:inherit] tw:[font-size:var(--text-callout)] tw:text-text tw:[background:none] tw:[border:none] tw:outline-none"
+          className="library-row-field"
           done={(title) => {
             setRenaming(false)
             renameArtifact(store, artifact, title, onError)
@@ -118,7 +117,7 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
   }
   return (
     <Row leading={icon} trailing={menu}>
-      <Action className="library-row-open tw:flex-1 tw:min-w-0 tw:py-1.5 tw:px-0 tw:text-left" onClick={open}>
+      <Action className="library-row-open" onClick={open}>
         <Name name={artifact.title} detail={tr('Artifact')} />
       </Action>
     </Row>
@@ -138,7 +137,7 @@ function FileRow({ entryId, file }: { entryId: string; file: SharedFile }) {
       trailing={<IconButton title={downloadAction(state)} icon={busy ? 'xmark' : 'arrow.down.to.line'} onClick={() => (busy ? store.fileDownloads.cancel(file.id) : void store.fileDownloads.save(store.client, entryId, file))} />}
     >
       {file.preview ? <>
-        <Action className="library-row-open tw:flex-1 tw:min-w-0 tw:py-1.5 tw:px-0 tw:text-left" onClick={() => setPreviewing(true)}>{name}</Action>
+        <Action className="library-row-open" onClick={() => setPreviewing(true)}>{name}</Action>
         <FilePreview entryId={entryId} file={file} open={previewing} close={() => setPreviewing(false)} />
       </> : name}
     </Row>
@@ -156,7 +155,7 @@ function AttachmentRow({ botId, file, view }: { botId: string; file: Attachment;
   }
   return (
     <Row leading={<AttachmentImage source={{ file, botId }} fit="icon" />}>
-      <Action className="library-row-open tw:flex-1 tw:min-w-0 tw:py-1.5 tw:px-0 tw:text-left" onClick={view}>
+      <Action className="library-row-open" onClick={view}>
         <Name name={file.name} detail={byteCount(file.size)} />
       </Action>
     </Row>

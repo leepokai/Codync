@@ -15,11 +15,6 @@ import googleLogo from '../assets/google.svg'
 import type { SignInProvider } from '@shared/analytics'
 import './account-welcome.css'
 
-const welcomeBubbleStyle = [
-  'welcome-bubble tw:[padding:9px_14px] tw:[border-radius:18px] tw:[&.user]:[background:var(--bubble-user)]',
-  'tw:[&.agent]:[background:var(--bubble-agent)] tw:[&.agent]:[transform-origin:bottom_left]',
-].join(' ')
-
 const deviceName = window.codync.platform === 'darwin' ? 'Mac' : 'computer'
 
 /** Whether the welcome covers the window (`showsWelcome`). `finish`: the first run's choice was made. `back`: make it again, while signed out. */
@@ -65,11 +60,11 @@ export function AccountWelcomeView({ onContinue }: { onContinue: () => void }) {
   if (!account.isReady) {
     // Keep first-run sign-in choices behind the persisted-session restore on launch.
     return (
-      <VStack align="center" justify="center" gap={14} className="welcome-restoring tw:h-full">
+      <VStack align="center" justify="center" gap={14} className="welcome-restoring">
         <Spinner size={24} />
         <Text as="div" size="callout" tone="secondary">{tr(`Checking for a saved account…`)}</Text>
         {account.isConfigured ? null : (
-          <Action className="welcome-skip tw:text-secondary" onClick={onContinue}>
+          <Action className="welcome-skip" onClick={onContinue}>
             {onThis}
           </Action>
         )}
@@ -84,27 +79,27 @@ export function AccountWelcomeView({ onContinue }: { onContinue: () => void }) {
   })
 
   return (
-    <div className="welcome tw:h-full tw:bg-background">
-      <VStack className="welcome-column tw:h-full tw:max-w-120 tw:my-0 tw:mx-auto tw:[padding:0_24px_12px]">
+    <div className="welcome">
+      <VStack className="welcome-column">
         {/* The way forward stays on screen at any size: the pitch scrolls above it in a short window (account-welcome.css). */}
-        <VStack className="welcome-pitch tw:flex-1 tw:min-h-0 tw:overflow-y-auto">
+        <VStack className="welcome-pitch">
           <Spacer min={24} />
           <WelcomeCrew shown={beat >= 1} />
           <Spacer min={24} />
-          <div className="welcome-glimpse tw:pb-6">
+          <div className="welcome-glimpse">
             <WelcomeChatGlimpse shown={beat >= 2} />
           </div>
           <VStack gap={10} style={rise(beat >= 3)}>
-            <div className="welcome-title tw:whitespace-pre-line tw:[font-size:34px] tw:font-semibold tw:[letter-spacing:-0.6px] tw:[line-height:1.15] tw:text-text">{tr('Your coding agents,\nas teammates.')}</div>
+            <div className="welcome-title">{tr('Your coding agents,\nas teammates.')}</div>
             <Text as="div" size="body" tone="secondary">{tr(`Give each one a name and a project. They work on your computer while you're away.`)}</Text>
           </VStack>
         </VStack>
-        <VStack gap={10} className="welcome-actions tw:shrink-0 tw:pt-5" style={rise(beat >= 4)}>
+        <VStack gap={10} className="welcome-actions" style={rise(beat >= 4)}>
           <ProviderButton provider="apple" mark={<Icon name="apple.logo" size={20} />} title="Continue with Apple" />
           <ProviderButton provider="google" kind="secondary" mark={<img src={googleLogo} alt="" width={20} height={20} />} title="Continue with Google" />
           <ProviderButton provider="github" kind="secondary" mark={<Icon name="github.logo" size={20} />} title="Continue with GitHub" />
           {account.isConfigured ? (
-            <Action className="welcome-continue tw:w-full tw:min-h-11 tw:text-text" onClick={onContinue}>
+            <Action className="welcome-continue" onClick={onContinue}>
               <VStack as="span" align="center" gap={2}>
                 <Text size="footnote" weight="medium">{tr('Continue without an account')}</Text>
                 <Text size="caption2" tone="secondary">{tr('Phones then connect only over Wi-Fi or Tailscale.')}</Text>
@@ -164,11 +159,11 @@ function WelcomeCrew({ shown }: { shown: boolean }) {
     return () => cancelAnimationFrame(frame)
   }, [reduce, shown])
   return (
-    <div aria-hidden className="welcome-crew tw:relative tw:shrink-0 tw:h-42.5">
+    <div aria-hidden className="welcome-crew">
       {crew.map((m, i) => (
         <div
           key={m.shape}
-          className="welcome-crew-member tw:absolute tw:[left:50%] tw:[top:50%]"
+          className="welcome-crew-member"
           style={{
             transform: `translate(calc(-50% + ${m.x}px), calc(-50% + ${m.y + (reduce ? 0 : Math.sin(t * 1.3 + i * 1.7) * 5)}px)) scale(${shown ? 1 : 0.3})`,
             opacity: shown ? 1 : 0,
@@ -196,12 +191,12 @@ function WelcomeChatGlimpse({ shown }: { shown: boolean }) {
   return (
     <VStack gap={10}>
       <HStack align="stretch" justify="flex-end" style={rise}>
-        <Text size="subheadline" tone="text" className={`${welcomeBubbleStyle} user`}>{tr(`Fix the flaky login test`)}</Text>
+        <Text size="subheadline" tone="text" className="welcome-bubble user">{tr(`Fix the flaky login test`)}</Text>
       </HStack>
       <HStack align="flex-end" gap={8} style={rise}>
         <CharacterAvatar shape="blob" color="blue" size={28} mood={replied ? 'idle' : 'working'} />
         {replied ? (
-          <Text size="subheadline" tone="text" className={`${welcomeBubbleStyle} agent`}>
+          <Text size="subheadline" tone="text" className="welcome-bubble agent">
             {tr(`Done. It raced the session refresh; tests pass on fix/login.`)}
           </Text>
         ) : (

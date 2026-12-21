@@ -1,4 +1,3 @@
-import { settingsUsageCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useRef, type KeyboardEvent } from 'react'
 import type { Usage, UsageProvider, UsageService } from '@shared/models'
@@ -32,7 +31,7 @@ export function UsageChooser({ usage, onShown, onOrder }: {
   const ids = shown.map((s) => s.id)
   return (
     <VStack gap={10} align="stretch" className="fade-in">
-      <div className={`${settingsUsageCardStyle} settings-usage-chooser tw:p-1`}>
+      <div className="settings-usage-card settings-usage-chooser">
         {shown.map((service) => (
           <ChooserRow
             key={service.id}
@@ -77,11 +76,11 @@ function ChooserRow({ service, unread, held, onShown, drag }: {
   }
   const moveLabel = fill(tr('Move {name}'), { name: service.name })
   return (
-    <div ref={row} data-usage-service={service.id} className={`settings-usage-choice tw:flex tw:items-center tw:gap-1 tw:min-h-10 tw:pr-2.5 tw:[border-radius:var(--radius-m)] tw:[transition:background-color_var(--hover)] ${held ? ' held tw:relative tw:z-1 tw:bg-sheet tw:[box-shadow:var(--shadow-m)]' : ''}`}>
-      <Action className="settings-usage-grip tw:grid tw:[place-items:center] tw:w-7 tw:h-8 tw:flex-none tw:[border-radius:var(--radius-xs)] tw:cursor-grab tw:touch-none" title={moveLabel} aria-label={moveLabel} onKeyDown={onKeyDown} {...grip}>
+    <div ref={row} data-usage-service={service.id} className={`settings-usage-choice${held ? ' held' : ''}`}>
+      <Action className="settings-usage-grip" title={moveLabel} aria-label={moveLabel} onKeyDown={onKeyDown} {...grip}>
         <Icon name="line.3.horizontal" size={12} color="var(--secondary)" />
       </Action>
-      <Switch on={service.shown} onChange={onShown} className="settings-usage-switch tw:flex-1 tw:min-w-0">
+      <Switch on={service.shown} onChange={onShown} className="settings-usage-switch">
         <HStack gap={8}>
           <ProviderMascot provider={unreadProvider(service)} size={18} style={style} />
           <Text tone="text" truncate>{service.name}</Text>

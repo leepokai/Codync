@@ -6,9 +6,9 @@ import { useAccount } from '../store/account'
 export function ProfileAvatar() {
   const { user, isBusy, isReady } = useAccount()
   return (
-    <span className="profile-avatar tw:relative tw:w-7 tw:h-7 tw:rounded-full tw:[background:var(--bubble-user)] tw:grid tw:[place-items:center] tw:flex-none tw:overflow-hidden" aria-hidden>
+    <span className="profile-avatar" aria-hidden>
       {isBusy || !isReady ? <Spinner size={14} /> : user?.avatarURL ? (
-        <img src={user.avatarURL} alt="" className="profile-avatar-image tw:w-full tw:h-full tw:object-cover" />
+        <img src={user.avatarURL} alt="" className="profile-avatar-image" />
       ) : (
         <Icon name="person.fill" size={15} weight="medium" color="var(--secondary)" />
       )}

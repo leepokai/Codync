@@ -74,13 +74,6 @@ import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
 
-const rosterStyle = [
-  'roster tw:flex-1 tw:overflow-y-auto tw:py-0 tw:px-2.5 tw:flex tw:flex-col tw:gap-0.5 tw:outline-none tw:relative',
-  'tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:-2px] tw:pt-13.5',
-  'tw:[scroll-padding-top:54px] tw:pb-3.5 tw:[scroll-timeline:--roster_block]',
-].join(' ')
-
-
 /** Opens the bot the tray or a notification names (`computerId/botId`). */
 function openRef(app: AppModel, key: string) {
   const ref = parseRef(key)
@@ -171,7 +164,7 @@ export function ChatWindow() {
 
   const approval = app.currentApproval
   return (
-    <div className="chat-window tw:h-full tw:min-w-172 tw:min-h-125 tw:bg-background tw:relative">
+    <div className="chat-window">
       <Summaries />
       <RefreshIndicator />
       {!welcome.shown ? (
@@ -185,7 +178,7 @@ export function ChatWindow() {
       ) : (
         <AccountWelcomeView onContinue={welcome.finish} />
       )}
-      {!welcome.shown && accessSetup !== null && showsChat ? null : <div className="window-drag tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:h-10 drag" />}
+      {!welcome.shown && accessSetup !== null && showsChat ? null : <div className="window-drag drag" />}
       <MainPrompts ready={!welcome.shown && accessSetup !== null} />
       <Sheet open={showAccess} onClose={() => setShowAccess(false)} width={660} height={Math.min(820, window.innerHeight - 80)}>
         <ModalHeader icon="hand.raised" title={tr(`Computer access`)} />
@@ -535,15 +528,15 @@ function ChatSplitView() {
     detail = <StartupRecovery manage={() => setPage('computers')} />
   } else {
     detail = (
-      <div className="empty-detail tw:h-full tw:p-8 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3.5">
-        <div className="detail-drag tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:h-13.5 drag" />
+      <div className="empty-detail">
+        <div className="detail-drag drag" />
         <HStack align="stretch" gap={12}>
           <CharacterAvatar shape="blob" color="blue" size={60} mood="working" />
           <CharacterAvatar shape="squircle" color="orange" size={60} />
           <CharacterAvatar shape="teardrop" color="violet" size={60} mood="working" />
         </HStack>
         <Text as="div" size="title2" weight="semibold">{connecting ? tr(`Connecting to your computers…`) : tr(`Your coding agents, as teammates.`)}</Text>
-        <Text as="div" tone="secondary" className="empty-detail-message tw:max-w-105 tw:text-center">{connecting ? tr(`Your bots will appear once connected. Manage computers to see connection progress.`) : tr(`Pick a bot, or create one for each kind of work and point it at a project.`)}</Text>
+        <Text as="div" tone="secondary" className="empty-detail-message">{connecting ? tr(`Your bots will appear once connected. Manage computers to see connection progress.`) : tr(`Pick a bot, or create one for each kind of work and point it at a project.`)}</Text>
         <Button onClick={() => create('bot')} disabled={!onlineStores.length}>
           New bot
         </Button>
@@ -632,7 +625,7 @@ function ChatSplitView() {
     <OpenBot.Provider value={openBot}>
     <OpenThread.Provider value={openTask}>
     <OpenNetwork.Provider value={openNetwork}>
-    <div className={`split tw:relative tw:flex tw:h-full tw:pt-11.5 tw:bg-window-chrome tw:[&.covered]:pointer-events-none ${context ? 'covered' : ''}`}>
+    <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
         forward={step(visits, 1) ? () => travel(1) : null}
@@ -641,14 +634,14 @@ function ChatSplitView() {
         setEnd={setBarEnd}
       />
       <NavRail page={page} go={go} dots={railDots} approvals={app.approvals.length} workflows={!!workflowStore} />
-      <div className="page-frame tw:flex-1 tw:min-w-0 tw:flex tw:[margin:0_8px_8px_0] tw:[border-radius:var(--radius-m)] tw:overflow-hidden tw:bg-background">
+      <div className="page-frame">
       {list ? (
         <>
-          <aside ref={sidebar} className={`sidebar tw:relative tw:flex-none tw:h-full tw:bg-surface tw:flex tw:flex-col tw:overflow-hidden tw:[timeline-scope:--roster] tw:[transition:width_var(--layout)] tw:[&.resizing]:[transition:none] ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
+          <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
-            <div className="sidebar-content tw:flex-1 tw:min-h-0 tw:flex tw:flex-col tw:[container-type:inline-size] tw:[transition:opacity_var(--layout)]" style={{ width: listWidth }}>
-              <div className="scroll-edge top sidebar-edge tw:absolute tw:z-2 tw:[inset:0_0_auto] tw:h-24 tw:opacity-0" />
-              <div className="sidebar-header tw:flex tw:items-center tw:gap-1.5 tw:h-13.5 tw:pl-4.5 tw:pr-3.5 tw:flex-none tw:[transition:opacity_var(--layout),_padding_var(--layout)] tw:absolute tw:z-3 tw:[inset:0_0_auto] tw:[&_.sidebar-header-action]:[border:1px_solid_var(--chrome-stroke)] tw:[&_.sidebar-header-action]:text-text tw:[&_.sidebar-header-action:hover]:[background:rgba(var(--text-rgb),_0.05)] drag">
+            <div className="sidebar-content" style={{ width: listWidth }}>
+              <div className="scroll-edge top sidebar-edge" />
+              <div className="sidebar-header drag">
                 <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
                 <Text size="title3" weight="semibold" tone="text" truncate className="sidebar-title crowded">{tr(list.title)}</Text>
                 <Spacer />
@@ -660,7 +653,7 @@ function ChatSplitView() {
                 {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
               </div>
               {page === 'bots' ? (
-                <div className={rosterStyle} ref={listRef} tabIndex={0} onKeyDown={onListKey}>
+                <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
                   <BotRoster roster={roster}
                     onContext={(bot, store, x, y) => setContext({ items: botActions(bot, store), x, y })}
                     onSectionContext={(section, store, x, y) => {
@@ -670,18 +663,18 @@ function ChatSplitView() {
                     openExtensions={openExtensions}
                     openWorkflows={openWorkflows} />
                   {visibleRoster.length === 0 && !roster.grouped && mismatchStores.length === 0 && !roster.hasHidden ? (
-                    <div className="roster-empty tw:absolute tw:inset-0 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-2 tw:pointer-events-none">
+                    <div className="roster-empty">
                       <Text as="div" size="body" weight="medium">{onlineStores.length ? tr(`No bots yet`) : tr(`Waiting for a computer`)}</Text>
                       {onlineStores.length ? <Text as="div" size="callout" tone="secondary">{tr(`Use + to create a bot.`)}</Text> : null}
                     </div>
                   ) : null}
                 </div>
               ) : page === 'workflows' ? (
-                <div className={rosterStyle}>
+                <div className="roster">
                   <WorkflowList stores={shownStores} place={shownWorkflow} open={openWorkflows} />
                 </div>
               ) : (
-                <div className={rosterStyle}>
+                <div className="roster">
                   <ThreadList
                     roster={threadRoster}
                     picked={picked}
@@ -698,7 +691,7 @@ function ChatSplitView() {
         </>
       ) : null}
       {/* The conversation stays as it is behind another page: its place, its open panel, a call under way. */}
-      <main className="detail tw:[&[hidden]]:hidden tw:flex-1 tw:min-w-105 tw:h-full tw:relative tw:overflow-hidden" hidden={page !== 'bots'}>
+      <main className="detail" hidden={page !== 'bots'}>
         {/* The call bar's settings open the Settings page at Voice chat. */}
         <WindowBarSlots.Provider value={page === 'bots' ? { title: barTitle, end: barEnd } : NO_BAR_SLOTS}>
           <OpenVoiceSettings.Provider value={openVoiceSettings}>{detail}</OpenVoiceSettings.Provider>
@@ -706,13 +699,13 @@ function ChatSplitView() {
         {find.focus !== null && selectedBot ? <FindBar focusKey={find.focus} onClose={find.close} /> : null}
       </main>
       {page === 'threads' ? (
-        <main className="detail tw:[&[hidden]]:hidden tw:flex-1 tw:min-w-105 tw:h-full tw:relative tw:overflow-hidden">
+        <main className="detail">
           <WindowBarSlots.Provider value={{ title: barTitle, end: barEnd }}>
             <ThreadDetail roster={threadRoster} picked={picked} pick={setPicked} starting={starting} start={setStarting} openChat={(ref) => { app.select(ref); setPage('bots') }} />
           </WindowBarSlots.Provider>
         </main>
       ) : page === 'workflows' && workflowStore ? (
-        <main className="detail tw:[&[hidden]]:hidden tw:flex-1 tw:min-w-105 tw:h-full tw:relative tw:overflow-hidden">
+        <main className="detail">
           <StoreContext.Provider value={workflowStore}>
             <WindowBarSlots.Provider value={{ title: null, end: barEnd }}>
               <WorkflowsView
@@ -728,14 +721,14 @@ function ChatSplitView() {
           </StoreContext.Provider>
         </main>
       ) : page === 'workflows' ? (
-        <main className="detail tw:[&[hidden]]:hidden tw:flex-1 tw:min-w-105 tw:h-full tw:relative tw:overflow-hidden">
-          <div className="empty-detail tw:h-full tw:p-8 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3.5">
+        <main className="detail">
+          <div className="empty-detail">
             <Text as="div" tone="secondary">{tr(`Waiting for a computer`)}</Text>
           </div>
         </main>
       ) : listed ? null : (
-        <main className="app-page tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:overflow-hidden tw:bg-background">
-          <div className="app-page-drag tw:absolute tw:[inset:0_0_auto] tw:h-7 drag" />
+        <main className="app-page">
+          <div className="app-page-drag drag" />
           {page !== 'extensions' ? (
             <SettingsView page={settingsPages[page] ?? settingsPage} setPage={setSettingsPage} />
           ) : extensionsStore ? (
@@ -743,7 +736,7 @@ function ChatSplitView() {
               <MarketplaceView key={extensionsStore.computer.id} computer={extensionsChoice} focus={extensionsFocus} />
             </StoreContext.Provider>
           ) : (
-            <div className="empty-detail tw:h-full tw:p-8 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3.5">
+            <div className="empty-detail">
               <Text as="div" tone="secondary">{tr(`Waiting for a computer`)}</Text>
             </div>
           )}

@@ -117,7 +117,7 @@ function ProjectFileRow({ file }: { file: ProjectSettingsFile }) {
   const tr = useTr()
   const status = statusLabel(file)
   return (
-    <VStack gap={2} align="stretch" className="project-file-row tw:pl-3">
+    <VStack gap={2} align="stretch" className="project-file-row">
       <Text mono truncate title={file.path}>{fileName(file)}</Text>
       {status.label ? (
         <Text size="caption" tone={file.status === 'untrusted' || file.status === 'failed' ? 'attention' : 'secondary'} truncate>

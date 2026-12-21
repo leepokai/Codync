@@ -41,7 +41,7 @@ export function CutInDialog({ bot, task, onClose }: { bot: Bot; task: WorkTask |
         {task ? bot.work.filter(givesWay).map((giving) => (
           <Action
             key={giving.id}
-            className="cut-in-pick tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:py-2 tw:px-3 tw:[border-radius:var(--radius-m)] tw:bg-field tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.11)]"
+            className="cut-in-pick"
             onClick={() => {
               store.workCutIn(bot.id, task.id, giving.id)
               onClose()

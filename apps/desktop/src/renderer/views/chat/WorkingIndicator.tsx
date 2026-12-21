@@ -1,4 +1,3 @@
-import { disclosureChevronStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { needsYou, type Bot, type Entry } from '@shared/models'
@@ -13,13 +12,6 @@ import { useFollowEnd } from './follow-end'
 import { Nested, TraceRow } from './TraceView'
 import { nestedSteps } from './trace-turns'
 
-const workingStyle = [
-  'working tw:flex tw:flex-col tw:[width:fit-content] tw:[max-width:var(--agent-bubble-max)] tw:p-3',
-  'tw:[border-radius:var(--radius-xl)] tw:[background:var(--bubble-agent)] tw:text-left tw:min-w-0',
-  'tw:overflow-hidden tw:[interpolate-size:allow-keywords] tw:[transition:width_var(--layout)]',
-  'tw:[&.expanded]:w-full tw:[&_.reveal]:[contain:inline-size]',
-].join(' ')
-
 /** The bot's current activity and elapsed time; with thinking details on (Settings), a click unfolds the turn's steps. */
 export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
   const tr = useTr()
@@ -28,22 +20,22 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
   const [expanded, setExpanded] = useState(false)
   const open = details && expanded
   const status = (
-    <HStack as="span" gap={8} className="working-status tw:min-w-0 tw:max-w-full">
+    <HStack as="span" gap={8} className="working-status">
       <ThinkingOrb state={waiting ? 'listening' : 'working'} size={16} color={waiting ? 'var(--warning)' : 'var(--secondary)'} />
       <Text size="subheadline" tone={waiting ? 'attention' : 'secondary'} truncate grow>{tr(bot.activity || 'Working…')}</Text>
       {bot.startedAt ? <Timer since={bot.startedAt} /> : null}
       {details ? (
-        <span className={`${disclosureChevronStyle} ${open ? ' open' : ''}`}>
+        <span className={`disclosure-chevron${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
       ) : null}
     </HStack>
   )
   return (
-    <VStack align="flex-start" className="agent-inset tw:pr-10">
-      <div className={open ? `${workingStyle} expanded` : workingStyle}>
+    <VStack align="flex-start" className="agent-inset">
+      <div className={open ? `working expanded` : 'working'}>
         {details ? (
-          <Action className="working-toggle tw:min-w-0 tw:max-w-full tw:flex tw:text-left" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>
+          <Action className="working-toggle" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>
             {status}
           </Action>
         ) : (
@@ -63,7 +55,7 @@ function WorkingSteps({ steps }: { steps: Entry[] }) {
   const tr = useTr()
   const follow = useFollowEnd()
   return (
-    <div ref={follow.ref} className="working-steps tw:max-h-70 tw:overflow-y-auto tw:pt-3 tw:[font-size:var(--text-callout)]" onScroll={follow.onScroll}>
+    <div ref={follow.ref} className="working-steps" onScroll={follow.onScroll}>
       <VStack gap={10}>
         {steps.length === 0 ? <Text tone="tertiary">{tr('Nothing yet.')}</Text> : null}
         {nestedSteps(steps).map(({ entry, depth }) => (

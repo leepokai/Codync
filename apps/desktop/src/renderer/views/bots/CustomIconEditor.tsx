@@ -1,4 +1,4 @@
-import { fieldBoxStyle } from '../../styles/shared'
+import './custom-icon-editor.css'
 import { TextInput } from '../../components/Primitives'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Spinner } from '../../components/Controls'
@@ -29,7 +29,7 @@ export function CustomIconEditor({ target }: { target: string }) {
   const icon = store.icons[target]
   const disabled = editor.busy || session.isBusy || !session.isReady || store.connection.kind !== 'online'
   if (!store.hello?.icons) return null
-  return <VStack gap={10} className="custom-icon-editor tw:w-full tw:text-center tw:[&_.styled-button]:whitespace-nowrap">
+  return <VStack gap={10} className="custom-icon-editor">
     <Text size="subheadline" weight="semibold">{tr('Custom icon')}</Text>
     <HStack gap={8} wrap justify="center">
       <CustomIcon icon={icon} size={40} fallback={null} />
@@ -44,11 +44,11 @@ export function CustomIconEditor({ target }: { target: string }) {
         event.currentTarget.value = ''
         if (file) requireAccount(() => { void editor.save({ file }) })
       }} />
-    {reveal.mounted && <div className={`custom-icon-url tw:flex tw:flex-col tw:gap-1.5 tw:opacity-0 tw:[transform:translateY(-4px)] tw:[transition:opacity_160ms_ease,_transform_160ms_ease] tw:[&.shown]:opacity-100 tw:[&.shown]:[transform:translateY(0)] tw:[&_label]:text-left tw:[&_label]:[font-size:13px] tw:[&_label]:text-secondary tw:[&_.field-box]:flex-1 tw:[&_.field-box]:min-w-0 tw:[&_.field-box]:w-0 tw:[&_.icon-button]:shrink-0 tw:[&_.icon-button]:[background:var(--bubble-user)] tw:motion-reduce:[transition:none] tw:motion-reduce:[transform:none] ${reveal.shown ? 'shown' : ''}`}
+    {reveal.mounted && <div className={`custom-icon-url ${reveal.shown ? 'shown' : ''}`}
       onKeyDown={(event) => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) { event.preventDefault(); if (!disabled && url.trim()) void editor.save({ url: url.trim() }) } }}>
       <label htmlFor={urlId}>{tr('Image URL')}</label>
       <HStack gap={8}>
-        <TextInput id={urlId} className={fieldBoxStyle} type="url" placeholder="https://…" value={url} disabled={disabled}
+        <TextInput id={urlId} className="field-box" type="url" placeholder="https://…" value={url} disabled={disabled}
           autoFocus onChange={(event) => setURL(event.target.value)} />
         <IconButton title="Use URL" icon="arrow.up" size={36} disabled={disabled || !url.trim()}
           onClick={() => void editor.save({ url: url.trim() })} />
@@ -56,7 +56,7 @@ export function CustomIconEditor({ target }: { target: string }) {
     </div>}
     {icon && <SwitchRow title="Tint icon" detail="Turn off to keep the image's original colors." on={icon.tinted}
       onChange={(tinted) => { if (!disabled) void editor.save({ tinted }) }} />}
-    <VStack gap={2} className="custom-icon-help tw:text-center">
+    <VStack gap={2} className="custom-icon-help">
       <Text size="caption" tone="secondary">{tr('PNG, JPEG, WebP up to 5 MiB; SVG up to 256 KiB.')}</Text>
       <Text size="caption" tone="secondary">{tr('Saved immediately. Custom images stay still.')}</Text>
     </VStack>

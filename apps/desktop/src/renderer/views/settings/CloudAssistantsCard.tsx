@@ -1,4 +1,3 @@
-import { iconButtonStyle } from '../../styles/shared'
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import type { CloudAssistant } from '@shared/network'
@@ -36,9 +35,9 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
     <>
       <CardSection title="Cloud assistants" footer="Assistant apps you connected to your Codync account, each with its own address on every computer.">
         {assistants.map((a) => (
-          <HStack key={a.clientId} gap={10} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
+          <HStack key={a.clientId} gap={10} className="settings-row settings-appear">
             <Icon name="cloud" size={16} />
-            <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+            <VStack grow className="settings-stack">
               <Text truncate>{a.label}</Text>
               <Text size="caption" tone="secondary" truncate>{assistantDetail(a)}</Text>
               {a.unread ? (
@@ -48,7 +47,7 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
               ) : null}
             </VStack>
             <DropdownMenu
-              className={iconButtonStyle}
+              className="icon-button"
               title={tr('More')}
               disabled={disabled}
               items={() => [

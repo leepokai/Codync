@@ -1,4 +1,3 @@
-import { computerToggleStyle, computerRosterChevronStyle, computerRosterContentStyle, computerRosterSectionStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton, Spinner } from '../components/Controls'
@@ -44,9 +43,9 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
   const id = store.computer.id
   useSlide(section)
   return (
-    <section ref={section} className={`${computerRosterSectionStyle} ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
-      <div className="computer-roster-heading tw:flex tw:items-center tw:gap-0.5 tw:[padding:12px_2px_4px]">
-        <Action className={computerToggleStyle} aria-expanded={!collapsed} data-computer-heading={id}
+    <section ref={section} className={`computer-roster-section ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
+      <div className="computer-roster-heading">
+        <Action className="computer-roster-toggle" aria-expanded={!collapsed} data-computer-heading={id}
           aria-label={`${store.hostName}, ${store.connectionLabel}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: store.connectionLabel })}
           onClick={toggle}
           {...drag}
@@ -60,11 +59,11 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
           <ComputerHeadingLabel store={store} collapsed={collapsed} dot={collapsed ? dot : null} />
         </Action>
         <ReconnectAction reconnect={reconnect} connecting={connecting} />
-        {openScreen ? <IconButton className="computer-roster-action tw:flex-none" title="Screen" icon="display" size={24} onClick={openScreen} /> : null}
-        {openWorkflows ? <IconButton className="computer-roster-action tw:flex-none" title="Workflows" icon="flowchart" size={24} onClick={openWorkflows} /> : null}
-        {openExtensions ? <IconButton className="computer-roster-action tw:flex-none" title="Extensions" icon="square.grid.2x2" size={24} onClick={openExtensions} /> : null}
+        {openScreen ? <IconButton className="computer-roster-action" title="Screen" icon="display" size={24} onClick={openScreen} /> : null}
+        {openWorkflows ? <IconButton className="computer-roster-action" title="Workflows" icon="flowchart" size={24} onClick={openWorkflows} /> : null}
+        {openExtensions ? <IconButton className="computer-roster-action" title="Extensions" icon="square.grid.2x2" size={24} onClick={openExtensions} /> : null}
       </div>
-      <div className={`${computerRosterContentStyle} ${collapsed ? 'collapsed' : ''}`} inert={collapsed} aria-hidden={collapsed}>
+      <div className={`computer-roster-content ${collapsed ? 'collapsed' : ''}`} inert={collapsed} aria-hidden={collapsed}>
         <div>{children}</div>
       </div>
     </section>
@@ -77,12 +76,12 @@ export function ComputerHeadingLabel({ store, collapsed, dot = null }: { store: 
   return (
     <>
       <ComputerBadge computer={store.computer} size={20} />
-      <span className="computer-roster-label tw:flex tw:flex-1 tw:min-w-0 tw:items-baseline tw:gap-1.5 tw:[font-size:var(--text-caption)] tw:text-left tw:[&_strong]:overflow-hidden tw:[&_strong]:text-ellipsis tw:[&_strong]:whitespace-nowrap tw:[&_>_span]:text-tertiary tw:[&_>_span]:[font-size:var(--text-caption)] tw:[&_>_span]:whitespace-nowrap tw:[&_>_.computer-roster-status]:ml-auto tw:[&_>_.warning]:[color:var(--attention)]">
+      <span className="computer-roster-label">
         <strong>{store.hostName}</strong>
         <span className={`computer-roster-status ${store.isUnreachable ? 'warning' : ''}`}>{tr(store.connectionLabel)}</span>
       </span>
       {dot ? <NotificationDot dot={dot} /> : null}
-      <span className={`${computerRosterChevronStyle} ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
+      <span className={`computer-roster-chevron ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
     </>
   )
 }
@@ -93,7 +92,7 @@ function ReconnectAction({ reconnect, connecting }: { reconnect?: () => void; co
   const [asked, setAsked] = useState(false)
   // The attempt it asked for ended (online, or offline again).
   useEffect(() => { if (!connecting) setAsked(false) }, [connecting])
-  if (asked && connecting) return <span className="computer-roster-action tw:flex-none computer-roster-reconnecting tw:inline-flex tw:items-center tw:justify-center tw:w-6 tw:h-6" role="status" aria-label={tr('Reconnecting…')}><Spinner /></span>
+  if (asked && connecting) return <span className="computer-roster-action computer-roster-reconnecting" role="status" aria-label={tr('Reconnecting…')}><Spinner /></span>
   if (!reconnect) return null
-  return <IconButton className="computer-roster-action tw:flex-none" title="Reconnect" icon="arrow.clockwise" size={24} onClick={() => { setAsked(true); reconnect() }} />
+  return <IconButton className="computer-roster-action" title="Reconnect" icon="arrow.clockwise" size={24} onClick={() => { setAsked(true); reconnect() }} />
 }

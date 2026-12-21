@@ -45,7 +45,7 @@ export function MemoryInfoSheet({ icon, title, points }: { icon: string; title: 
         <CardSection>
           {points.map((d) => (
             <HStack key={d.title} align="flex-start" gap={12}>
-              <IconSlot width={20} tone="secondary" className="memory-info-icon tw:pt-0.5">
+              <IconSlot width={20} tone="secondary" className="memory-info-icon">
                 <Icon name={d.icon} size={15} />
               </IconSlot>
               <VStack gap={2} grow>

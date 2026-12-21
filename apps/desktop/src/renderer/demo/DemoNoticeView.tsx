@@ -1,3 +1,4 @@
+import './demo-notice.css'
 import { Icon } from '../components/Icon'
 import { usePresence } from '../components/Overlay'
 import { HStack } from '../components/Stack'
@@ -11,7 +12,7 @@ export function DemoNoticeView() {
   const { mounted, shown } = usePresence(demoNotice.visible, 250)
   if (!mounted) return null
   return (
-    <HStack gap={8} role="status" className={`demo-notice tw:fixed tw:[left:50%] tw:bottom-7 tw:z-10000 tw:py-2.5 tw:px-4 tw:rounded-full tw:bg-sheet tw:[box-shadow:var(--shadow-l)] tw:cursor-default tw:opacity-0 tw:[transform:translate(-50%,_12px)_scale(0.97)] tw:[transition:opacity_0.22s_var(--ease-out),_transform_0.22s_var(--ease-out)] tw:[&.shown]:opacity-100 tw:[&.shown]:[transform:translate(-50%,_0)_scale(1)] ${shown ? ' shown' : ''}`} onClick={() => demoNotice.hide()}>
+    <HStack gap={8} role="status" className={`demo-notice${shown ? ' shown' : ''}`} onClick={() => demoNotice.hide()}>
       <Icon name="info.circle" size={15} color="var(--secondary)" />
       <Text size="callout" tone="text">{DEMO_NOTICE}</Text>
     </HStack>

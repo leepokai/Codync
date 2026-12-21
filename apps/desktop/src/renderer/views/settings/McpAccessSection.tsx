@@ -72,8 +72,8 @@ export function McpAccessSection({ store }: { store: BotStore }) {
         {[
           // Sessions here and cloud assistants are rows of the access rules, on the Network page.
           ...clients.map((client) => (
-            <HStack key={client.id} gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
-              <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+            <HStack key={client.id} gap={8} className="settings-row settings-appear">
+              <VStack grow className="settings-stack">
                 <span>{client.label}</span>
                 <Text size="caption" tone="tertiary">{clientDetail(client, tr)}</Text>
               </VStack>
@@ -102,7 +102,7 @@ export function McpAccessSection({ store }: { store: BotStore }) {
         cancel="Done"
         onClose={() => store.setMcpCommand(null)}
       >
-        <Text as="div" size="caption" mono className="settings-token tw:select-text tw:[word-break:break-all] tw:[margin:0_20px_12px]">{command ?? ''}</Text>
+        <Text as="div" size="caption" mono className="settings-token">{command ?? ''}</Text>
       </Dialog>
       <Dialog
         open={confirmRevoke !== null}

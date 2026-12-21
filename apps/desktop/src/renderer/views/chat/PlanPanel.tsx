@@ -1,4 +1,4 @@
-import { threadOptionStyle } from '../../styles/shared'
+import './plan-panel.css'
 import { useEffect } from 'react'
 import { isNoPlanYet } from '@shared/plans'
 import type { WorkTask } from '@shared/work'
@@ -25,7 +25,7 @@ export const PLAN_VIEW = { id: 'plan', label: 'Plan', icon: 'doc.text', key: 'p'
 export function PlanPanel({ botId, task, version, pick }: { botId: string; task: WorkTask; version: number | null; pick: (version: number | null) => void }) {
   const tr = useTr()
   const latest = task.planDoc?.version ?? null
-  if (latest === null) return <Text as="div" size="footnote" tone="tertiary" className="plan-panel-note tw:text-center tw:py-6 tw:px-4">{tr('No plan saved yet')}</Text>
+  if (latest === null) return <Text as="div" size="footnote" tone="tertiary" className="plan-panel-note">{tr('No plan saved yet')}</Text>
   // Read again for each version shown, and as a newer one is saved.
   return <PlanBody key={`${version ?? 'latest'}/${latest}`} botId={botId} taskId={task.id} version={version} latest={latest} pick={pick} />
 }
@@ -39,22 +39,22 @@ function PlanBody({ botId, taskId, version, latest, pick }: { botId: string; tas
   }, [fetched])
   if (error !== null && !fetched) {
     return isNoPlanYet(error)
-      ? <Text as="div" size="footnote" tone="tertiary" className="plan-panel-note tw:text-center tw:py-6 tw:px-4">{tr('No plan saved yet')}</Text>
-      : <Text as="div" size="footnote" tone="danger" className="plan-panel-note tw:text-center tw:py-6 tw:px-4" role="alert">{error}</Text>
+      ? <Text as="div" size="footnote" tone="tertiary" className="plan-panel-note">{tr('No plan saved yet')}</Text>
+      : <Text as="div" size="footnote" tone="danger" className="plan-panel-note" role="alert">{error}</Text>
   }
-  if (!fetched) return <div className="plan-panel-note tw:text-center tw:py-6 tw:px-4" aria-label={tr('Loading')}><Spinner /></div>
+  if (!fetched) return <div className="plan-panel-note" aria-label={tr('Loading')}><Spinner /></div>
   const versions = (): MenuItem[] => fetched.versions.map((v) => ({
     title: `v${v.version} · ${v.title}`, verbatim: true, detail: relativeTime.separator(v.savedAt, tr),
     selected: v.version === fetched.version, action: () => pick(v.version === latest ? null : v.version),
   }))
   return (
-    <VStack gap={14} className="plan-panel tw:[padding:12px_16px_24px] tw:min-w-0 fade-in" data-plan-version={fetched.version}>
+    <VStack gap={14} className="plan-panel fade-in" data-plan-version={fetched.version}>
       <HStack gap={8}>
         <VStack gap={2} grow shrink>
           <Text size="headline" weight="semibold" tone="text" truncate>{fetched.title || tr('Plan')}</Text>
           <Text size="caption" tone="tertiary">{`${tr('Saved')} ${relativeTime.separator(fetched.savedAt, tr)}`}</Text>
         </VStack>
-        <DropdownMenu items={versions} title={tr('Versions')} className={threadOptionStyle} disabled={fetched.versions.length < 2}>
+        <DropdownMenu items={versions} title={tr('Versions')} className="thread-option" disabled={fetched.versions.length < 2}>
           <Text size="caption" tone="secondary" tabular>{`v${fetched.version}`}</Text>
           {fetched.versions.length < 2 ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" />}
         </DropdownMenu>

@@ -1,4 +1,3 @@
-import { decisionOptionStyle, permissionCardStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import type { DecisionStatus, Entry } from '@shared/models'
@@ -34,30 +33,30 @@ export function DecisionCard({ entry, answering, respond, reply }: {
   const suggested = d.recommended ?? null
   return (
     // The task's row on the bot's Details finds its card by this.
-    <div className="agent-inset tw:pr-10">
-      <VStack gap={12} className={`${permissionCardStyle} decision-card`}>
+    <div className="agent-inset">
+      <VStack gap={12} className="permission-card decision-card">
         <HStack gap={8} align="flex-start">
-          <div className="decision-card-question-box tw:flex-1 tw:min-w-0 tw:overflow-hidden tw:[transition:max-height_var(--layout)]" style={{ maxHeight: height ?? undefined }} onTransitionEnd={settle}>
-            <Text ref={question} as="div" size="headline" weight="semibold" tone="text" lines={expanded ? undefined : 4} className="selectable permission-card-title tw:wrap-anywhere decision-card-question tw:whitespace-pre-wrap">
+          <div className="decision-card-question-box" style={{ maxHeight: height ?? undefined }} onTransitionEnd={settle}>
+            <Text ref={question} as="div" size="headline" weight="semibold" tone="text" lines={expanded ? undefined : 4} className="selectable permission-card-title decision-card-question">
               {d.question ?? ''}
             </Text>
           </div>
           {expanded || clamped ? (
-            <IconButton title={expanded ? 'Collapse' : 'Expand'} icon={expanded ? 'chevron.up' : 'chevron.down'} size={24} className="decision-card-more tw:flex-none" onClick={toggle} />
+            <IconButton title={expanded ? 'Collapse' : 'Expand'} icon={expanded ? 'chevron.up' : 'chevron.down'} size={24} className="decision-card-more" onClick={toggle} />
           ) : null}
         </HStack>
         <ThreadLine entry={entry} />
         {pending ? (
-          <VStack gap={2} className="decision-options tw:[margin-inline:-8px]">
+          <VStack gap={2} className="decision-options">
             {choices.map((choice, i) => (
               <Action
                 key={`${i}-${choice}`}
-                className={answering === null || answering === choice ? decisionOptionStyle : `${decisionOptionStyle} dimmed`}
+                className={answering === null || answering === choice ? 'decision-option' : `decision-option dimmed`}
                 disabled={answering !== null}
                 onClick={() => respond(choice)}
               >
                 <OptionBadge>{answering === choice ? <Spinner size={12} /> : i + 1}</OptionBadge>
-                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label tw:flex-1 tw:min-w-0 tw:wrap-anywhere">{choice}</Text>
+                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label">{choice}</Text>
                 {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
               </Action>
             ))}
@@ -67,7 +66,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
         ) : (
           <HStack gap={6}>
             <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
-            <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome tw:min-w-0 tw:wrap-anywhere">
+            <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
               {status === 'answered' && chosen
                 ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
                 : d.askedAgain ? trNow('Asked again below') : trNow('No answer — the bot moved on')}
@@ -83,7 +82,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
  *  too. */
 export function OptionBadge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="decision-badge tw:flex-none tw:grid tw:[place-items:center] tw:w-5.5 tw:h-5.5 tw:[border-radius:var(--radius-xs)] tw:bg-field" aria-hidden>
+    <span className="decision-badge" aria-hidden>
       <Text size="caption" weight="semibold" tone="secondary" tabular>{children}</Text>
     </span>
   )
@@ -100,7 +99,7 @@ function OwnAnswer({ disabled, reply }: { disabled: boolean; reply: (text: strin
   }
   const prompt = trNow('Something else')
   return (
-    <div className={disabled ? `${decisionOptionStyle} decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)] dimmed` : `${decisionOptionStyle} decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)]`}>
+    <div className={disabled ? `decision-option decision-own dimmed` : `decision-option decision-own`}>
       <OptionBadge><Icon name="pencil" size={11} /></OptionBadge>
       <TextInput
         value={text}

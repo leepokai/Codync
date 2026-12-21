@@ -9,7 +9,6 @@ import { LabeledRow } from './RoutineScheduleFields'
 import './routines.css'
 import { useTr } from '../../lib/use-language'
 
-
 /** A saved webhook routine's address and key: copy either, reveal or replace the key. */
 export function RoutineWebhookPanel({ botId, routineId }: { botId: string; routineId: string }) {
   const tr = useTr()
@@ -43,8 +42,8 @@ export function RoutineWebhookPanel({ botId, routineId }: { botId: string; routi
   }, [routineId])
 
   const row = (label: string, text: string, copy: 'url' | 'key', extra?: ReactNode) => (
-    <LabeledRow label={label} className="webhook-row tw:gap-1.5 tw:[margin-right:-8px] tw:[&_>_.labeled-row-label]:w-17.5">
-      <Text size="callout" mono lines={2} grow className="routine-webhook-text tw:select-text tw:[word-break:break-all]">
+    <LabeledRow label={label} className="webhook-row">
+      <Text size="callout" mono lines={2} grow className="routine-webhook-text">
         {text}
       </Text>
       {extra}
@@ -85,9 +84,9 @@ export function RoutineWebhookPanel({ botId, routineId }: { botId: string; routi
           )}
         </CardSection>
       ) : error ? (
-        <Text size="caption" tone="danger" className="routine-caption tw:pl-1 tw:[line-height:1.4]">{error}</Text>
+        <Text size="caption" tone="danger" className="routine-caption">{error}</Text>
       ) : (
-        <Text size="caption" tone="secondary" className="routine-caption tw:pl-1 tw:[line-height:1.4]">{tr(`Loading webhook…`)}</Text>
+        <Text size="caption" tone="secondary" className="routine-caption">{tr(`Loading webhook…`)}</Text>
       )}
       <Dialog
         open={confirmRotate}

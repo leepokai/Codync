@@ -8,7 +8,7 @@ const slots = new Map([
 ])
 const controls = 'Use Action, ToggleAction, TextInput, TextArea, EntryForm or FieldGroup from components/Primitives, or a shared choice, disclosure or progress control. Only a Base UI render slot can use its native target.'
 const behavior = 'Use the shared renderer components. Import Base UI only in components/ and keep behavior there.'
-const styles = 'Use complete tw: Tailwind utilities in className and tokens in styles/theme.css. Keep runtime values in style.'
+const styles = 'Use a CSS class with theme tokens in the renderer.'
 const base = /^@(base-ui|floating-ui)\//
 
 export const rendererControls = {
@@ -65,31 +65,11 @@ export const rendererControls = {
       Property(node) {
         if ((node.key.name ?? node.key.value) === 'role') checkRole(node, node.value.value)
       },
+      Literal(node) {
+        if (typeof node.value === 'string' && /(?:^|\s)tw:/.test(node.value)) report(node, styles)
+      },
       TemplateLiteral(node) {
-        if (node.quasis.slice(0, -1).some(q => /\btw:\S*$/.test(q.value.raw))) report(node, styles)
-      },
-    }
-  },
-}
-
-// Keep theme variables, Chromium integration, masks, animation and contextual selectors in CSS.
-// A standalone component's layout and appearance belong beside the component in Tailwind.
-export const rendererStyles = {
-  meta: { type: 'problem', schema: [] },
-  create(context) {
-    const theme = context.filename.replaceAll('\\', '/').endsWith('/styles/theme.css')
-    return {
-      Atrule(node) {
-        if (node.name === 'apply' || (node.name === 'import' && !theme)) context.report({ node, message: styles })
-      },
-      Rule(node) {
-        if (theme || !/^\.[\w-]+$/.test(context.sourceCode.getText(node.prelude))) return
-        if (context.sourceCode.getAncestors(node).some(parent => parent.type === 'Atrule' && /^(container|media|supports)$/.test(parent.name))) return
-        for (const decl of node.block.children) {
-          if (decl.type !== 'Declaration') continue
-          if (/^(--|-webkit-|animation|mask-|backdrop-filter$|transform-origin$|transition$)/.test(decl.property)) continue
-          context.report({ node: decl, message: styles })
-        }
+        if (node.quasis.some(q => /(?:^|\s)tw:/.test(q.value.raw))) report(node, styles)
       },
     }
   },

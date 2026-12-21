@@ -28,19 +28,6 @@ import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
 import './call.css'
 
-const callRoundStyle = [
-  'call-round tw:w-10 tw:h-10 tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none',
-  'tw:[background:var(--bubble-user)] tw:text-secondary',
-  'tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)]',
-  'tw:[&.on]:bg-accent-fill tw:[&.on]:text-on-accent tw:[&.end]:bg-danger-fill tw:[&.end]:text-on-danger',
-  'tw:active:[transform:scale(0.98)]',
-].join(' ')
-
-const callLineStyle = [
-  'call-line tw:[font-size:var(--text-caption)] tw:text-center tw:py-2 tw:px-3 tw:rounded-full',
-  'tw:[background:var(--bubble-user)] tw:[box-shadow:var(--shadow-s)]',
-].join(' ')
-
 /** What the call bar says for `phase`. */
 function statusText(phase: VoicePhase | null, muted: boolean, working: boolean) {
   switch (phase) {
@@ -257,22 +244,22 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
   const failure = blocked ?? (phase === 'failed' ? session?.failure : null)
 
   return (
-    <div className="call tw:flex tw:flex-col tw:items-center tw:gap-1.5 tw:py-0 tw:px-3 tw:max-w-full">
-      <div className="call-bar tw:flex tw:items-center tw:gap-2.5 tw:[padding:10px_10px_10px_18px] tw:rounded-full tw:[background:var(--frosted)] tw:[box-shadow:var(--shadow-l)]">
+    <div className="call">
+      <div className="call-bar">
         <Action
-          className={`call-avatar tw:flex tw:[transition:transform_var(--layout)] ${speaking ? 'speaking' : ''}`}
+          className={`call-avatar ${speaking ? 'speaking' : ''}`}
           disabled={!speaking}
           aria-label={speaking ? tr('Interrupt') : (bot?.name ?? '')}
           title={speaking ? tr('Interrupt') : undefined}
           onClick={() => session?.interrupt()}
         >
-          {bot ? <BotAvatar bot={bot} size={34} /> : <span className="call-avatar-empty tw:w-8.5 tw:h-8.5" />}
+          {bot ? <BotAvatar bot={bot} size={34} /> : <span className="call-avatar-empty" />}
         </Action>
         <LevelDots
           sample={() => ({ level: session?.level ?? 0, speaking: session?.phase === 'speaking', working, connecting: connecting && !blocked })}
           width={120}
           label={statusText(phase, muted, working)}
-          className="call-dots tw:flex-none"
+          className="call-dots"
         />
         {/* Audio leaves the computer: say where. */}
         {session?.provider ? (
@@ -280,27 +267,27 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
             {providerName(session.provider)}
           </Text>
         ) : null}
-        <Action className={callRoundStyle} title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
+        <Action className="call-round" title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
           <Icon name="gearshape" size={16} weight="medium" scaled={false} />
         </Action>
         <Action
-          className={`${callRoundStyle} ${muted ? 'on' : ''}`}
+          className={`call-round ${muted ? 'on' : ''}`}
           title={tr(muted ? 'Unmute' : 'Mute')}
           aria-label={muted ? 'Unmute' : 'Mute'}
           onClick={() => session && (session.muted = !session.muted)}
         >
           <Icon name={muted ? 'mic.slash' : 'mic'} size={16} weight="medium" scaled={false} />
         </Action>
-        <Action className={`${callRoundStyle} end`} title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
+        <Action className="call-round end" title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
           <Icon name="xmark" size={16} weight="semibold" scaled={false} />
         </Action>
       </div>
       {failure ? (
-        <Text as="div" key="failure" tone="danger" className={callLineStyle}>
+        <Text as="div" key="failure" tone="danger" className="call-line">
           {tr(failure)}
         </Text>
       ) : notice ? (
-        <Text as="div" key={notice} tone="secondary" className={callLineStyle}>
+        <Text as="div" key={notice} tone="secondary" className="call-line">
           {notice}
         </Text>
       ) : null}

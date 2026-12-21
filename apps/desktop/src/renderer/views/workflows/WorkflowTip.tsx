@@ -16,7 +16,7 @@ export function WorkflowTip({ label, keys, below = false, children }: { label: s
   return (
     <Tip below={below} content={<>
       <Text size="caption" weight="medium">{tr(label)}</Text>
-      {keys ? <span className="workflow-tip-key tw:[padding:0_5px] tw:[border-radius:4px] tw:[background:color-mix(in_srgb,_var(--on-accent)_18%,_transparent)] tw:[font-size:var(--text-caption)] tw:font-semibold">{keys}</span> : null}
+      {keys ? <span className="workflow-tip-key">{keys}</span> : null}
     </>}>{children}</Tip>
   )
 }

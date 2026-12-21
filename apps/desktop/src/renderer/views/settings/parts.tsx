@@ -18,7 +18,7 @@ export function deviceIcon(platform: string | null | undefined) {
 export function SectionHeader({ title, children }: { title: string; children?: ReactNode }) {
   const tr = useTr()
   return (
-    <div className="settings-section-header tw:flex tw:items-center tw:min-h-6 tw:[padding:0_0_10px_2px]">
+    <div className="settings-section-header">
       <Text as="h3" size="body" weight="semibold" tone="text">{tr(title)}</Text>
       <Spacer />
       {children}

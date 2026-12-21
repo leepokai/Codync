@@ -60,7 +60,7 @@ export function ComputerFilterHeader({ hidden, setHidden, manage, options = [] }
   // Marked while some computer is filtered out.
   const filtered = selection.shown.length < app.computers.length
   return (
-    <DropdownMenu items={items} title={text} className={`computer-filter tw:flex-none tw:grid tw:[place-items:center] tw:w-8 tw:h-8 tw:[border:1px_solid_var(--chrome-stroke)] tw:rounded-full tw:text-text tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.05)] tw:[&.on]:[background:rgba(var(--text-rgb),_0.12)] ${filtered ? 'on' : ''}`}>
+    <DropdownMenu items={items} title={text} className={`computer-filter ${filtered ? 'on' : ''}`}>
       <Icon name="line.3.horizontal.decrease" size={14} weight="medium" />
     </DropdownMenu>
   )

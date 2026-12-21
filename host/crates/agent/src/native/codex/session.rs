@@ -748,7 +748,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_connector_budget_reaches_codex_under_the_renamed_server_on_start_and_resume() {
+    async fn a_connector_budget_reaches_codex_under_the_renamed_server_on_start_resume_and_fork() {
         use crate::{mcp_names, mcp_timeout};
 
         let dir = std::env::temp_dir().join(format!("codync-server-budget-{}", uuid::Uuid::new_v4()));
@@ -763,7 +763,8 @@ mod tests {
         mcp_names::avoid_clashes(mcp_names::Agent::Codex, &mut servers, &cwd, Some(dir.clone()), "codync").await;
         assert_eq!(servers[0]["_meta"]["other"], true);
         let params = json!({"cwd": cwd, "mcpServers": servers});
-        for start in [Start::New, Start::Resume("same-thread")] {
+        assert_eq!(params["mcpServers"][0]["_meta"][mcp_timeout::META_KEY], 600);
+        for start in [Start::New, Start::Resume("same-thread"), Start::Fork("same-thread")] {
             let config = &thread_params(start, &params, false)["config"];
             assert_eq!(
                 config["mcp_servers.codync-ops"],

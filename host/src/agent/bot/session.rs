@@ -413,7 +413,7 @@ impl Actor {
         }
         self.sandbox_servers(sandbox, &mut servers);
         let mut sent = opened_servers::of(&servers, &exe);
-        let as_now = servers.clone();
+        let mut as_now = servers.clone();
         // pi gets its servers when it starts (`codync_agent::pi`), so they take pi's names before that.
         let pi = self.cfg.backend == "pi";
         let mut renamed =
@@ -477,10 +477,12 @@ impl Actor {
         if self.conn.as_ref().is_some_and(|c| c.adapter() == Adapter::Codex) {
             // The handshake tells us which adapter is running. Attach each budget to its original server entry.
             for (name, seconds) in connector_timeouts {
-                if let Some(server) =
-                    servers.as_array_mut().and_then(|list| list.iter_mut().find(|server| server["name"] == name))
-                {
-                    server["_meta"][mcp_timeout::META_KEY] = seconds.into();
+                for current in [&mut servers, &mut as_now] {
+                    if let Some(server) =
+                        current.as_array_mut().and_then(|list| list.iter_mut().find(|server| server["name"] == name))
+                    {
+                        server["_meta"][mcp_timeout::META_KEY] = seconds.into();
+                    }
                 }
             }
             renamed = self.avoid_clashes(mcp_names::Agent::Codex, &mut servers).await;

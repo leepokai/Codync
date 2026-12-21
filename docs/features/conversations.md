@@ -327,6 +327,21 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
+Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
+time and sender, including a thread's source where available. The last message of each settled exchange anchors
+the local sides' **Conclusion** cards. Each names its destination and shows the level at settlement.
+A report identical to the preceding message points to it instead of repeating it.
+Another exchange continues below the cards. A remote side's home report stays on its computer.
+
+The app reads `data.reports[]` (`home`, `to`, `level`, `text`, `through`) on that message, projected by
+`team::conclusion::timeline` for history, catch-up and live events. The watermark, queued delivery and saved
+card are written together. This preserves positions when both sides settle or the home has already read its
+report. Earlier records lack round boundaries. Only explicit conclusions attributable to a local side can
+be shown, alongside the original message. The home capsule still uses its own short summary.
+
+A side can end its reply with a standalone `<conclusion>…</conclusion>` block. A report without an outward
+reply leaves the message “未附對外回覆”. Examples in fenced code and inline text remain literal.
+
 One row on every client for each stretch of a conversation in a chat or thread that is one of its sides. It replaced
 the conversation line, the thread's question row and the quoted line a thread showed when another thread wrote to it.
 

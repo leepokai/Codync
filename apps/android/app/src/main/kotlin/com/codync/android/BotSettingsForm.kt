@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
+        if (bot != null) bot.sandbox?.let { BotSandboxCard(state, store, bot, it) }
         BotLimits(state, draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {

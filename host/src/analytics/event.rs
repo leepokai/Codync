@@ -183,6 +183,10 @@ pub enum Event {
     SandboxLockRestored,
     /// An outside app's thread at Auto took a turn at Ask: the OS sandbox can't hold its agent here.
     AppThreadAskWithoutSandbox,
+    /// The user changed a bot's Sandbox setting (`sandbox::set`): what it is now, never a folder's path.
+    SandboxSettingChanged,
+    /// What holds a bot's agent changed since its last turn: its setting, or the agent's own sandbox turned on or off.
+    SandboxHeldChanged,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -894,6 +898,8 @@ impl Event {
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
             Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",
+            Self::SandboxSettingChanged => "sandbox_setting_changed",
+            Self::SandboxHeldChanged => "sandbox_held_changed",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",

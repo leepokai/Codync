@@ -183,6 +183,8 @@ pub enum ConfirmAct {
         entry: Option<String>,
     },
     DiscardMovedThreadDraft,
+    /// Runs the threads outside apps start on the bot without a sandbox.
+    AppsBare(String),
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
     /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
@@ -292,6 +294,12 @@ pub enum Field {
     WorktreeMode,
     /// Its project folder or its own (an older host); on a host with projects, its home, read only.
     Folder,
+    /// What holds the bot (`sandbox`); this and the two after it change at once (`setBotSandbox`), not on save.
+    Sandbox,
+    /// The folders it may change, while Codync's sandbox holds it.
+    SandboxFolders,
+    /// Threads outside apps start on it stay isolated.
+    AppThreads,
     /// The most threads it runs at once; only on a host that sends `maxThreads`.
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
@@ -336,7 +344,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 49] = [
+pub const FIELDS: [Field; 52] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -365,6 +373,9 @@ pub const FIELDS: [Field; 49] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::ThreadWorktrees,
+    Field::Sandbox,
+    Field::SandboxFolders,
+    Field::AppThreads,
     // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
     // work without the user. A group's are in its own form.
     Field::MaxThreads,

@@ -15,8 +15,8 @@ struct DetailsRequest: Identifiable {
     /// Another bot's details than the chat's: a group member's, from its notice.
     var botId: String?
 
-    /// Where a bot's fallbacks are set (the chat's "Add a fallback"): the Agent card, on Settings.
-    static func fallbacks(of botId: String) -> DetailsRequest {
+    /// A bot's settings: its fallbacks and its sandbox (a failure notice's buttons).
+    static func settings(of botId: String) -> DetailsRequest {
         DetailsRequest(tab: .settings, botId: botId)
     }
 }

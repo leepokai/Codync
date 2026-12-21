@@ -51,7 +51,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
   onReply?: (quote: ReplyQuote) => void
   /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
   onRewind?: (entry: Entry) => void
-  /** Opens a bot's Agent settings (a failure notice's "Add a fallback"). */
+  /** Opens a bot's Agent settings (a failure notice's "Add a fallback" or "Open Sandbox settings"). */
   openAgent?: (botId: string) => void
   /** Opens an artifact card's artifact over the chat. */
   openArtifact?: (artifactId: string) => void
@@ -95,7 +95,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
       }
       if (entry.data.resend) return <div className="chat-row notice"><ResendNotice entry={entry} resend={entry.data.resend} /></div>
       if (entry.data.modelFallback) return <div className="chat-row notice"><ModelFallbackNotice change={entry.data.modelFallback} /></div>
-      return <div className="chat-row notice"><NoticeRow entry={entry} addFallback={entry.data.addFallback && openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
+      return <div className="chat-row notice"><NoticeRow entry={entry} openSettings={openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
   }
 })
 
@@ -311,7 +311,7 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
   )
 }
 
-export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: () => void }) {
+export function NoticeRow({ entry, openSettings }: { entry: Entry; openSettings?: () => void }) {
   const tr = useTr()
   const text = tr(entry.data.text ?? '')
   if (entry.data.callSeconds !== undefined) {
@@ -330,7 +330,8 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
           <VStack gap={10} align="flex-start">
             <Text size="footnote" tone="text" className="selectable">{text}</Text>
             <ThreadLine entry={entry} />
-            {addFallback ? <Button kind="secondary" onClick={addFallback}>{tr('Add a fallback')}</Button> : null}
+            {openSettings && entry.data.addFallback ? <Button kind="secondary" onClick={openSettings}>{tr('Add a fallback')}</Button> : null}
+            {openSettings && entry.data.sandboxSettings ? <Button kind="secondary" onClick={openSettings}>{tr('Open Sandbox settings')}</Button> : null}
           </VStack>
         </HStack>
       )

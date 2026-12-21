@@ -311,7 +311,7 @@ public struct ChatView: View {
                         selectText: model.supportsReplyPart ? { selectingText = e } : nil,
                         rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
-                        addFallback: { details = .fallbacks(of: e.data.author ?? e.botId) },
+                        openSettings: { details = .settings(of: e.data.author ?? e.botId) },
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },

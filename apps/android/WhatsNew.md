@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改你選的資料夾，看不到憑證；外部 App 開的 thread 的隔離也能在這裡關掉。
 - Bot 的「電腦」分頁新增「其他電腦」：讓 Bot 使用你網路裡的另一台電腦（檔案、Shell、操作畫面），選擇資料夾、看它在那邊跑什麼並停止；新 thread 也能選那台電腦上的資料夾。
 - 「Shell」下方新增「沙盒」開關，預設開啟；關掉要先在那台電腦上按「允許」，之後 Bot 的指令碰得到那台電腦上的一切。
 - 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
@@ -30,6 +31,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
+- A bot's settings have a Sandbox (Beta, off by default): it can change only the folders you pick and can't see your credentials. Outside apps' threads stay isolated unless you turn that off there.
 - A bot's Computer tab lists Other computers: let it use another computer in your network (files, shell, its screen) in the folders you pick, and see and stop what it runs there. A new thread can work in a folder on one.
 - Under Shell, a Sandbox switch, on by default; turning it off waits for Allow on that computer and lets the bot's commands reach everything there.
 - Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.

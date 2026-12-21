@@ -409,6 +409,8 @@ public struct Hello: Codable, Sendable {
     public var routineFolder: Bool?
     /// A bot has projects (`Bot.projects`) and lives in its own folder. Missing on older hosts: its `cwd` is the project.
     public var projects: Bool?
+    /// What its sandbox can enforce. Missing on older hosts.
+    public var sandbox: HostSandbox?
     /// A new worktree gets the bot's `sharedFolders` linked: the setting shows. Missing on older hosts.
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.

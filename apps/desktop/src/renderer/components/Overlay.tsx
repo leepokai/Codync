@@ -92,7 +92,7 @@ export interface DialogAction {
 export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCancel, onClose, cardClassName, children }: {
   open: boolean
   title: string
-  message?: string | null
+  message?: ReactNode
   actions: DialogAction[]
   cancel?: string | null
   /** Closed without an action; `onClose` follows, as it does after an action. */

@@ -24,6 +24,7 @@ pub mod node;
 #[cfg(feature = "usage")]
 pub mod opencode;
 pub mod own_memory;
+pub mod own_sandbox;
 pub mod pi;
 pub mod process;
 pub mod project_config;

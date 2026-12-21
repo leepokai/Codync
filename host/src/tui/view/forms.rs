@@ -37,7 +37,7 @@ fn worktree_mode_text(mode: WorktreeMode) -> (&'static str, &'static str) {
 }
 
 /// A folder's last name, the whole path when it has none.
-fn folder_name(path: &str) -> String {
+pub(super) fn folder_name(path: &str) -> String {
     std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -173,6 +173,8 @@ fn field_rows(app: &App, f: &Form, field: Field) -> u16 {
             let settings = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref());
             1 + settings.map_or(0, |s| u(project_settings::detail_lines(app, s).len()))
         }
+        Field::Sandbox => 1 + app.bots.get(&f.bot_id).map_or(0, |b| u(super::sandbox::lines(app, b).len())),
+        Field::SandboxFolders => 2,
         _ => 1,
     }
 }
@@ -258,6 +260,13 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Enter lists the files"),
         ]
         .join(" · "),
+        Field::Sandbox => {
+            let bot = app.bots.get(&f.bot_id)?;
+            let sandbox = bot.sandbox.as_ref()?;
+            let agent = app.agent_name(&bot.backend);
+            sandbox.fixed(&agent).unwrap_or_else(|| sandbox.about(&agent))
+        }
+        Field::AppThreads => app.bots.get(&f.bot_id)?.sandbox.as_ref()?.apps_about(),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
         }
@@ -330,6 +339,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::WorktreeMode => "Worktree mode",
             Field::Folder if f.projects.is_some() => "Own folder",
             Field::Folder => "Workspace",
+            Field::Sandbox => "Sandbox",
+            Field::SandboxFolders => "Folders it can change",
+            Field::AppThreads => "Outside apps' threads",
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
@@ -566,6 +578,47 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     }
                 }
             }
+            Field::Sandbox => {
+                if let Some((bot, s)) = app.bots.get(&f.bot_id).and_then(|b| Some((b, b.sandbox.as_ref()?))) {
+                    let label = s.label(&app.agent_name(&bot.backend));
+                    let value = if s.fixed("").is_some() { label } else { format!("‹ {label} ›") };
+                    let x = put(buf, vx, y, vw, &value, t.text.patch(base));
+                    put(buf, x + 2, y, 10, &tr("Beta"), t.dim.patch(base));
+                    for (row, (line, style)) in (y + 1..bottom).zip(super::sandbox::lines(app, bot)) {
+                        put(buf, vx, row, vw, &truncate(&line, usize::from(vw)), style.patch(base));
+                    }
+                }
+            }
+            Field::SandboxFolders => {
+                let list = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync).map(|s| s.folders.as_slice());
+                let list = list.unwrap_or_default();
+                let mut x = vx;
+                for (j, folder) in list.iter().enumerate() {
+                    let item = super::sandbox::folder_label(folder);
+                    let style = if folder.refused.is_some() { t.amber } else { t.text };
+                    let picked = active && j == f.sub;
+                    let style = if picked { style.add_modifier(Modifier::UNDERLINED | Modifier::BOLD) } else { style };
+                    if x + u(w(&item)) >= inner.right() {
+                        put(buf, x, y, 2, "…", t.dim.patch(base));
+                        break;
+                    }
+                    x = put(buf, x, y, u(w(&item)), &item, style.patch(base)) + 2;
+                }
+                // The picked one's full path, and why it stays read only.
+                if let Some(folder) = list.get(f.sub).filter(|_| active && y + 1 < bottom) {
+                    let path = tilde(&folder.path, &app.home);
+                    let line = folder.refused.as_ref().map_or(path.clone(), |why| format!("{path} · {}", tr(why)));
+                    put(buf, vx, y + 1, vw, &truncate(&line, usize::from(vw)), t.dim.patch(base));
+                }
+            }
+            Field::AppThreads => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.sandbox.as_ref()) {
+                    let x = put(buf, vx, y, vw, switch(s.apps_isolated()), t.text.patch(base));
+                    if !s.apps_isolated() {
+                        put(buf, x + 2, y, vw, &tr("Not isolated"), t.amber.patch(base));
+                    }
+                }
+            }
             Field::SharedFolders => {
                 let project = app.shared_project(f).unwrap_or_default();
                 let names =
@@ -750,6 +803,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::Folder if f.projects.is_some() => "c copy · tab next field",
         Field::Folder => "↵ project folder · backspace own folder · tab next field",
         Field::Projects => "←→ pick · ↵ add · d make default · x remove · tab next",
+        Field::SandboxFolders => "←→ pick · ↵ add · x remove · tab next",
         Field::SharedFolders => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
         Field::Connectors => "←→ move · space toggle · tab next",
         Field::ModelOptions => "←→ move · space change · tab next",
@@ -785,6 +839,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::MaxThreads
         | Field::ThreadWorktrees
         | Field::WorktreeMode
+        | Field::Sandbox
+        | Field::AppThreads
         | Field::Color
         | Field::Shape
         | Field::Permissions(_)

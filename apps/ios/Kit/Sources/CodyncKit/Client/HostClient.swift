@@ -583,6 +583,21 @@ public extension HostClient {
         return res.bot
     }
 
+    /// Changes the bot's Sandbox setting; the host refuses what can't be held, with the reason.
+    func setBotSandbox(_ botId: String, _ change: SandboxChange) async throws -> Bot {
+        struct Body: Encodable { var botId: String; var change: SandboxChange }
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("setBotSandbox", Body(botId: botId, change: change))
+        return res.bot
+    }
+
+    /// The bot's sandbox as it is now, its agent's own settings read again.
+    func botSandbox(_ botId: String) async throws -> BotSandbox? {
+        struct Res: Decodable { var bot: Bot }
+        let res: Res = try await call("botSandbox", ["botId": botId])
+        return res.bot.sandbox
+    }
+
     /// A call's audio is live: a lead opens it, and its opening is the call's.
     func callStarted(_ botId: String, call: String) async throws {
         let _: Empty = try await self.call("callStarted", ["botId": botId, "callId": call])

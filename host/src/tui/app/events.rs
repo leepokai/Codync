@@ -1136,6 +1136,7 @@ impl App {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
             After::Recalled(to, thread) => self.recalled(to, thread, v),
+            After::BotSandbox => self.sandbox_answered(&v),
             After::Nothing
             | After::Read(_)
             | After::Queued(_)
@@ -1171,6 +1172,7 @@ impl App {
                 self.hello_retry = None;
                 self.error = None;
                 self.custom_icons = v["icons"].is_object();
+                self.sandbox_gaps = serde_json::from_value(v["sandbox"]["gaps"].clone()).unwrap_or_default();
                 self.mismatch = crate::compat::check(env!("CARGO_PKG_VERSION"), crate::compat::MIN_HOST, &v);
                 v["name"].as_str().unwrap_or("computer").clone_into(&mut self.host);
                 v["version"].as_str().unwrap_or_default().clone_into(&mut self.host_version);

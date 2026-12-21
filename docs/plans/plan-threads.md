@@ -1,8 +1,6 @@
 # Plan threads
 
-**Status: built** (2026-12-05): host, iPhone, Android, desktop and terminal. The owner asked for a place to plan work
-before doing it, away from the chat and from other threads, that keeps the plan and the thinking, and turns into
-work when the plan is ready ("plan thread 會開啟一個真實的 thread ui", "唯讀的指令可以放行", "唯一只能寫計劃").
+**Status: built** (2026-12-05): host, iPhone, Android, desktop and terminal. A plan thread keeps planning and discussion separate from the main chat until the user starts work.
 
 Code: `host/src/chat/work/plan/` (`mod.rs` opening, availability and rows, `tools.rs`, `start.rs`, `copy.rs`,
 `prompts.rs`), `host/src/store/plans.rs`, `host/src/sandbox/` (the OS sandbox and where plan mode is unavailable);
@@ -17,10 +15,10 @@ Sources of truth this builds on (read them first; this page only says what chang
 [ceilings](../features/codync-network.md#ceilings-auto-and-ask), [upstream agents](../upstream-agents/README.md),
 [analytics](../features/analytics.md#adding-a-feature), [compatibility](../reference/compatibility.md).
 
-## Decided by the owner
+## Decisions
 
 1. Codync's own plan mode: not Claude Code's or Codex's plan mode as the feature. Every agent can plan
-   (「agent 全部都支援」) where the OS sandbox holds it; since 2026-12-14 nowhere else: no gate, no fallback, and
+   where the OS sandbox holds it; since 2026-12-14 nowhere else: no gate, no fallback, and
    plan mode is shown unavailable with why ([read-only enforcement](#read-only-enforcement)).
 2. `/side` stays as it is (one answer, a notice in the chat). A plan thread is a real thread with the thread page.
 3. Read only by the OS sandbox, which fails closed. (At first in layers: the agent's own read-only mode and config,
@@ -39,7 +37,7 @@ Sources of truth this builds on (read them first; this page only says what chang
 9. Plan threads take no seat, list in a section of their own, and can be gone back to at any time. They are kept like
    threads (30 days after they last ended), and kept while a working thread started from them still exists.
 10. A command outside the read-only list is denied with no card. Web fetches are allowed. Memory is read only.
-11. Browsing works (2026-12-07, 「plan thread 好像開啟不了 ego browser 這些 browser use tools」): ego-browser's guide and
+11. Browsing works (2026-12-07): ego-browser's guide and
     its browser scripts run once [the script check](#browser-scripts) passes them, and the `computer` server is given
     (when the bot's `computer` is on) with only the tools that look.
 
@@ -195,7 +193,7 @@ thread is told the plan alone, so it must stand on its own.
 
 ### Read-only enforcement
 
-**The OS sandbox alone holds a plan thread** (the owner's call, 2026-12-14: plan mode only where a working sandbox
+**The OS sandbox alone holds a plan thread** (2026-12-14: plan mode only where a working sandbox
 exists, no fallback; and Codync never answers an agent's requests for it). Its agent runs under `PlanReadOnly`
 ([Codync sandbox](../features/codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
 stops read-only files being truncated; stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox). The kernel
@@ -260,7 +258,7 @@ or, where plan mode is unavailable, the plan refused with the folder untouched (
 
 ### The bot's chat and its plan threads
 
-Added 2026-12-07, at the owner's word: 「plan thread 也是我的一個 thread 啊你為什麼沒有辦法溝通這也是在這個 chat 開啟的啊」.
+Added 2026-12-07.
 A plan thread opens from the bot's chat (`/plan`, or the bot's `open_plan`), so it is that chat's thread as well as
 the user's: `Task::seen_by_bot` lets the bot's work tools reach it, where every other thread the user started stays
 theirs (`users`).

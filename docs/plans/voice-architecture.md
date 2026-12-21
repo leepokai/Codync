@@ -79,7 +79,7 @@ replayed end to end in the iPhone and desktop tests (its events are).
 ### 4. Platform
 
 Shipped in 2.26.0 ([the call outside the app](../features/voice-call.md#the-call-outside-the-app)), without CallKit:
-it was built, then taken out before release by the owner's decision (2026-10-25); the design and how to bring it back
+it was built, then taken out before release (2026-10-25); the design and how to bring it back
 are in [CallKit (archived)](callkit.md).
 
 - iPhone: the bot's progress and the call's state in the bot's Live Activity; the app keeps its own audio session.

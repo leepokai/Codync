@@ -296,7 +296,9 @@ enum Brake {
 
 /// Whether a task `bot` added from group `group` hasn't ended.
 pub fn unfinished_from(store: &Store, bot: &str, group: &str) -> bool {
-    tasks::load(store, bot).iter().any(|t| !t.status.ended() && t.chat.group().is_some_and(|g| g.id == group))
+    tasks::load(store, bot).iter().any(|t| {
+        !t.status.ended() && t.reply_to == tasks::ReplyTo::Source && t.chat.group().is_some_and(|g| g.id == group)
+    })
 }
 
 /// Whether a task `bot` added from group `group` ended and its report hasn't reached the room yet.
@@ -827,6 +829,9 @@ fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: cod
         return;
     }
     let Some((task, _)) = ended.as_mut() else { return };
+    if task.report.is_none() {
+        return;
+    }
     let lvl = Some(crate::access::Level::of(carried));
     if let Some(report) = &mut task.report {
         report.level = lvl;
@@ -870,10 +875,12 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
     };
     let owner = bot.to_owned();
     worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
-        let (undispatched, ended_at) = (task.undispatched, task.ended_at);
-        let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
-        // As it ended then: reopened meanwhile, its row has no end.
-        ended(hub, &owner, &Task { ended_at, undispatched, ..task });
+        // Only the worktree changed for this round. A newer round may already have a different recipient.
+        let mut task = task;
+        if let Some(saved) = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id) {
+            task.worktree = saved.worktree;
+        }
+        ended(hub, &owner, &task);
         then(hub);
     });
 }
@@ -928,6 +935,11 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
     task.ended_at = Some(now_ms());
     task.result = result.as_ref().map(|r| r.clone().unwrap_or_else(|why| why)).filter(|r| !r.is_empty());
     task.failure = failure;
+    if task.reply_to == tasks::ReplyTo::Thread {
+        // Leave any earlier, unacknowledged report in the box for recovery. This round delivers nothing.
+        task.told.clear();
+        return Some(Task { report: None, ..task.clone() });
+    }
     task.report = result.map(|outcome| Report {
         task: task.id.clone(),
         title: task.title.clone(),
@@ -979,6 +991,9 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     // the bug of a plan thread moving to Done before the user started it.
     if plan::is_open(task) {
         properties["planOpen"] = true.into();
+    }
+    if task.reply_to == tasks::ReplyTo::Thread {
+        properties["directReply"] = if task.report.is_some() { "unexpected_report" } else { "thread" }.into();
     }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
@@ -1098,6 +1113,9 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     let thread = task.thread.as_deref().and_then(|thread| hub.store.bot(thread).ok().flatten());
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
     analytics::capture(hub, Event::WorkFinished, finished_properties(task, agent));
+    if task.reply_to == tasks::ReplyTo::Thread {
+        return;
+    }
     deliver(hub, bot, task);
     // Started from a group with no report for its bot to tell the room: the room still sees it end.
     if let (Some(group), Some(line), None) =
@@ -1663,6 +1681,27 @@ mod tests {
             "startedAt": 1, "hops": 2,
         }))
         .expect("a task")
+    }
+
+    #[test]
+    fn a_direct_follow_up_cut_off_on_restart_preserves_only_the_earlier_report() {
+        let mut task = working("a", "t1");
+        end(std::slice::from_mut(&mut task), "t1", Outcome::Done(Some("original".into()))).expect("ended");
+        task.status = Status::Working;
+        task.reply_to = tasks::ReplyTo::Thread;
+        task.restarted = true;
+        task.told.push("follow-up".into());
+        let mut saved: [Task; 1] = serde_json::from_value(json!([task])).expect("reloaded");
+        let mut over = end_claimed(&mut saved, "t1", Outcome::Failed(Failure::Restart, CUT_OFF.into()));
+        stamp_report_level(&mut saved, &mut over, codync_network::Access::Ask);
+        let (ended, _) = over.expect("cut off");
+        assert_eq!(ended.status, Status::Failed);
+        assert!(ended.report.is_none());
+        assert_eq!(finished_properties(&ended, None)["directReply"], "thread");
+        assert!(saved[0].told.is_empty());
+        let earlier = saved[0].report.as_ref().expect("still pending");
+        assert_eq!(earlier.outcome, Ok("original".into()));
+        assert!(earlier.level.is_none());
     }
 
     #[test]

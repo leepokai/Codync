@@ -365,6 +365,15 @@ pub(super) fn keeps_own(task: &Task, own: &HashSet<String>) -> bool {
     task.thread.as_ref().map_or(task.setup.has_own(), |thread| own.contains(thread))
 }
 
+/// Who expects this round's result. A direct follow-up changes neither the task's owner nor its seat.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum ReplyTo {
+    #[default]
+    Source,
+    Thread,
+}
+
 /// One piece of work in a bot's box.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -433,6 +442,8 @@ pub(super) struct Task {
     /// the chat; the asking bot has its reply): a host restart before that sends it again.
     #[serde(default)]
     pub report: Option<Report>,
+    #[serde(default)]
+    pub reply_to: ReplyTo,
     /// What kept it from finishing, with its report.
     #[serde(default)]
     pub failure: Option<Failure>,
@@ -581,6 +592,7 @@ impl Task {
             ended_at: None,
             result: None,
             report: None,
+            reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
             began: false,

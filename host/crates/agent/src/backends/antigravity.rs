@@ -37,6 +37,8 @@ pub enum Fallback {
     SignedInWithRegistry,
     /// `agy acp` didn't start, or didn't answer `initialize` like the official server.
     LaunchFailed,
+    /// The CLI on the search path is a build its maker archived (the Kimi CLI's `kimi`, not Kimi Code's).
+    Archived,
 }
 
 impl Fallback {
@@ -48,6 +50,7 @@ impl Fallback {
             Self::VersionCheckTimedOut => "version_check_timed_out",
             Self::SignedInWithRegistry => "signed_in_with_registry",
             Self::LaunchFailed => "launch_failed",
+            Self::Archived => "archived",
         }
     }
 
@@ -653,6 +656,8 @@ mod tests {
 
     #[test]
     fn profile_and_observed_server_helpers_track_registry_fallback() {
+        // Another test's search path clears the servers noted here when it ends.
+        let _path = super::super::search_path::TestSearchPath::set(std::env::temp_dir());
         let slot = std::env::temp_dir().join(format!("codync-agy-pred-{}", uuid::Uuid::new_v4()));
         let server = slot.join("antigravity-acp");
         std::fs::create_dir_all(&server).expect("slot");

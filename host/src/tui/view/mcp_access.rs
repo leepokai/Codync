@@ -5,6 +5,7 @@ use ratatui::layout::Rect;
 
 use super::super::l10n::{fill, tr};
 use super::super::manage::{MCP_GROUPS, McpDraftField, McpSheet, McpStep, RuleDraft, mcp_days_left};
+use super::super::md;
 use super::buffer::{centered, frame_box, hline, put, restyle, rput};
 use super::network::wrapped;
 use super::overlay::field_line;
@@ -13,7 +14,7 @@ use crate::access::Kind;
 use serde_json::Value;
 
 /// What each level reads as, as the desktop app's picker says it.
-fn level_name(level: &str) -> String {
+pub(super) fn level_name(level: &str) -> String {
     tr(match level {
         "read" => "Read only",
         "ask" => "Ask for every request",
@@ -31,14 +32,18 @@ fn rule_text(kind: Kind, rule: &Value) -> String {
     let who = from.split_once(':').map_or(from, |(_, who)| who);
     let from = match (who, kind) {
         ("*", Kind::Cloud) => tr("Any assistant").into_owned(),
+        ("*", Kind::App) => tr("Any app").into_owned(),
         ("*", _) => tr("Any session").into_owned(),
         _ => rule["label"].as_str().unwrap_or(who).to_owned(),
     };
     let to = match rule["to"].as_str().unwrap_or_default() {
         "*" => tr("any bot").into_owned(),
+        "app:*" => return format!("{from} → {}", tr("Any app")),
         to => rule["toLabel"].as_str().unwrap_or(to).to_owned(),
     };
-    format!("{from} → {to}")
+    // Told apart from a bot of the same name.
+    let app = if rule["toKind"] == "app" { format!(" {}", tr("App")) } else { String::new() };
+    format!("{from} → {to}{app}")
 }
 
 pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
@@ -59,7 +64,10 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 buf,
                 body,
                 &mut y,
-                &tr("It starts at Auto on any bot, for 30 days. You can change it after."),
+                &fill(
+                    &tr("It starts at {level} on any bot, for 30 days. You can change it after."),
+                    &[("level", &level_name(s.new_app_level()))],
+                ),
                 t.secondary,
             );
             field_line(buf, body, y + 1, name, &tr("Name"), true);
@@ -80,7 +88,7 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             tr("y copies · enter done")
         }
         McpStep::NewRule(d) => {
-            rule_form(buf, body, y, d);
+            rule_form(buf, body, y, s, d);
             tr("↵ add · tab next field · ←→ change · esc back")
         }
         McpStep::List | McpStep::Revoke(_) => {
@@ -89,13 +97,13 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
                 put(buf, body.x, y, body.width, &text, t.secondary.patch(t.panel));
                 return keys_line(buf, inner, &tr("esc closes"));
             }
-            let lines = list_lines(s);
+            let lines = list_lines(s, body.width);
             // The rules and apps scroll as one list, the selected row in view, within the sheet.
             let room = usize::from(body.bottom().saturating_sub(y + u16::from(s.error.is_some())));
             let at = lines.iter().position(|l| l.row == Some(s.cursor));
             for line in lines.iter().skip(first_shown(at, room)).take(room) {
                 match &line.level {
-                    Some(level) => row(buf, body, y, &line.text, level, line.row == Some(s.cursor)),
+                    Some(level) => row(buf, body, y, &line.text, &line.default, level, line.row == Some(s.cursor)),
                     None => {
                         put(
                             buf,
@@ -115,9 +123,7 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
             if matches!(s.step, McpStep::Revoke(_)) {
                 tr("x again revokes it: its token stops working right away · any other key keeps it")
             } else {
-                tr(
-                    "←/→ level · a add rule · x delete rule or revoke app · s routines and workflows · n new app · r renew · esc closes",
-                )
+                tr("←/→ level · d default · a add · x delete · s routines · n new app · r renew · esc closes")
             }
         }
     };
@@ -125,7 +131,10 @@ pub(super) fn mcp_access(buf: &mut Buffer, area: Rect, s: &McpSheet) {
 }
 
 /// What a level lets its sender have a bot here do, as the desktop's picker says it.
-fn level_detail(level: &str) -> String {
+fn level_detail(kind: Kind, level: &str) -> String {
+    if kind == Kind::App {
+        return app_level_detail(level);
+    }
     tr(match level {
         "read" => "It lists and reads, and sends nothing.",
         "ask" => "Every change and command a bot makes for it waits for your approval.",
@@ -136,15 +145,36 @@ fn level_detail(level: &str) -> String {
     .into_owned()
 }
 
-/// The add-rule form: how far, who, which bot.
-fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
+/// What a level means for a rule from one app to another: it only ever makes that direction stricter.
+fn app_level_detail(level: &str) -> String {
+    tr(match level {
+        "read" => "It lists and reads that app's threads, and sends nothing, answers included.",
+        "ask" => "Every change and command that app's thread makes for it waits for your approval.",
+        "auto" => "That app's thread does by itself only what its agent judges safe, and asks you about the rest.",
+        "allow" => "The same as no limit.",
+        _ => "Nothing gets through, answers included.",
+    })
+    .into_owned()
+}
+
+/// A level's name on a row of `kind`, to an app where `to_app`: there `allow` is no freer than the app that sends.
+fn row_level(to_app: bool, level: &str) -> String {
+    if to_app && level == "allow" { tr("As the sending app").into_owned() } else { level_name(level) }
+}
+
+/// The add-rule form: how far, who, which bot (an app's: which other app), and what decides without it.
+fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, s: &McpSheet, d: &RuleDraft) {
     let t = theme();
     put(buf, body.x, y, body.width, &tr("Add rule"), t.bold.patch(t.panel));
     y += 2;
     let rows = [
-        (McpDraftField::Access, "Access", level_name(d.access.word())),
+        (McpDraftField::Access, "Access", row_level(d.kind() == Kind::App, d.access.word())),
         (McpDraftField::From, "From", d.senders.get(d.from).map(|s| s.label.clone()).unwrap_or_default()),
-        (McpDraftField::To, "To bot", d.bots.get(d.to).map(|b| b.1.clone()).unwrap_or_default()),
+        (
+            McpDraftField::To,
+            if d.kind() == Kind::App { "To app" } else { "To bot" },
+            d.targets().get(d.to).map(|b| b.1.clone()).unwrap_or_default(),
+        ),
     ];
     for (field, name, value) in rows {
         let style = if field == d.field { t.bold } else { t.secondary };
@@ -153,7 +183,7 @@ fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
         y += 1;
     }
     y += 1;
-    wrapped(buf, body, &mut y, &level_detail(d.access.word()), t.secondary);
+    wrapped(buf, body, &mut y, &level_detail(d.kind(), d.access.word()), t.secondary);
     y += 1;
     wrapped(
         buf,
@@ -162,35 +192,83 @@ fn rule_form(buf: &mut Buffer, body: Rect, mut y: u16, d: &RuleDraft) {
         &tr("The first rule that matches decides: a rule naming one sender or bot comes before the others."),
         t.secondary,
     );
+    // A rule for any sender and any bot is the default itself.
+    if let Some(level) = s.default_for(d.kind()).filter(|_| !d.is_default()) {
+        let level = row_level(d.kind() == Kind::App, level);
+        let text = fill(&tr("Without this rule, the default: {level}."), &[("level", &level)]);
+        wrapped(buf, body, &mut y, &text, t.secondary);
+    }
 }
 
 /// One line of the sheet's list: a heading, a note, or a row the cursor selects (`row`, with its level).
 struct Line {
     text: String,
     level: Option<String>,
+    /// Beside a default's level: "Default", or the level it comes with once changed.
+    default: String,
     row: Option<usize>,
     indent: u16,
     style: ratatui::style::Style,
 }
 
-/// The cloud and session rules under their headings, then the apps, as the list shows them.
-fn list_lines(s: &McpSheet) -> Vec<Line> {
+/// The rows of `rules` (`McpSheet::rule_rows`) from a sender of `kind`.
+fn rule_lines(rules: &[(Kind, &Value)], kind: Kind) -> Vec<Line> {
+    let ours = rules.iter().enumerate().filter(|(_, (k, _))| *k == kind);
+    ours.map(|(i, (_, rule))| Line {
+        text: rule_text(kind, rule),
+        level: Some(row_level(rule["toKind"] == "app", rule["access"].as_str().unwrap_or_default())),
+        default: default_note(rule, "access"),
+        row: Some(i),
+        indent: 0,
+        style: theme().text,
+    })
+    .collect()
+}
+
+/// What a default's row says beside its level: "Default", or "Default: Auto" once changed; nothing on another row.
+pub(super) fn default_note(rule: &Value, access: &str) -> String {
+    match rule["defaultLevel"].as_str() {
+        Some(level) if rule[access] != level => {
+            fill(&tr("Default: {level}"), &[("level", &row_level(rule["toKind"] == "app", level))])
+        }
+        Some(_) => tr("Default").into_owned(),
+        None => String::new(),
+    }
+}
+
+/// The cloud and session rules under their headings, the rules between apps and the apps' defaults, this computer's own
+/// row, then the apps, as the list shows them.
+fn list_lines(s: &McpSheet, width: u16) -> Vec<Line> {
     let t = theme();
-    let note = |text: String, indent, style| Line { text, level: None, row: None, indent, style };
+    let note =
+        |text: String, indent, style| Line { text, level: None, default: String::new(), row: None, indent, style };
     let mut lines = Vec::new();
     let rules = s.rule_rows();
     for (kind, label, detail) in MCP_GROUPS {
         lines.push(note(tr(label).into_owned(), 0, t.bold));
         lines.push(note(tr(detail).into_owned(), 2, t.dim));
-        for (i, (_, rule)) in rules.iter().enumerate().filter(|(_, (k, _))| *k == kind) {
-            let level = level_name(rule["access"].as_str().unwrap_or_default());
-            lines.push(Line {
-                text: rule_text(kind, rule),
-                level: Some(level),
-                row: Some(i),
-                indent: 0,
-                style: t.text,
-            });
+        lines.extend(rule_lines(&rules, kind));
+        lines.push(note(String::new(), 0, t.dim));
+    }
+    let between = rule_lines(&rules, Kind::App);
+    if !between.is_empty() {
+        lines.push(note(tr("Apps").into_owned(), 0, t.bold));
+        lines.extend(between);
+        lines.push(note(String::new(), 0, t.dim));
+    }
+    if let Some(local) = s.local() {
+        lines.push(note(tr("This computer").into_owned(), 0, t.bold));
+        lines.push(Line {
+            text: tr("Between your threads and bots").into_owned(),
+            level: Some(level_name(local["access"].as_str().unwrap_or_default())),
+            default: default_note(local, "access"),
+            row: Some(rules.len()),
+            indent: 0,
+            style: t.text,
+        });
+        let detail = tr(local["detail"].as_str().unwrap_or_default()).into_owned();
+        for line in md::wrap(&[detail.into()], usize::from(width.saturating_sub(2)), &[], &[]) {
+            lines.push(note(line.to_string(), 2, t.dim));
         }
         lines.push(note(String::new(), 0, t.dim));
     }
@@ -208,8 +286,14 @@ fn list_lines(s: &McpSheet) -> Vec<Line> {
         if app["runs"] == true {
             name = format!("{name} · {}", tr("routines and workflows"));
         }
-        let level = level_name(app["access"].as_str().unwrap_or_default());
-        lines.push(Line { text: name, level: Some(level), row: Some(i + rules.len()), indent: 0, style: t.text });
+        lines.push(Line {
+            text: name,
+            level: Some(level_name(s.app_level(app))),
+            default: if s.follows_default(&app["id"]) { tr("Default").into_owned() } else { String::new() },
+            row: Some(i + s.rows_before_apps()),
+            indent: 0,
+            style: t.text,
+        });
     }
     lines
 }
@@ -224,13 +308,16 @@ fn keys_line(buf: &mut Buffer, inner: Rect, keys: &str) {
     put(buf, inner.x, inner.bottom() - 1, inner.width, keys, t.dim.patch(t.panel));
 }
 
-fn row(buf: &mut Buffer, body: Rect, y: u16, label: &str, level: &str, sel: bool) {
+pub(super) fn row(buf: &mut Buffer, body: Rect, y: u16, label: &str, default: &str, level: &str, sel: bool) {
     let t = theme();
     let base = if sel { t.sel } else { t.panel };
     if sel {
         restyle(buf, Rect::new(body.x - 1, y, body.width + 2, 1), t.sel);
     }
-    let x = rput(buf, body.right(), y, &format!("‹ {level} ›"), t.text.patch(base));
+    let mut x = rput(buf, body.right(), y, &format!("‹ {level} ›"), t.text.patch(base));
+    if !default.is_empty() {
+        x = rput(buf, x.saturating_sub(1), y, default, t.dim.patch(base));
+    }
     put(buf, body.x, y, x.saturating_sub(body.x + 1), label, t.text.patch(base));
 }
 
@@ -250,6 +337,16 @@ mod tests {
     }
 
     #[test]
+    fn a_default_says_so_and_the_level_it_comes_with_once_changed() {
+        let row = |access: &str| serde_json::json!({"access": access, "defaultLevel": "allow", "toKind": "app"});
+        assert_eq!(default_note(&row("allow"), "access"), "Default");
+        assert_eq!(default_note(&row("deny"), "access"), "Default: As the sending app");
+        assert_eq!(default_note(&serde_json::json!({"access": "deny"}), "access"), "");
+        let apps = serde_json::json!({"from": "app:*", "to": "app:*", "toKind": "app"});
+        assert_eq!(rule_text(Kind::App, &apps), "Any app → Any app");
+    }
+
+    #[test]
     fn the_rules_and_apps_scroll_as_one_list() {
         let rows: Vec<Value> = (0..16)
             .map(|i| serde_json::json!({"from": format!("session:s{i}"), "to": "*", "access": "auto"}))
@@ -258,7 +355,7 @@ mod tests {
         s.data = Some(serde_json::json!({"clients": [{"id": "a", "label": "Laptop agent", "revokedAt": null}]}));
         s.rules = serde_json::json!([{"kind": "session", "rows": rows}]);
         s.cursor = 16;
-        let lines = list_lines(&s);
+        let lines = list_lines(&s, 90);
         let at = lines.iter().position(|l| l.row == Some(16)).unwrap();
         assert!(lines[at].text.starts_with("Laptop agent"), "the app after every rule");
         let first = first_shown(Some(at), 10);

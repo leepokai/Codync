@@ -10,9 +10,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const PS = { maxBuffer: 64 * 1024 * 1024 };
 // Daemons an agent detaches on purpose and shares with its other clients, listed on its docs/upstream-agents page:
 // they may outlive the host (stopDaemons ends them after the check). Hermes's gateway, the supervisor each
-// Hermes process keeps for exactly its own life (a leaked Hermes process is reported by itself), and omp's per-user
-// daemon (it exits by itself once no omp process uses it; an MCP server or other unit under it is still reported).
-const DETACHED = /\bgateway run\b.*--idle-exit|hermes_cli\/process_supervisor\.sh \d+$|\bomp __omp_worker_daemon$/u;
+// Hermes process keeps for exactly its own life (a leaked Hermes process is reported by itself), omp's per-user
+// daemon (it exits by itself once no omp process uses it; an MCP server or other unit under it is still reported),
+// and Cline's hub, which every Cline client runs its sessions in.
+const DETACHED = /\bgateway run\b.*--idle-exit|hermes_cli\/process_supervisor\.sh \d+$|\bomp __omp_worker_daemon$| --cline-hub-daemon\b/u;
 
 /** Ends what an agent detached on purpose to outlive the host (Hermes's gateway), found by the check's own HOME. */
 export async function stopDaemons(home) {

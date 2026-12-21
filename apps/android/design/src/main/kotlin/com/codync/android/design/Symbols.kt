@@ -21,6 +21,7 @@ import androidx.annotation.DrawableRes
     "arrow.right.doc.on.clipboard" -> R.drawable.sf_arrow_right_doc_on_clipboard
     "arrow.right.to.line" -> R.drawable.sf_arrow_right_to_line
     "arrow.triangle.2.circlepath" -> R.drawable.sf_arrow_triangle_2_circlepath
+    "arrow.triangle.2.circlepath.camera" -> R.drawable.sf_arrow_triangle_2_circlepath_camera
     "arrow.triangle.branch" -> R.drawable.sf_arrow_triangle_branch
     "arrow.triangle.pull" -> R.drawable.sf_arrow_triangle_pull
     "arrow.turn.down.right" -> R.drawable.sf_arrow_turn_down_right
@@ -35,6 +36,8 @@ import androidx.annotation.DrawableRes
     "battery.75percent" -> R.drawable.sf_battery_75percent
     "bell" -> R.drawable.sf_bell
     "bolt" -> R.drawable.sf_bolt
+    "bolt.badge.automatic" -> R.drawable.sf_bolt_badge_automatic
+    "bolt.slash" -> R.drawable.sf_bolt_slash
     "book.fill" -> R.drawable.sf_book_fill
     "book.pages" -> R.drawable.sf_book_pages
     "books.vertical" -> R.drawable.sf_books_vertical
@@ -42,6 +45,7 @@ import androidx.annotation.DrawableRes
     "bubble.left.and.bubble.right" -> R.drawable.sf_bubble_left_and_bubble_right
     "bubble.left.and.bubble.right.fill" -> R.drawable.sf_bubble_left_and_bubble_right_fill
     "calendar" -> R.drawable.sf_calendar
+    "camera" -> R.drawable.sf_camera
     "camera.fill" -> R.drawable.sf_camera_fill
     "character.cursor.ibeam" -> R.drawable.sf_character_cursor_ibeam
     "chart.bar" -> R.drawable.sf_chart_bar
@@ -122,6 +126,7 @@ import androidx.annotation.DrawableRes
     "list.bullet.rectangle" -> R.drawable.sf_list_bullet_rectangle
     "lock.display" -> R.drawable.sf_lock_display
     "lock.fill" -> R.drawable.sf_lock_fill
+    "lock.open" -> R.drawable.sf_lock_open
     "lock.rectangle" -> R.drawable.sf_lock_rectangle
     "lock.shield" -> R.drawable.sf_lock_shield
     "lock.slash" -> R.drawable.sf_lock_slash

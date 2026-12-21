@@ -1,7 +1,7 @@
 {
   "name": "codync-desktop",
   "productName": "Codync",
-  "version": "2.63.0",
+  "version": "2.65.0",
   "description": "Codync for macOS, Linux and Windows: your coding agents as teammates.",
   "author": {
     "name": "leepokai",
@@ -18,7 +18,7 @@
     "build:demo": "npm run icons && vite build --config vite.demo.config.ts && mv ../../web/public/demo/desktop/index.html ../../web/public/demo/desktop.html",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "lint": "eslint .",
-    "test": "node ../../tools/temp-home.mjs node --import ../../tools/temp-home-guard.mjs --test --experimental-strip-types src/main/channel/*.test.ts src/shared/*.test.ts src/renderer/lib/*.test.ts src/renderer/components/*.test.ts src/renderer/store/*.test.ts src/renderer/views/*.test.ts src/renderer/views/bots/*.test.ts src/renderer/views/chat/*.test.ts src/renderer/views/routines/*.test.ts src/renderer/views/call/*.test.ts src/renderer/views/marketplace/*.test.ts src/renderer/views/workflows/*.test.ts e2e/fixture-command.test.ts tools/*.test.mjs",
+    "test": "node ../../tools/temp-home.mjs node --import ../../tools/temp-home-guard.mjs --test --experimental-strip-types src/main/channel/*.test.ts src/main/*.test.ts src/shared/*.test.ts src/renderer/lib/*.test.ts src/renderer/client/*.test.ts src/renderer/components/*.test.ts src/renderer/store/*.test.ts src/renderer/views/*.test.ts src/renderer/views/bots/*.test.ts src/renderer/views/chat/*.test.ts src/renderer/views/routines/*.test.ts src/renderer/views/call/*.test.ts src/renderer/views/marketplace/*.test.ts src/renderer/views/workflows/*.test.ts e2e/fixture-command.test.ts tools/*.test.mjs",
     "e2e": "playwright test -c e2e/playwright.config.ts",
     "icons": "swift tools/export-symbols.swift",
     "dist:mac:dev": "node tools/account-config.mjs dev && node tools/native-host.mjs dev && node tools/native-screen.mjs dev && node tools/native-speech.mjs && electron-vite build && CSC_NAME=\"Pokai Lee (6KFK5J2LB4)\" electron-builder --mac --config tools/dev-builder.cjs",
@@ -37,21 +37,21 @@
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^5.2.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-web-links": "^0.12.0",
     "@xterm/xterm": "^6.0.0",
     "electron": "^44.5.1",
     "electron-builder": "^26.15.3",
-    "electron-vite": "^5.0.0",
-    "eslint": "^9.39.5",
+    "electron-vite": "^6.0.0",
+    "eslint": "^10.17.0",
     "lucide": "^1.52.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0",
-    "vite": "^7.3.6",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.2",
     "werift": "^0.29.3",
     "yaml": "^2.9.1"
   },
@@ -61,6 +61,8 @@
   "overrides": {
     "app-builder-lib": {
       "tar": "^8.1.7"
-    }
+    },
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.13",
+    "semver@>=7.0.0 <7.8.6": "^7.8.6"
   }
 }

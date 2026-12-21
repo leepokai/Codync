@@ -17,7 +17,7 @@ Every key agreement in this protocol (channel handshake, mailbox, push) is **X-W
 | D5 | **Computer ID 由 host 簽章公鑰推導**：`computerId = b64url(SHA-256(hostSignPub)[0..16])`。不由雲端分配。 | 自我驗證、離線可得、無法被搶註；DO 名稱可直接推導。代價：換 host 金鑰 = 新 computer（見 §3.5）。 |
 | D6 | 帳號 → Computers → Bots：`AccountStore`（`[ComputerID: BotStore]`），`BotReference = accountId + computerId + botId`。 | 依帳號與電腦隔離狀態。 |
 | D7 | 共用 bearer token（`~/.codync/token`）**只接受 loopback 連線**（桌面 App 本機、SSH tunnel、statusline、MCP、TUI）。手機與其他遠端 client 一律走 E2E channel。 | 移除「一個 token 開所有手機」的舊模型；不留相容路徑。 |
-| D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。本機 `ssh -Q kex` 有 `mlkem768x25519-sha256` 時，通道與指令都把 `mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com` 放到 `ssh -G` 解析出的 `KexAlgorithms` 最前面（無法解析時退回 `^…`；蓋過 macOS `crypto.conf` 的 P-256 同時保留使用者 config 給舊伺服器的演算法；[accounts and SSH](../guides/accounts-and-ssh.md)）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
+| D8 | SSH：桌面 App（`apps/desktop/src/main/ssh.ts`）以系統 OpenSSH `-L` 轉發到遠端 host 的 loopback API；遠端側看到的是 loopback 呼叫者，所以 SSH 帳號等同本機使用者權限（能讀 `~/.codync/token` 的人本來就有這權限）。通道與指令都把本機 `ssh -Q kex` 列出的後量子金鑰交換（`mlkem768x25519-sha256`，再來 `sntrup761x25519-sha512@openssh.com`）放到 `ssh -G` 解析出的 `KexAlgorithms` 最前面（無法解析時退回 `^…`；蓋過 macOS `crypto.conf` 的 P-256 同時保留使用者 config 給舊伺服器的演算法；[accounts and SSH](../guides/accounts-and-ssh.md)）。 | 產品決策 6；重用 loopback API，不需要額外授權層。 |
 | D10 | **推播內容也加密**：host 以裝置註冊的 X-Wing push key 封裝通知標題／內文（§6.7），APNs 只帶通用文字 + `mutable-content`，iOS Notification Service Extension 解開。Live Activity 只推狀態 enum，不推自由文字。 | 決策 2：Cloudflare（`relay/`）只看得到密文。 |
 
 **審查後的取捨（rev 2）**：
@@ -163,12 +163,12 @@ codync://pair?v=4&name=<pct>&id=<computerId>&sk=<signPub>&code=<pairing code>&ur
 
 `sign_claim` 簽之後 5 分鐘內，host 保持中繼連線並在 `hello` 給中繼位址（`owner::wants_relay`、`url_for_phones`），讓手機完成 claim、讓雲端通知 host。電腦不在帳號時 `hello.cloud` 是空的，host 也不掛中繼 socket，只有配對碼有效或剛簽 claim 時才連；平時每 5 分鐘用 HTTP 拉一次 state。帳號改變時，host 關閉 channel（`4011`）讓手機重讀 `hello`，並移除沒有帳號的手機。
 
-**區網探索**：電腦不在帳號時，host 用 mDNS 廣播 service `_codync._tcp`（`remote/discovery.rs`），instance 名稱是 computer ID，TXT 帶 `id`（computer ID）與 `urls`（逗號分隔、只放區網位址、最多 240 bytes；Tailscale 名稱與位址不放，那些位址本來就不靠區網探索）。手機（`LocalDiscovery`）把找到的位址加進直連競速；handshake 仍驗 pin 住的 key，所以找到的內容不被信任。電腦在帳號裡就不廣播。
+**區網探索**：電腦不在帳號、且不是只監聽本機（`--bind 127.0.0.1`）時，host 用 mDNS 廣播 service `_codync._tcp`（`remote/discovery.rs`），instance 名稱是 computer ID，TXT 帶 `id`（computer ID）與 `urls`（逗號分隔、只放區網位址、最多 240 bytes；Tailscale 名稱與位址不放，那些位址本來就不靠區網探索）。手機（`LocalDiscovery`）把找到的位址加進直連競速；handshake 仍驗 pin 住的 key，所以找到的內容不被信任。電腦在帳號裡就不廣播。
 
 `Caller::Pairing` 的 channel 只接受 `pair`：第一個 inner 訊息不是 `pair`、或 `pair` 之後還有任何訊息 → 關閉 `4002 protocolError`。
 
 錯誤與限流：
-- 沒有任何未過期的 pairing code 時，`pair:true` 的 `hello` 在做 ECDH／簽章驗證**之前**就回 `reject pairingClosed` 並關閉。
+- 沒有任何未過期的 pairing code 時，`pair:true` 的 `hello` 在做 X-Wing 封裝／簽章驗證**之前**就回 `reject pairingClosed` 並關閉。
 - 限流只計算「到達 `pair` request」的嘗試：每個來源（直連：peer IP；中繼：link）每分鐘 3 次，全 host 每分鐘 10 次；超過回 `reject rateLimited`。
 - code 錯／過期 → `{"err":{"status":403,"message":"This pairing code expired. Show a new one on the computer."}}` 並關閉 channel。
 
@@ -335,7 +335,7 @@ blob = kct(1120) ‖ sig(64) ‖ ct
 
 | 類別 | 方法 | 允許的 caller |
 |---|---|---|
-| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
+| loopback 專用 | `setScreenEnabled`, `pairing`, `computerCall`, `computerTools`, `chatCall`, `teamCall`, `manageCall`, `memoryCall`, `agentCall`, `networkHook`, `routineCall`, `workflowCall`, `awaitAction`, `composioCall`, `claimSign`, `unclaim`, `devices`, `revokeDevice`, `accessRequests`, `decideAccessRequest`, `pairingRequests`, `decidePairing`, `pairingCodeOpen`, `cloudStatus`, `setCloud`, `setCloudUrl`, `setAssistants`, `mcpClientCreate`, `mcpClientUpdate`, `setAccessRules` | `Caller::Local`（loopback + token）；`pairingRequests` 事件也只送給 loopback |
 | 配對中 | `pair` | 只在 pairing 狀態的 channel；配對完成後不可再呼叫 |
 | screen scope | `screenPrepare`, `screenOffer`, `screenCandidate`, `screenClose`, `screenTakeover` | Local，或 scopes 含 `screen` 的裝置 |
 | control scope | 其餘所有既有方法（`hello`, `joinAccount`, `history`, `createBot`, `updateBot`, `renameSection`, `deleteBot`, `markRead`, `send`, `stop`, `newSession`, `respondPermission`, `registerDevice`, `unregisterDevice`, `forgetDevice`, `registerActivity`, `refreshBackends`, `usage`, `listDirs`, market／skills／connectors、`agentSetup`, `agentAuth`, `agentAuthenticate`, `setAgentEnv`, `addLoginProfile`, `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`, `loginShellVariables`, `botTerminal`, `termInput`, `termResize`, `termClose`, `screenStatus`, `mcpClients`, `mcpClientRevoke`） | Local，或 scopes 含 `control` 的裝置 |
@@ -453,7 +453,7 @@ Channel 訊息與 DO 訊息的 `t` 值不重疊：channel 只有 `hello`/`welcom
 
 ### 7.6 心跳、重連、限流
 
-- 心跳：host 與 device 每 30 秒送 `{"t":"ping"}`（中繼）；直連時 host 每 15 秒送 WebSocket Ping frame，client 45 秒沒收到任何資料視為斷線。
+- 心跳：host 與 device 每 30 秒送 `{"t":"ping"}`（中繼）。host 每個 ping 最多等 10 秒，每 5 秒看一次（`remote/relay/pulse.rs`），沒收到任何資料就重連；發現電腦剛睡醒（兩次查看之間牆上時鐘走了超過 10 秒）會立刻送 ping 並重新計時，所以睡醒後約 20 秒內就會發現失效的連線並重連。醒著時換網路不會被偵測到，要等下一個定期 ping 沒有回應，最多約 45 秒；10 秒以內的短暫睡眠也一樣。寫入也有上限：socket 的緩衝區滿了、一則訊息 30 秒（ping 10 秒）還送不出去，也視為斷線並重連；30 秒是留給慢速上傳送完一整個 chunk 的時間。重連仍照 §4.3：帳號裝置要等這次連線的 state pull 成功。直連時 host 每 15 秒送 WebSocket Ping frame，client 45 秒沒收到任何資料視為斷線。
 - DO alarm：只要有 socket 或 mailbox 項目就每 60 秒一次：任何 socket（host 與 device）的 `ctx.getWebSocketAutoResponseTimestamp()` 超過 90 秒 → **退役**：attachment 記 `retired`，之後 DO 不再送任何東西給它；host 標記離線，device 通知 host `close` 該 link。退役的 socket 不立刻關：它的 peer 多半已經連不到，close 等不到回應。它之後再說話（收到訊息、或 ping 時間晚於退役時間）就以記下的 code 關閉；若 DO 從退役起一直沒睡過（同一個 instance 還記得它），下一次 alarm 也關它，因為卡在它佇列裡的資料可能正是 DO 睡不著的原因，只有關掉才會釋放。**DO 主動關的 socket 只關一次**（attachment 記 `retired.closed`）：實測對連不到的 peer 關一次不計費，重複關才會。再說話的 peer 可能在 alarm 看到它之前又不見了（睡眠中的筆電短暫醒來，送一次 ping 又睡回去），這時 close 等不到對方回應，若每次 alarm 都再呼叫一次 `close()`，DO 會一直醒著（計 duration）到連線死掉為止，約 15 分鐘。配對過期（`4410`）與撤銷（`4003`）的 socket 對方還在，所以退役後立刻關，同樣只關一次。清除過期 mailbox（通知 `mbox.expired`）與過期 nonces。
 - 重連退避：host 1 s 起倍增至 60 s、device 1 s 起倍增至 30 s，皆 full jitter；穩定 60 秒後重置。
 - `4100 paired` → 立即以一般模式重連（§4.1）。
@@ -637,9 +637,9 @@ The following implemented clarifications take precedence over the original contr
   `X25519MLKEM768` in the first ClientHello, no HelloRetryRequest), the desktop app (Electron's Node TLS), the iPhone
   (iOS 26 URLSession) and Android (the app's own Conscrypt, `PostQuantumTls.kt`, installed as the first security
   provider at launch; `pq_tls_unavailable` reports a phone where it couldn't load); desktop SSH tunnels
-  (`mlkem768x25519-sha256`, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
-  and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen and OpenAI Realtime voice on Desktop (`src/main/index.ts` forces the
-  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 153 with `WebRTC-EnableDtlsPqc`), and Android
+  (`mlkem768x25519-sha256` or `sntrup761x25519-sha512@openssh.com`, whichever the local OpenSSH has; Windows' built-in one has neither, D8); Codync Network between computers (iroh QUIC, [codync-network](../features/codync-network.md));
+  and WebRTC DTLS 1.3 (`X25519MLKEM768`) for remote screen, and offered for OpenAI Realtime voice (what OpenAI's side picks isn't verified), on Desktop (`src/main/index.ts` forces the
+  `WebRTC-EnableDtlsPqc` field trial), iOS and the macOS screen helper (`stasel/WebRTC` 159 with `WebRTC-EnableDtlsPqc`), and Android
   (`io.github.webrtc-sdk:android` 150.7871.09 with `WebRTC-EnableDtlsPqc`).
   The channel's own handshake (§6.2), the mailbox (§6.4) and the push seal (§6.7) are X-Wing (§6), so on direct
   `ws://` and inside Cloudflare the channel layer is post-quantum too. Linux `codync-screen` (`gstreamer-webrtc` / OpenSSL) waits on OpenSSL 4.1+ and

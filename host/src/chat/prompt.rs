@@ -98,15 +98,12 @@ pub fn of_entry(hub: &Hub, bot: &BotConfig, e: &Entry) -> String {
 }
 
 /// What the host wrote to a thread, as it hears it: what a bot's chat passed on to its task's thread (`tell_thread`)
-/// says so, and so does its question (`tell_thread`'s `reply`), which the thread's next message answers; so does a
-/// message from another thread of the bot.
+/// says so; so does another bot's or thread's answer to a message it sent.
 fn passed(bot: &BotConfig, data: &Value, asked: &Asked) -> String {
     let kind = if bot.plan { crate::chat::work::Kind::Plan } else { crate::chat::work::Kind::Work };
     match crate::chat::work::Passed::of(data).filter(|_| !bot.plain) {
-        Some(crate::chat::work::Passed::Asked) => crate::chat::work::asked(asked, kind),
         Some(crate::chat::work::Passed::Told) => crate::chat::work::relayed(asked, kind),
-        // A message another thread of the bot sent this one (`work::peer`).
-        None if !bot.plain => crate::chat::work::peer::framed(data, asked).unwrap_or_else(|| asked.plain()),
+        Some(crate::chat::work::Passed::Replied { .. }) => crate::chat::work::thread_reply::framed(asked),
         None => asked.plain(),
     }
 }
@@ -162,16 +159,10 @@ mod tests {
             of_entry(&hub, &bot, &relayed),
             crate::chat::work::relayed(&Asked::said("Also the API page."), Kind::Work)
         );
-        let data = json!({"text": "How far?", "from": "host", "relay": true, "ask": true});
-        let asked = hub.add_entry(&Lane::main("thread-1"), EntryKind::User, 2, &data).unwrap();
-        assert_eq!(of_entry(&hub, &bot, &asked), crate::chat::work::asked(&Asked::said("How far?"), Kind::Work));
         // A plan thread is told it plans on, not that it reports.
         let plan = BotConfig { plan: true, ..bot.clone() };
         let told = of_entry(&hub, &plan, &relayed);
         assert!(told.contains("go on planning") && !told.contains("report"), "{told}");
-        let asked = of_entry(&hub, &plan, &asked);
-        assert_eq!(asked, crate::chat::work::asked(&Asked::said("How far?"), Kind::Plan));
-        assert!(asked.contains("goes back to that chat") && !asked.contains("report"), "{asked}");
         // A skill it asks for stays a note of Codync's, not words escaped inside the passed-on tag.
         let pdf = json!([{"id": "pdf", "name": "PDF", "description": "", "source": "custom"}]);
         hub.store.kv_set("skills", &pdf.to_string()).unwrap();

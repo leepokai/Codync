@@ -431,7 +431,7 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         <textarea className="workflow-input workflow-script" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
       </Dialog>
     </div>
-      <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.fit(w))}>
+      <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.dragged(w))}>
         {selected ? <WorkflowChat key={selected} workflowId={selected} roster={roster} openChat={openChat} /> : null}
       </ChatSidePanel>
     </div>

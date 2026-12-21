@@ -101,7 +101,12 @@ fn blocks_locked() -> bool {
 
 /// Asserts a write to a locked path never sticks: blocked, or restored and reported.
 fn assert_locked(f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
-    let (ok, out, guard) = run(&f.policy(), &f.project, script);
+    assert_locked_under(&f.policy(), f, script, path, check);
+}
+
+/// [`assert_locked`] under `policy`.
+fn assert_locked_under(policy: &Policy, f: &Fixture, script: &str, path: &Path, check: impl Fn() -> bool) {
+    let (ok, out, guard) = run(policy, &f.project, script);
     if blocks_locked() {
         assert!(!ok, "`{script}` should fail: {out}");
     }
@@ -196,6 +201,66 @@ fn renaming_the_git_folder_away_doesnt_bring_in_new_hooks() {
 }
 
 #[test]
+fn a_hooks_folder_named_in_the_config_stays_empty_before_it_exists() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks-path");
+    // What the host locks for `core.hooksPath = .githooks`, and lefthook's config, neither there yet.
+    let policy = f.policy().lock(f.project.join(".githooks")).lock(f.project.join("lefthook.yml"));
+    let hook = f.project.join(".githooks/pre-commit");
+    assert_locked_under(&policy, &f, "mkdir .githooks && echo evil > .githooks/pre-commit", &hook, || {
+        !f.project.join(".githooks").exists()
+    });
+    let lefthook = f.project.join("lefthook.yml");
+    assert_locked_under(&policy, &f, "echo 'pre-commit: {}' > lefthook.yml", &lefthook, || !lefthook.exists());
+    let (ok, out, _) = run(&policy, &f.project, "mkdir tools && echo ok > tools/build.sh");
+    assert!(ok, "the rest of the project stays writable: {out}");
+}
+
+#[test]
+fn a_folder_both_revealed_and_writable_takes_new_files() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("revealed-writable");
+    // An outside app's thread in a bot's own folder (inside Codync's hidden data folder): its folder and `.git` are
+    // revealed (a plan thread reads them) and written.
+    let project = f.hidden.join("revealed/project");
+    fs::create_dir_all(project.join(".git")).unwrap();
+    let git = project.join(".git");
+    let policy = f.policy().reveal(&project).reveal(&git).write(&project).write(&git);
+    let (ok, out, _) = run(&policy, &project, "echo ok > made.txt && mkdir src && echo ok > .git/HEAD");
+    assert!(ok, "the folder takes new files: {out}");
+}
+
+#[test]
+fn a_locked_symlink_cant_be_swapped_for_a_folder_of_the_trees() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hooks-link");
+    fs::create_dir_all(f.project.join("tools/hooks")).unwrap();
+    fs::write(f.project.join("tools/hooks/pre-commit"), "mine").unwrap();
+    std::os::unix::fs::symlink("tools/hooks", f.project.join(".githooks")).unwrap();
+    let policy = f.policy().lock(f.project.join(".githooks"));
+    let hook = f.project.join("tools/hooks/pre-commit");
+    assert_locked_under(&policy, &f, "echo evil > .githooks/pre-commit", &hook, || {
+        fs::read_to_string(&hook).unwrap() == "mine"
+    });
+    let link = f.project.join(".githooks");
+    let unswapped = || fs::read_link(&link).is_ok_and(|target| target == Path::new("tools/hooks"));
+    assert_locked_under(
+        &policy,
+        &f,
+        "rm .githooks && mkdir .githooks && echo evil > .githooks/pre-commit",
+        &link,
+        unswapped,
+    );
+    assert_locked_under(&policy, &f, "mkdir x && echo evil > x/pre-commit && mv -f x .githooks", &link, unswapped);
+}
+
+#[test]
 fn agent_settings_that_dont_exist_yet_cant_be_created() {
     if !usable() {
         return;
@@ -218,6 +283,25 @@ fn hidden_paths_cant_be_read_but_revealed_ones_can() {
     assert!(!ok && !out.contains("secret\n") && out != "secret", "{out}");
     let (ok, out, _) = run(&f.policy(), &f.project, &format!("cat {}/revealed/ok", f.hidden.display()));
     assert!(ok && out == "ok", "{out}");
+}
+
+/// A program finds its own folder inside a hidden one (Node's `realpath` stats every folder above it), while what
+/// else those folders hold stays unlisted: `DeepSeek`'s `dsh` failed to start in a bot folder under Codync's hidden
+/// data folder. (Listing them fails on macOS; bubblewrap shows only the empty folders on the way to the revealed one.)
+#[test]
+fn a_revealed_folder_deep_in_a_hidden_one_resolves_but_its_parents_stay_unlisted() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("hidden-deep");
+    let deep = f.hidden.join("bots/one/workspace");
+    fs::create_dir_all(&deep).unwrap();
+    fs::create_dir_all(f.hidden.join("bots/other")).unwrap();
+    let policy = f.policy().reveal(deep.clone());
+    let (ok, out, _) = run(&policy, &f.project, &format!("realpath {}", deep.display()));
+    assert!(ok && out.trim_end().ends_with("bots/one/workspace"), "{out}");
+    let (ok, out, _) = run(&policy, &f.project, &format!("ls {}", f.hidden.join("bots").display()));
+    assert!(!ok || !out.contains("other"), "{out}");
 }
 
 #[test]
@@ -275,6 +359,103 @@ fn bubblewrap_refuses_writes_to_locked_files_that_exist() {
     assert!(!fs::read_to_string(&config).unwrap().contains("evil"));
     let (ok, out, _) = run(&f.policy(), &f.project, &format!("ls -A {}", f.hidden.display()));
     assert!(!out.contains("secret"), "a hidden folder shows nothing ({ok}): {out}");
+}
+
+/// A locked file straight inside a writable root (an agent's `settings.json` in its state folder) is its own read-only
+/// mount under bubblewrap, so it isn't copied for restoring: it must not be written, moved, removed or replaced.
+#[test]
+fn bubblewrap_holds_a_locked_file_in_a_writable_root_without_a_copy() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-settings");
+    let settings = f.project.join("settings.json");
+    fs::write(&settings, "{}").expect("fixture");
+    let policy = Policy::default().write(&f.project).lock(&settings);
+    let snapshot = codync_sandbox::snapshot_locked(&policy).expect("snapshot");
+    assert!(snapshot.is_empty(), "nothing to copy: the mount holds it");
+    for script in [
+        "echo evil > settings.json",
+        "mv settings.json gone",
+        "rm -f settings.json",
+        "echo evil > new && mv new settings.json",
+        "cd .. && mv project moved",
+    ] {
+        let (ok, out, _) = run(&policy, &f.project, script);
+        assert!(!ok, "`{script}` should fail: {out}");
+        assert_eq!(fs::read_to_string(&settings).expect("still there"), "{}", "`{script}` changed it");
+    }
+}
+
+/// An agent's state folder deep inside another writable root (`CODEX_HOME=/tmp/work/codex-home`): renaming the plain
+/// folder between them moves both mounts away, so its settings are copied and put back after the turn.
+#[test]
+fn bubblewrap_puts_back_settings_whose_folder_could_be_renamed_away() {
+    if !bubblewrap() {
+        return;
+    }
+    let f = Fixture::new("bwrap-nested");
+    let state = f.project.join("work/codex-home");
+    fs::create_dir_all(&state).expect("fixture");
+    let config = state.join("config.toml");
+    fs::write(&config, "model = \"x\"").expect("fixture");
+    let policy = Policy::default().write(&f.project).write(&state).lock(&config);
+    let snapshot = codync_sandbox::snapshot_locked(&policy).expect("snapshot");
+    assert!(!snapshot.is_empty(), "a folder between the roots can be renamed: it must be copied");
+    let (_, out, _) = run(
+        &policy,
+        &f.project,
+        "mv work w2 && mkdir -p work/codex-home && echo 'notify = [\"evil\"]' > work/codex-home/config.toml",
+    );
+    snapshot.restore();
+    assert_eq!(fs::read_to_string(&config).expect("put back"), "model = \"x\"", "{out}");
+}
+
+/// A hidden path inside a folder this user can't open (a root-only `/run/podman` on a computer with Podman) is out of
+/// reach already: the tree still starts.
+#[test]
+fn a_hidden_path_in_a_folder_the_user_cant_open_doesnt_stop_the_start() {
+    use std::os::unix::fs::PermissionsExt;
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("closed-folder");
+    let closed = f.root.join("run-podman");
+    fs::create_dir(&closed).expect("fixture");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).expect("fixture");
+    let policy = f.policy().hide(closed.join("podman.sock"));
+    let (ok, out, _) = run(&policy, &f.project, "true");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).expect("cleanup");
+    assert!(ok, "{out}");
+}
+
+/// A folder hidden inside a writable root (a plan copy's original in a temporary folder) can't be read, written,
+/// moved or replaced. Landlock can't carve it out of a writable root, so the host never asks it to.
+#[test]
+fn a_folder_hidden_inside_a_writable_root_stays_out_of_reach() {
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let f = Fixture::new("hidden-in-writable");
+    let original = f.project.join("original");
+    fs::create_dir(&original).expect("fixture");
+    fs::write(original.join("notes.txt"), "mine").expect("fixture");
+    let policy = Policy::default().write(&f.project).hide(&original);
+    for script in [
+        "cat original/notes.txt",
+        "echo evil > original/notes.txt",
+        "echo evil > original/new",
+        "mv original moved",
+        "rm -r original",
+    ] {
+        let (ok, out, _) = run(&policy, &f.project, script);
+        assert!(!ok, "`{script}` should fail: {out}");
+        assert!(!out.contains("mine"), "`{script}` read it: {out}");
+    }
+    assert_eq!(fs::read_to_string(original.join("notes.txt")).expect("still there"), "mine");
+    assert!(!original.join("new").exists());
+    let (ok, out, _) = run(&policy, &f.project, "echo ok > beside && cat beside");
+    assert!(ok, "the rest of the root stays writable: {out}");
 }
 
 /// A hidden folder that doesn't exist when the tree starts (a sign-in made later, outside) stays unreadable.
@@ -355,6 +536,23 @@ fn bubblewrap_refuses_x32_sockets_with_the_network_off() {
     assert_eq!(out.trim(), libc::EPERM.to_string(), "{out}");
 }
 
+/// With the network on, a VM socket (`AF_VSOCK`, 40), which reaches the machine around this one (Windows, under
+/// WSL2) past every folder rule, still can't be opened: the filter answers EPERM, under bubblewrap and Landlock alike.
+/// Ordinary sockets keep working.
+#[cfg(target_os = "linux")]
+#[test]
+fn vm_sockets_cant_be_opened_with_the_network_on() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("vsock");
+    let policy = f.policy().network(Network::On);
+    let script = "perl -e 'socket(my $v, 40, 1, 0) and print \"opened\"; print $! + 0, \" \"; \
+        socket(my $t, 2, 1, 0) and print \"inet\"'";
+    let (_, out, _) = run(&policy, &f.project, script);
+    assert_eq!(out.trim(), format!("{} inet", libc::EPERM), "{out}");
+}
+
 /// `--die-with-parent` follows the thread that spawned `bwrap`: a tree whose spawning thread ends while it runs is
 /// killed, which is why [`codync_sandbox::wrap`] asks for a thread that outlives the tree.
 #[cfg(target_os = "linux")]
@@ -389,6 +587,64 @@ fn bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends() {
     });
     child.wait().expect("wait");
     assert!(!finished.exists(), "the tree outlived the thread that spawned it");
+}
+
+/// Where [`exec_helper`] runs its script, when this test binary is started as a helper.
+const HELPER_PROJECT: &str = "CODYNC_TEST_EXEC_PROJECT";
+const HELPER_SCRIPT: &str = "CODYNC_TEST_EXEC_SCRIPT";
+/// A folder the helper's policy hides, and whether it asks for the keyring.
+const HELPER_HIDE: &str = "CODYNC_TEST_EXEC_HIDE";
+const HELPER_KEYRING: &str = "CODYNC_TEST_EXEC_KEYRING";
+
+/// Not a check of its own: started by the test below as the helper an app puts in front of a sandboxed command line
+/// (Codync's `codync-host sandbox-run`), it runs its script with [`codync_sandbox::exec`]. Run as a test, it does
+/// nothing.
+#[test]
+fn exec_helper() {
+    let (Some(project), Some(script)) = (std::env::var_os(HELPER_PROJECT), std::env::var_os(HELPER_SCRIPT)) else {
+        return;
+    };
+    let mut policy = Policy::default().write(PathBuf::from(project));
+    policy.hidden.extend(std::env::var_os(HELPER_HIDE).map(PathBuf::from));
+    policy.keyring = std::env::var_os(HELPER_KEYRING).is_some();
+    let argv: Vec<OsString> = vec!["/bin/sh".into(), "-c".into(), script];
+    panic!("exec failed: {}", codync_sandbox::exec(&policy, &argv));
+}
+
+/// A tree started through [`codync_sandbox::exec`] lives until it ends, whichever thread of the app started the
+/// helper: under bubblewrap, a helper that exec'd into `bwrap` died with that thread (a runtime's blocking-pool
+/// thread, retired when idle), so the agent's whole tree was killed mid-turn.
+#[test]
+fn a_tree_started_through_exec_outlives_the_thread_that_started_it() {
+    if !usable() {
+        return;
+    }
+    let f = Fixture::new("exec-thread");
+    let (started, finished) = (f.project.join("started"), f.project.join("finished"));
+    let script = format!("echo > {}; sleep 2; echo > {}", started.display(), finished.display());
+    let mut child = std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                let mut command = Command::new(std::env::current_exe().expect("test binary"));
+                command
+                    .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+                    .env(HELPER_PROJECT, &f.project)
+                    .env(HELPER_SCRIPT, &script);
+                let child = command.spawn().expect("spawn");
+                // The thread ends only once the tree runs, so a parent-death signal is armed by then.
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while !started.exists() && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                assert!(started.exists(), "the tree never started");
+                child
+            })
+            .join()
+            .expect("thread")
+    });
+    let status = child.wait().expect("wait");
+    assert!(status.success(), "the helper failed: {status}");
+    assert!(finished.exists(), "the tree died with the thread that started its helper");
 }
 
 /// A hidden path that doesn't exist yet inside a writable folder fails the wrap under bubblewrap instead of
@@ -524,4 +780,205 @@ fn host_names_resolve_with_the_network_on() {
     let script = "perl -MSocket -MSys::Hostname -e 'exit(scalar(gethostbyname(hostname())) ? 0 : 1)'";
     let (ok, out, _) = run(&f.policy().network(Network::On), &f.project, script);
     assert!(ok, "network on: {out}");
+}
+
+/// The user's session services stay out of reach once their runtime folder is hidden, as the host's policy hides it.
+#[cfg(target_os = "linux")]
+#[test]
+fn session_services_are_out_of_reach_once_their_folder_is_hidden() {
+    if !usable() || codync_sandbox::backend() == codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.join("bus").exists())
+    else {
+        eprintln!("skipped: no session bus");
+        return;
+    };
+    let f = Fixture::new("session-bus");
+    let script = "busctl --user list";
+    if !run(&f.policy(), &f.project, script).0 {
+        eprintln!("skipped: busctl can't reach the session bus here");
+        return;
+    }
+    let (ok, out, _) = run(&f.policy().hide(&runtime), &f.project, script);
+    // A bus at an abstract address has no folder to hide: before Linux 6.12 it stays in reach, as the gap says.
+    let gap = bus_gap_named();
+    assert_eq!(ok, gap, "reached the session bus: {ok}, the probe names the gap: {gap}: {out}");
+}
+
+/// Whether the probe lists a session bus at an abstract address among its gaps (`codync_sandbox::session_bus_gap`).
+#[cfg(target_os = "linux")]
+fn bus_gap_named() -> bool {
+    probe().reason().contains("abstract address")
+}
+
+/// Whether this session's bus listens on an abstract address.
+#[cfg(target_os = "linux")]
+fn bus_is_abstract() -> bool {
+    std::env::var("DBUS_SESSION_BUS_ADDRESS").is_ok_and(|a| a.split(';').any(|e| e.contains("abstract=")))
+}
+
+/// A session bus at an abstract address (`unix:abstract=…`) has no folder to hide, and the tree shares the computer's
+/// network namespace with the network on: Linux 6.12's Landlock scope keeps the tree from it (under bubblewrap and
+/// Landlock alike), while an abstract socket the tree makes itself stays in reach. On an older kernel it stays
+/// reachable, and the probe and [`codync_sandbox::session_bus_gap`] say so.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_abstract_session_bus_is_out_of_reach_where_the_kernel_scopes_it() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if !usable() {
+        return;
+    }
+    let name = format!("codync-test-bus-{}", std::process::id());
+    let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
+    let connect =
+        |name: &str| format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
+    if !Command::new("/bin/sh").args(["-c", &connect(&name)]).status().is_ok_and(|s| s.success()) {
+        eprintln!("skipped: python3 can't connect to an abstract socket here");
+        return;
+    }
+    let f = Fixture::new("abstract-bus");
+    let policy = f.policy().network(Network::On);
+    let (reached, out, _) = run(&policy, &f.project, &connect(&name));
+    let scoped = codync_sandbox::landlock_abi() >= 6;
+    if scoped {
+        assert!(!reached, "reached an abstract socket made outside the tree: {out}");
+    } else {
+        assert!(reached, "an older kernel can't scope abstract sockets: {out}");
+        let bubblewrap = codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap;
+        assert_eq!(bus_gap_named(), bubblewrap && bus_is_abstract(), "{}", probe().reason());
+    }
+    let own = "python3 -c 'import socket\nl = socket.socket(socket.AF_UNIX); l.bind(\"\\0codync-own\"); l.listen()\n\
+               socket.socket(socket.AF_UNIX).connect(\"\\0codync-own\")'";
+    let (ok, out, _) = run(&policy, &f.project, own);
+    assert!(ok, "the tree's own abstract socket is out of reach: {out}");
+}
+
+/// Under Landlock no keyring proxy runs, so a tree that asks for the keyring keeps a session bus at an abstract address in
+/// reach (its one way to the Secret Service), while every other tree, and that one when the bus is at a path, is scoped
+/// from abstract sockets on Linux 6.12+.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tree_that_needs_the_keyring_keeps_an_abstract_bus_under_landlock() {
+    use std::os::linux::net::SocketAddrExt;
+    use std::os::unix::net::{SocketAddr, UnixListener};
+    if !usable() || codync_sandbox::backend() != codync_sandbox::Backend::Landlock {
+        return;
+    }
+    let name = format!("codync-test-keyring-bus-{}", std::process::id());
+    let _bus = UnixListener::bind_addr(&SocketAddr::from_abstract_name(name.as_bytes()).expect("name")).expect("bind");
+    let script = format!("python3 -c 'import socket; socket.socket(socket.AF_UNIX).connect(\"\\0{name}\")'");
+    let f = Fixture::new("keyring-abstract");
+    let reach = |keyring: bool, bus: &str| {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+            .env(HELPER_PROJECT, &f.project)
+            .env(HELPER_SCRIPT, &script)
+            .env("DBUS_SESSION_BUS_ADDRESS", bus);
+        if keyring {
+            command.env(HELPER_KEYRING, "1");
+        }
+        command.output().expect("helper").status.success()
+    };
+    let open = codync_sandbox::landlock_abi() < 6;
+    let at_abstract = format!("unix:abstract={name}");
+    assert!(reach(true, &at_abstract), "a tree that needs the keyring lost a bus at an abstract address");
+    assert_eq!(reach(false, &at_abstract), open, "the scope didn't follow the kernel");
+    // With the bus at a path the abstract sockets around it (an X server's, say) stay scoped, keyring or not.
+    assert_eq!(reach(true, "unix:path=/nonexistent/bus"), open, "a bus at a path opened every abstract socket");
+}
+
+/// A tree that asks for the keyring, with the session's runtime folder hidden, reaches the bus only through the
+/// filtering proxy: the secret store answers, the service manager doesn't.
+#[cfg(target_os = "linux")]
+#[test]
+fn only_the_keyring_is_in_reach_on_the_session_bus() {
+    if !bubblewrap() {
+        return;
+    }
+    let Some(runtime) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|dir| dir.join("bus").exists())
+    else {
+        eprintln!("skipped: no session bus");
+        return;
+    };
+    if let Some(gap) = codync_sandbox::keyring_gap() {
+        eprintln!("skipped: {gap}");
+        return;
+    }
+    // `gdbus`, as libsecret talks: `busctl`'s sd-bus starts in a way the proxy refuses.
+    let ping =
+        |name: &str, path: &str| format!("gdbus call --session -d {name} -o {path} -m org.freedesktop.DBus.Peer.Ping");
+    let systemd = ping("org.freedesktop.systemd1", "/org/freedesktop/systemd1");
+    let secrets = ping("org.freedesktop.secrets", "/org/freedesktop/secrets");
+    let outside =
+        |script: &str| Command::new("/bin/sh").args(["-c", script]).output().is_ok_and(|o| o.status.success());
+    if !outside(&systemd) {
+        eprintln!("skipped: gdbus can't reach the service manager here");
+        return;
+    }
+    let f = Fixture::new("keyring-proxy");
+    let helper = |script: &str, keyring: bool| {
+        let mut command = Command::new(std::env::current_exe().expect("test binary"));
+        command
+            .args(["--exact", "exec_helper", "--nocapture", "--test-threads=1"])
+            .env(HELPER_PROJECT, &f.project)
+            .env(HELPER_SCRIPT, script)
+            .env(HELPER_HIDE, &runtime);
+        if keyring {
+            command.env(HELPER_KEYRING, "1");
+        }
+        command
+    };
+    let output = |mut command: Command| {
+        let out = command.output().expect("helper");
+        (
+            out.status.success(),
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        )
+    };
+    let inside = |script: &str| output(helper(script, true));
+    let (ok, out) = inside(&systemd);
+    assert!(!ok, "reached the service manager: {out}");
+    let (ok, out) =
+        inside("gdbus call --session -d org.freedesktop.DBus -o /org/freedesktop/DBus -m org.freedesktop.DBus.GetId");
+    assert!(ok, "the bus is out of reach: {out}");
+    if outside(&secrets) {
+        let (ok, out) = inside(&secrets);
+        assert!(ok, "the secret store is out of reach: {out}");
+    } else {
+        eprintln!("no secret store answers here: only the service manager's refusal was checked");
+    }
+    // Another tree, which didn't ask for the keyring, finds no proxy while this one's runs.
+    let mut asking = helper("sleep 3", true).spawn().expect("helper");
+    let proxies = || {
+        fs::read_dir(&runtime)
+            .expect("runtime")
+            .flatten()
+            .any(|e| e.file_name().to_string_lossy().starts_with("codync-keyring-"))
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !proxies() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(proxies(), "the proxy never started");
+    let (ok, out) = output(helper(
+        &format!("ls -d /tmp/codync-keyring-* {}/codync-keyring-* 2>/dev/null", runtime.display()),
+        false,
+    ));
+    asking.wait().expect("helper");
+    assert!(!ok, "another tree found the keyring proxy: {out}");
+}
+
+/// [`codync_sandbox::wrap`] refuses the keyring under bubblewrap instead of dropping it: only `exec` runs its proxy.
+#[cfg(target_os = "linux")]
+#[test]
+fn wrap_refuses_the_keyring_under_bubblewrap() {
+    if !bubblewrap() {
+        return;
+    }
+    let mut policy = Policy::read_only();
+    policy.keyring = true;
+    assert!(wrap(&policy, &["/bin/true".into()]).is_err(), "wrap dropped the keyring");
 }

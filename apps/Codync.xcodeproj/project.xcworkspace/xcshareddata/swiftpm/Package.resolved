@@ -1,13 +1,13 @@
 {
-  "originHash" : "6b5dcf803e39947a013de836e5cdccdbb68820d48c2749e9ce1d635db0b2af67",
+  "originHash" : "da80dea0c8de4a3c61a709d14c36eb0dbec88c8c33a4fe78162322cb76524ab7",
   "pins" : [
     {
       "identity" : "clerk-ios",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/clerk/clerk-ios",
       "state" : {
-        "revision" : "4ca130b977cfa03dd08de7b314bb379cc59978d7",
-        "version" : "1.5.6"
+        "revision" : "7be478562b3a43fc586a9d6ec5b00b1bffed1501",
+        "version" : "1.8.1"
       }
     },
     {
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stasel/WebRTC.git",
       "state" : {
-        "revision" : "4266157cd08f92115de885ab12d87196a8db87e1",
-        "version" : "153.0.0"
+        "revision" : "bd2581ba9b7303ce058fc29bf8b387736991a930",
+        "version" : "159.0.0"
       }
     }
   ],

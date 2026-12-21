@@ -1,242 +1,300 @@
-# Codync sandbox
+# Codync sandbox: plan
 
-**Status: in progress** (2026-12-13). Part 1 (the `codync-sandbox` crate) is built for macOS, Linux and Windows
-(part 4); parts 2–3 are next.
+What isn't built yet of the Codync sandbox, and every decision about it. What is built (the `codync-sandbox` crate on
+macOS, Linux and Windows; plan threads, `/side` questions and outside apps' threads below Allow running in it) is
+described in [Codync sandbox](../features/codync-sandbox.md); how Codex, Gemini CLI and Antigravity sandbox their
+agents is [the study](codync-sandbox-upstream.md); outside sources' part of the design is
+[sandbox for outside sources](external-sandbox.md).
 
-The owner asked for one OS sandbox that holds plan threads read only for every agent, and a per-bot Sandbox
-setting that lets a bot work (Bypass included) while it can only change the folders it was given
-(「我覺得你先按你的計劃和想法先完整的實作一版試試看」). The design study (2026-12-11, the bot's artifact
-"Plan thread 唯讀與 Bot Sandbox 設計") surveyed how Claude Code, Codex, Gemini CLI, Cursor, Antigravity, Copilot and
-Cowork sandbox agents, and measured each option on this Mac mini and Ubuntu 24.04.
+"Sandbox" here means the OS sandbox around an agent's process tree, not a worktree's dev sandbox
+([dev app](../guides/dev-app.md#worktree-sandboxes)) or a cloud test sandbox: the names collide.
 
-Sources of truth this builds on: [plan threads](plan-threads.md) (read-only enforcement, what each agent gets),
-[native adapters](../architecture/native-adapters.md), [agent shim](../architecture/agent-shim.md),
-[upstream agents](../upstream-agents/README.md) (Antigravity, Claude Code, Codex), [analytics](../features/analytics.md),
+## Where things stand (2026-12-20)
+
+- **Built**: the crate, its four backends (Seatbelt, bubblewrap, Landlock, Windows MXC), plan threads and `/side`
+  read only, outside apps' threads below Allow (#1036), and [3a](#3a-the-field-and-writable-folders): each bot's
+  Sandbox field and writable folders (Beta), with the switch for outside apps' threads
+  ([how it works](../features/codync-sandbox.md#a-bots-sandbox-setting)); and [3b](#3b-network-allowlist): its network
+  choice, the proxy and the card ([how it works](../features/codync-sandbox.md#a-bots-network)).
+- **Next**: outside sources at every level ([their page](external-sandbox.md)).
+- **Decided** by the maintainer: on 2026-12-17 one field, off by default everywhere, a card on a network block, 3a
+  before 3b, the outside-PR proposal parked; on 2026-12-20 that #1036 stays as a setting (D9) and how Codync's sandbox
+  and an agent's own take turns ([decided 13 to 15](#decided)).
+- **Open**: the [list below](#open-decisions). 3a and 3b follow this page's recommendation on D1, D3, D4,
+  D6, D7, D11 and D33, which the maintainer can still change.
+
+Sources of truth: [Codync sandbox](../features/codync-sandbox.md), [plan threads](plan-threads.md),
+[permissions](../architecture/permissions.md) (levels, ceilings, outside sources), [chat messages](../features/chat-messages.md)
+(cards), [native adapters](../architecture/native-adapters.md), [upstream agents](../upstream-agents/README.md),
 [security check](../guides/security-check.md).
 
 ## Decided
 
+Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maintainer's decisions of 2026-12-17, 13 to
+15 those of 2026-12-20.
+("Decided 6" is this list; "D6" is the [open decisions](#open-decisions) list.)
+
 1. **The OS sandbox is the guarantee; an agent's mode is only the experience.** Every agent runs in its normal mode
-   (the bot's permission profile) inside the sandbox. Plan threads stop using agents' read-only modes: that also
-   fixes Antigravity plan threads, whose `plan` mode (antigravity-acp 1.5.28) blocks MCP tools, so `save_plan`
-   failed.
+   (the bot's permission profile) inside the sandbox, and Codync answers none of its requests for it. Plan threads
+   stop using agents' read-only modes: that also fixes Antigravity plan threads, whose `plan` mode
+   (antigravity-acp 1.5.28) blocks MCP tools, so `save_plan` failed.
 2. **The whole agent process tree is inside** (adapter, CLI, its shell, its stdio MCP servers), not only its shell
-   as Claude Code's own sandbox does. The agent's own sandbox is turned off: Seatbelt can't nest.
+   as Claude Code's own sandbox does. The agent's own sandbox is turned off: Seatbelt can't nest inside a
+   deny-default profile (tested 2026-12-17: `sandbox-exec` inside it fails with `sandbox_apply: Operation not
+   permitted`, exit 71; inside an allow-default profile it works; the outer profile was built by hand from the same
+   vendored base file, not by `macos.rs`). For a bot, the maintainer decided on 2026-12-17 that its Sandbox field
+   may pick the agent's own sandbox instead of Codync's ([decided 9](#decided)); the two are never combined.
 3. **Readable everywhere by default**, except hidden paths (Codync's data folder, credentials). Writable only where
    listed. A **lock list** stays read-only even inside writable roots, including paths that don't exist yet: what
    something trusted runs later, outside the sandbox (git hooks and config, agents' settings and hooks, editor tasks,
    shell rc files). Almost every published sandbox escape is one of those.
 4. **Milliseconds, independent of folder size**: Seatbelt on macOS; on Linux bubblewrap wherever it can run (as Codex
-   does), Landlock where it can't; on Windows Microsoft's MXC process container (tens of milliseconds, see the table
-   below). No copies or VMs.
+   does), Landlock where it can't; on Windows Microsoft's MXC process container (tens of milliseconds, see
+   [the measurements](../features/codync-sandbox.md#the-crate)). No copies or VMs.
 5. **Fail closed**: a sandbox that can't be applied stops the turn with the reason; it never runs unsandboxed.
 6. **No "run once outside the sandbox"** in v1. A bot that needs more gets another writable folder in its settings.
 7. **Network**: the crate can turn it off (`Network::Off`), but the Bot setting has no switch in v1: turning it off
    would cut the agent from its own model API (Seatbelt can't filter by domain, Landlock only by TCP port). The
    Sandbox section says "network isn't limited yet"; the switch comes with a domain-allowlist proxy. Reference for
    it: Codex's managed SOCKS5 proxy and transparent TCP (`codex-rs/linux-sandbox`: a private network namespace whose
-   connections a relay hands to an allowlisting proxy, with a DNS stub), not built now.
+   connections a relay hands to an allowlisting proxy, with a DNS stub), not built now; the proposed design is
+   [3b](#3b-network-allowlist), from [how Codex, Gemini CLI and Antigravity do it](codync-sandbox-upstream.md).
 8. **Windows**: Microsoft's MXC `ProcessContainer` (`mxc-sdk`), modeled on Codex's `codex-rs/mxc-sandbox`, on
    Windows 11 24H2/25H2 with the August 2026 update or later (26H1 and 26H2 builds listed in MXC's
    `os-version-support.md`); older Windows stays `Unsupported` (the SDK's probe decides, not the build number).
    MXC's Required telemetry to Microsoft: decided off (the owner, 2026-12-13): `MXC_TELEMETRY_COMPONENT_PATH` is
-   empty in `.cargo/config.toml`, so no build sends it (see [part 4](#4-windows-built)).
+   empty in `.cargo/config.toml`, so no build sends it (see [Windows](../features/codync-sandbox.md#windows)).
+9. **One Sandbox field per bot: Off / Codync sandbox / the agent's own sandbox** (formerly open as D8). The last
+   appears only for agents that have one (Claude Code, Codex, Gemini CLI, Antigravity). Every choice has one plain line
+   beside it saying what it protects: Codync's holds the whole agent (its edit tools, MCP servers, and the network
+   through the proxy), the same for every agent; an agent's own usually holds only its commands, and its edit tools
+   follow its own permissions. The two can't be combined: an agent's own sandbox can't start inside Codync's
+   deny-default Seatbelt (`sandbox_apply: Operation not permitted`, tested). This changes decided 2 (the agent's own
+   sandbox is always off) for the "agent's own" choice. Claude Code's own sandbox wasn't part of the
+   [study](codync-sandbox-upstream.md).
+   - **The agent's own settings are the source of truth** for that choice: when the user's agent already has its
+     sandbox on in its own settings (Claude Code's `sandbox.enabled`, Codex's sandbox mode, Gemini CLI's flag,
+     environment or settings), Codync reads the agent's effective value (the logic lives in the `codync-agent`
+     crate), shows "using <agent>'s own sandbox", and disables the Codync sandbox choice with a one-line reason (turn
+     the agent's off first). Codync doesn't edit the agent's settings.
+10. **Off by default** (formerly D6's default): the Codync sandbox is off by default for every bot and every thread,
+    outside apps' and other outside sources' threads included ("統一我的 sandbox 不論是不是外部 app 都預設是關"). This
+    reverses the earlier "on by default for outside sources" ([sandbox for outside sources](external-sandbox.md) says
+    so; with it the user's own no-bot threads aren't sandboxed by default either). Plan threads and `/side` keep their
+    read-only sandbox, which is built and isn't this setting (D11). Outside apps' threads below Allow are the
+    exception since 2026-12-20 ([decided 13](#decided)).
+11. **On a network block, a card, not a bare 403** (formerly D2). The proxy holds the connection and asks, as Codex
+    does: **Allow once / Allow for this conversation / Always allow** (adds the domain to the bot's allowlist)
+    **/ Deny**. One card per domain at a time. No time limit, like every other card
+    ([chat messages](../features/chat-messages.md)): Codync never counts down. If the program gives up on its own
+    timeout (`npm`, `curl`), its connection just fails, the card stays, and pressing Always allow still adds the
+    domain, so a retry passes. The card expires only when its turn ends, the user stops, or the host restarts. It is
+    a question about Codync's own sandbox, answered by the user, never Codync answering an agent's permission for it.
+    Files can't be held, so folder access stays with D4 (later a request card with the same look). Needs the proxy
+    (3b). Not chosen: a 403 with a chat notice and "Add to allowlist", since the user is often away from the computer.
+12. **Order**: 3a (the field, writable folders) before 3b (the network proxy). Reviewing outside pull requests without
+    a VM is [parked](#parked): outside contributors' pull requests are now closed and the maintainer reimplements them.
 
-## Layers
+13. **#1036 stays, as a setting that is on by default** (2026-12-20, formerly open as D9): an outside app's thread below
+    Allow runs isolated in Codync's sandbox unless the user turns that off for the bot. It is a switch of its own in
+    the bot's Sandbox section, apart from the bot's field. Off, the thread runs at the app's level outside the sandbox
+    (Auto is Auto; Ask still asks before each action) and keeps only its own token, with no working connectors; turning it
+    off names the risk, asks a second time and leaves a *Not isolated* mark in the settings. On where the computer or
+    the agent can't be held: as before, Auto asks before each action, and the section says why. While Codync's sandbox
+    holds the bot itself, the switch is locked on.
+14. **An agent whose own sandbox is on can't be put in Codync's** (2026-12-20): the choice is disabled with what to turn
+    off first. For Codex that means Codync's can be chosen only where its effective setting is full access.
+15. **The agent's own sandbox wins** (2026-12-20): when the user turns it on after choosing Codync's, the bot moves to
+    the agent's own before its next turn, and its chat says so and that the agent's own usually holds only the
+    commands it runs. Turned off again, the bot is back in Codync's: the choice is kept all along. Settings Codync
+    can't read never leave the bot with no sandbox: it stays in Codync's. The switch of 13 doesn't follow the agent's
+    own sandbox.
 
-```
-clients        Bot settings → Sandbox switch, probe result shown (Full / Partial + gaps / Unsupported + reason)
-host           SandboxProfile {Off, PlanReadOnly, Bot{writable}} + agent footprint + Codync lock/hide lists → Policy
-codync-agent   per-agent footprint: state folders it writes, settings/hooks to lock, how to turn its sandbox off
-codync-sandbox Policy → kernel rules at spawn (Seatbelt / bubblewrap / Landlock / MXC); probe(); no agent or Codync knowledge
-```
+## Open decisions
 
-### 1. `codync-sandbox` (built)
+Proposals awaiting the maintainer, each with its options and the recommendation. D2, D8 and D9 are now decided 11, 9 and
+13; their numbers aren't reused. **Built as recommended** means the code follows the recommendation and the maintainer
+hasn't decided it.
 
-`host/crates/sandbox`: `Policy { writable, locked, hidden, readable, network, env }`, `wrap(&Policy, argv)`,
-`exec(&Policy, argv)` (for a helper that applies the sandbox to itself, then runs the program; on Windows the only
-way in, see [part 4](#4-windows-built)), `probe()` →
-`Support::{Full, Partial(gaps), Unsupported(reason)}`, `backend()`, `Snapshot` (locked paths kept by copy).
+### The Bot Sandbox
 
-Linux picks **bubblewrap first**: when `bwrap` is installed in a system folder (`/usr/bin`, `/bin`, `/usr/local/bin`,
-`/usr/sbin`; never one a user or agent could write to on `PATH`) and runs a probe with the namespaces and every option a real command line uses (Ubuntu
-22.04 can; 24.04's default AppArmor restriction refuses the namespaces; a `bwrap` older than 0.5.0 lacks `--perms`),
-else **Landlock**. Codex prefers the system `bwrap`
-too, but falls back to a bubblewrap it ships (`codex-resources/bwrap`); Codync ships none, so `probe()` names
-`sudo apt install bubblewrap` when it's missing, and says when AppArmor refuses it.
+- **D1. Network choices.** Built as recommended (A), the maintainer can change it. (A, recommended) Open / Allowlist / Model only: "Model only" is Codync's form of Codex's
+  network off (the agent reaches its model, its commands reach nothing). (B) Open / Allowlist only, an empty list being
+  "model only". (C) On / off as in Codex, the allowlist under advanced: "off" would misname "model only".
+- **D3. Linux with Landlock only.** Built as recommended (B), the maintainer can change it. (A) Allow the Bot Sandbox, marked partial with its gaps (Unix sockets, locks put
+  back rather than blocked, the agent restarted each turn). (B, recommended) Files yes, partial; the allowlist not
+  offered ("needs bubblewrap"), the restart cost shown beside the switch. (C) Only with bubblewrap, as Codex: the
+  most honest, but stock Ubuntu 24.04's AppArmor refuses bubblewrap, so most new Ubuntu users couldn't use it; show
+  `sudo apt install bubblewrap` and AppArmor's `bwrap-userns-restrict` profile, perhaps ship a checked `bwrap` as Codex
+  does. A bot is used all day, writes and often runs in Bypass, so Landlock's gaps weigh more here than for plan
+  threads.
+- **D4. When the agent needs more.** v1 (settings only) built as recommended (A), the maintainer can change it. (A, recommended) v1: only in settings; v2: Codync's own `request_access` tool,
+  a card "Allow Bot X to change ~/other-repo from now on?" that widens the setting and restarts the agent (domains
+  apply at once): never "run once outside", and the user presses it, not Codync. (B) Settings only, always. (C) Run
+  once outside, as Codex: not recommended, it contradicts [decided 6](#decided) and restarts the whole tree outside.
+- **D5. Codex and Antigravity modes inside.** Settled for a bot by decided 14: an agent whose mode turns its own sandbox
+  on can't be in Codync's, so Codex runs inside in full access only and Antigravity in no mode that uses its terminal
+  sandbox. No mode list had to change, and Codync keeps sending Codex `dangerFullAccess` there. Sending `externalSandbox`
+  instead matters only once the network can be limited (3b), where it also tells Codex's commands so.
+- **D6. The network when the sandbox is turned on.** Built as recommended (A), the maintainer can change it. (A, recommended) It starts Open. (The default itself is
+  decided: off, [decided 10](#decided).)
+- **D7. Loopback in allowlist modes.** Built as recommended (A), the maintainer can change it. The owner's 2026-12-14 call to keep loopback open (local models, local HTTP MCP
+  servers) was for plan threads with the network open; an allowlist is the user's own tightening. (A, recommended)
+  In Allowlist and Model only, loopback only to listed ports (suggest 11434 for Ollama, 1234 for LM Studio); Open
+  keeps all of loopback. (B) All of loopback in every mode: nothing local breaks, but any local proxy bypasses the
+  list.
+- **D10. An outside source that asks nothing needs a sandbox.** Proposed by the bot, awaiting the maintainer's OK: an
+  outside source may be set to a level that asks nothing (Allow, [permissions](../architecture/permissions.md#levels))
+  on a bot only if that bot has some sandbox on, Codync's or the agent's own; otherwise its level is capped below
+  Allow, at a level that asks.
+- **D11. Plan threads and `/side` on an agent's own sandbox.** They stay on Codync's, the maintainer can change it. Proposed: the agent's own sandbox first where
+  verified, else Codync's. An agent's native mode qualifies only after it passes the `tools/agent-upstream` `plan`
+  scenario (which makes the agent write and checks the write is blocked) in that mode; the list of qualifying agents
+  lives in `codync-agent`, and a failure after an agent update falls back to Codync's sandbox. Until verified, plan
+  threads and `/side` stay on Codync's sandbox, whose read-only guarantee they depend on today
+  ([spike](#agents-own-sandbox-for-plan-threads)).
 
-| | macOS | Linux: bubblewrap | Linux: Landlock | Windows: MXC |
-| --- | --- | --- | --- | --- |
-| Backend | `sandbox-exec` with a deny-default profile; base rules vendored from Codex (`vendor/codex`, Apache-2.0, `UPSTREAM.md` names the commit) | The system `bwrap`, arguments ported from Codex's `codex-rs/linux-sandbox/src/bwrap.rs`: new user, PID and IPC namespaces, `--new-session`, `--die-with-parent`, `--cap-drop ALL`, a fresh `/dev` and `/proc` | The `landlock` crate, applied between `fork` and `exec` (`prctl` + `landlock_restrict_self` only) | Microsoft's `mxc-sdk` `ProcessContainer` (native PSEC), ported from Codex's `codex-rs/mxc-sandbox`; started by `exec` in a helper, which owns the container's job |
-| Rule order | Seatbelt applies the last matching rule: read-all, then each path rule from shallow to deep (the most specific wins), then locks last | Mounts shallow to deep: `--ro-bind / /`, then per path (hide, then lock, then write, then read at one depth) | Landlock only grants: rights are granted folder by folder down toward each path with a rule of its own | The more specific path wins (denied, read-only, writable); a rule follows the object that existed at the start |
-| Locked paths | `deny file-write*` on the path, and `deny file-write-unlink file-write-create` on each folder between it and its writable root (no renaming `.git` away, no moving a ready-made folder in) | An existing one whose nearest rule is a writable one is bound read-only (a write fails at once; one inside a hidden folder stays hidden); one that doesn't exist yet, or a folder renamed away from it, is **put back after each turn** (`Snapshot`) | Can't be denied inside a writable root: copied before the tree starts and **put back after each turn** (`Snapshot::restore`, never following a symlink) | An existing one whose nearest rule is writable is read-only; a missing one whose folder exists is denied; one whose folder is missing, or renamed away, is **put back after each turn** (`Snapshot`, through folders held open so they can't be swapped) |
-| Hidden paths | `deny file-read* file-write*`, and no connecting to a hidden socket | A folder becomes an empty tmpfs (mode `000`, or `111` when something inside is revealed), a file `/dev/null`; for one that doesn't exist yet, the nearest folder above it, unless hidden itself (revealed or writable inside a hidden one counts as not), becomes a tmpfs with its entries bound back, then read-only (nothing made there later is seen, as with Landlock); a hidden path behind a symlink in a writable folder, or one that doesn't exist yet inside a writable folder (a read-only tmpfs there would stop every save), fails the wrap (as Codex) | Not granted; their siblings are granted one by one (a new entry made later beside a hidden path isn't readable; `ls` of a folder holding a hidden path fails) | Denied (at the first missing part); one inside a writable root fails the wrap (renaming a folder above it would reveal it) |
-| Unix sockets | Only inside writable roots, ordered with the path rules (a writable folder inside a hidden one keeps its sockets; a Docker socket elsewhere is a process outside) | Hidden sockets can't be reached (the host hides the container daemons' sockets) | Not limited (Landlock scopes only abstract sockets) | Not limited by path (named pipes and AF_UNIX not measured) |
-| Network off | No network rules | Codex's seccomp filter (no socket but a Unix one, none of the calls that use one; no `ptrace`, `process_vm_*`, `request_key`, `io_uring`), installed before `bwrap` runs, where Codex installs it in a second stage inside; on x86-64 every x32 call is refused first (no network namespace stands behind the filter) | TCP only, Linux 6.7+; older kernels refuse `Network::Off` | Egress, ingress and host loopback denied |
-| Also | `F_MAKECOMPRESSED`/`F_TRANSFEREXTENTS` fcntls and `TIOCSTI` denied | no `TIOCSTI` (a new session), no capabilities | `no_new_privs` | No junctions, symlinks or hard links made inside; no ICMP; clipboard and input injection blocked |
-| Gaps (`Partial`) | none | locked paths that don't exist yet are put back, not refused | always: locks restored, not blocked; < 5.19 moving files between folders fails; < 6.2 read-only files can be truncated; < 6.7 no network off; and why bubblewrap isn't used | locked paths whose folder is renamed or missing are put back, not refused; no links; in session 0 (service, SSH) PowerShell and x64-on-ARM64 programs can't start |
-| Unsupported | `sandbox-exec` missing, or the host itself is in a sandbox | (Landlock is tried next) | no Landlock (< 5.13, or turned off), and bubblewrap can't run either | The SDK's probe finds no process-container API, or none that denies paths (before Windows 11 24H2/25H2 with the August 2026 update) |
+### Outside sources
 
-Escape tests (`tests/escapes.rs`, run for real on macOS and Linux; Windows has its own, see [part 4](#4-windows-built)): writing the project works; writing outside the roots
-fails by any path, through a symlink too; git hooks (new, edited, through a symlink), `.git/config` (appended,
-replaced, through a hard link), renaming `.git` away and bringing in a new hooks folder, creating an agent's settings
-that don't exist yet (directly or by moving a folder in) all leave nothing behind; hidden files can't be read but
-revealed ones can, a hidden folder made outside after the start stays unreadable (inside a revealed folder too), a locked file inside a hidden folder stays unreadable, and a revealed folder deep in a hidden one still resolves; secret-looking environment variables
-don't arrive; truncation (Linux 6.2+); a Unix socket outside the roots (macOS); a hidden socket (macOS, bubblewrap);
-existing locked files refused outright (bubblewrap); x32 sockets with the network off (bubblewrap, x86-64); a tree
-killed with the thread that spawned it (bubblewrap's `--die-with-parent`, see below); network on and off; setup time. CI's Linux host job runs them
-under Landlock with the rest of the host's tests, then again under bubblewrap (installed, AppArmor's restriction
-lifted, `CODYNC_TEST_BUBBLEWRAP=1` so they fail instead of skipping).
+The design these refer to is [sandbox for outside sources](external-sandbox.md). Recommendations in bold.
 
-Measured setup (`setup_takes_milliseconds`, 20 runs, median):
+- **D12. The outside-sources choices** (Sandboxed / Not isolated / Off) and how they fit the one field (decided 9).
+  Decided 10 turned the Codync sandbox off by default; that is not the outside page's **Off**, the gate that refuses
+  outside sources, and which of the three choices the new default maps to is open. Also to settle with it,
+  where the outside page and 3a disagree: the stored shape (`{outside, scope, writable}` there, the one field with
+  `writable`, `network`, `domains`, `localPorts` in 3a) and the cap on writable folders (16 there, 32 in 3a). Earlier
+  recommendation, made for a sandbox on by default: **all three**; Not isolated is the owner's "turn it off with the
+  risk stated".
+- **D13. Does Allow run sandboxed too**, where the sandbox is on? **Yes**: Allow on one bot isn't Allow on the whole
+  computer.
+- **D14. An unsupported computer**, where the user turned the sandbox on for outside sources: refuse, fall back to
+  Ask, or let the user choose? **Refuse (the outside page's Off gate), with Not isolated offered**; Read still works. Cost: Windows service mode and agents like Hermes take no outside work.
+- **D15. The user's own other computers** (network rule `allow`) too? **Yes, one rule.**
+- **D16. An "also on this computer" choice?** **Yes, default outside only.**
+- **D17. Can an outside turn write the bot's memory and instruction files?** **No, locked.**
+- **D18. Can an app `thread_send` to a thread of this computer?** **No, until [trust domains](trust-domains.md#the-one-rule)
+  deliver it under the app's level** (decided there on 2026-12-17, without a card).
+- **D19. User-added hidden paths** (`.env`) in v1? **Not yet; with the network allowlist.**
+- **D20. Unverified agents** (Cursor, custom commands)? **Allowed, marked unverified.**
+- **D21. Where Not isolated or Off is set**: per bot, per app, or per app × bot? **Per bot** (waits for the owner):
+  one setting where the agent runs; per app × bot would be a column on today's app → bot access rows, if asked later.
+- **D22. Not isolated's disclosure**: how concrete, a second confirmation, a lasting "Not isolated" mark, lowering
+  outside levels while chosen? **Concrete examples, a second confirmation, the lasting mark; no automatic lowering**
+  (waits for the owner).
+- **D23. Which sources**: app threads only, or also `message_bot` conversations, other computers and cloud
+  assistants? **All outside sources; this computer stays out by default.**
+- **D24. What the MCP API returns**: a boolean, or full / partial / off / unsupported with a reason? Paths? The tools
+  it may use? Checkable before a call? In the tool descriptions? A warning when off? **The state with a reason, the
+  level, no paths, no tool list (the level implies it), `bot_list` before a call, a line in the descriptions, a
+  warning when Not isolated.**
+- **D25. Where a no-bot thread's setting lives**: the computer (the no-bot box), a choice per thread, or the last
+  thread's? **The computer**, the same field a bot has, shown in the computer's settings with a read-only line on
+  the New thread page.
+- **D26. An app's no-bot thread writes where?** **The folder the app gave (within its allowed folders), else its own
+  folder.**
+- **D27. Reading for outside threads**: the whole computer except hidden paths, or only the projects, the agent's
+  files and system folders? **The whole computer in v1** (decided 3; toolchains read from many places), a stricter
+  read choice later.
+- **D28. Package caches**: private per sandbox, shared and writable, or shared and read only? **Private per
+  sandbox**, the user's shared caches readable.
+- **D29. The keychain and secret service**, reachable for the agent's own login? **Reachable, listed as a gap**:
+  blocking it stops Claude Code from signing in on macOS.
+- **D30. A blocked write**: a notice with a link to the settings, a card that adds the folder, or nothing? **A notice
+  and a link** for outside text, never a card ([why](external-sandbox.md#when-something-is-blocked)); see D4 for a
+  bot's own work.
+- **D31. A private `TMPDIR` per thread?** **Yes**, `/tmp` still writable.
+- **D32. Windows no-bot own folders**: move them out of the data folder (on every OS), or make them `Partial` on
+  Windows? **Move them, on every OS.**
+- **D33. Who may change a bot's sandbox**: only the user's clients, or also the `manage` tools and MCP apps? **Only
+  the user's clients** (decided for the switch of outside apps' threads; built so for the whole section, the
+  maintainer can change the rest).
+- **D34. The network allowlist's defaults**, when it comes: the agent's API, registries the user turns on,
+  `github.com`? **Yes**, plus the domains the user adds. Not built so: the list starts empty beside the model's domains,
+  since the card adds what a bot needs, and `github.com` is also a way to send data out. Still open.
 
-| Computer | Building the rules | Starting `true` sandboxed | Starting `true` plain |
-| --- | --- | --- | --- |
-| Mac mini, macOS 27.2.1 | 0.11 ms | 6.6 ms | 0.6 ms |
-| Ubuntu 22.04 VM, Linux 5.15, bubblewrap 0.6 | 0.06 ms | 1.5 ms | 0.14 ms |
-| Ubuntu 22.04 VM, Linux 5.15, Landlock ABI 1 (before bubblewrap) | 0.36 ms | 0.47 ms | 0.21 ms |
-| Ubuntu 24.04 VM, Linux 6.8, Landlock ABI 4 (`bwrap` missing, or installed and refused by AppArmor) | 0.23–0.27 ms | 0.23–0.80 ms | 0.12–0.31 ms |
-| Windows 11 26H2 ARM64 VM (build 26300.9974), MXC, the crate's x64 build under Prism | (inside the start) | 93–96 ms (`cmd /c exit 0`, helper start included) | 52–55 ms (same helper, unsandboxed) |
+## 3a. The field and writable folders
 
-On Windows the sandbox adds about 40 ms per start (the spike's `spawn` call alone took 20–40 ms warm, 85–130 ms
-for the first ones), not 1–6 ms: fine for an agent that starts once per session, measured under x64 emulation in a
-VM, so a native ARM64 or x64 build on real hardware should be faster. The Windows test's bound is
-sandboxed < plain + 200 ms.
+The owner's ask: a per-bot setting that lets a bot work (Bypass included) while it can only change the folders it
+was given.
 
-The crate isn't published (`publish = false`): only the host depends on it, and `codync-agent` stays free of it, so
-it doesn't have to be on crates.io first. It follows the agent crate's publishing pattern once its API settles.
+**Built** 2026-12-20 on iOS, Android, desktop and the terminal, marked Beta. How it works now, and its limits:
+[a bot's Sandbox setting](../features/codync-sandbox.md#a-bots-sandbox-setting).
 
-### 2. Host integration (next)
+Two ideas of the earlier proposal aren't in the design the maintainer approved and aren't built: a sandbox mark beside
+the bot's name or in the chat header, and marking a custom command or Cursor *unverified* in the section (they can
+be put in the sandbox like any other agent).
 
-**How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
-`codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
-variables, applies the policy to itself (`codync_sandbox::exec`) and runs the program. It goes through the shim
-unchanged (`Spec.command`), the shim itself stays outside, and `codync-agent` needs no sandbox dependency. Whatever
-spawns `sandbox-run` does it from a thread that outlives the agent (an async runtime's worker, a process's main
-thread), never a `spawn_blocking` one: under bubblewrap, `--die-with-parent` kills the tree when that thread ends
-(`codync_sandbox::wrap`'s docs, `bubblewrap_kills_the_tree_when_the_thread_that_spawned_it_ends`). The host
-keeps the `Snapshot` of the locked paths and restores them after each turn and when the agent exits (Linux,
-Windows). On Windows `sandbox-run` doesn't replace itself: it starts the agent in the MXC container, waits and exits
-with its code, and must run in the signed-in user's session (the host does, from its sign-in Run entry).
+## 3b. Network allowlist
 
-**`SandboxProfile`** (host, `host/src/sandbox/`): `Off`, `PlanReadOnly` (plan threads and `/side`, whatever the bot's
-setting), `Bot { writable }` (the bot's setting: its project folders, its own folder, its thread's worktree and the
-project's common `.git`, which `git worktree` writes). The final policy:
+**Built** 2026-12-20 on iOS, Android, desktop and the terminal, in the same Beta section, on macOS and on Linux with
+bubblewrap. How it works now, and its limits: [a bot's network](../features/codync-sandbox.md#a-bots-network).
 
-- writable: the profile's folders + temp folders + the agent's state folders (from its footprint, or the login
-  profile's folder when one is in use);
-- hidden: Codync's data folder, with what the agent needs revealed (the host binary, Codync's Node and installed
-  agents, the bot's own folder, the thread's worktree, the login profile in use, shared memory); `~/.ssh` (but
-  `known_hosts`), `~/.aws`, `~/.azure`, `~/.config/gcloud`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.netrc`,
-  `~/.git-credentials`, `~/.gnupg`, `~/.npmrc`, `~/.pypirc`, browser profiles, macOS keychains other than the
-  login keychain the agents' sign-in needs;
-- locked: in every writable root `.git/hooks`, `.git/config`, `.vscode`, `.idea`, `.mcp.json`, `.envrc` and each
-  agent's project settings (`.claude`, `.codex`, `.gemini`, `.cursor`, `.agents`, `.opencode`…); the agent's own
-  settings and hooks in its state folder; shell rc files; Codync's data folder;
-- env: secret-looking names dropped, the agent's own sign-in variables kept.
+**Why the network is different for Codync.** Codex and Antigravity sandbox each command and keep the agent, with its
+model traffic, outside: turning a command's network off costs them nothing. Codync holds the whole agent tree, as
+Gemini CLI's classic sandbox does: its model traffic is inside, and so are Codync's MCP servers, which call the host
+over loopback HTTP. Codync can't sandbox per command instead: the agent runs its own tools, and Codync never sees a
+command before it runs. In exchange the sandbox covers what per-command sandboxes leave out (the agent's edit tools, MCP
+servers, its own connections), the same for every agent.
 
-**The MCP token.** Codync's MCP servers run inside, so they can't read `~/.codync/token` (it is hidden). The host
-gives each sandboxed session a token of its own in the servers' environment, bound to that bot and allowed only the
-calls those servers make (for a plan thread: the plan tools). With it an agent can't call `updateBot`, turn its
-sandbox off or act as another bot.
+Where the build differs from the earlier proposal:
 
-**Host hardening** (the host is the trusted program outside): every git the host runs gets
-`-c core.hooksPath=/dev/null -c core.fsmonitor=false` (`host/src/git.rs`, and the bot-folder versions, whose
-`.git/no-hooks` was inside a folder the agent writes); `send_file` and `publish_artifact` from a sandboxed bot refuse
-hidden paths; a sandboxed bot's dev servers start under the same policy.
+- The proxy takes HTTP only, no SOCKS5: what honors `ALL_PROXY` takes an HTTP proxy there too.
+- It asks for no credentials: on macOS and under bubblewrap the kernel already lets a tree reach only its own proxy's port.
+- Windows isn't offered, instead of partly: MXC opens all of loopback, where another bot's proxy or any local one
+  would carry the bot out.
+- `hello.sandbox` has no `network` field: each bot's `sandbox.networkUnavailable` says why it can't be limited.
+- Under bubblewrap the listeners inside are made by the helper run again in the tree's network, which hands them out to
+  the helper outside, rather than by a port of Codex's `proxy_routing.rs`.
 
-**Plan threads**: on a computer whose probe is usable, a plan thread runs its agent in its normal mode under
-`PlanReadOnly`; the gate keeps answering requests (outside actions: `git push`, `gh` writes, network writes) but the
-command allow list and the throwaway copy are no longer needed there. On an unsupported computer (Windows before the August 2026 update, Linux
-with neither bubblewrap nor Landlock) the current holds stay (`codync_agent::readonly`), Antigravity no longer picking its `plan` mode.
+## Spikes
 
-**Analytics**: `sandbox_started` (backend, kind: `plan`/`side`/`bot`, support), `sandbox_start_failed` (category),
-`sandbox_lock_restored` (count; Linux), `bot_updated` with `sandbox`; the Antigravity `save_plan` bug keeps a failure
-event and a Bug fixes insight.
+### Agent's own sandbox for plan threads
 
-**Tests**: unit tests for the policy builder; a host e2e with the fake agent writing in a plan thread; an
-`agent-upstream` `plan` scenario where a real agent tries to write (refused) and still calls `save_plan`.
+For D11 (unverified). Inferred from the agents' docs and code, not run. Each agent's native read-only or sandbox mode goes through the
+`plan` scenario before it may hold a plan thread or `/side`:
 
-**Windows, still to do** (what part 4 measured; [the table](#4-windows-built)):
+| Agent | Expected |
+| --- | --- |
+| Codex | Likely passes: read-only covers both its shell and `apply_patch` |
+| Claude Code | Half: its sandbox covers Bash; Edit and Write rely on its plan permission mode |
+| Gemini CLI | Maybe, depending on its sandbox profile |
+| Antigravity | Half: its sandbox covers the terminal only |
+| Goose, pi, Copilot, custom commands | None of their own: Codync's sandbox |
 
-- **The host runs in the signed-in user's session**, never as a service or over SSH (session 0): there PowerShell,
-  and x64 programs on ARM64 Windows, can't start in the container (`STATUS_DLL_INIT_FAILED`). The host already starts
-  from the user's sign-in Run entry; `sandbox-run` must be spawned from it, and `probe()` names the gap when it isn't.
-- **Missing settings read "access denied", not "not found"** (to verify): a locked path that doesn't exist yet is a
-  denied path, so an agent reading its missing project settings (`.claude\settings.json`, `.vscode\…`) gets "access
-  denied". Check each agent still starts, and if one fails, lock those paths through the `Snapshot` instead of a deny.
-- **No links inside the sandbox**: hard links, symlinks and junctions can't be made, even in writable folders, so
-  tools that link (pnpm, `npm link`, a package manager's junctioned `node_modules`) fail under a sandboxed bot. The
-  Sandbox section says so on Windows, from the probe's gaps.
+No native sandbox covers the third-party MCP servers an agent starts; Codync's does.
 
-### 3. Bot Sandbox switch (next)
+### After 3b
 
-`BotConfig.sandbox` (`{enabled, writable}`; default off); `hello` carries the probe (`sandbox: {support, reason}`).
-Bot settings on iOS, Android, desktop and the terminal get a Sandbox section: the switch, the writable folders (the
-bot's project and its own folder, listed and not removable; more can be added), one line "Limits which files the
-bot can change; network isn't limited yet", and the probe's gaps or reason (the switch is disabled when
-unsupported). Threads inherit the bot's setting; plan threads are always read only. The website's pictures and the
-manual follow.
+Measured on 2026-12-20: Claude Code's and Codex's model traffic follows `HTTPS_PROXY`. Still unverified:
 
-### 4. Windows (built)
+- The other agents' model traffic, and their model and sign-in domains (`codync_agent::network`): a `network` scenario in
+  `tools/agent-upstream` (on Model only the agent answers and `curl example.com` is refused).
+- Whether the installed Codex takes `externalSandbox` on `turn/start`.
+- Antigravity's Auto inside Codync's sandbox: does `agy` fall back to asking, or does every command fail? What does
+  the undocumented `AGY_CLI_ALLOW_AUTO_AGENT_MODE_WITHOUT_SANDBOX` (found in its binary's strings) do, and does it
+  plus `enableTerminalSandbox=false` turn its sandbox off the way `GEMINI_SANDBOX=false` does for Gemini?
+- Gemini CLI with `security.toolSandboxing` on inside Codync's sandbox; if it breaks, a way to override it from
+  outside, or a note in the Bot settings, and a row on its [upstream page](../upstream-agents/gemini-cli.md).
+- Whether MXC fails to start with an empty card reader (Codex now skips drives with no media).
 
-`src/windows.rs` (MXC request, probe, `exec`), `src/mxc_rules.rs` (`Policy` → MXC's path lists),
-`src/restore_windows.rs` (locked paths put back), ported from Codex's `codex-rs/mxc-sandbox` at `6837a0f9`
-(`vendor/codex/UPSTREAM.md`) on the published `mxc-sdk` 1.2.0 (MIT; MXC's docs read at `microsoft/mxc` `3652dae`).
+## Parked
 
-**How it starts.** MXC starts the tree inside its own process and keeps the job object (kill-on-close) there, so
-there is no command line to prefix: `wrap` fails on Windows, and the helper calls `exec`, which starts the program
-in the container with the helper's stdio, folder and environment (minus the filtered variables), waits and exits
-with its code. Killing the helper kills the tree (measured). Part 2's `codync-host sandbox-run` is that helper; it
-needs the host to run in the signed-in user's session (below).
+### Reviewing outside pull requests without a VM
 
-What MXC offers, and how the `Policy` maps onto it (sources: **docs** = MXC's `docs/schema.md` and
-`docs/backends/process-container/`; **Codex** = `codex-rs/mxc-sandbox`; **VM** = measured in the Windows VM, Windows
-11 26H2 ARM64 build 26300.9974, the crate's x64 build under Prism; **inferred** = neither says):
+Parked on 2026-12-17 (decided 12); kept as it was.
 
-| Policy | MXC | How it behaves | Source |
-| --- | --- | --- | --- |
-| Readable everywhere | `readonlyPaths` on each local drive's root (fixed, removable, RAM disk; `GetLogicalDrives`) | ProcessContainer is an allowlist; a read-only volume root covers everything under it, a writable one wouldn't. Network drives aren't readable unless named (as Codex: a dead share would stall the start) | docs (volume roots, upward traversal), Codex, VM |
-| `writable` | `readwritePaths` | Writes inside work; outside fail by any path (`..`, a junction) | docs, VM |
-| `locked`, existing, inside a writable root | `readonlyPaths` (the more specific path wins) | Appending, deleting and recreating, renaming the locked path itself, a hard link to it: all refused | Codex (carveouts), VM |
-| `locked`, missing, its folder exists | `deniedPaths` on it | Creating it, or moving a folder in under its name, is refused (a read-only rule on a missing path does nothing). The tree can't read it either, even if something outside makes it later, and reading it answers "access denied", not "not found" (part 2 checks the agents start with their missing settings denied) | VM |
-| `locked`, a folder above it missing, or renamed away | none: `Snapshot` puts it back after each turn | A rule follows the folder that existed at the start: `ren .git g`, then a new `.git\hooks\pre-commit`, works. Denying the missing folder instead would refuse `git init` where `.git\hooks` is locked. A locked path holding a junction or symlink fails the wrap: the restore couldn't make it again | VM |
-| `hidden` | `deniedPaths` (at its first missing part when it doesn't exist yet; a denied path whose folder is missing fails the start with `0x80070003`) | Unreadable, also when made later outside; `dir` of it fails; a locked path inside stays denied | docs (`PSE_SUPPORT_FS_DENY`), VM |
-| `hidden` inside a writable root (a folder revealed between them too) | refused (`Unenforceable`) | Renaming a folder above it takes the rule along and the contents become readable (`ren a b & type b\keys\id` printed the key), and a read can't be undone | VM |
-| `readable` (revealed in a hidden folder) | `readonlyPaths` | Readable; a writable path inside a denied one is too | docs (writable), VM (read-only) |
-| Junctions, symlinks, hard links | (not in the policy) | The sandboxed tree can't make any of them, even between two files of its writable roots (`mklink /J` and `/H`: access denied; `mklink`, `/D`: not enough privilege): tools that link (pnpm, `npm link`) fail | VM |
-| `Network::Off` | egress, ingress and host loopback `deny` | No connection: loopback and the LAN (the VM to the Mac) both fail (`curl` exit 7). Name lookups not measured (the VM has no internet) | docs, Codex, VM |
-| `Network::On` | egress, ingress and host loopback `allow` | Connections work (loopback and the LAN measured). ICMP doesn't: `ping` fails inside ("Unable to contact IP driver") | docs, VM |
-| `env` | the request's `environment` (the helper's, minus filtered names) | Dropped names don't arrive. `SystemRoot` and `LOCALAPPDATA` must be in it (MXC refuses otherwise; PSEC may point `LOCALAPPDATA` into the container's profile) | docs, VM |
-| The whole tree | job object, kill-on-close, owned by the helper | Children and grandchildren are inside; killing the helper ends them | docs (SDK source), Codex, VM |
-| UI | `ui.disable: false`, desktop isolation, clipboard and input injection blocked | As Codex: PowerShell needs Win32k to start | Codex, docs |
-| Long runs | no `timeoutMs` | The SDK's default is no timeout (0 → infinite) | SDK source |
+Today an outside pull request is normally only read, and the code of one the maintainer names to be merged itself runs
+only in the `codync-untrusted` VM until they approve it for their Mac ([running outside
+code](../guides/security-check.md#running-outside-code)); that stays the rule. Proposed for macOS, needing a
+feasibility prototype first:
 
-Gaps (`Support::Partial`): locked paths whose folder is renamed away or doesn't exist yet are put back, not refused;
-links can't be made, even inside writable folders; and, only when the host runs without a signed-in desktop (session 0: a service, SSH), programs that need one can't
-start in the container (`STATUS_DLL_INIT_FAILED`): PowerShell, and x64 programs on ARM64 Windows (`cmd.exe`, `curl`
-and other native tools run). From the user's session all of them start (VM). `Unsupported`: the SDK's probe finds no
-process-container API, or none that can deny paths, with the reason "needs Windows 11 24H2 or 25H2 with the August
-2026 update or later" (inferred from the SDK's probe: no older Windows was at hand).
-
-**Escape tests** (`tests/escapes_windows.rs`, `cmd.exe` scripts; the test binary runs itself as the helper and,
-inside the sandbox, as a delay): the project is writable; outside isn't (also through `..`, a junction can't be
-made); a grandchild is inside; git hooks (new, overwritten, the folder removed and remade, renamed away) and
-`.git\config` (appended, deleted and remade, a hard link) stay as they were; renaming `.git` away is undone;
-`.claude` can't be made (directly or by moving a folder in), `.vscode\tasks.json` is undone; hidden paths can't be
-read but revealed ones can; a hidden path inside a writable root is refused; secret variables don't arrive; hidden
-paths made after the start stay hidden (inside a revealed folder too); a locked file in a hidden folder stays hidden;
-killing the helper kills the tree; network off and on; setup time. They skip with the probe's reason where MXC
-can't run (`CODYNC_TEST_MXC=1` makes that a failure). `restore_windows`'s unit tests (a folder or the locked path
-swapped for a junction is replaced, not followed) run on any Windows, MXC or not. All pass in the VM from the
-signed-in session (2026-12-13).
-How to run them there: cross-build on the Mac (`cargo test -p codync-sandbox --target x86_64-pc-windows-gnu
---no-run`, [Windows cross-check](../guides/windows-testing.md)), copy `escapes_windows-*.exe` in, and start it with
-`schtasks /it` (over SSH it runs in session 0, where the x64 test binary itself can't start in the container).
-
-**MXC's telemetry.** `mxc-sdk` sends four Required events to Microsoft (execution start and end, failure category,
-process exit) from Windows *release* builds that embed its signed telemetry component, which its build script does
-when `MXC_TELEMETRY_COMPONENT_PATH` is unset; no Codync setting can turn them off at run time. Debug builds (tests)
-never route. The repository's `.cargo/config.toml` sets `MXC_TELEMETRY_COMPONENT_PATH` to an empty value, so no build
-of it (CI, the desktop app's host, a worktree) sends them: decided off by the owner (2026-12-13). Not yet checked in
-a Windows release build: none links the crate before part 2.
+- The reviewing agent stays in the ordinary sandbox (it keeps its own sign-in in the keychain). Every run of the pull
+  request's code goes through a wrapper (a future `codync-host sandbox-run` profile for untrusted code: keychain
+  blocked, every agent's and tool's token files hidden, secret variables dropped, network through the allowlist,
+  loopback only to the ports needed), and the review workflow or script forces it.
+- iOS Simulator apps can't be held by Seatbelt (system services launch them, and they run as the user), so they run
+  under a dedicated macOS user with no tokens.
+- Optional: Claude Code signs in with its official `claude setup-token` (`CLAUDE_CODE_OAUTH_TOKEN`), so the reviewing
+  agent can have the keychain blocked too.
+- What remains: kernel and Seatbelt bugs, and the home folder's permissions toward the second user.
+- Alternative: a macOS VM (Tart).

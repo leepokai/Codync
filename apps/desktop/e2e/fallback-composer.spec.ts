@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { signedOutBot } from './fallback-bot.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, standInAgent, workAgent, workBot } from './sandbox.ts'
+import { api, attach, openDetails, standInAgent, taskRow, workAgent, workBot } from './sandbox.ts'
 
 type Bot = { backend: string; status?: string; model: string | null; agentStep?: unknown; fallbacks: { backend: string; model: string | null }[] }
 
@@ -114,7 +114,7 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
 
     await page.locator('.roster-row', { hasText: name }).click()
     const details = await openDetails(page, 'Details')
-    await details.locator('.work-row[data-work-status]', { hasText: 'On a step' }).locator('.work-row-open').click()
+    await taskRow(details, 'On a step').locator('.work-row-open').click()
     const thread = details.locator('.thread-chat')
     const chip = thread.locator('.composer-toolbar .thread-option[title="Model"]')
     await expect(chip.locator('.model-picker-mark')).toBeVisible()

@@ -4,8 +4,8 @@
 // "ok" to anything without one (titles, summaries).
 
 // The shell tool's name in each agent's tool list (Claude Code's Bash, Codex's exec_command, Hermes's terminal,
-// Grok's run_terminal_command, Antigravity's run_command, ...).
-const SHELL = /^(bash|shell|shell_command|exec_command|run_shell_command|run_terminal_cmd|run_terminal_command|terminal|execute|exec|run_command)$/i;
+// Grok's run_terminal_command, Antigravity's run_command, Cline's run_commands, ...).
+const SHELL = /^(bash|shell|shell_command|exec_command|run_shell_command|run_terminal_cmd|run_terminal_command|terminal|execute|exec|run_command|run_commands)$/i;
 
 /** The mark of the scenario `name`, which its messages start with. */
 export const markOf = (name) => `CODYNC-${name.toUpperCase()}`;
@@ -33,7 +33,7 @@ export function toolResult(after) {
 export function shellCall(request, command, extra = {}) {
   const tool = (request.tools ?? []).find((t) => SHELL.test(t.function.name));
   if (!tool) return { content: `no shell tool among ${(request.tools ?? []).map((t) => t.function.name).join(", ")}` };
-  return call(tool, { ...shellArguments(tool.function.parameters, request, command), ...extra });
+  return call(tool, { ...shellArguments(tool.function, request, command), ...extra });
 }
 
 /** A call of the first offered tool whose name matches `name`, with `args`, or a reply saying there is none. */
@@ -51,18 +51,24 @@ function ownFields(schema) {
 }
 
 /** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
- * agent's way to its MCP tools (OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's `xd://` devices or `eval` session tools).
- * Grok's `use_tool` and Antigravity's `call_mcp_tool` aren't followed yet. */
+ * agent's way to its MCP tools (Antigravity's `call_mcp_tool`, OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's
+ * `xd://` devices, `eval` session tools or `eval` namespaces). Grok's `use_tool` isn't followed yet. */
 export function mcpCall(request, server, tool, args) {
   const direct = toolCall(request, new RegExp(`${tool}$`, "u"), args);
   if (direct.toolCalls) return direct;
   const tools = (request.tools ?? []).map((t) => t.function);
+  // Antigravity lists them behind its own `call_mcp_tool`.
+  if (tools.some((t) => t.name === "call_mcp_tool")) return toolCall(request, /^call_mcp_tool$/u, { ServerName: server, ToolName: tool, Arguments: args });
   const system = systemText(request);
-  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && system.includes(`- ${server} (`)) {
+  // OpenCode's Code Mode catalog lists each MCP server as a namespace line: `- memory (4 tools, none shown)` up to
+  // 2.5, a bare `- memory` (or `- memory // what it is`) since 2.6.
+  if (tools.some((t) => t.name === "execute") && system.includes("# Code Mode") && new RegExp(`^- ${server}(?: |$)`, "mu").test(system)) {
     return toolCall(request, /^execute$/u, { code: `return await tools.${server}.${tool}(${JSON.stringify(args)});` });
   }
   const hermes = tools.find((t) => t.name === "tool_search")?.description?.match(new RegExp(`mcp__\\w+?__${tool}`, "u"))?.[0];
   if (hermes && tools.some((t) => t.name === "tool_call")) return toolCall(request, /^tool_call$/u, { calls: [{ name: hermes, arguments: args }] });
+  // Qwen Code's deferred tools: `tool_call` with one tool's name and arguments, once `tool_search` showed its schema.
+  if (namedBridge(request)) return toolCall(request, /^tool_call$/u, { name: `mcp__${server}__${tool}`, arguments: args });
   const device = system.match(new RegExp(`xd://(mcp__\\w*${tool})`, "u"))?.[1];
   if (device && tools.some((t) => t.name === "write")) {
     return toolCall(request, /^write$/u, { i: `Calling ${tool}`, path: `xd://${device}`, content: JSON.stringify(args) });
@@ -72,7 +78,21 @@ export function mcpCall(request, server, tool, args) {
   if (session) {
     return toolCall(request, /^eval$/u, { language: "js", title: `Calling ${tool}`, code: `return await tool.${session}(${JSON.stringify(args)});` });
   }
+  // Since 19.8.2 a server with more than 12 tools is one of `eval`'s namespaces, its tools not listed by name:
+  // `- \`chat\`: … → help://eval/chat`, called as `await chat.<name>(args)`.
+  const evalDocs = tools.find((t) => t.name === "eval")?.description ?? "";
+  if (new RegExp(`^- \`${server}\`.*help://eval/${server}$`, "mu").test(evalDocs)) {
+    return toolCall(request, /^eval$/u, { language: "js", title: `Calling ${tool}`, code: `return await ${server}.${tool}(${JSON.stringify(args)});` });
+  }
   return direct;
+}
+
+/** Whether `request` offers Qwen Code's bridge to deferred tools: `tool_search`, then `tool_call` by name (Hermes's
+ * takes a list of `calls` instead). */
+export function namedBridge(request) {
+  const tools = (request.tools ?? []).map((t) => t.function);
+  const bridge = tools.find((t) => t.name === "tool_call")?.parameters?.properties ?? {};
+  return tools.some((t) => t.name === "tool_search") && "name" in bridge && "arguments" in bridge;
 }
 
 const systemText = (request) => request.messages.filter((m) => m.role === "system").map((m) => textOf(m.content)).join("\n");
@@ -80,10 +100,12 @@ const systemText = (request) => request.messages.filter((m) => m.role === "syste
 const call = (tool, args) => ({ toolCalls: [{ name: tool.function.name, arguments: JSON.stringify(args), ...(tool.namespace ? { namespace: tool.namespace } : {}) }] });
 
 /** The command in whatever argument the tool's schema names, asking to leave the sandbox where the tool can. */
-function shellArguments(schema, request, command) {
+function shellArguments({ name, parameters: schema }, request, command) {
   const props = schema?.properties ?? {};
   const key = ["command", "cmd", "commands", "CommandLine"].find((k) => k in props) ?? Object.keys(props)[0];
-  const args = { ...ownFields(schema), [key]: props[key]?.type === "array" ? ["bash", "-lc", command] : command };
+  // An array is one command line (Codex), except a list of commands (Cline's run_commands).
+  const array = name === "run_commands" ? [command] : ["bash", "-lc", command];
+  const args = { ...ownFields(schema), [key]: props[key]?.type === "array" ? array : command };
   if ("description" in props) args.description = "Run the scenario's command";
   // Codex and DeepSeek Harness run commands in a sandbox where writing asks nothing: leaving it (Codex's
   // require_escalated, DeepSeek Harness's widest sandbox, its enum's last value) is what asks the user.

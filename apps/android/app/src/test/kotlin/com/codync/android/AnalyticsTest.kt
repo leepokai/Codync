@@ -35,6 +35,8 @@ class AnalyticsTest {
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))
         assertEquals("""{"outcome":"failed","error":"load"}""", json(AnalyticsEvent.VoiceNotePlayed(VoiceNoteFailure.Load)))
+        assertEquals("dictation_sound_late", AnalyticsEvent.DictationSoundLate(900).name)
+        assertEquals("""{"delay_ms":900,"pill_shown":true}""", json(AnalyticsEvent.DictationSoundLate(900)))
         assertEquals("share_sent", AnalyticsEvent.ShareSent(ShareOutcome.Sent, 0, true, false).name)
         assertEquals("""{"outcome":"queued","files":0,"text":true,"recent":true}""", json(AnalyticsEvent.ShareSent(ShareOutcome.Queued, 0, true, true)))
         assertEquals("""{"outcome":"failed","error":"read","files":2,"text":false,"recent":false}""",
@@ -43,6 +45,15 @@ class AnalyticsTest {
         assertEquals("""{"from":"field","files":1,"outcome":"attached"}""", json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Field, 1)))
         assertEquals("""{"from":"menu","files":0,"outcome":"failed","error":"unreadable"}""",
             json(AnalyticsEvent.ComposerFilesPasted(PasteFrom.Menu, 0, PasteFailure.Unreadable)))
+        assertEquals("composer_camera_opened", AnalyticsEvent.ComposerCameraOpened.name)
+        assertEquals("{}", json(AnalyticsEvent.ComposerCameraOpened))
+        assertEquals("composer_camera_closed", AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back).name)
+        assertEquals("""{"outcome":"attached","lens":"back"}""",
+            json(AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Attached), CameraLens.Back)))
+        assertEquals("""{"outcome":"failed","lens":"front","error":"too_large"}""",
+            json(AnalyticsEvent.ComposerCameraClosed(CameraEnding(CameraOutcome.Failed, CameraFailure.TooLarge), CameraLens.Front)))
+        assertEquals("plan_unavailable", AnalyticsEvent.PlanUnavailable("agent", PlanUnavailableAt.Menu).name)
+        assertEquals("""{"reason":"temp_folder","at":"command"}""", json(AnalyticsEvent.PlanUnavailable("temp_folder", PlanUnavailableAt.Command)))
         assertEquals("draft_files_restore_failed", AnalyticsEvent.DraftFilesRestoreFailed(2).name)
         assertEquals("""{"files":2}""", json(AnalyticsEvent.DraftFilesRestoreFailed(2)))
         assertEquals("review_requested", AnalyticsEvent.ReviewRequested(5).name)
@@ -99,6 +110,31 @@ class AnalyticsTest {
         assertEquals(PairingFailure.Timeout, PairingFailure.of(IOException("Late", java.net.SocketTimeoutException())))
         assertEquals(PairingFailure.Unreachable, PairingFailure.of(IOException("Offline")))
         assertEquals(PairingFailure.Other, PairingFailure.of(IllegalArgumentException("Use Start over")))
+        assertEquals(PairingFailure.Unauthorized, PairingFailure.of(SecurityException("This computer's identity changed.")))
+    }
+
+    @Test fun `a pairing that failed as other says what it ran into, as on the iPhone`() {
+        fun json(error: Throwable) = JsonObject(AnalyticsEvent.PairingFailed.of(error).properties).toString()
+        assertEquals("""{"reason":"other","cause":"no_direct_address"}""", json(PairingStop(PairingCause.NoDirectAddress, "No address")))
+        assertEquals("""{"reason":"other","cause":"no_certificate"}""", json(PairingStop(PairingCause.NoCertificate, "Offline")))
+        assertEquals("""{"reason":"other","cause":"short_code_needs_account"}""", json(PairingStop(PairingCause.ShortCodeNeedsAccount, "Sign in")))
+        assertEquals("""{"reason":"other","cause":"cloud"}""", json(CloudError(404, "notFound")))
+        assertEquals("""{"reason":"other","cause":"host"}""", json(HostError(500, "Broken")))
+        assertEquals("""{"reason":"other","cause":"decode"}""", json(kotlinx.serialization.SerializationException("Bad JSON")))
+        assertEquals("""{"reason":"other","cause":"other"}""", json(IllegalStateException("Odd")))
+        // Other reasons carry no cause.
+        assertEquals("""{"reason":"unreachable"}""", json(IOException("Offline")))
+    }
+
+    @Test fun `a sign-in error says what it ran into, never its text`() {
+        assertEquals(SignInCause.Provider, SignInCause.of(IllegalStateException("access_denied"), provider = true, answered = false))
+        assertEquals(SignInCause.Network, SignInCause.of(RuntimeException("Failed", java.net.UnknownHostException()), provider = false, answered = false))
+        assertEquals(SignInCause.Refused, SignInCause.of(null, provider = false, answered = true))
+        assertEquals(SignInCause.Other, SignInCause.of(null, provider = false, answered = false))
+        assertEquals("""{"provider":"google","reason":"error","cause":"refused"}""",
+            JsonObject(AnalyticsEvent.SignInFailed(SignInProvider.Google, SignInFailure.Error, SignInCause.Refused).properties).toString())
+        assertEquals("""{"provider":"google","reason":"cancelled"}""",
+            JsonObject(AnalyticsEvent.SignInFailed(SignInProvider.Google, SignInFailure.Cancelled).properties).toString())
     }
 
     @Test fun `a refused Boat key is told apart from a save that failed`() {

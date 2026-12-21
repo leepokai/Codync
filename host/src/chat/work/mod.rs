@@ -6,8 +6,8 @@
 //! process, session and transcript, because everything a running turn touches is keyed by bot id. Its memory is its
 //! bot's (`BotConfig::as_owner`). It starts in a new session of its own with its task's message, never told the chat;
 //! its instructions depend on where the task came from (`chat::context::render`). [`dispatch`] gives waiting tasks to
-//! threads, up to the bot's `maxThreads`; a thread's last message of a turn is its task's result and goes back as a turn
-//! in the bot's chat (`Cmd::TaskReport`). A routine run and another bot's request are tasks too ([`sources`]): their
+//! threads, up to the bot's `maxThreads`; a thread's last message of a turn is its task's result and goes back to the bot's
+//! side of their conversation, whose conclusion reaches the chat (`team::conclusion`). A routine run and another bot's request are tasks too ([`sources`]): their
 //! result goes to the chat as the routine's message, or to the asking bot as its reply. No client lists a thread bot:
 //! they see `work` on the bot and fetch a thread's transcript by id.
 //!
@@ -25,6 +25,7 @@ mod dispatch;
 pub mod external;
 mod fill;
 mod leftovers;
+pub mod level;
 mod overlap;
 pub mod peer;
 mod phase;
@@ -35,7 +36,6 @@ mod prompts;
 pub mod pull;
 mod recall;
 mod rename;
-pub mod reply;
 mod seen;
 mod sources;
 mod steer;
@@ -47,16 +47,17 @@ mod thread;
 mod thread_chain;
 mod thread_model;
 mod thread_options;
+pub mod thread_reply;
 mod tools;
 mod watch;
 mod worktree;
 
 pub use dispatch::{Wait, as_side, dispatch};
 pub use prompts::Writer;
-pub use prompts::{BRIEF, EACH_TURN, asked, in_thread, relayed, report_notice, report_prompt};
+pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_prompt, report_words};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
-pub use sources::{access_of, add_routine, add_thread, routines_changed, source_of};
+pub use sources::{access_of, add_routine, add_thread, ceiling_of, routines_changed, source_of};
 pub use steer::{Steer, cut_in, drop_task, first, retry, start_anyway, stop};
 #[cfg(test)]
 pub use tasks::put_working_for_test;
@@ -64,17 +65,21 @@ pub use tasks::{
     Approval, FromGroup, Kind, Model, Origin, Setup, Source, Status, doing, lines, outside, reporting, waiting_threads,
     wire, working_threads,
 };
-pub use tasks::{rewrite_approvals, task_title, thread_of_task, thread_works};
-pub use tell::{Passed, tell_choice};
+pub use tasks::{rewrite_approvals, task_title, thread_ended_by, thread_of_task, thread_works, threads_working};
+pub use tell::{Passed, TASK_ENDED, conclude, tell_choice};
 pub use thread::{
     Refused as ThreadRefused, heard, message, picked_up, rest, thread as thread_of, unhear, users_words, wake, went_on,
     written,
 };
 pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as set_thread_model, switch_back};
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
-pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, thread_may, tools};
+#[cfg(test)]
+pub use tools::thread_may;
+pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
-pub use worktree::{Worktree, enter as enter_worktree, in_repo, is_worktree};
+pub use worktree::{
+    Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
+};
 
 use crate::LockExt;
 use crate::agent::bot::Cmd;
@@ -123,6 +128,16 @@ pub struct Report {
     /// What the user wrote to its thread since its last report, word for word: not the thread's words.
     #[serde(default)]
     pub told: Vec<String>,
+    /// The carried level of the turn that wrote this report (`docs/plans/trust-domains.md`): none for this computer's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<crate::access::Level>,
+}
+
+impl Report {
+    /// The ceiling the bot's chat turn for this report runs under (`Allow` when none).
+    pub fn access(&self) -> codync_network::Access {
+        self.level.map_or(codync_network::Access::Allow, crate::access::Level::ceiling)
+    }
 }
 
 /// How a thread's turn ended (from its actor).
@@ -220,11 +235,12 @@ pub struct Work {
     overlap_busy: AtomicBool,
     /// (task, stage) whose failure to look for a conflict was reported (`overlap`).
     overlap_failures: Mutex<HashSet<(String, overlap::Stage)>>,
-    /// Thread → the question of its bot's it hasn't answered (`reply`). Gone with the host process: an answer that
-    /// comes after a restart is the thread's report's.
-    replies: Mutex<HashMap<String, reply::Pending>>,
-    /// Thread → its question that waits for the answer: to its bot (`ask_chat`) or another thread (`peer`).
-    questions: Mutex<HashMap<String, ask_chat::Waiting>>,
+    /// Thread → its newest question to its bot that waits for the answer (`ask_chat`).
+    questions: Mutex<HashMap<String, ask_chat::Question>>,
+    /// Threads whose turn the host stops because it hung instead of reporting (`watch`), until it ended.
+    hung: Mutex<HashSet<String>>,
+    /// Thread → its `message_bot` requests that wait for their answer (`thread_reply`).
+    bot_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
     /// Bot → the header rings its `work` last carried (`plan_ring`).
@@ -234,6 +250,11 @@ pub struct Work {
 impl Work {
     pub fn answering(&self, bot: &str, hops: u8) {
         self.chain.locked().insert(bot.to_owned(), hops);
+    }
+
+    /// `thread` is `hops` into its chain, or further when it already was.
+    fn carry(&self, thread: &str, hops: u8) {
+        self.chain.locked().entry(thread.to_owned()).and_modify(|at| *at = (*at).max(hops)).or_insert(hops);
     }
 
     /// `bot`'s report turn in a group ended (`chat::group::speak`): a task it adds from now on starts a chain.
@@ -248,17 +269,29 @@ impl Work {
 
 /// Whether the host message `data` waits for the running turn to end rather than stop it.
 pub fn never_interrupts(data: &Value) -> bool {
-    peer::from_thread(data) || data[overlap::FIELD] == true
+    data[tell::CONCLUDED] == true || data[overlap::FIELD] == true
 }
 
 /// The hop that work `bot`'s running turn adds, or has go on, takes in its chain (work that goes on in a row with no
 /// message of the user's in between: a report's turn adding the next task, or telling an ended thread to go on). Near
 /// the usage limit of `bot`'s agent or the one its threads start on, the chain pauses (`limit`): the user gets the
-/// Continue notice in `chat` and the bot [`limit::PAUSED`].
-fn next_hop(hub: &Hub, bot: &BotConfig, chat: &str, turn: &str) -> Result<u8, &'static str> {
+/// Continue notice in `chat` and the bot [`limit::PAUSED`]. Past `bot`'s brake on rounds (`limit::rounds`), refused.
+fn next_hop(hub: &Hub, bot: &BotConfig, chat: &str, turn: &str) -> Result<u8, Brake> {
     use crate::chat::team::limit;
-    let hops = limit::brake(hub, chat, turn, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])?;
-    Ok(hops.saturating_add(1))
+    let hops = limit::brake(hub, chat, turn, limit::Via::Work, [bot, &crate::agent::fallback::threads(bot)])
+        .map_err(Brake::Usage)?
+        .saturating_add(1);
+    limit::rounds(hub, bot, hops).map_err(Brake::Rounds)?;
+    Ok(hops)
+}
+
+/// Why work couldn't take one more hop ([`next_hop`]).
+#[derive(Debug)]
+enum Brake {
+    /// The chain paused near the usage limit.
+    Usage(&'static str),
+    /// It went as far as the bot's brake on rounds.
+    Rounds(String),
 }
 
 /// Whether a task `bot` added from group `group` hasn't ended.
@@ -273,53 +306,83 @@ pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
 pub fn of(store: &Store, bot: &str) -> Vec<BotConfig> {
-    let rows = store.thread_bots().unwrap_or_else(|error| {
+    let rows = store.thread_bots_of(bot).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't list threads");
         Vec::new()
     });
-    let mut threads: Vec<BotConfig> =
-        rows.into_iter().map(|r| r.config).filter(|c| c.in_box() && c.thread_of.as_deref() == Some(bot)).collect();
+    let mut threads: Vec<BotConfig> = rows.into_iter().map(|r| r.config).filter(BotConfig::in_box).collect();
     threads.sort_by_key(|c| c.created_at);
     threads
 }
 
-/// What `thread`, one of bot `cfg`'s, takes from it as it is now: computer use and Manage the team, only while the
-/// bot has them, and its memory switches; and, unless the thread keeps its own (`tasks::own_of`), its threads' mode,
-/// Fast mode (on the agent they run on only) and when its chats are summarized (`fallback::threads`: Thread settings'
-/// where set, else the bot's; `tasks`: the bot's box).
-fn follow(cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
+/// What `thread`, one of bot `cfg`'s, takes from it as it is now: the chain behind its head (what it was started on or
+/// switched to, else the bot's own; `fallback::chain`), with Thread settings on the threads' own; computer use and
+/// Manage the team, only while the bot has them, its memory switches, Compact while idle and Keep the cache warm; and,
+/// unless the thread keeps its own (`tasks::own_of`), its threads' mode, Fast mode (on the agent they run on only) and
+/// when its chats are summarized (`fallback::threads`: Thread settings' where set, else the bot's; `tasks`: the bot's
+/// box).
+fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig) {
     thread.computer = cfg.computer;
     thread.manage_team = cfg.manage_team;
+    thread.agent_messaging = cfg.agent_messaging;
     thread.harness_memory = cfg.harness_memory;
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
+    thread.idle_compaction = cfg.idle_compaction;
+    thread.cache_warming = cfg.cache_warming;
     let chain = crate::agent::fallback::threads(cfg);
     let own = tasks::own_of(tasks, &thread.id);
+    crate::agent::fallback::chain::follow(thread, &chain);
+    plan::hold_fallbacks(store, thread);
     thread.compaction = own.compaction.unwrap_or(chain.compaction);
     thread.fast_mode = own.fast_mode.unwrap_or(chain.fast_mode && thread.backend == chain.backend);
     thread.mode = tasks::approval_of(cfg, tasks, thread).mode;
 }
 
-/// `cfg`'s fallbacks, computer use, Manage the team, compaction, memory switches or mode changed: its threads fall back the same way
-/// from their next agent on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
+/// Thread `was`, which no actor runs, as `follow` gave it chain `now`: the fallback its main session is on (`from`)
+/// with the thread it leaves for, when `now` no longer has that step.
+fn lost(store: &Store, was: &BotConfig, now: &BotConfig) -> Option<(BotConfig, BotConfig)> {
+    let step = crate::agent::bot::lost_step(store, was, now)?;
+    Some((crate::agent::fallback::effective(was, step), now.clone()))
+}
+
+/// Each thread `lost` found goes back to its head as a switch while no actor runs does (`thread_model::switch`):
+/// the agent it left doesn't reopen another's session, and its next message carries the conversation. Outside the
+/// emit lock, which writing the handoff's line takes.
+fn hand_off_lost(hub: &Hub, lost: Vec<(BotConfig, BotConfig)>) {
+    for (from, to) in lost {
+        let session = hub.store.bot(&to.id).ok().flatten().and_then(|row| row.session_id);
+        let left = crate::agent::bot::leave_fallback(hub, &to)
+            .and_then(|()| crate::agent::bot::owe_switch(hub, &from, &to, session));
+        if let Err(error) = left {
+            tracing::warn!(thread = %to.id, error = format!("{error:#}"), "couldn't move a thread off a fallback it lost");
+        }
+    }
+}
+
+/// `cfg`'s own agent, login, command or model, fallbacks, computer use, Manage the team, the agent's own session
+/// messaging, compaction, memory switches or mode changed: its threads fall back the same way from their next agent
+/// on, as the bot does, and take the rest from it (`follow`; a running turn switches mode right
 /// away where the agent can, see `Cmd::Reconfigure`). Under the box's lock, which a new or reopened thread is saved under
 /// as the bot then reads, so none misses this change; read, saved and sent under one lock, so nothing a thread saves
 /// meanwhile is lost and a later change reaches it after this one.
 pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
     let _boxes = hub.work.boxes.locked();
-    let _g = hub.emit_lock.locked();
+    let g = hub.emit_lock.locked();
     // The bot as saved now, not as this caller saved it: two changes at once reach the threads in the order they
     // were saved, the later one last.
     let saved = hub.store.bot(&cfg.id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
     let cfg = saved.as_ref().unwrap_or(cfg);
     let mut threads = of(&hub.store, &cfg.id);
     let tasks = tasks::load(&hub.store, &cfg.id);
-    // Each thread's chain is its head (what it was started on or switched to, else the bot's own) with the bot's
-    // chain behind it (`fallback::chain`): with Thread settings on the threads' own.
-    let chain = crate::agent::fallback::threads(cfg);
+    let mut lost_steps = Vec::new();
     for thread in &mut threads {
-        crate::agent::fallback::chain::follow(thread, &chain);
-        follow(cfg, &tasks, thread);
+        let was = thread.clone();
+        follow(&hub.store, cfg, &tasks, thread);
+        // A running thread moves off it itself (`Cmd::Reconfigure`).
+        if !hub.has_actor(&thread.id) {
+            lost_steps.extend(lost(&hub.store, &was, thread));
+        }
     }
     if let Err(error) = hub.store.save_bots(&threads) {
         tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't give its threads the bot's settings");
@@ -332,18 +395,24 @@ pub fn bot_changed(hub: &Hub, cfg: &BotConfig) {
             tracing::warn!(thread = %id, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         }
     }
+    drop(g);
+    hand_off_lost(hub, lost_steps);
 }
 
 /// Thread `thread` of `bot`'s, saved as it follows its bot now (`follow`; `tasks`: the box, held under its lock): a
 /// thread back from the archive missed every change while it was parked.
 fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
-    let _g = hub.emit_lock.locked();
+    let g = hub.emit_lock.locked();
     let (Ok(Some(cfg)), Ok(Some(mut row))) = (hub.store.bot(bot), hub.store.bot(thread)) else { return };
-    follow(&cfg.config, tasks, &mut row.config);
+    let was = row.config.clone();
+    follow(&hub.store, &cfg.config, tasks, &mut row.config);
     if let Err(error) = hub.store.save_bot(&row.config) {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't give a thread its bot's settings");
         analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
+        return;
     }
+    drop(g);
+    hand_off_lost(hub, lost(&hub.store, &was, &row.config).into_iter().collect());
 }
 
 /// At host start, before threads resume (`pick_up` starts their actors from their rows): each thread takes from its bot what `bot_changed` keeps
@@ -352,7 +421,8 @@ fn follow_now(hub: &Hub, bot: &str, tasks: &[Task], thread: &str) {
 /// room turn). A thread found stale is reported (`approvals_sync_failed` `stale`); a group chat isn't, as that wait is
 /// by design.
 fn align_threads(hub: &Hub) {
-    let _g = hub.emit_lock.locked();
+    let g = hub.emit_lock.locked();
+    let mut lost_steps = Vec::new();
     // Each bot and its box, read once for all its threads.
     let mut bots: HashMap<String, Option<(BotConfig, Vec<Task>)>> = HashMap::new();
     let aligned: Vec<BotConfig> = hub
@@ -360,6 +430,8 @@ fn align_threads(hub: &Hub) {
         .thread_bots()
         .unwrap_or_default()
         .into_iter()
+        // A thread's side session takes its thread's setup at its next turn (`group::chats::sync`).
+        .filter(|row| !row.config.is_thread_side())
         .filter_map(|row| {
             let was = row.config;
             let bot = bots.entry(was.owner().to_owned()).or_insert_with_key(|owner| {
@@ -373,20 +445,30 @@ fn align_threads(hub: &Hub) {
                 return (serde_json::to_value(&synced).ok() != serde_json::to_value(&was).ok()).then_some(synced);
             }
             let mut aligned = was.clone();
-            follow(cfg, tasks, &mut aligned);
+            follow(&hub.store, cfg, tasks, &mut aligned);
+            lost_steps.extend(lost(&hub.store, &was, &aligned));
             let stale = was.mode != aligned.mode;
             if stale {
                 let asks_nothing = |c: &BotConfig| codync_agent::modes::asks_nothing(c.mode.as_deref());
                 let freer = asks_nothing(&was) && !asks_nothing(&aligned);
                 analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Stale { freer });
             }
-            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction);
-            (stale || rest(&was) != rest(&aligned)).then_some(aligned)
+            let moved = was.fallbacks != aligned.fallbacks;
+            // A plan's chain also changes with what this computer's sandbox holds (`plan::hold_fallbacks`).
+            if moved && !was.plan {
+                analytics::thread_fallbacks_stale(hub, &was.backend);
+            }
+            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_compaction, c.cache_warming);
+            (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
     if let Err(error) = hub.store.save_bots(&aligned) {
         tracing::warn!(error = format!("{error:#}"), "couldn't give threads their bots' settings");
+        analytics::approvals_sync_failed(hub, analytics::ApprovalsStage::Save);
+        return;
     }
+    drop(g);
+    hand_off_lost(hub, lost_steps);
 }
 
 /// What other bots and threads are told `cfg` is when its turn holds something they wait for: its bot's name, said
@@ -420,9 +502,43 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// What a thread is called: its task's title (its row carries its bot's name); any other bot's own name.
+pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
+    let thread = cfg.is_thread() && !cfg.is_group_chat();
+    thread.then(|| task_of(store, cfg)).flatten().map_or_else(|| cfg.name.clone(), |task| task.title)
+}
+
+/// Whether thread `cfg` still works on a task: its conversation with its bot doesn't settle meanwhile.
+pub fn works(store: &Store, cfg: &BotConfig) -> bool {
+    task_of(store, cfg).is_some_and(|task| !task.status.ended())
+}
+
+/// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.
+pub fn task_remote(
+    store: &Store,
+    cfg: &BotConfig,
+) -> Option<(String, String, crate::remote_work::folder::RemoteFolder)> {
+    let task = task_of(store, cfg)?;
+    Some((task.id, task.title, task.setup.remote?))
+}
+
+/// Keeps what became of thread `cfg`'s folder on another computer (the worktree made there).
+pub fn set_task_remote(hub: &Hub, cfg: &BotConfig, remote: crate::remote_work::folder::RemoteFolder) {
+    update(hub, cfg, "its remote folder", |task| task.setup.remote = Some(remote));
+}
+
 /// The project folder the task of thread `cfg` was set to work in, when it names one.
 pub fn task_folder(store: &Store, cfg: &BotConfig) -> Option<String> {
     task_of(store, cfg)?.setup.cwd
+}
+
+/// The project thread `cfg` made its Codync worktree of (`worktree::is_worktree`): the folder the host made it of, as
+/// it saved it then (never the bot's default project now, nor read from the worktree). None for any other folder.
+pub fn worktree_project(store: &Store, cfg: &BotConfig) -> Option<String> {
+    if !cfg.is_thread() || !is_worktree(&cfg.cwd) {
+        return None;
+    }
+    task_of(store, cfg)?.worktree?.source
 }
 
 /// Changes the task thread `cfg` works on, for a change whose loss only costs a detail (`what`, for the log).
@@ -484,6 +600,19 @@ pub fn began(hub: &Hub, cfg: &BotConfig) {
     }
 }
 
+/// A turn of thread `cfg` starts on `messages`: one the user or an app wrote starts a new chain. Any other goes on in
+/// the one it is in (`thread_reply::answer`, `tell::resume`); a task's first, in the one it was added in (`dispatch::begin`, or here after a host restart).
+pub fn thread_turn_starts(hub: &Hub, cfg: &BotConfig, messages: &[String]) {
+    if !cfg.is_thread() {
+        return;
+    }
+    if messages.iter().filter_map(|id| hub.store.entry(id)).any(|e| e.data["from"] != "host") {
+        hub.work.answering(&cfg.id, 0);
+    } else if let Some(task) = task_of(&hub.store, cfg) {
+        hub.work.chain.locked().entry(cfg.id.clone()).or_insert(task.hops);
+    }
+}
+
 /// `bot`'s own turn ended: the tasks it added may start now, since stopping that turn drops them. A turn the user
 /// stopped takes the tasks it added with it.
 pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
@@ -509,6 +638,9 @@ pub fn turn_over(hub: &Arc<Hub>, bot: &str, stopped: bool) {
 /// are, and what the turn said is kept as progress. Nor when the turn said nothing to report: the host asks for the
 /// report once ([`phase::Phase::Settling`]). Whether its agent and session stay for either.
 pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
+    let hung = hub.work.hung.locked().remove(&cfg.id);
+    // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
+    let outcome = if hung && !matches!(outcome, Outcome::Done(Some(_))) { Outcome::Done(None) } else { outcome };
     // A group chat has no task: its room turn's end is the room's (`chat::group`).
     let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
@@ -552,7 +684,10 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             _ => {}
         }
         asked = task.settling.map(|s| s.why);
-        Ok(end_claimed(tasks, &cfg.id, outcome))
+        let carried = hub.ceilings.carried(&cfg.id);
+        let mut ended = end_claimed(tasks, &cfg.id, outcome);
+        stamp_report_level(tasks, &mut ended, carried);
+        Ok(ended)
     });
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
@@ -560,6 +695,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     if let (Some(why), Ok(Some((task, _)))) = (asked, &ended) {
         let action = match (task.status, task.failure) {
             (Status::Done, _) => "reported",
+            (_, Some(Failure::NoReport)) if hung => "hung",
             (_, Some(Failure::NoReport)) => "no_report",
             _ => "ended",
         };
@@ -570,14 +706,10 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     match ended {
         Ok(Some(over)) => close(hub, bot, over, next),
         Ok(None) => {
-            // Set aside to start again, it never reaches `task_over`.
-            if !works_on(&hub.store, cfg) {
-                peer::gone(hub, &cfg.id);
-            }
             next(hub);
         }
         Err(error) => {
-            host_error!(hub, "couldn't save a task's end", thread = %cfg.id, error = format!("{error:#}"));
+            host_error!(hub, "couldn't save a task's end", error: &error, thread = %cfg.id);
             next(hub);
         }
     }
@@ -602,8 +734,7 @@ pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
     match asked {
         Ok(true) => settled_event(hub, cfg, why, "asked"),
         Ok(false) => {}
-        Err(error) => host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id,
-            error = format!("{error:#}")),
+        Err(error) => host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id),
     }
 }
 
@@ -615,7 +746,10 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
             .and_then(|task| task.settling)
             .filter(|s| s.overdue(phase::busy(hub, thread), now_ms()));
         let Some(settling) = late else { return Ok(None) };
-        Ok(end_claimed(tasks, thread, Outcome::Done(None)).map(|over| (over, settling.why)))
+        let carried = hub.ceilings.carried(thread);
+        let mut over = end_claimed(tasks, thread, Outcome::Done(None));
+        stamp_report_level(tasks, &mut over, carried);
+        Ok(over.map(|over| (over, settling.why)))
     });
     match ended {
         Ok(Some((over, why))) => {
@@ -627,9 +761,22 @@ fn overdue(hub: &Arc<Hub>, bot: &str, thread: &str) {
         }
         Ok(None) => {}
         Err(error) => {
-            host_error!(hub, "couldn't end a task whose report never came", thread, error = format!("{error:#}"));
+            host_error!(hub, "couldn't end a task whose report never came", error: &error, thread);
         }
     }
+}
+
+/// Whether `thread`'s turn still hangs where the watch found it, its transcript last changed at `step`: then its end
+/// fails the task (`NoReport`, [`finished`]), with what it said along the way. Asked by its actor as it stops the turn
+/// (`Cmd::StopHung`), so a step, a message or a card that came
+/// meanwhile keeps it going.
+pub(crate) fn hung_at(hub: &Hub, thread: &str, step: i64) -> bool {
+    let hung = phase::reporting(hub, thread) && watch::last_step(hub, thread) == Some(step);
+    if hung {
+        tracing::warn!(thread, "a thread's turn hung instead of reporting: stopping it");
+        hub.work.hung.locked().insert(thread.to_owned());
+    }
+    hung
 }
 
 /// Whether thread `cfg` still works on a task of its bot's.
@@ -639,18 +786,31 @@ pub fn works_on(store: &Store, cfg: &BotConfig) -> bool {
 
 /// Posts the host's request for thread `cfg`'s report (`why`) in its thread. Whether it could.
 fn ask_for_report(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
-    let (said, told) = prompts::settle(why);
-    let data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    let data = host_message(hub, cfg, prompts::settle(why));
     if let Err(error) = thread::post_to(hub, cfg, data) {
-        host_error!(hub, "couldn't ask a thread for its report", thread = %cfg.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
         return false;
     }
     true
 }
 
+/// The host's message to thread `cfg` (as its thread shows it, then as its agent hears it), held as the turn it
+/// follows was.
+fn host_message(hub: &Hub, cfg: &BotConfig, (said, told): (String, String)) -> Value {
+    let mut data = json!({"text": said, "from": "host", crate::chat::prompt::TOLD: told});
+    level::stamp_hold(&mut data, hub.ceilings.held(&cfg.id));
+    data
+}
+
+/// The host's request that thread `cfg` go on with the turn its agent began by itself, which no agent could answer
+/// now: kept while the turn runs, whose level it carries, and posted once one can (`agent::fallback::resend`).
+pub fn go_on_request(hub: &Hub, cfg: &BotConfig) -> Value {
+    host_message(hub, cfg, prompts::go_on())
+}
+
 /// `thread_settled`: what came of the host's request for thread `cfg`'s report (`action`: `asked`, `reported`,
 /// `no_report`, `ended` otherwise (failed, stopped), `background` when the asked turn left work running instead,
-/// `overdue` when its deadline passed).
+/// `overdue` when its deadline passed, `hung` when the turn that should have given it made no progress and was stopped).
 fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
     let properties = json!({"action": action, "why": why, "agent": cfg.backend});
     analytics::capture(hub, Event::ThreadSettled, properties.as_object().cloned().unwrap_or_default());
@@ -661,6 +821,23 @@ fn settled_event(hub: &Hub, cfg: &BotConfig, why: SettleWhy, action: &str) {
 type Over = (Task, Option<Worktree>);
 
 /// [`end`], with the ended task's worktree claimed.
+/// Keeps a turn's carried ceiling on the report of an ended task (both the returned snapshot and the saved box row).
+fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: codync_network::Access) {
+    if !carried.is_ceiling() {
+        return;
+    }
+    let Some((task, _)) = ended.as_mut() else { return };
+    let lvl = Some(crate::access::Level::of(carried));
+    if let Some(report) = &mut task.report {
+        report.level = lvl;
+    }
+    if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
+        && let Some(report) = &mut saved.report
+    {
+        report.level = lvl;
+    }
+}
+
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
     let mut task = end(tasks, thread, outcome)?;
     let worktree = worktree::claim(tasks, &task.id);
@@ -677,9 +854,15 @@ fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Ove
 /// `bot`'s task ended: its worktree is looked over if it has one to, it says so and its result goes where its
 /// source reads it ([`ended`]), and `then` follows.
 fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&Arc<Hub>) + Send + 'static) {
+    // A worktree on another computer is handed on to the work that follows this task, which looks it over at its end.
+    let followed =
+        tasks::load(&hub.store, bot).iter().any(|t| !t.status.ended() && t.after.as_deref() == Some(&task.id));
+    if !followed {
+        crate::remote_work::folder::leave(hub, bot, task.setup.remote.as_ref());
+    }
     let Some(worktree) = worktree else {
         // One its thread removed meanwhile (`end_claimed`) takes its dev servers along.
-        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == worktree::Left::Gone) {
+        if let Some(gone) = task.worktree.as_ref().filter(|w| w.left == Left::Gone) {
             worktree::end_servers_in(hub, gone);
         }
         ended(hub, bot, &task);
@@ -687,9 +870,10 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
     };
     let owner = bot.to_owned();
     worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
-        let undispatched = task.undispatched;
+        let (undispatched, ended_at) = (task.undispatched, task.ended_at);
         let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
-        ended(hub, &owner, &Task { undispatched, ..task });
+        // As it ended then: reopened meanwhile, its row has no end.
+        ended(hub, &owner, &Task { ended_at, undispatched, ..task });
         then(hub);
     });
 }
@@ -751,6 +935,7 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
         hops: task.hops,
         worktree: None,
         told: std::mem::take(&mut task.told),
+        level: None,
     });
     Some(task.clone())
 }
@@ -805,9 +990,9 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         properties["error"] = if task.undispatched { "dispatch".into() } else { json!(failure) };
     }
     match task.worktree.as_ref().map(|w| w.left) {
-        Some(worktree::Left::Kept) => properties["kept"] = true.into(),
-        Some(worktree::Left::Gone) => properties["worktreeGone"] = true.into(),
-        Some(worktree::Left::InUse | worktree::Left::Settling | worktree::Left::Removed) | None => {}
+        Some(Left::Kept) => properties["kept"] = true.into(),
+        Some(Left::Gone) => properties["worktreeGone"] = true.into(),
+        Some(Left::InUse | Left::Settling | Left::Removed) | None => {}
     }
     if task.place == worktree::Place::NoWorktree {
         properties["worktreeFailed"] = true.into();
@@ -831,10 +1016,26 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
         else {
             return;
         };
+        // The bot's own work: its side session in the conversation with the thread reads it, and the conclusion
+        // goes to the chat.
+        let handed = task.thread.as_deref().and_then(|thread| {
+            crate::chat::team::conversation::handed(hub, bot, thread, &task.id)
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        task = task.id,
+                        error = format!("{error:#}"),
+                        "couldn't open a thread's conversation"
+                    );
+                })
+                .ok()
+        });
         if let Some(group) = task.chat.group() {
             crate::chat::group::speak::report(hub, bot, group, report);
-        } else if let Err(error) = hub.send_cmd(bot, Cmd::TaskReport(report)) {
-            tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't hand a task's report to its bot");
+        } else if let Some(talk) = handed {
+            let group = FromGroup { id: talk.id, name: talk.name };
+            crate::chat::group::speak::report(hub, bot, &group, report);
+        } else if crate::chat::team::conclusion::report_home(hub, bot, None, &report) {
+            reported(hub, bot, std::slice::from_ref(&report.task));
         }
     } else if sources::deliver(hub, bot, task) && task.report.is_some() {
         // Nothing of the bot's takes a turn for it: it has arrived.
@@ -842,20 +1043,57 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
     }
 }
 
-/// `thread`'s task ended or was set aside: what it waited on goes unanswered (its reply, its question to its chat, its
-/// open choice card).
-fn task_over(hub: &Hub, thread: &str) {
-    reply::forget(hub, thread);
+/// `thread`'s task ended (at `ended_at`) or was set aside: what it waited on goes unanswered (its question to its bot, another bot's
+/// answer, its open choice card), and what other threads told it too: its side sessions stop.
+fn task_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
     ask_chat::forget(hub, thread);
-    peer::gone(hub, thread);
+    thread_reply::forget(hub, thread);
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
+    told_over(hub, thread, ended_at);
+}
+
+/// What other threads told `thread` (`peer`) for its task that ended goes unanswered, and its side sessions on it stop.
+/// A task that followed it there may work already (its worktree was looked over first): what that one was told since
+/// `ended_at` stays. Both are picked here, so nothing that comes later is.
+fn told_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
+    use crate::chat::team::conversation;
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let followed = ended_at.filter(|_| {
+        hub.store.bot(thread).ok().flatten().is_some_and(|row| thread_works(&hub.store, row.config.owner(), thread))
+    });
+    let until = followed.unwrap_or_else(now_ms);
+    let unanswered = conversation::asked_until(hub, thread, until);
+    for side in sides_until(hub, thread, until, followed.is_some()) {
+        let _ = hub.stop_bot(&side);
+    }
+    // Dropped, each is cancelled and its teller hears so: off the box's lock, which this may be called under and which
+    // the tellers' answers take.
+    runtime.spawn_blocking(move || drop(unanswered));
+}
+
+/// Runs `run` while every box is locked.
+#[cfg(test)]
+pub(crate) fn with_boxes_held<T>(hub: &Hub, run: impl FnOnce() -> T) -> T {
+    let _g = hub.work.boxes.locked();
+    run()
+}
+
+/// `thread`'s side sessions whose turn began by `until` (ms). `followed`: another task works on it since, so one with no
+/// turn yet may be about to begin that one's and isn't among them.
+fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<String> {
+    let sides = crate::chat::team::conversation::of(&hub.store, thread).into_iter();
+    sides
+        .map(|talk| crate::chat::group::chats::id(&talk, thread))
+        .filter(|side| hub.has_actor(side))
+        .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))
+        .collect()
 }
 
 /// `task` of `bot` ended: says so (`work_finished`), and its result goes where its source reads it.
 fn ended(hub: &Hub, bot: &str, task: &Task) {
     if let Some(thread) = &task.thread {
-        task_over(hub, thread);
+        task_over(hub, thread, task.ended_at);
     }
     let thread = task.thread.as_deref().and_then(|thread| hub.store.bot(thread).ok().flatten());
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
@@ -869,7 +1107,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
         let result = task.result.as_deref();
         crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
         let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
-        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped);
+        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped, codync_network::Access::Allow);
     }
 }
 
@@ -900,7 +1138,7 @@ fn age(hub: &Hub, bot: &str) {
         Ok(())
     });
     if let Err(error) = aged {
-        host_error!(hub, "couldn't archive a bot's old threads", bot, error = format!("{error:#}"));
+        host_error!(hub, "couldn't archive a bot's old threads", error: &error, bot);
     }
 }
 
@@ -937,11 +1175,12 @@ pub fn restore(hub: &Arc<Hub>) {
     );
     bots.sort();
     bots.dedup();
+    let asked = crate::chat::team::restart::asking_tasks(hub);
     for bot in &bots {
         if !lives(bot) {
             forget(hub, bot);
-        } else if let Err(error) = pick_up(hub, bot) {
-            host_error!(hub, "couldn't pick up a bot's work", bot, error = format!("{error:#}"));
+        } else if let Err(error) = pick_up(hub, bot, &asked) {
+            host_error!(hub, "couldn't pick up a bot's work", error: &error, bot);
         }
     }
     sources::settle_runs(hub);
@@ -951,25 +1190,42 @@ pub fn restore(hub: &Arc<Hub>) {
 }
 
 /// `bot`'s box at host start: its threads resume the turns the last process cut off, a task whose thread can't ends,
-/// and the reports that never arrived are sent again.
-fn pick_up(hub: &Arc<Hub>, bot: &str) -> Result<()> {
+/// and the reports that never arrived are sent again. `asked`: the tasks whose thread waits for another bot's answer.
+fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     age(hub, bot);
-    let (resumed, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
+    let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
-        // the background, which the task waits on); when it won't, nothing of the thread runs.
-        let (resumed, cut_off): (Vec<String>, Vec<String>) =
-            tasks.iter().filter(|i| i.status == Status::Working).filter_map(|i| i.thread.clone()).partition(|thread| {
-                crate::agent::bot::resumable(&hub.store, thread) || crate::agent::shim::left_running(&hub.store, thread)
-            });
+        // the background, which the task waits on), or waits on for another bot's answer (`team::restart`) or for a
+        // limit or the network (`fallback::resend`, armed again after this); when it won't, nothing of the thread runs.
+        let working = tasks.iter().filter(|i| i.status == Status::Working && i.thread.is_some());
+        let (resumed, cut_off): (Vec<&Task>, Vec<&Task>) = working.partition(|i| {
+            let thread = i.thread.as_deref().unwrap_or_default();
+            asked.contains(&i.id)
+                || crate::agent::bot::resumable(&hub.store, thread)
+                || crate::agent::shim::left_running(&hub.store, thread)
+                || crate::agent::fallback::resend::waits(&hub.store, thread)
+        });
+        let threads = |of: Vec<&Task>| of.into_iter().filter_map(|i| i.thread.clone()).collect::<Vec<_>>();
+        let (resumed, cut_off) = (threads(resumed), threads(cut_off));
+        // Every thread no actor starts for here: cut off, or its task ended (a plan thread left open); read
+        // before a cut-off task that starts again is set aside, which takes its thread off it.
+        let mut idle: Vec<String> =
+            tasks.iter().filter_map(|i| i.thread.clone()).filter(|thread| !resumed.contains(thread)).collect();
+        idle.sort();
+        idle.dedup();
         // The reports that never arrived, before this start's own are added.
         let undelivered: Vec<Task> = tasks.iter().filter(|i| i.report.is_some()).cloned().collect();
         let failed: Vec<Over> = cut_off
             .iter()
             .filter_map(|thread| end_claimed(tasks, thread, Outcome::Failed(Failure::Restart, CUT_OFF.into())))
             .collect();
-        Ok((resumed, failed, undelivered, recheck))
+        Ok((resumed, idle, failed, undelivered, recheck))
     })?;
+    // No actor of theirs starts here to take a press on the card they left open (`Actor::reopen_card`).
+    for thread in &idle {
+        crate::chat::decision::expire_idle(hub, bot, thread);
+    }
     for (task, kept) in recheck {
         let owner = bot.to_owned();
         worktree::settle_then(hub, bot, &task, kept, None, move |hub| dispatch(hub, &owner));
@@ -997,7 +1253,10 @@ fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
         let Some(task) = task.filter(|task| task.settling.is_some()) else { return Ok(false) };
-        if crate::agent::bot::resumable(&hub.store, &cfg.id) || thread::unheard(&hub.store, &cfg.id) {
+        if crate::agent::bot::resumable(&hub.store, &cfg.id)
+            || thread::unheard(&hub.store, &cfg.id)
+            || crate::agent::fallback::resend::waits(&hub.store, &cfg.id)
+        {
             return Ok(false);
         }
         let why = task.settling.map_or(SettleWhy::Invalid, |s| s.why);
@@ -1005,7 +1264,7 @@ fn ask_again(hub: &Arc<Hub>, bot: &str, cfg: &BotConfig) {
         Ok(ask_for_report(hub, cfg, why))
     });
     if let Err(error) = asked {
-        host_error!(hub, "couldn't ask a thread for its report again", thread = %cfg.id, error = format!("{error:#}"));
+        host_error!(hub, "couldn't ask a thread for its report again", error: &error, thread = %cfg.id);
     }
 }
 
@@ -1032,6 +1291,75 @@ pub fn entries(hub: &Hub, bot: &str, id: &str, limit: i64) -> Result<Value> {
 mod tests {
     use super::*;
 
+    /// A box that won't save says what SQLite ran into, never only that it failed (`HostError` `cause`).
+    #[test]
+    fn a_task_end_that_wont_save_is_reported_with_its_cause() {
+        let dir = std::env::temp_dir().join(format!("codync-work-cause-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let db = dir.join("t.db");
+        let identity = crate::remote::identity::Identity::load_or_create(&dir).expect("an identity");
+        let hub = Hub::new(Store::open(&db).expect("a store"), "cause-test".into(), identity, "test".into(), 0);
+        let cfg = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        rusqlite::Connection::open(&db)
+            .expect("open")
+            .execute_batch("ALTER TABLE kv RENAME TO kv_gone")
+            .expect("broken");
+
+        finished(&hub, &thread, Outcome::Done(Some("All green.".into())));
+
+        let reports = hub.analytics.take_reports();
+        let report =
+            reports.iter().find(|r| r.value == "couldn't save a task's end").expect("the failure was reported");
+        assert_eq!(report.cause, Some("sqlite:error"));
+    }
+
+    /// A thread's task ended and the one that follows it works there before the first one's end is handed on (its
+    /// worktree was looked over): only what the ended one was told goes unanswered, and only its side turns stop.
+    #[tokio::test]
+    async fn a_tasks_end_leaves_what_the_task_that_followed_it_was_told() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        use crate::chat::team::{BotRequest, conversation};
+        let hub = hub();
+        hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
+        let thread = |id: &str| BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
+        let told = thread("thread-1");
+        hub.store.save_bot(&told).expect("saved");
+        let side = |other: &str| {
+            let other = thread(other);
+            hub.store.save_bot(&other).expect("saved");
+            let talk =
+                conversation::between(&hub, &other, conversation::Side::Bot(&told), codync_network::Access::Allow);
+            crate::chat::group::chats::id(&talk.expect("made").id, "thread-1")
+        };
+        let (old, new, idle) = (side("thread-2"), side("thread-3"), side("thread-4"));
+        for (side, at) in [(&old, Some(50)), (&new, Some(150)), (&idle, None)] {
+            hub.list_ended_actor(side);
+            hub.set_runtime(side, |rt| rt.started_at = at);
+        }
+        let row = |id: &str, status: &str| {
+            json!({"id": id, "title": id, "brief": "x", "status": status, "order": 1, "createdAt": 0, "startedAt": 1,
+                "thread": "thread-1"})
+        };
+        let save = |tasks: Value| hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+
+        save(json!([row("a", "done"), row("b", "working")]));
+        BotRequest::open_for_test(&hub, "old", "thread-1", 50);
+        BotRequest::open_for_test(&hub, "new", "thread-1", 150);
+        told_over(&hub, "thread-1", Some(100));
+        assert!(!hub.team.is_open("old"), "the ended task was asked it");
+        assert!(hub.team.is_open("new"), "the task that followed was");
+        assert_eq!(sides_until(&hub, "thread-1", 100, true), std::slice::from_ref(&old));
+
+        // Nothing works there: all it was told goes.
+        save(json!([row("a", "done"), row("b", "done")]));
+        told_over(&hub, "thread-1", Some(200));
+        assert!(!hub.team.is_open("new"));
+        assert_eq!(sides_until(&hub, "thread-1", 200, false).len(), 3);
+    }
+
     #[test]
     fn at_host_start_a_task_ended_over_a_week_ago_leaves_the_box_for_the_archive() {
         use crate::chat::calls::context::tests::{bot, hub};
@@ -1046,10 +1374,59 @@ mod tests {
         let tasks = json!([ended("old", 8), ended("new", 1)]);
         hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
 
-        pick_up(&hub, "b1").expect("picked up");
+        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
         let ids = |tasks: Vec<Task>| tasks.into_iter().map(|i| i.id).collect::<Vec<_>>();
         assert_eq!(ids(tasks::load(&hub.store, "b1")), ["new"]);
         assert_eq!(ids(archive::recent(&hub.store, "b1", 0, 10)), ["old"]);
+    }
+
+    /// A plan thread whose task ended left its `request_decision` card open: no actor of it starts with the next host
+    /// to take a press, so the card expires instead of refusing every press.
+    #[test]
+    fn at_host_start_a_card_of_a_thread_whose_task_ended_expires() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), plan: true, ..cfg };
+        hub.store.save_bot(&thread).expect("saved");
+        let tasks = json!([{"id": "a", "title": "a", "brief": "x", "status": "done", "order": 0, "createdAt": 0,
+            "endedAt": now_ms(), "thread": "thread-1"}]);
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let card = json!({"decision": true, "text": "Pick?", "choices": ["A", "B"], "status": "pending",
+            "asker": "tool"});
+        let lane = crate::store::Lane { chat: "thread-1".into() };
+        let card = hub.add_entry(&lane, crate::store::EntryKind::Notice, 1, &card).expect("card");
+
+        pick_up(&hub, "b1", &HashSet::new()).expect("picked up");
+        assert_eq!(hub.store.entry(&card.id).expect("card").data["status"], "expired");
+    }
+
+    /// A thread's Codync worktree counts as the project the host made it of for folder trust (`agent::folder_trust`),
+    /// whatever the bot's default project is now; a thread in a folder of its own counts as that folder.
+    #[test]
+    fn a_threads_worktree_counts_as_the_project_it_was_made_of() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { projects: vec!["/code/other".into()], ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let worktree = crate::service::data_dir().join("worktrees/b1/a").to_string_lossy().into_owned();
+        let thread =
+            BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), cwd: worktree.clone(), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let made = |source: Option<&str>| {
+            json!([{"id": "a", "title": "a", "brief": "x", "status": "working", "order": 0, "createdAt": 0,
+                "thread": "thread-1", "worktree": {"branch": "codync/a", "path": worktree, "cwd": worktree,
+                "base": "abc", "source": source}}])
+        };
+        // Made of the default project of then; the bot's default is another project now.
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &made(Some("/code/app")).to_string()).expect("saved");
+        assert_eq!(worktree_project(&hub.store, &thread).as_deref(), Some("/code/app"));
+        hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &made(None).to_string()).expect("saved");
+        assert_eq!(worktree_project(&hub.store, &thread), None, "no source saved: it counts as itself");
+        let in_project = BotConfig { cwd: "/code/app".into(), ..thread };
+        assert_eq!(worktree_project(&hub.store, &in_project), None, "not a Codync worktree");
+        assert_eq!(worktree_project(&hub.store, &cfg), None, "not a thread");
     }
 
     #[test]
@@ -1083,6 +1460,101 @@ mod tests {
         hub.store.save_bot(&plan).expect("saved");
         align_threads(&hub);
         assert_eq!(approvals().as_deref(), Some("plan"));
+    }
+
+    /// A thread left with another mode than its bot's is put right once at host start, and the next start finds
+    /// nothing to put right: before 2.65.0 its turn stored a stand-in mode again, so every start counted it
+    /// (`approvals_sync_failed` `stale`; the thread's turn is `fallback_e2e::a_threads_stand_in_mode_is_not_stored_on_it`).
+    #[test]
+    fn a_thread_put_right_at_one_host_start_is_not_put_right_again_at_the_next() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { mode: Some("bypassPermissions".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            mode: Some("agent-full-access".into()),
+            ..cfg.clone()
+        };
+        hub.store.save_bot(&thread).expect("saved");
+
+        align_threads(&hub);
+        align_threads(&hub);
+
+        let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "approvals_sync_failed").count();
+        assert_eq!(stale, 1, "put right once");
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        assert_eq!(row.mode.as_deref(), Some("bypassPermissions"));
+    }
+
+    /// A thread left with fallbacks of its bot's old login (a host before 2.65.0 saved the bot alone) is put right and
+    /// reported once at host start, its head kept.
+    #[test]
+    fn a_thread_left_on_its_bots_old_fallbacks_is_put_right_once_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let old = crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            login_profile: Some("old".into()),
+            ..Default::default()
+        };
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            backend: "codex".into(),
+            model: Some("o4".into()),
+            login_profile: None,
+            fallbacks: vec![old],
+            ..cfg
+        };
+        hub.store.save_bot(&thread).expect("saved");
+
+        align_threads(&hub);
+        align_threads(&hub);
+
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        let logins: Vec<_> = row.fallbacks.iter().map(|f| f.login_profile.as_deref()).collect();
+        assert_eq!(logins, [Some("new")]);
+        assert_eq!((row.backend.as_str(), row.model.as_deref()), ("codex", Some("o4")), "its head stays");
+        let stale = hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_fallbacks_stale").count();
+        assert_eq!(stale, 1, "put right once");
+    }
+
+    /// A thread whose main session was on a fallback its chain no longer has goes back to its head through a handoff:
+    /// the old agent's session isn't reopened on the head's agent, and the next message carries the conversation.
+    #[test]
+    fn a_thread_on_a_fallback_its_chain_lost_hands_off_to_its_head_at_host_start() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { login_profile: Some("new".into()), ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let old = crate::store::Fallback {
+            backend: cfg.backend.clone(),
+            login_profile: Some("old".into()),
+            ..Default::default()
+        };
+        let thread = BotConfig {
+            id: "thread-1".into(),
+            thread_of: Some("b1".into()),
+            backend: "codex".into(),
+            login_profile: None,
+            fallbacks: vec![old],
+            ..cfg
+        };
+        hub.store.save_bot(&thread).expect("saved");
+        let on = crate::agent::fallback::key(&thread, 1);
+        hub.store.kv_set("fallback.on.thread-1", &on).expect("on its old login");
+        hub.store.set_session("thread-1", Some("old-login-session")).expect("its session");
+
+        align_threads(&hub);
+
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread");
+        assert!(hub.store.kv_get("fallback.on.thread-1").is_none(), "back on its head");
+        assert_eq!(row.session_id, None, "Codex doesn't reopen the old login's session");
+        assert!(hub.store.kv_get("fallback.handoff.thread-1").is_some(), "its next message carries the conversation");
     }
 
     /// A group chat follows its member as `group::chats::sync` gives it, not Thread settings: at host start it kept
@@ -1126,6 +1598,22 @@ mod tests {
     }
 
     #[test]
+    fn a_threads_agent_messaging_follows_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let allowed = BotConfig { agent_messaging: true, ..cfg };
+        hub.store.save_bot(&allowed).expect("saved");
+        bot_changed(&hub, &allowed);
+        let row = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+        // One switch for every session of the bot's, so they keep one tool list and share Claude's prompt cache.
+        assert!(row.agent_messaging);
+    }
+
+    #[test]
     fn a_threads_compaction_follows_its_bots() {
         use crate::chat::calls::context::tests::{bot, hub};
         use codync_mem::compaction::Threshold;
@@ -1144,6 +1632,29 @@ mod tests {
         hub.store.save_bot(&cfg).expect("saved");
         align_threads(&hub);
         assert_eq!(compaction(), Threshold::Tokens(300_000), "at host start too");
+    }
+
+    #[test]
+    fn a_threads_idle_compaction_and_cache_warming_follow_its_bots() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let cfg = BotConfig { cache_warming: true, idle_compaction: true, ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&cfg).expect("saved");
+        let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+        hub.store.save_bot(&thread).expect("saved");
+        let switches = || {
+            let c = hub.store.bot("thread-1").expect("read").expect("a thread").config;
+            (c.idle_compaction, c.cache_warming)
+        };
+
+        let off = BotConfig { cache_warming: false, idle_compaction: false, ..cfg.clone() };
+        hub.store.save_bot(&off).expect("saved");
+        bot_changed(&hub, &off);
+        assert_eq!(switches(), (false, false));
+
+        hub.store.save_bot(&cfg).expect("saved");
+        align_threads(&hub);
+        assert_eq!(switches(), (true, true), "at host start too");
     }
 
     fn working(id: &str, thread: &str) -> Task {

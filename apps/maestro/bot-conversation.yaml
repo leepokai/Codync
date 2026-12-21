@@ -15,23 +15,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: bot-conversation.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
-- extendedWaitUntil:
-    visible: ${output.sender}
-    timeout: 20000
+- runFlow: subflows/bot-list.yaml
 - assertNotVisible: ".*⇄.*"
 - tapOn: ${output.sender}
 - extendedWaitUntil:
@@ -45,6 +29,10 @@ onFlowComplete:
     timeout: 15000
 - tapOn: "Ask everyone.*"
 - inputText: "anything else?"
+# Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is
+# touched first and Send once the keyboard has settled.
+- tapOn: "anything else\\?"
+- waitForAnimationToEnd
 - tapOn: "Send"
 - extendedWaitUntil:
     visible: "anything else?"
@@ -53,7 +41,10 @@ onFlowComplete:
     visible: "reply: group"
     timeout: 30000
 - takeScreenshot: bot-conversation-open
-- tapOn: "Back"
+# The topmost Back: Android's keyboard, when it's still open, has one of its own, which only closes the keyboard.
+- tapOn:
+    text: "Back"
+    index: 0
 - extendedWaitUntil:
     visible: "Relayed: ${output.answer}"
     timeout: 15000
@@ -61,7 +52,7 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: ${output.receiver}
 - extendedWaitUntil:
-    visible: ".*Message from.*${output.sender}.*"
+    visible: ".*From.*${output.sender}.*"
     timeout: 15000
 - runFlow: subflows/bot-list.yaml
 # Searching the list finds the receiver, not the conversation (named "<sender> ⇄ <receiver>").

@@ -27,6 +27,8 @@ pub enum App {
     Tui,
     /// A `codync-host` command at a terminal (`network setup`).
     Cli,
+    /// One of Codync's MCP servers an agent runs (`codync-host mcp`).
+    Mcp,
     #[serde(other)]
     Other,
 }
@@ -44,6 +46,15 @@ pub enum Reported {
         at_login: Option<bool>,
     },
     WindowOpened,
+    /// The desktop app's full Quit (Quit Codync, ⌘Q), which stops the host with it.
+    AppQuit {
+        outcome: QuitOutcome,
+    },
+    /// `codync-host login` failed: the host's start at login couldn't follow the app's Open at login.
+    HostLoginStartFailed {
+        /// What it was being set to.
+        on: bool,
+    },
     /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
     ComposerPageupScrolledChat,
     /// A message box's saved draft came back without some of its files: their kept copies were gone or unreadable.
@@ -71,6 +82,9 @@ pub enum Reported {
     SignInFailed {
         provider: Provider,
         reason: SignInFailure,
+        /// What an `error` ran into.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cause: Option<SignInCause>,
     },
     SignedIn {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -181,9 +195,23 @@ pub enum Reported {
     WindowRecovery {
         outcome: WindowRecoveryOutcome,
     },
+    /// The desktop chat window sat at its minimum with its page below the floor (#476, #1268); once per run.
+    ChatWindowPageShort,
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
+    },
+    /// The desktop app's own update failed: where, a category of what it ran into, and whether the person started it.
+    AppUpdateFailed {
+        stage: AppUpdateStage,
+        error: AppUpdateError,
+        manual: bool,
+    },
+    SshKexGap {
+        reason: SshKexGap,
+    },
+    SetupTerminalFailed {
+        reason: SetupTerminalFailure,
     },
     ComputerHeadingTapped {
         target: ComputerHeadingTarget,
@@ -238,6 +266,12 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<VoiceNoteFailure>,
     },
+    /// Dictation's open microphone took long to deliver its first sound. `pill_shown`: the recording pill already ran, so
+    /// what was said meanwhile was lost.
+    DictationSoundLate {
+        delay_ms: u64,
+        pill_shown: bool,
+    },
     FilePreviewOpened {
         kind: PreviewKind,
         outcome: PreviewOutcome,
@@ -273,6 +307,10 @@ pub enum Reported {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<SetupFailure>,
     },
+    /// A Codync tool call the host got but never answered (#1117): its server told the agent it may have been done.
+    ToolCallUnanswered {
+        server: crate::mcp::Server,
+    },
     /// The desktop's details panel: split into two panes (`on`) or joined.
     PanelSplit {
         on: bool,
@@ -284,6 +322,15 @@ pub enum Reported {
     /// A page opened in the details panel's Browser tab.
     PreviewOpened {
         from: PreviewFrom,
+    },
+    /// A plan thread's plan shown in its panel tab: the version shown.
+    PlanViewed {
+        version: u32,
+    },
+    /// A plan thread's `v<n>` button or `Plan saved` row opened its plan as a tab of the bot's panel, or found no tab
+    /// for it (`no_tab`: before 2.59.0 it showed the empty view chooser).
+    PlanTabOpened {
+        outcome: PlanTabOutcome,
     },
     /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
@@ -308,6 +355,15 @@ pub enum Reported {
     /// A computer refused the desktop's encrypted channel (its Codync Cloud computer) for a version.
     ChannelVersionRefused {
         needs: VersionNeeds,
+    },
+    /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
+    /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
+    /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
+    WindowFellBehind {
+        seconds: u32,
+        /// Left out by desktop apps before 2.65.0, which counted catch-ups and sleeps too.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        catch_up: Option<bool>,
     },
     /// The Bots list's Hidden section was unfolded (`open`) or folded, on this device.
     HiddenSectionToggled {
@@ -335,9 +391,24 @@ pub enum Reported {
     DesktopNotificationOpened {
         kind: AlertKind,
     },
+    /// Windows settings turned the desktop's toasts off, so one wasn't shown (once per run and HRESULT); its Settings
+    /// says so. Each one went to error tracking as a `NotificationFailed` until 2.65.0.
+    NotificationsBlocked {
+        hresult: BlockedHresult,
+    },
     /// Settings → Chat → Show routine runs was switched on this device: off hides routines' run lines in the chats.
     RoutineRunsShown {
         on: bool,
+    },
+    /// A bot's fallbacks (or its threads') were put in another order in its settings form: how.
+    FallbackReordered {
+        via: ReorderVia,
+    },
+    /// The Plan command was picked in a chat whose bot has no plan mode here (`planUnavailable`): why (the host's
+    /// `reason`) and where it was picked (`menu`); never the folder or the text.
+    PlanUnavailable {
+        reason: PlanReason,
+        at: PlanPickedAt,
     },
 }
 
@@ -351,6 +422,17 @@ pub enum AlertKind {
     NeedsInput,
     Failed,
     #[serde(other)]
+    Other,
+}
+
+/// The HRESULT of a toast Windows settings blocked: `WPN_E_NOTIFICATION_DISABLED` or `WPN_E_NOTIFICATION_TYPE_DISABLED`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BlockedHresult {
+    #[serde(rename = "0x803E0111")]
+    NotificationDisabled,
+    #[serde(rename = "0x803E0114")]
+    NotificationTypeDisabled,
+    #[serde(other, rename = "other")]
     Other,
 }
 
@@ -384,6 +466,43 @@ pub enum ChipPlace {
     Other,
 }
 
+/// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
+/// moved with a screen reader's action.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReorderVia {
+    Drag,
+    Keyboard,
+    Accessibility,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a bot has no plan mode here (`Reported::PlanUnavailable`; the host's `sandbox::Why`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanReason {
+    Agent,
+    Computer,
+    TempFolder,
+    AgentFolder,
+    DataFolder,
+    #[serde(other)]
+    Other,
+}
+
+/// Where a client found plan mode unavailable (`Reported::PlanUnavailable`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanPickedAt {
+    /// The composer's + menu (the phones).
+    Menu,
+    /// The `/` list's Plan, or a bare `/plan` sent.
+    Command,
+    #[serde(other)]
+    Other,
+}
+
 /// Where a message's bubble was drawn (`Reported::CommandBubbleUnresolved`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -413,6 +532,35 @@ pub enum ComputerHeadingTarget {
     Other,
 }
 
+/// Where the desktop app's own update failed (`app_update_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateStage {
+    Check,
+    Download,
+    Install,
+    /// Stopping the host before the installer runs.
+    Prepare,
+    #[serde(other)]
+    Other,
+}
+
+/// What the desktop app's update ran into, as a category (`apps/desktop/src/shared/update-failure.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateError {
+    Network,
+    /// The app runs from a disk image or a translocated copy, which Squirrel.Mac can't replace.
+    ReadOnly,
+    Permission,
+    DiskFull,
+    Signature,
+    /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
+    Feed,
+    #[serde(other)]
+    Other,
+}
+
 /// Why an SSH computer isn't connected: it doesn't answer, a computer that had the host no longer runs it, or it never had it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -420,6 +568,30 @@ pub enum SshProblem {
     Unreachable,
     HostMissing,
     NotInstalled,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an SSH sign-in names no post-quantum key exchange: the computer's ssh has none, or didn't say which it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshKexGap {
+    Unsupported,
+    Unanswered,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an agent's install or sign-in terminal gave up: no answer to its start, the computer refused it, the computer's
+/// Codync is too old for it, 30 s of failed reattaching while reachable, or the computer no longer has it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetupTerminalFailure {
+    Start,
+    Refused,
+    OutdatedHost,
+    Reconnect,
+    Gone,
     #[serde(other)]
     Other,
 }
@@ -442,6 +614,24 @@ pub enum SignInFailure {
     Timeout,
     Verification,
     Error,
+    #[serde(other)]
+    Other,
+}
+
+/// What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInCause {
+    /// This build has no sign-in set up.
+    NotConfigured,
+    /// Sign-in hadn't finished loading.
+    NotReady,
+    /// Clerk couldn't be reached, or something else answered.
+    Network,
+    /// Clerk answered with an error.
+    Refused,
+    /// The provider's page or the system's sign-in sheet reported an error.
+    Provider,
     #[serde(other)]
     Other,
 }
@@ -638,6 +828,16 @@ pub enum PreviewFrom {
     DevServer,
     /// A link in a reply, opened in the Browser tab.
     Link,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a plan opened as a tab of its bot's panel (`Reported::PlanTabOpened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanTabOutcome {
+    Shown,
+    NoTab,
     #[serde(other)]
     Other,
 }
@@ -873,6 +1073,8 @@ pub enum OutsideThread {
     Thread,
     /// A group chat: the row opens its group.
     Reply,
+    /// The row a thread's question left in the bot's chat: it opens that thread.
+    Question,
     #[serde(other)]
     Other,
 }
@@ -971,6 +1173,21 @@ pub enum PreviewFailure {
     Other,
 }
 
+/// How a full Quit ended (`Reported::AppQuit`): sent before the host stops, so a host that did stop sends
+/// nothing more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuitOutcome {
+    /// The person confirmed; the host is stopping.
+    Quit,
+    /// The person kept Codync open at the prompt.
+    Canceled,
+    /// The host couldn't be stopped: it keeps running.
+    StopFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a computer couldn't be added to the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1056,6 +1273,8 @@ mod tests {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
+            (json!({"event": "app_quit", "app": "desktop", "outcome": "stop_failed"}), Event::AppQuit),
+            (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
             (
@@ -1075,6 +1294,10 @@ mod tests {
                 json!({"event": "sign_in_failed", "app": "desktop", "provider": "hosted", "reason": "verification"}),
                 Event::SignInFailed,
             ),
+            (
+                json!({"event": "sign_in_failed", "app": "desktop", "provider": "google", "reason": "error", "cause": "network"}),
+                Event::SignInFailed,
+            ),
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),
             (json!({"event": "signed_out", "app": "desktop"}), Event::SignedOut),
@@ -1089,6 +1312,10 @@ mod tests {
             (
                 json!({"event": "voice_note_played", "app": "desktop", "outcome": "failed", "error": "load"}),
                 Event::VoiceNotePlayed,
+            ),
+            (
+                json!({"event": "dictation_sound_late", "app": "desktop", "delay_ms": 900, "pill_shown": false}),
+                Event::DictationSoundLate,
             ),
             (
                 json!({"event": "file_preview_opened", "app": "desktop", "kind": "pdf", "outcome": "failed", "error": "content"}),
@@ -1151,6 +1378,7 @@ mod tests {
             ),
             (json!({"event": "window_recovery", "app": "desktop", "outcome": "gave_up"}), Event::WindowRecovery),
             (json!({"event": "ssh_step_after_disconnect", "app": "desktop"}), Event::SshStepAfterDisconnect),
+            (json!({"event": "chat_window_page_short", "app": "desktop"}), Event::ChatWindowPageShort),
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "unreachable"}),
                 Event::SshConnectProblem,
@@ -1158,6 +1386,15 @@ mod tests {
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
+            ),
+            (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                Event::AppUpdateFailed,
+            ),
+            (
+                json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
+                Event::SetupTerminalFailed,
             ),
             (
                 json!({"event": "computer_heading_tapped", "app": "desktop", "target": "reconnect"}),
@@ -1205,9 +1442,18 @@ mod tests {
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
                 Event::ChannelVersionRefused,
             ),
+            (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
+            (
+                json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),
+                Event::WindowFellBehind,
+            ),
             (json!({"event": "hidden_section_toggled", "app": "desktop", "open": true}), Event::HiddenSectionToggled),
             (json!({"event": "bot_unhidden", "app": "tui", "source": "palette"}), Event::BotUnhidden),
             (json!({"event": "skill_chip_removed", "app": "tui", "place": "text"}), Event::SkillChipRemoved),
+            (
+                json!({"event": "plan_unavailable", "app": "desktop", "reason": "temp_folder", "at": "menu"}),
+                Event::PlanUnavailable,
+            ),
             (
                 json!({"event": "command_bubble_unresolved", "app": "desktop", "where": "thread"}),
                 Event::CommandBubbleUnresolved,
@@ -1220,7 +1466,12 @@ mod tests {
                 json!({"event": "desktop_notification_opened", "app": "desktop", "kind": "needs_input"}),
                 Event::DesktopNotificationOpened,
             ),
+            (
+                json!({"event": "notifications_blocked", "app": "desktop", "hresult": "0x803E0114"}),
+                Event::NotificationsBlocked,
+            ),
             (json!({"event": "routine_runs_shown", "app": "tui", "on": false}), Event::RoutineRunsShown),
+            (json!({"event": "fallback_reordered", "app": "desktop", "via": "keyboard"}), Event::FallbackReordered),
             (
                 json!({"event": "join_offer_answered", "app": "desktop", "outcome": "kept_out"}),
                 Event::JoinOfferAnswered,
@@ -1270,6 +1521,24 @@ mod tests {
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
         }
+    }
+
+    /// The desktop's plan panel reported these from 2.59.0 on, and the host refused both as unknown events.
+    #[test]
+    fn the_desktop_plan_events_get_through() {
+        let cases = [
+            (json!({"event": "plan_viewed", "app": "desktop", "version": 2}), "plan_viewed"),
+            (json!({"event": "plan_tab_opened", "app": "desktop", "outcome": "shown"}), "plan_tab_opened"),
+            (json!({"event": "plan_tab_opened", "app": "desktop", "outcome": "no_tab"}), "plan_tab_opened"),
+        ];
+        for (body, name) in cases {
+            let (event, properties) = read_json(&body).unwrap_or_else(|| panic!("{body} is refused"));
+            let mut expected = body.clone();
+            expected.as_object_mut().unwrap().remove("event");
+            assert_eq!((event.name(), properties), (name, expected));
+        }
+        let odd = read_json(&json!({"event": "plan_tab_opened", "outcome": "sideways"}));
+        assert_eq!(odd.map(|(_, p)| p), Some(json!({"app": "desktop", "outcome": "other"})));
     }
 
     #[test]

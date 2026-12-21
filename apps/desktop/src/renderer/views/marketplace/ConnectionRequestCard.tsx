@@ -8,6 +8,7 @@ import { useStore } from '../../store/context'
 import { AgentSheet, AgentTile } from './AgentSheet'
 import { ComposioConnectSheet } from './ComposioViews'
 import { ConnectorDetailSheet } from './ConnectorDetail'
+import { FolderTrustCard } from './FolderTrustCard'
 import {
   errorText, market, needsSignIn,
   type ComposioApp, type ConnectionRequest, type MarketConnector,
@@ -18,11 +19,16 @@ import { useTr } from '../../lib/use-language'
 import { ThreadLine } from '../chat/PermissionCard'
 
 
-/** Credentials go through the setup API; only the request's state is a chat entry. */
+/** A request's card in the chat: a folder to trust, or a connector, app, login, secret or agent to set up. */
 export function ConnectionRequestCard({ entry }: { entry: Entry }) {
+  const request = entry.data.connectionRequest as unknown as ConnectionRequest
+  return request.kind === 'folderTrust' ? <FolderTrustCard entry={entry} request={request} /> : <SetupRequestCard entry={entry} request={request} />
+}
+
+/** Credentials go through the setup API; only the request's state is a chat entry. */
+function SetupRequestCard({ entry, request }: { entry: Entry; request: ConnectionRequest }) {
   const tr = useTr()
   const store = useStore()
-  const request = entry.data.connectionRequest as unknown as ConnectionRequest
   const [app, setApp] = useState<ComposioApp | null>(null)
   const [item, setItem] = useState<MarketConnector | null>(null)
   const [agent, setAgent] = useState<Backend | null>(null)

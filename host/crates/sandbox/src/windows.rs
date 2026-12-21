@@ -103,6 +103,7 @@ fn request(policy: &Policy, argv: &[OsString]) -> Result<v1::ContainerRequest, E
     let action = match policy.network {
         Network::On => v1::NetworkAction::Allow,
         Network::Off => v1::NetworkAction::Deny,
+        Network::Ports(_) => return Err(Error::Unenforceable(crate::WINDOWS_PORTS.into())),
     };
     let network = v1::NetworkPolicy {
         egress: Some(v1::NetworkEgressPolicy { default: Some(action), ..Default::default() }),
@@ -127,7 +128,9 @@ fn request(policy: &Policy, argv: &[OsString]) -> Result<v1::ContainerRequest, E
 }
 
 /// The roots of the local drives (fixed, removable, RAM disks). Network drives aren't readable unless a rule names
-/// them: probing a disconnected share would stall the start (Codex leaves them out too).
+/// them: probing a disconnected share would stall the start (Codex leaves them out too). A removable drive with
+/// nothing in it (an empty card reader) is left out too, as Codex leaves out a volume it can't open: no rule is
+/// made for a root that isn't there.
 fn local_volumes() -> Vec<PathBuf> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
     const REMOVABLE: u32 = 2;
@@ -141,7 +144,11 @@ fn local_volumes() -> Vec<PathBuf> {
         .filter(|root| {
             let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
             // SAFETY: a NUL-terminated wide string that outlives the call.
-            matches!(unsafe { GetDriveTypeW(wide.as_ptr()) }, REMOVABLE | FIXED | RAMDISK)
+            match unsafe { GetDriveTypeW(wide.as_ptr()) } {
+                FIXED | RAMDISK => true,
+                REMOVABLE => std::fs::metadata(root).is_ok(),
+                _ => false,
+            }
         })
         .map(PathBuf::from)
         .collect()
@@ -150,7 +157,7 @@ fn local_volumes() -> Vec<PathBuf> {
 /// Whether this process runs in session 0 (services, SSH), which has no interactive desktop. Measured on Windows 11
 /// 26H2 ARM64: there PowerShell and x64 programs fail to start in the container (`STATUS_DLL_INIT_FAILED`), while
 /// `cmd.exe` and native tools run; from the signed-in user's session all of them do.
-fn in_session_zero() -> bool {
+pub(crate) fn in_session_zero() -> bool {
     use windows_sys::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     let mut session = u32::MAX;
     // SAFETY: a valid out pointer for the duration of the call.

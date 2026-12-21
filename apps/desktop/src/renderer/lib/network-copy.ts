@@ -2,6 +2,7 @@
 
 import type { Network, NetworkComputer, NetworkRole, NetworkRule, NetworkSession } from '@shared/network'
 import { fill } from '../../shared/fill.ts'
+import { levelLabel } from './access-rules.ts'
 
 /** How computers reach each other without a direct path. */
 export type ConnectorChoice = 'public' | 'private' | 'relay'
@@ -46,11 +47,15 @@ export const tierTitle = (tier: string) => ({ pull: 'Checks its mail', turn: 'To
 export const levelsFor = (session?: NetworkSession): NetworkRule['access'][] =>
   session ? (session.levels ?? ['allow', 'deny']) : ['allow', 'auto', 'ask', 'deny']
 
-/** The rules' footer, untranslated: what decides, and what a computer no rule matches gets. */
-export const rulesFooter = (net: Network) =>
-  (net.defaultAccess ?? 'allow') === 'allow'
-    ? "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in."
-    : "The first rule that matches decides. A computer no rule matches gets Auto. Answers to this computer's own messages always get in."
+/** The rules' footer, through `tr`: what decides, and what a computer no rule matches gets, unless its own row says it (`listed`). */
+export const rulesFooter = (net: Network, tr: (s: string) => string, listed = false) =>
+  listed
+    ? tr("The first rule that matches decides. Answers to this computer's own messages always get in.")
+    : (net.defaultAccess ?? 'allow') === 'allow'
+    ? tr("The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in.")
+    : fill(tr("The first rule that matches decides. A computer no rule matches gets {level}. Answers to this computer's own messages always get in."), {
+        level: tr(levelLabel(net.defaultAccess ?? 'deny')),
+      })
 
 const RULE_LINES: Record<NetworkRule['access'], string> = {
   allow: 'Allow: {from} → {to}',

@@ -31,8 +31,7 @@ tells you about themselves (who they are, their people, health, preferences outs
 memory all their bots share (shared: true). What they ask you to remember, change or forget goes where it fits. Add a line to MEMORY.md pointing to a note (\"→ \
 codync/feedback/testing.md\") only when every reply may need it, under its topic's \"## <topic>\" heading. Don't \
 save what the code or the project's own files already say, nor a one-off task's progress; don't make the project's \
-CLAUDE.md or AGENTS.md your memory unless the user asks. The user can read and edit memory in the app too, or ask you; what they take out there stays forgotten. Only in a turn the user started in \
-your own chat can memory lose or change a line; at other times you can only add. search_memory finds lines of your \
+CLAUDE.md or AGENTS.md your memory unless the user asks. The user can read and edit memory in the app too, or ask you; what they take out there stays forgotten. search_memory finds lines of your \
 memory files; search_history finds what was actually said in your past chats. When the user asks you to forget \
 something, take it out of MEMORY.md and your notes, and don't bring it back from your chat history either.";
 
@@ -73,9 +72,6 @@ pub fn tools() -> Value {
     tools
 }
 
-/// The memory tools that only read: all a plan thread may call.
-pub const READS: [&str; 3] = ["read_memory", "search_memory", "search_history"];
-
 /// A memory tool call of `bot_id`: a bot, or one of its threads, which reads and writes its bot's memory. Analytics
 /// counts each (`memory_tool`), never what it reads or writes.
 pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Result<Value> {
@@ -87,6 +83,10 @@ pub async fn call(hub: &Arc<Hub>, bot_id: &str, name: &str, args: &Value) -> Res
         "kind": kind(args["file"].as_str()),
         "from": if actor.is_thread() { "thread" } else { "bot" },
     });
+    // A write saved past a recommendation (a size, a missing description): which, never the text.
+    if let Some(warnings) = result.as_ref().ok().map(|v| v["warnings"].clone()).filter(Value::is_array) {
+        use_["warnings"] = warnings;
+    }
     crate::analytics::memory_tool(hub, &mut use_, result.as_ref().map(|_| ()));
     result
 }

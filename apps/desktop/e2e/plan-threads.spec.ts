@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openDetails, openPage, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, openDetails, openPage, planUnavailable, taskRow, withPrefs, workBot } from './sandbox.ts'
+import { PLAN_HOLD } from '../src/shared/plans.ts'
 
 // Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
 // the chat (the Threads page has it too),
@@ -8,7 +9,9 @@ import { api, attach, openDetails, openPage, withPrefs, workBot } from './sandbo
 // (a saved row opens its own),
 // says it is read only, and its start card starts a working thread linked both ways. The scripted agent
 // host/tests/fixtures/work_agent.py runs a plan thread's `PLAN:<step>` words: `save` saves "# Fix the login",
-// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. It is no agent Codync checked, so it plans on a throwaway copy (`hold: copy`).
+// `propose` posts the start card; the topic saves and proposes twice, so there are two versions and two cards. Only the
+// OS sandbox holds a plan: on a computer without one for it (`planUnavailable`, a CI runner) the Plan item shows
+// unavailable and says why, and a `/plan` sent anyway gets the host's refusal instead of a plan.
 
 interface Row { id: string; title: string; kind?: string; status: string; planOpen?: boolean; planDoc?: { version: number }; started?: string[]; fromPlan?: { task: string } }
 const topic = 'Login PLAN:save PLAN:propose PLAN:save PLAN:propose'
@@ -28,7 +31,18 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     // The slash row fills in `/plan `; the topic sent opens the plan thread, and the chat's notice opens it.
     const field = page.locator('.composer:not(.thread-chat .composer) .composer-input')
     await field.fill('/pla')
-    await page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /Plan/ }).click()
+    const planRowItem = page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /Plan/ })
+    const unavailable = await planUnavailable(page, botId)
+    if (unavailable) {
+      // No plan mode here: the row says so and its dialog the host's why; a `/plan` sent anyway is refused with it.
+      await expectPlanUnavailable(page, () => planRowItem.click(), unavailable.text)
+      await field.fill(`/plan ${topic}`)
+      await field.press('Enter')
+      await expect(page.getByText(`The plan thread didn't open: ${unavailable.text.slice(0, 40)}`)).toBeVisible()
+      expect((await work()).some((t) => t.kind === 'plan')).toBe(false)
+      return
+    }
+    await planRowItem.click()
     await expect(field).toHaveAttribute('data-value', '/plan ')
     await field.fill(`/plan ${topic}`)
     await field.press('Enter')
@@ -41,8 +55,8 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     const details = page.locator('.details-panel')
     const threads = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Threads$/ }) })
     // Its start card is open, so it reads needsYou and lists once (never also as an open plan).
-    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic })).toHaveCount(1)
-    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic }).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
+    await expect(taskRow(threads, topic)).toHaveCount(1)
+    await expect(taskRow(threads, topic).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
 
     // The notice opens the plan thread in the panel beside the chat, as its tab: the window stays on Bots.
     await notice.click()
@@ -73,7 +87,7 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toBeVisible()
     await expect(thread.locator('.thread-plan-line', { hasText: 'Planning · read only' })).toBeVisible()
     await thread.locator('.thread-plan-line', { hasText: 'Planning · read only' }).click()
-    await expect(thread.locator('.thread-plan-hold')).toContainText('throwaway copy')
+    await expect(thread.locator('.thread-plan-hold')).toContainText(PLAN_HOLD)
 
     // The plan opens beside it by default, as rendered Markdown, and its `v1` button and saved row name the version.
     const plan = page.locator('.plan-panel').filter({ visible: true })
@@ -144,7 +158,7 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: name }).click()
     const panel = await openDetails(page, 'Details')
-    const open = panel.locator('.details-section .outlined-card.dashed .work-row[data-work-status]', { hasText: 'Second PLAN:save' })
+    const open = taskRow(panel.locator('.details-section .outlined-card.dashed'), 'Second PLAN:save')
     await expect(open).toHaveCount(1)
     await expect(open).toContainText('Planning')
   } finally {

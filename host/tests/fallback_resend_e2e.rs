@@ -28,6 +28,11 @@ async fn wait_for(host: &Host, bot: &str, what: &str, found: impl Fn(&Value) -> 
     }
 }
 
+/// Waits until `bot`'s turn is over: a host stopped after the reply shows but before that resumes the turn.
+async fn idle(host: &Host, bot: &str) {
+    common::eventually("the bot is idle", Duration::from_secs(30), async || common::steer::idle(host, bot).await).await;
+}
+
 fn resend(state: &str) -> impl Fn(&Value) -> bool + '_ {
     move |e: &Value| e["data"]["resend"]["state"] == state
 }
@@ -219,6 +224,7 @@ async fn signing_in_to_the_fallback_sends_the_waiting_turn_at_once() {
     assert_eq!(sent["data"]["resend"]["at"], waiting["data"]["resend"]["at"]);
 
     // When the limit would have ended, nothing goes out a second time.
+    idle(&host, &bot).await;
     let before = (prompts(&host, &bot, "primary").len(), prompts(&host, &bot, "standin").len());
     std::fs::remove_file(folder.join("primary.unreachable")).unwrap();
     time_passes(&mut host, "rest.custom%").await;
@@ -295,7 +301,7 @@ async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_pass
     assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
     let opened = requests(&host, &bot, "primary", "session/new").len();
     assert_eq!(opened, 1, "the session stays");
-    let loaded = requests(&host, &bot, "primary", "session/load");
+    let loaded = requests(&host, &bot, "primary", "session/resume");
     assert_eq!(loaded.last().unwrap()["params"]["sessionId"], "primary-s1", "{loaded:?}");
     let on = bot_of(&host, &bot).await;
     assert_eq!((on["agentStep"]["step"].as_i64(), on["agentStep"]["model"].as_str()), (Some(1), Some("small")), "{on}");

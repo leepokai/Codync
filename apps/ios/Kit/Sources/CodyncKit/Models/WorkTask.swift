@@ -249,6 +249,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var folder: String?
     /// `folder` is the one Codync made for a thread without a bot, which reads "Own folder". False from an older host.
     public var ownFolder: Bool
+    /// A folder on another computer its thread works in; nil for one here, and from an older host.
+    public var remote: RemoteFolder?
     /// It takes one of the bot's seats, as the host says (a thread the user started takes none); nil from an
     /// older host, where every live task takes one (`takesSeat`).
     public var seat: Bool?
@@ -334,7 +336,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
 
     /// Whom a thread in `Phase.awaiting` waits on.
     public enum Awaiting: String, Codable, Hashable, Sendable {
-        case user, chat, thread, resend
+        case user, chat, thread, bot, resend
     }
     /// A plan thread's (`PlanThread.swift`), or ordinary work; work from an older host.
     public var kind: Kind
@@ -344,8 +346,8 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     public var started: [String]
     /// A working task started from a plan: that plan and the version.
     public var fromPlan: FromPlan?
-    /// What keeps a plan read only; nil for work, and where the host didn't say.
-    public var hold: PlanHold?
+    /// What holds a plan's agent read only, the host's word as sent (`planHoldExplanation` reads it); nil for work.
+    public var hold: String?
     /// A plan's start card is open (its status then reads `needsYou`).
     public var startCard: Bool
     /// A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`).
@@ -392,8 +394,9 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
     /// The card in its bot's chat it waits on, as its host says; nil when none does, and from an older host.
     public var card: Card?
 
-    /// Where its thread works on the computer: its folder, else its worktree's; nil when the host names neither.
-    public var wherePath: String? { [folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
+    /// Where its thread works: on another computer `computer:/path`, else its folder here, else its worktree's; nil
+    /// when the host names none.
+    public var wherePath: String? { [remote?.named, folder, worktree?.path].compactMap(\.self).first { !$0.isEmpty } }
 
     public init(id: String, title: String, status: Status, activity: String = "", thread: String? = nil, wait: Wait? = nil,
                 cutIn: Bool = false, createdAt: Int64 = 0, startedAt: Int64? = nil, endedAt: Int64? = nil, result: String = "",
@@ -401,9 +404,10 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
                 startedBy: StartedBy? = nil, group: FromGroup? = nil, model: ThreadSetup.Model? = nil, loginProfile: String? = nil, background: [BackgroundTask] = [], pr: PullRequest? = nil,
                 context: Context? = nil, origin: ThreadOrigin? = nil, dot: NotificationDot? = nil, pinned: Bool = false,
                 permissions: Permissions? = nil, fastMode: Bool = false, compaction: CompactionThreshold? = nil, fallback: Fallback? = nil, phase: Phase? = nil, awaiting: Awaiting? = nil, kind: Kind = .work,
-                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil, hold: PlanHold? = nil,
-                startCard: Bool = false, planOpen: Bool = false, card: Card? = nil) {
+                planDoc: PlanVersion? = nil, started: [String] = [], fromPlan: FromPlan? = nil,
+                hold: String? = nil, startCard: Bool = false, planOpen: Bool = false, card: Card? = nil, remote: RemoteFolder? = nil) {
         self.id = id
+        self.remote = remote
         self.title = title
         self.status = status
         self.activity = activity
@@ -470,6 +474,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         talkFiles = (try? c.decodeIfPresent(Bool.self, forKey: .talkFiles)) ?? false
         folder = try? c.decodeIfPresent(String.self, forKey: .folder)
         ownFolder = (try? c.decodeIfPresent(Bool.self, forKey: .ownFolder)) ?? false
+        remote = (try? c.decodeIfPresent(RemoteFolder.self, forKey: .remote)) ?? nil
         seat = try? c.decodeIfPresent(Bool.self, forKey: .seat)
         agent = try? c.decodeIfPresent(String.self, forKey: .agent)
         runsOn = (try? c.decodeIfPresent(String.self, forKey: .runsOn)).flatMap { $0.isEmpty ? nil : $0 }
@@ -500,7 +505,7 @@ public struct WorkTask: Codable, Identifiable, Hashable, Sendable {
         planDoc = (try? c.decodeIfPresent(PlanVersion.self, forKey: .planDoc)).flatMap { $0 }
         started = (try? c.decodeIfPresent([String].self, forKey: .started)).flatMap { $0 } ?? []
         fromPlan = (try? c.decodeIfPresent(FromPlan.self, forKey: .fromPlan)).flatMap { $0 }
-        hold = (try? c.decodeIfPresent(PlanHold.self, forKey: .hold)).flatMap { $0 }
+        hold = (try? c.decodeIfPresent(String.self, forKey: .hold)).flatMap { $0 }
         startCard = (try? c.decodeIfPresent(Bool.self, forKey: .startCard)).flatMap { $0 } ?? false
         planOpen = (try? c.decodeIfPresent(Bool.self, forKey: .planOpen)).flatMap { $0 } ?? false
     }
@@ -559,12 +564,13 @@ public extension WorkTask {
 
     /// What a working task's thread does between turns, as its host's `phase` says: a phrase to look up. Nil during a
     /// turn (its activity says more), and from an older host.
-    public var phaseWords: String? {
+    var phaseWords: String? {
         switch (phase, awaiting) {
         case (.background, _): "In the background"
         case (.awaiting, .user): "Needs you"
         case (.awaiting, .chat): "Waiting for the chat's answer"
         case (.awaiting, .thread): "Waiting for another thread"
+        case (.awaiting, .bot): "Waiting for another bot"
         case (.awaiting, .resend): "Waiting to resend"
         case (.settling, _): "Writing its report"
         case (.turn, _), (.awaiting, nil), (nil, _): nil

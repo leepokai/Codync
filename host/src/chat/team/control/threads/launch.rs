@@ -108,7 +108,7 @@ pub async fn launch(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
         Some(cfg) => cfg.id.clone(),
         None => work::plain::owner(hub).await?,
     };
-    let (started, owner) = (by(me, approval), bot.clone());
+    let (started, owner) = (by(me, cfg.as_ref(), approval), bot.clone());
     let (launched, replayed) = calls::once_blocking(hub, me, "thread_launch", args, move |hub| {
         room(hub, &started.client)?;
         let task = external::launch(hub, &owner, &message, setup, &started)?;

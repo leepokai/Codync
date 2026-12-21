@@ -50,6 +50,12 @@ import Testing
     }
 }
 
+/// The test's clock, and the late first sounds dictation reported.
+@MainActor private final class Late {
+    var now = Date(timeIntervalSince1970: 0)
+    var reported: [Int] = []
+}
+
 /// The phone's microphone, hearing what the test plays it.
 @MainActor private final class Mic {
     /// Where the open microphone's audio goes; nil until it's opened.
@@ -62,7 +68,7 @@ private struct Offline: LocalizedError {
 
 /// Dictation with OpenAI picked, the computer's answers and the microphone in the test's hands, and a store to dictate through.
 @MainActor private func dictating(hasKey: @escaping @MainActor () async throws -> Bool = { true },
-                                  transcript: Pending<String> = Pending(), mic: Mic = Mic(),
+                                  transcript: Pending<String> = Pending(), mic: Mic = Mic(), late: Late = Late(),
                                   _ body: (Dictation, BotStore) async -> Void) async {
     let suite = "DictationTests.\(UUID().uuidString)"
     let storage = SharedStore.Context(accountID: UUID().uuidString, suite: suite)
@@ -78,7 +84,9 @@ private struct Offline: LocalizedError {
                                        mic.heard = heard
                                        return true
                                    },
-                                   transcribe: { _, _, _ in try await transcript.call() })
+                                   transcribe: { _, _, _ in try await transcript.call() },
+                                   soundLate: { late.reported.append($0) },
+                                   now: { MainActor.assumeIsolated { late.now } })
     await body(Dictation(service: service), store)
 }
 
@@ -89,6 +97,24 @@ private extension Dictation {
         mic.heard?(Data(count: bytes), 0.5)
         #expect(await until { self.level > 0 })
         finish()
+    }
+}
+
+/// The pill runs from the moment the microphone opens, so a first sound that comes late means lost words: reported once.
+@MainActor @Test(arguments: [(Dictation.soundLateMs, [Dictation.soundLateMs]), (Dictation.soundLateMs - 1, [])])
+func aLateFirstSoundIsReportedOnce(wait: Int, reported: [Int]) async {
+    let mic = Mic(), late = Late()
+    await dictating(mic: mic, late: late) { dictation, store in
+        await dictation.start(after: "", model: store) { _ in }
+        for level: Float in [0.5, 0.7] {
+            late.now += TimeInterval(wait) / 1000
+            mic.heard?(Data(count: 2), level)
+            // The main thread gets to the sound only later: that isn't the microphone being late.
+            late.now += 10
+            #expect(await until { dictation.level == level })
+        }
+        dictation.stop()
+        #expect(late.reported == reported)
     }
 }
 

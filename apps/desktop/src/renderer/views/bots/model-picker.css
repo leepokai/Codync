@@ -21,6 +21,21 @@
   font-size: var(--text-callout);
   border-radius: var(--radius-xs);
 }
+/* What it runs: shares a narrow row with the login's name, each giving way in part, so neither is gone. */
+.model-picker-field-running {
+  flex: 1 1 auto;
+  min-width: 36px;
+}
+/* The row's permission mode: its icon and name, kept whole while the other two give way, up to part of the row. */
+.model-picker-field-mode {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 45%;
+  min-width: 0;
+  color: var(--secondary);
+}
 /* What the place adds under the model's settings: its notes and fields. */
 .model-picker-extra {
   flex: none;
@@ -128,6 +143,11 @@
   padding: 10px 8px 6px;
   overflow-y: auto;
 }
+/* The provider of the models under it, where the agent has several. */
+.model-picker-provider {
+  flex: none;
+  padding: 8px 8px 2px;
+}
 .model-picker-row {
   display: flex;
   align-items: center;
@@ -145,7 +165,10 @@
 .model-picker-row > .truncate {
   flex: 0 1 auto;
 }
-.model-picker-row:not([aria-disabled]):hover,
+.model-picker-row:disabled {
+  opacity: 0.45;
+}
+.model-picker-row:not([aria-disabled], :disabled):hover,
 .model-picker-row[aria-expanded='true'] {
   background: var(--field);
 }

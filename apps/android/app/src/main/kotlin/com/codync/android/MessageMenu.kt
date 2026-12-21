@@ -46,6 +46,11 @@ internal fun textCopyItem(context: Context, text: String) = MenuItem("Copy", ico
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Message", text))
 }
 
+/** Copy name for a file card's menu (iOS `AttachmentList.card`). */
+internal fun nameCopyItem(context: Context, name: String) = MenuItem("Copy name", icon = "square.on.square") {
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("File name", name))
+}
+
 /** What replaces a message's Copy when it holds a picture (desktop `imageCopyItems`): the picture itself, or just its name. */
 internal fun imageCopyItems(copyImage: () -> Unit, copyName: () -> Unit) = listOf(
     MenuItem("Copy image", icon = "photo.on.rectangle", action = copyImage),

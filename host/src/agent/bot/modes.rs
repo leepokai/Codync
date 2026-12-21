@@ -11,6 +11,8 @@
 
 use super::Actor;
 use super::fast_mode::Listing;
+use crate::access::Level;
+use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use anyhow::{Result, anyhow, bail};
@@ -67,20 +69,13 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
 }
 
 /// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
-const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
+pub(super) const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
-/// The mode a network rule holds a turn to: `Allow` and `Deny` hold none (a denied sender gets no turn).
-fn ceiling(access: codync_network::Access) -> Option<Ceiling> {
-    match access {
-        codync_network::Access::Ask => Some(Ceiling::Ask),
-        codync_network::Access::Auto => Some(Ceiling::Auto),
-        codync_network::Access::Allow | codync_network::Access::Deny => None,
-    }
-}
+use crate::chat::team::ceiling_of as ceiling;
 
 impl Actor {
     /// Records the session's modes from an agent answer or a `config_option_update`; the one it opened in stays.
-    pub(super) fn note_modes(&mut self, sid: &str, options: &Value) {
+    pub(super) fn note_modes(&mut self, sid: &str, options: &Value, listing: Listing) {
         let Some(conn) = self.conn.as_mut() else { return };
         if let Some(mut modes) = Modes::from_session(options, &self.cfg.backend) {
             if let Some(known) = conn.modes.get(sid) {
@@ -95,7 +90,10 @@ impl Actor {
             if conn.turbo && turbo_process_allowed(&self.cfg, &self.hub) {
                 modes.current = Some(codync_agent::modes::BYPASS.into());
             }
+            self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
             conn.modes.insert(sid.to_owned(), modes);
+        } else if listing == Listing::Session && !conn.modes.contains_key(sid) {
+            self.hub.ceilings.note_modes(&self.cfg, None);
         }
     }
 
@@ -104,57 +102,6 @@ impl Actor {
         if let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) {
             modes.current = id.map(str::to_owned);
         }
-        // A plan thread's agent that leaves the mode it was held in is put back.
-        if self.cfg.plan && self.plan_mode.as_deref().is_some_and(|held| Some(held) != id) && !self.plan_mode_left {
-            self.plan_mode_left = true;
-            let properties = json!({"agent": self.cfg.backend});
-            crate::analytics::capture(
-                &self.hub,
-                crate::analytics::Event::PlanModeRestored,
-                properties.as_object().cloned().unwrap_or_default(),
-            );
-        }
-    }
-
-    /// Puts a plan thread's running turn back in the mode it is held in, if its agent left it.
-    pub(super) async fn hold_plan_mode(&mut self) {
-        if !std::mem::take(&mut self.plan_mode_left) {
-            return;
-        }
-        let Some(sid) = self.turn_session.clone() else { return };
-        if let Err(error) = self.sync_plan_mode(&sid).await {
-            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't hold a plan thread's mode");
-        }
-    }
-
-    /// A plan thread's session runs in its agent's read-only mode, else its asking mode, before every turn
-    /// (`chat::work::plan`): never the bot's. An agent that can't be held where the thread works (in the user's own
-    /// folder: a fallback, or one switched to) doesn't take the turn; on a fallback step, the next one may.
-    async fn sync_plan_mode(&mut self, sid: &str) -> Result<()> {
-        let name = crate::agent::fallback::name(&self.cfg.backend);
-        if !crate::chat::work::plan::holdable(&self.cfg) {
-            let message =
-                format!("{name} can't be held read only in this folder, so this plan thread's turn didn't start.");
-            return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
-        }
-        let Some(conn) = self.conn.as_ref() else { return Ok(()) };
-        let listed = conn.modes.get(sid);
-        let mode = listed.and_then(Modes::careful).cloned();
-        let Some(mode) = mode else {
-            // An agent with no mode careful enough works only on a copy (`codync_agent::readonly`); in place, the
-            // agent crate's table says it asks before everything in the mode it opens in.
-            self.plan_mode = None;
-            return Ok(());
-        };
-        self.plan_mode = Some(mode.id.clone());
-        let current = listed.and_then(|m| m.current.as_deref());
-        if current != Some(mode.id.as_str()) {
-            let config = listed.and_then(|m| m.config_id.clone());
-            self.set_session_mode(sid, config, &mode).await.map_err(|e| {
-                e.context(format!("Couldn't switch {name} to {}, so this plan thread's turn didn't start", mode.name))
-            })?;
-        }
-        Ok(())
     }
 
     /// Switches a live session to the bot's mode before its turn, once per session. An agent lacking it runs in its
@@ -181,10 +128,8 @@ impl Actor {
                 crate::analytics::turbo_launch(&self.hub, crate::analytics::TurboLaunch::Refused("cli_unavailable"));
             }
         }
-        if self.cfg.plan {
-            self.plan_mode_left = false;
-            return self.sync_plan_mode(sid).await;
-        }
+        // A plan thread works in the bot's mode as any thread does (Turbo's flag aside, above: its stand-in): the OS
+        // sandbox holds it, and one it can't hold never gets a turn (`session`).
         if let Some(ceiling) = ceiling(self.hub.ceilings.access(&self.cfg.id)) {
             return self.sync_mode_under(sid, ceiling).await;
         }
@@ -216,12 +161,6 @@ impl Actor {
                 let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
                 (mode.clone(), Some((notice, kept)))
             }
-            // Held without its modes (`Conn::modes_unread`): asked for as it is; refused, the turn doesn't start.
-            Switch::Missing if modes.is_none() && conn.modes_unread.as_deref() == Some(sid) => {
-                crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Unread);
-                let id = wanted.clone().unwrap_or_default();
-                (Mode { name: id.clone(), id, description: None }, None)
-            }
             Switch::Missing => {
                 let message = format!(
                     "{} doesn't have {}, the mode this bot works in, so this turn didn't start. Pick another under \
@@ -232,7 +171,7 @@ impl Actor {
                 if on_fallback {
                     return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
                 }
-                bail!(message);
+                return Err(super::StartFailure::error(super::StartKind::ModeMissing, message));
             }
         };
         let current = modes.and_then(|m| m.current.as_deref());
@@ -248,7 +187,9 @@ impl Actor {
         }
         if let Some((notice, kept)) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
-            if let Some(kept) = kept.filter(|_| !on_fallback) {
+            // A thread's mode is its bot's (or its task's own), which `chat::work` gives it back at every host start:
+            // storing the stand-in on it made each start "put it right" again (`approvals_sync_failed` `stale`).
+            if let Some(kept) = kept.filter(|_| !on_fallback && !self.cfg.is_thread()) {
                 self.keep_stand_in(&kept);
             }
         }
@@ -319,10 +260,11 @@ impl Actor {
         let name = crate::agent::fallback::name(&self.cfg.backend);
         let Some(mode) = fits.or(asks) else {
             crate::analytics::network_failed(&self.hub, crate::analytics::NetworkStage::Ceiling);
-            bail!(
-                "{name} has no mode careful enough for what this computer's network rules allow the sender, so \
+            let message = format!(
+                "{name} has no mode careful enough for what this computer's rules allow the sender, so \
                  this bot didn't work on its message"
             );
+            return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
         };
         if as_ask {
             self.notice(
@@ -345,6 +287,29 @@ impl Actor {
             .map_err(|e| e.context(format!("Couldn't switch the agent to {}, so this turn didn't start", mode.name)))
     }
 
+    /// The level the running turn was really lowered to: none where the session would run in this mode without the
+    /// messages the turn handles (no ceiling of theirs, or the bot's mode or the thread's own level is as careful).
+    pub(super) fn lowered_to(&self) -> Option<Level> {
+        let hold = self.hub.ceilings.held(&self.cfg.id);
+        let modes = self.conn.as_ref()?.modes.get(self.turn_session.as_ref()?)?;
+        let turbo = codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref());
+        lowered(modes, self.cfg.mode.as_deref(), turbo, hold)
+    }
+
+    /// Says on each of `entries` another party's level lowered this turn for (`data.held`), as the clients show it.
+    pub(super) fn mark_held(&self, entries: &[String]) {
+        let Some(level) = self.lowered_to() else { return };
+        for id in entries.iter().filter(|id| self.entries_hold(std::slice::from_ref(id)).is_from_message()) {
+            let marked = self.hub.edit_entry(id, |e| {
+                e.data["held"] = level.word().into();
+                Ok(true)
+            });
+            if let Err(error) = marked {
+                tracing::warn!(entry = id, error = format!("{error:#}"), "couldn't mark a held message");
+            }
+        }
+    }
+
     /// The user picked another mode: the running turn's session switches now, so what the turn still does is asked
     /// about as the new mode says (agents apply it to their next tool call; one that can't keeps its mode until the
     /// turn ends), and every other live session before its next turn. A switch that fails, or that the agent doesn't
@@ -363,6 +328,35 @@ impl Actor {
     }
 }
 
+/// What [`Actor::lowered_to`] says of a session listing `modes`, held by `hold`, of a bot that wants `wanted` (`turbo`:
+/// Antigravity's launch flag, freer than any mode).
+fn lowered(modes: &Modes, wanted: Option<&str>, turbo: bool, hold: Hold) -> Option<Level> {
+    ceiling(crate::access::stricter(hold.carried, hold.row))?;
+    let held = ceiling(hold.access())?;
+    let careful = if turbo { None } else { wanted };
+    let under = |ceiling| modes.under(careful, ceiling).or_else(|| modes.under(careful, Ceiling::Ask));
+    let runs = under(held)?;
+    let mut unset = modes.clone();
+    unset.current = None;
+    let alone = match ceiling(hold.own) {
+        Some(own) => under(own),
+        None if turbo => None,
+        // Read off a session in no mode yet, so the bot's own is what it would switch to.
+        None => match switch(Some(&unset), wanted) {
+            Switch::To(mode) | Switch::StandIn(mode) => Some(mode),
+            Switch::Stay | Switch::Missing => {
+                modes.under(careful, held).filter(|m| Some(&m.id) == modes.opening.as_ref())
+            }
+        },
+    };
+    if alone.is_some_and(|mode| mode.id == runs.id) {
+        return None;
+    }
+    // Held to Auto, an agent without it runs in its asking mode.
+    let asks = modes.under(careful, Ceiling::Ask).is_some_and(|mode| mode.id == runs.id);
+    Some(if asks { Level::Ask } else { Level::Auto })
+}
+
 /// The request that puts session `sid` in mode `id`: through the `config` option where the agent has one.
 pub(crate) fn mode_request(sid: &str, config: Option<&str>, id: &str) -> (&'static str, Value) {
     match config {
@@ -376,6 +370,30 @@ mod tests {
     use super::*;
     use codync_agent::modes::BYPASS;
     use codync_network::Access;
+
+    #[test]
+    fn a_message_is_held_only_where_its_turn_runs_in_another_mode_for_it() {
+        let listed = |ids: &[&str], opening: &str| {
+            let list: Vec<Value> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();
+            let session = json!({"modes": {"currentModeId": opening, "availableModes": list}});
+            Modes::from_session(&session, "claude").expect("modes")
+        };
+        let all = listed(&["default", "auto", BYPASS], "default");
+        let ask = Hold::message(Access::Ask);
+        assert_eq!(lowered(&all, Some(BYPASS), false, ask), Some(Level::Ask));
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::message(Access::Auto)), Some(Level::Auto));
+        assert_eq!(lowered(&all, Some("default"), false, ask), None, "as careful already");
+        assert_eq!(lowered(&all, None, false, ask), None, "its agent's own mode asks");
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::FREE), None);
+        // An app's thread at its own level; another app's stricter message lowers it.
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::thread(Access::Ask, Access::Allow)), None);
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::thread(Access::Ask, Access::Ask)), None);
+        assert_eq!(lowered(&all, Some(BYPASS), false, Hold::thread(Access::Auto, Access::Ask)), Some(Level::Ask));
+        // Without an Auto mode the turn asks, and says so.
+        let no_auto = listed(&["default", BYPASS], "default");
+        assert_eq!(lowered(&no_auto, Some(BYPASS), false, Hold::message(Access::Auto)), Some(Level::Ask));
+        assert_eq!(lowered(&all, None, true, ask), Some(Level::Ask), "Turbo is freer than any mode");
+    }
 
     #[test]
     fn a_network_rule_holds_a_turn_to_ask_or_auto() {
@@ -405,7 +423,7 @@ mod tests {
         hub.ceilings.set(&turbo.id, Access::Ask);
         assert!(!turbo_process_allowed(&turbo, &hub), "Ask ceiling is a permission boundary");
         hub.ceilings.set(&turbo.id, Access::Deny);
-        assert!(turbo_process_allowed(&turbo, &hub), "Deny isn't a turn ceiling; it has no process to run");
+        assert!(!turbo_process_allowed(&turbo, &hub), "words from elsewhere at Deny hold the turn as Ask, never free");
         hub.ceilings.set(&turbo.id, Access::Allow);
         let auto = cfg("antigravity", Some("auto"), None);
         assert!(crosses_turbo(&auto, &turbo));

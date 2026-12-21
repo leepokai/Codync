@@ -4,17 +4,12 @@
 //!
 //! A plan is a task of the bot's box with `kind: plan`, a thread the user's own (`Source::User`: no seat, its result
 //! stays in the thread, it notifies as the user's thread). Its thread bot carries `BotConfig::plan`, which every
-//! check on the agent's side reads: its `chat` tools (`mcp::ChatOf::Plan`), its mode (held read only before every turn
-//! and set back mid-turn, `agent::bot::modes`), and the [`gate`] that answers every permission request it sends. How
-//! each agent is held read only is the agent crate's (`codync_agent::readonly`): one nothing checked holds works on a
-//! throwaway [`copy`] of its folder.
+//! check on the agent's side reads: its `chat` tools (`mcp::ChatOf::Plan`) and its OS sandbox (`crate::sandbox`), the
+//! one thing that holds it read only. Plan mode is offered only where that sandbox holds the bot's agent in its folder
+//! ([`unavailable`]); a folder in a temporary folder, which the sandbox leaves writable, plans on a [`copy`].
 
-mod browser;
-mod classify;
 pub mod copy;
-pub mod gate;
 mod prompts;
-mod script;
 pub mod start;
 pub mod tools;
 
@@ -26,11 +21,12 @@ use super::{MAX_BRIEF, MAX_TITLE, dispatch};
 use crate::agent::bot::NoticeStyle;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
+use crate::sandbox::Unavailable;
 use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
 use anyhow::{Context as _, Result, anyhow, ensure};
-use codync_agent::readonly::{self, Hold};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use std::path::Path;
 use std::sync::Arc;
 
 pub use prompts::PLAN as PROMPT;
@@ -64,6 +60,8 @@ pub enum Refused {
     Invalid,
     /// The throwaway copy of its folder couldn't be made.
     Copy,
+    /// The sandbox can't hold its agent in its folder on this computer (`plan_unavailable` says why).
+    Unavailable,
 }
 
 /// Counts `plan_open_refused` and answers the error that says why.
@@ -122,14 +120,14 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ));
     }
     let checked = (|| {
-        let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
+        let full = |cwd: &str| Path::new(cwd).is_absolute();
         ensure!(opening.setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
         let run = opening.setup.over(&crate::agent::fallback::threads(&cfg));
         crate::hub::validate(&run)?;
-        Ok(run.backend)
+        Ok(run)
     })();
-    let agent = checked.map_err(|error| refuse(hub, Refused::Invalid, &format!("{error:#}")))?;
-    let hold = readonly::hold(&agent);
+    let run = checked.map_err(|error| refuse(hub, Refused::Invalid, &format!("{error:#}")))?;
+    let agent = run.backend.clone();
     let title: String = opening
         .title
         .lines()
@@ -148,15 +146,10 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         ..Task::waiting(&title, brief, None, None, 0)
     };
     let folder = task.existing_folder(&cfg)?;
-    // The gate denies every path in Codync's data folder, so a thread held in place there couldn't read its own files.
-    if hold.in_place() && classify::may_name_data_folder(&folder) {
-        return Err(refuse(
-            hub,
-            Refused::Invalid,
-            "This agent plans in place, and this bot's folder is inside Codync's own data folder: give it a project folder to plan in.",
-        ));
+    if let Err(error) = available(hub, &agent, run.login_profile.as_deref(), Path::new(&folder), At::Open) {
+        return Err(refuse(hub, Refused::Unavailable, &error.to_string()));
     }
-    if !hold.in_place() {
+    if crate::sandbox::in_temp(Path::new(&folder)) {
         let copied = copy::make(&folder, &task.id)
             .with_context(|| format!("copying {folder} for the plan thread"))
             .map_err(|error| refuse(hub, Refused::Copy, &format!("{error:#}")))?;
@@ -180,7 +173,7 @@ pub fn open(hub: &Arc<Hub>, bot: &str, opening: Opening) -> Result<String> {
         put?;
         return Err(refuse(hub, Refused::Limit, &limit_message()));
     }
-    let properties = json!({"via": opening.via, "agent": agent, "hold": hold, "snapshot": snapshot});
+    let properties = json!({"via": opening.via, "agent": agent, "hold": "sandbox", "snapshot": snapshot});
     analytics::capture(hub, Event::PlanOpened, properties.as_object().cloned().unwrap_or_default());
     let added = json!({"outcome": "added", "after": false, "source": Source::User.kind(), "kind": Kind::Plan.as_str()});
     analytics::capture(hub, Event::WorkAdded, added.as_object().cloned().unwrap_or_default());
@@ -207,13 +200,21 @@ pub(super) fn held(tasks: &[Task], task: &Task) -> bool {
 /// under the message opens it. Off the async workers: its agent may need a copy of the folder.
 pub fn handle_command(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) {
     let topic = e.data["text"].as_str().and_then(parse).unwrap_or_default().to_owned();
-    if topic.is_empty() {
-        notice(hub, cfg, "Write what to plan after `/plan`.", NoticeStyle::Info, None);
-        return;
-    }
     let quote = e.data["replyTo"]["text"].as_str().map(str::to_owned);
     let (hub, cfg) = (hub.clone(), cfg.clone());
     tokio::task::spawn_blocking(move || {
+        if topic.is_empty() {
+            // A bare `/plan` where plan mode can't run says why, not what to write after it.
+            match unavailable_in_chat(&hub.store, &cfg) {
+                Some(u) => {
+                    // Counted under the agent the plan thread would run on (the bot's thread agent, if set).
+                    let agent = new_plan(&cfg, None).0.backend;
+                    opened(&hub, &cfg, Err(unavailable_error(&hub, &agent, &u, At::Open)));
+                }
+                None => notice(&hub, &cfg, "Write what to plan after `/plan`.", NoticeStyle::Info, None),
+            }
+            return;
+        }
         let context = crate::chat::side::snapshot(&hub.store, &cfg.id).ok().map(|snapshot| match quote {
             Some(quote) => format!("{snapshot}\n\nThe plan replies to this message:\n{}", quote.trim()),
             None => snapshot,
@@ -248,21 +249,83 @@ pub(super) fn notice(hub: &Hub, cfg: &BotConfig, text: &str, style: NoticeStyle,
     hub.add_entry(&Lane::main(&cfg.id), EntryKind::Notice, hub.store.live_turn(&cfg.id), &data);
 }
 
-/// A new plan thread for `task` (from `dispatch`): its config says it plans, and its fallbacks are only agents that
-/// can be held read only where it works (any on a copy).
-pub(super) fn prepare_thread(thread: &mut BotConfig, task: &Task) {
+/// A new plan thread for `task` (from `dispatch`): its config says it plans, and its fallbacks are only agents the
+/// sandbox holds where it works.
+pub(super) fn prepare_thread(store: &Store, thread: &mut BotConfig, task: &Task) {
     if task.kind != Kind::Plan {
         return;
     }
     thread.plan = true;
-    let on_copy = copy::is_copy(&thread.cwd);
-    thread.fallbacks.retain(|f| on_copy || readonly::hold(&f.backend).in_place());
+    hold_fallbacks(store, thread);
 }
 
-/// Whether plan thread `cfg` may run a turn on its agent now: one that only a copy holds never runs in the user's
-/// folder (a fallback, or an agent switched to since it opened).
-pub fn holdable(cfg: &BotConfig) -> bool {
-    !cfg.plan || copy::is_copy(&cfg.cwd) || readonly::hold(&cfg.backend).in_place()
+/// Keeps on plan thread `thread`'s chain only the agents the sandbox holds where it works, each time the chain is
+/// built again (a new thread, a model picked, the bot's chain changed): a turn moving down the chain then never lands on
+/// one plan mode refuses. Other threads are left as they are.
+pub fn hold_fallbacks(store: &Store, thread: &mut BotConfig) {
+    if !thread.plan {
+        return;
+    }
+    let cwd = thread.cwd.clone();
+    thread.fallbacks.retain(|f| {
+        let start = crate::sandbox::Start::InPlace;
+        crate::sandbox::unavailable_in(store, &f.backend, f.login_profile.as_deref(), Path::new(&cwd), start).is_none()
+    });
+}
+
+/// Why plan mode isn't offered in bot `cfg`'s chat, if it isn't: its agent in the folder a `/plan` opens in (its
+/// default project, else its own folder). Clients show it on their Plan item (`planUnavailable` on the bot).
+pub fn unavailable_in_chat(store: &Store, cfg: &BotConfig) -> Option<Unavailable> {
+    if cfg.is_group() || cfg.is_thread() || cfg.plain {
+        return None;
+    }
+    let (run, folder) = new_plan(cfg, None);
+    let start = crate::sandbox::Start::NewPlan;
+    crate::sandbox::unavailable_in(store, &run.backend, run.login_profile.as_deref(), Path::new(&folder), start)
+}
+
+/// The agent a new plan thread of bot `cfg` runs on, and its folder: `folder`, else the bot's default project, else its
+/// own folder.
+pub(super) fn new_plan(cfg: &BotConfig, folder: Option<&str>) -> (BotConfig, String) {
+    let run = Setup::default().over(&crate::agent::fallback::threads(cfg));
+    let setup = Setup { cwd: folder.map(str::to_owned), ..Setup::default() };
+    let folder = Task { source: Source::User, setup, ..Task::waiting("", "", None, None, 0) }.folder(cfg);
+    (run, folder)
+}
+
+/// Refuses plan mode for agent `agent` on `login_profile` in `folder` where the sandbox can't hold it there, counted
+/// (`plan_unavailable`, at `at`), with the words the user reads.
+pub fn available(hub: &Hub, agent: &str, login_profile: Option<&str>, folder: &Path, at: At) -> Result<()> {
+    // Only opening one makes the copy of a folder in a temporary folder; a turn or a switch runs where it is.
+    let start = if at == At::Open { crate::sandbox::Start::NewPlan } else { crate::sandbox::Start::InPlace };
+    match crate::sandbox::unavailable_in(&hub.store, agent, login_profile, folder, start) {
+        Some(unavailable) => Err(unavailable_error(hub, agent, &unavailable, at)),
+        None => Ok(()),
+    }
+}
+
+/// Counts `plan_unavailable` (why, never the folder; which agent; where) and gives the user's words as the error.
+pub fn unavailable_error(hub: &Hub, agent: &str, unavailable: &Unavailable, at: At) -> anyhow::Error {
+    let properties = json!({"reason": unavailable.why, "agent": agent, "at": at});
+    analytics::capture(hub, Event::PlanUnavailable, properties.as_object().cloned().unwrap_or_default());
+    anyhow!("{}", unavailable_message(unavailable))
+}
+
+/// Where plan mode was found unavailable (`plan_unavailable`'s `at`).
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum At {
+    /// Opening a plan thread.
+    Open,
+    /// A turn of a plan thread opened before (another computer's sandbox, an update, an agent switched to).
+    Turn,
+    /// Switching a plan thread's agent.
+    Switch,
+}
+
+/// What the user reads when plan mode isn't available.
+pub fn unavailable_message(unavailable: &Unavailable) -> String {
+    format!("Plan mode isn't available here: {}.", unavailable.text)
 }
 
 /// What plan thread `cfg` is told in its instructions, beside a thread's own: how it plans, a copy's folder, and the
@@ -280,8 +343,9 @@ pub fn instructions(store: &Store, cfg: &BotConfig) -> Option<String> {
 }
 
 /// What a plan's or a working task's row adds on the wire: `kind`, the latest plan (`planDoc`), the links between
-/// them (`started`, `fromPlan`), how its agent is held (`hold`) and, on a copy, the user's folder it plans for. `status`
-/// is the one the row shows: an open plan that needs the user is listed once, as needing them, not also as open.
+/// them (`started`, `fromPlan`), what holds its agent (`hold`: always `sandbox`, still sent for older clients) and, on
+/// a copy, the user's folder it plans for. `status` is the one the row shows: an open plan that needs the user is
+/// listed once, as needing them, not also as open.
 pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<String, Value> {
     let mut row = Map::new();
     if let Some(from) = &task.from_plan {
@@ -294,22 +358,15 @@ pub(super) fn row_fields(store: &Store, task: &Task, status: Status) -> Map<Stri
     if !task.started.is_empty() {
         row.insert("started".into(), json!(task.started));
     }
+    // Only the OS sandbox holds a plan now; older clients still read `hold` to say so.
+    row.insert("hold".into(), "sandbox".into());
     if let Some(original) = &task.copy_of {
         row.insert("folder".into(), original.clone().into());
-        row.insert("hold".into(), json!(Hold::Copy));
     }
-    if let Some(thread) = task.thread.as_deref() {
-        if task.copy_of.is_none()
-            && let Some(row_cfg) = store.bot(thread).ok().flatten()
-        {
-            row.insert("hold".into(), json!(readonly::hold(&row_cfg.config.backend)));
-        }
-        if let Ok(Some(plan)) = store.plan(thread, None) {
-            row.insert(
-                "planDoc".into(),
-                json!({"version": plan.version, "title": plan.title, "savedAt": plan.saved_at}),
-            );
-        }
+    if let Some(thread) = task.thread.as_deref()
+        && let Ok(Some(plan)) = store.plan(thread, None)
+    {
+        row.insert("planDoc".into(), json!({"version": plan.version, "title": plan.title, "savedAt": plan.saved_at}));
     }
     if open_start_card(store, task).is_some() {
         row.insert("startCard".into(), true.into());
@@ -415,6 +472,13 @@ pub(super) fn plan_task(store: &Store, bot: &str, id: &str) -> Option<Task> {
 }
 
 /// The plan task of plan thread `cfg`, working or not: a plan thread has one task for good.
+/// The user's folder plan thread `cfg` works on a throwaway copy of, if it does.
+pub fn copied_from(store: &Store, cfg: &BotConfig) -> Option<std::path::PathBuf> {
+    // One that's gone (a temporary folder emptied) has nothing left to hide, and a missing path to hide inside a
+    // writable folder would stop the sandbox from starting.
+    task_of(store, cfg)?.copy_of.map(std::path::PathBuf::from).filter(|original| original.exists())
+}
+
 pub(super) fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     let bot = cfg.thread_of.as_deref()?;
     tasks::load(store, bot).into_iter().find(|t| t.kind == Kind::Plan && t.thread.as_deref() == Some(&cfg.id))

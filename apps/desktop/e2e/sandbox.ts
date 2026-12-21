@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, join, resolve } from 'node:path'
@@ -18,6 +18,10 @@ export const echoAgent = join(root, 'host/tests/fixtures/mode_agent.py')
 export const workAgent = join(root, 'host/tests/fixtures/work_agent.py')
 // The stand-in agent CLIs a `--cdp` sandbox's host puts first on its search path (host/tests/fixtures/bin/README.md).
 const standIns = join(root, 'host/tests/fixtures/bin')
+
+/** The dev server's URL of the e2e module `file` (next to the specs), which the page can `import()`: Vite serves a file
+ * outside the app at `/@fs/<absolute path>`, with forward slashes (`/@fs/D:/a/…` on Windows). */
+export const e2eModule = (file: string) => `/@fs/${join(__dirname, file).replace(/\\/g, '/').replace(/^\//, '')}`
 
 /** A scripted agent whose turn starts each of `calls` and stays on them until it is stopped. */
 export const toolCallAgent = (calls: { kind: string; title: string }[]) => `import json,sys
@@ -105,11 +109,49 @@ export function d1(sql: string): unknown[] {
  * doesn't leave it frozen for every later one: the next `attach()` thaws it. */
 const frozenNote = () => join(sandbox().home, 'e2e-frozen-host')
 
-/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. Not on Windows. */
+/** The process listening on TCP `port`: `lsof`, or on Windows `netstat`'s owning PID column. */
+function listener(port: number) {
+  if (process.platform !== 'win32') return Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${port}`], { encoding: 'utf8' }).trim())
+  // "  TCP    0.0.0.0:19300    0.0.0.0:0    LISTENING    4242"
+  const row = execFileSync('netstat', ['-ano', '-p', 'TCP'], { encoding: 'utf8' })
+    .split(/\r?\n/)
+    .map((line) => line.trim().split(/\s+/))
+    .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
+  if (!row) throw new Error(`Nothing listens on port ${port}.`)
+  return Number(row[4])
+}
+
+/** The binary the sandbox host runs from, for a bot on one of Codync's own adapters (`agent-native`). Not on Windows. */
+export function hostBinary() {
+  const pid = listener(sandbox().port)
+  if (process.platform === 'linux') return realpathSync(`/proc/${pid}/exe`)
+  return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim()
+}
+
+/**
+ * Stops (`freeze`) or lets go on a process. Windows has no SIGSTOP: ntdll's NtSuspendProcess / NtResumeProcess do the
+ * same for every thread of the process, called through PowerShell.
+ */
+function suspend(pid: number, freeze: boolean) {
+  if (process.platform !== 'win32') return void process.kill(pid, freeze ? 'SIGSTOP' : 'SIGCONT')
+  const call = freeze ? 'NtSuspendProcess' : 'NtResumeProcess'
+  const script = `Add-Type -Namespace E2E -Name Nt -MemberDefinition '[DllImport("ntdll.dll")] public static extern int ${call}(IntPtr h);'
+$status = [E2E.Nt]::${call}((Get-Process -Id ${pid} -ErrorAction Stop).Handle)
+if ($status -ne 0) { throw "${call}: NTSTATUS $status" }`
+  try {
+    execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], { stdio: 'pipe' })
+  } catch (error) {
+    // The process is gone: Get-Process finds no such ID.
+    if (!String((error as { stderr?: Buffer }).stderr ?? '').includes('Cannot find a process')) throw error
+    throw Object.assign(new Error(`No process ${pid}`), { code: 'ESRCH' })
+  }
+}
+
+/** Freezes the sandbox host, still connected and answering nothing, until the function it returns. */
 export function freezeHost() {
-  const pid = Number(execFileSync('lsof', ['-t', '-sTCP:LISTEN', `-iTCP:${sandbox().port}`], { encoding: 'utf8' }).trim())
+  const pid = listener(sandbox().port)
   writeFileSync(frozenNote(), String(pid))
-  process.kill(pid, 'SIGSTOP')
+  suspend(pid, true)
   return thawHost
 }
 
@@ -119,7 +161,7 @@ function thawHost() {
   const pid = Number(readFileSync(frozenNote(), 'utf8'))
   rmSync(frozenNote(), { force: true })
   try {
-    process.kill(pid, 'SIGCONT')
+    suspend(pid, false)
   } catch (error) {
     // The host it froze has gone since (the sandbox restarted): nothing to thaw.
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
@@ -141,11 +183,24 @@ export async function connect(options: { timeout?: number } = {}): Promise<{ bro
   throw new Error('The sandbox app has no window open.')
 }
 
+/**
+ * On CI's burn-in, slows the app down while this connection is open: each repeat of a test takes the next rate of
+ * CODYNC_E2E_CPU_THROTTLE ("1,2,4"), since a race only shows at some speeds (docs/guides/test-stack.md#burn-in). Not in
+ * the run's global setup, which runs in no test.
+ */
+async function slowDown(page: Page) {
+  const rates = process.env.CODYNC_E2E_CPU_THROTTLE?.split(',').map(Number).filter(Boolean) ?? []
+  if (!rates.length || process.env.TEST_WORKER_INDEX === undefined) return
+  const rate = rates[test.info().repeatEachIndex % rates.length]
+  await (await page.context().newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate })
+}
+
 /** Attaches to the sandbox app's main window, ready for a spec. */
 export async function attach(): Promise<{ browser: Browser; page: Page }> {
   // A spec stopped by its timeout while the host was frozen never thawed it.
   thawHost()
   const { browser, page } = await connect()
+  await slowDown(page)
   await setPref(page, 'githubStarAsk', { kind: 'done' }) // Its sheet would cover what a test clicks.
   await setPref(page, 'kofiAsk', { asked: 3, day: 0 }) // So would the Ko-fi invitation's, on a sandbox used for days.
   // A sandbox in no account (started without a Clerk test account, as a fork's CI run is) would open on the welcome: it goes on
@@ -251,6 +306,31 @@ export async function workBot(page: Page, name: string, backend = 'custom') {
   return bot
 }
 
+/** Why bot `botId`'s chat has no plan mode on this computer (`planUnavailable`: the OS sandbox can't hold its agent
+ * there, as on a CI runner without one), or null where it has. */
+export async function planUnavailable(page: Page, botId: string) {
+  return (await api<{ bot: { planUnavailable?: { reason: string; text: string } | null } }>(page, 'updateBot', { id: botId })).bot.planUnavailable ?? null
+}
+
+/** Picks the `/` list's Plan in the chat's box where the bot has no plan mode: it shows `text` (the host's words) in
+ * a dialog instead of filling in, and the dialog's OK closes it, leaving the draft as it was. */
+export async function expectPlanUnavailable(page: Page, pick: () => Promise<void>, text: string) {
+  const plan = page.getByRole('listbox', { name: 'Commands' }).getByRole('option', { name: /Plan/ })
+  await expect(plan).toContainText('Not available here')
+  const before = await page.locator('.composer:not(.thread-chat .composer) .composer-input').getAttribute('data-value')
+  await pick()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toContainText(text)
+  await dialog.getByRole('button', { name: 'OK' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-value', before ?? '')
+}
+
+/** A task's row in `within`, not the row of a conversation named after it (`<bot> ⇄ <task>`): the bot's conversation
+ * with its thread is listed under Threads too while the bot answers there. */
+export const taskRow = (within: Locator, task: string) =>
+  within.locator('.work-row[data-work-status]', { hasText: task }).filter({ hasNotText: '⇄' })
+
 /** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
 export async function holdTask(page: Page, botId: string, title: string) {
   await api(page, 'send', { botId, text: `ADD ${title}|HOLD:e2e` })
@@ -258,18 +338,23 @@ export async function holdTask(page: Page, botId: string, title: string) {
 }
 
 type LoginProfile = { id: string; kind: 'account' | 'apiKey'; name: string | null; signedIn: boolean; vars: string[] }
-export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
+export type Agent = { id: string; name: string; path?: string | null; installed?: boolean; available?: boolean; curated?: boolean; defaultLogin?: boolean; loginProfiles?: LoginProfile[]; defaultLoginProfile?: { label?: string | null; name?: string | null }; agentMcp?: boolean }
 
 /** The agents the sandbox host knows, as its `hello` lists them. */
 export async function agents(page: Page) {
   return (await api<{ backends: Agent[] }>(page, 'hello', {})).backends
 }
 
+/** Why a spec that needs a stand-in agent skips itself on Windows. */
+export const NO_STAND_INS = 'The stand-in agents are scripts: not on Windows.'
+
 /** Whether the sandbox host runs `agent` from a stand-in script (docs/guides/test-stack.md#stand-in-agents). */
 export const isStandIn = (agent: Agent) => agent.path === join(standIns, agent.id)
 
 /** The agent `id`, which must be the sandbox's stand-in of that name: no real agent runs and no real account is touched. */
 export async function standInAgent(page: Page, id: string) {
+  // Their `#!` line starts them, which Windows doesn't read: `dev.mjs` leaves them out there.
+  test.skip(process.platform === 'win32', NO_STAND_INS)
   const agent = (await agents(page)).find((b) => b.id === id)
   if (!agent || !isStandIn(agent)) throw new Error(`The sandbox host doesn't run the stand-in ${id}: start it with \`npm run dev -- --cdp\`.`)
   return agent
@@ -312,6 +397,17 @@ export async function dragRow(page: Page, held: string, target: string) {
   await page.mouse.down()
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 })
   await page.mouse.up()
+}
+
+/** Drags the resize handle `handle` (a list's or a panel's edge) by `dx`. */
+export async function dragEdge(handle: Locator, dx: number) {
+  const { mouse } = handle.page()
+  const box = (await handle.boundingBox())!
+  const [x, y] = [box.x + box.width / 2, box.y + 200]
+  await mouse.move(x, y)
+  await mouse.down()
+  await mouse.move(x + dx, y, { steps: 8 })
+  await mouse.up()
 }
 
 /** The side panel shown (a hidden one stays in the page, inert). */
@@ -388,6 +484,23 @@ export async function signedInAccount(page: Page, agent: Agent, label: string, m
   return id
 }
 
+/** An API key login profile of agent `backend` on a made-up variable: the agent pickers list it, whatever this computer has.
+ *  The window reads the agents when it connects, not when another client changes them, so it is loaded again. */
+export async function keyedLogin(page: Page, backend: string, name: string) {
+  const { loginProfile } = await api<{ loginProfile: LoginProfile }>(page, 'addLoginProfile', { backend, kind: 'apiKey' })
+  await api(page, 'renameLoginProfile', { backend, loginProfile: loginProfile.id, name })
+  await api(page, 'setLoginProfileKeys', { loginProfile: loginProfile.id, vars: { E2E_MADE_UP_KEY: 'made-up-e2e-value' } })
+  await page.reload()
+  return loginProfile.id
+}
+
+/** Two agents outside `chain` a fallback can run on, each with a login ([`keyedLogin`]): CI's computers have none of their
+ *  own. Puts the made login profiles' ids in `made`, for the spec to drop. */
+export async function twoMoreAgents(page: Page, chain: string[], made: string[]) {
+  const more = (await agents(page)).filter((b) => b.available && !chain.includes(b.id)).slice(0, 2)
+  for (const agent of more) made.push(await keyedLogin(page, agent.id, 'E2E key'))
+}
+
 /**
  * Signs in at the stand-in's prompt in the open sign-in terminal, then leaves it with Done. Enter goes in once the sheet
  * has settled with the terminal focused: pressed as the prompt first shows, while the sheet still opens, the key was
@@ -442,11 +555,16 @@ export async function openVoiceSettings(page: Page) {
   await page.locator('.settings-item', { hasText: 'Voice chat' }).click()
 }
 
-/** Picks `option` in the settings picker now showing `current`. */
-export async function pick(page: Page, current: string, option: string) {
-  await page.locator(`.choice-picker[title="${current}"]`).click()
+/** The settings row titled exactly `label` (its detail note doesn't count). */
+export const valueRow = (page: Page, label: string) => page.locator('.value-row').filter({ has: page.getByText(label, { exact: true }) })
+
+/** Picks `option` in the settings picker now showing `current`, within the row titled `row` when given: two rows can
+ * show the same value (Notifications and Voice input shortcut both start "Off"). */
+export async function pick(page: Page, current: string, option: string, row?: string) {
+  const scope = row ? valueRow(page, row) : page
+  await scope.locator(`.choice-picker[title="${current}"]`).click()
   await page.getByRole('menuitemradio', { name: option, exact: true }).click()
-  await expect(page.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
+  await expect(scope.locator(`.choice-picker[title="${option}"]`)).toBeVisible()
 }
 
 type Host = {
@@ -487,12 +605,27 @@ export async function animationsDone(locator: Locator) {
   })
 }
 
+/** Saves the part of `target` the window shows as a PNG at `path`. Use it, never `locator.screenshot()`: for an element that
+ * doesn't fit the window Chromium lays the whole page out at that element's size first, and a capture that then gets no
+ * frame leaves the app at that size for every spec after it. */
+export async function shoot(target: Locator, path?: string) {
+  await target.scrollIntoViewIfNeeded()
+  const box = await target.boundingBox()
+  if (!box) throw new Error('Nothing to shoot: the element is not on the page.')
+  const page = target.page()
+  await page.screenshot({ path, clip: box })
+}
+
 /** Emulates a `width` × `height` window (layout only, not the OS window's bounds), then waits two painted frames for the
-    app's resize observers to re-render. Clear it with `Emulation.clearDeviceMetricsOverride` when the spec ends. */
+    app's resize observers to re-render, and for the list, which narrows and widens with the window, to stop sliding:
+    Chromium gives a click on an embedded page that is still moving to the app around it. Only the list's own animations
+    count: one inside it follows the scroll and never ends. Clear it with `Emulation.clearDeviceMetricsOverride` when the
+    spec ends. */
 export async function setViewport(cdp: CDPSession, width: number, height: number) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
   await cdp.send('Runtime.evaluate', {
-    expression: 'new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))',
+    expression: `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))).then(() =>
+      Promise.allSettled(document.querySelector('.sidebar')?.getAnimations().map((a) => a.finished) ?? []))`,
     awaitPromise: true,
   })
 }

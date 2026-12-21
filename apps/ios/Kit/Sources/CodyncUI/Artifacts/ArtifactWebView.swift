@@ -19,6 +19,8 @@ struct ArtifactWebView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
+        // In the viewer the page scrolls under the sheet's bar, softly, as the chat does under its own.
+        if #available(iOS 26, *) { view.scrollView.topEdgeEffect.style = .soft }
         return view
     }
 

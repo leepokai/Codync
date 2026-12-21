@@ -13,6 +13,10 @@ import time
 
 sys.dont_write_bytecode = True
 
+# A git hook runs this with GIT_DIR and friends pointing at the real repository: clear them for the scratch ones.
+for name in [n for n in os.environ if n.startswith("GIT_")]:
+    del os.environ[name]
+
 spec = importlib.util.spec_from_file_location("vm", pathlib.Path(__file__).with_name("untrusted-vm.py"))
 vm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(vm)
@@ -102,6 +106,47 @@ with tempfile.TemporaryDirectory() as tmp:
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "cloud")
     command = vm.desktop_e2e(repo, ["cloud-assistants.spec.ts"])
     assert vm.changes_cloud(repo) and "--cdp --local-cloud <" in command and "e2e -- cloud-assistants.spec.ts" in command
+
+# prune deletes only copies unused past its limit, never the one about to run, and never a name copy_name can't make.
+now = 1_000_000_000.0
+day = 86400
+listing = "\n".join([
+    f"pr-old\t{now - 8 * day}", f"pr-new\t{now - 1 * day}", f"pr-running\t{now - 30 * day}",
+    f".hidden\t{now - 30 * day}", f"..\t{now - 30 * day}", f"a/b\t{now - 30 * day}", f"-rf\t{now - 30 * day}",
+    f"x y\t{now - 30 * day}", f"$(reboot)\t{now - 30 * day}", "pr-garbled\tnot-a-time", "",
+])
+assert vm.stale_copies(listing, now, 7, keep="pr-running") == ["pr-old"], vm.stale_copies(listing, now, 7, "pr-running")
+assert vm.stale_copies(listing, now, 0.5, keep="pr-running") == ["pr-old", "pr-new"]
+assert vm.stale_copies(listing, now, 7) == ["pr-old", "pr-running"]
+# Every name copy_name makes is one prune and remove accept.
+for path in ("/x/pr-812", "/x/a b;rm -rf ~", "/x/_tmp", "/x/..weird..", "/x/feat-untrusted.vm_1"):
+    assert vm.SAFE_NAME.fullmatch(vm.copy_name(path)), path
+
+# Deleting refuses an unsafe name before reaching the VM, and only ever names folders under /home/pr/work.
+calls = []
+real_run = subprocess.run
+vm.subprocess.run = lambda argv, **kw: calls.append(argv) or subprocess.CompletedProcess(argv, 0, "pr-old\t2048\n", "")
+for bad in ("..", ".", "../etc", "/home/pr", "a/b", "", "-rf", ".git"):
+    try:
+        vm.delete_copies([bad])
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError(f"deleted {bad!r}")
+assert not calls, calls
+assert vm.delete_copies(["pr-old"]) == {"pr-old": 2048}
+script = shlex.split(calls[-1][-1])[-1]
+assert "/home/pr/work/pr-old" in script and 'rm -rf -- "$p"' in script and '[ ! -L "$p" ]' in script, script
+vm.delete_copies(["pr-old"], dry_run=True)
+assert "rm -rf" not in shlex.split(calls[-1][-1])[-1], "a dry run deletes nothing"
+assert vm.delete_copies([]) == {} and len(calls) == 2
+vm.subprocess.run = real_run
+
+# remove on a stopped VM keeps the copy and says so in its exit code, never 0.
+real_status = vm.vm_status
+vm.vm_status = lambda: "Stopped"
+assert vm.main(["remove", "pr-1"]) == vm.COPY_KEPT != 0
+vm.vm_status = real_status
 
 # The template shares nothing with the Mac.
 template = vm.TEMPLATE.read_text()

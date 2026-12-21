@@ -29,6 +29,8 @@ export function pointerDrag(handlers: PointerDragHandlers) {
   return {
     onPointerDown(event: ReactPointerEvent) {
       if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return
+      // A press in a portal the element renders (a panel it opened) bubbles here through React, not the page: not a drag.
+      if (!(event.currentTarget as Node).contains(event.target as Node)) return
       const origin = { x: event.clientX, y: event.clientY }
       let dragging = false
       const end = () => {

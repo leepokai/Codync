@@ -24,10 +24,16 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.AccessGroup
-import com.codync.android.core.ownRows
+import com.codync.android.core.listedRows
+import com.codync.android.core.local
+import com.codync.android.core.networkDefault
+import com.codync.android.core.accessLevelName
 import com.codync.android.core.NetworkComputer
 import com.codync.android.core.NetworkInfo
 import com.codync.android.core.NetworkRule
@@ -56,13 +62,15 @@ import com.kyant.shapes.Capsule
             Text(tr("Network"), style = Type.body.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         })
         CardForm {
-            // One section per network; who may message the bots here only where it has rules.
+            // One section per network; who may message the bots here where it has rules or says its default.
             for (network in view.networks) {
                 CardSection(network.name) {
                     for (computer in network.computers) row { NetworkComputerRow(computer) }
                 }
-                if (network.rules.isNotEmpty()) CardSection("Who may message bots here", network.rulesFooter) {
+                val fallback = view.accessRules.networkDefault(network.id)
+                if (network.rules.isNotEmpty() || fallback != null) CardSection("Who may message bots here", network.rulesFooter(fallback != null, translator())) {
                     for (rule in network.rules) row { RuleRow(network, rule) }
+                    fallback?.let { row { AccessRuleRow("${tr("Any computer")} → ${tr("any bot")}", accessLevelName(it.level), it.note(translator())) } }
                 }
             }
             // The note that changes happen at a computer closes the networks, after the last one's rules.
@@ -109,20 +117,36 @@ import com.kyant.shapes.Capsule
 }
 
 /**
- * The access rules for cloud assistants, sessions and apps in one card, read-only (the table is changed on the
- * computer); other computers' rows show in each network's own card above.
+ * The access rules for cloud assistants, sessions and apps in one card, the defaults last, then this computer's own row,
+ * read-only (the table is changed on the computer); other computers' rows show in each network's own card above.
  */
 @Composable private fun AccessRulesCards(groups: List<AccessGroup>) {
-    val rows = groups.ownRows()
-    if (rows.isEmpty()) return
+    val rows = groups.listedRows()
+    val local = groups.local()
+    if (rows.isEmpty() && local == null) return
     val translate = translator()
     CardSection("Who may do what here", "Change these on the computer.") {
         for (rule in rows) row {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(rule.describe(translate), Modifier.weight(1f), style = Type.body, color = Palette.text)
-                Text(tr(rule.levelName), style = Type.body, color = Palette.secondary)
-            }
+            AccessRuleRow(rule.describe(translate), rule.levelName, rule.defaultNote(translate), marksApp = rule.goesToApp && rule.defaultLevel == null)
         }
+        local?.let { row { AccessRuleRow(tr("Between your threads and bots"), accessLevelName(it.level), it.note(translate), it.detail?.let(translate)) } }
+    }
+}
+
+/** One access rule, read-only: whom it is about and its [level] (untranslated). A default says so under its name; a rule
+ * to an app says that too, beside a bot of the same name. */
+@Composable private fun AccessRuleRow(text: String, level: String, note: String? = null, detail: String? = null, marksApp: Boolean = false) {
+    val app = tr("App")
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(buildAnnotatedString {
+                append(text)
+                if (marksApp) withStyle(Type.caption.toSpanStyle().copy(color = Palette.tertiary)) { append(" $app") }
+            }, style = Type.body, color = Palette.text)
+            note?.let { Text(it, style = Type.caption, color = Palette.secondary) }
+            detail?.let { Text(it, style = Type.caption, color = Palette.tertiary) }
+        }
+        Text(tr(level), style = Type.body, color = Palette.secondary, textAlign = TextAlign.End)
     }
 }
 

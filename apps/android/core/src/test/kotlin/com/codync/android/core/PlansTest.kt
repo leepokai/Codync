@@ -16,13 +16,12 @@ class PlansTest {
     @Test fun `a plan's row decodes, and survives the mirror's copy`() {
         val owner = bot(""","work":[
             {"id":"p","title":"Auth","status":"needsYou","thread":"t","kind":"plan","planDoc":{"version":3,"title":"Auth plan","savedAt":9},
-             "started":["w1","w2"],"hold":"gate","startCard":true,"origin":"user","seat":false},
+             "started":["w1","w2"],"startCard":true,"origin":"user","seat":false},
             {"id":"w1","title":"Part one","status":"working","fromPlan":{"task":"p","version":3}}]""")
         val (plan, working) = owner.work
         assertEquals(TaskKind.Plan, plan.kind)
         assertEquals(PlanDoc(3, "Auth plan", 9), plan.planDoc)
         assertEquals(listOf("w1", "w2"), plan.started)
-        assertEquals(PlanHold.Gate, plan.hold)
         assertTrue(plan.startCard)
         assertEquals(TaskKind.Work, working.kind)
         assertEquals(FromPlan("p", 3), working.fromPlan)
@@ -30,15 +29,34 @@ class PlansTest {
     }
 
     @Test fun `plan fields this app can't read are none, never a lost row`() {
-        val (task) = work("""[{"id":"p","status":"working","kind":"sketch","planDoc":{"title":"x"},"started":"w1","hold":"glue","fromPlan":{"version":2},"startCard":"yes"}]""")
+        val (task) = work("""[{"id":"p","status":"working","kind":"sketch","planDoc":{"title":"x"},"started":"w1","fromPlan":{"version":2},"startCard":"yes"}]""")
         assertEquals(WorkTask("p", status = WorkStatus.Working), task)
         assertEquals("an older host's row is work", TaskKind.Work, work("""[{"id":"w","status":"done"}]""").single().kind)
     }
 
-    @Test fun `each hold explains what keeps the plan read only`() {
-        assertEquals(listOf(PlanHold.Mode, PlanHold.Gate, PlanHold.Copy), listOf("mode", "gate", "copy").map { PlanHold.of(it) })
-        assertTrue(PlanHold.Copy.explanation.contains("throwaway copy"))
-        assertNull(PlanHold.of(null))
+    @Test fun `a plan says the OS sandbox holds it only where its host does`() {
+        fun plan(field: String) = work("""[{"id":"p","title":"Auth","status":"working","kind":"plan"$field}]""").single()
+        val held = plan(""","hold":"sandbox"""")
+        assertTrue(held.planHoldExplanation.orEmpty().startsWith("The OS sandbox keeps it from changing your files"))
+        // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+        for (hold in listOf("\"mode\"", "\"gate\"", "\"copy\"", "\"vault\"", "\"\"", "7", "null")) {
+            val task = plan(""","hold":$hold,"sandboxReason":"bubblewrap isn't installed"""")
+            assertEquals("Auth" to TaskKind.Plan, task.title to task.kind)
+            assertNull(hold, task.planHoldExplanation)
+        }
+        assertNull(plan("").planHoldExplanation)
+    }
+
+    @Test fun `a bot says why its chat opens no plan thread`() {
+        val held = bot(""","planUnavailable":{"reason":"agent","text":"Plan mode isn't available here: Hermes runs its tools in its gateway."}""")
+        assertEquals(PlanUnavailable("agent", "Plan mode isn't available here: Hermes runs its tools in its gateway."), held.planUnavailable)
+        assertNull(bot(""","planUnavailable":null""").planUnavailable)
+        assertNull("an older host says nothing: plans open", bot().planUnavailable)
+        // A reason a newer host adds still holds the plan back; one with no text to show reads as none, never a lost bot.
+        assertEquals("moon", bot(""","planUnavailable":{"reason":"moon","text":"No."}""").planUnavailable?.reason)
+        val odd = bot(""","planUnavailable":{"reason":"agent"}""")
+        assertEquals("Bot" to null, odd.name to odd.planUnavailable)
+        assertEquals(held, HostClient.decode(Json.parseToJsonElement(WireJson.encodeToString(Bot.serializer(), held)).jsonObject))
     }
 
     @Test fun `readPlan's answer lists every version, newest first`() {

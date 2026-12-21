@@ -22,6 +22,14 @@
   background: var(--danger-fill);
   color: var(--on-danger);
 }
+.styled-button.link {
+  min-height: 0;
+  padding: 2px 0;
+  border-radius: 0;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--accent);
+}
 .styled-button:active:not(:disabled) {
   transform: scale(0.98);
   opacity: 0.85;
@@ -231,6 +239,10 @@
 }
 .choice-row-label {
   flex: 1;
+}
+/* Its name fades; the line that says why stays readable. */
+.choice-row[data-disabled] .choice-row-label > :first-child {
+  opacity: 0.4;
 }
 /* The checkmark beside a choice: its space is kept when it's off. */
 .check-slot {

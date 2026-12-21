@@ -34,13 +34,21 @@ pub async fn serve(home: &Path) -> (Child, String) {
 
 /// [`serve`] with `env` on top of the test host's own.
 pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child, String) {
+    serve_on(home, env, None).await
+}
+
+/// [`serve_with`] on `port` when given: a restarted host keeps its port, as an installed one does, so what its
+/// agents' Codync servers (`codync-host mcp … --port`) call still reaches it.
+pub async fn serve_on(home: &Path, env: &[(&str, &std::ffi::OsStr)], port: Option<u16>) -> (Child, String) {
     let deadline = Instant::now() + Duration::from_secs(30);
     let _ = std::fs::create_dir_all(home);
     // The host logs to stdout (`tracing`) and panics to stderr: both go to one file.
     let log = home.join("host.log");
     let mut last = String::new();
     loop {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port();
+        let port = port.unwrap_or_else(|| {
+            std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port()
+        });
         let base = format!("http://127.0.0.1:{port}");
         let mut child = Command::new(host_binary())
             .args(["serve", "--bind", "127.0.0.1", "--port", &port.to_string()])
@@ -54,6 +62,9 @@ pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child
             .env("CODYNC_VAULT", "folder")
             // And no agent outlives a stopped test host: its turns resume as a crash's do (`agent_kept_e2e` turns shims on).
             .env("CODYNC_AGENT_SHIMS", "off")
+            // And runs no agent in the OS sandbox: the scripted agents log into the folder they work in, which a
+            // plan thread's sandbox keeps read only (codync-sandbox's own tests and the upstream check cover it).
+            .env("CODYNC_SANDBOX", "off")
             // And reads itself as online, so an agent's failure never depends on the machine's network
             // (`fallback::network`); `fallback_network_e2e` points it elsewhere.
             .env("CODYNC_NET_PROBE", format!("127.0.0.1:{port}"))
@@ -144,6 +155,12 @@ pub fn kill(pid: &str) {
         command.args(["-KILL", pid])
     };
     command.status().expect("run the kill command");
+}
+
+/// Sends signal `name` (`-STOP`, `-KILL`, …) to process `pid`.
+#[cfg(unix)]
+pub fn signal(name: &str, pid: &str) {
+    assert!(Command::new("kill").args([name, pid]).status().expect("kill runs").success());
 }
 
 /// Whether process `pid` still runs.

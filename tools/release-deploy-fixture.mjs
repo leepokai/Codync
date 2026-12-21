@@ -47,14 +47,12 @@ export const harness = async () => {
   const fixture = ({ dirty = false, modules = false } = {}, state = {}) => {
     const dir = join(scratch, 'f' + ++fixtures)
     const w = join(dir, 'w')
-    const g = (...a) => execFileSync('git', a, { cwd: w, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    const g = (...a) => execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.com', ...a], { cwd: w, env: ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const put = (path, text) => { mkdirSync(join(w, path, '..'), { recursive: true }); writeFileSync(join(w, path), text) }
     mkdirSync(w, { recursive: true })
     execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(dir, 'origin.git')], { env: ENV })
     g('init', '-q', '-b', 'main')
     g('remote', 'add', 'origin', join(dir, 'origin.git'))
-    g('config', 'user.email', 'test@example.com')
-    g('config', 'user.name', 'test')
     put('cloud/src/index.ts', 'const routes = [\n  ["GET", /^\\/v1\\/health$/, api.health],\n  ["GET", /^\\/v1\\/me$/, api.me],\n];\n')
     put('cloud/migrations/0001_init.sql', 'create table a (x);\n')
     put('relay/index.ts', 'one\n')

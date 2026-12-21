@@ -1,8 +1,7 @@
-//! The throwaway copy a plan thread works on when nothing checked holds its agent read only
-//! (`codync_agent::readonly::Hold::Copy`: it may write without asking): whatever it changes there is thrown away with
-//! the copy, and the user's folder is never its working directory.
+//! The copy a plan thread works on when its folder is in a temporary folder, which the OS sandbox leaves writable:
+//! the sandbox hides the original and holds the copy read only, outside the temporary folders.
 //!
-//! A folder in a git repository (with a commit) gets a clone of its own (`--shared`, no remote), checked out at a
+//! A folder in a git repository (with a commit) gets a clone of its own (`--no-hardlinks`, no remote), checked out at a
 //! commit of the files as they are now (`git stash create`: committed and uncommitted changes to tracked files;
 //! untracked files are left out), made on a copy of the index so a git command running there doesn't stop it. Any other
 //! folder is copied file by file, up to [`MOST_FILES`] and [`MOST_BYTES`]. Copies live outside Codync's data folder
@@ -59,17 +58,36 @@ pub fn make(folder: &str, task: &str) -> Result<String> {
     Ok(made?.to_string_lossy().into_owned())
 }
 
-/// A detached worktree of `top`'s checkout at a commit of its files as they are now.
+/// A detached worktree of `top`'s checkout at a commit of its files as they are now, refused when its objects pass
+/// [`MOST_BYTES`]: the clone copies them all.
 fn git_copy(top: &Path, dest: &Path) -> Result<()> {
+    let objects = object_bytes(&git(top, &["count-objects", "-v"])?);
+    ensure!(
+        objects <= MOST_BYTES,
+        "this repository's history is {} MB, more than a plan's copy takes ({} MB): plan in a folder outside the temporary folders",
+        objects / 1024 / 1024,
+        MOST_BYTES / 1024 / 1024
+    );
     let state = stash_commit(top, &dest.with_extension("index"))?;
     let rev = if state.is_empty() { git(top, &["rev-parse", "HEAD"])? } else { state };
-    // A clone of its own (refs, stash, config), reading the user's objects in place and with no remote: nothing the
-    // agent does to the copy's repository reaches theirs.
+    // A clone of its own (refs, stash, config, objects: no links into the user's, which the sandbox hides from the
+    // agent and which it could change through a hard link) and with no remote: nothing the agent does to the copy's
+    // repository reaches theirs.
     let dest_text = dest.to_string_lossy();
-    git(top, &["clone", "--quiet", "--shared", "--no-checkout", ".", &dest_text])?;
+    git(top, &["clone", "--quiet", "--no-hardlinks", "--no-checkout", ".", &dest_text])?;
     git(dest, &["remote", "remove", "origin"])?;
     git(dest, &["checkout", "--quiet", "--detach", &rev])?;
     Ok(())
+}
+
+/// The bytes `git count-objects -v` (its `count_objects` output) counts, loose and packed.
+fn object_bytes(count_objects: &str) -> u64 {
+    count_objects
+        .lines()
+        .filter_map(|line| line.strip_prefix("size: ").or_else(|| line.strip_prefix("size-pack: ")))
+        .filter_map(|kib| kib.trim().parse::<u64>().ok())
+        .sum::<u64>()
+        * 1024
 }
 
 /// A commit of `top`'s tracked files as they are now (empty when nothing changed), made on a copy of its index kept at
@@ -191,6 +209,13 @@ mod tests {
     }
 
     #[test]
+    fn a_repositorys_objects_are_counted_loose_and_packed() {
+        let out = "count: 3\nsize: 12\nin-pack: 40\npacks: 1\nsize-pack: 100\nprune-packable: 0\nsize-garbage: 7";
+        assert_eq!(object_bytes(out), 112 * 1024);
+        assert_eq!(object_bytes(""), 0);
+    }
+
+    #[test]
     fn a_folder_in_git_is_a_worktree_with_its_uncommitted_changes() {
         if !crate::git::installed() {
             return;
@@ -215,6 +240,9 @@ mod tests {
         in_copy(&["branch", "made-in-copy"]).expect("git");
         assert!(!run(&["branch", "--list"]).contains("made-in-copy"));
         assert!(!run(&["worktree", "list"]).contains(&task), "no worktree of the user's repository");
+        // Its objects are its own: the sandbox hides the user's folder, and git in the copy still reads its history.
+        assert!(!Path::new(&copy).join(".git/objects/info/alternates").exists(), "no link to the user's objects");
+        assert!(in_copy(&["log", "--oneline"]).expect("git log").contains('f'));
         remove(&copy);
         assert!(!Path::new(&copy).exists());
         let _ = std::fs::remove_dir_all(repo);

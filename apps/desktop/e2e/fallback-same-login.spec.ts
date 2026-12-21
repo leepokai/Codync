@@ -73,6 +73,12 @@ test('a model limit moves to the next model on the same login, In use and named 
     const rows = panel.locator('.fallback-number').locator('..')
     await expect(rows.nth(0).locator('.fallback-chip')).toHaveText('In use')
     await expect(rows.nth(1).locator('.fallback-chip')).toHaveCount(0)
+    // Moved down a place, the step keeps its In use: it's the agent the bot runs on, wherever it sits.
+    await panel.locator('.fallback-row').nth(0).focus()
+    await page.keyboard.press('Alt+ArrowDown')
+    await expect(rows.nth(0).locator('.model-picker-field')).toContainText('Codex')
+    await expect(rows.nth(0).locator('.fallback-chip')).toHaveCount(0)
+    await expect(rows.nth(1).locator('.fallback-chip')).toHaveText('In use')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

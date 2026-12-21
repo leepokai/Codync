@@ -77,8 +77,8 @@ class AppStore internal constructor(
     internal var pluginsRefreshAgain = false
     /** The host version an undecodable event already made the mirror fetch everything again for. */
     internal var rewoundFor: String? = null
-    /** The open chat and the few opened last load deeply; the rest keep a short preview. Not saved. */
-    internal val residents = ResidentBots()
+    /** The chat a thread is open over ([holdChat]): it loads deeply like the open one; the rest keep a short preview. */
+    @Volatile internal var heldChat: String? = null
     /** The thread chats composed, and which of them are on screen: a thread is read only while on screen. */
     internal val threadViews = ThreadViews()
     /** Threads seen here that the mirror may still show a white or red dot for: the state leaves the dot out until the
@@ -94,7 +94,7 @@ class AppStore internal constructor(
     private val refreshes = Mutex()
 
     /** How much of each chat the next snapshot loads. Never every row: the phone's heap is fixed. */
-    internal fun residency(): Residency = Residency(residents.full(state.value.selectedBot), windows = windows.toMap())
+    internal fun residency(): Residency = Residency(setOfNotNull(state.value.selectedBot, heldChat), windows = windows.toMap())
 
     /** Opens the mirror and the drafts this phone keeps for the computer; nothing connects yet. */
     internal suspend fun open() {
@@ -204,7 +204,14 @@ class AppStore internal constructor(
     private suspend fun publishSnapshot() {
         val mirror = database ?: return
         val wanted = residency()
-        val snapshot = withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        val snapshot = try {
+            withContext(Dispatchers.IO) { mirror.snapshot(wanted) }
+        } catch (_: OutOfMemoryError) {
+            // The chats on screen stay as they were; the rows paged back go, so the next load fits.
+            Analytics.capture(AnalyticsEvent.ChatOutOfMemory(wanted.full.size, windows.isNotEmpty()))
+            windows.clear()
+            return
+        }
         // Updated in place, never emptied, so a page loading meanwhile doesn't read a chat as having no oldest row.
         val oldest = snapshot.entries.groupBy { it.botId }.mapValues { (_, rows) -> rows.minOf { it.seq } }
         floors.keys.retainAll(oldest.keys)
@@ -225,7 +232,7 @@ class AppStore internal constructor(
                 snapshot.bots.fold(older) { o, bot -> o.keep(bot.id, current.bots.firstOrNull { it.id == bot.id }?.work.orEmpty(), bot.work) }
             },
             pending = snapshot.pending, usage = snapshot.usage, screen = screen, mirrorRevision = snapshot.rev, icons = snapshot.icons,
-            historyEnd = if (stranded) current.historyEnd - open!! else current.historyEnd,
+            historyEnd = if (stranded) current.historyEnd - open else current.historyEnd,
             selectedBot = current.selectedBot?.takeIf { id -> snapshot.bots.any { it.id == id } }) }
         if (voiceBinding != null && snapshot.bots.none { it.id == voiceBinding?.botId && !it.deleted }) endVoice("Voice chat ended because its bot was removed.")
         if (PushPreferences.tasks(application)) {

@@ -38,11 +38,12 @@ public extension View {
     /// Something to type (a name, a size): a centered card over a dimmed screen with the field, the actions and Cancel.
     /// Confirmations and notices are the system ones (`.confirmation`, `.notice` in SystemDialogs.swift); this card
     /// exists only for the text field. Return in it runs the first action; `onCancel` runs when it closes without
-    /// an action (Cancel, or a tap on the dim).
+    /// an action (Cancel, or a tap on the dim), `onClosed` once it is off the screen, when it can open again.
     func textPrompt(_ title: String, isPresented: Binding<Bool>, message: String? = nil, field: DialogField,
-                    onCancel: (() -> Void)? = nil, actions: @escaping () -> [DialogAction]) -> some View {
+                    onCancel: (() -> Void)? = nil, onClosed: (() -> Void)? = nil, actions: @escaping () -> [DialogAction]) -> some View {
         codyncOverlay(isPresented: isPresented) { close in
             DialogCard(title: title, message: message, field: field, actions: actions(), onCancel: onCancel, dismiss: close)
+                .onDisappear { onClosed?() }
         }
     }
 }

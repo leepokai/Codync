@@ -21,7 +21,7 @@ All in the `codync-agent` crate, `host/crates/agent/src/native/`:
 | Events → ACP | `native/to_acp.rs` | An `Event` as the `session/update` the host already reads (`tool_call` with `_meta.claudeCode`, `usage_update`, `compaction_update`, `async_task_*`, …) |
 | ACP server | `native/serve.rs` | JSON-RPC on stdio for the agent side: each request on a task of its own (a prompt runs while `session/cancel` arrives), requests to the client (permissions, forms) |
 | Claude Code | `native/claude/` | `agent.rs` (ACP methods by session), `session.rs` (one session = one `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio` process), `launch.rs` (its command line from the session's params and Codync's `_meta`; `claudeCode.options.env`, a one-off job's settings env with a gateway's token, goes to its environment instead, #772), `config.rs` (modes, model, effort, Fast mode), `process.rs` (the child and its control requests), `prompt.rs` (ACP content → user message; the transcript a load replays) |
-| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config) |
+| Codex | `native/codex/` | `agent.rs`, `session.rs` (one session = one `codex app-server` process, protocol v2: `thread/start`/`resume`/`fork`, `turn/start`/`steer`/`interrupt`, `thread/compact/start`, `thread/archive`), `config.rs` (the approval presets, models, reasoning effort), `input.rs` (ACP content → `UserInput`, MCP servers → config), `citations.rs` (the models' web citation markers → links), `skills.rs` (`skills/list` → `/` commands, and the skill a prompt opens with) |
 
 The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_agent::native::run`; the harness catalog
 (`backends/catalog.rs`) starts both as `{codync} agent-native <harness> {bin}` and never falls back to a registry build
@@ -36,21 +36,26 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
 | `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
 | `session/fork`, `session/delete` | a process with `--resume <source> --fork-session --session-id <uuid>`; — | `thread/fork`; `thread/archive` |
-| `session/prompt` | one user message on stdin under a uuid (`--replay-user-messages` echoes it once read), answered at the first `result` after every message sent for it was read, or, once cancelled, at the first `result` (`stopReason` from `stop_reason` / `subtype`; `usage` from the result's tokens; a failure's category as `data.errorKind`, `authentication_failed` as `-32000`) | `turn/start` (or `thread/compact/start` for `/compact`), answered at `turn/completed` (`usage`: what the thread's token totals grew by; `codexErrorInfo` in snake case as `errorKind`, `unauthorized` as `-32000`) |
+| `session/prompt` | one user message on stdin under a uuid (`--replay-user-messages` echoes it once read), answered at the first `result` after every message sent for it was read, or, once cancelled, at the first `result` (`stopReason` from `stop_reason` / `subtype`; `usage` from the result's tokens; a failure's category as `data.errorKind`, `authentication_failed` as `-32000`) | `turn/start` (or `thread/compact/start` for `/compact`; a prompt that opens with `/<skill>` also carries that skill as a `skill` input item, as Codex's own picker sends it), answered at `turn/completed` (`usage`: what the thread's token totals grew by; `codexErrorInfo` in snake case as `errorKind`, `unauthorized` as `-32000`) |
 | `_session/steering` | another user message while the turn runs | `turn/steer` |
 | `session/cancel` | control request `interrupt` with `cancel_queued` (steering queued behind the running message is cancelled with it), written after the prompt's message; when its answer lists the prompt's message under `cancelled` (Claude Code still had it queued, so no turn and no `result` will come), the prompt answers `cancelled` at once; one that arrives up to a second before its prompt (each request runs on its own task) answers that prompt `cancelled` | `turn/interrupt`, sent once Codex says the turn started (`turn/started`: before it Codex answers "no active turn", though `turn/start` already gave the id); the same crossing rule. Once the stopped turn ends, the commands it started and left running are ended, not those of earlier turns ([codex.md](../upstream-agents/codex.md)) |
 | `session/set_mode`, `set_model`, `set_config_option` | control requests `set_permission_mode`, `set_model`, `apply_flag_settings` (`effortLevel`, `fastMode`) | kept and sent with the next `turn/start` (`approvalPolicy`, `approvalsReviewer`, `sandboxPolicy`, `model`, `effort`) |
 | `session/request_permission` (to the host) | from `can_use_tool`; leaving plan mode is kind `switch_mode`, "Approve Plan" | from `item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval` |
-| `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined), and each question of `item/tool/requestUserInput` as a one-field choice among its options, asked in turn (a secret one, or one left unanswered, ends the asking: Codex gets the answers it has and goes on without the rest) |
+| `elicitation/create` (to the host) | from an MCP server's `elicitation` | from `mcpServer/elicitation/request` (form mode; any other is declined; Codex's own approval of an MCP tool call, an empty form marked `codex_approval_kind: mcp_tool_call`, is a `session/request_permission` instead, answered `accept`, `accept` with `persist: session` where offered, `decline` or `cancel`), and each question of `item/tool/requestUserInput` as a one-field choice among its options, asked in turn (a secret one, or one left unanswered, ends the asking: Codex gets the answers it has and goes on without the rest) |
 
 After the answer to `session/new`, `load`, `resume` or `fork` has gone out, the session's `/` commands follow
 (`Agent::answered`), so the client files them under a session it knows. A `load` or `resume` of a session the CLI
 doesn't have answers `-32002` (Claude Code's `startup_failure_reason: resume_target_not_found`). Claude Code's own
 turns (with no prompt waiting, to answer what background work reported) go out as a `turn` task, announced before
 the prompt's answer when that work ended after the turn's last model request began (the turn of its own follows
-for sure; [work](../features/work.md#background-work-its-agent-reports)); a background task Claude Code stops
+for sure; [work](../features/work.md#background-work-its-agent-reports)). A client that asks only for them
+(`clientCapabilities._meta.codync.ownTurns`, a bot's own chat) gets each as it begins, after the prompt's answer, and
+nothing about the background work; `session/cancel` interrupts one as it does a prompt's. A background task Claude Code stops
 listing, or every one when it exits, ends `lost`; its compaction
-summary (the `isCompactSummary` user line) as the compaction's `summary`. The assistant message Claude Code writes
+summary as the compaction's `summary`: the user line the `compact_boundary` names as its kept messages' anchor
+(`compact_metadata.preserved_segment.anchor_uuid`; Claude Code 2.1.345 streams it as a plain synthetic user line), else
+(a compaction that kept no messages names no anchor) the synthetic user line right after the boundary,
+or one marked `isCompactSummary` (older versions, and every transcript a replay reads). The assistant message Claude Code writes
 for an API error or a usage limit just before `result` (one with an `error` category) isn't streamed as the agent's
 text: its category, and its text when `result` has none, become the turn's error; only a turn that still succeeds
 sends that text as the agent's. Codex's command output streams as
@@ -64,6 +69,16 @@ keeps the sandbox the thread opened with (its writable folders, network) where i
 to `custom` sends the approval policy, reviewer and sandbox the thread opened with again, so Ask me and the turn after
 a ceiling's return to it. Clients aren't offered `custom` (`Modes::catalog`): not every session has it, and Ask me
 already means it. A question's options are titled "label: description" on its card and answered with the label. Why Fast mode is off travels after " — " in the option's description, where `config.rs` reads it.
+
+## Stopping
+
+The host stops an adapter by closing its stdin, and kills what is left of it 10 s later (`acp::EXIT_GRACE`). On Unix
+the CLI behind it runs in a session of its own, which that kill doesn't reach, so the adapter has to be done first.
+Both adapters stop their CLI with `Process::stop_nested` (`host/crates/agent/src/process.rs`): its stdin closes, it and
+what it started in its session get 5 s (`NESTED_GRACE`) to end by themselves, then what is left is ended, and killed
+outright if that isn't over 7 s after the start (`NESTED_DEADLINE`). Codex goes through `Acp::kill_nested`, its
+sign-in check (`backends/codex_login.rs`) too. Code that runs inside an adapter never stops a CLI with `Acp::kill`,
+which takes the host's 10 s.
 
 ## Analytics
 

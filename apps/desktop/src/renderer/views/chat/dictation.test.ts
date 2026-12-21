@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SpeechEvent } from '../../../shared/ipc.ts'
-import { Dictation, type DictationPlatform } from './dictation.ts'
+import { Dictation, SOUND_LATE_MS, type DictationPlatform } from './dictation.ts'
 import { MIN_SAMPLES, PIECE_SAMPLES } from './dictation-pieces.ts'
 
 /** A stub platform: a speech helper driven by `say`, a microphone fed by `hear`, transcripts on demand. */
@@ -32,6 +32,7 @@ function setup(over: Partial<DictationPlatform> = {}) {
     },
     transcribe: (_, piece) => new Promise((answer, fail) => pending.push({ piece, answer, fail })),
     count: (seconds) => void log.push(`count ${seconds}`),
+    soundLate: (delay, pillShown) => void log.push(`late ${delay} ${pillShown}`),
     report: (message) => void log.push(`report ${message}`),
     shortcutTap: () => 'send',
     ...over,
@@ -137,9 +138,10 @@ test('a provider without a key opens settings without an error or microphone', a
   assert.equal(s.dictation.busy, false)
 })
 
-test('with a provider it shows listening only once the microphone is open', async () => {
+test('with a provider it shows listening only once the open microphone delivers sound', async () => {
   let open: (stop: () => void) => void = () => {}
-  const s = setup({ provider: () => 'openai', microphone: () => new Promise((done) => (open = done)) })
+  let hear: (pcm: Int16Array, level: number) => void = () => {}
+  const s = setup({ provider: () => 'openai', microphone: (out) => new Promise((done) => { open = done; hear = out }) })
   s.dictation.start(s.box())
   await settle()
   assert.equal(s.dictation.listening, false)
@@ -147,8 +149,30 @@ test('with a provider it shows listening only once the microphone is open', asyn
   assert.equal(s.dictation.busy, true)
   open(() => {})
   await settle()
+  assert.equal(s.dictation.listening, false, 'open, and silent so far')
+  hear(new Int16Array(2048), 0.5)
   assert.equal(s.dictation.listening, true)
   assert.ok(s.dictation.startedAt > 0)
+  s.dictation.cancel()
+  hear(new Int16Array(2048), 0.5)
+  assert.equal(s.dictation.listening, false, 'a late sound starts nothing')
+})
+
+test('a first sound that comes late is reported once, with whether the pill already ran', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] })
+  const late = async (wait: number) => {
+    const s = setup({ provider: () => 'openai' })
+    s.dictation.start(s.box())
+    await settle()
+    t.mock.timers.tick(wait)
+    s.hear(2048)
+    t.mock.timers.tick(wait)
+    s.hear(2048)
+    s.dictation.cancel()
+    return s.log.filter((line) => line.startsWith('late'))
+  }
+  assert.deepEqual(await late(SOUND_LATE_MS), [`late ${SOUND_LATE_MS} false`])
+  assert.deepEqual(await late(SOUND_LATE_MS - 1), [])
 })
 
 test('stopped or cancelled while the microphone opens, it lets the microphone go and never listens', async () => {

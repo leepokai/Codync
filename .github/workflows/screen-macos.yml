@@ -11,6 +11,7 @@ on:
     paths:
       - "apps/screen-macos/**"
       - "apps/screen-macos-tests/**"
+      - "host/crates/screen-protocol/**"
       - "apps/project.yml"
       - "apps/ios/Kit/Package.swift"
       - "apps/ios/Kit/Package.resolved"
@@ -24,7 +25,7 @@ jobs:
     timeout-minutes: 25
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
@@ -34,7 +35,7 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate --spec apps/project.yml
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/screen-ci/SourcePackages
           key: ${{ runner.os }}-screen-packages-${{ hashFiles('apps/project.yml', 'apps/ios/Kit/Package.swift', 'apps/ios/Kit/Package.resolved') }}

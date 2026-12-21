@@ -189,7 +189,8 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
   region, `plan`, key prompt, how to make the key: `setup.steps` on its page, the last one "Copy the key and paste it
   below.", and `setup.commands`; its free plan (`offer`) if any; every `plan`, step, `label` and `detail` sentence added
   to every language catalog) and its base URL override for tests in `sendWith`. No migration: no CHECK
-  names providers. `cloud/machines/test/` holds each driver's request and answer tests.
+  names providers. `cloud/machines/test/` holds each driver's request and answer tests. A provider that asks to be added
+  is asked whether it can provide a test key ([cloud computer providers](../guides/issue-pr-review.md#cloud-computer-providers)).
 
 ### What Codync can still do
 
@@ -226,7 +227,7 @@ Codync Cloud → +.
 | Public ports | requests reach the VM from `127.0.0.1` with `X-Forwarded-For` set: publishing 19222 would defeat the host's loopback-only check. The managed design needs no public port |
 | Idle pause | **never happened**: with the host running, the free machine stayed up 40 min after the last SSH, port visit and dashboard terminal (limit: 30 idle min). InstaBox's idle heuristic can't be the sleep switch: Codync must pause machines itself |
 | Pause / resume | pause took ~5 s; resume to `running` 8.3 s from the dashboard click. Processes survived. The guest's monotonic clock and uptime don't count the pause (192 s paused, uptime +10 s); wall clock is corrected |
-| Reconnect after resume | **102 s** from `running` to `relay ready`: the host only noticed the dead socket after 90 s of silence on its monotonic clock (`SILENT` in `host/src/remote/relay.rs`), which skipped the pause; pings on the dead socket raised no error. Fix in the host (below), target: relay ready ~2 s after resume |
+| Reconnect after resume | **102 s** from `running` to `relay ready`: the host only noticed the dead socket after 90 s of silence on its monotonic clock (`SILENT` in `host/src/remote/relay.rs`), which skipped the pause; pings on the dead socket raised no error. Since then the host notices the jump of the wall clock and replaces a dead connection within about 20 s of waking ([heartbeat](../reference/remote-relay.md#76-心跳重連限流)); not measured again on InstaBox, and the ~2 s target isn't met |
 
 ## Boat first
 
@@ -367,7 +368,10 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
   was back online on the new version **4.6 s** later. A sleeping computer wakes for the app's connection first.
 - When (the regular soft update): when the host is idle and asks to sleep, `POST /v1/host/sleep` answers
   `{update}` instead of stopping it; the host installs, restarts, and sleeps after its next idle period, so a wake
-  never lands on a restart. Cloud hosts have their own automatic updater turned off (the `cloud_managed` mark
+  never lands on a restart. A host still on its old version when the cloud names the same release again (that
+  install failed) sends `declineUpdate` with it and sleeps instead, trying again after its next wake: before
+  2.65.0 one computer asked every 10 minutes for 17 days and never slept (`cloud_sleep_asked` `outcome: declined`).
+  Cloud hosts have their own automatic updater turned off (the `cloud_managed` mark
   from the claim ticket).
 - Rollout: internal accounts first, then batches; a host that isn't `relay ready` within a few minutes of updating
   stops the rollout. (Not built yet: every cloud computer takes its target when it next sleeps.)
@@ -581,7 +585,7 @@ request wakes a sleeping machine by itself.
 |---|---|
 | `cloud/` | `routes/cloud-computers.ts` (create, status, delete), one provider file (~150 lines), a provisioning workflow, `wake.ts` (`relay.ts` is past 500 lines), a host-signed claim-completion route, D1 migration (`cloud_machines`), crons for rollout, backups and abuse checks |
 | Relay DO | accept `wakeAt` from the host; wake a sleeping Codync Cloud computer when a device opens, a mailbox item or hook arrives, an access request comes in, or `wakeAt` passes (rate limited) |
-| Host | (1) reconnect as soon as the wall clock jumps ahead of the monotonic clock (resumed VM; maybe a Mac waking too) instead of after 90 s of silence; (2) managed mode from the environment: claim ticket on first boot, auto approval, self-update off; (3) idle decision + `wakeAt` + self-sleep (Fly socket); (4) memory admission for agent processes; (5) a request carrying `X-Forwarded-For` is never loopback; (6) follow-up 1 |
+| Host | (1) **Built** (`host/src/remote/relay/pulse.rs`): when the wall clock shows a sleep (resumed VM or a computer waking), ping the relay at once and reconnect if it doesn't answer within 10 s, instead of after 90 s of silence; (2) managed mode from the environment: claim ticket on first boot, auto approval, self-update off; (3) idle decision + `wakeAt` + self-sleep (Fly socket); (4) memory admission for agent processes; (5) a request carrying `X-Forwarded-For` is never loopback; (6) follow-up 1 |
 | Image | `codync-cloud` Dockerfile + release workflow (Fly), or the snapshot script (InstaBox) |
 | iOS, Android, desktop | provisioning progress, Cloud badge and sleeping state on the computer row ("Sleeping, wakes when you message"), Computers → Codync Cloud (status, delete) on all three. Each app is a full client of it (chats, bots and their settings): the desktop app reaches it over the relay's encrypted channel like the phones (owner, 2026-11-02), connected only while its window is in use so the computer can still sleep. |
 | Terminal UI | none: it always runs on a host, it doesn't create computers |

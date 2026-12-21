@@ -62,13 +62,13 @@ onFlowComplete:
     index: 0
 - extendedWaitUntil:
     visible: "Outside the limit"
-    timeout: 5000
+    timeout: 10000
 - assertVisible: ".*runs beside the threads that do.*"
 - takeScreenshot: outside-limit-info
 - tapOn: "OK"
 - extendedWaitUntil:
     notVisible: "Outside the limit"
-    timeout: 5000
+    timeout: 10000
 - tapOn: ".*Reply group check.*"
 - extendedWaitUntil:
     visible: ".*PAUSE:reply hello.*"

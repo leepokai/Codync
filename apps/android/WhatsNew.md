@@ -7,20 +7,88 @@ released version's section; a version without one gets the PRs' "What's New: And
 else a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.65.0
+### zh-Hant
+- Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改你選的資料夾，看不到憑證，網路也能限制成允許清單；外部 App 開的 thread 的隔離也能在這裡關掉。
+- Bot 的「電腦」分頁新增「其他電腦」：讓 Bot 使用你網路裡的另一台電腦（檔案、Shell、操作畫面），選擇資料夾、看它在那邊跑什麼並停止；新 thread 也能選那台電腦上的資料夾。
+- 「Shell」下方新增「沙盒」開關，預設開啟；關掉要先在那台電腦上按「允許」，之後 Bot 的指令碰得到那台電腦上的一切。
+- 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
+- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
+- 「網路」頁也列出預設規則，改過的會寫出原本的預設。
+- 「+」→「相機」直接在訊息框拍照並附加到訊息。
+- 沒送出的訊息點「再試一次」就重送；要刪除請長按。
+- 開過很多長對話後，App 佔用的記憶體大幅減少。
+- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
+- Gemini 回答較慢或語音服務忙線時也不再失敗。
+- 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
+- 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
+- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
+- agent 清單只列出有登入的 agent。
+- Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度、權限和結論，點了打開對話。
+- 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
+- 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
+- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
+- 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
+- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
+### en-US
+- A bot's settings have a Sandbox (Beta, off by default): it can change only the folders you pick, can't see your credentials, and its network can be limited to an allowlist. Outside apps' threads stay isolated unless you turn that off there.
+- A bot's Computer tab lists Other computers: let it use another computer in your network (files, shell, its screen) in the folders you pick, and see and stop what it runs there. A new thread can work in a folder on one.
+- Under Shell, a Sandbox switch, on by default; turning it off waits for Allow on that computer and lets the bot's commands reach everything there.
+- Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
+- Cursor asks on a card before trusting a new folder.
+- Network lists the default rules.
+- + → Camera takes a photo in the message box.
+- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
+- The app uses far less memory after you open many long chats.
+- Very long model lists load instead of timing out.
+- Slow or busy voice providers work.
+- Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
+- Agent setup terminals reconnect instead of giving up.
+- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
+- Agent lists show only agents with a login.
+- Talk between bots and threads shows as one capsule with its level and conclusion.
+- One conversation rounds limit replaces two.
+- Manage computers shows Computer use and Remote screen, and why one isn't ready.
+- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
+- Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
+- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
+
+## 2.64.3
+### zh-Hant
+- 備用 agent 不再限制 3 個；同一個登入可再加一次，搭配還沒用過的模型。
+- 別的 thread 或外部 App 傳來的訊息以引用顯示並寫明是誰傳的；thread 問了 Bot 的聊天時，聊天裡會留一列「訊息來自」。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot。
+- Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
+- 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
+- 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
+- 圖片還在載入時點一下，也會打開全螢幕檢視。
+### en-US
+- No limit of 3 fallbacks; add a login again with a model not yet in the list.
+- Messages from other threads or apps show as quotes naming the sender.
+- Any thread but a plan thread can ask your other bots on this computer.
+- Moving a bot to another agent clears its old sign-in card and "Needs you" badge.
+- A routine's runs in a row share one counted line.
+- Stays responsive with many bots on long chats.
+- Tapping a picture while it loads opens it.
+
+## 2.64.0
+### zh-Hant
+- Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
+- Windows 11 的計畫 thread 也由作業系統沙箱保持唯讀；沙箱保不住時（如 Hermes、Cline 等 agent）不再提供計畫模式，並說明原因。
+- Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+### en-US
+- Hold and drag to reorder fallbacks.
+- Windows 11 plan threads run in the OS sandbox too; where it can't hold the agent, Plan is unavailable and says why.
+- An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+
 ## 2.63.0
 ### zh-Hant
-- 例行任務的執行現在跟一般 thread 一樣：可以直接寫訊息給它、改名、換模型或權限。執行中寫的話會附在它的結果裡。
-- Google Antigravity 新增 Turbo 權限：用 agy 官方的 --dangerously-skip-permissions 啟動，不再詢問。Codync 不再代 Antigravity 按「允許」：原本設成 Bypass permissions 的 bot 能用 Turbo 就改用 Turbo，不能用的改回 Antigravity 的預設模式，聊天裡會說明。
-- Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題現在會出現成卡片等你回答，不再被自動略過。
-- 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
-### en-US
-- A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
-- Google Antigravity gets Turbo (agy's own --dangerously-skip-permissions), so it doesn't ask. Codync no longer approves its requests: Bypass permissions bots move to Turbo where it runs, else to Default, and the chat says so.
-- Codex bots on Ask me start in Codex's own mode; Codex's questions wait on a card.
-- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
-
-## 2.62.0
-### zh-Hant
+- 在 Mac 和 Linux 上，計畫 thread 和 /side 問題由作業系統沙箱保持唯讀，照 Bot 的權限工作，要求會成為卡片；Antigravity 的計畫也能存下了。無法用沙箱時會說明原因。
+- 例行任務的執行現在跟一般 thread 一樣：可以寫訊息給它、改名、換模型或權限。
+- Antigravity 新增 Turbo（agy 官方的 --dangerously-skip-permissions）。Codync 不再代它按「允許」：Bypass permissions 的 bot 改用 Turbo，不能用的改回預設模式。
+- Codex bot 設成「問我」時照 Codex 自己的模式開始；Codex 的選擇題和使用工具前的詢問會出現成卡片。
+- Artifact 頁面頂部的關閉和分享改成玻璃按鈕。
+- 修正：以 / 指令開頭的訊息換行後縮排錯位。
 - Bot 分享的 PDF 和文字檔（含程式碼、Markdown）點一下就能在 App 裡預覽，不用先下載。
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
 - 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
@@ -40,8 +108,13 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - TalkBack 會分開朗讀面板、對話框與顏色選單裡的每個項目；送出的訊息會平順地滑上去。
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 - 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
-
 ### en-US
+- On a Mac and Linux, plan threads and /side run read only in the OS sandbox, asking on cards; Antigravity's plans save again.
+- A routine's run is now a thread: write to it, rename it, change its model or permissions.
+- Antigravity gets Turbo (agy's own --dangerously-skip-permissions); Codync no longer approves its requests.
+- Codex bots on Ask me start in Codex's own mode; its questions and tool approvals wait on a card.
+- The artifact viewer's Close and Share are now glass buttons.
+- Fixed: wrapped lines of a / command message indented beside its tag.
 - Tap a PDF or text file a bot shared (code and Markdown too) to preview it in the app, without downloading it first.
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
 - Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
@@ -61,7 +134,6 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - TalkBack reads sheets and dialogs item by item.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 - Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
-
 ## 2.60.0
 ### zh-Hant
 - Extensions 的 Login profiles：Claude Code 與 Codex 的「MCP servers」卡，列出所選登入帳號帶進來的 connector 與連線狀態（已連線、需登入、失敗）。

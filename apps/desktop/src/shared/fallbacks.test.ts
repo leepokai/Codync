@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { clockTime } from './clock-time.ts'
-import { addChoices, chatFallback, chatRun, familyName, fallbackPhrase, fallbackShort, freeLogins, mixesAgents, modelFallbackPhrase, moveFallback, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
+import { addChoices, chatFallback, chatRun, dreamLogin, familyName, fallbackPhrase, fallbackShort, firstLogin, freeLogins, mixesAgents, modelFallbackPhrase, plainLogin, resendPhrase, restLine, restOf, restPhrase, runningAgent, sameLogin, sameStep, seatRest, stepBannerPhrase, freeStep, type Login, stepLogins, stepOn, threadsOptions, withThreadSettings, withBackend, withThreadBackend } from './fallbacks.ts'
 import { fill } from './fill.ts'
 import { draftOf, normalizeBot, type Backend, type Bot } from './models.ts'
+import type { AgentModels } from './agent-models.ts'
 
 const now = new Date(2026, 9, 21, 10, 0).getTime()
 const at3 = new Date(2026, 9, 21, 15, 0).getTime()
@@ -33,6 +34,25 @@ test('a rest that ended no longer counts', () => {
   assert.equal(restOf(bot, { backend: 'claude' }, now - 2)?.reason, 'usageLimit')
 })
 
+test('a thread without a bot starts on an agent with a login, and on one at all when none has', () => {
+  const agent = (id: string, more: Partial<Backend> = {}): Backend => ({ id, name: id, available: true, command: '', installHint: '', defaultLogin: false, ...more })
+  const keyed = { loginProfiles: [{ id: 'k', kind: 'apiKey' as const, name: 'Key', signedIn: true }] }
+  const [dirac, goose, codex, claude] = [agent('dirac'), agent('goose', keyed), agent('codex', { defaultLogin: true }), agent('claude', { defaultLogin: true })]
+  assert.deepEqual(plainLogin([dirac, goose, codex, claude], true), { backend: 'claude', loginProfile: null })
+  assert.deepEqual(plainLogin([dirac, goose, codex], true), { backend: 'goose', loginProfile: 'k' }, 'its login is the profile')
+  assert.deepEqual(plainLogin([dirac, goose, codex], false), { backend: 'codex', loginProfile: null }, 'a host without logins for threads')
+  assert.deepEqual(plainLogin([agent('kiro', { available: false }), dirac], true), { backend: 'dirac', loginProfile: null }, 'never an unknown agent')
+  assert.equal(firstLogin([dirac]), undefined)
+})
+
+test("dreaming's own agent starts on the bot's, a custom command's on the first login, and on none without one", () => {
+  const agent = (id: string, defaultLogin: boolean): Backend => ({ id, name: id, available: true, command: '', installHint: '', defaultLogin })
+  const [dirac, codex] = [agent('dirac', false), agent('codex', true)]
+  assert.deepEqual(dreamLogin({ backend: 'dirac', loginProfile: 'k' }, [codex, dirac]), { backend: 'dirac', loginProfile: 'k' })
+  assert.deepEqual(dreamLogin({ backend: 'custom' }, [dirac, codex]), { backend: 'codex', loginProfile: null })
+  assert.equal(dreamLogin({ backend: 'custom' }, [dirac]), undefined, 'the host refuses a custom command without its command')
+})
+
 test('an agent comes again in the chain only on another of its login profiles', () => {
   const claude: Backend = { id: 'claude', name: 'Claude Code', available: true, command: '', installHint: '',
     loginProfiles: [{ id: 'a1', kind: 'account', name: 'Work', signedIn: true }, { id: 'a2', kind: 'apiKey', name: null, signedIn: false }] }
@@ -40,6 +60,9 @@ test('an agent comes again in the chain only on another of its login profiles', 
   assert.deepEqual(freeLogins(claude, [{ backend: 'claude' }]), ['a1'], "the bot's own agent, on the computer's login")
   assert.deepEqual(freeLogins(claude, [{ backend: 'claude', loginProfile: 'a1' }, { backend: 'codex' }]), [null])
   assert.deepEqual(freeLogins({ ...claude, loginProfiles: undefined }, [{ backend: 'claude' }]), [], 'an agent with one login')
+  assert.deepEqual(freeLogins({ ...claude, defaultLogin: false }, []), ['a1'], "the computer's own login isn't there")
+  assert.deepEqual(addChoices([claude, { ...claude, id: 'dirac', defaultLogin: false, loginProfiles: [] }], { backend: 'claude' }, [{ backend: 'claude' }], () => null)
+    .filter((c) => c.step.backend === 'dirac'), [], "an agent without a login isn't offered")
   // A rest is one login's: the login profile's leaves the computer's own free.
   const bot = normalizeBot({ id: 'b', resting: [{ agent: 'claude', loginProfile: 'a1', until: now + 1, reason: 'usageLimit' }] })
   assert.equal(restOf(bot, { backend: 'claude' }, now), null)
@@ -72,13 +95,30 @@ test('one login comes again in the chain on another model', () => {
   assert.equal(sameStep({ backend: 'claude', model: null }, { backend: 'claude', model: 'default' }), true, 'default is no model')
   // The head's own login is offered again, on the agent's default for the user to pick another model.
   const head = { backend: 'claude', loginProfile: null, model: 'opus' }
-  const choices = addChoices([claude, codex], head, [head])
+  const none = () => null
+  const choices = addChoices([claude, codex], head, [head], none)
   assert.deepEqual(choices.map((c) => [c.step.backend, c.step.loginProfile, c.step.model, c.suggested]), [['claude', null, null, false], ['codex', null, null, false]])
-  // Codex is in the chain already on its default model, its only login: + doesn't offer it again (the host would drop it).
-  assert.deepEqual(addChoices([claude, codex], head, [head, { backend: 'codex' }]).map((c) => c.step.backend), ['claude'])
-  // Nor the head's own login while the head is on the agent's default: another model is picked in the row.
+  // Codex runs its default model in the chain already: with its list, + offers it on the first model it doesn't run.
+  const listed = (...ids: string[]): AgentModels => ({ models: [{ id: 'default', name: 'Default (recommended)' }, ...ids.map((id) => ({ id, name: id.toUpperCase() }))] })
+  const codexModels = (login: Login) => (login.backend === 'codex' ? listed('o3', 'o4') : null)
+  const onCodex = [head, { backend: 'codex' }]
+  assert.deepEqual(addChoices([claude, codex], head, onCodex, codexModels).map((c) => [c.step.backend, c.step.model]), [['claude', null], ['codex', 'o3']])
+  // Added twice, the same login goes on to its next model, and once it runs every model it isn't offered.
+  assert.deepEqual(addChoices([claude, codex], head, [...onCodex, { backend: 'codex', model: 'o3' }], codexModels).map((c) => [c.step.backend, c.step.model]), [['claude', null], ['codex', 'o4']])
+  assert.deepEqual(addChoices([claude, codex], head, [...onCodex, { backend: 'codex', model: 'o3' }, { backend: 'codex', model: 'o4' }], codexModels).map((c) => c.step.backend), ['claude'])
+  // Its list not loaded yet: offered, but it can't be added (it would repeat a step), never taken for used up.
+  assert.deepEqual(addChoices([claude, codex], head, onCodex, none).map((c) => [c.step.backend, c.unknown ?? false]), [['claude', false], ['codex', true]])
+  // The head on the agent's default: its own login comes again on a listed model, the first it doesn't run.
   const onDefault = { backend: 'claude', loginProfile: null, model: null }
-  assert.deepEqual(addChoices([claude, codex], onDefault, [onDefault]).map((c) => c.step.backend), ['codex'])
+  const claudeModels = (login: Login) => (login.backend === 'claude' ? listed('sonnet', 'opus') : null)
+  assert.deepEqual(addChoices([claude, codex], onDefault, [onDefault], claudeModels).map((c) => [c.step.backend, c.step.model]), [['claude', 'sonnet'], ['codex', null]])
+  assert.deepEqual(addChoices([claude, codex], onDefault, [onDefault], none).map((c) => [c.step.backend, c.unknown ?? false]), [['codex', false], ['claude', true]], 'one that can\'t be added yet comes last')
+  // A row moved to a login keeps its model there unless another step runs it, else takes one no step runs.
+  assert.deepEqual(freeStep({ backend: 'codex' }, onCodex, listed('o3'), { backend: 'codex', loginProfile: 'p', model: 'o3', modelOptions: { effort: 'high' } }),
+    { backend: 'codex', loginProfile: null, model: 'o3', modelOptions: { effort: 'high' } })
+  assert.deepEqual(freeStep({ backend: 'codex' }, onCodex, listed('o3'), { backend: 'codex', loginProfile: 'p', model: null, modelOptions: {} }),
+    { backend: 'codex', loginProfile: null, model: 'o3', modelOptions: {} })
+  assert.equal(freeStep({ backend: 'codex' }, [...onCodex, { backend: 'codex', model: 'o3' }], listed('o3')), 'used')
   // Making the bot's own agent that of a fallback drops it; of a chain from one model to another on a login, only the
   // one that is now the same step.
   const draft = draftOf(normalizeBot({ id: 'b', backend: 'codex', model: null, fallbacks: [{ backend: 'claude', model: 'sonnet', modelOptions: {} }, { backend: 'claude', model: null, modelOptions: {} }] }))
@@ -108,15 +148,6 @@ test('a login profile name holding " while " stays one name, not the banner\'s o
   assert.equal(phrase?.key, 'Using {to} while {own} is signed out')
   assert.deepEqual(phrase?.values, { to: 'Codex', own: 'Claude Code (Work while traveling)' })
   assert.equal(fill(phrase!.key, phrase!.values), 'Using Codex while Claude Code (Work while traveling) is signed out')
-})
-
-test('fallbacks move within the list', () => {
-  const f = (backend: string) => ({ backend, model: null, modelOptions: {} })
-  const list = [f('codex'), f('gemini'), f('grok')]
-  assert.deepEqual(moveFallback(list, 0, 1).map((x) => x.backend), ['gemini', 'codex', 'grok'])
-  assert.deepEqual(moveFallback(list, 2, -1).map((x) => x.backend), ['codex', 'grok', 'gemini'])
-  assert.deepEqual(moveFallback(list, 0, -1).map((x) => x.backend), ['codex', 'gemini', 'grok'])
-  assert.deepEqual(list.map((x) => x.backend), ['codex', 'gemini', 'grok'])
 })
 
 test('making a fallback the bot\'s own agent drops it from the list', () => {
@@ -282,11 +313,11 @@ test("the fallback editor's + suggests the head's other signed-in logins first, 
   const codex: Backend = { id: 'codex', name: 'Codex', available: true, command: '', installHint: '' }
   const kiro: Backend = { id: 'kiro', name: 'Kiro', available: false, command: '', installHint: '' }
   const head = { backend: 'claude', loginProfile: null, model: 'opus', modelOptions: { effort: 'high' } }
-  const choices = addChoices([claude, codex, kiro], head, [head])
+  const choices = addChoices([claude, codex, kiro], head, [head], () => null)
   assert.deepEqual(choices.map((c) => [c.step.backend, c.step.loginProfile, c.suggested]), [['claude', 'w', true], ['claude', null, false], ['codex', null, false]])
   assert.deepEqual([choices[0]?.step.model, choices[0]?.step.modelOptions], ['opus', { effort: 'high' }], "the head's model")
   // The computer's own login of the head's agent is suggested only while it's signed in.
   const onWork = { ...head, loginProfile: 'w' }
-  assert.deepEqual(addChoices([claude, codex], onWork, [onWork]).map((c) => c.step.loginProfile), [null, 'w', null])
-  assert.deepEqual(addChoices([{ ...claude, signedIn: false }, codex], onWork, [onWork]).map((c) => c.step.backend), ['claude', 'codex'], 'its own login, on another model')
+  assert.deepEqual(addChoices([claude, codex], onWork, [onWork], () => null).map((c) => c.step.loginProfile), [null, 'w', null])
+  assert.deepEqual(addChoices([{ ...claude, signedIn: false }, codex], onWork, [onWork], () => null).map((c) => c.step.backend), ['claude', 'codex'], 'its own login, on another model')
 })

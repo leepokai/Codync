@@ -17,20 +17,22 @@ struct ChatRow: View {
     var selectText: (() -> Void)?
     /// Asks to rewind the chat to this message of the user's; nil where it can't be (a group, an older computer).
     var rewind: (() -> Void)?
-    /// A failure notice's "Add a fallback": the bot's details.
-    var addFallback: (() -> Void)?
+    /// A failure notice's "Add a fallback" or "Open Sandbox settings": the bot's settings.
+    var openSettings: (() -> Void)?
     /// An artifact card's artifact, full size.
     var openArtifact: ((ArtifactRef) -> Void)?
     /// A voice call's line: the call's conversation.
     var openCall: (() -> Void)?
     /// A tap on the message's quote: brings the quoted message (its id) into view.
     var openQuote: ((String) -> Void)?
-    /// A `Planning · …` or `Working from plan · …` notice: its plan thread, by task id.
-    var openPlanThread: ((String) -> Void)?
+    /// A `Planning · …` or `Working from plan · …` notice, or a thread's question: that thread, by task id.
+    var openPlanThread: ((_ task: String, _ opened: AnalyticsEvent?) -> Void)?
     /// A `Plan saved · v3 · …` row in a plan thread: that version of the plan.
     var openPlanVersion: ((Int) -> Void)?
     /// A group member's line about a task it started there: that member's thread.
     var openGroupTask: ((GroupTask) -> Void)?
+    /// In a conversation between bots, the author's thread that asked.
+    var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
     /// The thread this row shows in, whose cards a typed answer goes to; nil in a chat.
     @Environment(\.workThread) private var thread
@@ -48,7 +50,7 @@ struct ChatRow: View {
             .padding(.top, groupStart ? 12 : 4)
         case "agent":
             VStack(alignment: .leading, spacing: 4) {
-                if chat?.isGroup == true, groupStart { AuthorLabel(botId: entry.data.author) }
+                if chat?.isGroup == true, groupStart { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker) }
                 AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
@@ -59,7 +61,7 @@ struct ChatRow: View {
             .padding(.top, groupStart ? 12 : 4)
         case "permission":
             VStack(alignment: .leading, spacing: 4) {
-                if chat?.isGroup == true { AuthorLabel(botId: entry.data.author) }
+                if chat?.isGroup == true { AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker) }
                 PermissionCard(entry: entry, hostName: model.hostName, answering: model.answering[entry.id]) { option in
                     model.respond(entry, option: option)
                 }
@@ -95,7 +97,7 @@ struct ChatRow: View {
             } else if entry.data.projectSettings != nil {
                 ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
             } else if let link = entry.data.planThread, !link.id.isEmpty, let openPlanThread {
-                PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id) }
+                PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id, nil) }
                     .padding(.top, 10)
             } else if let doc = entry.data.planDoc, let openPlanVersion {
                 PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: "doc.text") { openPlanVersion(doc.version) }
@@ -103,7 +105,7 @@ struct ChatRow: View {
             } else if entry.data.call != nil, let openCall {
                 CallLineRow(entry: entry, open: openCall).padding(.top, 6)
             } else {
-                NoticeRow(entry: entry, addFallback: addFallback).padding(.top, 10)
+                NoticeRow(entry: entry, openSettings: openSettings).padding(.top, 10)
             }
         }
     }
@@ -141,18 +143,25 @@ struct TimeSeparator: View {
     }
 }
 
-/// Who wrote a message in a group: their avatar and name in their color.
+/// Who wrote a message in a group: their avatar and name in their color. A thread isn't a bot of its own: its bot's,
+/// then the thread (`from`).
 struct AuthorLabel: View {
     let botId: String?
+    /// The author's thread that wrote it, in a conversation.
+    var from: ThreadSender?
+    var openAsker: ((_ bot: String, _ task: String) -> Void)?
     @Environment(BotStore.self) private var model
 
     var body: some View {
-        let bot = botId.flatMap { model.bots[$0] }
+        let bot = botId.flatMap { model.bots[$0] } ?? from?.botId.flatMap { model.bots[$0] }
         HStack(spacing: 8) {
             if let bot { CharacterAvatar(bot: bot, size: 26, animated: false) }
-            Text(model.authorName(botId))
+            Text(model.authorName(bot?.id ?? botId))
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(bot.map { AvatarPalette.color($0.avatarColor) } ?? Palette.secondary)
+                .lineLimit(1)
+                .layoutPriority(1)
+            if let from { AskingThread(from: from, open: openAsker) }
         }
     }
 }
@@ -242,8 +251,15 @@ struct UserBubble: View {
     }
 
     private var menu: MessageMenu {
-        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
-                       more: rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? [])
+        let rewinds = rewind.map { [MenuItem("Rewind to here", icon: "clock.arrow.circlepath", action: $0)] } ?? []
+        return MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
+                              more: rewinds + deletes)
+    }
+
+    /// A message that didn't go is deleted from its long-press menu, not from a button under it.
+    private var deletes: [MenuItem] {
+        guard entry.data.status == "failed" else { return [] }
+        return [MenuItem("Delete", icon: "trash", destructive: true) { model.discard(entry, in: thread) }]
     }
 
     @ViewBuilder private var status: some View {
@@ -251,13 +267,7 @@ struct UserBubble: View {
         case "sending":
             Text(L10n.tr("Sending…")).font(.caption2).foregroundStyle(Palette.tertiary)
         case "failed":
-            HStack(spacing: 10) {
-                Text(L10n.tr("Failed to send")).foregroundStyle(Palette.danger)
-                Button(L10n.tr("Resend"), systemImage: "arrow.clockwise") { model.retry(entry, in: thread) }.labelStyle(.iconOnly).help("Resend")
-                Button(L10n.tr("Delete"), systemImage: "trash") { model.discard(entry, in: thread) }.labelStyle(.iconOnly).help("Delete")
-            }
-            .buttonStyle(.plain)
-            .font(.caption2.bold())
+            FailedSendLine { model.retry(entry, in: thread) }
         case "cancelled":
             Text(L10n.tr("Not sent — stopped")).font(.caption2).foregroundStyle(Palette.tertiary)
         case "waiting", "held":
@@ -362,7 +372,7 @@ struct GroupTaskBubble: View {
 
 struct NoticeRow: View {
     let entry: Entry
-    var addFallback: (() -> Void)?
+    var openSettings: (() -> Void)?
 
     var body: some View {
         let text = entry.data.text ?? ""
@@ -387,8 +397,11 @@ struct NoticeRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger)
                 }
                 WorkThreadLine(data: entry.data)
-                if entry.data.addFallback == true, let addFallback {
-                    Button(L10n.tr("Add a fallback"), action: addFallback).buttonStyle(.secondary)
+                if entry.data.addFallback == true, let openSettings {
+                    Button(L10n.tr("Add a fallback"), action: openSettings).buttonStyle(.secondary)
+                }
+                if entry.data.sandboxSettings == true, let openSettings {
+                    Button(L10n.tr("Open Sandbox settings"), action: openSettings).buttonStyle(.secondary)
                 }
             }
             .padding(12)

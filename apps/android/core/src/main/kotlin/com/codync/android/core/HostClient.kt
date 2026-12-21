@@ -79,6 +79,17 @@ data class Bot(
     val compactionTokens: CompactionTokens? = null,
     /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
     val agentCompactSize: Long? = null,
+    /** Compact while idle, beside [compaction] (null exactly where that is); [idleCompactionFrom] `agent` where the user's
+     *  own agent settings decide it ([CacheSetting]). */
+    val idleCompaction: Boolean? = null,
+    val idleCompactionFrom: String? = null,
+    /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
+     *  starts a new session with a summary. */
+    val idleCompactionVia: String? = null,
+    /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
+     *  [cacheWarmingFrom] is `agent` when unknown. */
+    val cacheWarming: Boolean? = null,
+    val cacheWarmingFrom: String? = null,
     /** Moves whenever memory changes, so an open memory screen fetches it again. */
     val memoryRev: Long? = null,
     val autoName: Boolean = false,
@@ -127,6 +138,8 @@ data class Bot(
     val resting: List<Resting> = emptyList(),
     /** The `/` commands of the agent it runs on now. Empty from an older host, and for a group. */
     val agentCommands: List<AgentCommand> = emptyList(),
+    /** Why side questions (`/side`) don't run for it on this computer (no OS sandbox holds its agent); null where they do. */
+    val sideUnavailable: String? = null,
     /** What it keeps running on the computer. Empty from an older host, and for a group. */
     val devServers: List<DevServer> = emptyList(),
     /** Its box ([WorkTask]): every live or waiting task in dispatch order, then the ones ended in the last day. Empty from a host before the box, and for a group. */
@@ -151,6 +164,9 @@ data class Bot(
      *  Continue. Null from an older host: no setting to show. */
     val pauseNearLimit: Boolean? = null,
     val pauseNearLimitPercent: Int? = null,
+    /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default). Null for an agent
+     *  with none Codync can close, or an older host: no switch to show. */
+    val agentMessaging: Boolean? = null,
     /** Its limits on runaway work, by key (`limits`, each off by default; a group's on its room turns). Null from an older
      *  host: none to show. Keys this app doesn't know are kept and never shown. */
     val limits: Map<String, Limit>? = null,
@@ -167,12 +183,19 @@ data class Bot(
     val worktreeMode: String? = null,
     /** Git is on the computer; null from an older host, which is counted as having it ([gitState]). */
     val gitInstalled: Boolean? = null,
+    /** Why its chat opens no plan thread here (the OS sandbox can't hold its agent there): its Plan items show it instead.
+     *  Null where plans open, and from an older host. */
+    @Serializable(with = PlanUnavailableSerializer::class)
+    val planUnavailable: PlanUnavailable? = null,
     /** How it stands outside its chat ([Outside]); null from an older host. */
     @Serializable(with = OutsideSerializer::class)
     val outside: Outside? = null,
     val customIcon: CustomIcon? = null,
     /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
     val projectSettings: ProjectSettings? = null,
+    /** What its Sandbox section shows; null for a group, and from an older host. */
+    @Serializable(with = BotSandboxSerializer::class)
+    val sandbox: BotSandbox? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }

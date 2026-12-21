@@ -124,8 +124,12 @@ fun Bot.headRest(now: Long = System.currentTimeMillis()): HeadRest? =
 /** The login the draft is set to run on. */
 val BotDraft.login: Login get() = Login(backend, loginProfile)
 
-/** The logins of this agent a step can run on: the computer's own (first, as null) and its signed-in login profiles. */
-val AgentBackend.stepLoginIds: List<String?> get() = listOf<String?>(null) + loginProfiles.orEmpty().filter { it.signedIn }.map { it.id }
+/** The default login as a list of one (null), or none while it isn't there to run on. */
+private val AgentBackend.ownLogin: List<String?> get() = if (hasDefaultLogin) listOf(null) else emptyList()
+
+/** The logins of this agent a step can run on: the computer's own while it's there (first, as null) and its signed-in
+ *  login profiles. Empty: nothing to run the agent on, so no picker lists it. */
+val AgentBackend.stepLoginIds: List<String?> get() = ownLogin + loginProfiles.orEmpty().filter { it.signedIn }.map { it.id }
 
 /** The logins the chain ([taken]) doesn't have yet. A login it has comes again only on another model. */
 fun AgentBackend.freeLogins(taken: List<Login>): List<String?> = stepLoginIds.filter { Login(id, it) !in taken }
@@ -133,12 +137,7 @@ fun AgentBackend.freeLogins(taken: List<Login>): List<String?> = stepLoginIds.fi
 /** The logins of the bot's own agent ([own]'s) a new step is best on, as the fallback editor suggests them: its other
  *  signed-in ones the chain ([taken]) doesn't have, which pick up the same session, so nothing of the conversation is lost. */
 fun AgentBackend.suggestedLogins(own: Login, taken: List<Login>): List<Login> =
-    if (id != own.backend) emptyList() else freeLogins(taken).filter { it != null || signedIn != false }.map { Login(id, it) }
-
-/** The logins a chat's box can switch to (the desktop's `readySeats`): a default login still waiting on a sign-in is left
- *  out, unless it's the one in use ([on]). Null: the usual ones. */
-fun AgentBackend.readyLogins(on: Login): List<String?>? =
-    if (signedIn != false || on == Login(id)) null else loginProfileChoices(on.loginProfile.takeIf { on.backend == id }).map { it.id }
+    if (id != own.backend) emptyList() else freeLogins(taken).map { Login(id, it) }
 
 /** The logins [step] can pick on this agent: every signed-in one (one the chain has, on another model), and its own, even
  *  one that has signed out since. */
@@ -154,13 +153,15 @@ data class LoginSeat(val login: Login, val name: String)
 
 /**
  * Every login of these agents as picker rows: each agent's default login, then its login profiles. [logins]: the ones of an
- * agent that can be picked (null its default login), when not all can; by default the default login and the signed-in
- * profiles, with [on]'s. The default login is named only on an agent that has login profiles ([default] until the user
- * names it); [unnamed] is a profile without a name.
+ * agent that can be picked (null its default login), when not all can; by default the default login while it's there
+ * ([AgentBackend.hasDefaultLogin]) and the signed-in profiles, with [on]'s. An agent without a login has no row:
+ * Extensions lists it, to sign in to. The default login is named only on an agent that has login profiles ([default]
+ * until the user names it); [unnamed] is a profile without a name.
  */
 fun List<AgentBackend>.loginSeats(on: Login, default: String, unnamed: String, logins: ((AgentBackend) -> List<String?>?)? = null): List<LoginSeat> =
     flatMap { backend ->
-        val ids = logins?.invoke(backend) ?: (listOf<String?>(null) + backend.loginProfileChoices(on.loginProfile.takeIf { on.backend == backend.id }).map { it.id })
+        val own = if (on == Login(backend.id)) listOf(null) else backend.ownLogin
+        val ids = logins?.invoke(backend) ?: (own + backend.loginProfileChoices(on.loginProfile.takeIf { on.backend == backend.id }).map { it.id })
         ids.map { id ->
             val login = if (id != null) backend.loginProfiles?.firstOrNull { it.id == id }?.name ?: unnamed
                 else if (backend.loginProfiles != null) backend.defaultLoginProfile?.name ?: default else null
@@ -212,12 +213,53 @@ data class Resting(val agent: String = "", val until: Long = 0, val reason: Stri
     }
 }
 
-/** Most fallbacks a bot has (the host refuses more). */
-const val MAX_FALLBACKS = 3
+/** What a login makes of a fallback step (the desktop's `freeStep`): a step on it ([Step]), or none because the chain runs
+ *  every model it lists ([Used]), or none yet because its list hasn't come or is empty ([Unknown]). */
+sealed interface Landing {
+    data class Step(val step: Fallback) : Landing
+    data object Used : Landing
+    data object Unknown : Landing
+}
 
-/** The list with the fallback at [index] moved one place up ([by] -1) or down (+1); unchanged at either end. */
-fun List<Fallback>.moved(index: Int, by: Int): List<Fallback> {
-    val to = index + by
-    if (index !in indices || to !in indices) return this
-    return toMutableList().apply { add(to, removeAt(index)) }
+/** The step [login] can take in a chain that has [taken]: [keep] there (its model and settings) where no step has that
+ *  model, else the agent's default on a login the chain doesn't have, else the first listed model it doesn't run yet (the
+ *  default last). */
+fun landing(login: Login, taken: List<Fallback>, models: AgentModels?, keep: Fallback? = null): Landing {
+    val on = (keep ?: Fallback(login.backend)).copy(backend = login.backend, loginProfile = login.loginProfile)
+    fun free(model: String?) = taken.none { it.sameStep(on.copy(model = model)) }
+    if (keep != null && free(on.model)) return Landing.Step(on)
+    val listed = models?.models.orEmpty().map { it.id }.filter { it != models?.agentDefault?.id }
+    val candidates = if (taken.any { it.login == login }) listed + listOf<String?>(null) else listOf<String?>(null)
+    val index = candidates.indexOfFirst(::free)
+    if (index >= 0) return Landing.Step(Fallback(login.backend, command = on.command, model = candidates[index], loginProfile = login.loginProfile))
+    return if (listed.isEmpty()) Landing.Unknown else Landing.Used
+}
+
+/** One choice of the fallback editor's + (the desktop's `AddChoice`): the step it adds, whether it's suggested (another
+ *  login of the head's agent: the same session carries on), and [unknown] while its login's list hasn't come. */
+data class FallbackChoice(val step: Fallback, val suggested: Boolean, val unknown: Boolean = false)
+
+/** What the fallback editor's + offers (the desktop's `addChoices`): the head's agent on its other signed-in logins the
+ *  chain doesn't have, on the head's model; then that agent's logins the chain has, each on a model it doesn't run yet;
+ *  then every other installed agent's, the logins the chain doesn't have first. A login that runs all its models already
+ *  isn't offered; one whose list hasn't come comes last. [taken] starts with [head]. */
+fun addChoices(backends: List<AgentBackend>, head: Fallback, taken: List<Fallback>, models: (Login) -> AgentModels?): List<FallbackChoice> {
+    val logins = taken.map { it.login }
+    val own = backends.firstOrNull { it.id == head.backend && it.id != "custom" }
+    val suggested = own?.suggestedLogins(head.login, logins).orEmpty()
+        .map { FallbackChoice(head.copy(loginProfile = it.loginProfile, command = null), suggested = true) }
+    fun on(backend: String, profile: String?): List<FallbackChoice> {
+        val login = Login(backend, profile)
+        return when (val landed = landing(login, taken, models(login))) {
+            Landing.Used -> emptyList()
+            Landing.Unknown -> listOf(FallbackChoice(Fallback(backend, loginProfile = profile), suggested = false, unknown = true))
+            is Landing.Step -> listOf(FallbackChoice(landed.step, suggested = false))
+        }
+    }
+    fun AgentBackend.again(all: List<String?>) = all.filter { it !in freeLogins(logins) }
+    val ownAgain = own?.let { b -> b.again(b.stepLogins(head.login)).flatMap { on(b.id, it) } }.orEmpty()
+    val others = backends.filter { it.id != head.backend && it.available }.flatMap { b -> (b.freeLogins(logins) + b.again(b.stepLoginIds)).flatMap { on(b.id, it) } }
+    // The ones that can't be added yet go last.
+    val rest = ownAgain + others
+    return suggested + rest.filterNot { it.unknown } + rest.filter { it.unknown }
 }

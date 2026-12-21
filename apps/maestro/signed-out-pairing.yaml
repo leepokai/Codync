@@ -1,7 +1,8 @@
 # Signed out, a phone pairs with a computer in no account and connects only over Wi-Fi or Tailscale
 # (docs/plans/optional-sign-in.md). Needs a sandbox host in no account (`npm run dev` without `--cloud`) that the phone
-# can reach and a signed-out phone (`xcrun simctl keychain <device> reset` on a simulator). signed-out-pairing.js asks the
-# host for the link, and signed-out-approve.js answers the computer's question once the phone shows what to compare.
+# can reach and a signed-out phone (tools/maestro-run.mjs empties a simulator's Keychain first). signed-out-pairing.js
+# asks the host for the link, and signed-out-approve.js answers the computer's question once the phone shows what to
+# compare.
 # Pairing finishes setup, so it runs on its own, apart from `smoke`:
 #   maestro --device "<simulator udid>" test --include-tags signed-out-pairing \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
@@ -24,9 +25,21 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.android.dev
           clearState: true
+# A fresh install's welcome brings its buttons in a beat after launch, and on a busy CI simulator the tap's one read of
+# the screen (19-47 s) came before them, so it gave up with them on screen (2026-12-13): wait for them first.
+- extendedWaitUntil:
+    visible: "Continue without an account"
+    timeout: 60000
 - tapOn: "Continue without an account"
 - tapOn: "Continue"
+# The scan page slides in: a tap read while it moves missed the field, and the link was typed into nothing (CI left
+# the field empty and Pair disabled, 2026-12-12 and 13). Tap it once the page is still, and type once the keyboard is.
+- extendedWaitUntil:
+    visible: "Pairing link or code"
+    timeout: 20000
+- waitForAnimationToEnd
 - tapOn: "Pairing link or code"
+- waitForAnimationToEnd
 - runScript: signed-out-pairing.js
 # In three parts: Maestro gives one `inputText` 120 s, which the whole link overran on a slow CI emulator.
 - inputText: ${output.pairingUrl.substring(0, 60)}

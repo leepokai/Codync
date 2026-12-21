@@ -38,6 +38,7 @@ try {
   write('host/src/a.rs', 'tracing::warn!(error = format!("{e:#}"), "x");\nconn.execute("UPDATE t SET error = ?2", p);\nlet r = a % e;\n')
   write('apps/android/app/A.kt', '// The loop only leaves by return.\n@Suppress("UNREACHABLE_CODE")\nval a = 1\n@Suppress("DEPRECATION") fun b() {} // Old API.\n')
   write('apps/project.yml', 'CURRENT_PROJECT_VERSION: 24\n')
+  write('apps/maestro/base.yaml', '- tapOn: "OK"\n')
   const brands = {
     desktop: ['apps/desktop/src/renderer/components/agent-brands.ts', (gemini) => `  'claude-acp': { color: '#D97757' },\n  gemini: { color: '#9178C7', gradient: 'linear-gradient(to ${gemini}, #4796E3, #9178C7, #C96673)' },\n`],
     ios: ['apps/ios/Kit/Sources/CodyncKit/Design/AgentBrand.swift', () => '"claude-acp": AgentBrand(color: 0xD97757),\n"gemini": AgentBrand(color: 0x9178C7, gradient: [0x4796E3, 0x9178C7, 0xC96673]),\n'],
@@ -82,6 +83,42 @@ try {
   git('rm', '-q', '--cached', '.env.production.example')
   rmSync(join(repo, '.env.production.example'))
 
+  // The analytics catalogue and the code that sends events stay in step, and `track` accepts every desktop event.
+  const catalogue = (rows) => `| Event | Sent by | When | Properties |\n|---|---|---|---|\n${rows.map((e) => `| \`${e}\` | x | y | z |\n`).join('')}\n## Screens\n\n| Screen | Where |\n|---|---|\n| \`chat\` | x |\n\n## Website\n\n\`download_clicked\` (\`platform\`)\n`
+  const senders = {
+    'host/src/analytics/event.rs': '            Self::HostStarted => "host_started",\n',
+    'host/src/analytics/reported.rs': 'pub enum Reported {\n    AppOpened {\n        at_login: Option<bool>,\n    },\n    PlanViewed {\n        version: u32,\n    },\n}\n',
+    'apps/desktop/src/shared/analytics.ts': "  | { event: 'app_opened' }\n  | { event: 'plan_viewed'; version: number }\n",
+    'apps/desktop/src/main/analytics.ts': "  send('host_setup_failed', analyticsId(), {})\n",
+    'apps/ios/Kit/Sources/CodyncKit/Analytics/AnalyticsEvent.swift': '        case .planViewed: "plan_viewed"\n        case .linkOpened(let link): "link_opened"\n',
+    'apps/android/app/src/main/kotlin/com/codync/android/AnalyticsEvent.kt': '    data class PlanViewed(val version: Int) : AnalyticsEvent("plan_viewed") {\n',
+    'cloud/src/analytics.ts': '  | { event: "cloud_computer_woken"; outcome: WokenOutcome }\n',
+    'web/app/analytics.tsx': 'export function track(event: "download_clicked", props: { platform: Platform }): void;\n',
+  }
+  const catalogued = ['host_started', 'app_opened', 'plan_viewed', 'host_setup_failed', 'link_opened', 'cloud_computer_woken']
+  for (const [path, text] of Object.entries(senders)) write(path, text)
+  write('docs/reference/analytics-events.md', catalogue(catalogued))
+  const analytics = () => lint(repo).find(([check]) => check.name === 'analytics-catalogue')?.[1] ?? []
+  check(analytics().length === 0, `a catalogue in step passes: ${analytics()}`)
+  write('docs/reference/analytics-events.md', catalogue(catalogued.filter((e) => e !== 'link_opened')))
+  check(analytics().join() === 'docs/reference/analytics-events.md: no row for `link_opened`, which apps/ios/Kit/Sources/CodyncKit/Analytics/AnalyticsEvent.swift sends', `flags an event without a row: ${analytics()}`)
+  write('docs/reference/analytics-events.md', catalogue([...catalogued, 'gone_event']))
+  check(analytics().join() === 'docs/reference/analytics-events.md: `gone_event` has a row, but nothing sends it', `flags a row nothing sends: ${analytics()}`)
+  write('docs/reference/analytics-events.md', catalogue([...catalogued, 'plan_tab_opened']))
+  write('apps/desktop/src/shared/analytics.ts', `${senders['apps/desktop/src/shared/analytics.ts']}  | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }\n`)
+  check(analytics().join() === "apps/desktop/src/shared/analytics.ts: `plan_tab_opened` isn't an `analytics::Reported` variant, so the host's `track` refuses it", `flags a desktop event track refuses: ${analytics()}`)
+  write('cloud/src/analytics.ts', 'export type CloudEvent = never\n')
+  check(analytics().includes('cloud/src/analytics.ts: no event names read; update its pattern in ANALYTICS_SENDERS'), `flags a sender whose names stop matching: ${analytics()}`)
+  for (const path of ['docs/reference/analytics-events.md', ...Object.keys(senders)]) rmSync(join(repo, path))
+  check(names().length === 0, `no catalogue, no check: ${names()}`)
+
+  // A crate apps/screen-linux builds on inherits nothing from the host's workspace.
+  for (const inherited of ['[lints]\nworkspace = true\n', 'serde = { workspace = true }\n']) {
+    write('host/crates/computer/Cargo.toml', inherited)
+    check(names().join() === 'screen-linux-crates-stand-alone', `flags ${inherited}: ${names()}`)
+  }
+  rmSync(join(repo, 'host/crates/computer/Cargo.toml'))
+
   // Prompt text outside host/src/prompt: an old bracket header, a quote mark, a Codync tag by hand.
   for (const text of ['let s = "[Codync: hi]";', 'let s = format!("[Task] {t}");', 'let s = "«x»";', 'let s = "</handoff>";', 'if "<codync_note kind" in t:']) {
     write('host/tests/fixtures/g.py', `${text}\n`)
@@ -107,6 +144,78 @@ try {
   write('tools/pr-gate.py', 'time.sleep(30)\n')
   check(!names().includes('fixed-sleep'), `lets a reasoned sleep and other code sleep: ${names()}`)
   for (const path of ['tools/ci-e2e-x.sh', 'apps/android/app/src/androidTest/T.kt', 'tools/pr-gate.py']) rmSync(join(repo, path))
+  // The agents' instructions wait for CI through pr-gate.py --watch; a line naming a polling command says why.
+  for (const poll of ['gh pr checks 1 --watch', 'gh run watch <id> --exit-status', 'gh event listen --resource x',
+    'sleep 60', 'python3 tools/pr-gate.py <n> --wait 540 --approve-ci <sha>', '${gate} 12 --wait 540']) {
+    write('.claude/workflows/w.js', `const step = \`run \\\`${poll}\\\` and wait\`\n`)
+    check(names().includes('ci-polling'), `flags ${poll} in a workflow: ${names()}`)
+  }
+  write('.claude/workflows/w.js', '// watch-ok: the rule names what it forbids\nconst RULE = `never gh run watch`\n')
+  write('.agents/skills/a/SKILL.md', 'Wait with `python3 tools/pr-gate.py <n> --watch`; then sleep 5 is fine.\n')
+  write('docs/guides/g.md', 'Never `sleep 600` in the foreground. <!-- watch-ok: the rule names what it forbids -->\n')
+  write('docs/other/g.md', 'gh run watch\n')
+  check(!names().includes('ci-polling'), `lets the gate's --watch, a reasoned line and other docs pass: ${names()}`)
+  for (const path of ['.claude/workflows/w.js', '.agents/skills/a/SKILL.md', 'docs/guides/g.md', 'docs/other/g.md']) rmSync(join(repo, path))
+  // A Maestro flow that waits for a passing notice, or waits under 10 s for something to show, fails; a probe
+  // (`optional`), a reasoned short wait, a wait for something to go and a comment naming the notice pass.
+  write('apps/maestro/a.yaml', '- runFlow:\n    commands:\n      - assertVisible: "Copied"\n')
+  check(names().includes('maestro-transient-text') && !names().includes('maestro-short-wait'), `flags a wait for "Copied": ${names()}`)
+  for (const form of ['Copied', "'Copied'", '".*Copied.*"', '"Copied" # the notice']) {
+    write('apps/maestro/a.yaml', `- assertVisible: ${form}\n`)
+    check(names().includes('maestro-transient-text'), `flags a wait for ${form}: ${names()}`)
+  }
+  write('apps/maestro/a.yaml', '# "Copied" shows for a moment: the paste proves the copy.\n- extendedWaitUntil:\n    visible: "Remove .*"\n    timeout: 5000\n')
+  check(names().includes('maestro-short-wait') && !names().includes('maestro-transient-text'), `flags a 5 s wait for something to show: ${names()}`)
+  write('apps/maestro/a.yaml', '- extendedWaitUntil: # the menu\n    visible: "Menu"\n    timeout: 5000\n')
+  check(names().includes('maestro-short-wait'), `a comment without wait-ok: excuses nothing: ${names()}`)
+  write('apps/maestro/a.yaml', [
+    '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
+    '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
+    '- extendedWaitUntil:\n    notVisible: "Close"\n    timeout: 5000',
+    '- extendedWaitUntil: # wait-ok: the sheet closes itself\n    visible: "Gone"\n    timeout: 2000',
+    '- assertVisible: ".*Copy path.*"',
+    '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
+  ].join('\n'))
+  check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)
+  rmSync(join(repo, 'apps/maestro/a.yaml'))
+  // A tool test's git with the caller's GIT_* variables (a hook's point at the real repository), or an identity written
+  // into a git config, fails; a cleared environment and a per-command identity pass.
+  for (const [file, text] of [
+    ['tools/a-test.mjs', "const git = (...a) => execFileSync('git', ['-C', scratch, ...a])\n"],
+    ['tools/b/a-test.py', 'git = lambda *a: subprocess.run(["git", "-C", repo, *a], check=True)\n(repo / ".env").write_text("x")\n'],
+    ['tools/a-test.mjs', "g('config', " + "'user.email', 't@t')\n"], // split, or this line is a finding itself
+    ['tools/a-fixture.mjs', 'git(repo, "config", ' + '"user.name", "t")\n'],
+    // The caller's own environment, passed on or spread, or a file that only mentions the prefix, clears nothing.
+    ['tools/a-test.mjs', "execFileSync('git', ['-C', scratch, 'init'], { env: process" + ".env })\n"],
+    ['tools/a-test.mjs', "spawnSync('git', ['-C', scratch, 'init'], { env: { ...process" + ".env, X: '1' } })\n"],
+    ['tools/a-test.py', 'subprocess.run(["git", "-C", repo, "init"], env=os' + '.environ)\n'],
+    ['tools/a-test.mjs', "// keys that startsWith('GIT_')\nexecFileSync('git', ['-C', scratch, 'init'])\n"],
+  ]) {
+    write(file, text)
+    check(names().includes('tool-test-git'), `flags ${text.split('\n')[0]}: ${names()}`)
+    rmSync(join(repo, file))
+  }
+  write('tools/a-test.mjs', "const git = (...a) => execFileSync('git', ['-C', scratch, '-c', 'user.name=t', ...a], {\n  env: clean })\n")
+  write('tools/a-test.py', 'for name in [n for n in os.environ if n.startswith("GIT_")]:\n    del os.environ[name]\nsubprocess.run(["git", "-C", repo, "init"])\n')
+  check(!names().includes('tool-test-git'), `a cleared environment and a per-command identity pass: ${names()}`)
+  for (const path of ['tools/a-test.mjs', 'tools/a-test.py']) rmSync(join(repo, path))
+  // Images and videos: only in the asset folders of media-policy.json, under its size limit.
+  write('docs/shot.png', 'x')
+  check(names().includes('committed-media'), `flags a screenshot: ${names()}`)
+  check(!names({ staged: true }).includes('committed-media'), 'staged leaves out an unstaged one')
+  git('add', '-f', 'docs/shot.png')
+  rmSync(join(repo, 'docs/shot.png'))
+  check(names({ staged: true }).includes('committed-media'), `flags a staged screenshot: ${names({ staged: true })}`)
+  git('rm', '-q', '--cached', 'docs/shot.png')
+  write('web/public/a.png', 'x')
+  check(!names().includes('committed-media'), `an asset folder passes: ${names()}`)
+  write('web/public/a.png', 'x'.repeat(1000001))
+  check(names().includes('committed-media'), `flags a picture past the size limit: ${names()}`)
+  git('add', 'web/public/a.png')
+  write('web/public/a.png', 'x')
+  check(names({ staged: true }).includes('committed-media'), 'staged measures the index, not the working tree')
+  git('rm', '-qf', '--cached', 'web/public/a.png')
+  rmSync(join(repo, 'web/public/a.png'))
   // A CLAUDE.md anywhere fails, whatever it holds: Claude Code would read it instead of the AGENTS.md beside it.
   for (const [what, make] of [
     ['an import', () => write('CLAUDE.md', '@AGENTS.md\n')],

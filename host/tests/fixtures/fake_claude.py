@@ -7,7 +7,8 @@ so the adapter reads its echo; `FAKE_CLAUDE_FIRST=<n>`: only its first `n` lines
 after them, as a Claude Code that died; `FAKE_CLAUDE_HOOK_DROP`: user messages get no lines (the `UserPromptSubmit`
 hooks still run), and an `interrupt` with `cancel_queued` drops them unechoed and writes the capture's first `result`;
 `FAKE_CLAUDE_QUEUED_DROP`: user messages get no lines (still queued), and an `interrupt` with `cancel_queued` answers
-that it cancelled them, with no `result`. `claude auth status` says signed out. Every other control request is
+that it cancelled them, with no `result`; `FAKE_CLAUDE_INTERRUPTED`: an `interrupt` writes the capture's first `result`,
+as the end of the turn it stopped. `claude auth status` says signed out. Every other control request is
 answered with an empty success.
 """
 
@@ -42,7 +43,8 @@ for raw in sys.stdin:
             queued = []
         response = {"subtype": "success", "request_id": message["request_id"], "response": answer}
         write(json.dumps({"type": "control_response", "response": response}))
-        if "FAKE_CLAUDE_HOOK_DROP" in os.environ and request.get("subtype") == "interrupt" and request.get("cancel_queued"):
+        stops = "FAKE_CLAUDE_HOOK_DROP" in os.environ and request.get("cancel_queued")
+        if request.get("subtype") == "interrupt" and (stops or "FAKE_CLAUDE_INTERRUPTED" in os.environ):
             write(next(line for line in LINES if json.loads(line).get("type") == "result"))
     elif message.get("type") == "user" and "FAKE_CLAUDE_QUEUED_DROP" in os.environ:
         queued.append(message["uuid"])

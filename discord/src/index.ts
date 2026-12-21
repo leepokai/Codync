@@ -36,7 +36,8 @@ export interface Env {
   DOWNLOAD_GOAL: string;
   REPO: string;
   /** `github:<GitHub user id>` → Discord user id; `<stars|downloads>:milestone` → the last milestone posted;
-   * `issue:<number>` → its forum post (`{ kind, thread }`). */
+   * `issue:<number>` → its forum post (`{ kind, thread }`); `coauthor:<GitHub user id>` → the number of the first
+   * pull request of ours that credited them. */
   LINKS: KVNamespace;
 }
 
@@ -149,7 +150,7 @@ async function githubCallback(req: Request, url: URL, env: Env): Promise<Respons
 
 async function link(env: Env, discordId: string, githubId: string): Promise<Response> {
   const login = await githubLogin(env, githubId);
-  const earned = await earnedRoles(env, login);
+  const earned = await earnedRoles(env, login, githubId);
   const key = `github:${githubId}`;
   const known = (await env.LINKS.get(key)) === discordId;
   await env.LINKS.put(key, discordId);

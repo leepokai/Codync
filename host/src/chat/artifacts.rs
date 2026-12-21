@@ -4,7 +4,7 @@
 //! publish in a routine's run, which writes in that chat, and one from the bot's chat in a group, in that room — and
 //! the user's replies to that card reach the bot as messages about the artifact (`chat::replies`).
 
-use crate::agent::bot::Cmd;
+use crate::agent::bot::{Cmd, Handed, hand_over};
 use crate::analytics::Refused;
 use crate::chat::files;
 use crate::hub::Hub;
@@ -18,7 +18,6 @@ use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::oneshot;
 
 /// Largest artifact, in bytes (images ride along as data URLs).
 pub const MAX_ARTIFACT: u64 = 5 * 1024 * 1024;
@@ -211,11 +210,16 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
     };
     let id = existing.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |artifact| artifact.id.clone());
     // From the folder of the actor that publishes: a thread's may be a worktree of its own.
-    let folder = hub.store.bot(actor)?.map_or_else(|| row.config.cwd.clone(), |actor| actor.config.cwd);
-    let (dest, source) = (html_path(bot, &id)?, Path::new(&folder).join(source));
-    let (size, sha256) = tokio::task::spawn_blocking(move || write(&dest, &source))
-        .await?
-        .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
+    let actor_cfg = hub.store.bot(actor)?.map_or_else(|| row.config.clone(), |actor| actor.config);
+    let (dest, source) = (html_path(bot, &id)?, Path::new(&actor_cfg.cwd).join(source));
+    // A sandboxed agent doesn't publish a file its sandbox hides from it.
+    let reader = crate::sandbox::reader(&hub.store, &actor_cfg);
+    let (size, sha256) = tokio::task::spawn_blocking(move || {
+        crate::sandbox::check_read(reader.as_ref(), &source)?;
+        write(&dest, &source)
+    })
+    .await?
+    .map_err(|e| Refused::error("unreadable", format!("{e:#}")))?;
     let now = now_ms();
     let mut artifact = Artifact {
         id,
@@ -237,12 +241,9 @@ async fn publish(hub: &Arc<Hub>, bot: &str, actor: &str, args: &Value) -> Result
         answer["quiet"] = true.into();
         return Ok(answer);
     }
-    let (reply, posted) = oneshot::channel();
-    hub.send_cmd(actor, Cmd::PostArtifact { data: artifact.card_entry(), reply })?;
-    let posted = tokio::time::timeout(Duration::from_secs(10), posted)
-        .await
-        .map_err(|_| anyhow!("the artifact was saved, but its card wasn't posted in time"))?
-        .map_err(|_| anyhow!("the artifact was saved, but the bot shut down before posting its card"))?;
+    let data = artifact.card_entry();
+    let within = Duration::from_secs(10);
+    let posted = hand_over(hub, actor, Handed::Artifact, within, |reply| Cmd::PostArtifact { data, reply }).await;
     match posted {
         Ok(entry) => {
             artifact.entry_id = Some(entry);

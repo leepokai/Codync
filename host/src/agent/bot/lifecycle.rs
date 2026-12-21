@@ -7,9 +7,9 @@
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
 use super::Actor;
-use super::background_work::background_work;
-use crate::analytics::{IdleStop, IdleTimer, Retired};
-use codync_mem::compaction::CacheLife;
+use super::background_work::{background_work, what_holds};
+use crate::analytics::{IdleStop, IdleTimer, RebaseCause, Retired};
+use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -55,14 +55,15 @@ fn test_idle() -> Option<Duration> {
     *SET
 }
 
-/// How long an agent waits unused before it stops: a bot's own (`main`) by its prompt cache (`life`, when known), a
-/// thread's as before, since its task's end already stops it.
-fn idle_stop(main: bool, resume_reads_cache: bool, life: Option<CacheLife>) -> IdleStop {
+/// How long an agent waits unused before it stops: a bot's own (`main`) by its prompt cache's lower bound (`life`,
+/// where it is exact or learned from turns: a provider's guess never holds a process), a thread's as before, since its
+/// task's end already stops it.
+fn idle_stop(main: bool, resume_reads_cache: bool, life: Option<CacheTtl>) -> IdleStop {
     let (timer, after) = match (main, resume_reads_cache, life) {
         (false, ..) | (true, false, None) => (IdleTimer::Fixed, fixed_idle()),
         (true, true, _) => (IdleTimer::ResumeWarm, RESUME_WARM),
         (true, false, Some(life)) => {
-            (IdleTimer::CacheLife, Duration::from_millis(u64::try_from(life.ms()).unwrap_or(0)) + PAST_CACHE)
+            (IdleTimer::CacheLife, Duration::from_millis(u64::try_from(life.warm_for).unwrap_or(0)) + PAST_CACHE)
         }
     };
     IdleStop { timer, after }
@@ -116,18 +117,22 @@ fn plan(
 impl Actor {
     /// How long this bot's agent waits unused before it stops ([`idle_stop`]).
     fn idle_stop(&self) -> IdleStop {
-        idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), self.known_cache_life())
+        let ttl = Some(self.held_ttl()).filter(|t| t.known());
+        idle_stop(!self.cfg.is_thread(), self.adapter().resume_reads_cache(), ttl)
     }
 
     /// Runs on the actor's tick: at most every [`CHECK_EVERY`], and only while the bot has nothing
-    /// running, queued or waiting on the user. A compaction due while idle goes first, and an agent with one still to
-    /// come waits for it past its idle stop, so the compaction doesn't start it again.
+    /// running, queued or waiting on the user. A rebase due goes first (`rebase::check_rebase`).
     pub(super) async fn release_idle(&mut self) {
         if self.idle_checked.elapsed() < check_every() || !self.at_rest() {
             return;
         }
         self.idle_checked = Instant::now();
         self.tend_idle();
+        // The rebase due while the bot rests goes first (the tick then starts it), its agent kept for it.
+        if self.queue.is_empty() {
+            self.check_rebase(RebaseCause::IdleTick).await;
+        }
         if !self.queue.is_empty() {
             return;
         }
@@ -137,11 +142,11 @@ impl Actor {
         }
         let after = self.idle_stop().after;
         let release = plan(&conn.loaded, conn.started, conn.sessions.close, conn.spent, after, Instant::now());
-        if release == Release::Nothing || (release == Release::Agent(Retired::Idle) && self.idle_compaction_ahead()) {
+        if release == Release::Nothing {
             return;
         }
         if background_work(&conn.acp).await {
-            self.report_idle_held();
+            self.report_idle_held().await;
             return;
         }
         if release == Release::Agent(Retired::Idle) && self.task_works() && !self.held() {
@@ -158,10 +163,11 @@ impl Actor {
         }
     }
 
-    fn report_idle_held(&mut self) {
+    async fn report_idle_held(&mut self) {
         let Some(conn) = self.conn.as_mut() else { return };
         if !std::mem::replace(&mut conn.idle_held, true) {
-            crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend);
+            let what = what_holds(&conn.acp).await;
+            crate::analytics::agent_idle_held(&self.hub, &self.cfg.backend, what);
         }
     }
 
@@ -240,6 +246,12 @@ impl Actor {
         if conn.sessions.reopen().is_none() {
             return;
         }
+        // Settings the sandbox only puts back after a turn are taken as they are when the process starts: one that
+        // lived on between turns could leave a change there the next baseline would keep.
+        if conn.locks.as_ref().is_some_and(|l| !l.is_empty()) {
+            self.retire(Retired::SandboxTurnEnded).await;
+            return;
+        }
         let alone = conn.loaded.keys().all(|s| s == sid) && self.queue.is_empty();
         if alone && !background_work(&conn.acp).await {
             self.retire(Retired::RoutineFinished).await;
@@ -278,8 +290,27 @@ impl Actor {
     /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
     pub(super) async fn kill_agent(&mut self) {
         let Some(conn) = self.conn.take() else { return };
+        self.forget_row();
         conn.acp.kill().await;
         self.background_lost();
+        if let Some(locks) = conn.locks {
+            crate::sandbox::restore(&self.hub, &self.cfg, locks, crate::sandbox::Ran::Thread).await;
+        }
+    }
+
+    /// Puts back the locked paths the agent's sandbox couldn't block (Linux) after a turn.
+    pub(super) async fn restore_locked(&self) {
+        if let Some(locks) = self.conn.as_ref().and_then(|c| c.locks.clone()) {
+            crate::sandbox::restore(&self.hub, &self.cfg, locks, crate::sandbox::Ran::Thread).await;
+        }
+    }
+
+    /// Stops an agent whose sandbox can't block writes to its locked paths (Linux without bubblewrap) after its turn:
+    /// one that lived on would undo, at each turn's end, what the user changed in them since it started.
+    pub(super) async fn retire_locked(&mut self) {
+        if self.turn.is_none() && self.conn.as_ref().is_some_and(|c| c.puts_back() && c.sessions.reopen().is_some()) {
+            self.retire(Retired::SandboxTurnEnded).await;
+        }
     }
 
     /// Closes a session the agent can reopen when it's next needed, like one a turn failed in (see
@@ -302,6 +333,7 @@ impl Actor {
                 tracing::info!(bot = %self.cfg.id, session = sid, "closed a session");
                 conn.loaded.remove(sid);
                 conn.fast_options.remove(sid);
+                conn.current_model.remove(sid);
                 conn.modes.remove(sid);
                 conn.mode_set.remove(sid);
                 conn.usage.remove(sid);
@@ -319,6 +351,7 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use codync_mem::cache_ttl::Source;
 
     #[test]
     fn idle_sessions_close_one_by_one_and_an_idle_agent_stops() {
@@ -352,19 +385,17 @@ mod tests {
         let wait = |main, warm, life| idle_stop(main, warm, life);
         let mins = |m| Duration::from_mins(m);
         let fixed = IdleStop { timer: IdleTimer::Fixed, after: IDLE };
+        let hour = Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
+        assert_eq!(wait(true, false, hour), IdleStop { timer: IdleTimer::CacheLife, after: mins(65) });
         assert_eq!(
-            wait(true, false, Some(CacheLife::OneHour)),
-            IdleStop { timer: IdleTimer::CacheLife, after: mins(65) }
-        );
-        assert_eq!(
-            wait(true, false, Some(CacheLife::FiveMinutes)),
+            wait(true, false, Some(CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage))),
             IdleStop { timer: IdleTimer::CacheLife, after: mins(10) }
         );
         assert_eq!(wait(true, false, None), fixed, "an unknown cache life keeps 30 minutes");
         let warm = IdleStop { timer: IdleTimer::ResumeWarm, after: mins(10) };
-        assert_eq!(wait(true, true, Some(CacheLife::OneHour)), warm, "the cache carries the next message");
+        assert_eq!(wait(true, true, hour), warm, "the cache carries the next message");
         assert_eq!(wait(true, true, None), warm);
-        assert_eq!(wait(false, true, Some(CacheLife::OneHour)), fixed, "threads keep theirs");
+        assert_eq!(wait(false, true, hour), fixed, "threads keep theirs");
     }
 
     #[test]

@@ -10,7 +10,7 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     return b
 }
 
-@Test func aPlansRowReadsItsKindPlanLinksAndHold() throws {
+@Test func aPlansRowReadsItsKindAndPlanLinks() throws {
     let plan = try row("""
     {"id":"p","title":"Auth","status":"needsYou","kind":"plan","origin":"user","seat":false,"hold":"gate","startCard":true,
      "planDoc":{"version":3,"title":"Auth plan","savedAt":1700},"started":["w1","w2"]}
@@ -19,7 +19,6 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     #expect(plan.planDoc == PlanVersion(version: 3, title: "Auth plan", savedAt: 1700))
     #expect(plan.planDoc?.label == "v3")
     #expect(plan.started == ["w1", "w2"])
-    #expect(plan.hold == .gate)
     #expect(plan.startCard)
     #expect(plan.fromPlan == nil)
 }
@@ -28,19 +27,52 @@ private func bot(_ work: [WorkTask]) throws -> Bot {
     let work = try row(#"{"id":"w1","title":"Build it","status":"working","fromPlan":{"task":"p","version":2}}"#)
     #expect(!work.isPlan && work.kind == .work)
     #expect(work.fromPlan == WorkTask.FromPlan(task: "p", version: 2))
-    #expect(work.planDoc == nil && work.started.isEmpty && work.hold == nil && !work.startCard)
+    #expect(work.planDoc == nil && work.started.isEmpty && !work.startCard)
 }
 
 @Test func anOlderHostsRowAndUnknownPlanFieldsReadAsOrdinaryWork() throws {
     let old = try row(#"{"id":"t","title":"Old","status":"done"}"#)
     #expect(old.kind == .work && old.planDoc == nil && old.started.isEmpty)
-    // A newer host's kind or hold, or a plan field this app can't read, never fails the row.
-    let newer = try row(#"{"id":"t","title":"New","status":"done","kind":"review","hold":"sandbox","planDoc":{"title":"x"},"fromPlan":7}"#)
-    #expect(newer.kind == .work && newer.hold == nil && newer.planDoc == nil && newer.fromPlan == nil)
+    // A newer host's kind, or a plan field this app can't read, never fails the row.
+    let newer = try row(#"{"id":"t","title":"New","status":"done","kind":"review","planDoc":{"title":"x"},"fromPlan":7}"#)
+    #expect(newer.kind == .work && newer.planDoc == nil && newer.fromPlan == nil)
+}
+
+@Test(arguments: [#""mode""#, #""gate""#, #""copy""#, #""vault""#, #""""#, "7", "null", nil])
+func aPlanItsHostDoesntSayTheSandboxHoldsNeverClaimsIt(hold: String?) throws {
+    // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+    let field = hold.map { #","hold":\#($0),"sandboxReason":"bubblewrap isn't installed""# } ?? ""
+    let old = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan"\#(field)}"#)
+    #expect(old.isPlan && old.title == "Auth")
+    #expect(old.planHoldExplanation == nil)
+}
+
+@Test func aPlanTheSandboxHoldsSaysSoAlsoFromTheAppsOwnCopy() throws {
+    let held = try row(#"{"id":"p","title":"Auth","status":"working","kind":"plan","hold":"sandbox"}"#)
+    #expect(held.planHoldExplanation?.hasPrefix("The OS sandbox keeps it from changing your files") == true)
+    let kept = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(held))
+    #expect(kept.planHoldExplanation == held.planHoldExplanation)
+}
+
+@Test func aBotSaysWhyItsChatOpensNoPlanThread() throws {
+    let held = try JSONDecoder().decode(Bot.self, from: Data(#"""
+    {"id":"b","name":"Builder","planUnavailable":{"reason":"agent","text":"Plan mode isn't available here: Hermes runs its tools in its gateway."}}
+    """#.utf8))
+    #expect(held.planUnavailable == PlanUnavailable(reason: "agent", text: "Plan mode isn't available here: Hermes runs its tools in its gateway."))
+    let open = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"b","name":"Builder","planUnavailable":null}"#.utf8))
+    #expect(open.planUnavailable == nil)
+    #expect(try bot([]).planUnavailable == nil, "an older host says nothing: plans open")
+    // A reason a newer host adds still holds the plan back; one with no text to show reads as none, never a lost bot.
+    let newer = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"b","name":"B","planUnavailable":{"reason":"moon","text":"No."}}"#.utf8))
+    #expect(newer.planUnavailable?.reason == "moon")
+    let odd = try JSONDecoder().decode(Bot.self, from: Data(#"{"id":"b","name":"B","planUnavailable":{"reason":"agent"}}"#.utf8))
+    #expect(odd.planUnavailable == nil && odd.name == "B")
+    let back = try JSONDecoder().decode(Bot.self, from: JSONEncoder().encode(held))
+    #expect(back.planUnavailable == held.planUnavailable)
 }
 
 @Test func aPlansFieldsSurviveTheAppsOwnCopy() throws {
-    let plan = try row(#"{"id":"p","title":"Auth","status":"done","kind":"plan","planDoc":{"version":1,"title":"A","savedAt":5},"started":["w"],"hold":"copy"}"#)
+    let plan = try row(#"{"id":"p","title":"Auth","status":"done","kind":"plan","planDoc":{"version":1,"title":"A","savedAt":5},"started":["w"]}"#)
     let back = try JSONDecoder().decode(WorkTask.self, from: JSONEncoder().encode(plan))
     #expect(back == plan)
 }

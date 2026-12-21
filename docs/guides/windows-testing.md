@@ -1,10 +1,16 @@
 # Windows testing
 
 Codync ships x64 and ARM64 Windows apps (Electron + the matching bundled `codync-host.exe`). Real Windows behavior is
-checked in a UTM virtual machine on the Mac. Everyday end-to-end checks stay on the Mac (minimal
-e2e); use the VM for a full e2e, or when a change or a bug depends on Windows itself (paths,
-`cmd.exe`, `.cmd` shims, the service, timing). The VM slows the whole Mac down: start it for the
-check and stop it as soon as the check is done.
+checked in CI by default: `desktop-e2e.yml` runs the whole desktop Playwright suite, and the app's own host
+replacement, on a `windows-latest` runner on release pull requests, every night and on pull requests into `dev` that
+touch Windows ([Windows in CI](test-stack.md#windows-in-ci)); to run it on a branch before its pull request,
+`gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks stay on the Mac
+(minimal e2e).
+
+The UTM virtual machine on the Mac below is optional: use it only for what a runner can't show (the packaged installer
+and its update, a real agent signed in with the user's account, Windows on ARM, the screen of a signed-in session), or
+to dig into a CI failure by hand. The VM slows the whole Mac down: start it for the check and stop it as soon as the
+check is done.
 
 Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`), in an empty
 home of its own ([`tools/temp-home.mjs`](test-stack.md#tests-never-see-the-real-home)):
@@ -214,7 +220,7 @@ none), and the VM reaches every IPv4 address of the Mac. Run the standalone daem
 2. The Windows daemon has no control socket, so keep its `ssh` stdin on a FIFO and write commands into it:
 
    ```sh
-   mkfifo win.in; (sleep 100000 > win.in &)
+   mkfifo win.in; (sleep 100000 > win.in &)   # watch-ok: holds the FIFO open, waits for nothing
    ssh codync-win ".\codync-network.exe --dir C:\Users\codync\net --connector private join '<invite>' win" < win.in > win.log &
    echo peers > win.in; echo 'send terminal@desk hello' > win.in      # answers land in win.log
    ```
@@ -235,7 +241,25 @@ VM (26H2, build 26300.9974 on 2026-12-13) has it. Cross-build the tests on the M
 --target x86_64-pc-windows-gnu --no-run`, with the toolchain and `CC_x86_64_pc_windows_gnu` above), copy
 `escapes_windows-*.exe` in, and start it with `schtasks /it` with `CODYNC_TEST_MXC=1`, not over SSH: SSH runs in
 session 0, where PowerShell and x64 programs (the test binary itself, under Prism) can't start in the container.
-What they cover and what was measured: [Codync sandbox, part 4](../plans/codync-sandbox.md#4-windows-built).
+What they cover and what was measured: [Codync sandbox, Windows](../features/codync-sandbox.md#windows).
+
+## A sandboxed plan thread
+
+The VM has no internet, so its agents can't reach a model: run aimock on the Mac instead, listening on `0.0.0.0` (the
+VM reaches the Mac at `192.168.64.1`), with the `plan` scenario's model from `tools/agent-upstream` (import
+`SCENARIOS` and `turnOf` from it). On Windows, Claude Code's shell tool is `PowerShell`, not `Bash`, so the scenario's
+`shellCall` finds none: answer the first request with a `PowerShell` call yourself. Then:
+
+1. Swap in the test host (above), but start it from a `.cmd` file that first sets `ANTHROPIC_BASE_URL` (the Mac's
+   aimock), `ANTHROPIC_API_KEY=aimock` and `CLAUDE_CODE_MAX_RETRIES=0`, through `schtasks /it`: the sandbox runs only
+   in the signed-in session.
+2. Make a bot on `claude` in `bypassPermissions` (in Auto mode Claude's own classifier refuses the write before the
+   sandbox sees it, and it can't reach a model to decide), give it a project folder outside `~\.codync`
+   (`updateBot` with `projects`), and `send` it `/plan …` with the scenario's mark.
+3. The tool result should read "Access to the path … is denied" with the file unchanged, and `save_plan` should answer
+   `{"version":1}`. Reading `~\.codync\token` or a file in `~\.ssh` from that `PowerShell` call should fail.
+
+Undo the swap afterwards and delete the scheduled tasks.
 
 ## Reproducing Windows conditions on the Mac
 

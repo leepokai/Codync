@@ -12,6 +12,13 @@ python3 -I tools/untrusted-vm.py run <worktree> -- <command>
 python3 -I tools/untrusted-vm.py desktop-e2e <worktree> [spec ...]
                                                        the Linux desktop app's Playwright specs in that copy (on
                                                        the sandbox's own local cloud when it changes cloud/)
+python3 -I tools/untrusted-vm.py prune [--days N] [--cache-gib G] [--dry-run]
+                                                       deletes copies not synced or run in N days (default 7) and
+                                                       empties the npm, cargo or ~/.cache cache past G GiB (10);
+                                                       every `run` prunes first, the daily cleanup before stopping
+python3 -I tools/untrusted-vm.py remove <worktree | copy name>
+                                                       deletes one pull request's copy, once its review is over
+                                                       (a stopped VM keeps it for a later prune: exit 3)
 python3 -I tools/untrusted-vm.py stop | delete         stops or deletes the VM
 
 Run it from the main checkout (`-I`: no module from the current folder), never from the pull request's worktree,
@@ -36,6 +43,19 @@ LOCKS = Path(f"/private/tmp/claude-{os.getuid()}") if sys.platform == "darwin" e
 LOCK = LOCKS / "lima-codync-untrusted.lock"
 STALE_SECONDS = 3600
 WORK = "/home/pr/work"
+# A copy's folder name as copy_name makes it: what prune and remove are allowed to delete under WORK.
+SAFE_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*")
+PRUNE_DAYS = 7
+CACHE_GIB = 10
+KIB_PER_GIB = 1 << 20
+# The caches every copy shares, with what is deleted once one is past CACHE_GIB (each refills on the next install).
+CACHES = {
+    "npm": ("/home/pr/.npm", "/home/pr/.npm/_cacache"),
+    "cargo": ("/home/pr/.cargo/registry /home/pr/.cargo/git",
+              "/home/pr/.cargo/registry/cache /home/pr/.cargo/registry/src /home/pr/.cargo/git"),
+    # Electron's download, node-gyp's headers and whatever else a PR's tools cache (models, browsers).
+    "~/.cache": ("/home/pr/.cache", "/home/pr/.cache/*"),
+}
 # The environment the PR's code gets: nothing from the Mac or from the VM's admin user.
 PR_ENV = {
     "HOME": "/home/pr",
@@ -152,7 +172,7 @@ def sync(worktree):
     name = copy_name(worktree)
     tree = snapshot_tree(worktree)
     dest = f"{WORK}/{name}"
-    unpack = (f"set -e; mkdir -p {dest}; cd {dest}; "
+    unpack = (f"set -e; mkdir -p {dest}; cd {dest}; touch .; "
               "if [ -d .git ]; then git ls-files -z | xargs -0 -r rm -f; fi; "
               "tar -x; git init -q; git add -A; "
               "git -c user.name=untrusted -c user.email=untrusted@invalid commit -q --allow-empty -m snapshot")
@@ -171,8 +191,66 @@ def run(worktree, command, do_sync=True):
         need_vm()
         # Nothing an earlier run started (a server, a process waiting to tamper with this one) outlives it.
         subprocess.run(as_admin("sudo pkill -KILL -u pr || true"), check=False)
+        try:
+            prune(PRUNE_DAYS, CACHE_GIB, keep=copy_name(worktree))
+        except subprocess.CalledProcessError as error:  # a failed prune leaves disk to the next one, not this run
+            print(f"prune failed, continuing: {error}", file=sys.stderr)
         dest = sync(worktree) if do_sync else f"{WORK}/{copy_name(worktree)}"
-        return subprocess.run(as_pr(f"cd {shlex.quote(dest)} && {command}")).returncode
+        # The copy's mtime is when it was last used: prune goes by it.
+        return subprocess.run(as_pr(f"cd {shlex.quote(dest)} && touch . && {command}")).returncode
+
+
+def stale_copies(listing, now, days, keep=None):
+    """The copies in `listing` (`find -printf '%f\\t%T@'` lines: name, mtime) unused for more than `days`. A name that
+    isn't one copy_name makes (a dot file, a path, anything odd) is never one of them."""
+    old = []
+    for line in listing.splitlines():
+        name, _, mtime = line.partition("\t")
+        try:
+            age = now - float(mtime)
+        except ValueError:
+            continue
+        if SAFE_NAME.fullmatch(name) and name != keep and age > days * 86400:
+            old.append(name)
+    return old
+
+
+def delete_copies(names, dry_run=False):
+    """Deletes WORK/<name> for each name, in the VM as `pr`; prints and returns the KiB each held. Only a real folder
+    goes: a symlink a pull request left in WORK is never followed."""
+    for name in names:
+        if not SAFE_NAME.fullmatch(name):
+            raise SystemExit(f"refusing to delete {name!r}: not a copy's name")
+    if not names:
+        return {}
+    paths = " ".join(shlex.quote(f"{WORK}/{n}") for n in names)
+    rm = "" if dry_run else ' && rm -rf -- "$p"'
+    script = (f'for p in {paths}; do if [ -d "$p" ] && [ ! -L "$p" ]; then '
+              f'kb=$(du -sk -- "$p" | cut -f1){rm} && printf "%s\\t%s\\n" "${{p##*/}}" "$kb"; fi; done')
+    out = subprocess.run(as_pr(script), capture_output=True, text=True, check=True).stdout
+    freed = {name: int(kb) for name, _, kb in (line.partition("\t") for line in out.splitlines()) if kb.isdigit()}
+    for name, kb in freed.items():
+        print(f"{'would delete' if dry_run else 'deleted'} {WORK}/{name} ({kb / KIB_PER_GIB:.2f} GiB)")
+    return freed
+
+
+def prune(days, cache_gib, dry_run=False, keep=None):
+    """Deletes the copies unused for `days` (never `keep`, the one about to run) and empties a shared cache past
+    `cache_gib`. Returns the KiB freed (or that would be)."""
+    listing = subprocess.run(as_pr(f"find {WORK} -mindepth 1 -maxdepth 1 -type d -printf '%f\\t%T@\\n'"),
+                             capture_output=True, text=True, check=True).stdout
+    freed = sum(delete_copies(stale_copies(listing, time.time(), days, keep), dry_run).values())
+    for cache, (measure, clear) in CACHES.items():
+        out = subprocess.run(as_pr(f"du -sck {measure} 2>/dev/null | tail -1 | cut -f1"),
+                             capture_output=True, text=True, check=False).stdout.strip()
+        kb = int(out) if out.isdigit() else 0
+        if kb > cache_gib * KIB_PER_GIB:
+            print(f"{'would empty' if dry_run else 'emptied'} the {cache} cache ({kb / KIB_PER_GIB:.2f} GiB)")
+            if not dry_run:
+                subprocess.run(as_pr(f"rm -rf -- {clear}"), check=True)
+            freed += kb
+    print(f"{'would free' if dry_run else 'freed'} {freed / KIB_PER_GIB:.2f} GiB in {VM}")
+    return freed
 
 
 def changes_cloud(worktree):
@@ -263,6 +341,10 @@ def setup(recreate=False):
     return check()
 
 
+# remove's exit code when the copy stays (the VM is stopped): not 0, so a caller never reports it removed.
+COPY_KEPT = 3
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -276,6 +358,12 @@ def main(argv=None):
     d = sub.add_parser("desktop-e2e")
     d.add_argument("worktree")
     d.add_argument("specs", nargs="*")
+    pr = sub.add_parser("prune")
+    pr.add_argument("--days", type=float, default=PRUNE_DAYS, help="copies used more recently stay")
+    pr.add_argument("--cache-gib", type=float, default=CACHE_GIB, help="a shared cache past this is emptied")
+    pr.add_argument("--dry-run", action="store_true", help="only list what it would delete")
+    pr.add_argument("--locked", action="store_true", help="the caller already holds the VM's lock")
+    sub.add_parser("remove").add_argument("copy")
     sub.add_parser("stop")
     sub.add_parser("delete")
     a = p.parse_args(argv)
@@ -295,6 +383,21 @@ def main(argv=None):
         return run(a.worktree, command[0] if len(command) == 1 else shlex.join(command), not a.no_sync)
     if a.cmd == "desktop-e2e":
         return run(a.worktree, desktop_e2e(a.worktree, a.specs))
+    if a.cmd == "prune":
+        if a.locked:
+            prune(a.days, a.cache_gib, a.dry_run)
+            return 0
+        with Lock(Path(__file__).resolve()):
+            need_vm()
+            prune(a.days, a.cache_gib, a.dry_run)
+        return 0
+    if a.cmd == "remove":
+        if vm_status() != "Running":
+            print(f"{VM} isn't running: its copy stays until a later prune")
+            return COPY_KEPT
+        with Lock(Path(__file__).resolve()):
+            delete_copies([copy_name(a.copy)])
+        return 0
     if a.cmd in ("stop", "delete"):
         return subprocess.run(["limactl", a.cmd, *(["--force"] if a.cmd == "delete" else []), VM]).returncode
     return 2

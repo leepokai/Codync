@@ -4,7 +4,6 @@
 
 use super::tasks::{self, FolderKind, Setup, Source, Status, Task};
 use super::{Failure, MAX_BRIEF, MAX_TITLE, NOT_STARTED, dispatch, end, ended, prompts};
-use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
@@ -24,9 +23,23 @@ pub fn source_of(store: &Store, cfg: &BotConfig) -> Source {
 }
 
 /// The ceiling thread `cfg`'s turns are held to: an outside app's works at the level it was given, kept on its task
-/// across restarts (`Allow` for anything else).
+/// across restarts (`Allow` for anything else). Auto only where the OS sandbox holds its agent
+/// (`sandbox::app_thread`) or the user let its bot's app threads run outside it: elsewhere its turns run at Ask, where
+/// the user approves each of its requests.
 pub fn access_of(hub: &Hub, cfg: &BotConfig) -> Access {
-    super::external::of_thread(&hub.store, cfg).map_or(Access::Allow, |by| by.level.ceiling())
+    ceiling_of(hub, cfg).0
+}
+
+/// [`access_of`], and whether it was held to Ask for want of the sandbox.
+pub fn ceiling_of(hub: &Hub, cfg: &BotConfig) -> (Access, bool) {
+    let Some(by) = super::external::of_thread(&hub.store, cfg) else { return (Access::Allow, false) };
+    let given = by.level.ceiling();
+    if given != Access::Auto {
+        // Only Auto depends on the sandbox: the folder and agent checks behind it are skipped.
+        return (given, false);
+    }
+    let unheld = crate::sandbox::app_thread(&hub.store, cfg).is_some_and(|app| app.unheld);
+    (if unheld { Access::Ask } else { given }, unheld)
 }
 
 /// `work_added` for a task that came from `source`.
@@ -108,6 +121,13 @@ pub(super) fn add_thread_by(
         ensure!(!cfg.plain || setup.backend.is_some(), "a thread without a bot names its agent");
         let full = |cwd: &str| std::path::Path::new(cwd).is_absolute();
         ensure!(setup.cwd.as_deref().is_none_or(full), "a thread's folder is a full path");
+        if let Some(remote) = setup.remote.as_mut() {
+            crate::remote_work::folder::check(hub, &cfg.id, remote)?;
+            // A worktree asked for is made there; the thread runs in the bot's folder here.
+            remote.worktree = setup.place == Some(super::worktree::PlaceChoice::Worktree);
+            remote.made = None;
+            setup.place = Some(super::worktree::PlaceChoice::Here);
+        }
         setup.model.as_ref().map_or(Ok(()), tasks::Model::check)?;
         if let Some(workflow) = &setup.workflow {
             ensure!(crate::workflows::exists(&hub.store, workflow)?, "unknown workflow");
@@ -241,12 +261,12 @@ pub(super) fn watch(hub: &Arc<Hub>, bot: &str, thread: &str, task: &Task) {
             Ok(Some(task)) => {
                 ended(&hub, &bot, &task);
                 // Its turn's end clears the thread away.
-                let _ = hub.send_cmd(&thread, Cmd::Stop);
+                let _ = hub.stop_bot(&thread);
                 dispatch(&hub, &bot);
             }
             // It ended in time.
             Ok(None) => {}
-            Err(error) => host_error!(&hub, "couldn't end a run past its limit", thread, error = format!("{error:#}")),
+            Err(error) => host_error!(&hub, "couldn't end a run past its limit", error: &error, thread),
         }
     });
 }
@@ -279,7 +299,7 @@ pub(super) fn deliver(hub: &Hub, bot: &str, task: &Task) -> bool {
     match &task.source {
         Source::Bot | Source::User => true,
         Source::Routine { run, .. } => routine_result(hub, bot, task, run)
-            .inspect_err(|error| host_error!(hub, "couldn't save a run's result", run, error = format!("{error:#}")))
+            .inspect_err(|error| host_error!(hub, "couldn't save a run's result", error: &error, run))
             .is_ok(),
     }
 }
@@ -353,7 +373,7 @@ pub(super) fn settle_runs(hub: &Arc<Hub>) {
             hub.routines.complete(hub, &run, routines::Status::Interrupted, Some(super::CUT_OFF.into()), None, &ran)
         };
         if let Err(error) = settled {
-            host_error!(hub, "couldn't settle a routine run the box lost", run, error = format!("{error:#}"));
+            host_error!(hub, "couldn't settle a routine run the box lost", error: &error, run);
         }
     }
 }

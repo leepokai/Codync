@@ -67,12 +67,29 @@ pub(super) fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConf
 /// [`resolve`], for a call that acts on the thread: its level must be within the caller's there.
 pub(super) fn resolve_to_act(hub: &Hub, me: &Caller, args: &Value) -> Result<(BotConfig, String, Target)> {
     let found = resolve(hub, me.principal, args)?;
-    within(found.2.level, me.ceiling_in(Some(&found.0)), "That thread")?;
+    may_act(hub, me, &found.0, &found.2)?;
     Ok(found)
 }
 
-pub(super) fn by(me: &Caller, level: Level) -> StartedBy {
-    StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level }
+/// Refuses acting on the thread `target` of `cfg` (steering, stopping or answering it) when it works above the caller's
+/// level there.
+pub(super) fn may_act(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) -> Result<()> {
+    within(target.level, level_on(hub, me, cfg, target), "That thread")
+}
+
+/// The caller's level on the thread `target` of `cfg`: on the bot, and, for a thread another app started, what the row
+/// between the two apps leaves of it.
+fn level_on(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) -> Level {
+    let level = me.ceiling_in(Some(cfg));
+    level.min(work::level::between(hub, Some(&by(me, Some(cfg), level)), target.started_by.as_ref()))
+}
+
+/// The caller as what it starts or writes on `cfg` (none: where no bot's row applies) at `level` keeps it.
+pub(super) fn by(me: &Caller, cfg: Option<&BotConfig>, level: Level) -> StartedBy {
+    let from = me.principal.sender.word();
+    let rule = cfg.map_or_else(|| me.principal.level_anywhere(), |c| me.principal.level_in(c));
+    let limit = me.limit.into_iter().chain((level < rule).then_some(level)).min();
+    StartedBy { client: me.principal.id.clone(), label: me.principal.label.clone(), level, from, limit }
 }
 
 /// How long `thread_wait` waits for `p` at most.
@@ -101,7 +118,22 @@ fn message(args: &Value) -> Result<String> {
 }
 
 pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let (cfg, task, _) = resolve_to_act(hub, me, args)?;
+    let (cfg, task, target) = resolve(hub, me.principal, args)?;
+    let ceiling = level_on(hub, me, &cfg, &target);
+    if !ceiling.sends() {
+        work::level::record_cross_domain(
+            hub,
+            Some(&by(me, Some(&cfg), ceiling)),
+            target.started_by.as_ref(),
+            "thread_send",
+            ceiling,
+            "refused",
+        );
+        return Err(denied(format!(
+            "thread_send changes things, and this app may only read or is denied on that thread of {}. {ACT_DIRECTLY}",
+            cfg.name
+        )));
+    }
     let message = message(args)?;
     let steer = match args["mode"].as_str() {
         None | Some("queue" | "auto") => false,
@@ -115,8 +147,7 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
     }
     let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
     let key = key.map(str::to_owned);
-    let ceiling = me.ceiling_in(Some(&cfg));
-    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, ceiling));
+    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, Some(&cfg), ceiling));
     let bot = cfg.id.clone();
     let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
         let _g = calls::gate();
@@ -124,10 +155,29 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         if let Some(made) = key.as_deref().and_then(|k| calls::kept(&hub2.store, &p, "thread_send", k)) {
             return Ok((made, true));
         }
-        // Again under the box's lock: the thread's level can't change between the check and the message, and one it
-        // reopens counts among the app's.
+        // Under the box's lock: delivered at `min(ceiling, thread's mode)`, checking `cant_hold` before writing and
+        // counting a reopened thread of this app's toward its live cap.
         let sent = external::message(&hub2, &bot, &task, &message, &nonce, &started, |t| {
-            within(t.level, ceiling, "That thread")?;
+            if let Some(thread_id) = t.thread.as_deref()
+                && let Some(thread_cfg) = work::archive::thread(&hub2.store, &bot, thread_id)
+                && !hub2.ceilings.can_hold(&hub2.store, &thread_cfg, ceiling.ceiling())
+            {
+                work::level::record_cross_domain(
+                    &hub2,
+                    Some(&started),
+                    t.started_by.as_ref(),
+                    "thread_send",
+                    ceiling,
+                    "cant_hold",
+                );
+                return Err(Refusal::err(
+                    Code::CapabilityDenied,
+                    format!(
+                        "that thread's agent has no mode careful enough to handle a message at {} (cant_hold). {ACT_DIRECTLY}",
+                        ceiling.word()
+                    ),
+                ));
+            }
             if t.status.ended() && t.started_by.as_ref().is_some_and(|b| b.client == started.client) {
                 room(&hub2, &started.client)?;
             }
@@ -135,6 +185,16 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         })?;
         // A message the thread holds already under its nonce is answered as it was.
         let replayed = key.is_some() && sent["reopened"].is_null();
+        if !replayed {
+            work::level::record_cross_domain(
+                &hub2,
+                Some(&started),
+                target.started_by.as_ref(),
+                "thread_send",
+                ceiling,
+                "sent",
+            );
+        }
         let out = json!({"entryId": sent["entry"]["id"], "queued": sent["queued"], "reopened": sent["reopened"]});
         // Kept once, when made: a nonce's answer keeps the age of the message it found.
         if let Some(k) = key.as_deref().filter(|_| !replayed) {
@@ -254,7 +314,7 @@ pub fn interrupt(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value>
     }
     let thread = target.thread.context("it hasn't started: nothing runs")?;
     if hub.has_actor(&thread) {
-        hub.send_cmd(&thread, Cmd::Stop)?;
+        hub.stop_bot(&thread)?;
     }
     Ok(json!({}))
 }
@@ -271,7 +331,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         "list" => Ok(json!({"pending": cards.iter().map(card).collect::<Vec<_>>()})),
         "read" => Ok(card(named()?)),
         "answer" => {
-            within(target.level, me.ceiling_in(Some(&cfg)), "That thread")?;
+            may_act(hub, me, &cfg, &target)?;
             let found = named()?;
             if !crate::chat::decision::is_card(found) {
                 return Err(denied(format!(
@@ -280,7 +340,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
             }
             let option = text(args, "option")?;
             // Its choice is marked as its own, as its messages are: never taken for the user's words.
-            crate::chat::decision::respond(hub, &found.id, option, Some(by(me, target.level))).await
+            crate::chat::decision::respond(hub, &found.id, option, Some(by(me, Some(&cfg), target.level))).await
         }
         _ => Err(invalid("action: list, read or answer")),
     }

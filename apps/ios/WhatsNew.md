@@ -6,24 +6,109 @@ any left). tools/asc-submit.py reads the released version's section;
 a version without one gets a generic "Bug fixes and improvements" line. Delete old sections.
 -->
 
+## 2.65.0
+### zh-Hant
+- Bot 設定新增「沙盒」（Beta，預設關閉）：打開「Codync 沙盒」後，Bot 只能改自己的資料夾、專案和你加的資料夾，憑證和 Codync 的資料都看不到，完整存取的 Bot 也一樣；還能限制網路，選「允許清單」後，Bot 要連清單外的網域時會跳出卡片問你。起不來時會停下並說明原因。外部 App 在 Bot 上開的 thread 仍預設在沙盒裡執行，現在可以在同一頁關掉。
+- Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁，「其他電腦」列出同一網路裡的每台電腦，打開開關並選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。要求的權限要先在那台電腦上按「允許」才生效，等待時會顯示「等待 vps 上的允許」；Bot 正在那台電腦上執行的指令也會列出，可以直接停止。
+- 給了「Shell」的電腦下方多了「沙盒」開關，預設開啟：Bot 在那台電腦上的指令只能改你選的資料夾，憑證和 Codync 的資料都看不到。關掉要先在那台電腦上按「允許」，而且關掉後它的指令碰得到那台電腦上的一切；重新打開會立即生效，並停掉沒有沙盒的指令。
+- 其他電腦的 Bot 要求使用這台電腦時，這台電腦主助理的聊天裡會出現卡片，說明它要做什麼，按「允許」前會再確認一次，也可以「拒絕」。
+- 開新 thread 時，資料夾選擇器上方多了電腦列：可以選 Bot 能使用的其他電腦，挑那台電腦上的資料夾讓 thread 在那裡工作；thread 會以「電腦:路徑」標示所在位置。
+- 在另一台電腦上執行的工具會在名稱旁標出電腦名稱；另一台電腦的 Bot 正在使用這台電腦的螢幕時，畫面上會寫出是誰，例如「lead on laptop」。
+- 推播的預設等級改成「Important」：Bot 在聊天和群組裡回你、替你做完的工作回報，以及需要你處理的事會響；thread 的回覆改成安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
+- Cursor 在還沒信任過的資料夾裡不肯啟動時，聊天裡會跳出卡片問你要不要讓 Cursor 信任這個資料夾；按「信任」才會用 Cursor 官方的 --trust 重新啟動並重送訊息，之後同一個資料夾不會再問。按「暫時不要」則 Bot 停下並說明原因，下一則訊息會再問一次。
+- 「網路」頁的「誰能在這裡做什麼」現在也列出預設規則，例如任何 App、任何電腦，以及你自己的 thread 和 Bot 之間；改過的會寫出原本的預設。在電腦上更改。
+- 訊息框的「+」選單新增「相機」：直接在訊息框打開相機拍照，照片會像從相簿選的一樣附加到訊息裡；「…」可以切換前後鏡頭和閃光燈。
+- 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
+- 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
+- 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天裡都統一成一顆膠囊：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
+- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
+- 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
+- Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
+- 在中文、日文或表情符號後面輸入「/」或按 Return，訊息框不會再閃退。
+- 在手機上安裝或登入 agent 時，終端機連線斷了不會再幾秒就放棄，會一直重新連上，直到電腦連得上卻持續失敗約 30 秒。
+- 在很長的聊天裡打開或收起鍵盤時，App 不會再閃退或卡住。
+- App 在背景儲存聊天時不會再被系統關掉；在另一台裝置改了備用 agent 後，刪除或拖曳排序不會再閃退。
+- 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
+- 「限制」裡的「限制 bot 之間的來回次數」改成「限制對話來回次數」（預設關閉），涵蓋 bot 之間、bot 和 thread、thread 之間，以及和其他電腦的對話；「限制 thread 之間的訊息」已移除。
+- 「管理電腦」現在分開列出「使用電腦」和「遠端螢幕」，各自寫明就緒、部分可用或無法使用，以及原因，例如缺哪個套件、系統太舊，或每次重開後要再核准。
+- Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
+- Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
+- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
+- 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
+- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
+### en-US
+- A bot's settings have a Sandbox (Beta, off by default): with Codync sandbox on, the bot can change only its own folder, its projects and the folders you add, and can't see your credentials or Codync's data, even with full access. You can limit its network too: on Allowlist, a card asks you when the bot wants a domain that isn't listed. If it can't start, the bot stops and says why. Threads outside apps start on a bot still run in a sandbox by default; you can now turn that off there.
+- Bots can work on your other computers: in a bot's details, the Computer page lists Other computers in the same network. Turn one on, pick its folders, then choose Files, Shell or Use the computer. What a bot asks for takes effect once someone taps Allow on that computer, and until then the row reads "Waiting for Allow on vps"; the commands the bot runs there are listed, each with Stop.
+- Under Shell, a Sandbox switch, on by default: the bot's commands on that computer can change only the folders you picked, and can't see your credentials or Codync's data. Turning it off waits for Allow on that computer and lets its commands reach everything there; turning it back on applies at once and stops the commands running without it.
+- When another computer's bot asks to use this one, a card in this computer's lead bot chat says what it asks for; Allow asks you to confirm first, or tap Decline.
+- Starting a thread, the folder picker has a row of computers above the folders: pick another computer the bot may use and one of its folders, and the thread works there; the thread shows where it works as computer:path.
+- A tool that ran on another computer shows that computer beside its name, and when another computer's bot is using this computer's screen, the screen says who, such as "lead on laptop".
+- Push notifications now default to Important: a bot's replies to you in its chat or a group, its report of work done for you and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
+- When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
+- Network's "Who may do what here" now lists the defaults too, such as any app, any computer and between your own threads and bots, and says what a changed one came as. Change them on the computer.
+- Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
+- In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
+- A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
+- A conversation between two bots names the thread that asked and opens it.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in the chat: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
+- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
+- Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
+- Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.
+- Typing / or pressing Return after Chinese, Japanese or emoji no longer crashes the message box.
+- Installing or signing in to an agent from the phone no longer gives up a few seconds after its terminal drops: it reconnects until the computer has been reachable yet failing for about 30 seconds.
+- Opening or closing the keyboard in a long chat no longer crashes or freezes the app.
+- The app is no longer closed by the system while it saves your chats in the background, and removing or reordering fallbacks right after another device changed them no longer crashes.
+- Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
+- Limits' "Limit bot-to-bot rounds" is now "Limit conversation rounds" (off by default): it covers bots, their threads and your other computers. "Limit messages between threads" is gone.
+- Manage computers now lists Computer use and Remote screen separately, each Ready, Partial or Not available, with the reason: a missing package, a system that's too old, or a desktop that asks for approval again after each restart.
+- On Linux with GNOME or KDE, turning Remote screen off no longer stops bots. If it was off when you updated, Codync turned Use the computer off for those bots and said so in their chats; turn it on again for the ones that should work.
+- On Linux with GNOME, taps land in the right place on a scaled display, and after Codync restarts the screen is shared again by itself where the desktop remembers your approval.
+- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
+- Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
+- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
+
+## 2.64.3
+### zh-Hant
+- 備用 agent 不再限制最多 3 個，Bot 的設定和 Thread 設定裡都能加任意多個。
+- 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
+- thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
+- 你或外部 App 開的 thread 問了 Bot 的聊天，聊天裡會留一列「訊息來自」，點了就打開那個 thread。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread。
+- Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會自動消失。
+- 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
+- 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
+### en-US
+- Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
+- Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
+- A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.
+- When a thread you or an outside app started asks the bot's chat, the chat keeps a "Message from" line that opens the thread.
+- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread.
+- When a bot moves to another agent or login, its old sign-in card and "Needs you" badge go away.
+- A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
+- The computer keeps answering when many bots work on long chats at once.
+
+## 2.64.0
+### zh-Hant
+- Bot 設定裡的備用 agent 改成按住整列拖曳排序，每列直接有垃圾桶可以刪除；「使用中」標記會跟著那個 agent 移動。
+- Windows 11 上的計畫 thread 現在也由作業系統沙箱保持唯讀。計畫模式只在沙箱保得住 agent 的電腦和 agent 上提供（Mac、Windows 11、大部分 Linux；Hermes、Cline 等會把工作交給其他程式的 agent 不提供）：其他地方不再用 agent 的唯讀模式或複本代替，「計畫」選項會標示無法使用並說明原因。
+- Artifact 頁面的內容現在會延伸到頂部標題列下方，往下捲時在標題列後面模糊淡出，跟聊天一樣；一打開時頁面最上方仍完整顯示在標題列下面。
+### en-US
+- Reorder a bot's fallbacks by touching and holding a row and dragging it; each row has its own trash button, and "In use" stays with its agent.
+- On Windows 11, plan threads are now held read only by the OS sandbox too. Plan mode is offered only where the sandbox holds the agent (a Mac, Windows 11, most Linux computers; not for agents that hand work to other programs, such as Hermes and Cline): elsewhere it no longer falls back to the agent's read-only mode or a copy, and the Plan item shows it's unavailable and says why.
+- An open artifact now runs under its title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page still shows in full below the bar.
+
 ## 2.63.0
 ### zh-Hant
+- 在 Mac 和 Linux 上，計畫 thread 改由作業系統沙箱保持唯讀：agent 照 Bot 自己的權限工作，仍無法更改你的檔案，Antigravity 的計畫 thread 也能存下計畫了。點「規劃中 · 唯讀」可以看到是什麼保持它唯讀；電腦無法使用沙箱時會說明原因。
+- /side 問題改在作業系統沙箱裡、照 Bot 自己的權限模式回答：可以讀專案來回答，但不能改任何東西；要使用工具時會出現一般的權限卡片等你按，10 分鐘沒回答就停止。電腦或 agent 無法用沙箱時（例如 Windows、Hermes），/ 清單裡的 Side question 會說明原因。
 - 例行任務的執行現在跟一般 thread 一樣：可以直接寫訊息給它、改名、換模型或權限。執行中寫的話會附在它的結果裡。
 - Google Antigravity 新增 Turbo 權限：用 agy 官方的 --dangerously-skip-permissions 啟動，不再詢問。Codync 不再代 Antigravity 按「允許」：原本設成 Bypass permissions 的 bot 能用 Turbo 就改用 Turbo，不能用的改回 Antigravity 的預設模式，聊天裡會說明。
-- Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題現在會出現成卡片等你回答，不再被自動略過。
+- Permissions 設成「問我」或「自動核准」的 Codex bot，現在照 Codex 自己的設定開始（例如 Default 或 Read-only），不再被 Codync 設成 Auto review；選了 Codex 模式或 Auto 的照舊。新增 Codex 的 Default 模式可選。Codex 問你的選擇題，以及使用 Codync 工具前的詢問，現在會出現成卡片等你回答，不再被自動略過。
+- Artifact 頁面頂部的關閉和分享按鈕改用系統原生的玻璃按鈕，跟其他面板一致。
 - 修正：以 / 指令或技能開頭的訊息，文字換行後會整段縮排在標籤右邊；現在換行會回到泡泡左邊。
 - 修正：剛換掉機器人的 agent 時打開它的聊天，輸入框旁的模型選項有時會把舊的 agent 存回去。
 - 修正：在機器人詳細資料往下捲很遠後切換分頁，頁面有時一片空白。
-### en-US
-- A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
-- Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
-- Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you now wait on a card for your answer instead of being skipped.
-- Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
-- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
-- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
-
-## 2.62.0
-### zh-Hant
 - 記憶頁直接顯示完整的 MEMORY.md，點一下就能編輯；筆記改用資料夾整理。Bot 會在對話之間自己把記憶分好主題、合併重複的內容。需要更新到這一版才能繼續使用。
 - 每台電腦的推播通知可以選等級：關閉、全部、重要、只在要我處理時。沒在等的消息會靜靜送到通知中心。單一 Bot 也能在編輯頁指定自己的通知等級。
 - 機器人問你問題時，不再多推一則「Task complete」。
@@ -44,8 +129,16 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 在電腦或其他裝置刪掉一個機器人時，iPhone 上開著的那個聊天會回到列表，不再停在空白頁。
 - 模型面板上方的備援提示縮成一行：被代替的登入用它的圖示表示，只寫原因與重置時間，旁邊直接「切回」，不再重複寫出 email。
 - 在「連接器與技能」點一下已安裝的連接器，就能看到它的來源、登入方式、工具和最近的錯誤；金鑰被拒或登入結束時會顯示「重新連線」，不再看起來正常。
-
 ### en-US
+- On a Mac and on Linux, plan threads are now held read only by the OS sandbox: the agent works with the bot's own permissions and still can't change your files, and Antigravity's plan threads save their plan again. Tap "Planning · read only" to see what holds it; where the computer can't run the sandbox, it says why.
+- /side questions now run in the OS sandbox in the bot's own permission mode: they can read your project to answer but can't change anything. When the mode asks to use a tool, you get the usual approval card; one left unanswered for 10 minutes stops the question. Where the sandbox can't hold the agent (Windows, Hermes), the Side question entry in the / list says why.
+- A routine's run is now a thread like any other: you can write to it, rename it, or change its model or permissions. What you write while it runs is quoted in its result.
+- Google Antigravity gets Turbo: Codync starts agy with its own --dangerously-skip-permissions, so it doesn't ask. Codync no longer approves Antigravity's requests for it: bots set to Bypass permissions move to Turbo where it can run, else to Antigravity's Default mode, and the chat says so.
+- Codex bots set to Ask me or Approve automatically now start in the mode Codex's own config gives them (such as Default or Read-only), not in an Auto review Codync picked; bots set to Auto or a Codex mode work as before. Codex's Default mode can now be picked. Questions Codex asks you, and its asks before using a Codync tool, now wait on a card for your answer instead of being skipped.
+- The artifact viewer's Close and Share buttons are now the system glass buttons, like every other sheet.
+- Fixed: opening a bot's chat right after its agent was changed could make the model chip save the old agent back.
+- Fixed: a message starting with a / command or skill indented every wrapped line beside its tag; lines now wrap back to the bubble's left edge.
+- Fixed: switching tabs in a bot's details after scrolling far down could leave the page blank.
 - Memory now shows the whole MEMORY.md, one tap to edit, with notes in folders. Between chats the bot sorts it by topic and merges repeats itself. This version is required.
 - Each computer's notifications now have a level: Off, All, Important or Only when needed. What you aren't waiting for arrives silently. Bots can have their own.
 - A bot's question no longer also sends "Task complete".
@@ -66,7 +159,6 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - When a bot is deleted on your computer or another device, its chat open on the iPhone now goes back to the list instead of staying blank.
 - The fallback note at the top of the model panel is now one line: the login it stands in for shows as its icon, with the reason, its reset time and Switch back, without repeating the email.
 - Tap an installed connector in Connectors & skills to see where it came from, how it signs in, its tools and its last error. A connector whose key was refused or whose sign-in ended now shows Reconnect instead of looking fine.
-
 ## 2.60.0
 ### zh-Hant
 - 計劃 thread 裡要你選擇的卡片，現在一律排在最下面，不會被 agent 後來寫的內容擠到上面。

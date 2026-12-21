@@ -33,8 +33,9 @@ mod agent;
 mod model_cache;
 mod models;
 mod proxied;
+mod used;
 pub use agent::authenticate;
-use agent::start;
+use agent::{NotDownloaded, start, start_downloaded};
 pub(crate) use agent::{Started, authenticate_account, start_with};
 pub use codync_agent::acp::auth::{Method, MethodKind};
 use codync_agent::acp::auth::{methods, reported_login};
@@ -44,6 +45,7 @@ pub use model_cache::{
 };
 pub use models::{InFlight, custom_models, models};
 pub(crate) use proxied::through_keeper;
+pub(crate) use used::{note as note_used, seed as seed_used};
 
 /// What the last check found for one backend.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -193,14 +195,25 @@ pub fn launch_reads_vault(store: &Store, backend: &str, login_profile: Option<&s
 
 /// Whether [`launch_env`] sets variable `name`, answered from the saved names alone (no vault, no grant).
 pub fn launch_sets(store: &Store, backend: &str, login_profile: Option<&str>, name: &str) -> bool {
-    let saved = || saved_env(store, backend).unwrap_or_default().iter().any(|k| k == name);
-    match crate::agent::login_profiles::vars(store, backend, login_profile) {
-        Some(own) => {
-            own.iter().any(|k| k == name)
-                || (!crate::agent::login_profiles::login_keys(backend).contains(&name) && saved())
-        }
-        None => saved(),
-    }
+    !launch_sets_of(store, backend, login_profile, &[name]).is_empty()
+}
+
+/// Which of `names` [`launch_env`] sets, as [`launch_sets`] answers for each, the saved names read once.
+pub fn launch_sets_of<'a>(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    names: &[&'a str],
+) -> Vec<&'a str> {
+    let saved = saved_env(store, backend).unwrap_or_default();
+    let in_saved = |name: &str| saved.iter().any(|k| k == name);
+    let own = crate::agent::login_profiles::vars(store, backend, login_profile);
+    let login_keys = crate::agent::login_profiles::login_keys(backend);
+    let sets = |name: &str| match &own {
+        Some(own) => own.iter().any(|k| k == name) || (!login_keys.contains(&name) && in_saved(name)),
+        None => in_saved(name),
+    };
+    names.iter().copied().filter(|name| sets(name)).collect()
 }
 
 /// Names of the variables saved in `slot` (values never leave the host), proxied ones too.
@@ -218,9 +231,34 @@ pub(crate) fn saved_env(store: &Store, backend: &str) -> Result<Vec<String>> {
     saved_names(store, &env_slot(backend))
 }
 
+/// Whether a sign-in check may download the agent first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// The user asked for it: an agent with only its registry build downloads it, as a bot's first start would.
+    Allowed,
+    /// A check the user didn't ask for (a new bot's): an agent whose registry build isn't on this computer yet can't
+    /// tell, instead of downloading it.
+    OnComputer,
+}
+
 /// Runs a check and returns `{signedIn, detail, methods, savedEnv}`.
 pub async fn check(store: &Store, backend: &str) -> Result<Value> {
-    let mut status = probe(store, backend).await?;
+    checked(store, backend, Fetch::Allowed).await
+}
+
+/// What [`check`] says of `backend`'s sign-in (`None`: can't tell), starting the agent only as `fetch` lets it.
+#[cfg_attr(test, expect(dead_code, reason = "agent_sign_in's tests answer its checks themselves"))]
+pub async fn check_signed_in(store: &Store, backend: &str, fetch: Fetch) -> Result<Option<bool>> {
+    Ok(checked(store, backend, fetch).await?["signedIn"].as_bool())
+}
+
+/// `error` is a check's that didn't run the agent, its registry build not on this computer yet ([`Fetch::OnComputer`]).
+pub fn not_downloaded(error: &anyhow::Error) -> bool {
+    error.is::<NotDownloaded>()
+}
+
+async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
+    let mut status = probe(store, backend, fetch).await?;
     // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
     if status.signed_in.is_none() && !backends::session_proves_sign_in(backend) {
         status.signed_in = backends::signed_in(backend);
@@ -235,11 +273,15 @@ pub async fn check(store: &Store, backend: &str) -> Result<Value> {
     Ok(v)
 }
 
-async fn probe(store: &Store, backend: &str) -> Result<Status> {
+async fn probe(store: &Store, backend: &str, fetch: Fetch) -> Result<Status> {
     if backends::agent_checks_off() {
         return Ok(Status::default());
     }
-    let Started { acp, mut inbox, init, cmd, .. } = start(store, backend).await?;
+    let started = match fetch {
+        Fetch::Allowed => start(store, backend).await?,
+        Fetch::OnComputer => start_downloaded(store, backend, None).await?,
+    };
+    let Started { acp, mut inbox, init, cmd, .. } = started;
     let methods = methods(backend, &init, &cmd.program);
     // Held until the check below is done.
     let (vars, _grants) = launch_env(store, backend, None)?;

@@ -25,6 +25,11 @@ const DNS: &str = "(allow network-outbound (remote unix-socket (path-literal \"/
 const DEVICES: &str = r#"(allow file-read* file-write-data file-ioctl
   (literal "/dev/null") (literal "/dev/zero") (literal "/dev/tty") (literal "/dev/dtracehelper"))"#;
 
+/// No XPC service (an app's own helpers, launched for the caller by launchd): Codex's rule, from its code rather than
+/// its `.sbpl` files. Global services the rules above allow (the keychain's among them) are looked up by name, not
+/// as XPC services, so they stay in reach.
+const XPC: &str = "(deny mach-lookup (xpc-service-name-prefix \"\"))";
+
 /// `F_MAKECOMPRESSED` and `F_TRANSFEREXTENTS` change a file through a read-only descriptor.
 const FCNTL: &str = "(deny system-fcntl (fcntl-command 80 110))";
 
@@ -68,7 +73,19 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         sections.push("(deny network-outbound (remote unix-socket))".to_string());
         sections.push(DNS.to_string());
     }
-    let sockets = policy.network == Network::On;
+    if let Network::Ports(ports) = &policy.network {
+        sections.push(NETWORK.to_string());
+        sections.push(TLS_TRUST.to_string());
+        sections.push("(allow system-socket (socket-domain AF_UNIX))".to_string());
+        // It may listen for itself; it connects only to the listed ports, over TCP. No resolver: what a name lookup
+        // asks leaves the computer.
+        sections.push(
+            "(allow network-bind (local tcp \"localhost:*\"))\n(allow network-inbound (local tcp \"localhost:*\"))"
+                .to_string(),
+        );
+        sections.extend(ports.iter().map(|port| format!("(allow network-outbound (remote tcp \"localhost:{port}\"))")));
+    }
+    let sockets = policy.network != Network::Off;
 
     let mut rules: Vec<(&Path, Rule)> = policy
         .readable
@@ -96,6 +113,18 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
             ),
         });
     }
+    // The folders between a hidden path and a path revealed inside it can be looked up (stat, realpath), never listed
+    // or read: a program resolving its own folder walks them (Node's realpath fails on the first it can't stat).
+    let revealed = policy.readable.iter().chain(&policy.writable);
+    for (hidden, inside) in policy.hidden.iter().flat_map(|h| revealed.clone().map(move |p| (h, p))) {
+        if inside == hidden || !inside.starts_with(hidden) {
+            continue;
+        }
+        for ancestor in inside.ancestors().skip(1).take_while(|a| a.starts_with(hidden)) {
+            let key = param("ABOVE", ancestor);
+            sections.push(format!("(allow file-read-metadata (literal (param \"{key}\")))"));
+        }
+    }
     for root in &policy.writable {
         // A writable root can't be renamed away and replaced while the next sandbox is built from its path.
         let key = param("ROOT", root);
@@ -119,6 +148,7 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
             sections.push(format!("(deny file-write-unlink (literal (param \"{key}\")))"));
         }
     }
+    sections.push(XPC.to_string());
     sections.push(FCNTL.to_string());
     // Typing into the terminal the sandboxed tree shares with its parent.
     sections.push(format!("(deny file-ioctl (ioctl-command {}))", libc::TIOCSTI));
@@ -197,9 +227,29 @@ mod tests {
     }
 
     #[test]
+    fn xpc_services_are_denied_after_every_lookup_allowed() {
+        for network in [Network::On, Network::Off] {
+            let (profile, _) = profile(&Policy::default().network(network));
+            let deny = profile.find(XPC).expect("the XPC rule");
+            assert!(profile.rfind("(allow mach-lookup").is_some_and(|allow| allow < deny));
+        }
+    }
+
+    #[test]
     fn network_off_leaves_out_every_network_rule() {
         let (profile, _) = profile(&Policy::default().network(Network::Off));
         assert!(!profile.contains("network-outbound") && !profile.contains("com.apple.SecurityServer"));
+    }
+
+    #[test]
+    fn listed_ports_are_all_that_is_open() {
+        let (profile, _) = profile(&Policy::default().network(Network::Ports(vec![4000, 11434])));
+        assert!(!profile.contains("(allow network-outbound)") && !profile.contains("mDNSResponder"));
+        let out: Vec<_> = profile.lines().filter(|l| l.contains("network-outbound")).collect();
+        assert_eq!(
+            out,
+            [4000, 11434].map(|port| format!("(allow network-outbound (remote tcp \"localhost:{port}\"))"))
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openDetails } from './sandbox.ts'
+import { api, attach, dropLoginProfile, openDetails, twoMoreAgents } from './sandbox.ts'
 
 type Fallback = { backend: string; model?: string | null }
 
@@ -8,7 +8,9 @@ test('a fallback row is picked in place and keeps its place in the chain', async
   const { browser, page } = await attach()
   const name = `Fallback edit e2e ${Date.now()}`
   let botId: string | undefined
+  const logins: string[] = []
   try {
+    await twoMoreAgents(page, ['kimi', 'codex', 'gemini'], logins)
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name, backend: 'kimi', connectors: [], skills: [], notify: false,
       fallbacks: [
@@ -20,11 +22,9 @@ test('a fallback row is picked in place and keeps its place in the chain', async
 
     await page.locator('.roster-row', { hasText: name }).click()
     const panel = await openDetails(page, 'Settings')
-    // The menu moves and removes; editing is the row itself.
-    await panel.locator('.fallback-menu').first().click()
-    await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeVisible()
-    await expect(page.getByRole('menuitem', { name: 'Edit' })).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    // No menu: each row has its trash (rows are dragged into another place: fallback-reorder.spec.ts); editing is the row itself.
+    await expect(panel.locator('.fallback-row').first().getByRole('button', { name: 'Remove' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'More' })).toHaveCount(0)
 
     // The first step's row opens its model panel: its own agent and model.
     const rows = panel.locator('.fallback-number').locator('..')
@@ -57,6 +57,7 @@ test('a fallback row is picked in place and keeps its place in the chain', async
     await expect.poll(async () => (await saved()).length).toBe(3)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of logins) await dropLoginProfile(page, id).catch(() => {})
     await browser.close()
   }
 })

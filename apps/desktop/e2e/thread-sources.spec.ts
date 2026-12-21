@@ -1,0 +1,171 @@
+import { test, expect, type Page } from '@playwright/test'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fixtureCommand } from './fixture-command.ts'
+import { api, attach, hostStore, openPage, sandbox, useEnglish, workAgent } from './sandbox.ts'
+
+useEnglish()
+
+// Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): an outside
+// app's message is a quote naming the app, with the level its turn was lowered to only when it was, and a question from a
+// thread the user started leaves a row in the bot's chat. host/tests/fixtures/work_agent.py with `modes` lists Claude's
+// modes, so the host can hold a Bypass thread's turn to Ask.
+
+const call = (mcpToken: string, name: string, args: unknown) => ({
+  agent: { kind: 'codex', session: `sources-e2e-${Date.now()}`, process: '1-e2e', cwd: '/work/api' },
+  mcpToken, name, arguments: args,
+})
+
+async function app(page: Page, label: string, access: string) {
+  return api<{ token: string; client: { id: string } }>(page, 'mcpClientCreate', { label, access, scopes: ['threads', 'allThreads'] })
+}
+
+async function bypassBot(page: Page, name: string) {
+  const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: `${fixtureCommand(workAgent)} modes steer`, connectors: [], skills: [], notify: false,
+  })
+  await api(page, 'updateBot', { id: bot.id, mode: 'bypassPermissions' })
+  return bot.id
+}
+
+async function openThread(page: Page, botId: string, title: string) {
+  const { taskId } = await api<{ taskId: string }>(page, 'startThread', { botId, text: title })
+  await openPage(page, 'Threads')
+  await page.locator(`[data-thread-row="${title}"]`).click()
+  return taskId
+}
+
+test("an outside app's message is a quote that names the app, and says when its turn was lowered", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const made: string[] = []
+  let botId: string | undefined
+  try {
+    const [cursor, zed] = [await app(page, `Cursor ${stamp}`, 'ask'), await app(page, `Zed ${stamp}`, 'allow')]
+    made.push(cursor.client.id, zed.client.id)
+    botId = await bypassBot(page, `Sources e2e ${stamp}`)
+    const taskId = await openThread(page, botId, `Fix login ${stamp}`)
+    const quote = (text: string) => page.locator('.chat-row', { has: page.locator('.work-thread-quote', { hasText: text }) })
+
+    await api(page, 'agentCall', call(cursor.token, 'thread_send', { botId, taskId, message: 'PERMISSION PERM_ALWAYS renamed' }))
+    const held = quote('PERM_ALWAYS renamed')
+    await expect(held).toContainText(`From Cursor ${stamp}`)
+    await expect(held).toContainText('Held to Ask for this turn')
+    await expect(page.locator('.message.user', { hasText: 'renamed' })).toHaveCount(0)
+    const card = page.locator('.permission-card')
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('button', { name: /always/i })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('held.png') })
+    await card.getByRole('button', { name: 'Allow', exact: true }).click()
+
+    await api(page, 'agentCall', call(zed.token, 'thread_send', { botId, taskId, message: 'the changelog is out' }))
+    await expect(quote('the changelog is out')).toContainText(`From Zed ${stamp}`)
+    await expect(quote('the changelog is out')).not.toContainText('Held to')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of made) await api(page, 'mcpClientRevoke', { id }).catch(() => {})
+    await openPage(page, 'Bots').catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a question from a thread the user started leaves a row in the bot's chat that opens their conversation", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const name = `Asked e2e ${stamp}`
+  let botId: string | undefined
+  try {
+    botId = await bypassBot(page, name)
+    await openThread(page, botId, `CHATQ:Keep redirect ${stamp}?; Fix login`)
+    await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
+
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: name }).click()
+    const row = page.locator('.transcript .conversation-capsule', { hasText: 'Asked by' })
+    await expect(row).toContainText(`CHATQ:Keep redirect ${stamp}?`)
+    await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('asked.png') })
+    await row.click()
+    // There the question is the thread's, named by its bot and itself; that leads on to the thread.
+    const asker = page.locator('.details-panel .side-chat .author-label', { hasText: name }).locator('button.asking-thread')
+    await expect(asker).toContainText('From thread CHATQ:Keep redirect')
+    await asker.click()
+    await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("a thread that asks another bot is named over its question in the bots' conversation, and opens from there", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, reviewer] = [`Asker e2e ${stamp}`, `Reviewer e2e ${stamp}`]
+  const bots: string[] = []
+  try {
+    bots.push(await bypassBot(page, asker), await bypassBot(page, reviewer))
+    const title = `Fix login ${stamp}`
+    const taskId = await openThread(page, bots[0]!, title)
+    await api(page, 'send', { botId: bots[0], taskId, text: `BOTQ:${bots[1]} is the redirect safe?;`, clientNonce: `n${stamp}` })
+    const asked = page.locator('.conversation-capsule', { hasText: 'Messaged' })
+    await expect(asked).toContainText(reviewer)
+    await asked.click()
+    const thread = page.locator('.author-label', { hasText: asker }).locator('button.asking-thread')
+    await expect(thread).toContainText(`From thread ${title}`)
+    await page.screenshot({ path: test.info().outputPath('asker.png') })
+
+    // From the other bot's chat too, where the thread isn't beside it.
+    await openPage(page, 'Bots')
+    await page.locator('.roster-row', { hasText: reviewer }).click()
+    await page.locator('.transcript .conversation-capsule', { hasText: 'From' }).click()
+    await thread.last().click()
+    await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
+    await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("two threads that ended days ago still open what they said to each other", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, asked] = [`Old asker ${stamp}`, `Old asked ${stamp}`]
+  let botId: string | undefined
+  try {
+    botId = await bypassBot(page, `Days ago e2e ${stamp}`)
+    const work = async () => (await api<{ bot: { work: { title: string; status: string }[] } }>(page, 'updateBot', { id: botId })).bot.work
+    const standing = async () => Object.fromEntries((await work()).map((t) => [t.title, t.status]))
+    await api(page, 'send', { botId, text: `ADD ${asked}|HOLD:old` })
+    await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'working' })
+    await api(page, 'send', { botId, text: `ADD ${asker}|PEERQ:${asked};` })
+    await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'working', [asker]: 'done' })
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-old'), '')
+    await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'done', [asker]: 'done' })
+
+    // Two days on: the bot's work carries the last day's ended threads, the Threads list the older ones too.
+    hostStore((db) => {
+      const key = `work.${botId}`
+      const tasks = JSON.parse((db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string }).v) as { endedAt: number }[]
+      for (const task of tasks) task.endedAt = Date.now() - 2 * 24 * 3_600_000
+      db.prepare('UPDATE kv SET v = ? WHERE k = ?').run(JSON.stringify(tasks), key)
+    })
+    expect(await work()).toEqual([])
+    // The app's on-device copy still has them as work: read the bots from the host again.
+    await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('codync-mirror-')).forEach((k) => localStorage.removeItem(k)))
+    await page.reload()
+    await expect(page.locator('.roster-row', { hasText: `Days ago e2e ${stamp}` })).toBeVisible()
+    await openPage(page, 'Threads')
+
+    await page.locator(`[data-thread-row="${asker}"]`).click({ timeout: 15_000 })
+    await page.locator('.conversation-capsule', { hasText: asked }).click({ timeout: 15_000 })
+    await expect(page.locator('.details-panel .side-chat .transcript')).toBeVisible()
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

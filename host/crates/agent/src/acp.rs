@@ -28,12 +28,15 @@ pub mod claude;
 pub mod codebuddy;
 pub(crate) mod exit;
 pub mod first_session;
+mod late_stop;
 pub mod models;
+pub mod provider_auth;
 pub mod refusal;
 mod request;
 mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
+pub use late_stop::StoppedPrompt;
 pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
 pub use session::{Session, Steered, StopReason};
 
@@ -44,6 +47,14 @@ pub(crate) fn text(v: &Value) -> Option<String> {
 
 /// How long a stopped agent gets to exit by itself before what's left of it is killed.
 pub(crate) const EXIT_GRACE: Duration = Duration::from_secs(10);
+
+/// Who stops an agent, which bounds how long stopping it may take.
+#[derive(Clone, Copy)]
+enum Runner {
+    Host,
+    /// Codync's adapter, which the host gives [`EXIT_GRACE`] itself.
+    Adapter,
+}
 
 /// Agents [`Acp::kill`] is still stopping, for the host to wait for before it exits.
 static STOPPING: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
@@ -124,7 +135,16 @@ impl Writer {
     }
 
     async fn write(&self, msg: Value) -> Result<()> {
+        self.write_if(msg, || true).await.map(drop)
+    }
+
+    /// Writes `msg` when `wanted` still holds once its turn to write has come, so nothing is written between the two.
+    /// Whether it was written.
+    async fn write_if(&self, msg: Value, wanted: impl FnOnce() -> bool) -> Result<bool> {
         let mut sink = self.0.lock().await;
+        if !wanted() {
+            return Ok(false);
+        }
         let sink = sink.as_mut().ok_or_else(|| Failure::error(FailureKind::Exited, "agent stopped"))?;
         let line = sink.bytes(&msg)?;
         let stream = sink.stream();
@@ -137,7 +157,7 @@ impl Writer {
             Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
                 Err(Failure::error(FailureKind::Exited, "agent process exited"))
             }
-            r => Ok(r?),
+            r => Ok(r.map(|()| true)?),
         }
     }
 }
@@ -219,6 +239,8 @@ pub enum FailureKind {
     ModeMissing,
     /// The agent exited losing a race with another of its processes started at once ([`first_session`]).
     StartRace,
+    /// The agent refuses to work in a folder its user never trusted (`trust`): it starts there only with its trust flag.
+    FolderUntrusted,
 }
 
 #[derive(Debug)]
@@ -316,8 +338,7 @@ pub struct Acp {
     next_id: AtomicI64,
     pending: Pending,
     owner: Owner,
-    /// The process and process group leader.
-    #[cfg(unix)]
+    /// The process Codync started: the process group leader on Unix, the shell running the command line on Windows.
     pid: Option<u32>,
     /// What the embedder ties to this process's life (a cloud computer's keeper grants): dropped once it is stopped,
     /// or gone.
@@ -342,7 +363,6 @@ impl Acp {
         let stdin = child.stdin.take().expect("stdin is piped");
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
-        #[cfg(unix)]
         let pid = child.id();
         let child = Arc::new(tokio::sync::Mutex::new(Process::new(child)?));
         let (ended, leader_ended) = oneshot::channel();
@@ -404,7 +424,6 @@ impl Acp {
             next_id: AtomicI64::new(1),
             pending,
             owner: Owner::Local(child),
-            #[cfg(unix)]
             pid,
             held: std::sync::Mutex::default(),
             opening: std::sync::Mutex::default(),
@@ -413,7 +432,6 @@ impl Acp {
         Ok((acp, rx))
     }
 
-    #[cfg(unix)]
     pub fn pid(&self) -> Option<u32> {
         self.pid
     }
@@ -469,6 +487,15 @@ impl Acp {
     /// lets it exit by itself first: Claude Code killed during an OAuth refresh loses the new
     /// refresh token, and the user's login with it.
     pub async fn kill(&self) {
+        self.end(Runner::Host).await;
+    }
+
+    /// [`Self::kill`] for a Codex that Codync's adapter runs: over before the host, stopping the adapter, kills it.
+    pub(crate) async fn kill_nested(&self) {
+        self.end(Runner::Adapter).await;
+    }
+
+    async fn end(&self, runner: Runner) {
         // Its requests fail now as `FailureKind::Exited`, not at stdout EOF: a process that left its tree (its own
         // session, or a job escapee on Windows) can hold stdout open forever, and with it the turn (#466).
         self.pending.locked().clear();
@@ -481,7 +508,13 @@ impl Acp {
                 self.let_go();
                 self.writer.close().await;
                 let owned = child.clone();
-                tokio::spawn(async move { owned.lock().await.stop_within(EXIT_GRACE).await })
+                tokio::spawn(async move {
+                    let mut process = owned.lock().await;
+                    match runner {
+                        Runner::Host => process.stop_within(EXIT_GRACE).await,
+                        Runner::Adapter => process.stop_nested().await,
+                    }
+                })
             }
             #[cfg(unix)]
             Owner::Shim(link) => {
@@ -510,6 +543,9 @@ impl Acp {
 /// own, so stopping it stops everything it started.
 pub(crate) fn agent_command(command: &str, cwd: &str, env: &[(String, String)]) -> tokio::process::Command {
     let mut process = crate::shell::exec(command).tokio();
+    // One this process inherited is its own agent's.
+    #[cfg(unix)]
+    process.env_remove(crate::shim::record::ENV);
     crate::shell::apply_env(process.as_std_mut(), env);
     // After `env`, whose `no_proxy` it extends: loopback goes direct, the rest through the user's proxy.
     crate::proxy::apply(process.as_std_mut());
@@ -527,19 +563,31 @@ pub struct Attached {
     pub answer: Option<Answer>,
 }
 
+/// What [`dispatch`] did with a line from the agent's stdout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dispatched {
+    /// Queued in the inbox.
+    Queued,
+    /// Answered pending request `id`.
+    Answered(i64),
+    /// Ignored or dropped.
+    None,
+}
+
 /// Hands one line the agent wrote to whoever waits for it: a response to its request's waiter, anything else to
-/// `inbox`. Whether it went to `inbox`.
+/// `inbox`.
 fn dispatch(
     line: &str,
     calls: &mut calls::Calls,
     inbox: &mpsc::UnboundedSender<Incoming>,
     pending: &Pending,
     requests_writer: &Weak<Writer>,
-) -> bool {
+) -> Dispatched {
     let Ok(mut msg) = serde_json::from_str::<Value>(line) else {
         tracing::debug!(target: "agent", stdout = %line, "ignoring non-JSON output");
-        return false;
+        return Dispatched::None;
     };
+    let queued = |ok: bool| if ok { Dispatched::Queued } else { Dispatched::None };
     let method = msg["method"].as_str().map(str::to_owned);
     match (method, msg.get("id").cloned()) {
         (Some(method), Some(id)) if !id.is_null() => {
@@ -547,13 +595,15 @@ fn dispatch(
                 calls.permission(&mut msg["params"]);
             }
             let request = Request::new(id, method, msg["params"].clone(), requests_writer.clone());
-            inbox.send(Incoming::Request(request)).is_ok()
+            queued(inbox.send(Incoming::Request(request)).is_ok())
         }
         (Some(method), _) if method == "session/update" => {
             calls.update(&mut msg["params"]);
-            inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok()
+            queued(inbox.send(Incoming::Update(Update::parse(&msg["params"]))).is_ok())
         }
-        (Some(method), _) => inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok(),
+        (Some(method), _) => {
+            queued(inbox.send(Incoming::Notification { method, params: msg["params"].clone() }).is_ok())
+        }
         (None, Some(id)) => {
             if let Some(id) = id.as_i64()
                 && let Some(waiter) = pending.locked().remove(&id)
@@ -563,10 +613,11 @@ fn dispatch(
                     None => Ok(msg["result"].clone()),
                 };
                 let _ = waiter.send(res);
+                return Dispatched::Answered(id);
             }
-            false
+            Dispatched::None
         }
-        _ => false,
+        _ => Dispatched::None,
     }
 }
 

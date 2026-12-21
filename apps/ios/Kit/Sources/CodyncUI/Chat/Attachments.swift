@@ -67,7 +67,8 @@ enum ImageSource: Hashable {
 }
 
 /// Files sent with a message, on the sender's side: images as pictures (tap for full size; long-press for the
-/// message's menu, with Copy image and Copy name for Copy), other files as cards.
+/// message's menu, with Copy image and Copy name for Copy), other files as cards (long-press for the message's menu,
+/// with Copy name for Copy: a message with only files has no bubble to carry a failed one's Delete).
 struct AttachmentList: View {
     let attachments: [Attachment]
     let botId: String
@@ -114,6 +115,9 @@ struct AttachmentList: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .background(Palette.bubbleUser, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contextActions(reactions: menu.reactions) {
+            menu.items(copy: [MenuItem("Copy name", icon: "square.on.square") { Pasteboard.copy(file.name) }])
+        }
         .accessibilityElement(children: .combine)
     }
 }

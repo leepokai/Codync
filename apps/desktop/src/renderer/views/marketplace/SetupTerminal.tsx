@@ -5,8 +5,9 @@ import { SheetPage } from '../../components/Overlay'
 import { HStack, Spacer } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { trackSetupTerminalFailure } from '../../store/analytics'
 import { useHostTerminal } from '../../components/use-host-terminal'
-import { useStore } from '../../store/context'
+import { useApp, useStore } from '../../store/context'
 import type { Backend } from '@shared/models'
 import { market, type AuthMethod } from './market-models'
 import { ScreenHeader } from './pieces'
@@ -27,12 +28,15 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
 }) {
   const tr = useTr()
   const store = useStore()
+  // Not `store.isLoopback`: another computer's tunnel is loopback too, and its browser isn't this one.
+  const loginMode = store === useApp().local ? 'browser' : undefined
   const surface = useRef<HTMLDivElement>(null)
   const { exitCode, error } = useHostTerminal(surface, [backend.id, method?.id, loginProfile].join('/'), {
-    open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile),
+    open: (client, cols, rows) => market.agentSetup(client, backend.id, 'login', method?.id ?? null, cols, rows, loginProfile, loginMode),
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,
     onExit: () => void store.refreshBackends(),
+    onFailure: trackSetupTerminalFailure,
   })
 
   const title = method?.name ?? `Sign in to ${backend.name}`

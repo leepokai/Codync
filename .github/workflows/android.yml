@@ -36,29 +36,37 @@ jobs:
       run:
         working-directory: apps/android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
-      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           packages: platform-tools
       - run: sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
-      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
+      # Basic caching: the MIT-licensed provider. The default Enhanced one is a proprietary component
+      # under Gradle's Terms of Use (gradle/actions DISTRIBUTION.md), which we don't accept.
+      # Basic keys one exact entry by the build files' hash, with no fallback. Pushes to dev write it
+      # too (by default only main, the default branch, does), so pull requests into dev restore it.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-provider: basic
+          cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev' }}
       # Maven Central rate-limits GitHub's runners in AWS regions: its Google mirror goes first (the script says why).
       - name: Use Google's Maven Central mirror
         run: install -D "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" ~/.gradle/init.d/maven-central-mirror.init.gradle
       - run: python3 tools/agent_icons_test.py
       # PRs run the tests, compile and lint. The minified release build (R8) and its acceptance build
       # (compiled only: the runner needs an emulator) run once a change lands on dev or main, before a tag ships it.
-      - run: ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:detekt ${{ github.event_name != 'pull_request' && ':app:assembleRelease' || '' }}
+      # tools/ci-gradle.sh retries a failed dependency download, never a failed test.
+      - run: ../../tools/ci-gradle.sh :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug :app:detekt ${{ github.event_name != 'pull_request' && ':app:assembleRelease' || '' }}
       # Its own run: the property switches the instrumentation runner and test build type.
       - if: github.event_name != 'pull_request'
-        run: ./gradlew -PcodyncReleaseTests=true :app:assembleReleaseAcceptance :app:assembleReleaseAcceptanceAndroidTest
-      - uses: actions/upload-artifact@v4
+        run: ../../tools/ci-gradle.sh -PcodyncReleaseTests=true :app:assembleReleaseAcceptance :app:assembleReleaseAcceptanceAndroidTest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codync-android-debug
           path: apps/android/app/build/outputs/apk/debug/*.apk

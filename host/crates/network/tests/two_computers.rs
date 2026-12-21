@@ -72,14 +72,16 @@ async fn invite_join_list_and_message() {
     let got = next(&mut desk_inbox).await;
     assert!(!got.id.is_empty() && !got.wake && got.meta == Some(serde_json::json!({"ci": 1})));
 
+    // A chain's handoffs are counted, never capped by the network: the receiving app holds its own brake.
+    laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(40)).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.hops, 40);
+
     // Quiet by design: a pair of agents gets a small burst, then the receiver says slow down.
-    for n in 0..3 {
+    for n in 0..2 {
         laptop.send(Letter::new("coder", to("reviewer@desk"), format!("and file {n}"))).await.unwrap();
     }
     let chatty = laptop.send(Letter::new("coder", to("reviewer@desk"), "one more")).await.unwrap_err().to_string();
     assert!(chatty.contains("slow down"), "{chatty}");
-    let deep = laptop.send(Letter::new("coder", to("reviewer@desk"), "deep chain").hops(9)).await.unwrap_err();
-    assert!(deep.to_string().contains("handoffs"));
     assert!(
         laptop.send(Letter::new("coder", to("nobody@desk"), "hi")).await.unwrap_err().to_string().contains("no agent")
     );
@@ -338,10 +340,21 @@ async fn a_letter_under_a_ceiling_says_so_and_only_reaches_an_agent_the_app_runs
     cloud.join(&desk.invite().unwrap(), "cloud").await.unwrap();
 
     cloud.send(Letter::new("lead", to("reviewer@desk"), "before")).await.unwrap();
-    assert_eq!(next(&mut desk_inbox).await.access, Access::Allow, "no rule: as before");
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Allow, Access::Allow), "no rule: as before");
+    // A letter from a held turn carries its level: only the app can hold its agent to it, `deny` reads as `ask`.
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "held").level(Access::Ask)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Allow, Access::Ask), "the rule stays what it is");
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "denied").level(Access::Deny)).await.unwrap();
+    assert_eq!(next(&mut desk_inbox).await.level, Access::Ask);
+    let held = cloud.send(Letter::new("lead", to("session@desk"), "held").level(Access::Auto)).await.unwrap_err();
+    assert!(held.to_string().contains("session can't be held to asking its user"), "{held}");
     desk.set_rules(vec![Rule::new(Access::Ask, "*@cloud", "*").unwrap()]).unwrap();
-    cloud.send(Letter::new("lead", to("reviewer@desk"), "run the tests")).await.unwrap();
-    assert_eq!(next(&mut desk_inbox).await.access, Access::Ask);
+    // A level carried looser than the rule leaves the rule as strict as it is.
+    cloud.send(Letter::new("lead", to("reviewer@desk"), "run the tests").level(Access::Auto)).await.unwrap();
+    let got = next(&mut desk_inbox).await;
+    assert_eq!((got.access, got.level), (Access::Ask, Access::Auto));
     let refused = cloud.send(Letter::new("lead", to("session@desk"), "run the tests")).await.unwrap_err();
     assert_eq!(
         refused.to_string(),

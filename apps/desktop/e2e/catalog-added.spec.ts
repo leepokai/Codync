@@ -61,15 +61,11 @@ test('a catalog connector removed from Installed shows Add again at once', async
     await row.getByText('GitHub', { exact: true }).click()
     const sheet = page.locator('.modal-content', { has: page.locator('.connector-detail') })
     await sheet.getByRole('button', { name: 'Connect', exact: true }).click()
-    // The container needs Docker: without it that choice can't be added (connector-missing-runtime), so the sheet's
-    // first choice, Hosted, is, with a token so it signs in nowhere.
-    const info = await api<{ options: { kind: string; missing?: string | null }[] }>(page, 'connectorInfo', { registryName: githubConnector })
-    if (info.options.some((o) => o.kind === 'oci' && o.missing)) {
-      await sheet.getByPlaceholder('Authorization', { exact: true }).fill('Bearer e2e-catalog-added-token')
-    } else {
-      await sheet.getByText('(oci)').click()
-      await sheet.getByPlaceholder('token', { exact: true }).fill('e2e-catalog-added-token')
-    }
+    // Hosted, with a token so it signs in nowhere. Never the container, even where Docker
+    // is: removing it takes its network interface down, and the next spec's page load failed with
+    // ERR_NETWORK_CHANGED on Linux CI, a blank window until its timeout. connector-container-token covers the container.
+    await sheet.getByRole('radio', { name: /^Hosted by / }).click()
+    await sheet.getByPlaceholder('Authorization', { exact: true }).fill('Bearer e2e-catalog-added-token')
     await sheet.getByRole('button', { name: 'Connect', exact: true }).click()
     await expect(row.locator('.market-row-added')).toBeVisible({ timeout: 60_000 })
     // Its first start may fail without a token, and the sheet stays open to say so; the connector is installed either way.

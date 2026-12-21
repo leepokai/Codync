@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,7 +35,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Files sent with a message, on the sender's side (iOS `AttachmentList`): images as pictures (tap for full size, hold for
- *  `menu` with Copy image and Copy name), other files as cards. */
+ *  `menu` with Copy image and Copy name), other files as cards (hold for `menu` with Copy name: a message with only files
+ *  has no bubble to carry the menu). */
 @Composable internal fun AttachmentList(attachments: List<Attachment>, botId: String, menu: MessageMenu, state: AppState, store: AppStore) {
     var viewing by remember { mutableStateOf<Attachment?>(null) }
     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -43,14 +45,16 @@ import kotlinx.coroutines.withContext
             if (file.isImage) Box(Modifier.contextActions(reactions = menu.reactions) { menu.items(imageCopyItems(store, file.imageSource(botId, store))) }) {
                 AttachmentImage(file, botId, 720, state, store, Modifier.sizeIn(maxWidth = 220.dp, maxHeight = 280.dp)
                     .clip(RoundedRectangle(16.dp)).plainButton { viewing = file }.semantics { contentDescription = file.name })
-            } else AttachmentCard(file)
+            } else AttachmentCard(file, menu)
         }
     }
     AttachmentImageSheet(viewing, botId, menu, state, store) { viewing = null }
 }
 
-@Composable private fun AttachmentCard(file: Attachment) {
-    Row(Modifier.clip(RoundedRectangle(16.dp)).background(Palette.bubbleUser).semantics(mergeDescendants = true) { }
+@Composable private fun AttachmentCard(file: Attachment, menu: MessageMenu) {
+    val context = LocalContext.current
+    Row(Modifier.clip(RoundedRectangle(16.dp)).contextActions(reactions = menu.reactions) { menu.items(listOf(nameCopyItem(context, file.name))) }
+        .background(Palette.bubbleUser).semantics(mergeDescendants = true) { }
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Symbol(AttachmentIcon.symbol(file.name), size = 19.dp, tint = Palette.secondary)
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -76,10 +80,13 @@ internal fun SharedFile.imageSource(entryId: String, store: AppStore) = ImageSou
 @Composable internal fun SharedImage(file: SharedFile, entryId: String, maxPixels: Int, state: AppState, store: AppStore, modifier: Modifier) =
     RemoteImage(file.imageSource(entryId, store), maxPixels, state, modifier, ContentScale.Fit)
 
-/** A picture from the computer (iOS `AttachmentImage`); a placeholder until it's here. */
-@Composable private fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
+/** A picture from the computer (iOS `AttachmentImage`); a placeholder until it's here. One box holds both, so `modifier`'s
+ *  tap goes on when the picture takes the placeholder's place under the finger. */
+@Composable internal fun RemoteImage(source: ImageSource, maxPixels: Int, state: AppState, modifier: Modifier, scale: ContentScale) {
     val bitmap = rememberRemoteImage(source, maxPixels, state)
-    if (bitmap != null) Image(bitmap, contentDescription = null, modifier = modifier, contentScale = scale) else ImagePlaceholder(modifier)
+    Box(modifier, propagateMinConstraints = true) {
+        if (bitmap != null) Image(bitmap, contentDescription = null, contentScale = scale) else ImagePlaceholder()
+    }
 }
 
 /** `source`'s picture, fetched from the computer into the cache and decoded to at most `maxPixels` a side; null until then. */

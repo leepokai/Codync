@@ -1,9 +1,9 @@
 //! The user's queued messages before their turn comes: handled now (`steer`), taken back (`unqueue`) or brought back
 //! to the message box (`recallQueued`).
 
-use super::{Actor, Cmd, Done, Queued};
+use super::{Actor, Cmd, Done, Inflight, Queued};
 use crate::analytics::{self, Steer, TurnSource};
-use crate::chat::team::RequestStatus;
+use crate::chat::team::{Hold, RequestStatus};
 use crate::chat::uploads;
 use crate::store::{EntryKind, Lane};
 use anyhow::{Result, anyhow};
@@ -46,6 +46,23 @@ impl Actor {
             && self.source() == TurnSource::User
     }
 
+    /// A message that holds a turn to `hold` joins the running one, which covers it: what the turn passes on goes no
+    /// higher than that message from here on, also after a host restart (the mark is saved before the agent has it).
+    /// `own`: the message is between this computer's own bots and threads.
+    fn join_hold(&mut self, hold: Hold, own: bool) {
+        let held = self.hub.ceilings.held(&self.cfg.id);
+        let joined = held.joined(hold);
+        if joined == held && (self.own_row || !own) {
+            return;
+        }
+        self.own_row |= own;
+        self.turn_carried = Some(self.turn_carried.unwrap_or(Hold::FREE).joined(hold));
+        self.hub.ceilings.hold(&self.cfg.id, joined);
+        if Inflight::load(&self.hub.store, &self.cfg.id).is_some() {
+            self.set_inflight(true);
+        }
+    }
+
     /// `steer`: the agent takes the message into its running turn when it can (`_session/steering`). Otherwise the
     /// user's turn stops for it, or, behind other work, it goes first in line.
     pub(super) async fn steer(&mut self, entry_id: String) {
@@ -57,12 +74,32 @@ impl Actor {
         let Some(Queued::User { lane, text, .. }) = self.queue.get(at) else { return };
         let own = self.answers_user_in(lane);
         let text = text.clone();
+        // A message whose level is stricter than the running turn's ceiling never joins or stops it: it waits and
+        // runs in a turn of its own once this turn ends (`docs/plans/trust-domains.md`).
+        let entry_data = self.hub.store.entry(&entry_id).map(|e| e.data);
+        let thread_by =
+            self.cfg.is_thread().then(|| crate::chat::work::external::of_thread(&self.hub.store, &self.cfg)).flatten();
+        if self.turn.is_some()
+            && let Some(data) = entry_data.as_ref()
+        {
+            let msg_hold = crate::chat::work::level::hold(thread_by.as_ref(), [data]);
+            if !self.hub.ceilings.held(&self.cfg.id).covers(msg_hold) {
+                analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
+                return;
+            }
+            if own {
+                self.join_hold(msg_hold, crate::chat::work::level::from_own(thread_by.as_ref(), data));
+            }
+        }
         if own && self.hand_to_agent(entry_id.clone(), &text) {
             return;
         }
-        // Another thread's message, or Codync's word of a conflict with one, never stops a turn: an agent that can't
-        // take it mid-turn reads it next.
-        if self.hub.store.entry(&entry_id).is_some_and(|e| crate::chat::work::never_interrupts(&e.data)) {
+        // Another thread's message, a cross-domain app message, or Codync's word of a conflict never stops a turn:
+        // an agent that can't take it mid-turn reads it next.
+        if entry_data.as_ref().is_some_and(|data| {
+            crate::chat::work::never_interrupts(data)
+                || crate::chat::work::level::is_cross_domain_mcp(thread_by.as_ref(), data)
+        }) {
             return;
         }
         self.move_first(at);
@@ -92,10 +129,10 @@ impl Actor {
         let prompt = json!([{"type": "text", "text": text}]);
         // What the agent writes from here may answer it: a reply of its own, after the message in the chat.
         self.close_seg();
-        // A question of its bot's: what the thread writes from here answers it, unless the agent leaves it for later.
-        crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         self.mark_steering(&entry_id, true);
+        // A steer the agent hasn't answered ties it to this host: the row goes before the steer does.
+        self.forget_row();
         tokio::spawn(async move {
             let answer = tokio::time::timeout(STEER_ANSWER, acp.session(&sid).steer(prompt)).await;
             let outcome = answer.unwrap_or_else(|_| Err(anyhow!("the agent didn't answer the steer")));
@@ -124,9 +161,9 @@ impl Actor {
         self.renumber_waiting();
     }
 
-    /// Puts `item` first in line; a compaction that is due still goes before it.
+    /// Puts `item` first in line; a rebase that is due still goes before it.
     fn put_first(&mut self, item: Queued) {
-        let first = self.queue.iter().position(|q| !matches!(q, Queued::Compact { .. })).unwrap_or(self.queue.len());
+        let first = self.queue.iter().position(|q| !matches!(q, Queued::Rebase(_))).unwrap_or(self.queue.len());
         self.queue.insert(first, item);
     }
 
@@ -185,9 +222,6 @@ impl Actor {
         }
         let how = steer_outcome(outcome);
         analytics::message_steered(&self.hub, &self.cfg.backend, how);
-        if how != Steer::Joined {
-            crate::chat::work::reply::unheard(&self.hub, &self.cfg, entry_id);
-        }
         // A Stop meanwhile dropped it from the queue (and marked it cancelled).
         let Some(at) = self.queued_at(entry_id) else { return };
         if how != Steer::Joined {
@@ -213,6 +247,7 @@ impl Actor {
                 crate::chat::work::heard(&self.hub, &self.cfg, &[words]);
             }
         }
+        self.mark_held(std::slice::from_ref(&entry_id.to_owned()));
         self.record_joined_input(entry_id, &text);
     }
 
@@ -278,7 +313,6 @@ impl Actor {
             e.data["recalled"] = crate::store::now_ms().into();
         }
         self.hub.set_entry(entry_id, &e.data);
-        crate::chat::work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
         // The roster previews the chat's newest message.
         self.hub.emit_bot(&self.cfg.id);
         Some(e.data)

@@ -6,6 +6,7 @@ use super::Reader;
 use super::config::{self, Config};
 use super::input;
 use super::question;
+use super::skills::{self, Skill};
 use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
@@ -51,6 +52,11 @@ enum Ended {
 pub struct Session {
     /// The thread's id, which is the ACP session's.
     pub id: String,
+    cwd: String,
+    /// The skills Codex has on, listed as `/` commands.
+    skills: Mutex<Vec<Skill>>,
+    /// Held while the skills are listed again, so an older answer never replaces a newer one.
+    relisting: Mutex<()>,
     acp: Arc<Acp>,
     client: Arc<Client>,
     config: Mutex<Config>,
@@ -105,20 +111,29 @@ impl Session {
             acp.request("initialize", json!({"clientInfo": info})).await?;
             acp.notify("initialized", json!({})).await?;
             let opened = acp.request(start.method(), thread_params(start, params, history)).await?;
-            let models = acp.request("model/list", json!({})).await.map(|m| m["data"].clone()).unwrap_or_default();
-            anyhow::Ok((opened, models))
+            let (models, skills) =
+                tokio::join!(acp.request("model/list", json!({})), acp.request("skills/list", json!({"cwds": [cwd]})));
+            // A Codex without `skills/list` goes on with `/compact` alone.
+            let skills = skills.unwrap_or_else(|e| {
+                tracing::warn!(target: "agent", error = format!("{e:#}"), "listing Codex's skills");
+                Value::Null
+            });
+            anyhow::Ok((opened, models.map(|m| m["data"].clone()).unwrap_or_default(), skills))
         }
         .await;
-        let (opened, models) = match opened {
+        let (opened, models, skills) = match opened {
             Ok(opened) => opened,
             Err(e) => {
-                acp.kill().await;
+                acp.kill_nested().await;
                 return Err(start_error(start, &e));
             }
         };
         let id = opened["thread"]["id"].as_str().unwrap_or_default().to_owned();
         let session = Arc::new(Self {
             id,
+            cwd: cwd.to_owned(),
+            skills: Mutex::new(skills::from_list(&skills)),
+            relisting: Mutex::default(),
             acp,
             client,
             config: Mutex::new(Config::new(&opened, models.as_array().cloned().unwrap_or_default())),
@@ -142,9 +157,40 @@ impl Session {
 
     /// Sends the `/` commands, once the client has the session's answer.
     pub async fn announce(&self) {
-        self.send(json!({"sessionUpdate": "available_commands_update", "availableCommands": [
-            {"name": "compact", "description": "Summarize the conversation so far to free up context"}]}))
-            .await;
+        let commands = skills::commands(&self.skills.lock().await);
+        if let Some(update) = to_acp::update(&commands) {
+            self.send(update).await;
+        }
+    }
+
+    /// Codex's skills changed on disk (`skills/changed`): the client gets the new list.
+    async fn relist_skills(&self) {
+        let _one_at_a_time = self.relisting.lock().await;
+        let listed = match self.acp.request("skills/list", json!({"cwds": [self.cwd], "forceReload": true})).await {
+            Ok(listed) => skills::from_list(&listed),
+            Err(e) => {
+                tracing::warn!(target: "agent", error = format!("{e:#}"), "listing Codex's changed skills");
+                return;
+            }
+        };
+        let changed = {
+            let mut skills = self.skills.lock().await;
+            let changed = *skills != listed;
+            *skills = listed;
+            changed
+        };
+        if changed {
+            self.announce().await;
+        }
+    }
+
+    /// `prompt` as Codex's input, with the skill it opens with.
+    async fn input(&self, prompt: &Value) -> Value {
+        let mut input = input::user_input(prompt);
+        if let (Some(items), Some(skill)) = (input.as_array_mut(), skills::picked(prompt, &self.skills.lock().await)) {
+            items.push(skill);
+        }
+        input
     }
 
     async fn send(&self, update: Value) {
@@ -195,7 +241,7 @@ impl Session {
             self.acp.request("thread/compact/start", json!({"threadId": self.id})).await
         } else {
             let sent = std::mem::take(&mut *self.changed.lock().await);
-            let started = self.acp.request("turn/start", self.turn_params(prompt, &sent)).await;
+            let started = self.acp.request("turn/start", self.turn_params(&self.input(prompt).await, &sent)).await;
             if started.is_err() {
                 // Codex took none of it: the next turn sends it again, unless the client has changed it since.
                 self.changed.lock().await.keep_newer(sent);
@@ -230,8 +276,8 @@ impl Session {
     }
 
     /// `turn/start`'s params, with what the client `changed` since the last turn (Codex keeps it for later turns).
-    fn turn_params(&self, prompt: &Value, changed: &Changes) -> Value {
-        let mut params = json!({"threadId": self.id, "input": input::user_input(prompt)});
+    fn turn_params(&self, input: &Value, changed: &Changes) -> Value {
+        let mut params = json!({"threadId": self.id, "input": input});
         for (key, value) in changed.mode.as_ref().and_then(Value::as_object).into_iter().flatten() {
             params[key] = value.clone();
         }
@@ -268,7 +314,7 @@ impl Session {
     /// Adds `prompt` to the running turn (`turn/steer`); with none running it waits for a prompt.
     pub async fn steer(&self, prompt: &Value) -> Result<Value, RpcError> {
         let Some(turn) = self.turn.lock().await.clone() else { return Ok(json!({"outcome": "promptRequired"})) };
-        let params = json!({"threadId": self.id, "expectedTurnId": turn, "input": input::user_input(prompt)});
+        let params = json!({"threadId": self.id, "expectedTurnId": turn, "input": self.input(prompt).await});
         match self.acp.request("turn/steer", params).await {
             Ok(_) => Ok(json!({"outcome": "injected"})),
             Err(e) => {
@@ -363,12 +409,16 @@ impl Session {
     }
 
     pub async fn stop(&self) {
-        self.acp.kill().await;
+        self.acp.kill_nested().await;
     }
 
     async fn pump(self: Arc<Self>, mut reader: Reader, mut inbox: mpsc::UnboundedReceiver<Incoming>) {
         while let Some(incoming) = inbox.recv().await {
             match incoming {
+                Incoming::Notification { method, .. } if method == "skills/changed" => {
+                    let session = self.clone();
+                    tokio::spawn(async move { session.relist_skills().await });
+                }
                 Incoming::Notification { method, params } => {
                     if let Some(turn) = self.started(&method, &params).await {
                         // A cancel that came while the turn was starting stops it now.
@@ -484,14 +534,35 @@ impl Session {
                 raw.insert(key.to_owned(), params[key].clone());
             }
         }
-        let tool_call = json!({"toolCallId": params["itemId"], "title": title.as_str().unwrap_or(kind),
-            "kind": kind, "status": "pending", "rawInput": raw});
+        self.ask_permission(&params["itemId"], kind, title.as_str().unwrap_or(kind), Value::Object(raw), true).await
+    }
+
+    /// Codex's approval of an MCP tool call (an empty form marked `codex_approval_kind: mcp_tool_call`) as
+    /// `session/request_permission`, its answer as Codex's elicitation reply: once, for the session where Codex offers
+    /// it, refused, or cancelled.
+    async fn tool_approval(&self, params: &Value) -> Value {
+        static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let meta = &params["_meta"];
+        // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
+        let tool = meta["tool_name"].as_str().unwrap_or("a tool");
+        let title = format!("{tool} ({} MCP Server)", params["serverName"].as_str().unwrap_or("an"));
+        let id = format!("codex-mcp-approval-{}", ASKED.fetch_add(1, Ordering::Relaxed));
+        let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
+            "message": params["message"]});
+        let picked = self.ask_permission(&id.into(), "other", &title, raw, offers_session(meta)).await;
+        tool_approval_reply(picked.as_deref(), meta)
+    }
+
+    /// Asks the client about one tool call, with "for this session" where `session` offers it: the option picked, `None`
+    /// if cancelled.
+    async fn ask_permission(&self, id: &Value, kind: &str, title: &str, raw: Value, session: bool) -> Option<String> {
+        let tool_call = json!({"toolCallId": id, "title": title, "kind": kind, "status": "pending", "rawInput": raw});
         let option = |id: &str, name: &str, kind: &str| json!({"optionId": id, "name": name, "kind": kind});
-        let options = [
-            option("allow-once", "Yes", "allow_once"),
-            option("allow-always", "Yes, for this session", "allow_always"),
-            option("reject", "No", "reject_once"),
-        ];
+        let mut options = vec![option("allow-once", "Yes", "allow_once")];
+        if session {
+            options.push(option("allow-always", "Yes, for this session", "allow_always"));
+        }
+        options.push(option("reject", "No", "reject_once"));
         let ask = json!({"sessionId": self.id, "toolCall": tool_call, "options": options});
         match self.client.request("session/request_permission", ask).await {
             Ok(answer) if answer["outcome"]["outcome"] == "selected" => {
@@ -501,10 +572,14 @@ impl Session {
         }
     }
 
-    /// An MCP server's form as `elicitation/create`; any other kind is declined.
+    /// An MCP server's form as `elicitation/create`, Codex's approval of an MCP tool call as a permission card; any
+    /// other kind is declined.
     async fn elicitation(&self, params: &Value) -> Value {
         if params["mode"] != "form" || !params["requestedSchema"].is_object() {
             return json!({"action": "decline"});
+        }
+        if is_tool_approval(params) {
+            return self.tool_approval(params).await;
         }
         self.form(&params["message"], &params["requestedSchema"]).await
     }
@@ -527,6 +602,31 @@ impl Session {
     }
 }
 
+/// Whether an MCP elicitation is Codex's own approval of a tool call: marked so, with nothing to fill in.
+fn is_tool_approval(params: &Value) -> bool {
+    params["_meta"]["codex_approval_kind"] == "mcp_tool_call"
+        && params["requestedSchema"]["properties"].as_object().is_none_or(Map::is_empty)
+}
+
+/// Whether Codex's MCP tool approval offers to remember the answer for the session (its `persist`).
+fn offers_session(meta: &Value) -> bool {
+    let persist = &meta["persist"];
+    persist == "session" || persist.as_array().is_some_and(|p| p.iter().any(|m| m == "session"))
+}
+
+/// Codex's reply to its MCP tool approval for the option picked: "for this session" only where its `persist` offers
+/// it (else once); a refusal declines, a cancelled card cancels.
+fn tool_approval_reply(picked: Option<&str>, meta: &Value) -> Value {
+    match picked {
+        Some("allow-always") if offers_session(meta) => {
+            json!({"action": "accept", "content": null, "_meta": {"persist": "session"}})
+        }
+        Some("allow-once" | "allow-always") => json!({"action": "accept", "content": null, "_meta": null}),
+        Some(_) => json!({"action": "decline", "content": null, "_meta": null}),
+        None => json!({"action": "cancel", "content": null, "_meta": null}),
+    }
+}
+
 /// Codex's decision for the option picked: a refusal goes on with the turn, a cancelled card ends it.
 fn decision(picked: Option<&str>) -> &'static str {
     match picked {
@@ -546,6 +646,10 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
         config.insert(format!("mcp_servers.{name}"), server);
     }
     let mut out = json!({"cwd": params["cwd"], "config": config});
+    // Inside the app's sandbox Codex runs none of its own (Seatbelt can't nest).
+    if crate::footprint::outer_sandbox() && !config.contains_key("sandbox_mode") {
+        out["sandbox"] = "danger-full-access".into();
+    }
     match start {
         Start::New => {}
         Start::Resume(id) => {
@@ -562,7 +666,7 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
 
 /// The config the client gave this adapter in `CODEX_CONFIG` (a JSON object), as `config` overrides.
 fn codex_config() -> Map<String, Value> {
-    let config = std::env::var(crate::readonly::CODEX_CONFIG).ok().and_then(|c| serde_json::from_str::<Value>(&c).ok());
+    let config = std::env::var(super::CODEX_CONFIG).ok().and_then(|c| serde_json::from_str::<Value>(&c).ok());
     match config {
         Some(Value::Object(config)) => config,
         _ => Map::new(),
@@ -592,16 +696,19 @@ fn rpc_error(e: &anyhow::Error) -> RpcError {
     }
 }
 
-/// The tokens a turn used, from the thread's totals before it and after it, as ACP's `usage`.
+/// The tokens a turn used, from the thread's totals before it and after it, as ACP's `usage`. Codex counts what it
+/// read from and wrote to the cache within `inputTokens` (unverified for the writes by a run, as for the reads by its
+/// `TokenUsage` docs), so both come out of it.
 fn turn_usage(before: &Value, after: &Value) -> Option<Value> {
     if !after.is_object() {
         return None;
     }
     let used = |key: &str| after[key].as_u64().unwrap_or(0).saturating_sub(before[key].as_u64().unwrap_or(0));
-    let cached = used("cachedInputTokens");
+    let (cached, written) = (used("cachedInputTokens"), used("cacheWriteInputTokens"));
     Some(json!({
-        "inputTokens": used("inputTokens").saturating_sub(cached),
+        "inputTokens": used("inputTokens").saturating_sub(cached + written),
         "cachedReadTokens": cached,
+        "cachedWriteTokens": written,
         "outputTokens": used("outputTokens"),
         "thoughtTokens": used("reasoningOutputTokens"),
         "totalTokens": used("totalTokens"),
@@ -616,12 +723,12 @@ mod tests {
     fn a_turns_usage_is_what_the_threads_totals_grew_by() {
         let before = json!({"inputTokens": 100, "cachedInputTokens": 60, "outputTokens": 10,
             "reasoningOutputTokens": 4, "totalTokens": 110});
-        let after = json!({"inputTokens": 250, "cachedInputTokens": 160, "outputTokens": 30,
-            "reasoningOutputTokens": 9, "totalTokens": 280});
+        let after = json!({"inputTokens": 250, "cachedInputTokens": 160, "cacheWriteInputTokens": 30,
+            "outputTokens": 30, "reasoningOutputTokens": 9, "totalTokens": 280});
         assert_eq!(
             turn_usage(&before, &after),
-            Some(json!({"inputTokens": 50, "cachedReadTokens": 100, "outputTokens": 20, "thoughtTokens": 5,
-                "totalTokens": 170}))
+            Some(json!({"inputTokens": 20, "cachedReadTokens": 100, "cachedWriteTokens": 30, "outputTokens": 20,
+                "thoughtTokens": 5, "totalTokens": 170}))
         );
         assert_eq!(turn_usage(&Value::Null, &Value::Null), None);
     }
@@ -638,6 +745,27 @@ mod tests {
         }
         let resumed = thread_params(Start::Resume("t1"), &params, true);
         assert_eq!((resumed["threadId"].as_str(), resumed["excludeTurns"].as_bool()), (Some("t1"), Some(false)));
+    }
+
+    #[test]
+    fn codexs_mcp_tool_approval_is_a_permission_card_and_only_its_offered_session_grant_is_kept() {
+        let approval = json!({"mode": "form", "serverName": "chat", "message": "Allow save_plan?",
+            "requestedSchema": {"type": "object", "properties": {}},
+            "_meta": {"codex_approval_kind": "mcp_tool_call", "tool_name": "save_plan", "persist": ["session", "always"]}});
+        assert!(is_tool_approval(&approval));
+        let mut form = approval.clone();
+        form["requestedSchema"]["properties"] = json!({"name": {"type": "string"}});
+        assert!(!is_tool_approval(&form), "a form with a field is the server's own question");
+        assert!(!is_tool_approval(&json!({"mode": "form", "requestedSchema": {"properties": {}}})));
+
+        let meta = &approval["_meta"];
+        assert_eq!(tool_approval_reply(Some("allow-once"), meta)["action"], "accept");
+        assert_eq!(tool_approval_reply(Some("allow-always"), meta)["_meta"], json!({"persist": "session"}));
+        assert_eq!(tool_approval_reply(Some("allow-always"), &json!({}))["_meta"], Value::Null, "not offered: once");
+        assert!(offers_session(meta) && offers_session(&json!({"persist": "session"})));
+        assert!(!offers_session(&json!({"persist": "always"})), "no card option it would quietly drop");
+        assert_eq!(tool_approval_reply(Some("reject"), meta)["action"], "decline");
+        assert_eq!(tool_approval_reply(None, meta)["action"], "cancel");
     }
 
     #[test]

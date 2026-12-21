@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import { sshBridge } from './ssh'
-import type { CallError, CodyncBridge, HostSnapshot, TraySummary, WindowCommand } from '../shared/ipc'
+import type { CallError, CodyncBridge, HostSnapshot, StreamData, TraySummary, WindowCommand } from '../shared/ipc'
 
 let streamId = 0
-const streams = new Map<string, { onData: (line: string) => void; onEnd: (error: CallError | null) => void }>()
+const streams = new Map<string, { onData: StreamData; onEnd: (error: CallError | null) => void }>()
 
-ipcRenderer.on('host:stream:data', (_e, id: string, line: string) => streams.get(id)?.onData(line))
+ipcRenderer.on('host:stream:data', (_e, id: string, line: string, sentAt: number, awakeSince: number) => streams.get(id)?.onData(line, { sentAt, awakeSince }))
 ipcRenderer.on('host:stream:end', (_e, id: string, error: CallError | null) => {
   const s = streams.get(id)
   streams.delete(id)
@@ -121,6 +121,8 @@ const bridge: CodyncBridge = {
     supported: ipcRenderer.sendSync('notifications:supported') as boolean,
     level: () => ipcRenderer.invoke('notifications:level'),
     setLevel: (level) => ipcRenderer.invoke('notifications:setLevel', level),
+    blocked: () => ipcRenderer.invoke('notifications:blocked'),
+    openSettings: () => ipcRenderer.invoke('notifications:openSettings'),
     show: (alert) => ipcRenderer.send('notifications:show', alert),
   },
   island: {

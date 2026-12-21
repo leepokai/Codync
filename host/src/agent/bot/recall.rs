@@ -24,6 +24,29 @@ pub struct Recalled {
 }
 
 impl Recalled {
+    /// Several messages back in one box, oldest first: their words one after another, every file and pasted text,
+    /// and the first one's quote.
+    pub(super) fn merged<'a>(messages: impl IntoIterator<Item = &'a Value>) -> Self {
+        let mut all = messages.into_iter().map(Self::of);
+        let mut first = all.next().unwrap_or_else(|| Self::of(&Value::Null));
+        for next in all {
+            if !next.text.trim().is_empty() {
+                first.text =
+                    if first.text.trim().is_empty() { next.text } else { format!("{}\n\n{}", first.text, next.text) };
+            }
+            if let (Some(files), Some(more)) = (first.attachments.as_array_mut(), next.attachments.as_array()) {
+                files.extend(more.iter().cloned());
+            }
+            if let Some(more) = next.pasted.as_ref().and_then(Value::as_array) {
+                let pasted = first.pasted.get_or_insert_with(|| json!([]));
+                if let Some(p) = pasted.as_array_mut() {
+                    p.extend(more.iter().cloned());
+                }
+            }
+        }
+        first
+    }
+
     /// What the saved message `data` brings back.
     fn of(data: &Value) -> Self {
         Self {

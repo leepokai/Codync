@@ -34,10 +34,10 @@ custom_rules:
   hand_made_sheet_close:
     name: Hand-made Close
     # A Close drawn as an xmark IconButton; in a sheet it belongs in the system bar. The find bar's Close closes a bar,
-    # not a modal; the artifact viewer is a full-screen cover with its own header, not a sheet. PairingView keeps its
-    # pages' own header (Back at the leading corner, the step dots as the title) when it opens in a sheet.
+    # not a modal. PairingView keeps its pages' own header (Back at the leading corner, the step dots as the title) when it
+    # opens in a sheet.
     regex: 'IconButton\(\s*"Close[^"]*"\s*,\s*systemImage:\s*"xmark"'
-    excluded: '/(FindBar|PairingView|ArtifactView)\.swift$'
+    excluded: '/(FindBar|PairingView)\.swift$'
     message: "A modal's Close is the system one: ModalHeader (or ModalCloseItem) puts Button(role: .close) at the sheet bar's leading corner, as a system glass button."
     severity: error
   progress_view:

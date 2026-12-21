@@ -306,6 +306,10 @@ html.overlay-open * {
   background: var(--field);
   outline: none;
 }
+/* A row listed but unavailable here (Plan without plan mode): dimmed, yet it still highlights and picks, to say why. */
+.menu-row.unavailable > * {
+  opacity: 0.4;
+}
 .menu-row[data-disabled] {
   color: var(--secondary);
   cursor: default;

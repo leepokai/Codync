@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, appPage, attach, openPage } from './sandbox.ts'
+import { api, appPage, attach, openPage, shoot } from './sandbox.ts'
 
 type View = { networks: { id: string; name: string; rules: unknown[] }[]; sessions?: { address: string; tier: string; registry?: string }[] }
 
@@ -25,7 +25,7 @@ test("the Network page lists this computer's coding agents, and a rule can only 
     await expect(dialog.getByText('Agents', { exact: true })).toBeVisible()
     const row = dialog.locator('.settings-row', { hasText: codex.address })
     await expect(row).toContainText('Checks its mail')
-    if (process.env.SHOT) await dialog.screenshot({ path: process.env.SHOT })
+    if (process.env.SHOT) await shoot(dialog, process.env.SHOT)
 
     test.skip(view.networks.length > 0, 'The sandbox is already in a network: its rules card would not be the only one.')
     const name = `e2e-${Date.now()}`

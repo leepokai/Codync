@@ -1,6 +1,14 @@
+import AuthenticationServices
 import Foundation
 import Testing
 @testable import CodyncKit
+
+@Test func onlyTheAppSendsSoTestRunsArentCountedAsUsers() {
+    // A test run's main bundle is Xcode's runner, whose version (16.0, 27.2) showed up as the app's in PostHog.
+    #expect(!Analytics.sendsFrom(Bundle.main.bundleURL))
+    #expect(Analytics.sendsFrom(URL(filePath: "/private/var/containers/Bundle/Application/X/Codync.app")))
+    #expect(!Analytics.sendsFrom(URL(filePath: "/Applications/Xcode.app/Contents/Developer/usr/bin")))
+}
 
 @MainActor
 @Test func analyticsIsOnByDefaultAndIdentifiesOnlyTheFirstAccount() throws {
@@ -85,6 +93,8 @@ import Testing
     #expect(try json(.composerFilesPasted(.field, files: 0, failure: .tooLarge))
         == #"{"error":"too_large","files":0,"from":"field","outcome":"failed"}"#)
     #expect(AnalyticsEvent.composerFilesPasted(.field, files: 1).name == "composer_files_pasted")
+    #expect(AnalyticsEvent.planUnavailable(reason: "agent", at: .menu).name == "plan_unavailable")
+    #expect(try json(.planUnavailable(reason: "temp_folder", at: .command)) == #"{"at":"command","reason":"temp_folder"}"#)
     #expect(AnalyticsEvent.draftFilesRestoreFailed(files: 2).name == "draft_files_restore_failed")
     #expect(try json(.draftFilesRestoreFailed(files: 2)) == #"{"files":2}"#)
     #expect(AnalyticsEvent.channelVersionRefused(needs: .host).name == "channel_version_refused")
@@ -155,6 +165,8 @@ import Testing
     #expect(AnalyticsEvent.PairingFailure(URLError(.timedOut)) == .timeout)
     #expect(AnalyticsEvent.PairingFailure(CocoaError(.fileNoSuchFile)) == .other)
     #expect(AnalyticsEvent.PairingFailure(CancellationError()) == nil)
+    // A network failure other than a timeout is unreachable, as on Android.
+    #expect(AnalyticsEvent.PairingFailure(URLError(.notConnectedToInternet)) == .unreachable)
 }
 
 @MainActor
@@ -292,4 +304,31 @@ import Testing
         t += 20 * 60
     }
     #expect(session.id(at: t) != second)
+}
+
+@Test func aPairingThatFailedAsOtherSaysWhatItRanIntoAsOnAndroid() throws {
+    func json(_ error: any Error) throws -> String? {
+        guard let event = AnalyticsEvent.pairingFailure(error) else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return String(decoding: try encoder.encode(event.properties), as: UTF8.self)
+    }
+    #expect(try json(CloudError(status: 0, code: "noDirectAddress")) == #"{"cause":"no_direct_address","reason":"other"}"#)
+    #expect(try json(CloudError(status: 0, code: "noCertificate")) == #"{"cause":"no_certificate","reason":"other"}"#)
+    #expect(try json(CloudError(status: 0, code: "signInForShortCode")) == #"{"cause":"short_code_needs_account","reason":"other"}"#)
+    #expect(try json(CloudError(status: 404, code: "notFound")) == #"{"cause":"cloud","reason":"other"}"#)
+    #expect(try json(HostError.http(500, "secret")) == #"{"cause":"host","reason":"other"}"#)
+    #expect(try json(CocoaError(.fileNoSuchFile)) == #"{"cause":"other","reason":"other"}"#)
+    #expect(try json(URLError(.timedOut)) == #"{"reason":"timeout"}"#)
+    #expect(try json(CancellationError()) == nil)
+}
+
+@Test func aSignInErrorSaysWhatItRanIntoNeverItsText() throws {
+    #expect(AnalyticsEvent.SignInCause(URLError(.notConnectedToInternet)) == .network)
+    #expect(AnalyticsEvent.SignInCause(ASAuthorizationError(.failed)) == .provider)
+    #expect(AnalyticsEvent.SignInCause(CocoaError(.fileNoSuchFile)) == .other)
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = .sortedKeys
+    let event = AnalyticsEvent.signInFailed(.apple, reason: .error, cause: .refused)
+    #expect(String(decoding: try encoder.encode(event.properties), as: UTF8.self) == #"{"cause":"refused","provider":"apple","reason":"error"}"#)
 }

@@ -12,12 +12,12 @@ options:
 packages:
   Clerk:
     url: https://github.com/clerk/clerk-ios
-    exactVersion: 1.5.6
+    exactVersion: 1.8.1
   CodyncKit:
     path: ios/Kit
   WebRTC:
     url: https://github.com/stasel/WebRTC
-    exactVersion: 153.0.0
+    exactVersion: 159.0.0
 configs:
   Debug: debug
   Release: release
@@ -25,7 +25,7 @@ configs:
   DevRelease: release
 settings:
   base:
-    MARKETING_VERSION: 2.63.0
+    MARKETING_VERSION: 2.65.0
     CURRENT_PROJECT_VERSION: 24
     SWIFT_VERSION: "6.0"
     SWIFT_STRICT_CONCURRENCY: complete
@@ -186,7 +186,7 @@ targets:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
-        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing code shown on your computer.
+        INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing code shown on your computer, and take photos to send to your bots.
         INFOPLIST_KEY_NSMicrophoneUsageDescription: Talk to your bots in a voice call.
         INFOPLIST_KEY_NSSpeechRecognitionUsageDescription: Your words are transcribed on this iPhone and sent to your bot as a message.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: Codync connects to the computer running your bots on your local network.

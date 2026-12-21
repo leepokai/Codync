@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { holdText, isNoPlanYet, normalizePlanText, planLinks } from './plans.ts'
+import { isNoPlanYet, normalizePlanText, planLinks, planUnavailableOf } from './plans.ts'
+import { normalizeBot } from './models.ts'
 import { groupParts, normalizeWork, taskLine, threadSections, workSections, type ThreadGrouping, type WorkStatus, type WorkTask } from './work.ts'
 
 const same = (text: string) => text
 const row = (id: string, change: Record<string, unknown> = {}) => normalizeWork([{ id, title: `Title ${id}`, status: 'working', origin: 'user', ...change }])[0]!
 
-test('a plan row reads its kind, latest plan, links, hold and start card; a part that does not read is left out', () => {
-  const plan = row('p', { kind: 'plan', planDoc: { version: 3, title: 'Auth', savedAt: 9 }, started: ['w1', 7, 'w2'], hold: 'gate', startCard: true })
-  assert.deepEqual([plan.kind, plan.planDoc, plan.started, plan.hold, plan.startCard], ['plan', { version: 3, title: 'Auth', savedAt: 9 }, ['w1', 'w2'], 'gate', true])
+test('a plan row reads its kind, latest plan, links and start card; a part that does not read is left out', () => {
+  const plan = row('p', { kind: 'plan', planDoc: { version: 3, title: 'Auth', savedAt: 9 }, started: ['w1', 7, 'w2'], sandboxReason: 'none', startCard: true })
+  assert.deepEqual([plan.kind, plan.planDoc, plan.started, plan.startCard], ['plan', { version: 3, title: 'Auth', savedAt: 9 }, ['w1', 'w2'], true])
+  assert.equal('sandboxReason' in plan, false)
   const working = row('w1', { fromPlan: { task: 'p', version: 2 } })
   assert.deepEqual([working.kind, working.fromPlan], [undefined, { task: 'p', version: 2 }])
   // An older host's row, and a kind or hold this app doesn't know, read as ordinary work.
-  const odd = row('o', { kind: 'routine', hold: 'sandbox', planDoc: { title: 'no version' }, started: 'w1', fromPlan: { task: 'p' }, startCard: 'yes' })
-  for (const key of ['kind', 'hold', 'planDoc', 'started', 'fromPlan', 'startCard']) assert.equal(key in odd, false, key)
+  const odd = row('o', { kind: 'routine', hold: 'vault', planDoc: { title: 'no version' }, sandboxReason: 7, started: 'w1', fromPlan: { task: 'p' }, startCard: 'yes' })
+  for (const key of ['kind', 'hold', 'planDoc', 'started', 'fromPlan', 'startCard', 'sandboxReason']) assert.equal(key in odd, false, key)
   assert.equal('kind' in row('plain'), false)
+})
+
+test('a plan says the OS sandbox holds it only where its host does', () => {
+  assert.equal(row('p', { kind: 'plan', hold: 'sandbox' }).hold, 'sandbox')
+  // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+  for (const hold of ['mode', 'gate', 'copy', 'vault', '', 7, true, null, undefined]) assert.equal('hold' in row('p', { kind: 'plan', hold }), false, String(hold))
+  assert.equal('hold' in row('p', { kind: 'plan' }), false)
 })
 
 test("a plan's links name its working threads, a working thread's its plan; one no longer in the list is left out", () => {
@@ -23,12 +32,6 @@ test("a plan's links name its working threads, a working thread's its plan; one 
   assert.deepEqual(planLinks(work[1]!, work, same), [{ taskId: 'p', text: 'From plan · Title p · v2' }])
   assert.deepEqual(planLinks(work[1]!, [work[1]!], same), [])
   assert.deepEqual(planLinks(row('x'), work, same), [])
-})
-
-test('the read-only line explains each hold, the agent mode when the host names none', () => {
-  assert.match(holdText('gate'), /Codync answers every request/)
-  assert.match(holdText('copy'), /throwaway copy/)
-  assert.equal(holdText(undefined), holdText('mode'))
 })
 
 test('readPlan reads its version and versions; before the first save it is an empty state', () => {
@@ -84,4 +87,14 @@ test('a plan not started yet stays open: in Threads on the Details, never in Rec
   const roster = [{ ref: 'code', bot: { name: 'Code', cwd: '/w/code', work } }]
   const groups = threadSections(roster, 'status', (of) => of.ref).byStatus
   assert.deepEqual(groups.map((g) => [g.group, g.rows.map((r) => r.task.id)]), [['waiting', ['o']], ['rest', ['r']]], 'by status: an open plan is never done')
+})
+
+test("a bot without plan mode here says why; one with it, or from an older host, has none", () => {
+  const text = "Plan mode isn't available here: this computer can't run the OS sandbox."
+  assert.deepEqual(normalizeBot({ id: 'b', planUnavailable: { reason: 'computer', text } }).planUnavailable, { reason: 'computer', text })
+  assert.equal(normalizeBot({ id: 'b', planUnavailable: null }).planUnavailable, null)
+  assert.equal(normalizeBot({ id: 'b' }).planUnavailable, null, 'an older host')
+  assert.deepEqual(planUnavailableOf({ reason: 'vault', text }), { reason: 'other', text }, 'a reason this app does not know')
+  assert.equal(planUnavailableOf({ reason: 'computer', text: '' }), null, 'nothing to say')
+  assert.equal(planUnavailableOf('yes'), null)
 })

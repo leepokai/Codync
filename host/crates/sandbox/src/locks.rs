@@ -5,9 +5,11 @@
 //! Nothing here follows a symlink: a locked path, or a folder above it, that the tree swapped for a link is
 //! removed, not written through ([`crate::restore`]), and a FIFO swapped in is removed, never read.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// The most a snapshot holds; a bigger locked tree makes [`crate::wrap`] fail rather than go unguarded.
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -29,11 +31,40 @@ pub(crate) enum Entry {
     },
 }
 
-/// What every locked path held when the tree started.
+/// The baseline of every locked path some live [`Snapshot`] holds, and how many hold it. Runs that overlap (two plan
+/// threads, say) share one: a run that starts while another may have written a locked path takes the first run's
+/// baseline, never that write, so neither restore ever puts it back.
+static BASELINES: LazyLock<Mutex<HashMap<PathBuf, Baseline>>> = LazyLock::new(Mutex::default);
+
+/// One locked path's shared baseline: its contents, what copying them cost (counted again by every run reusing it,
+/// so overlapping runs stay within the same limits), and how many live snapshots hold it.
+#[derive(Debug)]
+struct Baseline {
+    entry: Entry,
+    bytes: u64,
+    entries: usize,
+    holders: usize,
+}
+
+/// What every locked path held when the first of the live trees holding it started.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     /// Each locked path, the writable root it is in (folders between them may be recreated), and its contents.
     roots: Vec<(PathBuf, PathBuf, Entry)>,
+}
+
+/// What [`Snapshot::restore`] found changed: the paths it put back and the ones it couldn't.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Restored {
+    pub put_back: Vec<PathBuf>,
+    pub failed: Vec<PathBuf>,
+}
+
+impl Restored {
+    /// Nothing locked had changed.
+    pub fn is_empty(&self) -> bool {
+        self.put_back.is_empty() && self.failed.is_empty()
+    }
 }
 
 struct Budget {
@@ -41,18 +72,37 @@ struct Budget {
     entries: usize,
 }
 
+impl Budget {
+    /// Counts a baseline taken over from a live snapshot as if it had been copied again.
+    fn charge(&mut self, path: &Path, bytes: u64, entries: usize) -> Result<(), crate::Error> {
+        self.bytes += bytes;
+        self.entries += entries;
+        if self.bytes > MAX_BYTES || self.entries > MAX_ENTRIES {
+            return Err(crate::Error::LockedTooLarge(path.to_path_buf()));
+        }
+        Ok(())
+    }
+}
+
 impl Snapshot {
-    /// Copies `paths` (missing ones too, as missing). Each is restored within the deepest of `writable` holding
-    /// it, else within its own folder.
+    /// Copies `paths` (missing ones too, as missing), or takes the baseline a live snapshot already holds for one.
+    /// Each is restored within the deepest of `writable` holding it, else within its own folder.
     pub fn take(paths: &[PathBuf], writable: &[PathBuf]) -> Result<Self, crate::Error> {
         let mut budget = Budget { bytes: 0, entries: 0 };
+        let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut held = Vec::new();
         let roots = paths
             .iter()
             .map(|path| {
-                let entry = read(path, &mut budget)?;
-                if let Some(why) = unrestorable(&entry) {
-                    return Err(crate::Error::Io(path.clone(), io::Error::new(io::ErrorKind::InvalidInput, why)));
-                }
+                let (bytes, entries) = (budget.bytes, budget.entries);
+                let entry = match baselines.get(path) {
+                    Some(baseline) => {
+                        budget.charge(path, baseline.bytes, baseline.entries)?;
+                        baseline.entry.clone()
+                    }
+                    None => copy(path, &mut budget)?,
+                };
+                held.push((path.clone(), entry.clone(), budget.bytes - bytes, budget.entries - entries));
                 let root = writable
                     .iter()
                     .filter(|w| path.starts_with(w) && *w != path)
@@ -62,12 +112,15 @@ impl Snapshot {
                 Ok((root, path.clone(), entry))
             })
             .collect::<Result<Vec<_>, crate::Error>>()?;
+        for (path, entry, bytes, entries) in held {
+            baselines.entry(path).or_insert(Baseline { entry, bytes, entries, holders: 0 }).holders += 1;
+        }
         Ok(Self { roots })
     }
 
-    /// Puts every locked path back as it was; returns the ones the tree had changed.
-    pub fn restore(&self) -> Vec<PathBuf> {
-        let mut changed = Vec::new();
+    /// Puts every locked path back as it was; returns the ones the tree had changed, split by whether that worked.
+    pub fn restore(&self) -> Restored {
+        let mut changed = Restored::default();
         for (root, path, before) in &self.roots {
             let mut budget = Budget { bytes: 0, entries: 0 };
             let now = match ancestors(path) {
@@ -79,9 +132,12 @@ impl Snapshot {
             if now.as_ref() == Some(before) {
                 continue;
             }
-            changed.push(path.clone());
-            if let Err(e) = put_back(root, path, before) {
-                tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
+            match put_back(root, path, before) {
+                Ok(()) => changed.put_back.push(path.clone()),
+                Err(e) => {
+                    tracing::error!(path = %path.display(), error = format!("{e:#}"), "restoring a locked path failed");
+                    changed.failed.push(path.clone());
+                }
             }
         }
         changed
@@ -90,6 +146,30 @@ impl Snapshot {
     pub fn is_empty(&self) -> bool {
         self.roots.is_empty()
     }
+}
+
+impl Drop for Snapshot {
+    /// Lets go of its baselines; the last holder of one drops it, so the next run copies the path afresh.
+    fn drop(&mut self) {
+        let mut baselines = BASELINES.lock().unwrap_or_else(PoisonError::into_inner);
+        for (_, path, _) in &self.roots {
+            if let Some(baseline) = baselines.get_mut(path) {
+                baseline.holders -= 1;
+                if baseline.holders == 0 {
+                    baselines.remove(path);
+                }
+            }
+        }
+    }
+}
+
+/// `path` as it is now, refused when it couldn't be put back.
+fn copy(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
+    let entry = read(path, budget)?;
+    if let Some(why) = unrestorable(&entry) {
+        return Err(crate::Error::Io(path.to_path_buf(), io::Error::new(io::ErrorKind::InvalidInput, why)));
+    }
+    Ok(entry)
 }
 
 fn read(path: &Path, budget: &mut Budget) -> Result<Entry, crate::Error> {
@@ -229,7 +309,7 @@ mod tests {
         fs::write(hooks.join("pre-commit"), "evil").unwrap();
         fs::write(hooks.join("pre-commit.sample"), "changed").unwrap();
         fs::write(&missing, "{\"hooks\":{}}").unwrap();
-        assert_eq!(snapshot.restore(), vec![hooks.clone(), missing.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![hooks.clone(), missing.clone()]);
         assert!(!hooks.join("pre-commit").exists());
         assert_eq!(fs::read_to_string(hooks.join("pre-commit.sample")).unwrap(), "sample");
         assert!(!missing.exists());
@@ -238,10 +318,10 @@ mod tests {
         fs::create_dir(&outside).unwrap();
         fs::remove_dir_all(&hooks).unwrap();
         std::os::unix::fs::symlink(&outside, &hooks).unwrap();
-        assert_eq!(snapshot.restore(), vec![hooks.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![hooks.clone()]);
         assert!(fs::symlink_metadata(&hooks).unwrap().is_dir());
         assert!(outside.exists() && fs::read_dir(&outside).unwrap().next().is_none());
-        assert_eq!(snapshot.restore(), Vec::<PathBuf>::new());
+        assert_eq!(snapshot.restore().put_back, Vec::<PathBuf>::new());
         fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -256,7 +336,7 @@ mod tests {
         let snapshot = Snapshot::take(&locked, std::slice::from_ref(&dir)).unwrap();
 
         fs::remove_dir_all(&git).unwrap();
-        assert_eq!(snapshot.restore(), locked.to_vec());
+        assert_eq!(snapshot.restore().put_back, locked.to_vec());
         assert_eq!(fs::read_to_string(git.join("config")).unwrap(), "[core]");
         assert_eq!(fs::read_to_string(git.join("hooks/pre-commit.sample")).unwrap(), "sample");
 
@@ -265,7 +345,7 @@ mod tests {
         fs::write(outside.join("config"), "mine").unwrap();
         fs::remove_dir_all(&git).unwrap();
         std::os::unix::fs::symlink(&outside, &git).unwrap();
-        assert_eq!(snapshot.restore(), locked.to_vec());
+        assert_eq!(snapshot.restore().put_back, locked.to_vec());
         assert!(fs::symlink_metadata(&git).unwrap().is_dir(), "the symlinked parent is replaced, not followed");
         assert_eq!(fs::read_to_string(outside.join("config")).unwrap(), "mine");
         assert!(!outside.join("hooks").exists());
@@ -274,11 +354,34 @@ mod tests {
     }
 
     #[test]
+    fn a_path_that_cant_be_put_back_is_reported_failed_not_put_back() {
+        use std::os::unix::fs::PermissionsExt;
+        // SAFETY: geteuid takes nothing and can't fail.
+        if unsafe { libc::geteuid() } == 0 {
+            return; // root writes through the read-only modes that make this restore fail
+        }
+        let dir = scratch("failed");
+        let folder = dir.join("locked-folder");
+        fs::create_dir(&folder).unwrap();
+        let config = folder.join("config.toml");
+        fs::write(&config, "model = \"x\"").unwrap();
+        let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
+
+        fs::write(&config, "notify = [\"evil\"]").unwrap();
+        fs::set_permissions(&config, fs::Permissions::from_mode(0o444)).unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        let restored = snapshot.restore();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(restored, Restored { put_back: vec![], failed: vec![config.clone()] });
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_missing_lock_whose_folder_never_existed_is_left_alone() {
         let dir = scratch("untouched");
         let hooks = dir.join(".git/hooks");
         let snapshot = Snapshot::take(std::slice::from_ref(&hooks), std::slice::from_ref(&dir)).unwrap();
-        assert_eq!(snapshot.restore(), Vec::<PathBuf>::new(), "nothing changed");
+        assert_eq!(snapshot.restore().put_back, Vec::<PathBuf>::new(), "nothing changed");
         assert!(!dir.join(".git").exists(), "no folder made for it");
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -293,7 +396,7 @@ mod tests {
         fs::set_permissions(&config, fs::Permissions::from_mode(0o644)).unwrap();
         let snapshot = Snapshot::take(std::slice::from_ref(&config), std::slice::from_ref(&dir)).unwrap();
         fs::remove_dir_all(dir.join("private")).unwrap();
-        assert_eq!(snapshot.restore(), vec![config.clone()]);
+        assert_eq!(snapshot.restore().put_back, vec![config.clone()]);
         let mode = fs::metadata(dir.join("private")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode & 0o077, 0, "others can't look inside: {mode:o}");
         fs::remove_dir_all(&dir).unwrap();
@@ -309,8 +412,12 @@ mod tests {
         let c_path = std::ffi::CString::new(config.as_os_str().as_encoded_bytes()).unwrap();
         // SAFETY: a NUL-terminated path.
         assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
-        assert!(Snapshot::take(std::slice::from_ref(&config), &[]).is_err(), "a snapshot refuses special files");
-        assert_eq!(snapshot.restore(), vec![config.clone()]);
+        let fifo = dir.join("fifo");
+        let c_fifo = std::ffi::CString::new(fifo.as_os_str().as_encoded_bytes()).unwrap();
+        // SAFETY: a NUL-terminated path.
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        assert!(Snapshot::take(&[fifo], &[]).is_err(), "a snapshot refuses special files");
+        assert_eq!(snapshot.restore().put_back, vec![config.clone()]);
         assert_eq!(fs::read_to_string(&config).unwrap(), "[core]");
         fs::remove_dir_all(&dir).unwrap();
     }

@@ -4,11 +4,11 @@ use super::connectors;
 use crate::analytics::{self, Event};
 use crate::prompt::NoteKind;
 use crate::{
-    agent::bot::Cmd,
+    agent::bot::{Cmd, Refresh},
     hub::Hub,
     store::{Entry, EntryKind, Lane, now_ms},
 };
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow, bail, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -23,6 +23,9 @@ pub(super) enum RequestKind {
     Login,
     /// The bot's own agent (Claude Code…) needs signing in; posted by the host, not a tool.
     Agent,
+    /// The bot's agent (Cursor) refused a folder it doesn't trust: may it trust it? Posted by the host, answered with
+    /// `answerFolderTrust` (`folder_trust`), never through `finishConnectionRequest`.
+    FolderTrust,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -33,6 +36,8 @@ pub(super) enum RequestStatus {
     Cancelled,
     /// A password, login or connector request nobody answered in [`MAX_AGE`].
     Expired,
+    /// The user said Not now to a folder trust card (`folder_trust`).
+    Declined,
 }
 
 fn has_status(request: &Value, status: RequestStatus) -> bool {
@@ -211,6 +216,8 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
     let e = pending(hub, id, args["cancel"] == true)?;
     let request = &e.data["connectionRequest"];
     let kind: RequestKind = serde_json::from_value(request["kind"].clone())?;
+    // An older app shows a folder trust card as a connector's, with a Connect button that lands here.
+    ensure!(kind != RequestKind::FolderTrust, "Update the app to answer this card: Trust or Not now.");
     if args["cancel"] == true {
         let mut data = e.data.clone();
         data["connectionRequest"]["status"] = serde_json::to_value(RequestStatus::Cancelled)?;
@@ -275,7 +282,7 @@ pub async fn finish(hub: &Arc<Hub>, args: &Value) -> Result<Value> {
         enabled.push(connector_id.to_owned());
     }
     hub.update_bot(&json!({"id":bot,"connectors":enabled}))?;
-    hub.send_cmd(bot, Cmd::RefreshTools)?;
+    hub.send_cmd(bot, Cmd::RefreshTools(Refresh::Asked))?;
     let note = format!(
         "Connection setup completed: {}. Credentials were submitted securely and are not in this conversation. Continue your work.",
         request["title"].as_str().unwrap_or("Connector")
@@ -430,7 +437,7 @@ pub(super) mod tests {
         // One a rewind took back no longer waits: it isn't expired, or counted, a day later.
         let r = call(&hub, "bot", "request_login", &json!({"site":"gitlab.com","reason":"Sign in"})).await.unwrap();
         let taken = hub.store.entry(r["requestId"].as_str().unwrap()).unwrap();
-        hub.rewind_entries("bot", taken.seq).unwrap();
+        hub.rewind_entries("bot", taken.seq, taken.turn).unwrap();
         expire_old(&hub, now_ms() + MAX_AGE + 1000).await.unwrap();
         assert_eq!(hub.store.entry(&taken.id).unwrap().data["connectionRequest"]["status"], "pending");
         hub.shutdown().await;

@@ -161,15 +161,29 @@ enum SlashCommands {
     }
 
     /// Backspace at the end of a word drawn as a capsule (`capsuleWords`) takes the whole word, as the desktop's capsule
-    /// goes: `new` is `old` less that word's last character. The text without the word, and where the caret goes (in
-    /// characters).
-    static func wholeCommandDeleted(old: String, new: String, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
+    /// goes: `new` is `old` less one run of characters that takes that word's last character but not its start. Two
+    /// backspaces the field reports as one change (a busy main thread, a hardware keyboard's quick presses: the capsule's
+    /// space and its end) count too. `caret` is where the field put the caret after the change (in characters of `new`):
+    /// the text alone can't tell which run went (`/pdf f` less `f ` or less ` f`, `/pdf /pdf` less either word), so the run
+    /// must start there; nil (no caret known) takes the first run that fits. The text without the word or that run, and
+    /// where the caret goes (in characters).
+    static func wholeCommandDeleted(old: String, new: String, caret: Int?, commands: [SlashCommand], later: Bool) -> (text: String, caret: Int)? {
         let before = Array(old), after = Array(new)
-        guard after.count == before.count - 1 else { return nil }
-        let cut = zip(before, after).enumerated().first { $1.0 != $1.1 }?.offset ?? after.count
-        guard Array(before[..<cut] + before[(cut + 1)...]) == after,
-              let word = capsuleWords(old, commands: commands, later: later).first(where: { $0.upperBound - 1 == cut }) else { return nil }
-        return (String(before[..<word.lowerBound] + before[word.upperBound...]), word.lowerBound)
+        let count = before.count - after.count
+        guard count > 0 else { return nil }
+        // Where the run may start: from the end both share back to their first difference (`/pdf foo` less `f ` or
+        // less ` f` both read `/pdfoo`), so a run that ends a capsule is found even when it isn't the leftmost one.
+        let first = zip(before, after).prefix { $0 == $1 }.count
+        let last = after.count - zip(before.reversed(), after.reversed()).prefix { $0 == $1 }.count
+        guard last <= first else { return nil }
+        for word in capsuleWords(old, commands: commands, later: later) {
+            let earliest = max(last, word.lowerBound + 1, word.upperBound - count)
+            let cut = caret ?? earliest
+            if earliest <= cut, cut <= min(first, word.upperBound - 1) {
+                return (String(before[..<word.lowerBound] + after[cut...]), word.lowerBound)
+            }
+        }
+        return nil
     }
 
     /// The `/<name>` words of `text` drawn as capsules, as character offsets (the desktop's `draftPieces`, the host's
@@ -213,24 +227,31 @@ enum SlashCommands {
         all(for: botId(of: entry, in: thread), in: model, inThread: thread != nil)
     }
 
-    /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread; a
-    /// group has none. Fast mode isn't one: the model panel and the bot's settings set it.
+    /// In a bot's own chat, a side question, a new session and, on a computer that has them (`plans`), a plan thread (held
+    /// back where its chat opens none, `planUnavailable`); a group has none. Fast mode isn't one: the model panel and the
+    /// bot's settings set it.
     private static func builtIn(_ bot: Bot, plans: Bool) -> [SlashCommand] {
         if bot.isGroup { return [] }
-        // A host command: one read-only question from the chat so far; a group has no single chat to ask about.
+        // A host command: one read-only question from the chat so far, in the OS sandbox; a group has no single chat to
+        // ask about. Where no sandbox holds the bot's agent, the row says why (the host's words, as on every client).
         let side = SlashCommand(name: "side", icon: "questionmark.circle", title: "Side question",
-                                detail: "Ask one question about the chat so far, without tools or a new turn", action: .side)
+                                detail: bot.sideUnavailable ?? "Ask one question about the chat so far, read only, without a new turn",
+                                action: .side)
         // The bot menu's New session, typed: no confirm, typing it is the ask.
         let newSession = SlashCommand(name: "new", icon: "arrow.counterclockwise", title: "New session",
                                       detail: "Start over with a fresh context; the messages above stay in the chat", action: .newSession)
         // A host command too: a thread that plans with the user, read only, before any work starts.
-        return [side, newSession] + (plans ? [plan] : [])
+        return [side, newSession] + (plans ? [bot.planUnavailable == nil ? plan : heldBackPlan] : [])
     }
 
     /// `/plan <topic>`: a plan thread on the topic, opened with the chat's last messages.
     static let plan = SlashCommand(name: "plan", icon: "list.bullet.clipboard", title: "Plan",
                                    detail: "Plan it in a read-only thread before any work starts",
                                    action: .plan)
+
+    /// `/plan` where the bot's chat opens no plan thread: still listed, saying so; picking it shows why.
+    static let heldBackPlan = SlashCommand(name: plan.name, icon: plan.icon, title: plan.title, detail: PlanUnavailable.itemDetail,
+                                           action: .plan)
 }
 
 /// The `@partial` being typed at the end of a group's draft, if any. A member's full name and its space end it, so the

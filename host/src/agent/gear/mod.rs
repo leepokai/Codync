@@ -9,6 +9,7 @@ mod plugins;
 mod rules;
 mod skills;
 
+use crate::hub::Hub;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -30,10 +31,15 @@ pub(super) struct Named {
 
 /// `{ skills, connectors, rules, plugins }` for `backend`, from the user's home only.
 /// Each entry is `{name, description}` except connectors, which use `{name, detail}`.
-pub async fn list(backend: &str) -> Value {
-    let backend = backend.to_owned();
-    match tokio::task::spawn_blocking(move || scan(&backend)).await {
-        Ok(value) => value,
+pub async fn list(hub: &Hub, backend: &str) -> Value {
+    let agent = backend.to_owned();
+    match tokio::task::spawn_blocking(move || scan(&agent)).await {
+        Ok((value, unread)) => {
+            if unread > 0 {
+                crate::analytics::agent_skills_unread(hub, backend, unread);
+            }
+            value
+        }
         Err(e) => {
             tracing::warn!(error = format!("{e:#}"), "listing what an agent brings");
             json!({"skills": [], "connectors": [], "rules": [], "plugins": []})
@@ -41,18 +47,22 @@ pub async fn list(backend: &str) -> Value {
     }
 }
 
-fn scan(backend: &str) -> Value {
+/// The lists, and how many of a built-in agent's own skills they miss (`skills::unread`).
+fn scan(backend: &str) -> (Value, usize) {
     let home = dirs::home_dir().unwrap_or_default();
+    let built_in = codync_agent::backends::harness(backend).is_some();
+    let unread = if built_in { skills::unread(backend, &home) } else { 0 };
     let skills = skills::list(backend, &home);
     let connectors = connectors::list(backend, &home);
     let rules = rules::list(backend, &home);
     let plugins = plugins::list(backend, &home);
-    json!({
+    let lists = json!({
         "skills": skills.iter().map(|s| json!({"name": s.name, "description": s.description})).collect::<Vec<_>>(),
         "connectors": connectors.iter().map(|c| json!({"name": c.name, "detail": c.detail})).collect::<Vec<_>>(),
         "rules": rules.iter().map(|s| json!({"name": s.name, "description": s.description})).collect::<Vec<_>>(),
         "plugins": plugins.iter().map(|s| json!({"name": s.name, "description": s.description})).collect::<Vec<_>>(),
-    })
+    });
+    (lists, unread)
 }
 
 /// A command or address with its credentials removed, cut to a line: what `agentMcp` shows of a server.

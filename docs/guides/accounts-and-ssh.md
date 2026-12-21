@@ -1,6 +1,6 @@
 # Accounts, device approval and SSH
 
-The iOS app uses the official ClerkKit SDK (1.5.6). The desktop app talks to Clerk's
+The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
 a device token kept encrypted with Electron `safeStorage`, OAuth in the system browser.
 
@@ -305,14 +305,15 @@ path match this app. It uses Windows' OpenSSH Client feature and the device's
 existing SSH config and agent.
 
 Every connection that signs in (the probe, the identity command, the install steps and the tunnel) puts the
-post-quantum key exchanges (`mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com`) ahead of the host's
-`ssh -G`-resolved `KexAlgorithms` (falling back to `^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com` only
-when nothing was resolved) whenever the local `ssh -Q kex` lists `mlkem768x25519-sha256` (OpenSSH 9.9+; asked once per
-run of the app; `signInKex` in `ssh-process.ts`). The client's order decides the key exchange, and macOS' `/etc/ssh/crypto.conf` puts
-classical `ecdh-sha2-nistp256` first, so without it a Mac's tunnel was P-256 even to a server with ML-KEM; carrying the
-host's resolved list behind them keeps any legacy algorithm the user's `~/.ssh/config` enabled for an older server.
-Windows' built-in OpenSSH and older Linux ones don't list it and keep their own order (an unknown name would make ssh
-refuse to start); a server without ML-KEM gets the next exchange both sides have.
+post-quantum key exchanges the local ssh has ahead of the host's `ssh -G`-resolved `KexAlgorithms` (`^` and only
+those when nothing was resolved): `mlkem768x25519-sha256` (OpenSSH 9.9+), then `sntrup761x25519-sha512@openssh.com`
+(8.5+). `ssh -Q kex` says which it has, asked once per run of the app and again when it didn't answer (`signInKex` in
+`ssh-process.ts`); a name it doesn't list is left out, since ssh refuses to start with one it doesn't know. The client's
+order decides the key exchange, and not every ssh puts these first by itself: macOS' `/etc/ssh/crypto.conf` starts with
+classical `ecdh-sha2-nistp256`, and OpenSSH 8.9 (Ubuntu 22.04) with classical `curve25519-sha256`. Carrying the
+host's resolved list behind them keeps any legacy algorithm the user's `~/.ssh/config` enabled for an older server, and
+a server without either gets the next exchange both sides have. An ssh with neither, as Windows' built-in one, keeps
+its own order. `ssh_kex_gap` reports a sign-in that named none.
 
 The remote shell decides the command lines. Before asking for the identity, the app sends one probe,
 `echo %OS% $env:OS`, that `cmd.exe`, PowerShell and a POSIX shell all accept and answer differently

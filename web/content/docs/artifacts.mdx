@@ -10,9 +10,9 @@ The card always shows the newest version, even an older card from before the bot
 
 ## Opening an artifact
 
-The artifact opens full size over the chat:
+The artifact opens full size over the chat. Its page runs under the title bar and blurs away behind it as you scroll, like the chat; when it opens, the top of the page shows in full below the bar.
 
-- **Close artifact** (the X) goes back to the chat; on the desktop, so does Escape.
+- **Close artifact** (the X) goes back to the chat; on the desktop, so does Escape. On the desktop an artifact you leave open is still there when you switch to another bot or thread and come back, until you close it or quit the app; new messages under it stay unread until then. In a thread opened as a tab of the details panel or beside a workflow, the artifact closes when you leave the thread.
 - The title at the top renames it: click or tap it, type the new name (**Rename artifact**).
 - **Share artifact**: on the desktop, **Save as HTML** saves the file and **Open in browser** opens it in your default browser. On the iPhone, the share sheet gives you `<title>.html`.
 - Links in an artifact open in your browser. Its scripts run on their own, apart from Codync, and it keeps its own saved state (a tracker's ticks stay ticked).
@@ -22,7 +22,7 @@ An artifact can be up to 5 MB.
 
 ## Changing an artifact
 
-The box at the bottom of an open artifact, **Message about “title”**, sends the bot a message about this artifact. The bot changes the same artifact instead of making a new one; the open artifact reloads with the new version, and every card for it shows it.
+The box at the bottom of an open artifact, **Message about “title”**, sends the bot a message about this artifact. The bot changes the same artifact instead of making a new one; the open artifact reloads with the new version, and every card for it shows it. The box never covers the page: as your message grows, the page above it gets shorter, and buttons at its bottom stay in reach.
 
 You can also reply to the artifact's card in the chat; it reaches the bot the same way.
 

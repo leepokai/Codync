@@ -1,0 +1,110 @@
+# The keyboard over a long chat on the phones: opened and closed at the end, the chat stays on the newest message;
+# scrolled up, it keeps the message being read; back at the end it follows the keyboard and a new reply again. On the
+# iPhone this layout once ran inside SwiftUI's update and crashed or froze long chats (docs/features/chat-messages.md).
+# The phone must already be signed in and paired with the host (a worktree's sandbox,
+# docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`, whose clearState undoes that; the flow
+# makes its own bot there:
+#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags conversation \
+#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
+#     -e HISTORY_AGENT="$PWD/host/tests/fixtures/history_agent.py" apps/maestro
+appId: com.pokai.Codync.ios.dev
+tags:
+  - conversation
+onFlowComplete:
+  - runScript:
+      file: chat-keyboard.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: chat-keyboard.js
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+- tapOn: ${output.bot.name}
+- extendedWaitUntil:
+    visible: "Reply 60"
+    timeout: 20000
+# At the end, the keyboard lifts the newest message with it and lowers it again.
+- tapOn: "Ask .*"
+- waitForAnimationToEnd
+- takeScreenshot: chat-keyboard-end-open
+- assertVisible: "Reply 60"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # A tap on the chat closes the keyboard (Maestro's hideKeyboard swipes, which scrolls the chat).
+      - tapOn:
+          point: "50%,30%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- waitForAnimationToEnd
+- assertVisible: "Reply 60"
+# Scrolled up, the message being read stays while the keyboard comes and goes and a reply arrives.
+- scrollUntilVisible:
+    element: "Message 50"
+    direction: UP
+    visibilityPercentage: 100
+- tapOn: "Ask .*"
+- waitForAnimationToEnd
+- assertVisible: "Message 50"
+- takeScreenshot: chat-keyboard-scrolled-open
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # A tap on the chat closes the keyboard (Maestro's hideKeyboard swipes, which scrolls the chat).
+      - tapOn:
+          point: "50%,30%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+- waitForAnimationToEnd
+- assertVisible: "Message 50"
+- takeScreenshot: chat-keyboard-scrolled
+# Back at the end, the chat follows the keyboard, and a new message and its reply go in above it. (Sent from the
+# computer, the message counts as the reader's own, which brings a scrolled-up chat back down:
+# docs/features/chat-messages.md.)
+# Jump to latest, not a scroll: scrollUntilVisible stops as soon as Reply 60 peeks in, short of the end, and a chat
+# short of the end rightly keeps its place, so the keyboard then covers Reply 60.
+- tapOn: "Jump to latest"
+- waitForAnimationToEnd
+- assertNotVisible: "Jump to latest"
+- tapOn: "Ask .*"
+- waitForAnimationToEnd
+- assertVisible: "Reply 60"
+- runScript:
+    file: chat-keyboard.js
+    env:
+      SEND: "61"
+- waitForAnimationToEnd
+- assertVisible: "Reply 61"
+- takeScreenshot: chat-keyboard-reply-open
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # A tap on the chat closes the keyboard (Maestro's hideKeyboard swipes, which scrolls the chat).
+      - tapOn:
+          point: "50%,30%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard

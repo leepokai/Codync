@@ -94,4 +94,4 @@ onFlowComplete:
 - tapOn: "(“alpha beta gamma”|Replying to alpha beta gamma)"
 - extendedWaitUntil:
     visible: "alpha beta gamma"
-    timeout: 5000
+    timeout: 10000

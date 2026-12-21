@@ -83,6 +83,22 @@ textarea.field-box {
 .fallback-rest {
   padding-left: 20px;
 }
+/* A row dragged to another place (with two or more): grabbed anywhere but its controls, lifted while held. */
+.fallback-row {
+  border-radius: var(--radius-m);
+  outline-offset: 2px;
+}
+.fallback-row.movable {
+  cursor: grab;
+  touch-action: none;
+}
+.fallback-row.held {
+  position: relative;
+  z-index: 1;
+  background: var(--sheet);
+  box-shadow: var(--shadow-m);
+  scale: 1.02;
+}
 
 .avatar-button {
   padding: 12px;

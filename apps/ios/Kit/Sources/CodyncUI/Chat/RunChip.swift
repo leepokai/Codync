@@ -76,12 +76,14 @@ struct RunStatusRow: View {
             }
             .padding(.vertical, 8)
         }
-        .padding(.leading, 14)
+        .padding(.leading, 12)
         .padding(.trailing, 8)
         .frame(minHeight: 44)
         .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))
-        .padding(.horizontal, 12)
-        .padding(.top, 8)
+        // As wide as the model rows under it, its text in line with theirs, and a gap above the list so its fill never
+        // touches the one on the model in use.
+        .padding(.horizontal, 8)
+        .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("run-status")
     }
@@ -168,5 +170,30 @@ extension BotStore {
     func accountName(_ login: AgentLogin) -> String? {
         guard let id = login.loginProfile else { return nil }
         return hello?.backends.first { $0.id == login.backend }?.loginProfiles?.first { $0.id == id }?.name
+    }
+}
+
+extension View {
+    /// Has the computer give the model list of `pick`'s login, which the model chip this is on says its name from
+    /// (`BotStore.chipName`), without waiting for a model panel to open. Until it comes the chip shows the model's id.
+    func readsModelName(of pick: ThreadPick, from store: BotStore) -> some View {
+        modifier(ModelNameReader(pick: pick, store: store))
+    }
+}
+
+private struct ModelNameReader: ViewModifier {
+    let pick: ThreadPick
+    let store: BotStore
+    @State private var models = AgentModelCatalog()
+
+    private var key: String? {
+        pick.model.id.map { _ in models.key(store, backend: pick.login.backend, loginProfile: pick.login.loginProfile) }
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: key) {
+            guard key != nil else { return }
+            await models.load(store, backend: pick.login.backend, loginProfile: pick.login.loginProfile, animation: nil)
+        }
     }
 }

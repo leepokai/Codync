@@ -3,7 +3,7 @@
 //! `agentSetups` event on every change), show it beside the agent, and attach to its terminal again whenever they
 //! open it.
 
-use super::{Step, Term, Terms};
+use super::{LoginMode, Step, Term, Terms};
 use crate::LockExt;
 use crate::hub::Hub;
 use serde::Serialize;
@@ -56,7 +56,7 @@ pub struct Setup {
     pub elapsed: u64,
 }
 
-/// How an install ended, for analytics (`agent_setup_finished`'s `outcome`).
+/// How an install or a sign-in ended, for analytics (`agent_setup_finished`'s `outcome`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     Done,
@@ -75,11 +75,14 @@ impl Outcome {
     }
 }
 
-/// An install that ended.
+/// An install or a sign-in that ended.
 #[derive(Clone, Debug)]
 pub struct Finished {
     backend: String,
+    /// The login profile a sign-in was for (none: the computer's own login).
+    profile: Option<String>,
     step: Step,
+    mode: LoginMode,
     pub(super) outcome: Outcome,
 }
 
@@ -117,7 +120,7 @@ impl Terms {
         let _ = self.events.send(json!({"type": "agentSetups", "setups": self.setups()}));
     }
 
-    /// Install `term` ended with `code`; `stopped`: the user stopped it.
+    /// Install or sign-in `term` ended with `code`; `stopped`: the user stopped it.
     pub(super) fn setup_ended(&self, term: &Term, code: i32, stopped: bool) {
         let outcome = if stopped {
             Outcome::Stopped
@@ -126,13 +129,17 @@ impl Terms {
         } else {
             Outcome::Failed
         };
-        let _ = self.finished.send(Finished { backend: term.key.agent.clone(), step: term.key.step, outcome });
-        self.emit_setups();
+        let (backend, step, mode) = (term.key.agent.clone(), term.key.step, term.key.mode);
+        let _ = self.finished.send(Finished { backend, profile: term.key.profile.clone(), step, mode, outcome });
+        if term.is_setup() {
+            self.emit_setups();
+        }
     }
 }
 
 /// Follows each install as it ends, for as long as the host runs: an installer can add a folder to the PATH a login
-/// shell gets, so the agents are found there whether or not an app was watching, and it is `agent_setup_finished`.
+/// shell gets, so the agents are found there whether or not an app was watching. A sign-in's end is followed too, for
+/// `agent_setup_finished`.
 pub fn start(hub: &Arc<Hub>) {
     let mut finished = hub.terms.finished.subscribe();
     let hub = hub.clone();
@@ -140,14 +147,21 @@ pub fn start(hub: &Arc<Hub>) {
         loop {
             match finished.recv().await {
                 Ok(f) => {
-                    if f.outcome == Outcome::Done
+                    if f.step != Step::Login
+                        && f.outcome == Outcome::Done
                         && let Err(e) = crate::agent::refresh_search_path(&hub).await
                     {
                         tracing::warn!(error = format!("{e:#}"), "couldn't read the PATH again after an install");
                     }
+                    if f.step == Step::Login && f.outcome == Outcome::Done {
+                        crate::agent::fallback::given_keys(&hub, &f.backend, f.profile.as_deref());
+                    }
                     let mut props = serde_json::Map::new();
                     props.insert("step".into(), json!(f.step));
                     props.insert("outcome".into(), f.outcome.as_str().into());
+                    if f.step == Step::Login {
+                        props.insert("loginMode".into(), json!(f.mode));
+                    }
                     if !f.backend.is_empty() {
                         props.insert("agent".into(), f.backend.into());
                     }

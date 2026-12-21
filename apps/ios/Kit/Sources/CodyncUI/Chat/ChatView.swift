@@ -7,8 +7,16 @@ import UIKit
 /// quoted in a reply.
 public struct ChatView: View {
     let botId: String
+    /// From a conversation pushed over the bot's own chat back to it.
+    let goHome: (() -> Void)?
 
-    public init(botId: String) { self.botId = botId }
+    public init(botId: String) { self.init(botId: botId, goHome: nil) }
+
+    init(botId: String, goHome: (() -> Void)?) {
+        self.botId = botId
+        self.goHome = goHome
+    }
+
     @Environment(BotStore.self) var model
     @State var showTrace = false
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
@@ -75,6 +83,7 @@ public struct ChatView: View {
                              queued: model.chat(botId).hidingCalls().queue(working: busy),
                              onCall: !calling && bot != nil ? { calling = true } : nil,
                              onInterrupt: callSpeaking ? interruptCall : nil)
+                    ConversationHeldCaption(conversation: bot, home: goHome ?? ownChat)
                 }
             }
             .animation(Motion.reduced(Motion.layout, reduceMotion), value: model.mismatch)
@@ -183,7 +192,7 @@ public struct ChatView: View {
             .codyncSheet(isPresented: $editingGroup) {
                 if let bot { GroupEditorView(group: bot) }
             }
-            .conversationDestination($pushedChat, model: model)
+            .conversationDestination($pushedChat, model: model, overChat: bot?.isGroup != true)
             // The stack's root carries no store: the pushed thread gets this chat's.
             .navigationDestination(item: $pushedThread) {
                 ThreadChatView(botId: $0.botId, task: $0.task)
@@ -216,6 +225,23 @@ public struct ChatView: View {
         let shown = rowId(of: id)
         Analytics.shared.capture(.quoteOpened(found: shown != nil))
         if let shown { reveal(shown) }
+    }
+
+    /// The thread a row of this chat names (its bot's, else `bot`'s), an older one read from the computer first. `opened` counts once it opens.
+    private func openThread(_ id: String, of bot: String? = nil, opened: AnalyticsEvent?) {
+        let owner = bot ?? botId
+        Task {
+            do {
+                guard let task = try await model.findTask(id, of: owner) else {
+                    model.lastError = L10n.tr("That thread is no longer here")
+                    return
+                }
+                if let opened { Analytics.shared.capture(opened) }
+                pushedThread = PushedThread(botId: owner, task: task)
+            } catch {
+                model.lastError = error.localizedDescription
+            }
+        }
     }
 
     /// A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
@@ -270,7 +296,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(entries: entries) { openConversation($0) }
+            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -283,12 +309,13 @@ public struct ChatView: View {
                         selectText: model.supportsReplyPart ? { selectingText = e } : nil,
                         rewind: rewinds && e.isRewindable ? { rewinding = RewindTarget(entry: e, thread: nil) } : nil,
                         // In a group, the bot whose agent failed.
-                        addFallback: { details = .fallbacks(of: e.data.author ?? e.botId) },
+                        openSettings: { details = .settings(of: e.data.author ?? e.botId) },
                         openArtifact: { openArtifact = ArtifactTarget(botId: e.botId, id: $0.id, title: $0.title) },
                         openCall: { openCall = e },
                         openQuote: { showQuoted($0) },
-                        openPlanThread: { id in pushedThread = model.task(id, of: botId).map { PushedThread(botId: botId, task: $0) } },
-                        openGroupTask: { openGroupTask($0) })
+                        openPlanThread: { openThread($0, opened: $1) },
+                        openGroupTask: { openGroupTask($0) },
+                        openAsker: { openThread($1, of: $0, opened: .outsideThreadOpened(.question)) })
                     .equatable()
             }
         }
@@ -385,7 +412,14 @@ public struct ChatView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
+            if let level = bot?.conversation?.level.flatMap(ConversationLevel.init) { ConversationLevelMark(level: level).font(.caption).fixedSize() }
         }
+    }
+
+    /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.
+    private var ownChat: (() -> Void)? {
+        guard model.selection == botId, let home = bot?.members.first(where: { model.bots[$0] != nil }) else { return nil }
+        return { model.selection = home }
     }
 
     func openRoutine(_ id: String) {
@@ -401,11 +435,12 @@ struct PushedChat: Hashable, Identifiable {
 }
 
 extension View {
-    /// The conversation a row opened, as the same page a group has; Back returns here.
-    func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore) -> some View {
+    /// The conversation a row opened, as the same page a group has; Back returns here. `overChat`: here is the bot's own
+    /// chat, which the conversation's caption leads back to.
+    func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore, overChat: Bool) -> some View {
         navigationDestination(item: chat) {
             // A pushed destination doesn't inherit this view's environment objects.
-            ChatView(botId: $0.id)
+            ChatView(botId: $0.id, goHome: overChat ? { chat.wrappedValue = nil } : nil)
                 .environment(model)
                 .toolbar(.hidden, for: .tabBar)
         }
@@ -420,7 +455,7 @@ struct ChatItem: Identifiable {
         case entry(Entry, groupStart: Bool)
         /// Approvals in a row that ended alike, as one line.
         case requests([Entry])
-        /// Requests in a row in one conversation between bots, as one line.
+        /// What leads to one conversation in a row, as one capsule.
         case conversation([Entry])
         /// One routine's runs in a row, as one counted line; `latest` has the routine's current name.
         case routineRuns(latest: Entry, routine: String, count: Int)
@@ -429,18 +464,17 @@ struct ChatItem: Identifiable {
     let id: String
     let kind: Kind
 
-    /// The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
-    /// which start a moment more or less than an hour apart, stay together.
-    private static let routineRunGap: TimeInterval = 65 * 60
-
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
     /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
-    /// in one conversation between bots fold into one item, so do approvals in a row that ended alike, and one
-    /// routine's runs in a row (up to `routineRunGap` apart, with no separator between them).
+    /// in one conversation fold into one capsule, so do approvals in a row that ended alike, and one
+    /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
+    /// separator before it.
     static func build(_ entries: [Entry]) -> [ChatItem] {
         var out: [ChatItem] = []
         var lastDate: Date?
         var lastAuthor: String?
+        // What came before the routine line at the end of `out`, for its separator.
+        var dateBeforeLine: Date?
         for e in entries where e.isChat {
             let date = e.date
             // Bot-originated messages carry an empty nonce. Their entry IDs
@@ -452,15 +486,19 @@ struct ChatItem: Identifiable {
                 case .routineRuns(let prev, _, let count): (prev, count)
                 default: nil
                 }
-                if let line, line.latest.routineRun == routine, date.timeIntervalSince(line.latest.date) <= routineRunGap {
+                if let line, line.latest.routineRun == routine {
                     out[out.count - 1] = ChatItem(id: last.id, kind: .routineRuns(latest: e, routine: routine, count: line.count + 1))
+                    if out.count > 1, case .separator = out[out.count - 2].kind {
+                        out[out.count - 2] = ChatItem(id: out[out.count - 2].id, kind: .separator(date))
+                    } else if dateBeforeLine.map({ date.timeIntervalSince($0) > 3600 }) ?? true {
+                        out.insert(ChatItem(id: "sep-\(last.id)", kind: .separator(date)), at: out.count - 1)
+                    }
                     lastDate = date
                     continue
                 }
             }
-            let conversation = e.kind == "notice" ? e.data.conversation?.id : nil
-            if let conversation, let last = out.last, case .conversation(let run) = last.kind,
-               run.first?.data.conversation?.id == conversation {
+            if e.routineRun != nil { dateBeforeLine = lastDate }
+            if let last = out.last, case .conversation(let run) = last.kind, ConversationCapsule.joins(run, e) {
                 out[out.count - 1] = ChatItem(id: last.id, kind: .conversation(run + [e]))
                 lastDate = date
                 continue
@@ -470,7 +508,7 @@ struct ChatItem: Identifiable {
                 lastAuthor = nil
             }
             lastDate = date
-            if conversation != nil {
+            if e.conversationId != nil {
                 out.append(ChatItem(id: id, kind: .conversation([e])))
                 lastAuthor = nil
                 continue
@@ -486,8 +524,8 @@ struct ChatItem: Identifiable {
                 default: break
                 }
             }
-            // In a group each bot is its own author.
-            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? "")" : e.kind
+            // In a group each bot is its own author, and each thread of its that asks.
+            let author = e.kind == "user" ? "user" : e.kind == "agent" ? "agent:\(e.data.author ?? ""):\(e.data.fromThread?.taskId ?? "")" : e.kind
             out.append(ChatItem(id: id, kind: .entry(e, groupStart: author != lastAuthor)))
             lastAuthor = (author == "user" || e.kind == "agent") ? author : nil
         }
@@ -670,6 +708,8 @@ extension ChatView {
     /// Like Grok Bot: the bot at the top opens its details (a group's editor for a group).
     var header: some View {
         Button(action: openDetails) { title }
+            // The bar's own style gives the title its full width, over the buttons beside it.
+            .buttonStyle(.plain)
             .accessibilityLabel(L10n.tr("{name}, view details").replacingOccurrences(of: "{name}", with: bot?.name ?? ""))
     }
 

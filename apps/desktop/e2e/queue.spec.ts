@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { canRecall } from '../src/shared/recall.ts'
+import { canRecall, canRecallStopped } from '../src/shared/recall.ts'
 import { api, attach, steerBot, typeMessage } from './sandbox.ts'
 
 type History = { entries: { kind: string; data: { text?: string; status?: string; removed?: boolean; attachments?: { id: string }[] } }[] }
@@ -171,6 +171,82 @@ test('Edit brings a queued message back to the box with its file, before the dra
     await page.keyboard.press('ArrowUp')
     await expect(queued).toHaveCount(0)
     await expect(input).toHaveText('run the tests\n\nupdate the README\n\nalso this')
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('↑ right after a Stop brings the stopped message back with the one it dropped; not once the bot answered', async () => {
+  const { browser, page } = await attach()
+  const name = `Stop recall e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { version } = await api<{ version: string }>(page, 'hello', {})
+    test.skip(!canRecallStopped(version), `the sandbox host (${version}) can't bring a stopped message back yet`)
+    const bot = await steerBot(page, name, 15)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const transcript = page.locator('.transcript')
+    const input = page.locator('.composer .composer-input')
+
+    await typeMessage(page, 'rename the button')
+    await expect.poll(() => started(page, bot.id, 'rename the button')).toBe(true)
+    await typeMessage(page, 'and its label')
+    await expect(page.locator('.queued-row')).toHaveCount(1)
+    await page.locator('.composer').getByRole('button', { name: 'Stop', exact: true }).click()
+    await expect.poll(async () => (await api<History>(page, 'history', { botId })).entries.at(-1)?.data.text).toBe('Stopped.')
+
+    await input.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(input).toHaveText('rename the button\n\nand its label')
+    await expect(transcript).not.toContainText('rename the button')
+    const { entries } = await api<History>(page, 'history', { botId })
+    expect(entries.filter((e) => e.data.text === 'rename the button')).toEqual([])
+
+    // Sent again and answered in full: ↑ no longer takes anything back.
+    await page.keyboard.press('Enter')
+    await expect(transcript.locator('.message.agent', { hasText: 'Done' })).toBeVisible({ timeout: 40_000 })
+    await input.click()
+    await page.keyboard.press('ArrowUp')
+    await expect(input).toHaveText('')
+    await expect(transcript).toContainText('rename the button')
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})
+
+test('a Stop right behind a message stops it, and one sent after the Stop is answered', async () => {
+  const { browser, page } = await attach()
+  const name = `Stop crossing e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await steerBot(page, name, 2)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const transcript = page.locator('.transcript')
+    const answers = transcript.locator('.message.agent', { hasText: 'Done' })
+    const userStatus = async (text: string) =>
+      (await api<History>(page, 'history', { botId })).entries.find((e) => e.kind === 'user' && e.data.text === text)?.data.status
+
+    // The Stop goes out the moment the computer has the message: mostly before its agent does.
+    await typeMessage(page, 'stop this one')
+    await expect.poll(() => userStatus('stop this one'), { intervals: [1] }).toBeDefined()
+    await api(page, 'stop', { botId })
+    await typeMessage(page, 'answer this one')
+
+    // The first answer is to the second message: the stopped one, run to its end, would still hold that one in the queue.
+    await expect(answers).toHaveCount(1)
+    expect(await userStatus('answer this one')).toBe('sent')
+    // Never handed to the agent, or its turn cut short.
+    await expect(transcript).toContainText(/Not sent — stopped|Stopped\./)
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

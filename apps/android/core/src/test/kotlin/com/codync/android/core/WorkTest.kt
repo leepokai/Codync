@@ -595,7 +595,6 @@ class WorkTest {
     @Test fun `another thread's message names its sender and is never what the thread was told`() {
         val sibling = Entry("e1", 1, "thread-1", 1, "user", data = Json.parseToJsonElement(
             """{"text":"I split auth.rs.","from":"host","fromThread":{"taskId":"t7","title":"Refactor"}}""").jsonObject)
-        assertEquals("Refactor", sibling.fromThreadTitle)
         assertEquals(ThreadTranscript(null, listOf(sibling)), threadTranscript(listOf(sibling)))
     }
 

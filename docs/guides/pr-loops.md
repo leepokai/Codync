@@ -1,0 +1,116 @@
+# Pull request loops: review, then the final gate
+
+How a pull request into `dev` goes from open to merged: an inner loop of reviews, round after round until no real finding is left, then an outer loop, the final gate, which runs the slow jobs once on the settled head. This page is the model. The [after-code-change](after-code-change.md) workflow, its [Codex skill](../../.agents/skills/after-code-change/SKILL.md), the merge gate (`tools/pr-gate.py`) and the CI workflows implement it as written here. A release pull request into `main` is outside it: it runs everything on every push ([GitHub releases](development.md#github-releases)).
+
+```mermaid
+flowchart TD
+    open([Pull request opened or pushed]) --> inner
+    subgraph inner [Inner loop: review, any number of rounds]
+        reviewers["Claude, Codex, Greptile read the head;<br/>CI runs the fast jobs only"] --> wait["Wait until every check and reviewer<br/>has reported on this head"]
+        wait --> open_findings{"Real finding or<br/>red check open?"}
+        open_findings -- yes --> fix["Fix all of them, host tests of what changed,<br/>push once"]
+        fix --> reviewers
+    end
+    open_findings -- "no: gate says final_due" --> walk["Local e2e on the changed parts<br/>(when the review fixes changed code), docs"]
+    walk --> outer
+    subgraph outer [Outer loop: final gate, on one head]
+        label["pr-gate.py --final labels it ready-to-merge"] --> full["Full CI: the slow jobs, path-filtered,<br/>on this exact head"]
+        full --> result{"Result"}
+        result -- "a slow job failed, first attempt" --> rerun["The gate reruns that job once"]
+        rerun --> result
+    end
+    result -- all green --> merge([Merge, pinned to that head])
+    result -- "failed again, or a fast check failed" --> realfix["Fix it, push once:<br/>the push takes the label off"]
+    realfix --> inner
+```
+
+## Why
+
+- **Pushes cancelled whole CI runs.** Pull request #1352 took 54 minutes from open to merge. A fix was pushed 21 minutes into the runs, then a docs commit a minute later, and each push cancelled the runs in progress (every workflow's `concurrency`): three runs of about 21 minutes thrown away.
+- **The slow jobs set every round's pace.** On #1352: `Android e2e` about 31 minutes, `agent-upstream` about 29, the host's test suite about 24 on each OS, `Desktop e2e` about 18; everything else under 7 (`Prove`) or 3. Run on every push, they made each round of review fixes cost half an hour of waiting.
+- **The final gate rarely fails.** Before its pull request, a change is walked end to end on this computer ([after-code-change](after-code-change.md), step 1), so the slow jobs at the end seldom find something new. When they do, one more pass of the outer loop costs about as much as one round used to.
+- **Releases still run everything.** A release pull request into `main`, every push to `dev` and to a `release/*` branch, the nightly and manual runs keep every job on every run, as before: what the final gate defers on `dev`, the release checks again.
+
+## The inner loop: review
+
+Any number of rounds, no cap. Each round:
+
+1. **The reviewers read the head**: Claude, Codex and Greptile ([the reviewers](after-code-change.md#the-reviewers)), and CI runs only the fast jobs ([which jobs run when](#which-jobs-run-when)).
+2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then.
+3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. Before the push, the [host tests of what changed](#host-tests-before-each-push) run here when `host/` changed.
+
+It ends when no reviewer has an open real finding and every fast check is green: the gate then exits 6, `final_due`. It stops unmerged only on a finding that needs the user, a real one the writer can't fix, or rounds that change nothing on the same commit.
+
+### One push a round
+
+Every push to a pull request cancels its CI runs still in progress and starts every reviewer again, so a fix pushed before every check is in throws those runs away. The rule is a script, not only this sentence: the `pre-push` hook (`.githooks/pre-push`, `tools/push-guard.py`) refuses a push to a pull request's branch while a check or reviewer is still at work on its head (`pr-gate.py`'s `busy()`: CI pending or running, Greptile hasn't scored the head, Codex hasn't reported, a final run under way), naming what it waits on. A head whose checks failed and that the gate settled without Greptile, silent for over 30 minutes, takes its fix's push. A branch with no open pull request, a push to another repository and a push the gate can't be read for (no `gh`, offline) pass. A push that can't wait (a conflict with `dev`) goes with `CODYNC_PUSH_UNSETTLED='<why>' git push`, which prints the reason.
+
+### Host tests before each push
+
+The host's whole test suite runs in CI only on the final gate ([why](#the-host-tests-at-the-final-gate)), so before every push that changes `host/`, the writer commits and runs the tests of what the branch changed here: `python3 tools/host-tests.py` (`--print` shows the command without running it). It reads the branch's diff since `git merge-base origin/dev HEAD` and runs `cargo nextest` as CI does (`--profile ci`, in a home of its own): each changed crate under `host/crates/` whole, each changed top-level module of the host (`host/src/chat/…`, `host/src/hub.rs`) its unit tests, each changed file under `host/tests/` its binary (a module or file with no tests of its own passes), the version lines a bump changes in a `Cargo.toml` or `Cargo.lock` nothing, and the whole workspace for what every test goes through (the manifests, `main.rs`, `host/tests/common/`, `vendor/`). A pass on a committed `host/` is recorded in the git folder by its `host/` tree, and the `pre-push` hook refuses a push whose `host/` tree has no passing record. A push that can't run them (a host that doesn't build on this computer) goes with `CODYNC_PUSH_UNTESTED='<why>' git push`, which prints the reason; the final gate still runs everything.
+
+## The outer loop: final gate
+
+Once the inner loop is done, on that one head:
+
+1. **Local e2e on the changed parts**: the walk again, when the review fixes changed code since the first walk, and the docs step ([after-code-change](after-code-change.md), step 4). A commit from either is pushed, and that push is a new head: back to the inner loop, which settles at once when nothing in it is new.
+2. **The full CI**: `pr-gate.py <n> --watch --approve-ci <sha> --final` labels the pull request `ready-to-merge` and waits. The label's `labeled` event runs the slow jobs on this exact head, each still only when the pull request touches the paths in its own `paths:` filter.
+3. **All green: merge**, pinned to that head (`gh pr merge --match-head-commit <sha>`).
+4. **A slow job failed: flaky or real?** The gate tells them apart by itself: when only the final run's slow jobs failed, each on its first attempt, it reruns those runs' failed jobs once (`rerun-failed-jobs`) and waits. A pass is a flaky failure: the gate passes and the pull request merges without going back to review; the failed attempt is listed in the gate's `flaky`, for the report. A second failure, or any failure of a fast check, is real.
+5. **A real failure**: fix it and push once. The push takes the label off and defers the slow jobs on the new head, so the pull request is back in the inner loop: the reviewers look at the fix (Claude reviews only the commits since its last review), the fast jobs run, and once it settles, the outer loop runs again on the new head, the walk again included when the fix changed code.
+
+**Old heads never count.** The final run's status and checks belong to the commit they ran on: the gate reads only the pull request's head, every push of such a pull request removes the label (`final-run.yml`), and the merge is pinned to the head the gate passed. A final run that passed on an older head says nothing about the new one. A final-run status that went green proves nothing by itself either: for each workflow it names, the gate also needs a job of the run the status links to (the final run itself, not the push run's `lint`) to have succeeded, else it fails the run as `final run: <workflow> (no slow job ran)` (`skipped_final()`).
+
+## Which jobs run when
+
+On a pull request into `dev`, each only when the pull request touches its paths:
+
+| Job | Each round of the inner loop | The final gate | About |
+|---|---|---|---|
+| `Repository lint`, `Tool tests`, `Security scan`, `PR validation` | yes | from the round before (no new run) | 1 to 2 min |
+| `Release desktop` (desktop typecheck, lint, unit tests, `tr()` catalogs) | yes | from the round before | 2 min |
+| `Android` (build, unit tests), `codync-cloud` | yes | from the round before | not measured |
+| `codync-host / lint` (formatting, clippy) | yes | from the round before | not measured yet |
+| `Prove` (a `fix:` pull request) | yes | from the round before | 7 min |
+| `Claude review`, Codex, Greptile | yes | from the round before | minutes |
+| `codync-host / test` (the whole suite, Linux and Windows) | deferred | yes | 24 min |
+| `Desktop e2e` (Linux; Windows when it touches Windows) | deferred | yes | 18 min |
+| `agent-upstream` (every agent) | deferred | yes | 29 min |
+| `Android e2e` (the instrumented suite and every Maestro flow) | deferred | yes | 31 min |
+
+A deferred workflow runs one short job, `final / decide` (`.github/workflows/final-run.yml`), which leaves a pending commit status `final run: <workflow>` on the head; the gate lists it as `deferred` and never passes while one is pending. A fork's pull request (its token can't post the status) and a Dependabot one (read-only token) run every job on every push, as before.
+
+### The host tests at the final gate
+
+**Decision (2026-12-20, the maintainer): the host's whole test suite runs at the final gate, not in each round** ("B"); each round keeps the host's formatting and clippy, and the writer runs the [host tests of what changed](#host-tests-before-each-push) before each push.
+
+**Why.** Kept in every round ("A"), the 24-minute suite becomes the round's pace, and the final gate comes after it, so a host change would be slower than before the two loops:
+
+| | A: host tests every round | B: host tests at the final gate | Before (everything on every push) |
+|---|---|---|---|
+| A clean host pull request | 24 + 31 = about 55 min | about 7 + 31 = 38 min | about 31 min |
+| With one round of fixes | 24 + 24 + 31 = about 79 min | about 7 + 7 + 31 = 45 min | 54 min (#1352) |
+
+(A round is the slowest fast job, `Prove` at 7 minutes on #1352; the final gate is the slowest slow job, `Android e2e` at 31.)
+
+**The trade-off.** A host test that breaks somewhere the branch didn't touch, so not among the tests `host-tests.py` ran here, shows only at the final gate, and costs one more pass of the outer loop (fix, the inner loop on the fix, a new final run: about 38 minutes more). Running each changed crate and module whole keeps that rare.
+
+## Who decides each step
+
+Each step is decided by a script or a CI job reading the head's state, never by an agent's judgment:
+
+| Step | Decided by |
+|---|---|
+| A push waits until every check and reviewer is in | `tools/push-guard.py` (the `pre-push` hook), from `pr-gate.py`'s `busy()` on the pull request's head |
+| A push that changes `host/` ran its host tests | `tools/host-tests.py` (records a pass by the `host/` tree), checked by `tools/push-guard.py` |
+| The inner loop is done | `tools/pr-gate.py` (`decide()`, exit 6 `final_due`): every fast check passed on the head, Greptile scored that head at its `min_score` or higher (or is [out of credits](clean-code.md#when-greptile-is-out-of-credits) where the gate allows that), Codex reported, every reviewer's finding answered and its thread resolved, `Prove` passed on a `fix:` pull request, no conflict, a valid title |
+| The label `ready-to-merge` goes on | `tools/pr-gate.py --final`, only on that `final_due` verdict. The after-code-change workflow passes `--final` once its loop has walked again and written the docs; the Codex skill runs it on exit 6 |
+| The slow jobs run now or wait | `.github/workflows/final-run.yml`: the label's `labeled` event runs them; any other event of the pull request defers them |
+| The label comes off | `.github/workflows/final-run.yml`, on every push (and opened, reopened) of the pull request |
+| A failed slow job is flaky or real | `tools/pr-gate.py` (`rerun_final()`): one rerun of the final run's failed jobs, on their first attempt only |
+| The slow jobs really ran and passed | `tools/pr-gate.py` (`skipped_final()`): each green final-run status needs a job of the run it links to that succeeded |
+| The merge | `tools/pr-gate.py` exit 0 on the head (its checks and statuses are that commit's), then `gh pr merge --match-head-commit <sha>` |
+
+The gate is `tools/pr-gate.py`: the repository's ruleset requires no status check (it blocks force pushes and deleting `dev` and `main`), so nothing on GitHub's side waits on a check that a deferred workflow never reports.
+
+**An older copy of the gate** (a worktree from before this model) reads the pending `final run:` status as a check still running and waits until it times out, never passing without the slow jobs: merging `origin/dev` into the branch brings the new gate.

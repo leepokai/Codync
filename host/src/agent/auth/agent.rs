@@ -1,6 +1,6 @@
 //! Starting an agent for a check, and letting it sign itself in.
 
-use super::{check, launch_env, probe_dir};
+use super::{check, launch_env, probe_dir, used};
 use crate::store::Store;
 use anyhow::{Context, Result, anyhow, bail};
 use codync_agent::acp::{self, Acp, Incoming};
@@ -24,6 +24,19 @@ pub(crate) struct Started {
     pub(crate) report: Option<LaunchReport>,
 }
 
+/// The agent runs on a registry build that isn't on this computer yet: a bot's first start on it installs it, a check
+/// the user didn't ask for doesn't.
+#[derive(Debug)]
+pub(super) struct NotDownloaded(String);
+
+impl std::fmt::Display for NotDownloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} isn't installed yet: Codync downloads it the first time a bot starts on it", self.0)
+    }
+}
+
+impl std::error::Error for NotDownloaded {}
+
 /// Starts `backend` and completes `initialize`, trying each way to launch it.
 pub(super) async fn start(store: &Store, backend: &str) -> Result<Started> {
     start_with(store, backend, None, &[]).await
@@ -38,6 +51,45 @@ fn auth_candidates(backend: &str, mut candidates: Vec<Candidate>) -> Vec<Candida
     candidates
 }
 
+/// `candidates` whose start downloads nothing first.
+async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let mut here = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        if candidate.on_computer().await {
+            here.push(candidate);
+        }
+    }
+    here
+}
+
+/// A past launch doesn't guarantee the current build is still on disk.
+pub(super) async fn start_downloaded(store: &Store, backend: &str, login_profile: Option<&str>) -> Result<Started> {
+    let launch = backends::launch_candidates_async(backend).await?;
+    start_local(store, backend, login_profile, launch).await
+}
+
+/// Model lists may refresh a registry build that a bot uses when there's no CLI.
+pub(super) async fn start_for_models(store: &Store, backend: &str, login_profile: Option<&str>) -> Result<Started> {
+    let launch = backends::launch_candidates_async(backend).await?;
+    if used::only_builds(&launch.candidates) && used::by_a_bot(store, backend) {
+        return start_launch(store, backend, login_profile, &[], launch).await;
+    }
+    start_local(store, backend, login_profile, launch).await
+}
+
+async fn start_local(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    mut launch: backends::Launch,
+) -> Result<Started> {
+    launch.candidates = on_computer(launch.candidates).await;
+    if launch.candidates.is_empty() {
+        return Err(NotDownloaded(crate::agent::fallback::name(backend)).into());
+    }
+    start_launch(store, backend, login_profile, &[], launch).await
+}
+
 /// [`start`] on `login_profile` (none: the computer's own login), with `extra` added to the agent's environment.
 pub(crate) async fn start_with(
     store: &Store,
@@ -46,6 +98,16 @@ pub(crate) async fn start_with(
     extra: &[(&str, &str)],
 ) -> Result<Started> {
     let launch = backends::launch_candidates_async(backend).await?;
+    start_launch(store, backend, login_profile, extra, launch).await
+}
+
+async fn start_launch(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    extra: &[(&str, &str)],
+    launch: backends::Launch,
+) -> Result<Started> {
     let trail = LaunchTrail::new(backend, launch.cli_skipped);
     let candidates = auth_candidates(backend, launch.candidates);
     let (mut env, grants) = launch_env(store, backend, login_profile)?;
@@ -70,7 +132,7 @@ async fn start_candidates(
     let mut last = None;
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
-        // A first `npx` run downloads the package: give the last candidate time.
+        // Allow a slow handshake on the last candidate after trying alternatives briefly.
         let budget = Duration::from_secs(if i + 1 < count { 20 } else { 180 });
         let server = Server::of(&candidate, false);
         let failed = |e: anyhow::Error, trail: &mut LaunchTrail| {
@@ -81,13 +143,18 @@ async fn start_candidates(
             Ok(cmd) => backends::prepare_launch(backend, server, cmd, env).await,
             Err(e) => Err(e),
         };
-        let cmd = match prepared {
+        let mut cmd = match prepared {
             Ok(cmd) => cmd,
             Err(e) => {
                 last = failed(e, &mut trail);
                 continue;
             }
         };
+        // The probe folder is Codync's own and empty: an agent's folder trust guards against a folder's own config,
+        // and there is none here to load, so Cursor gets its trust flag without a card (`folder_trust::codync_owned`).
+        if crate::agent::folder_trust::codync_owned(dir) {
+            codync_agent::trust::add_flag(backend, &mut cmd);
+        }
         let turn = acp::first_session::turn(backend).await;
         let (acp, mut rx) = match Acp::spawn(&cmd.acp(), &dir.to_string_lossy(), env) {
             Ok(v) => v,
@@ -213,6 +280,20 @@ mod tests {
         assert_eq!(candidates.len(), 2, "an old agy can still fall back to the registry build");
         let candidates = auth_candidates("codex", vec![cmd("/bin/codex"), build()]);
         assert_eq!(candidates.len(), 1, "other backends avoid the registry download");
+    }
+
+    /// An installed `agy` that can't serve the login falls back to the registry build only when that is here already.
+    #[tokio::test]
+    async fn a_check_drops_the_fallback_it_would_download() {
+        crate::agent::init_runtime();
+        let platform = codync_agent::registry::platform().expect("platform");
+        let build = json!({
+            "id": format!("not-here-{}", uuid::Uuid::new_v4().simple()), "version": "1.0.0",
+            "distribution": {"binary": {platform: {"archive": "x", "cmd": "./x"}}},
+        });
+        let cli = Candidate::Ready(Cmd { program: "/bin/agy".into(), args: String::new() });
+        let left = on_computer(vec![cli, Candidate::Build(build)]).await;
+        assert!(matches!(&left[..], [Candidate::Ready(_)]));
     }
 
     #[tokio::test]

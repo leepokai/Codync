@@ -21,7 +21,7 @@ test('a Markdown link to a file on the computer reads as plain text', async () =
     await expect(reply).toBeVisible()
     await expect(reply.locator('.md-link')).toHaveCount(0)
     await expect(reply.locator('a')).toHaveCount(0)
-    await expect(page.locator('.md-link', { hasText: 'the docs' }).last()).toHaveAttribute('href', 'https://codync.dev')
+    await expect(page.locator('.md-link', { hasText: 'the docs' }).last()).toHaveAttribute('href', 'https://codync.dev/robots.txt')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

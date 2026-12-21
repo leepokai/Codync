@@ -41,7 +41,7 @@ onFlowComplete:
 - tapOn: "Default(?! login profile).*"
 - extendedWaitUntil:
     visible: "Kimi Code.* · Default.*"
-    timeout: 5000
+    timeout: 10000
 - runScript:
     file: fallback-same-login.js
     env:

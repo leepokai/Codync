@@ -90,7 +90,7 @@ mod tests {
         // A fallback's login picked: that step goes, the bot's own comes first.
         let work = bot("claude", Some("work"), Vec::new());
         assert_eq!(logins(&behind(&work, &chain)), ["claude", "codex"]);
-        // A login the chain doesn't have: all four steps behind it.
+        // A login the chain doesn't have: every step behind it.
         // A chain from one model to another on a login keeps its other models behind the head.
         let mut sonnet = step("claude", None);
         sonnet.model = Some("sonnet".into());

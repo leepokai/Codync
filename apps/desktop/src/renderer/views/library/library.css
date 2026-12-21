@@ -52,23 +52,31 @@
   pointer-events: none;
 }
 
-/* The artifact over its chat: the chat's own chrome on top, the artifact under it, the message box floating below. */
+/* The artifact over its chat: the chat's own chrome on top, the artifact running under it (blurred by the chrome's edge,
+   its page starting below the chrome's 60px: `ARTIFACT_HEADER_HEIGHT` in `shared/artifact-viewer-inset.ts`). The
+   message box has a row of its own under the page: floating over it, it would cover what the page has at its bottom,
+   which no scrolling could bring out. */
 .artifact-layer {
   position: absolute;
   inset: 0;
   z-index: 7;
+  display: flex;
+  flex-direction: column;
   background: var(--background);
 }
 .artifact-body {
-  position: absolute;
-  inset: 60px 0 0;
+  flex: 1;
+  min-height: 0;
+}
+.artifact-layer > .composer-dock {
+  position: relative;
 }
 .artifact-state {
   height: 100%;
   display: grid;
   place-content: center;
   text-align: center;
-  padding: 0 24px;
+  padding: 60px 24px 0;
 }
 .artifact-share {
   width: 32px;

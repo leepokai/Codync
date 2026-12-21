@@ -108,7 +108,7 @@ private let big = CGSize(width: 2000, height: 1600)
     #expect(log == ["close", "reply"])
 }
 
-@Test func theDownloadButtonSaysWhatItDoesNow() {
+@MainActor @Test func theDownloadButtonSaysWhatItDoesNow() {
     #expect(FileDownloadCard.action(nil) == "Download")
     #expect(FileDownloadCard.action(.downloading(10)) == "Cancel download")
     #expect(FileDownloadCard.action(.failed("No network.")) == "Retry download")

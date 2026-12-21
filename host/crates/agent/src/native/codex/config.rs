@@ -17,7 +17,7 @@ pub const CUSTOM: &str = crate::modes::CODEX_CUSTOM;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Preset {
     pub id: &'static str,
-    name: &'static str,
+    pub name: &'static str,
     description: &'static str,
     /// `approvalPolicy`.
     pub approval: &'static str,
@@ -88,9 +88,13 @@ impl Preset {
         }
     }
 
-    /// `turn/start`'s `sandboxPolicy` for it: the one the thread `opened` with where it is of the same type, so the
-    /// writable folders and network access Codex's config gave it stay.
+    /// `turn/start`'s `sandboxPolicy` for it: none of Codex's own inside the app's sandbox (Seatbelt can't nest), else
+    /// the one the thread `opened` with where it is of the same type, so the writable folders and network access
+    /// Codex's config gave it stay.
     fn sandbox_policy(self, opened: &Value) -> Value {
+        if crate::footprint::outer_sandbox() {
+            return json!({"type": "dangerFullAccess"});
+        }
         if opened["type"] == self.policy_type() { opened.clone() } else { json!({"type": self.policy_type()}) }
     }
 }

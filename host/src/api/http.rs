@@ -67,10 +67,43 @@ fn authorized(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> bool {
         .unwrap_or_default();
     let local = is_loopback(peer.ip());
     let ok = local && crypto::ct_eq(given.as_bytes(), hub.token.as_bytes());
-    if local && !ok && !given.is_empty() {
+    // A sandboxed session's token is checked on its own (`sandbox_grant`).
+    if local && !ok && !given.is_empty() && crate::sandbox::check_token(&hub.token, given).is_none() {
         report_rejected_token(hub);
     }
     ok
+}
+
+/// The grant of a sandboxed session's token (`sandbox::token_for`), from this computer only.
+fn sandbox_grant(hub: &Hub, headers: &HeaderMap, peer: SocketAddr) -> Option<crate::sandbox::Grant> {
+    let given = headers.get("authorization")?.to_str().ok()?.strip_prefix("Bearer ")?;
+    is_loopback(peer.ip()).then(|| crate::sandbox::check_token(&hub.token, given)).flatten()
+}
+
+/// `body` for `method` called with a sandboxed session's `grant`: only the calls its servers make, always as that
+/// session.
+fn scoped(hub: &Hub, grant: &crate::sandbox::Grant, method: &str, mut body: Value) -> Result<Value, ApiError> {
+    if !grant.allows(method) {
+        return Err(ApiError(StatusCode::FORBIDDEN, format!("a sandboxed session can't call {method}")));
+    }
+    if body.is_null() {
+        body = json!({});
+    }
+    let Some(fields) = body.as_object_mut() else {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "expected a JSON object".into()));
+    };
+    if crate::sandbox::Grant::names_connector(method) {
+        let id = fields.get("id").and_then(Value::as_str).unwrap_or_default();
+        let bot = hub.store.bot(&grant.bot).ok().flatten().filter(|row| !row.deleted);
+        if !bot.is_some_and(|row| row.config.connectors.iter().any(|own| own == id)) {
+            return Err(ApiError(
+                StatusCode::FORBIDDEN,
+                "a sandboxed session can't use a connector its bot lacks".into(),
+            ));
+        }
+    }
+    fields.insert("botId".into(), grant.bot.clone().into());
+    Ok(body)
 }
 
 /// A program on this computer sent a token this host doesn't hold: most often another user's Codync on the same
@@ -160,13 +193,19 @@ async fn command(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     // The token is checked before the body is even looked at.
-    if !authorized(&hub, &headers, peer) {
-        return Err(unauthorized());
-    }
+    let sandboxed = if authorized(&hub, &headers, peer) {
+        None
+    } else {
+        Some(sandbox_grant(&hub, &headers, peer).ok_or_else(unauthorized)?)
+    };
     let body = if body.is_empty() {
         Value::Null
     } else {
         serde_json::from_slice(&body).map_err(|e| ApiError(StatusCode::BAD_REQUEST, format!("invalid JSON: {e}")))?
+    };
+    let body = match sandboxed {
+        Some(grant) => scoped(&hub, &grant, &method, body)?,
+        None => body,
     };
     dispatch(&hub, &Caller::Local, &method, body).await.map(Json).map_err(|e| {
         let (status, message) = error_status(&e);
@@ -314,6 +353,43 @@ impl From<crate::routines::hooks::Refused> for ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_threads_token_reaches_the_host_only_as_that_thread() {
+        use crate::sandbox::{Grant, GrantKind};
+        let (hub, dir) = temp_hub();
+        let scoped = |grant: &Grant, method: &str, body| scoped(&hub, grant, method, body);
+        let grant = Grant { bot: "thread-1".into(), kind: GrantKind::App };
+        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules", "setBotSandbox"] {
+            let refused = scoped(&grant, method, json!({})).err().map(|e| e.0);
+            assert_eq!(refused, Some(StatusCode::FORBIDDEN), "{method}");
+        }
+        let body = scoped(&grant, "chatCall", json!({"botId": "b1", "name": "send_message"})).ok().unwrap();
+        assert_eq!(body["botId"], "thread-1", "never as another bot");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_sandboxed_bots_token_reaches_its_own_connectors_only_and_never_its_settings() {
+        use crate::sandbox::{Grant, GrantKind};
+        let (hub, dir) = temp_hub();
+        let mut bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
+        bot.connectors = vec!["mine".into()];
+        hub.store.save_bot(&bot).expect("saved");
+        let grant = Grant { bot: "b1".into(), kind: GrantKind::Bot };
+        let status = |method: &str, body| scoped(&hub, &grant, method, body).err().map(|e| e.0);
+        for method in ["connectorRuntime", "connectorTarget", "connectorHealth", "connectorFailed", "connectorRan"] {
+            assert_eq!(status(method, json!({"id": "mine"})), None, "{method}");
+            assert_eq!(status(method, json!({"id": "another"})), Some(StatusCode::FORBIDDEN), "{method}");
+            assert_eq!(status(method, json!({})), Some(StatusCode::FORBIDDEN), "{method}");
+        }
+        for method in ["setBotSandbox", "updateBot", "createBot", "deleteBot", "startDevServer", "setAgentEnv", "send"]
+        {
+            assert_eq!(status(method, json!({})), Some(StatusCode::FORBIDDEN), "{method}");
+        }
+        assert_eq!(status("manageCall", json!({"name": "list_team"})), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     /// A hub on an in-memory store, with its identity in a temp folder the test removes.
     fn temp_hub() -> (Arc<Hub>, std::path::PathBuf) {

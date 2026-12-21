@@ -1,5 +1,5 @@
 {
-  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry.",
+  "$comment": "Agents the upstream check (check.mjs) runs. A registry adapter keeps the version it last passed: raise it after a green run on its new version. registry: false marks an agent Codync runs from its installed CLI, which runs every day. server: for an agent that runs either on its installed CLI or on its registry build, the one this entry checks (cli or registry; registry replaces the CLI with one too old to run, agents.mjs), and the check fails when the other one ran. mode: the bot mode in which its shell tool asks first. known: scenario -> { reason: why the agent doesn't pass it yet, naming its row on the agent's docs/upstream-agents page; match: a regex of the failure it expects }; that failure doesn't fail the check (any other failure of the scenario does), and a pass says to drop the entry. real: an agent aimock can't stand in for (no mock: its scenarios marked real make real model turns on a paid account, pinned to the cheapest model in model); it runs only when --only names it, in the workflow's own job that alone holds its key (the env var named by key, kept from the job's environment; renew says what to do when it is missing or refused).",
   "agents": {
     "claude": {
       "backend": "claude",
@@ -13,25 +13,35 @@
     },
     "github-copilot-cli": {
       "backend": "copilot",
-      "version": "1.0.114",
-      "mode": "auto"
+      "version": "1.0.129",
+      "mode": "auto",
+      "known": {
+        "stop-early": {
+          "reason": "copilot --acp sometimes holds a cancel written right after the prompt until the model's first answer has streamed out (1.0.125 to 1.0.129), so the host's kill ends the turn, a row of docs/upstream-agents/copilot.md",
+          "match": "s to end \\(the host's kill, not the agent\\)"
+        }
+      }
     },
     "pi-acp": {
       "backend": "pi",
-      "version": "0.0.35"
+      "version": "0.0.36"
     },
     "opencode": {
       "backend": "opencode",
-      "version": "2.4.1",
+      "version": "2.6.5",
       "mode": "build"
     },
     "grok-build": {
       "backend": "grok",
-      "version": "1.0.107",
+      "version": "1.0.117",
       "known": {
         "mcp": {
           "reason": "Codync's MCP tools sit behind Grok's own search_tool / use_tool, not in the model's tool list by name, a row of docs/upstream-agents/grok-build.md",
           "match": "no /read_memory\\$/u tool among"
+        },
+        "plan": {
+          "reason": "the sandbox refuses the write (Read-only file system), but save_plan sits behind Grok's own search_tool / use_tool like every Codync MCP tool, so the scripted model can't call it by name, a row of docs/upstream-agents/grok-build.md",
+          "match": "^the plan thread ended \\w+ without a plan: .*no /save_plan\\$/u tool among"
         }
       }
     },
@@ -62,8 +72,8 @@
       "mode": "default",
       "known": {
         "mcp": {
-          "reason": "Codync's MCP tools sit behind Antigravity's own call_mcp_tool, not in the model's tool list by name, a row of docs/upstream-agents/antigravity.md",
-          "match": "no /read_memory\\$/u tool among"
+          "reason": "the check calls Codync's MCP tools through Antigravity's own call_mcp_tool, whose result Antigravity sends back in a model turn the mock reads as empty, so the memory never reaches the scripted model, a row of docs/upstream-agents/antigravity.md",
+          "match": "the call didn.t bring the memory back: done without the memory: *(\\n|$)"
         },
         "stop-subagent": {
           "reason": "the registry build is agy itself since 1.5.29, and agy acp never runs the subagent's command, so the stop has nothing to stop, a row of docs/upstream-agents/antigravity.md",
@@ -87,6 +97,47 @@
     "hermes": {
       "backend": "hermes",
       "registry": false
+    },
+    "gemini": {
+      "backend": "gemini",
+      "version": "0.74.1",
+      "mode": "default"
+    },
+    "qwen-code": {
+      "backend": "qwen",
+      "version": "0.30.8",
+      "mode": "default"
+    },
+    "kilo": {
+      "backend": "kilo",
+      "version": "7.8.32"
+    },
+    "goose": {
+      "backend": "goose",
+      "version": "1.64.0"
+    },
+    "kimi-code": {
+      "backend": "kimi",
+      "registry": false
+    },
+    "cline": {
+      "backend": "cline",
+      "version": "3.0.77",
+      "known": {
+        "mcp": {
+          "reason": "Codync's MCP tools never reach the model's tool list in Cline's ACP sessions (run in its hub), a row of docs/upstream-agents/cline.md",
+          "match": "no /read_memory\\$/u tool among"
+        }
+      }
+    },
+    "cursor": {
+      "backend": "cursor",
+      "registry": false,
+      "real": true,
+      "model": "gpt-5.4-nano",
+      "$model": "the cheapest of the models Cursor offers this account (CI run 50224336793 listed them; nano is OpenAI's lowest-price tier, below the flash and mini ones): never default (auto) or a bigger model, as every turn is paid",
+      "key": "CURSOR_API_KEY",
+      "renew": "renew CURSOR_API_KEY (Grok Build key, dashboard grok.com/dashboard) in the agent-upstream GitHub environment"
     }
   }
 }

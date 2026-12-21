@@ -6,6 +6,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Computer
 import com.codync.android.core.Entry
 import com.codync.android.core.InstalledSkill
+import com.codync.android.core.PlanUnavailable
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.*
@@ -15,6 +16,14 @@ class SlashCommandsTest {
     /** Codync's skill [id], as the list shows it. */
     private fun skill(id: String) = SlashCommand(id, "book.pages", id, "", id)
     private val plan = SlashCommand("plan", "list.bullet.clipboard", "Plan", "")
+
+    @Test fun `side question says why where no OS sandbox holds the bot`() {
+        val why = "Side questions run in the OS sandbox, which can't hold this bot's agent here: no sandbox."
+        val open = SlashCommands.list(Bot("b", "Bot"), "side", emptyList()).first { it.name == "side" }
+        assertEquals("Ask one question about the chat so far, read only, without a new turn", open.detail)
+        val held = SlashCommands.list(Bot("b", "Bot", sideUnavailable = why), "side", emptyList()).first { it.name == "side" }
+        assertEquals("the host's words, as on every client", why, held.detail)
+    }
 
     @Test fun `only a leading slash word lists commands and the bot's skills`() {
         assertEquals("ne", SlashCommands.query("/ne"))
@@ -39,6 +48,15 @@ class SlashCommandsTest {
         assertEquals(listOf("plan"), SlashCommands.list(bot, "pl", emptyList(), planThreads = true).map { it.name })
         assertTrue("a group opens none", SlashCommands.list(Bot("g", "Team", kind = "group"), "", emptyList(), planThreads = true).none { it.name == "plan" })
         assertTrue("no skill mid-text", SlashCommands.list(bot, "pl", emptyList(), place = SlashPlace.MidText, planThreads = true).isEmpty())
+    }
+
+    @Test fun `plan stays listed but says so where the chat opens no plan thread`() {
+        val held = Bot("b", "Bot", planUnavailable = PlanUnavailable("computer", "Plan mode isn't available here: no sandbox."))
+        val plan = SlashCommands.list(held, "plan", emptyList(), planThreads = true).single()
+        assertEquals(SlashCommands.HELD_BACK_PLAN, plan)
+        assertEquals("Not available here", plan.detail)
+        assertEquals("a bare /plan says why rather than going out", SlashCommands.HELD_BACK_PLAN, SlashCommands.builtIn(held, "/plan", planThreads = true))
+        assertEquals(SlashCommands.PLAN_COMMAND, SlashCommands.list(Bot("b", "Bot"), "plan", emptyList(), planThreads = true).single())
     }
 
     @Test fun `a thread lists the skills and the agent's commands, not Codync's own, and its bubbles draw them`() {
@@ -179,7 +197,8 @@ class SlashCommandsTest {
 
     @Test fun `backspace at the end of a capsule takes the whole command`() {
         val commands = listOf(skill("pdf"), SlashCommand("tidy", "doc.text", "tidy", "", "tidy", agent = "claude"), plan)
-        fun deleted(old: String, new: String, later: Boolean = true) = SlashCommands.wholeCommandDeleted(old, new, commands, later)
+        fun deleted(old: String, new: String, later: Boolean = true) = SlashCommands.wholeCommandDeleted(old, new, null, commands, later)
+        fun at(old: String, new: String, caret: Int) = SlashCommands.wholeCommandDeleted(old, new, caret, commands, later = true)
         assertEquals("merge  now" to 6, deleted("merge /pdf now", "merge /pd now"))
         assertEquals("merge " to 6, deleted("merge /pdf", "merge /pd"))
         assertEquals("a leading one too", " merge" to 0, deleted("/pdf merge", "/pd merge"))
@@ -193,6 +212,16 @@ class SlashCommandsTest {
         assertNull("after an unknown command, no capsule", deleted("/compact /pdf", "/compact /pd"))
         assertNull("an older host: only a leading one", deleted("x /pdf", "x /pd", later = false))
         assertEquals(" x" to 0, deleted("/pdf x", "/pd x", later = false))
+        assertEquals("its space and its end in one change: two quick backspaces", "" to 0, deleted("/pdf ", "/pd"))
+        assertEquals("merge now" to 6, deleted("merge /pdf now", "merge /pdnow"))
+        assertNull("the whole word already gone", deleted("merge /pdf now", "merge now"))
+        assertEquals("the next word starting with its last character", "foo" to 0, deleted("/pdf foo", "/pdfoo"))
+        assertEquals("merge fix" to 6, deleted("merge /pdf fix", "merge /pdfix"))
+        assertEquals("the caret where the run started", "" to 0, at("/pdf ", "/pd", 3))
+        assertEquals("foo" to 0, at("/pdf foo", "/pdfoo", 3))
+        assertNull("the word after it backspaced: the capsule stays", at("/pdf f", "/pdf", 4))
+        assertNull("` f` backspaced after the capsule, not its end", at("/pdf foo", "/pdfoo", 4))
+        assertNull("the second one selected and deleted: the first stays", at("/pdf /pdf", "/pdf", 4))
     }
 
     @Test fun `mid-text lists the agent's own skills under its heading, never its other commands`() {

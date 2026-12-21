@@ -1,12 +1,13 @@
 //! The hourly look at a box that still holds work, for what no event said: a dispatcher pass that couldn't save,
 //! a thread whose end never arrived. It runs in the host alone and wakes no agent unless something is lost.
 
-use super::dispatch::{self, ThreadState};
+use super::dispatch::{self, Standing, ThreadState};
 use super::worktree;
 use super::{Failure, Outcome, Status, close, end_claimed, tasks};
 use crate::LockExt;
 use crate::analytics::errors::host_error;
 use crate::hub::Hub;
+use crate::store::BotConfig;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,8 +46,11 @@ pub(super) fn arm(hub: &Arc<Hub>, bot: &str) {
 /// restart), a kept worktree goes once the user merged it, and the dispatcher takes a pass, which sets the next look
 /// if work is left.
 pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
-    if hub.store.bot(bot).ok().flatten().is_none_or(|row| row.deleted) {
-        return;
+    let Some(cfg) = hub.store.bot(bot).ok().flatten().filter(|row| !row.deleted).map(|row| row.config) else { return };
+    let late = overlooked(hub, &cfg);
+    if late > 0 {
+        tracing::warn!(bot, late, "work that could start waited for the hourly look");
+        crate::analytics::work_started_late(hub, late);
     }
     let lost = tasks::change(hub, bot, |tasks| {
         let kept = worktree::kept(tasks);
@@ -62,8 +66,6 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
             .filter_map(|thread| {
                 tracing::warn!(bot, thread, "a thread stopped without ending its task");
                 super::phase::invalid(hub, thread, "sweep");
-                // One set aside to start again never reaches `task_over`.
-                super::peer::gone(hub, thread);
                 end_claimed(tasks, thread, Outcome::Failed(Failure::Lost, LOST.into()))
             })
             .collect::<Vec<_>>();
@@ -79,9 +81,18 @@ pub(super) fn sweep(hub: &Arc<Hub>, bot: &str) {
                 worktree::settle_then(hub, bot, &task, worktree, None, move |hub| dispatch::dispatch(hub, &owner));
             }
         }
-        Err(error) => host_error!(hub, "couldn't look a bot's work over", bot, error = format!("{error:#}")),
+        Err(error) => host_error!(hub, "couldn't look a bot's work over", error: &error, bot),
     }
     dispatch::dispatch(hub, bot);
+}
+
+/// How many of `bot`'s waiting tasks could start now. The pass at the end of the turn they waited for should have
+/// started them: it missed them, a bug. One held back for usage only waited for the limit to reset.
+fn overlooked(hub: &Hub, cfg: &BotConfig) -> usize {
+    let tasks = tasks::load(&hub.store, &cfg.id);
+    let usage = |id: &str| tasks.iter().any(|i| i.id == id && i.usage_held);
+    let could = |standing: &Standing| !matches!(standing, Standing::Wait(_));
+    dispatch::standings_now(hub, cfg, &tasks).iter().filter(|(id, standing)| could(standing) && !usage(id)).count()
 }
 
 /// Whether nothing of `thread` runs: no turn of its (however long and quiet a running one is), none its actor is
@@ -99,6 +110,24 @@ mod tests {
     use super::*;
     use crate::chat::calls::context::tests::{bot, hub};
     use serde_json::json;
+
+    #[test]
+    fn work_the_look_finds_ready_to_start_was_overlooked_unless_it_waited_for_usage() {
+        let hub = hub();
+        let cfg = bot("b1", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let save = |held: bool| {
+            let task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "waiting", "order": 1,
+                "createdAt": 0, "usageHeld": held});
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([task]).to_string()).expect("saved");
+        };
+        save(true);
+        assert_eq!(overlooked(&hub, &cfg), 0);
+        save(false);
+        assert_eq!(overlooked(&hub, &cfg), 1);
+        hub.set_runtime("b1", |rt| rt.status = crate::hub::BotStatus::Working);
+        assert_eq!(overlooked(&hub, &cfg), 0, "it waits for the chat's turn");
+    }
 
     #[test]
     fn a_working_task_whose_thread_is_gone_waits_again_once_then_fails() {

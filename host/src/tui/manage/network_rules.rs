@@ -7,7 +7,9 @@ use serde_json::{Value, json};
 
 use super::super::app::{App, cycle};
 use super::super::l10n::{fill, tr};
+use super::mcp_access::step_level;
 use super::network::{NetReply, NetworkSheet, Step};
+use crate::access::Level;
 
 const ANY: &str = "*";
 
@@ -138,6 +140,22 @@ impl NetworkSheet {
         Some(serde_json::from_value(session["levels"].clone()).unwrap_or_else(|_| vec![Access::Allow, Access::Deny]))
     }
 
+    /// What a computer no rule matches gets in this network, where the host lets it change: its group of the access rules
+    /// (`defaultAccess`, `defaultLevel`, `levels`), the last row of the list.
+    pub fn network_default(&self) -> Option<&Value> {
+        let groups = self.view.as_ref()?["accessRules"].as_array()?;
+        groups.iter().find(|g| g["kind"] == "computer" && g["network"] == self.id() && g["defaultLevel"].is_string())
+    }
+
+    /// Moves the default one step, or puts it back (`None`): the level to save.
+    fn default_after(&self, by: Option<i8>) -> Option<Value> {
+        let group = self.network_default()?;
+        let Some(by) = by else { return Some(group["defaultLevel"].clone()) };
+        let levels: Vec<Level> =
+            serde_json::from_value(group["levels"].clone()).ok().filter(|l: &Vec<_>| !l.is_empty())?;
+        Some(json!(step_level(group["defaultAccess"].as_str().unwrap_or_default(), by, &levels)))
+    }
+
     /// How a rule reads: "Deny: any bot on laptop → any bot here".
     pub fn rule_text(&self, rule: &Value) -> String {
         let (computer, agent) = (s(rule, "fromComputer"), s(rule, "fromAgent"));
@@ -182,8 +200,22 @@ impl App {
     /// Keys over the rules list: `n` adds one, `x` deletes, `K`/`J` move the picked one.
     pub(super) fn rules_key(&mut self, n: &mut NetworkSheet, at: usize, k: KeyEvent) -> Step {
         let mut rules: Vec<Value> = n.rules().to_vec();
-        let last = rules.len().saturating_sub(1);
+        // The default is the row after the last rule.
+        let on_default = at >= rules.len() && n.network_default().is_some();
+        let last = if n.network_default().is_some() { rules.len() } else { rules.len().saturating_sub(1) };
         match k.code {
+            KeyCode::Left | KeyCode::Right | KeyCode::Char('h' | 'l' | 'd') if on_default => {
+                let by = match k.code {
+                    KeyCode::Char('d') => None,
+                    KeyCode::Right | KeyCode::Char('l') => Some(1),
+                    _ => Some(-1),
+                };
+                if let Some(level) = n.default_after(by).filter(|_| !n.busy) {
+                    n.busy = true;
+                    self.net("setNetworkRules", json!({"network": n.id(), "defaultAccess": level}), NetReply::View);
+                }
+                return Step::Rules(at);
+            }
             KeyCode::Esc | KeyCode::Char('q' | 'w') => return Step::List,
             KeyCode::Down | KeyCode::Char('j') => return Step::Rules((at + 1).min(last)),
             KeyCode::Up | KeyCode::Char('k') => return Step::Rules(at.saturating_sub(1)),
@@ -192,7 +224,7 @@ impl App {
                 rules.remove(at);
             }
             KeyCode::Char('K') if at > 0 && at < rules.len() => rules.swap(at, at - 1),
-            KeyCode::Char('J') if at < last => rules.swap(at, at + 1),
+            KeyCode::Char('J') if at + 1 < rules.len() => rules.swap(at, at + 1),
             _ => return Step::Rules(at),
         }
         let moved = match k.code {
@@ -277,6 +309,26 @@ mod tests {
         assert_eq!(level("auto"), "Auto: any bot on any computer → any bot here");
         assert_eq!(level("ask"), "Ask: any bot on any computer → any bot here");
         assert_eq!(level("later"), "Deny: any bot on any computer → any bot here", "never wider than it is");
+    }
+
+    #[tokio::test]
+    async fn the_default_is_the_last_row_and_only_its_keys_change_it() {
+        let mut app = test_app();
+        let mut n = owner();
+        assert!(n.network_default().is_none(), "an older host says it in the footer");
+        let id = n.id();
+        n.view.as_mut().unwrap()["accessRules"] = json!([{
+            "kind": "computer", "network": id, "levels": ["deny", "ask", "auto", "allow"],
+            "defaultAccess": "ask", "defaultLevel": "auto", "rows": [],
+        }]);
+        assert_eq!(n.default_after(Some(1)), Some(json!("auto")));
+        assert_eq!(n.default_after(Some(-1)), Some(json!("deny")));
+        assert_eq!(n.default_after(None), Some(json!("auto")));
+        let at = n.rules().len();
+        assert!(matches!(app.rules_key(&mut n, at, key(KeyCode::Char('x'))), Step::Rules(_)));
+        assert!(!n.busy, "the default is never deleted");
+        assert!(matches!(app.rules_key(&mut n, at, key(KeyCode::Char('d'))), Step::Rules(i) if i == at));
+        assert!(n.busy, "saved");
     }
 
     #[tokio::test]

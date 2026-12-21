@@ -38,7 +38,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let removed = crate::market::vault::reset(hub.clone()).await?;
             crate::agent::login_profiles::keys::forget_all(&hub.store)?;
             crate::market::agent_sign_in::refresh(hub).await;
-            json!({"removed": removed, "backends": agents(hub)})
+            json!({"removed": removed, "backends": agents(hub).await?})
         }
         "setVoiceServer" => {
             let provider = crate::voice::Provider::parse(str_arg(&b, "provider")?)?;
@@ -88,7 +88,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 "os": std::env::consts::OS,
                 "device": crate::remote::managed::computer_device(&hub.store).await?,
                 "home": dirs::home_dir().map(|p| p.to_string_lossy().into_owned()),
-                "backends": agents(hub),
+                "backends": agents(hub).await?,
                 // Installs running on their own (or just ended), so the agent list shows them.
                 "agentSetups": hub.terms.setups(),
                 "icons": icons.icons,
@@ -144,6 +144,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             // `notificationLevel`.
             hello["notificationLevels"] = true.into();
             hello["threadAgent"] = true.into();
+            // Bots have a Sandbox setting (`sandbox`, `setBotSandbox`): what this computer's kernel can enforce.
+            hello["sandbox"] = tokio::task::spawn_blocking(crate::sandbox::support_wire).await?;
             // `exportBots` writes this computer's bots to a file Import bots… reads.
             hello["botExport"] = true.into();
             // The user may rename their threads (`renameWork`); a thread's work row carries how full its context is
@@ -173,14 +175,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "refreshBackends" => {
             crate::agent::refresh_search_path(hub).await?;
             crate::market::agent_sign_in::refresh(hub).await;
-            json!({"backends": agents(hub)})
+            json!({"backends": agents(hub).await?})
         }
         // A new login profile for an agent, not signed in yet: `kind` is `account` (its sign-in follows:
         // `agentSetup` or `agentAuthenticate` with it) or `apiKey` (`setLoginProfileKeys` gives it its keys).
         "addLoginProfile" => {
             let kind = crate::agent::login_profiles::Kind::parse(&b["kind"])?;
             let profile = crate::agent::login_profiles::add(&hub.store, str_arg(&b, "backend")?, kind).await?;
-            json!({"loginProfile": profile, "backends": agents(hub)})
+            json!({"loginProfile": profile, "backends": agents(hub).await?})
         }
         // The user's name for a login profile, or with no `loginProfile` for the agent's default one; empty clears it.
         "renameLoginProfile" => {
@@ -188,7 +190,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let profile = b["loginProfile"].as_str();
             crate::agent::login_profiles::rename(&hub.store, str_arg(&b, "backend")?, profile, name)?;
             usage::login_profiles_changed(hub);
-            json!({"backends": agents(hub)})
+            json!({"backends": agents(hub).await?})
         }
         // An API key profile's variables: `vars` typed by the user (an empty value removes one), and `import`, names
         // whose values the host reads from the login shell now. Values never come back.
@@ -201,7 +203,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             };
             let id = str_arg(&b, "loginProfile")?;
             let mut status = crate::market::agent_sign_in::set_keys(hub, id, typed, &import).await?;
-            status["backends"] = agents(hub).into();
+            status["backends"] = agents(hub).await?.into();
             status
         }
         // The names (never the values) of the login shell's variables an API key profile can import.
@@ -209,7 +211,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "removeLoginProfile" => {
             crate::agent::login_profiles::remove(hub, str_arg(&b, "loginProfile")?).await?;
             usage::login_profiles_changed(hub);
-            json!({"backends": agents(hub)})
+            json!({"backends": agents(hub).await?})
         }
         "usage" => {
             if b["refresh"].as_bool().unwrap_or(false) {
@@ -256,12 +258,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let (cols, rows) = term_size(&b);
             // Node.js belongs to the computer, not to one agent.
             let backend = if step == crate::agent::term::Step::Node { "" } else { str_arg(&b, "backend")? };
+            let mode = crate::agent::term::LoginMode::asked(caller, &b);
             let term = match b["loginProfile"].as_str().filter(|_| step == crate::agent::term::Step::Login) {
                 Some(id) => {
-                    let command = crate::agent::login_profiles::login_command(&hub.store, id).await?;
-                    hub.terms.sign_in_account(backend, id, &command, cols, rows)?
+                    let command = crate::agent::login_profiles::login_command(&hub.store, id, mode).await?;
+                    hub.terms.sign_in_account(backend, id, mode, &command, (cols, rows))?
                 }
-                None => hub.terms.start(backend, step, b["method"].as_str(), cols, rows).await?,
+                None => hub.terms.start(backend, step, b["method"].as_str(), mode, (cols, rows)).await?,
             };
             json!({"term": term})
         }
@@ -297,14 +300,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "agentAuth" if b["loginProfile"].is_string() => {
             let id = str_arg(&b, "loginProfile")?;
             let mut status = crate::market::agent_sign_in::check_login_profile(hub, id).await?;
-            status["backends"] = agents(hub).into();
+            status["backends"] = agents(hub).await?.into();
             status
         }
         // An account login profile whose agent signs itself in (a browser on this computer): the same answer once
         // it's done.
         "agentAuthenticate" if b["loginProfile"].is_string() => {
             let mut status = crate::market::agent_sign_in::sign_in_account(hub, str_arg(&b, "loginProfile")?).await?;
-            status["backends"] = agents(hub).into();
+            status["backends"] = agents(hub).await?.into();
             status
         }
         "agentAuth" | "agentAuthenticate" | "setAgentEnv" => {
@@ -317,6 +320,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                     crate::agent::auth::set_env(&hub.store, backend, vars).await?
                 }
             };
+            if method != "agentAuth" {
+                crate::agent::fallback::given_keys(hub, backend, None);
+            }
             // Chats that asked the user to sign in get their messages answered now.
             if status["signedIn"] == true {
                 crate::market::agent_sign_in::agent_signed_in(hub, backend)?;
@@ -411,7 +417,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.screen.set_enabled(&hub.store, b["enabled"].as_bool().unwrap_or(false)).await?;
             hub.screen.state()
         }
-        "computerTools" => crate::screen::computer_tools(hub, b["botId"].as_str().unwrap_or_default()).await,
+        "computerTools" => crate::screen::computer_tools(hub).await,
         "computerCall" => {
             let args = b.get("arguments").filter(|a| a.is_object()).cloned().unwrap_or_else(|| json!({}));
             crate::screen::computer(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, args).await?
@@ -421,11 +427,11 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
 }
 
 /// The agents this computer can run, each with its login profiles.
-fn agents(hub: &Hub) -> Vec<Value> {
-    let mut agents = backends::list();
+async fn agents(hub: &Hub) -> Result<Vec<Value>> {
+    let mut agents = backends::list_async().await?;
     crate::agent::login_profiles::annotate(&hub.store, &mut agents);
     crate::agent::mcp_status::annotate(&mut agents);
-    agents
+    Ok(agents)
 }
 
 pub(super) fn term_size(b: &Value) -> (u16, u16) {

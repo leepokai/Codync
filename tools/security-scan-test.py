@@ -25,6 +25,15 @@ f = lambda where, message: mod.finding("t", mod.HIGH, where, message)  # noqa: E
 key = lambda x: (x["where"].split(":")[0], x["message"])  # noqa: E731
 new = mod.new_only([f("a:9", "x"), f("a:12", "x"), f("b:1", "y")], [f("a:3", "x")], key)
 assert [x["where"] for x in new] == ["a:12", "b:1"], new
+# Semgrep's key holds the matched lines: a URL swapped for another in place is new, the same line moved is not.
+coded = lambda where, code: {**mod.finding("semgrep", mod.WARN, where, "New capability", "url"), "code": code}  # noqa: E731
+semgrep_key = lambda x: (x["rule"], x["where"].split(":")[0], x["message"], x["code"])  # noqa: E731
+new = mod.new_only([coded("a:5", 'u = "https://evil.dev"'), coded("a:9", 'v = "https://api.codync.dev"')],
+                   [coded("a:2", 'v = "https://api.codync.dev"'), coded("a:3", 'u = "https://api.codync.dev"')], semgrep_key)
+assert [x["where"] for x in new] == ["a:5"], new
+# A call over several lines whose first line stays: a changed argument below it is still new.
+new = mod.new_only([coded("a:4", 'run(\n["curl", url]\n)')], [coded("a:4", 'run(\n["git", "status"]\n)')], semgrep_key)
+assert [x["where"] for x in new] == ["a:4"], new
 
 # A config the base doesn't have yet falls back to the tool's defaults.
 assert mod.config_args("--config", pathlib.Path("/nonexistent")) == []
@@ -140,10 +149,36 @@ with tempfile.TemporaryDirectory() as repo:
     mod.subprocess.run = lambda args, **kw: real_run([str(fake), *args[1:]], **kw) if args[0] == "semgrep" else real_run(args, **kw)
     try:
         problems = []
-        assert mod.semgrep(repo, problems) == []
+        assert mod.semgrep(repo, repo / "no-rules.yml", problems) == []
         assert [(x["where"], x["rule"]) for x in problems] == [("a.ts", "error")], problems
     finally:
         mod.subprocess.run = real_run
+
+    # Our capability rules come from the base's copy (CONFIGS) and run beside p/default; a base without them runs
+    # p/default alone. Each result carries the line it matched, read from the scanned tree.
+    (repo / "c.ts").write_text("const a = 1\nfetch('https://evil.dev')\nspawn(\n  'curl',\n)\n")
+    (repo / "semgrep.json").write_text(json.dumps({"errors": [], "results": [{
+        "check_id": "config.tools.semgrep.network-js", "path": "c.ts", "start": {"line": 2}, "end": {"line": 2},
+        "extra": {"message": "New capability, a network connection"}}, {
+        "check_id": "config.tools.semgrep.command-js", "path": "c.ts", "start": {"line": 3}, "end": {"line": 5},
+        "extra": {"message": "New capability, a command"}}]}))
+    seen = []
+    mod.subprocess.run = lambda args, **kw: (seen.append(args), real_run([str(fake), *args[1:]], **kw))[1] \
+        if args[0] == "semgrep" else real_run(args, **kw)
+    try:
+        rules = repo / "config" / "capabilities.yml"
+        rules.parent.mkdir()
+        rules.write_text("rules: []\n")
+        found = mod.semgrep(repo, rules, [])
+        mod.semgrep(repo, repo / "no-rules.yml", [])
+    finally:
+        mod.subprocess.run = real_run
+    assert [(x["where"], x["rule"], x["code"]) for x in found] == [
+        ("c.ts:2", "network-js", "fetch('https://evil.dev')"), ("c.ts:3", "command-js", "spawn(\n'curl',\n)")], found
+    configs = [[a for i, a in enumerate(args) if i and args[i - 1] == "--config"] for args in seen]
+    assert configs == [["p/default", str(rules)], ["p/default"]], configs
+    assert "tools/semgrep/capabilities.yml" in mod.CONFIGS
+    assert mod.matched_lines(repo, "c.ts", 9, 9) == "" and mod.matched_lines(repo, "gone.ts", 1, 1) == ""
 
     # osv-scanner always gets --config: the base's osv-scanner.toml, else an empty one, never the one the change puts
     # beside its lockfile (osv-scanner's own lookup), so a change can't ignore its own advisories.
@@ -169,5 +204,60 @@ with tempfile.TemporaryDirectory() as repo:
     broke = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name("security-scan.py")),
                             "--base", "no-such-rev", "--head", head], cwd=repo, capture_output=True, text=True)
     assert broke.returncode == 3, (broke.returncode, broke.stderr)
+
+# A pull request's scan leaves its result in the git folder, as canonical JSON the workflow can hash: the PR, its head,
+# the base commit and that branch on GitHub now, this script's blob and dev's, each tool's state, every finding with an id.
+with tempfile.TemporaryDirectory() as repo:
+    repo = pathlib.Path(repo)
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "dev")
+    (repo / "tools").mkdir()
+    (repo / "tools/security-scan.py").write_bytes(pathlib.Path(mod.__file__).read_bytes())
+    git("add", "-A")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "dev")
+    git("remote", "add", "origin", str(repo))
+    git("fetch", "-q", "origin", "dev")
+    dev = git("rev-parse", "dev")
+    cwd = os.getcwd()
+    os.chdir(repo)
+    try:
+        path = mod.result_path(7)
+        assert path == pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "codync-security-scan" / "pr-7.json", path
+        found = [mod.finding("gitleaks", mod.HIGH, "a.ts:3", "AWS key", "aws"), mod.finding("semgrep", mod.WARN, "b.ts", "did not finish: x", "error"),
+                 mod.finding("zizmor", mod.WARN, "-", "not installed", "missing"), mod.finding("semgrep", mod.WARN, "c.ts:1", "New capability", "url")]
+        found[3]["code"] = "fetch(x)"
+        result = mod.scan_result("7", "h" * 40, "m" * 40, "dev", dev, found, {"gitleaks": 0.1, "semgrep": 1.0}, 2)
+        assert (result["pr"], result["head"], result["base_branch"], result["base_commit"], result["base_live"]) == (7, "h" * 40, "dev", dev, dev), result
+        assert result["script"] == result["script_at_dev"], result
+        assert result["tools"] == {"gitleaks": "ran", "actionlint": "skipped", "zizmor": "missing", "semgrep": "partial", "osv-scanner": "skipped"}, result["tools"]
+        assert [f["id"] for f in result["findings"]] == ["S1", "S2", "S3", "S4"] and "code" not in result["findings"][3], result["findings"]
+        mod.write_result(path, {**result, "findings": [{**result["findings"][0], "message": "caf\u00e9"}]})
+        text = path.read_text()
+        assert text.isascii() and "\n" not in text and text.startswith('{"base_branch":"dev",'), text
+        assert json.loads(text)["findings"][0]["message"] == "caf\u00e9"
+        # The result names the commit the configs came from, not where origin/dev points by the end (another fetch
+        # may have moved it), so a scan on older configs reads as stale.
+        older = mod.scan_result("7", "h" * 40, "m" * 40, "dev", "o" * 40, [], {}, 0)
+        assert (older["base_commit"], older["base_live"]) == ("o" * 40, dev), older
+        # Each run writes its own partial file: one left by another scan of the same PR is neither used nor removed.
+        other = path.parent / "pr-7.partial"
+        other.write_text("another run")
+        mod.write_result(path, older)
+        assert json.loads(path.read_text())["base_commit"] == "o" * 40 and other.read_text() == "another run"
+        assert sorted(p.name for p in path.parent.iterdir()) == ["pr-7.json", "pr-7.partial"], list(path.parent.iterdir())
+        other.unlink()
+        # A scan that stops before its result (a head that moved off --head) leaves no file, not the last one.
+        mod.pull_request = lambda number, pinned: sys.exit(3)
+        try:
+            mod.main(["7", "--head", "x" * 40])
+            raise AssertionError("a moved head went on")
+        except SystemExit as stop:
+            assert stop.code == 3
+        assert not path.exists(), "an earlier result stayed behind"
+    finally:
+        os.chdir(cwd)
 
 print("security-scan: all checks passed")

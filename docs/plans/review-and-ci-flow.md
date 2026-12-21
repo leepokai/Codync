@@ -23,20 +23,21 @@ Decided 2026-12-12. The cloud review is built and described in
 5. If code changed, walk the affected flows again once the findings have settled.
 6. Docs, then merge.
 
-**Stop rule.** Done when verification finds no new real problem and CI is green. At most two rounds
-of review and fixes; the second looks only at the fixes. If a third is needed, stop, report to the
-maintainer and don't merge.
+**Stop rule.** Done when verification finds no new real problem and CI is green. No cap on rounds
+(2026-12-20, the maintainer: every real finding gets fixed); each round waits for every reviewer and
+pushes its fixes once ([one push a round](../guides/pr-loops.md#one-push-a-round)). A finding
+that needs a decision stops it and goes to the maintainer.
 
 **Fork pull requests** get no secrets, so they keep the local review, under the existing rule that
 outside code doesn't run on the maintainer's computer
 ([running outside code](../guides/security-check.md#running-outside-code)).
 
 **The Claude review** runs [Claude Code GitHub Actions](https://code.claude.com/docs/en/github-actions)
-with two accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKEN_FFA` on Mythos, then
-`CLAUDE_CODE_OAUTH_TOKEN_PERSONAL` on Fable: [the tokens](../reference/secrets.md)), so it
+with three accounts' subscription tokens tried in order (`CLAUDE_CODE_OAUTH_TOKEN_FFA` on Mythos, then
+`CLAUDE_CODE_OAUTH_TOKEN_PERSONAL` and `CLAUDE_CODE_OAUTH_TOKEN_PERSONAL_SCHOOL` on Fable: [the tokens](../reference/secrets.md)), so it
 uses Claude subscriptions instead of API billing. A public repository's workflow gets no secrets on a fork's pull request.
-Built: findings carry a severity and are ranked (P1, pre-existing, at most 3 nits), and a light change gets no Claude
-review; each P1 is checked on the settling agent's computer, by a test or a reproduction where it can run one
+Built: findings carry a severity and are ranked (P1, pre-existing, at most 3 nits, the nits only on the first review and
+as lines of its summary, never threads), later reviews post P1s only, and a light change gets no Claude review; each P1 is checked on the settling agent's computer, by a test or a reproduction where it can run one
 ([how](../guides/after-code-change.md#the-reviewers)). Not yet: parallel finders by angle for the full tier.
 
 **Not used: the hosted [Code Review](https://code.claude.com/docs/en/code-review).** It is for Team

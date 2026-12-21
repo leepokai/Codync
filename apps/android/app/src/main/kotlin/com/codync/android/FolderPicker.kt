@@ -19,9 +19,12 @@ import com.codync.android.core.folderName
 import com.codync.android.design.*
 import kotlinx.coroutines.launch
 
-/** Host-specific recent selections and browsing; never mixes paths from different computers. */
+/**
+ * Host-specific recent selections and browsing; never mixes paths from different computers. [computerRow] replaces the
+ * computer's own row (a new thread's, which picks another computer too).
+ */
 @Composable internal fun FolderPicker(start: String?, online: Boolean, computer: String,
-    load: suspend (String?) -> DirListing, select: suspend (String) -> String, pick: (String) -> Unit) {
+    load: suspend (String?) -> DirListing, select: suspend (String) -> String, computerRow: (@Composable () -> Unit)? = null, pick: (String) -> Unit) {
     val state = remember { WorkspacePickerState() }
     val scope = rememberCoroutineScope()
     val dismiss = LocalDismissModal.current
@@ -34,11 +37,7 @@ import kotlinx.coroutines.launch
         ModalHeader("Choose workspace")
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(tr("Your bot will work in this folder."), style = Type.subheadline, color = Palette.secondary)
-            Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Symbol("desktopcomputer", size = 18.dp)
-                Text(computer, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = Type.body)
-                Text(tr(if (online) "Connected" else "Disconnected"), style = Type.caption, color = Palette.secondary)
-            }
+            computerRow?.invoke() ?: ComputerLine(computer, tr(if (online) "Connected" else "Disconnected"))
             if (noRecent) FolderBrowse(!state.saving) { open(start) }
             if (state.mode == FolderMode.Browse) Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton("Recent workspaces", "chevron.left", enabled = !state.saving) { recent() }
@@ -124,5 +123,32 @@ import kotlinx.coroutines.launch
         Symbol("folder", size = 18.dp)
         Text(tr("Browse other folders"), Modifier.weight(1f), style = Type.body)
         Symbol("chevron.right", size = 12.dp)
+    }
+}
+
+/** The computer the folders are on: its symbol, [name] and [status]. */
+@Composable private fun ComputerLine(name: String, status: String) {
+    Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Symbol("desktopcomputer", size = 18.dp)
+        Text(name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = Type.body)
+        Text(status, style = Type.caption, color = Palette.secondary)
+    }
+}
+
+/**
+ * A new thread's computers (iOS `FolderPicker`'s computer rows, plan A.4): this bot's own computer ([own]) first, then
+ * the other computers that let it work in their files ([others]), the one whose folders show checked; [choose] takes
+ * one by name, null for its own.
+ */
+@Composable internal fun ComputerChooser(own: String, others: List<String>, picked: String?, choose: (String?) -> Unit) {
+    Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(16.dp)).padding(4.dp)) {
+        (listOf(null) + others).forEach { computer ->
+            Row(Modifier.fillMaxWidth().plainButton { choose(computer) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Symbol(if (computer == null) "desktopcomputer" else "network", size = 18.dp)
+                Text(computer ?: own, Modifier.weight(1f), style = Type.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (picked == computer) Symbol("checkmark", size = 16.dp, tint = Palette.accent)
+            }
+        }
     }
 }

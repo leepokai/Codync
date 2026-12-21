@@ -10,6 +10,8 @@ impl Hub {
     pub fn bot_json(&self, row: &BotRow) -> Value {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");
+        // What is in effect beside what the user chose (`sandbox::wire`).
+        v["sandbox"] = crate::sandbox::wire(&self.store, cfg);
         v["managedWorkspace"] = crate::agent::workspace::is_managed(cfg).into();
         // The bot editor's switch: a view of the bot's `cloud:* → <bot> deny` row.
         v["reachableByAssistants"] = crate::access::open_to_cloud(&crate::access::load(&self.store), cfg).into();
@@ -18,14 +20,26 @@ impl Hub {
         // Null where there is no switch to show.
         v["harnessMemory"] =
             (!cfg.is_group() && crate::agent::own_memory::switchable(cfg)).then_some(cfg.harness_memory).into();
+        // Null where there is no switch to show: an agent without its own session messaging to close.
+        v["agentMessaging"] = crate::agent::session_messaging::switchable(cfg).then_some(cfg.agent_messaging).into();
         // Null where Codync doesn't summarize the chat. The sizes it may take: none until the agent tells its window.
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
+        // *Compact while idle* sits beside it, and goes where it goes.
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg));
+        for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
+            v[key] = value;
+        }
+        // *Keep the cache warm*: only for agents that send pings of their own.
+        (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
+        if cfg.conversation.is_some() {
+            v["conversation"] = crate::chat::team::conversation::wire(self, cfg);
+        }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();
@@ -50,6 +64,10 @@ impl Hub {
             v["projectGitRepos"] = repos.into();
             // Whether the host can run git at all: without it a repository gets no worktrees either.
             v["gitInstalled"] = crate::git::installed().into();
+            // Why the chat offers no plan mode (`/plan`), where the OS sandbox can't hold its agent there.
+            v["planUnavailable"] = crate::chat::work::plan::unavailable_in_chat(&self.store, cfg)
+                .map(|u| json!({"reason": u.why, "text": crate::chat::work::plan::unavailable_message(&u)}))
+                .into();
         }
         let rt = if cfg.is_group() {
             // A group has no agent: Fast mode belongs to its members.
@@ -71,6 +89,9 @@ impl Hub {
         if !cfg.is_group() {
             // The commands of the agent the bot runs on now: a fallback's while it answers.
             v["agentCommands"] = json!(crate::agent::bot::agent_commands(&self.store, cfg, rt.agent(cfg)));
+            // Why side questions don't run for it on this computer (no OS sandbox holds its agent): every client shows
+            // it on `/side`. Absent where they run.
+            v["sideUnavailable"] = crate::chat::side::unavailable(&self.store, cfg).into();
             // How it stands to what shows it outside its chat (a Live Activity, an ongoing notification, a tray):
             // the chat's status with its work in the background, as the pushes say it.
             let (status, started_at) = crate::chat::work::outside(self, cfg, &rt);
@@ -132,6 +153,8 @@ mod tests {
 
         let claude = hub.bot_value_for_test("c");
         assert_eq!(claude["compaction"], 300_000);
+        assert_eq!(claude["idleCompaction"], true, "on unless the user turns it off");
+        assert_eq!(claude["idleCompactionVia"], "/compact", "Claude Code's own command");
         assert!(claude["compactionTokens"].is_null(), "no window reported yet");
         hub.store.kv_set("fallback.window.c.claude", "1000000").unwrap();
         assert_eq!(
@@ -141,6 +164,8 @@ mod tests {
 
         let gemini = hub.bot_value_for_test("g");
         assert!(gemini["compaction"].is_null() && gemini["compactionTokens"].is_null(), "not known to report its use");
+        assert!(gemini["idleCompaction"].is_null(), "shown only beside the threshold");
+        assert!(gemini["idleCompactionVia"].is_null(), "goes where the switch goes");
         hub.store.kv_set("fallback.window.g.codex", "200000").unwrap();
         assert!(hub.bot_value_for_test("g")["compaction"].is_null(), "a window another agent reported");
         hub.store.kv_set("fallback.window.g.gemini", "1000000").unwrap();

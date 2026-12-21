@@ -18,12 +18,6 @@ impl Level {
             Self::Allow => Access::Allow,
         }
     }
-
-    /// What a thread the user set up themselves (the agent's `mode`) is to these levels: one in the agent's default
-    /// mode is Ask; one in a mode picked for it is Allow.
-    pub fn of_setup(mode: Option<&str>) -> Self {
-        if mode.is_none() { Self::Ask } else { Self::Allow }
-    }
 }
 
 /// What a tool does, declared once per tool in [`class`]: what its caller must be allowed.
@@ -265,8 +259,6 @@ mod tests {
         let refused = within(Level::Allow, Level::Auto, "That thread").expect_err("refused");
         assert_eq!(refused.downcast_ref::<Refusal>().map(|r| r.code), Some(Code::ModeEscalationDenied));
         assert!(within(Level::Ask, Level::Auto, "x").is_ok());
-        assert_eq!(Level::of_setup(None), Level::Ask);
-        assert_eq!(Level::of_setup(Some("plan")), Level::Allow, "a mode it picked is the agent's own");
         assert_eq!(
             (Level::Ask.ceiling(), Level::Auto.ceiling(), Level::Allow.ceiling()),
             (Access::Ask, Access::Auto, Access::Allow)

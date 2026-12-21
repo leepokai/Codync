@@ -13,9 +13,10 @@ pub fn session_meta(append: &str, options: &Value) -> Value {
 /// The `_meta` of a throwaway job's session (dreaming, naming): `system` as its whole system prompt, no tools, no
 /// saved session and none of the user's settings but `env` (a login's `settings.json` env, which the adapter merges
 /// over its own environment: a gateway's address and token may be there), on `model` (`None`: Claude Code's default
-/// or the one picked after `session/new`).
+/// or the one picked after `session/new`). It drops what other sessions send it: a `-p` session takes them in too.
 pub fn job_meta(system: &str, env: Map<String, Value>, model: Option<String>) -> Value {
-    let mut options = json!({"tools": [], "persistSession": false, "settingSources": []});
+    let mut options = json!({"tools": [], "persistSession": false, "settingSources": [],
+        "settings": {"crossSessionInbound": "refuse"}});
     if let Some(model) = model {
         options["model"] = json!(model);
     }
@@ -25,8 +26,26 @@ pub fn job_meta(system: &str, env: Map<String, Value>, model: Option<String>) ->
     json!({"systemPrompt": system, "claudeCode": {"options": options}})
 }
 
+/// The `_meta` of a side question's session: [`job_meta`] with Claude Code's own tools (the session's permission mode
+/// says which ask), its own sandbox off, since the app's OS sandbox holds the whole process
+/// ([`crate::footprint::claude_sandbox_off`]), and its messaging with other sessions closed ([`refuse_peer_sessions`]).
+pub fn side_meta(system: &str, env: Map<String, Value>, model: Option<String>) -> Value {
+    let mut meta = job_meta(system, env, model);
+    let options = &mut meta["claudeCode"]["options"];
+    if let Some(options) = options.as_object_mut() {
+        options.remove("tools");
+    }
+    let mut settings = json!({});
+    crate::footprint::claude_sandbox_off(&mut settings);
+    refuse_peer_sessions(&mut settings);
+    options["settings"] = settings;
+    meta
+}
+
 /// Closes Claude Code's own messaging between separate sessions of one computer, in a session's `settings`: this one
-/// drops what other sessions send it and can't list them. Messaging its own subagents (`SendMessage`) stays.
+/// drops what other sessions send it and can't list them. `SendMessage` stays, since denying it also stops messaging
+/// the session's own subagents: it can still write to a session whose name it already knows (one the user named with
+/// `/rename` or `--name`), which drops it too when that session refuses.
 /// <https://code.claude.com/docs/en/cross-session-messaging#turn-off-cross-session-messaging>
 pub fn refuse_peer_sessions(settings: &mut Value) {
     settings["crossSessionInbound"] = "refuse".into();
@@ -82,6 +101,13 @@ pub fn background_tasks_meta() -> Value {
     json!({"jetbrains": {"air": {"version": 1, "capabilities": ["asyncTasks"]}}})
 }
 
+/// What `initialize`'s `clientCapabilities._meta` adds to hear only about the turns Claude begins by itself, between
+/// prompts ([`TaskKind::Turn`](crate::events::TaskKind::Turn)), and nothing of the work it runs in the background
+/// (Codync's own adapter).
+pub fn own_turns_meta() -> Value {
+    json!({"codync": {"ownTurns": true}})
+}
+
 /// Whether an `initialize` answer says the agent reports its background work ([`background_tasks_meta`]).
 pub(super) fn reports_tasks(init: &Value) -> bool {
     init["_meta"]["jetbrains"]["air"]["capabilities"].as_array().is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
@@ -90,6 +116,22 @@ pub(super) fn reports_tasks(init: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_side_session_keeps_claudes_tools_with_its_own_sandbox_off_and_nothing_kept() {
+        let meta = side_meta("Answer.", Map::new(), Some("haiku".into()));
+        let options = &meta["claudeCode"]["options"];
+        assert!(options.get("tools").is_none(), "its own tools: {options}");
+        assert_eq!(
+            options["settings"],
+            json!({"sandbox": {"enabled": false}, "crossSessionInbound": "refuse", "permissions": {"deny": ["ListAgents"]}})
+        );
+        assert_eq!((options["persistSession"].clone(), options["model"].clone()), (json!(false), json!("haiku")));
+        assert_eq!(options["settingSources"], json!([]));
+        let job = &job_meta("Answer.", Map::new(), None)["claudeCode"]["options"];
+        assert_eq!(job["tools"], json!([]), "jobs have none");
+        assert_eq!(job["settings"], json!({"crossSessionInbound": "refuse"}), "nor take in other sessions' messages");
+    }
 
     #[test]
     fn instructions_and_options_go_where_the_adapter_reads_them() {
@@ -110,16 +152,20 @@ mod tests {
     }
 
     #[test]
-    fn a_job_gets_no_tools_settings_or_saved_session_but_the_env_it_is_given() {
+    fn a_job_gets_no_tools_user_settings_or_saved_session_but_the_env_it_is_given() {
         let env = json!({"ANTHROPIC_BASE_URL": "http://gw"});
         let meta = job_meta("sys", env.as_object().cloned().expect("an object"), Some("gw-model".into()));
         assert_eq!(meta["systemPrompt"], "sys");
         assert_eq!(
             meta["claudeCode"]["options"],
-            json!({"tools": [], "persistSession": false, "settingSources": [], "model": "gw-model", "env": env})
+            json!({"tools": [], "persistSession": false, "settingSources": [], "model": "gw-model", "env": env,
+                "settings": {"crossSessionInbound": "refuse"}})
         );
         let plain = job_meta("sys", Map::new(), None);
-        assert_eq!(plain["claudeCode"]["options"], json!({"tools": [], "persistSession": false, "settingSources": []}));
+        assert_eq!(
+            plain["claudeCode"]["options"],
+            json!({"tools": [], "persistSession": false, "settingSources": [], "settings": {"crossSessionInbound": "refuse"}})
+        );
     }
 
     #[test]

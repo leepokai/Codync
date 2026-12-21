@@ -3,7 +3,7 @@ import { useListFlip } from '../lib/slide'
 import { alertAnalyticsKind } from '@shared/alerts'
 import type { WindowCommand } from '@shared/ipc'
 import { isSSHConnecting, showsChat as shouldShowChat } from '@shared/ssh-startup'
-import { detailMinWidth, frameInset, railWidth, sidebarMinWidth } from '@shared/chat-layout'
+import { sidebarMinWidth } from '@shared/chat-layout'
 import { draftOf, isGroup, type Bot, type BotDraft } from '@shared/models'
 import { isLive, type WorkTask } from '@shared/work'
 import { CharacterAvatar } from '../components/Avatar'
@@ -28,7 +28,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenBot, OpenExtensions, OpenThread, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, OpenNetwork, OpenThread, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -69,6 +69,7 @@ import { useTraySummary } from './tray-summary'
 import { useIslandSummary } from './island-summary'
 import { useSSH, useSSHAttachments } from './settings/ssh-model'
 import { useCloudAttachments } from '../store/cloud-attachments'
+import { fitSidebar, sidebarMax } from './sidebar-width'
 import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
@@ -279,15 +280,10 @@ function ChatSplitView() {
   useModels([...app.stores.values()])
 
   useEffect(() => {
-    const onResize = () => {
-      setWindowSize({ width: window.innerWidth, height: window.innerHeight })
-      setSidebarWidth(Math.min(prefs.sidebarWidth.get(), Math.max(sidebarMinWidth, window.innerWidth - railWidth - frameInset - detailMinWidth)))
-    }
-    // A window opened narrow starts with a list that fits it.
-    onResize()
+    const onResize = () => setWindowSize({ width: window.innerWidth, height: window.innerHeight })
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [setSidebarWidth])
+  }, [])
 
   const sheetHeight = Math.max(420, windowSize.height - 76)
   const stores = app.computers.map((c) => app.store(c.id)).filter((s): s is BotStore => !!s)
@@ -319,10 +315,14 @@ function ChatSplitView() {
     setPage('threads')
   }
   /** Task `taskId` of the bot `ref` names, on the Threads page. */
-  const openTask = useCallback((ref: BotRef, taskId: string) => {
-    setPicked({ ref, taskId })
-    setPage('threads')
-  }, [])
+  const openTask = useCallback(async (ref: BotRef, taskId: string) => {
+    const found = await app.store(ref.computerId)?.findThread(ref.botId, taskId) ?? false
+    if (found) {
+      setPicked({ ref, taskId })
+      setPage('threads')
+    }
+    return found
+  }, [app])
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -376,8 +376,9 @@ function ChatSplitView() {
     setExtensionsFocus(focus ? { ...focus } : null)
     setPage('extensions')
   }
+  const openNetwork = () => setPage('network')
 
-  const create = (kind: CreateTarget['kind']) => {
+  const create =(kind: CreateTarget['kind']) => {
     // The selected bot's computer if it's online, else this computer, else any online one.
     const target = firstAmong(onlineStores, [selectedStore, app.local])
     if (target) setCreating({ kind, computerId: target.computer.id })
@@ -501,11 +502,15 @@ function ChatSplitView() {
 
   // The list's edge drags its width; dragged most of the way shut, it folds away.
   const [resizing, setResizing] = useState(false)
-  const sidebarMax = Math.min(420, window.innerWidth - railWidth - frameInset - detailMinWidth)
+  // A narrow window shows the list narrower than the width the user chose, and only a drag changes that choice.
+  const listWidth = fitSidebar(sidebarWidth, windowSize.width)
+  const listMax = sidebarMax(windowSize.width)
   const resizeSidebar = (proposed: number) => {
     const hide = proposed < 120
     if (hide !== listHidden) setListHidden(hide)
-    if (!hide) setSidebarWidth(Math.min(Math.max(sidebarMinWidth, proposed), sidebarMax))
+    const next = Math.min(Math.max(sidebarMinWidth, proposed), listMax)
+    // Pushed against a narrow window's limit, the list doesn't move: the width chosen stays.
+    if (!hide && next !== listWidth) setSidebarWidth(next)
   }
 
   const errorMessage = app.errorMessage
@@ -540,7 +545,7 @@ function ChatSplitView() {
     )
   }
 
-  const width = listHidden ? 0 : sidebarWidth
+  const width = listHidden ? 0 : listWidth
   // The pages with a list beside their content: its title, its header's + (and the menu that + opens), and what its Search finds.
   const lists = {
     bots: {
@@ -620,6 +625,7 @@ function ChatSplitView() {
     <OpenExtensions.Provider value={openExtensions}>
     <OpenBot.Provider value={openBot}>
     <OpenThread.Provider value={openTask}>
+    <OpenNetwork.Provider value={openNetwork}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
@@ -634,7 +640,7 @@ function ChatSplitView() {
         <>
           <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
-            <div className="sidebar-content" style={{ width: sidebarWidth }}>
+            <div className="sidebar-content" style={{ width: listWidth }}>
               <div className="scroll-edge top sidebar-edge" />
               <div className="sidebar-header drag">
                 <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
@@ -682,7 +688,7 @@ function ChatSplitView() {
               )}
             </div>
           </aside>
-          <ResizeHandle label={tr('Resize sidebar')} width={width} min={0} max={sidebarMax} edge="trailing" onResize={resizeSidebar} onDragging={setResizing} />
+          <ResizeHandle label={tr('Resize sidebar')} width={width} min={0} max={listMax} edge="trailing" onResize={resizeSidebar} onDragging={setResizing} />
         </>
       ) : null}
       {/* The conversation stays as it is behind another page: its place, its open panel, a call under way. */}
@@ -785,6 +791,7 @@ function ChatSplitView() {
       <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
+    </OpenNetwork.Provider>
     </OpenThread.Provider>
     </OpenBot.Provider>
     </OpenExtensions.Provider>

@@ -1,14 +1,21 @@
 [package]
 name = "codync-sandbox"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Run a process tree under an OS sandbox: macOS Seatbelt, Linux bubblewrap or Landlock, Windows MXC; writable roots, locked and hidden paths"
 license = "Apache-2.0"
-repository = "https://github.com/leepokai/Codync"
+repository = "https://github.com/leepokai/codync-sandbox"
 readme = "README.md"
-# Not on crates.io yet: it ships inside codync-host until its API settles.
-publish = false
+keywords = ["sandbox", "seatbelt", "landlock", "bubblewrap", "security"]
+categories = ["os", "development-tools"]
+# The mirror's CI, not part of the package.
+exclude = [".github"]
+
+# Runs itself again inside the sandbox, so it has a `main` of its own.
+[[test]]
+name = "ports"
+harness = false
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
@@ -34,5 +41,34 @@ tracelogging = "=1.2.3"
 # The Windows escape tests hand the policy to a helper process (tests/escapes_windows.rs).
 serde_json = "1"
 
-[lints]
-workspace = true
+# Written out instead of inherited, so the crate also builds on its own (like codync-mem); the same as the host's.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_qualifications = "warn"
+
+[lints.clippy]
+# Pedantic lints that only count or guess and fire on correct code here: independent flags mirrored from JSON,
+# drawing code's x / y / w, hex colors, percentages from counts. Turned off, not silenced one by one.
+struct_excessive_bools = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+unreadable_literal = "allow"
+cast_precision_loss = "allow"
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "warn", priority = -1 }
+style = { level = "warn", priority = -1 }
+complexity = { level = "warn", priority = -1 }
+perf = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+module_name_repetitions = "allow"
+too_many_lines = "allow"
+unwrap_used = "warn"
+dbg_macro = "warn"
+# An `allow` says why, so a silenced lint is a decision, not an escape hatch.
+allow_attributes_without_reason = "warn"
+allow_attributes = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"

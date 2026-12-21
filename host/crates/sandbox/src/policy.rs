@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::env::EnvFilter;
 
 /// Whether the process tree may use the network.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Network {
     /// Unrestricted.
@@ -13,6 +13,11 @@ pub enum Network {
     On,
     /// No connections in or out (Linux 6.7+ blocks TCP only, see [`crate::probe`]).
     Off,
+    /// Connections out only to these TCP ports of this computer (127.0.0.1), where the caller runs a proxy; no UDP and
+    /// no name lookups. Where the kernel can't tell them from the rest ([`crate::ports_gap`]) a tree doesn't start.
+    /// Under bubblewrap only [`crate::exec`] sets them up, through [`crate::enter_relay`]; the tree has a loopback of its
+    /// own there, so what it listens on isn't reached from outside.
+    Ports(Vec<u16>),
 }
 
 /// The rules for one process tree. Everything is readable unless hidden; nothing is writable unless listed.
@@ -24,7 +29,8 @@ pub enum Network {
 pub struct Policy {
     /// Folders (or files) the tree may create, change and delete in.
     pub writable: Vec<PathBuf>,
-    /// Paths that stay read-only even inside a writable root, whether or not they exist yet.
+    /// Paths that stay read-only even inside a writable root, whether or not they exist yet. One that is a symlink
+    /// is locked both where it points and, but on Windows, as the link itself, which can't be replaced.
     pub locked: Vec<PathBuf>,
     /// Paths the tree can't read (nor write).
     pub hidden: Vec<PathBuf>,
@@ -33,6 +39,12 @@ pub struct Policy {
     pub network: Network,
     /// Environment variables dropped before the tree starts.
     pub env: EnvFilter,
+    /// Keeps the OS keyring in reach for a tree whose sign-in is in it. Only Linux under bubblewrap hides it (with the
+    /// session bus): there the tree gets the session's secret store and nothing else on the bus, through
+    /// `xdg-dbus-proxy`, which only [`crate::exec`] runs ([`crate::wrap`] refuses it there); [`crate::keyring_gap`]
+    /// says when that can't run. Where no proxy runs (Landlock; bubblewrap with no runtime folder) the tree reaches the
+    /// bus as it is, at an abstract address too.
+    pub keyring: bool,
 }
 
 impl Policy {
@@ -77,20 +89,40 @@ impl Policy {
         self
     }
 
+    /// Whether the tree may read `path` (symlinks resolved), by the most specific of `readable`, `writable` and
+    /// `hidden` that holds it; for a trusted program outside acting on a path the tree named.
+    pub fn reads(&self, path: &Path) -> bool {
+        let Ok(path) = resolve(path) else { return false };
+        let Ok(policy) = self.resolved() else { return false };
+        let open = policy.readable.iter().chain(&policy.writable).map(|p| (p, true));
+        let rules = open.chain(policy.hidden.iter().map(|p| (p, false)));
+        rules
+            .filter(|(rule, _)| path.starts_with(rule))
+            .max_by_key(|(rule, _)| rule.components().count())
+            .is_none_or(|(_, readable)| readable)
+    }
+
     /// The policy with every path absolute and symlinks resolved, as the kernel sees them
     /// (`/tmp` is `/private/tmp` on macOS). A path that doesn't exist yet keeps its missing tail.
     pub(crate) fn resolved(&self) -> Result<Self, crate::Error> {
         let all = |paths: &[PathBuf]| paths.iter().map(|p| resolve(p)).collect::<Result<Vec<_>, _>>();
+        let host = HOST_HIDDEN.iter().map(PathBuf::from).filter(|p| p.exists());
         Ok(Self {
             writable: dedup(all(&self.writable)?),
-            locked: dedup(all(&self.locked)?),
-            hidden: dedup(all(&self.hidden)?),
+            locked: dedup(all(&self.locked)?.into_iter().chain(links(&self.locked)?).collect()),
+            hidden: dedup(all(&self.hidden)?.into_iter().chain(host).collect()),
             readable: dedup(all(&self.readable)?),
-            network: self.network,
+            network: self.network.clone(),
             env: self.env.clone(),
+            keyring: self.keyring,
         })
     }
 }
+
+/// Hidden from every tree, where they exist: under WSL2, its bridge to Windows (`/run/WSL`, the sockets through which
+/// a Linux program starts a Windows one, outside any sandbox) and `WSLg`'s second view of the whole distribution
+/// (`/mnt/wslg/distro`, where every hidden path would be readable again), as Codex hides them.
+const HOST_HIDDEN: &[&str] = if cfg!(target_os = "linux") { &["/run/WSL", "/mnt/wslg/distro"] } else { &[] };
 
 /// The per-user temporary folders every process expects to write: `$TMPDIR` (`%TEMP%` on Windows), `/tmp`, and on
 /// macOS the user's `/var/folders/…` parent (it holds the user's cache folder `C` next to `T`).
@@ -110,6 +142,20 @@ pub fn temp_folders() -> Vec<PathBuf> {
         folders.push(PathBuf::from("/var/tmp"));
     }
     folders
+}
+
+/// Those of `paths` that are symlinks, each as the link itself: its folder resolved, its own name kept. None on
+/// Windows, where a link can't be put back ([`crate::Snapshot`] refuses one), so locking it would stop the start.
+fn links(paths: &[PathBuf]) -> Result<Vec<PathBuf>, crate::Error> {
+    if cfg!(windows) {
+        return Ok(Vec::new());
+    }
+    paths
+        .iter()
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()))
+        .filter_map(|path| Some((path.parent()?, path.file_name()?)))
+        .map(|(above, name)| Ok(resolve(above)?.join(name)))
+        .collect()
 }
 
 /// `path` made absolute with symlinks resolved; the part that doesn't exist yet is appended unchanged.
@@ -175,6 +221,17 @@ mod tests {
         assert_eq!(plain(PathBuf::from(r"\\?\C:\Users\me")), PathBuf::from(r"C:\Users\me"));
         assert_eq!(plain(PathBuf::from(r"\\?\UNC\server\share\a")), PathBuf::from(r"\\server\share\a"));
         assert_eq!(plain(PathBuf::from(r"\\?\Volume{x}\a")), PathBuf::from(r"\\?\Volume{x}\a"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_most_specific_rule_says_what_reads() {
+        let policy = Policy::default().hide("/codync-x").reveal("/codync-x/node").write("/codync-x/bots/a");
+        assert!(!policy.reads(Path::new("/codync-x/token")));
+        assert!(policy.reads(Path::new("/codync-x/node/bin/node")));
+        assert!(policy.reads(Path::new("/codync-x/bots/a/notes.md")));
+        assert!(policy.reads(Path::new("/usr/bin/true")));
+        assert!(!policy.reads(Path::new("relative")));
     }
 
     #[test]

@@ -94,6 +94,12 @@ const fixedSleep = {
   message: "Wait for the condition, not a time: expect(locator).toHave…, expect.poll, expect(…).toPass, or animationsDone(locator) / frames(page, n) from e2e/sandbox.ts (docs/guides/test-stack.md#flaky-specs). Only a check that something does NOT happen within a time, or a duration the app itself needs, sleeps: disable the line with a \"-- reason\".",
 }
 
+// Playwright captures an element taller or wider than the window by having Chromium lay the page out at the element's size.
+const elementScreenshot = {
+  selector: "CallExpression[callee.property.name='screenshot']:not([callee.object.name='page'])",
+  message: 'Use shoot(locator, path) from e2e/sandbox.ts: locator.screenshot() resizes the app to an element that does not fit the window, and a stuck capture leaves it that size for the next specs (docs/guides/test-stack.md#flaky-specs).',
+}
+
 export default defineConfig([
   { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**'] },
   {
@@ -113,7 +119,7 @@ export default defineConfig([
     languageOptions: { parser: tseslint.parser },
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
-      'no-restricted-syntax': ['error', fixedSleep],
+      'no-restricted-syntax': ['error', fixedSleep, elementScreenshot],
     },
   },
   {
@@ -130,6 +136,15 @@ export default defineConfig([
       'no-restricted-properties': ['error', ...rendererProperties],
       'no-restricted-syntax': ['error', ...rendererSyntax],
     },
+  },
+  {
+    // A promise nobody awaits or catches ends as an unhandled rejection report: await it, return it, `.catch` it, or
+    // mark it `void` where dropping its result is safe.
+    files: ['src/renderer/**/*.{ts,tsx}'],
+    ignores: ['src/renderer/**/*.test.ts'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],

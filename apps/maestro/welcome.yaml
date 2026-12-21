@@ -20,6 +20,11 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.android.dev
           clearState: true
+# A fresh install's welcome brings its buttons in a beat after launch, and on a busy CI simulator the tap's one read of
+# the screen (19-47 s) came before them, so it gave up with them on screen (2026-12-13): wait for them first.
+- extendedWaitUntil:
+    visible: "Continue without an account"
+    timeout: 60000
 - assertVisible: "Your coding agents,\\s+as teammates\\."
 - assertVisible: "Continue with Google"
 - assertVisible: "Continue with GitHub"

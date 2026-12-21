@@ -110,14 +110,6 @@ class FallbacksTest {
         assertTrue(listOf(claude, onCodex).mixesAgents())
     }
 
-    @Test fun `fallbacks move one place within the list, never past either end`() {
-        val list = listOf(Fallback("codex"), Fallback("gemini"), Fallback("opencode"))
-        assertEquals(listOf("gemini", "codex", "opencode"), list.moved(1, -1).map { it.backend })
-        assertEquals(listOf("codex", "opencode", "gemini"), list.moved(1, 1).map { it.backend })
-        assertSame(list, list.moved(0, -1))
-        assertSame(list, list.moved(2, 1))
-    }
-
     @Test fun `the draft sends the whole list, leaves it out for an older host, and drops a fallback that becomes the bot's agent`() {
         val draft = BotDraft.from(Bot("b", "Scout", backend = "claude", fallbacks = listOf(Fallback("codex"), Fallback("gemini")), selfFallbacks = true))
         val sent = draft.body(null).getValue("fallbacks").jsonArray.map { it.jsonObject }
@@ -314,12 +306,42 @@ class FallbacksTest {
         assertEquals(Login("claude", "w"), agents.loginSeats(Login("codex"), "Default", "New")[1].login)
     }
 
-    @Test fun `a chat's box leaves out a default login waiting on a sign-in, unless it's in use`() {
+    @Test fun `a default login that isn't there is left out, unless it's in use, and an agent without a login with it`() {
         val claude = AgentBackend("claude", "Claude", signedIn = false,
             loginProfiles = listOf(LoginProfile("w", "Work", signedIn = true), LoginProfile("x", signedIn = false)))
-        assertEquals(listOf<String?>("w"), claude.readyLogins(Login("codex")))
-        assertEquals(listOf<String?>("w", "x"), claude.readyLogins(Login("claude", "x")))
-        assertEquals(null, claude.readyLogins(Login("claude")))
-        assertEquals(null, claude.copy(signedIn = true).readyLogins(Login("codex")))
+        fun logins(agent: AgentBackend, on: Login) = listOf(agent).loginSeats(on, "Default", "New").map { it.login.loginProfile }
+        assertEquals(listOf<String?>("w"), logins(claude, Login("codex")))
+        assertEquals(listOf<String?>("w", "x"), logins(claude, Login("claude", "x")))
+        assertEquals(listOf(null, "w"), logins(claude, Login("claude")))
+        assertEquals("the host decides", listOf(null, "w"), logins(claude.copy(defaultLogin = true), Login("codex")))
+        val dirac = AgentBackend("dirac", "Dirac", available = true, defaultLogin = false, loginProfiles = emptyList())
+        assertEquals(emptyList<String?>(), logins(dirac, Login("claude")))
+        assertEquals(listOf<String?>(null), logins(dirac, Login("dirac")))
+        assertEquals(emptyList<FallbackChoice>(), addChoices(listOf(dirac), Fallback("claude"), listOf(Fallback("claude"))) { null })
+    }
+
+    @Test fun `plus offers a login the chain has again on a model it doesn't run, until its models run out`() {
+        val claude = WireJson.decodeFromString<AgentBackend>("""{"id":"claude","name":"Claude Code","available":true}""")
+        val codex = WireJson.decodeFromString<AgentBackend>("""{"id":"codex","name":"Codex","available":true}""")
+        val listed = { ids: List<String> -> AgentModels(listOf(AgentModel("default", "Default (recommended)")) + ids.map { AgentModel(it, it.uppercase()) }) }
+        val codexModels = { l: Login -> if (l.backend == "codex") listed(listOf("o3", "o4")) else null }
+        val head = Fallback("claude", model = "opus")
+        val onCodex = listOf(head, Fallback("codex"))
+        fun steps(chain: List<Fallback>, models: (Login) -> AgentModels?, on: Fallback = head) =
+            addChoices(listOf(claude, codex), on, chain, models).map { Triple(it.step.backend, it.step.model, it.unknown) }
+        assertEquals(listOf(Triple("claude", null, false), Triple("codex", "o3", false)), steps(onCodex, codexModels))
+        // Added twice, the same login goes on to its next model; once it runs every one it isn't offered.
+        assertEquals(Triple("codex", "o4", false), steps(onCodex + Fallback("codex", model = "o3"), codexModels)[1])
+        assertEquals(listOf("claude"), steps(onCodex + Fallback("codex", model = "o3") + Fallback("codex", model = "o4"), codexModels).map { it.first })
+        // Its list not loaded yet: offered, but not to be picked (it would repeat a step), never taken for used up.
+        assertEquals(Triple("codex", null, true), steps(onCodex, { null })[1])
+        // The head on the agent's default: its own login comes again on the first listed model it doesn't run.
+        val onDefault = Fallback("claude")
+        val claudeModels = { l: Login -> if (l.backend == "claude") listed(listOf("sonnet", "opus")) else null }
+        assertEquals(Triple("claude", "sonnet", false), steps(listOf(onDefault), claudeModels, onDefault)[0])
+        // A row moved to a login keeps its model there unless another step runs it.
+        val keep = Fallback("codex", model = "o3", modelOptions = mapOf("effort" to "high"), loginProfile = "p")
+        assertEquals(Landing.Step(keep.copy(loginProfile = null)), landing(Login("codex"), onCodex, listed(listOf("o3")), keep))
+        assertEquals(Landing.Used, landing(Login("codex"), onCodex + Fallback("codex", model = "o3"), listed(listOf("o3"))))
     }
 }

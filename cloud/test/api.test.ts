@@ -558,6 +558,30 @@ describe("revocation reaches the relay", () => {
 });
 
 describe("Clerk webhook", () => {
+  it.each([["1", false], [undefined, true]])("with FORGET_DELETED_EMAIL=%s, a deleted account's email is kept: %s", async (FORGET_DELETED_EMAIL, kept) => {
+    const u = await newUser();
+    const cloud = { ...env, FORGET_DELETED_EMAIL };
+    const email = async () => (await env.DB.prepare("SELECT email FROM accounts WHERE user_id = ?").bind(u.userId).first<{ email: string | null }>())?.email;
+    const address = await email();
+    expect(address).toBeTruthy();
+    const remove = async () => {
+      const id = `msg_${crypto.randomUUID()}`;
+      const now = new Date();
+      const body = JSON.stringify({ type: "user.deleted", data: { id: u.userId } });
+      const headers = { "svix-id": id, "svix-timestamp": String(Math.floor(now.getTime() / 1000)), "svix-signature": new Webhook(env.CLERK_WEBHOOK_SECRET!).sign(id, now, body) };
+      return worker.fetch(new Request("https://cloud.test/v1/webhooks/clerk", { method: "POST", body, headers }), cloud, {} as ExecutionContext);
+    };
+    const after = kept ? address : null;
+    expect((await remove()).status).toBe(200);
+    expect(await email()).toBe(after);
+    // Its session token, with the email in it, still verifies until it expires.
+    const me = await worker.fetch(new Request("https://cloud.test/v1/me", { headers: { Authorization: `Bearer ${u.token}` } }), cloud, {} as ExecutionContext);
+    expect(await me.json()).toMatchObject({ error: { code: "accountDeleted" } });
+    expect(await email()).toBe(after);
+    // Clerk sending the deletion again changes nothing.
+    expect((await remove()).status).toBe(200);
+    expect(await email()).toBe(after);
+  });
 
   it("revokes access before failed R2 cleanup and retries the retained ownership", async () => {
     const u = await newUser();

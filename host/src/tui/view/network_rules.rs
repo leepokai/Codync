@@ -3,20 +3,31 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use super::super::l10n::tr;
+use super::super::l10n::{fill, tr};
 use super::super::manage::{NetworkSheet, RuleField, RuleForm, label, level_detail, level_name};
 use super::buffer::{put, restyle};
+use super::mcp_access::{default_note, level_name as level_name_of, row as access_row};
 use super::network::{line, wrapped};
 use super::style::theme;
 
-const FOOTER: &str = "The first rule that matches decides. A computer no rule matches gets Auto. Answers to this computer's own messages always get in.";
+const FOOTER: &str = "The first rule that matches decides. A computer no rule matches gets {level}. Answers to this computer's own messages always get in.";
 /// The footer where a computer no rule matches gets in as before (`defaultAccess` allow, or a host older than it).
 const FOOTER_ALLOW: &str = "The first rule that matches decides. Without rules, every computer in the network may message every bot here. Answers to this computer's own messages always get in.";
 
-/// The rules' footer: what decides, and what a computer no rule matches gets.
-fn footer(n: &NetworkSheet) -> &'static str {
+/// The footer where the default has a row of its own.
+const FOOTER_LISTED: &str =
+    "The first rule that matches decides. Answers to this computer's own messages always get in.";
+
+/// The rules' footer: what decides, and what a computer no rule matches gets unless its own row says it.
+fn footer(n: &NetworkSheet) -> String {
+    if n.network_default().is_some() {
+        return tr(FOOTER_LISTED).into_owned();
+    }
     let default = n.current().and_then(|net| net["defaultAccess"].as_str()).unwrap_or("allow");
-    if default == "allow" { FOOTER_ALLOW } else { FOOTER }
+    if default == "allow" {
+        return tr(FOOTER_ALLOW).into_owned();
+    }
+    fill(&tr(FOOTER), &[("level", &level_name_of(default))])
 }
 
 pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -> &'static str {
@@ -25,7 +36,8 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
     // Rules belong to one network: say which.
     line(buf, body, &mut y, &format!("{} · {}", tr("Who may message bots here"), n.name()), t.bold);
     y += 1;
-    if n.rules().is_empty() {
+    let default = n.network_default();
+    if n.rules().is_empty() && default.is_none() {
         line(
             buf,
             body,
@@ -46,8 +58,21 @@ pub(super) fn rules(buf: &mut Buffer, body: Rect, n: &NetworkSheet, at: usize) -
         put(buf, body.x, y, body.width, &format!("{:>2}  {}", i + 1, n.rule_text(rule)), t.text.patch(base));
         y += 1;
     }
+    // Scrolled off while a rule far above it is selected.
+    if let Some(default) = default.filter(|_| n.rules().len() < off + room) {
+        let sel = at >= n.rules().len();
+        let text = format!("{} → {}", tr("Any computer"), tr("any bot"));
+        let level = level_name_of(default["defaultAccess"].as_str().unwrap_or_default());
+        access_row(buf, body, y, &text, &default_note(default, "defaultAccess"), &level, sel);
+        y += 1;
+        if sel {
+            y += 1;
+            wrapped(buf, body, &mut y, &footer(n), t.secondary);
+            return "←/→ level · d default · n add rule · esc back";
+        }
+    }
     y += 1;
-    wrapped(buf, body, &mut y, &tr(footer(n)), t.secondary);
+    wrapped(buf, body, &mut y, &footer(n), t.secondary);
     if n.rules().is_empty() { "n add rule · esc back" } else { "n add rule · x delete · K J move · esc back" }
 }
 
@@ -74,7 +99,7 @@ pub(super) fn rule_form(buf: &mut Buffer, body: Rect, n: &NetworkSheet, form: &R
     y += 1;
     wrapped(buf, body, &mut y, &tr(level_detail(form.access)), t.secondary);
     y += 1;
-    wrapped(buf, body, &mut y, &tr(footer(n)), t.secondary);
+    wrapped(buf, body, &mut y, &footer(n), t.secondary);
     "↵ add · tab next field · ←→ change · esc back"
 }
 
@@ -88,6 +113,7 @@ mod tests {
         let sheet = |net: Value| NetworkSheet { view: Some(json!({"networks": [net]})), ..NetworkSheet::default() };
         assert_eq!(footer(&sheet(json!({"id": "n"}))), FOOTER_ALLOW, "a host before the default lets it in");
         assert_eq!(footer(&sheet(json!({"id": "n", "defaultAccess": "allow"}))), FOOTER_ALLOW);
-        assert_eq!(footer(&sheet(json!({"id": "n", "defaultAccess": "auto"}))), FOOTER);
+        assert_eq!(footer(&sheet(json!({"id": "n", "defaultAccess": "auto"}))), FOOTER.replace("{level}", "Auto"));
+        assert!(footer(&sheet(json!({"id": "n", "defaultAccess": "deny"}))).contains("gets Deny"));
     }
 }

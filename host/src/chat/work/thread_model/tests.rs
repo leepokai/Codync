@@ -175,6 +175,63 @@ fn a_pick_heads_the_thread_through_its_bots_changes() {
     assert_eq!(cfg.computer, owner.computer, "the rest follows the bot");
 }
 
+/// The step of the bot's own agent behind thread-1's pick of Codex once `patch` changes the bot, as saved and as the
+/// running thread is told; the pick stays as it is.
+fn own_step_behind_a_pick_after(patch: &Value) -> crate::store::Fallback {
+    let hub = box_with_a_thread();
+    let agents = [json!({"id": "codex", "available": true, "signedIn": true})];
+    let o4 = Model { id: Some("o4".into()), options: BTreeMap::from([("effort".into(), "low".into())]) };
+    set_on(&hub, "b1", "i1", &Pick::Model(o4, Some(on("codex", None))), &agents).expect("picked");
+    let _bot = hub.attach_bot_for_test("b1");
+    let mut actor = hub.attach_bot_for_test("thread-1");
+    hub.update_bot(patch).expect("saved");
+    let mut cfg = thread(&hub).config;
+    assert_eq!((cfg.backend.as_str(), cfg.model.as_deref()), ("codex", Some("o4")), "the pick stays");
+    assert_eq!(cfg.model_options.get("effort").map(String::as_str), Some("low"), "with its options");
+    let Ok(Cmd::Reconfigure(told)) = actor.try_recv() else { panic!("the running thread isn't told") };
+    assert_eq!(told.fallbacks, cfg.fallbacks);
+    assert_eq!(cfg.fallbacks.len(), 1);
+    cfg.fallbacks.remove(0)
+}
+
+/// The bot's own agent is a step behind a thread's pick: a new login, model or command of it left the thread falling
+/// back to the old one, as only a change of the fallbacks or the agent reached it.
+#[tokio::test]
+async fn a_threads_fallbacks_follow_the_bots_own_login() {
+    let own = own_step_behind_a_pick_after(&json!({"id": "b1", "loginProfile": "p1"}));
+    assert_eq!((own.backend.as_str(), own.login_profile.as_deref()), ("claude", Some("p1")));
+}
+
+#[tokio::test]
+async fn a_threads_fallbacks_follow_the_bots_own_model() {
+    let own = own_step_behind_a_pick_after(&json!({"id": "b1", "model": "sonnet"}));
+    assert_eq!(own.model.as_deref(), Some("sonnet"));
+}
+
+#[tokio::test]
+async fn a_threads_fallbacks_follow_the_bots_own_model_options() {
+    let own = own_step_behind_a_pick_after(&json!({"id": "b1", "modelOptions": {"effort": "high"}}));
+    assert_eq!(own.model_options.get("effort").map(String::as_str), Some("high"));
+}
+
+#[tokio::test]
+async fn a_threads_fallbacks_follow_the_bots_own_command() {
+    let own = own_step_behind_a_pick_after(&json!({"id": "b1", "command": "my-claude acp"}));
+    assert_eq!(own.command.as_deref(), Some("my-claude acp"));
+}
+
+/// A thread with no pick keeps the login it runs on when its bot moves to another: the new one comes behind it.
+#[tokio::test]
+async fn a_thread_without_a_pick_falls_back_to_the_bots_new_login() {
+    let hub = box_with_a_thread();
+    let _bot = hub.attach_bot_for_test("b1");
+    hub.update_bot(&json!({"id": "b1", "loginProfile": "p1"})).expect("saved");
+    let cfg = thread(&hub).config;
+    assert_eq!((cfg.backend.as_str(), cfg.login_profile.as_deref()), ("claude", None), "its own login stays");
+    let behind: Vec<_> = cfg.fallbacks.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())).collect();
+    assert_eq!(behind, [("claude", Some("p1"))]);
+}
+
 #[test]
 fn a_pick_of_an_agent_the_chain_runs_on_a_command_keeps_that_command() {
     let hub = box_with_a_thread();
@@ -370,4 +427,18 @@ fn an_agent_that_cant_run_the_thread_is_refused_and_nothing_changes() {
     assert!(hub.store.kv_get("fallback.handoff.thread-1").is_none());
     let task = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "i1").expect("there");
     assert_eq!(task.setup, Setup::default());
+}
+
+#[test]
+fn a_plan_threads_chain_built_again_keeps_out_agents_plan_mode_refuses() {
+    let hub = box_with_a_thread();
+    let mut planning = thread(&hub).config;
+    planning.plan = true;
+    hub.store.save_bot(&planning).expect("saved");
+    let mut owner = hub.store.bot("b1").expect("read").expect("there").config;
+    owner.fallbacks = vec![crate::store::Fallback { backend: "hermes".into(), ..Default::default() }];
+    hub.store.save_bot(&owner).expect("saved");
+    crate::chat::work::bot_changed(&hub, &owner);
+    let behind: Vec<String> = thread(&hub).config.fallbacks.into_iter().map(|f| f.backend).collect();
+    assert!(!behind.iter().any(|b| b == "hermes"), "the bot's chain reaches a plan thread held: {behind:?}");
 }

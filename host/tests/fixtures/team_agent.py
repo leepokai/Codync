@@ -1,6 +1,7 @@
 """Deterministic ACP agent for delegation tests; no provider or network access."""
 
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -79,10 +80,9 @@ def team_call(target, message):
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json, after the pause it asks for (seconds); what the turn replies."""
+    """Hands the chain on to the bot in handoff.json (with its `message`, CHAIN by default); what the turn replies."""
     handoff = json.loads(pathlib.Path("handoff.json").read_text())
-    time.sleep(handoff.get("pause", 0))
-    response = team_call(handoff["target"], "CHAIN")
+    response = team_call(handoff["target"], handoff.get("message", "CHAIN"))
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 
@@ -105,6 +105,11 @@ def prompt(request):
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if text.startswith("<conclusion"):
+        # A conclusion carries the other side's words: never read them as commands.
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     # The commands below read a request's own words, as sent.
     found = REQUEST.search(text)
     answering = found.group(1) if found else None
@@ -136,7 +141,11 @@ def prompt(request):
                 "sessionId": session_id, "toolCall": {"toolCallId": "edit", "title": "Edit a file", "kind": "edit"},
                 "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"}],
             }})
-            permission.wait(10)
+            # `--exit-asking`: the agent dies while its request waits on the user.
+            if "--exit-asking" in sys.argv:
+                time.sleep(0.5)
+                os._exit(0)
+            permission.wait(30)
             allowed = (permission_reply or {}).get("outcome", {}).get("optionId") == "allow"
             reply += f" asked: {'allowed' if allowed else 'refused'} mode: {current_mode} switches: {switches}"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
@@ -147,12 +156,29 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Refused: " + response["content"][0]["text"]}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
+    # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
+    # run's thread as a <bot_reply> of its own, and the run's result uses it.
+    answered = re.search(r"replied to your message_bot request [^\n]*:\n+([^\n]+)", text)
+    if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
+    run_ask = re.search(r"^RUN_ASK (\S+) (.+)$", text, re.M)
+    if run_ask and not has(text, "bot_reply"):
+        response = team_call(run_ask.group(1), run_ask.group(2))
+        assert not response.get("isError"), response
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Asked " + run_ask.group(1)}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     if note(text, "bot_replies") is not None:
         # Replies to requests this bot sent: relay what they said (whatever words they carry),
         # or pass on a chain the peer handed back.
         replies = find(text, "bot_reply")
         relayed = [r.body.split("\n", 1)[1] if r.get("outcome") == "replied" else "failed" for r in replies]
         reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
+        # HOLD_REPLY: the reply turn runs until the test writes `release`.
+        while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         # A text update can reach sync before the host handles turn completion.
         # Keep that interval deterministic when the bounded chain stops.
@@ -294,6 +320,9 @@ def prompt(request):
         by_user = bool(lines) and lines[-1].get("from") == "user"
         last = lines[-1].body if lines else ""
         reply = "reply: group" if by_user else "(pass)"
+        # A thread's question is answered, whoever spoke last.
+        if has(text, "thread_question"):
+            reply = "reply: group"
         if by_user and "PING" in last:
             reply = "@b over to you"
         # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
@@ -325,7 +354,7 @@ def prompt(request):
         if "EMPTY" not in text:
             # Without the instructions Codync adds after the user's words when a session predates them: every
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
-            added = first(text, "codync_note", kind="instructions")
+            added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],

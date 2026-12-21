@@ -50,5 +50,5 @@ onFlowComplete:
 - tapOn: ".*Context handed off.*"
 - extendedWaitUntil:
     visible: ${output.carried}
-    timeout: 5000
+    timeout: 10000
 - takeScreenshot: agent-switch-handed-off

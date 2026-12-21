@@ -168,21 +168,26 @@ private func socketPath() -> String {
 @Test @MainActor func aRefusalAfterAGoodHostIsLoggedAgain() async throws {
     let host = try Host()
     defer { host.stop() }
-    var passes = false
-    let link = HostLink(path: host.path, verify: { _ in passes ? nil : .wrongSignature })
+    let verdict = HostVerdict()
+    let link = HostLink(path: host.path, verify: { _ in verdict.passes ? nil : .wrongSignature })
     defer { link.stop() }
     var logged: [String] = []
     link.log = { logged.append($0) }
     link.start()
     link.start()
     #expect(logged.count == 1)
-    passes = true
+    verdict.passes = true
     link.start()
     #expect(link.isConnected)
     link.stop()
-    passes = false
+    verdict.passes = false
     link.start()
     #expect(logged.count == 2)
+}
+
+/// Whether the stand-in host passes the check, changed by a test while its link holds the check.
+@MainActor private final class HostVerdict {
+    var passes = false
 }
 
 /// A listener that isn't the host gets hung up on unread, and the real host hears about it.

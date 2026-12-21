@@ -23,11 +23,49 @@ pub fn stop() -> Result<()> {
 }
 
 pub fn start() -> Result<()> {
-    if cfg!(target_os = "macos") {
-        run("launchctl", &["bootstrap", &format!("gui/{}", current_uid()), &launchd_plist().to_string_lossy()])
-    } else {
-        run("systemctl", &["--user", "start", UNIT])
+    if cfg!(target_os = "macos") { bootstrap(&launchd_plist()) } else { run("systemctl", &["--user", "start", UNIT]) }
+}
+
+/// Loads the launchd agent, which starts the host. launchd refuses to load a disabled job, so one kept from starting
+/// at login ([`set_login_start`]) is enabled for the load and disabled again: it runs now and still not at login.
+fn bootstrap(plist: &Path) -> Result<()> {
+    let uid = current_uid();
+    let off = !login_start();
+    if off {
+        set_login_start(true)?;
     }
+    let loaded = run("launchctl", &["bootstrap", &format!("gui/{uid}"), &plist.to_string_lossy()]);
+    if off {
+        set_login_start(false)?;
+    }
+    loaded
+}
+
+/// macOS: whether launchd loads the agent (and so starts the host) at login. The desktop app keeps it in step with
+/// its Open at login (docs/guides/updates.md#at-login): a disabled job that's running keeps running, and launchd still
+/// restarts it, but isn't loaded at the next login. Linux's host is a systemd unit of its own, started at login by
+/// `systemctl --user enable`.
+pub fn set_login_start(on: bool) -> Result<()> {
+    if !cfg!(target_os = "macos") {
+        bail!(
+            "on Linux the host starts with systemd: run `systemctl --user {} {UNIT}`",
+            if on { "enable" } else { "disable" }
+        );
+    }
+    run("launchctl", &[if on { "enable" } else { "disable" }, &format!("gui/{}/{LABEL}", current_uid())])
+}
+
+/// Whether the agent isn't disabled (`launchctl print-disabled` lists `"<label>" => disabled`).
+fn login_start() -> bool {
+    let Ok(out) = Command::new("launchctl").args(["print-disabled", &format!("gui/{}", current_uid())]).output() else {
+        return true;
+    };
+    !disabled_in(&String::from_utf8_lossy(&out.stdout))
+}
+
+fn disabled_in(listing: &str) -> bool {
+    let quoted = format!("\"{LABEL}\"");
+    listing.lines().any(|line| line.contains(&quoted) && line.contains("=> disabled"))
 }
 
 /// Whether launchd or systemd started this process as the installed service, not a terminal or
@@ -150,12 +188,12 @@ pub fn install(port: u16) -> Result<()> {
         if let Err(e) = ensure_port_free(port) {
             // The refused install leaves the host that ran before running again.
             if file.exists() {
-                let _ = run("launchctl", &["bootstrap", &format!("gui/{uid}"), &file.to_string_lossy()]);
+                let _ = bootstrap(&file);
             }
             return Err(e);
         }
         std::fs::write(&file, plist).with_context(|| format!("writing {}", file.display()))?;
-        run("launchctl", &["bootstrap", &format!("gui/{uid}"), &file.to_string_lossy()])?;
+        bootstrap(&file)?;
     } else {
         let unit = format!(
             "[Unit]\nDescription=Codync host\nAfter=network-online.target\n\n[Service]\nExecStart={exe} serve --port {port}\nEnvironment={path}\nEnvironment={data}\nRestart=always\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
@@ -221,7 +259,17 @@ fn run(cmd: &str, args: &[&str]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::systemd_quote;
+    use super::{LABEL, disabled_in, systemd_quote};
+
+    #[test]
+    fn a_disabled_agent_is_read_from_launchctls_listing() {
+        let listing = format!("disabled services = {{\n\t\"com.other\" => disabled\n\t\"{LABEL}\" => disabled\n}}");
+        assert!(disabled_in(&listing));
+        assert!(!disabled_in(
+            &listing.replace(&format!("\"{LABEL}\" => disabled"), &format!("\"{LABEL}\" => enabled"))
+        ));
+        assert!(!disabled_in("disabled services = {\n\t\"com.other\" => disabled\n}"));
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

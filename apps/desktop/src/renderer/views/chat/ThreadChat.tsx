@@ -10,7 +10,6 @@ import { IconButton, Spinner } from '../../components/Controls'
 import { Sheet } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import type { ThreadRef } from '../../store/bot-store'
@@ -19,12 +18,12 @@ import { BotTemplateView } from '../bots/BotTemplateView'
 import { InThread } from './CommandText'
 import { ArtifactView } from '../library/ArtifactView'
 import { WindowBarSlots } from '../WindowBar'
-import { closeView, PANEL_VIEWS, showView, type PanelPane as Pane } from '@shared/panel-layout'
+import { closeView, multiView, PANEL_VIEWS, showView, type PanelPane as Pane } from '@shared/panel-layout'
 import { buildChat, type ChatItem } from './chat-items'
-import { ChatSidePanel, useSidePanelWidth } from './ChatSidePanel'
-import { CONVERSATION_MIN } from './side-panel-width'
+import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
-import { DetailsPanel, OpenPanelPlan, showAddress, showPanelView } from './DetailsPanel'
+import { ConversationCapsule } from './ConversationCapsule'
+import { DetailsPanel, OpenConversation, OpenPanelPlan, showAddress, showPanelView } from './DetailsPanel'
 import { browserTabFor } from './BrowserTab'
 import { OpenPreview } from './open-preview'
 import { ChatLog, useDockHeight } from './ChatLog'
@@ -54,7 +53,7 @@ import { PLAN_VIEW, PlanPanel } from './PlanPanel'
 import { PlanLines } from './PlanLines'
 import { PlanNotice } from './PlanNotice'
 import { lastQueued } from './queued-messages'
-import { OpenThread } from '../NavRail'
+import { OpenBot, OpenThread } from '../NavRail'
 import { Icon } from '../../components/Icon'
 import './chat.css'
 import './composer.css'
@@ -67,7 +66,6 @@ import './details-panel.css'
 const THREAD_VIEWS = PANEL_VIEWS.filter((v) => v.id === 'browser' || v.id === 'terminal')
 /** A plan thread without a bot's panel: its plan too. */
 const PLAN_THREAD_VIEWS = [PLAN_VIEW, ...THREAD_VIEWS]
-const NEW_PANE: Pane = { tabs: [], shown: null }
 
 /**
  * A thread as the window shows it, in the chat's own form: its messages as the chat's bubbles, what its task put in
@@ -78,9 +76,10 @@ const NEW_PANE: Pane = { tabs: [], shown: null }
  * folder, Side chat with the bot, its other threads), a thread without a bot's a Browser and a Terminal; what the panel shows in the chat opens the bot's chat; where it works sits over the box. A routine's run or another bot's request says it is read only.
  * A plan thread (`plans.ts`) also has its plan: a Plan tab of the panel, opened beside it once a plan exists, which the
  * header's `v3` button and each `Plan saved` row open; its read-only line and links sit under the title (`PlanLines`),
- * and its start card is the chat's choice card, answered here.
+ * and its start card is the chat's choice card, answered here. `keepsPanel`: the window's own thread, whose panel comes
+ * back as it was left; shown inside another panel it starts closed.
  */
-export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; openChat: () => void }) {
+export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: Bot; task: WorkTask; openChat: () => void; keepsPanel?: boolean }) {
   const tr = useTr()
   const store = useStore()
   const threadId = task.thread ?? ''
@@ -102,26 +101,25 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
   useEffect(() => {
     if (task.status === 'needsYou') void store.cardOf(bot.id, task.id).catch((e: unknown) => store.setError(e instanceof Error ? e.message : String(e)))
   }, [store, bot.id, task.id, task.status])
-  const [artifactId, setArtifactId] = useState<string | null>(null)
-  const [panelOpen, setPanelOpen] = useState(false)
-  const [panelFilled, setPanelFilled] = useState(false)
-  const [pane, setPane] = useState<Pane>(NEW_PANE)
-  // Its panel goes when the thread leaves the window, and its terminals with it.
-  const tabs = useRef(pane.tabs)
-  useEffect(() => { tabs.current = pane.tabs }, [pane.tabs])
-  useEffect(() => () => { for (const tab of tabs.current) closeTerminal(store.client, tab) }, [store])
-  const [templateDraft, setTemplateDraft] = useState<BotDraft | null>(null)
-  const [panelWidth, setPanelWidth] = usePref(prefs.detailsPanelWidth)
+  const threadDraftKey = `${bot.id}/thread/${task.id}`
   const view = useRef<HTMLDivElement>(null)
-  const panel = useSidePanelWidth(view, CONVERSATION_MIN, panelWidth)
-  // Maximized, or with no room beside it, the panel fills the window; open, it covers the thread.
-  const filled = panelFilled || !panel.beside
-  const covered = panelOpen && filled
+  const panel = useSidePanel(view, keepsPanel ? threadDraftKey : null)
+  const { pane, change: changePanel, openArtifact, artifact: artifactId } = panel
+  const setPane = (next: Pane) => changePanel({ pane: next })
+  // Its terminals end when the thread leaves the window, and their tabs with them; its other tabs stay for next time.
+  const left = useRef(pane)
+  useEffect(() => { left.current = pane }, [pane])
+  useEffect(() => () => {
+    const terminals = left.current.tabs.filter((tab) => multiView(tab) === 'terminal')
+    if (!terminals.length) return
+    for (const tab of terminals) closeTerminal(store.client, tab)
+    changePanel({ pane: terminals.reduce((p, tab) => closeView([p], 0, tab)[0] ?? p, left.current) })
+  }, [store, changePanel])
+  const [templateDraft, setTemplateDraft] = useState<BotDraft | null>(null)
   // On screen, the thread is read: its row's dot goes on every device. Not while its panel covers it.
-  useReading(store, threadId, !covered)
+  useReading(store, threadId, panel.reading)
   const [stopping, setStopping] = useState(false)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
-  const threadDraftKey = `${bot.id}/thread/${task.id}`
   // The user's messages to a thread they can write to offer going back to them, on a computer that rewinds.
   const rewinds = task.talk && store.hostSupported
   // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
@@ -142,41 +140,50 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
       return
     }
     setPlanVersion(version)
-    setPanelOpen(true)
-    if (bot.plain) setPane((p) => showView([p], PLAN_VIEW.id)[0] ?? p)
+    changePanel({ open: true, planShown: true })
+    if (bot.plain) setPane(showView([pane], PLAN_VIEW.id)[0] ?? pane)
     else showPanelView('plan')
   }
-  // Once a plan exists the panel opens on it beside the thread, once each time the thread is shown in the window.
-  const planShown = useRef(false)
+  // Once a plan exists the panel opens on it beside the thread, once: after that it is as the user left it.
   const hasPlan = plan && !!task.planDoc && bar.end !== null
   useEffect(() => {
-    if (!hasPlan || planShown.current) return
-    planShown.current = true
-    openPlan(null)
+    if (hasPlan && !panel.planShown) openPlan(null)
   }, [hasPlan])
   const openThread = useContext(OpenThread)
   const openTask = openThread ? (taskId: string) => openThread({ computerId: store.computer.id, botId: bot.id }, taskId) : undefined
-  // An artifact opens over the conversation, so the panel stops covering it.
-  const openArtifact = (id: string) => {
-    setArtifactId(id)
-    setPanelFilled(false)
-    if (!panel.beside) setPanelOpen(false)
+
+  // A conversation with another bot opens as a tab of the bot's panel: the one the thread is in, else its own.
+  const inPanel = useContext(OpenConversation)
+  const openBot = useContext(OpenBot)
+  const openConversation = (id: string) => {
+    if (bot.plain) openBot?.({ computerId: store.computer.id, botId: id })
+    else inPanel(id)
+    if (!openPanelPlan) changePanel({ open: true })
+  }
+
+  // A failure the bot's settings fix (a fallback to add, its sandbox) opens them in the panel it shows in.
+  const openAgent = bot.plain ? undefined : () => {
+    showPanelView('settings')
+    if (!openPanelPlan) changePanel({ open: true })
   }
   // A link in the thread opens beside it in a Browser tab of its own (#1012).
   const openPreview = (address: string) => {
-    if (bot.plain) setPane((p) => showView([p], browserTabFor(bot.id, address))[0] ?? p)
+    if (bot.plain) setPane(showView([pane], browserTabFor(bot.id, address))[0] ?? pane)
     else showAddress(bot.id, address)
-    setPanelOpen(true)
+    changePanel({ open: true })
   }
 
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
+    if (it.kind === 'conversation') {
+      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+    }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={setArtifactId} />
+    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} openArtifact={openArtifact} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <ToldQuote entry={e} />
@@ -197,8 +204,8 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
         </VStack>
       )
     }
-    if (e.kind === 'agent') return <VStack align="flex-start" gap={4} className={cls}><AgentBubble entry={e} plain openArtifact={setArtifactId} /></VStack>
-    return <ChatRow entry={e} groupStart={start} chat={bot} />
+    if (e.kind === 'agent') return <VStack align="flex-start" gap={4} className={cls}><AgentBubble entry={e} plain openArtifact={openArtifact} /></VStack>
+    return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} />
   }
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd
@@ -229,7 +236,7 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
     <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" ref={root} inert={covered}>
+      <div className="conversation" ref={root} inert={panel.covered}>
         <div className="top-chrome">
           <div className="scroll-edge top top-fade" />
           {bar.title ? createPortal(<>
@@ -250,11 +257,11 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
           <PlanLines task={task} work={bot.work} open={openTask} />
           {/* The bot's chat's buttons, in its order; a thread without a bot has no template and one pane, so only Maximize. */}
           {bar.end ? createPortal(<PanelBarButtons
-            open={panelOpen}
-            filled={panelFilled}
-            setFilled={panel.beside ? setPanelFilled : undefined}
+            open={panel.open}
+            filled={panel.filled}
+            setFilled={panel.setFilled}
             share={bot.plain ? undefined : () => setTemplateDraft(draftOf(bot))}
-            toggle={() => setPanelOpen((o) => !o)}
+            toggle={panel.toggle}
           />, bar.end) : null}
         </div>
         <ChatLog
@@ -303,21 +310,21 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
             </>
           )}
         </div>
-        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
+        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
       </div>
-      <ChatSidePanel open={panelOpen} filled={filled} width={panel.width} max={panel.max} onResize={(w) => setPanelWidth(panel.fit(w))}>
+      {panel.frame ? <ChatSidePanel {...panel.frame}>
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">
           <PanelPane
             pane={pane}
             views={[...(plan ? PLAN_THREAD_VIEWS : THREAD_VIEWS), ...multiTabViews(pane.tabs, THREAD_VIEWS, tr)]}
             first
             flush={pane.shown !== null && pane.shown !== PLAN_VIEW.id}
-            show={(id) => setPane((p) => showView([p], id)[0] ?? p)}
+            show={(id) => setPane(showView([pane], id)[0] ?? pane)}
             close={(id) => {
               closeTerminal(store.client, id)
-              setPane((p) => closeView([p], 0, id)[0] ?? p)
+              setPane(closeView([pane], 0, id)[0] ?? pane)
             }}
-            choose={() => setPane((p) => ({ ...p, shown: null }))}
+            choose={() => setPane({ ...pane, shown: null })}
           >
             {pane.shown === PLAN_VIEW.id ? planPanel : pane.shown ? <MultiTab bot={bot} thread={threadId} tab={pane.shown} /> : null}
           </PanelPane>
@@ -333,10 +340,10 @@ export function ThreadChat({ bot, task, openChat }: { bot: Bot; task: WorkTask; 
             openArtifact={openArtifact}
             openCard={openChat}
             share={() => setTemplateDraft(draftOf(bot))}
-            close={() => setPanelOpen(false)}
+            close={() => changePanel({ open: false })}
           />
         )}
-      </ChatSidePanel>
+      </ChatSidePanel> : null}
       <Sheet open={templateDraft !== null} onClose={() => setTemplateDraft(null)}>
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>

@@ -106,7 +106,9 @@ fn save(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
         2_000..10_000 => "medium",
         _ => "large",
     };
-    let properties = json!({"version": plan.version, "size": size});
+    // Which agent saved it: Antigravity's plan threads never saved before 2.63.0.
+    let agent = codync_agent::backends::agent_id(&cfg.backend);
+    let properties = json!({"version": plan.version, "size": size, "agent": agent});
     analytics::capture(hub, Event::PlanSaved, properties.as_object().cloned().unwrap_or_default());
     hub.emit_bot(&bot);
     Ok(json!({"version": plan.version}))
@@ -156,6 +158,12 @@ fn open(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
     ensure!(folder.is_none_or(|f| std::path::Path::new(f).is_dir()), "the folder must be a full path that exists");
     if super::live_plans(&tasks::load(&hub.store, &cfg.id)) >= super::PLAN_LIMIT {
         return Err(refuse(hub, Refused::Limit, &super::limit_message()));
+    }
+    // Refused before the user is asked: a yes would only end in the same refusal.
+    let (run, opens_in) = super::new_plan(cfg, folder);
+    let (profile, at) = (run.login_profile.as_deref(), super::At::Open);
+    if let Err(error) = super::available(hub, &run.backend, profile, std::path::Path::new(&opens_in), at) {
+        return Err(refuse(hub, Refused::Unavailable, &error.to_string()));
     }
     start::ask_open(hub, cfg, title, brief, folder)?;
     Ok(

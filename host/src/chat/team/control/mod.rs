@@ -36,6 +36,8 @@ pub struct Caller<'a> {
     pub principal: &'a Principal,
     /// Made only by `access::admit`: no handler runs for a call that didn't pass it.
     pub admitted: &'a Admitted,
+    /// What the call asked to be held to itself (`accessLimit`).
+    pub limit: Option<Level>,
 }
 
 impl Caller<'_> {
@@ -156,7 +158,7 @@ async fn admitted(hub: &Arc<Hub>, principal: &Principal, tool: &str, args: &Valu
     let limit = level_arg(args, "accessLimit")?;
     let ceiling = access::ceiling(principal.approved, limit);
     let admitted = access::admit(tool, args, ceiling, &principal.scopes)?;
-    let me = Caller { principal, admitted: &admitted };
+    let me = Caller { principal, admitted: &admitted, limit };
     match tool {
         "worker_capabilities" => capabilities::capabilities(hub, &me, args).await,
         "thread_list" => threads::list(hub, &me, args).await,

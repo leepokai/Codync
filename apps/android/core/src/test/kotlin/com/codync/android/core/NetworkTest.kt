@@ -54,9 +54,10 @@ class NetworkTest {
 
     @Test fun `the rules footer says what a computer no rule matches gets`() {
         val auto = WireJson.decodeFromJsonElement<NetworkInfo>(WireJson.parseToJsonElement("""{"id": "n", "name": "home", "defaultAccess": "auto"}"""))
-        assertTrue(auto.rulesFooter.contains("gets Auto"))
+        assertTrue(auto.copy(defaultAccess = "ask").rulesFooter(listed = false) { it }.contains("gets Ask for every request"))
+        assertTrue(auto.rulesFooter(listed = false) { it }.contains("gets Auto"))
         // A host before the default sends none, and lets such a computer in.
-        assertTrue(NetworkView.decode(view).networks[0].rulesFooter.contains("every computer in the network may message"))
+        assertTrue(NetworkView.decode(view).networks[0].rulesFooter(listed = false) { it }.contains("every computer in the network may message"))
     }
 
     @Test fun `a computer in no network shows only when cloud assistants can reach it and are on`() {
@@ -136,7 +137,7 @@ class NetworkTest {
             listOf("Laptop agent → any bot: Allow", "b2 → any bot: Ask for every request"),
             listOf("lead@laptop → any bot: Ask for every request"),
         ), lines)
-        assertEquals("the cloud, session and app rows in one card", 6, read.accessRules.ownRows().size)
+        assertEquals("the cloud, session and app rows in one card", 6, read.accessRules.listedRows().size)
         assertTrue("the user's rules alone are worth showing", read.shown)
         fun shown(json: String) = NetworkView.decode(WireJson.parseToJsonElement(json)).shown
         val defaults = """{"kind": "cloud", "rows": [{"from": "cloud:*", "to": "*", "access": "deny", "default": true}]},
@@ -165,5 +166,27 @@ class NetworkTest {
         assertEquals(listOf("chatgpt@cloud · chatgpt.com", "assistant@cloud"), read.cloudAssistants.map { it.detail })
         assertEquals("a host before mailboxes sends no count", listOf(3, 0), read.cloudAssistants.map { it.unread })
         assertFalse(NetworkView.decode(WireJson.parseToJsonElement("""{"joined": false, "cloudAssistants": []}""")).shown)
+    }
+
+    @Test fun `a rule from one app to another names both and says so`() {
+        val rule = AccessRule("app:z", "app:c", "ask", label = "Zed", toLabel = "Cursor", toKind = "app")
+        assertEquals("Zed → Cursor", rule.describe { it })
+        assertEquals(listOf(true, false), listOf(rule, rule.copy(to = "b1", toKind = null)).map { it.goesToApp })
+    }
+
+    @Test fun `the defaults come after the rules and say the level they come with`() {
+        val view = """{"joined":true,"accessRules":[{"kind":"cloud","rows":[{"from":"cloud:*","to":"*","access":"auto","defaultLevel":"deny"}]},{"kind":"app","targets":[{"id":"app:z","label":"Zed"},{"id":"app:c","label":"Cursor"}],"rows":[{"from":"app:z","to":"*","access":"ask","label":"Zed"},{"from":"app:c","to":"*","access":"auto","label":"Cursor","inherited":true},{"from":"app:*","to":"app:*","access":"allow","toKind":"app","default":true,"defaultLevel":"allow"},{"from":"app:*","to":"*","access":"auto","default":true,"defaultLevel":"auto"}]},{"kind":"computer","network":"n1","rows":[],"defaultAccess":"ask","defaultLevel":"auto"},{"kind":"local","rows":[],"access":"allow","defaultLevel":"allow","detail":"What it covers."}]}"""
+        val groups = NetworkView.decode(WireJson.parseToJsonElement(view)).accessRules
+        val rows = groups.listedRows()
+        assertEquals("an app that follows the default isn't listed",
+            listOf("Zed → any bot", "Any assistant → any bot", "Any app → Any app", "Any app → any bot"), rows.map { r -> r.describe { it } })
+        assertEquals(listOf(null, "Default: Deny", "Default", "Default"), rows.map { r -> r.defaultNote { it } })
+        assertEquals(listOf("Ask for every request", "Auto", "As the sending app", "Auto"), rows.map { it.levelName })
+        assertEquals("Default" to "What it covers.", groups.local()?.let { d -> d.note { it } to d.detail })
+        assertEquals("Default: Auto", groups.networkDefault("n1")?.note { it })
+        assertEquals(null, groups.networkDefault("n2"))
+        // One app alone sends to no other.
+        val one = view.replace(""",{"id":"app:c","label":"Cursor"}""", "")
+        assertEquals(3, NetworkView.decode(WireJson.parseToJsonElement(one)).accessRules.listedRows().size)
     }
 }

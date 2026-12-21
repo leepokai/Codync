@@ -1,8 +1,9 @@
 //! The user's messages waiting behind a running turn: `S` sends the next one now (`steer`), `D` takes back the last
 //! one (`unqueue`), `Y` (`E` on a thread's page, ↑ in an empty box) brings the last one back to the box to edit
-//! (`recallQueued`).
+//! (`recallQueued`). Right after a Stop, ↑ in the empty box brings back the message the Stop interrupted
+//! (`recallStopped`).
 
-use super::{After, App, Entry};
+use super::{After, App, Entry, Kind};
 use serde_json::{Value, json};
 
 /// What `S` and `D` do to a waiting message.
@@ -19,6 +20,9 @@ const STEER_SINCE: &str = "2.39.0";
 
 /// The first host that brings a queued message back to the box (`recallQueued`).
 const RECALL_SINCE: &str = "2.59.1";
+
+/// The first host that brings a stopped message back to the box (`recallStopped`).
+const RECALL_STOPPED_SINCE: &str = "2.63.0";
 
 /// The upload ids of a draft's files already on the computer, for `send`'s `attachments`.
 pub(in crate::tui) fn upload_ids(uploaded: Option<&Vec<Value>>) -> Vec<Value> {
@@ -76,6 +80,24 @@ impl App {
         !self.queued(bot).is_empty() && self.recalls_queued()
     }
 
+    /// Whether ↑ in `bot`'s empty box brings back the message a Stop just interrupted: no turn runs, the chat's last
+    /// entry is that Stop's "Stopped." notice, and the host takes it back (`recallStopped`). The host decides again.
+    pub(super) fn recalls_stopped(&self, bot: &str) -> bool {
+        let last = self.lane(bot).into_iter().max_by_key(|e| e.seq);
+        let stopped = last.is_some_and(|e| e.kind == Kind::Notice && e.data["stopReason"] == "cancelled");
+        stopped
+            && self.bots.get(bot).is_some_and(|b| !b.busy() && !b.group)
+            && crate::compat::at_least(&self.host_version, RECALL_STOPPED_SINCE)
+    }
+
+    /// ↑ right after a Stop: the stopped message (with those the Stop dropped from the queue) comes back to the box.
+    pub(super) fn recall_stopped(&mut self) {
+        let Some(bot) = self.selected.clone() else { return };
+        let draft = self.has_draft(&bot);
+        let to = json!({"botId": bot});
+        self.call("recallStopped", json!({"botId": bot, "draftMerged": draft}), After::Recalled(to));
+    }
+
     /// `Y` or ↑: the last queued message comes back to the box; again, the one before it.
     pub(super) fn recall_last(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
@@ -117,6 +139,7 @@ impl App {
         match v["refused"].as_str() {
             Some("sent") => return self.flash("Already handed to the bot, too late to edit."),
             Some("sending") => return self.flash("Handing it to the bot. Try again in a moment."),
+            Some(_) if to["entryId"].is_null() => return self.flash("Nothing stopped to bring back."),
             Some(_) => return self.flash("That message isn't waiting anymore."),
             None => {}
         }
@@ -277,5 +300,31 @@ mod tests {
         app.drafts.insert("a".into(), super::super::Editor::with("typed"));
         app.on_key(KeyEvent::from(KeyCode::Up));
         assert!(app.answering.is_empty());
+    }
+
+    #[test]
+    fn up_right_after_a_stop_brings_the_stopped_message_back() {
+        use super::super::{After, Msg};
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "status": "idle"}})));
+        app.selected = Some("a".into());
+        entry(&mut app, "m1", 1, &json!({"text": "two", "status": "sent"}));
+        // The message the Stop dropped from the queue: a later turn, but before the notice.
+        let dropped = json!({"id": "q1", "botId": "a", "seq": 2, "kind": "user", "turn": 9,
+            "data": {"text": "three", "status": "cancelled"}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": dropped})));
+        let notice = json!({"id": "n1", "botId": "a", "seq": 3, "kind": "notice", "turn": 1,
+            "data": {"text": "Stopped.", "stopReason": "cancelled"}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": notice})));
+        app.host_version = "2.62.1".into();
+        assert!(!app.recalls_stopped("a"), "an older host keeps ↑ for scrolling");
+        app.host_version = "2.63.0".into();
+        assert!(app.recalls_stopped("a"));
+        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"text": "two\n\nthree"}))));
+        assert_eq!(app.drafts["a"].text, "two\n\nthree");
+        app.on_msg(Msg::Reply(After::Recalled(json!({"botId": "a"})), Ok(json!({"refused": "gone"}))));
+        assert_eq!(app.hint.take().map(|(t, _)| t).unwrap_or_default(), "Nothing stopped to bring back.");
+        entry(&mut app, "m2", 4, &json!({"text": "four", "status": "sent"}));
+        assert!(!app.recalls_stopped("a"), "a message after the Stop ends the moment");
     }
 }

@@ -435,11 +435,11 @@ class BotsWidgetReceiver : CodyncWidgetReceiver() { override val glanceAppWidget
 class TeamWidgetReceiver : CodyncWidgetReceiver() { override val glanceAppWidget = TeamWidget() }
 
 abstract class CodyncWidgetReceiver : GlanceAppWidgetReceiver() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        super.onUpdate(context, manager, ids)
+    override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        super.onUpdate(context, appWidgetManager, appWidgetIds)
         WidgetRefreshWorker.schedule(context, WidgetStore.feed(context).computerId != null)
     }
-    override fun onDeleted(context: Context, ids: IntArray) { WidgetStore.remove(context, ids); super.onDeleted(context, ids) }
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) { WidgetStore.remove(context, appWidgetIds); super.onDeleted(context, appWidgetIds) }
     override fun onDisabled(context: Context) { super.onDisabled(context); WidgetRefreshWorker.schedule(context, WidgetStore.feed(context).computerId != null) }
 }
 

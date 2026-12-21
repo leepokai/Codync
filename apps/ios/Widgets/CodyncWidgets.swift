@@ -446,7 +446,7 @@ struct UsageWidgetView: View {
 
     @ViewBuilder private func resetLine(_ w: UsageWindow) -> some View {
         if let date = w.resetDate, date > entry.date {
-            (Text(L10n.tr("resets")) + Text(" ") + Text(date, style: .relative))
+            Text("\(L10n.tr("resets")) \(date, style: .relative)")
         } else if let text = w.resetDescription {
             Text(L10n.resetLine(text))
         } else {

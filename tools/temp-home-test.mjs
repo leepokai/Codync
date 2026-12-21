@@ -16,6 +16,18 @@ assert.equal(env.USERPROFILE, undefined)
 assert.equal(testEnv({ CARGO_HOME: '/opt/cargo' }, '/tmp/h', '/Users/me', 'win32').USERPROFILE, '/tmp/h')
 assert.equal(testEnv({ CARGO_HOME: '/opt/cargo' }, '/tmp/h', '/Users/me').CARGO_HOME, '/opt/cargo')
 
+// A bot's shell names its host's real data folder: no test process gets it.
+const bot = testEnv(
+  { CODYNC_HOME: '/Users/me/.codync-dev', CODYNC_BOT: 'b', CODYNC_AGENT_ACCOUNT: 'a', CLAUDE_CONFIG_DIR: '/Users/me/.c', CODYNC_TEST_BUBBLEWRAP: '1' },
+  '/tmp/h',
+  '/Users/me',
+)
+assert.equal(bot.CODYNC_HOME, undefined)
+assert.equal(bot.CODYNC_BOT, undefined)
+assert.equal(bot.CODYNC_AGENT_ACCOUNT, undefined, 'a bot shell\'s agent login stays out of the tests')
+assert.equal(bot.CLAUDE_CONFIG_DIR, undefined)
+assert.equal(bot.CODYNC_TEST_BUBBLEWRAP, '1', "a test's own switch stays")
+
 // Windows keeps its temporary folder in the profile, so the home goes to the system drive instead.
 assert.equal(tempBase('C:\\Users\\me\\AppData\\Local\\Temp', 'C:\\Users\\me', 'win32', { SystemDrive: 'D:' }), 'D:\\codync-test-homes')
 assert.equal(tempBase('c:\\users\\ME\\AppData\\Local\\Temp', 'C:\\Users\\me', 'win32', {}), 'C:\\codync-test-homes')

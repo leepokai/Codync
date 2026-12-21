@@ -33,14 +33,18 @@ enum Relayed {
 
 /// Runs connector `connector` for `bot`'s chat on stdio until the agent closes it.
 pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> Result<()> {
-    let token = tokio::fs::read_to_string(crate::service::data_dir().join("token")).await.unwrap_or_default();
+    let token = tokio::task::spawn_blocking(super::local_token).await.unwrap_or_default();
     let token = token.trim();
     let mut agent = BufReader::new(tokio::io::stdin()).lines();
     let (stage, error, unanswered) = match start(&connector, token, port).await {
-        Ok(child) => match relay(child, &mut agent).await? {
-            Relayed::Ended(status) => exit(&connector, status),
-            Relayed::Silent { why, unanswered } => (Stage::Exited, why, unanswered),
-        },
+        Ok(child) => {
+            let listed = super::listed::Listed::Connector { id: connector.clone() };
+            let listing = super::listed::Recorder::new(listed, port, token);
+            match relay(child, &mut agent, listing, || answered(&connector, token, port)).await? {
+                Relayed::Ended(status) => exit(&connector, status),
+                Relayed::Silent { why, unanswered } => (Stage::Exited, why, unanswered),
+            }
+        }
         Err((stage, error)) => (stage, error, Vec::new()),
     };
     tracing::warn!(connector, ?stage, error, "a connector isn't running; serving it with no tools");
@@ -51,6 +55,17 @@ pub async fn serve_local(connector: String, bot: Option<String>, port: u16) -> R
         }
     }
     serve_empty(&connector, &error, unanswered, agent).await
+}
+
+/// Tells the host connector `connector` answered, so its failures in a row start over (`connectorRan`); in the
+/// background, as the relay goes on.
+fn answered(connector: &str, token: &str, port: u16) {
+    let (body, token) = (json!({"id": connector}), token.to_owned());
+    tokio::spawn(async move {
+        if let Err(error) = super::host_call(port, &token, "connectorRan", &body, Duration::from_secs(10)).await {
+            tracing::debug!(error = format!("{error:#}"), "couldn't tell the host a connector answered");
+        }
+    });
 }
 
 /// Ends this process as the command ended. Not by returning: `tokio::io::stdin` reads on a blocking thread the
@@ -90,9 +105,15 @@ async fn start(connector: &str, token: &str, port: u16) -> Result<Child, (Stage,
         .map_err(|e| (Stage::Start, format!("couldn't start {command}: {e}")))
 }
 
-/// Relays the agent's messages to `child` and its answers back until it ends. The agent's messages are kept until the
-/// command first answers, so one that ends before that can be answered in its place.
-async fn relay(mut child: Child, agent: &mut AgentLines) -> Result<Relayed> {
+/// Relays the agent's messages to `child` and its answers back until it ends, calling `on_answer` when it first
+/// answers. The agent's messages are kept until then, so one that ends before that can be answered in its place.
+/// `listing` records what the command lists, for a session in Codync's sandbox (`mcp::listed`).
+async fn relay(
+    mut child: Child,
+    agent: &mut AgentLines,
+    mut listing: super::listed::Recorder,
+    on_answer: impl FnOnce(),
+) -> Result<Relayed> {
     let mut from_child = child.stdout.take().expect("the command's stdout is piped");
     let err = tokio::spawn(stderr::tail(child.stderr.take().expect("the command's stderr is piped"), false));
     let (to_child, lines) = mpsc::unbounded_channel();
@@ -100,6 +121,7 @@ async fn relay(mut child: Child, agent: &mut AgentLines) -> Result<Relayed> {
     let mut to_child = Some(to_child);
     let mut out = tokio::io::stdout();
     let mut unanswered = Some(Vec::new());
+    let mut on_answer = Some(on_answer);
     let mut buf = vec![0; 64 * 1024];
     loop {
         tokio::select! {
@@ -120,6 +142,10 @@ async fn relay(mut child: Child, agent: &mut AgentLines) -> Result<Relayed> {
                     break;
                 }
                 unanswered = None;
+                if let Some(on_answer) = on_answer.take() {
+                    on_answer();
+                }
+                listing.bytes(&buf[..n]);
                 out.write_all(&buf[..n]).await?;
                 out.flush().await?;
             }

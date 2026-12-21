@@ -141,7 +141,7 @@ extension ChannelTransport {
         let identity = identity
         let pair = pairingCode != nil
         let dial = dial
-        let budget = directBudget
+        let budget = computer.cloud == nil || computer.route == .directOnly ? max(directBudget, Self.directOnlyBudget) : directBudget
         enum Finish: Sendable { case attempt(DirectResult), timeout }
         return await withTaskGroup(of: Finish.self) { group in
             for url in urls {

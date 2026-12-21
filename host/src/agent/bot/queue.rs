@@ -694,10 +694,14 @@ impl Actor {
                 continue;
             }
             let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
+            let typed =
+                |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::direct_input(&e.data));
+            let first_typed = typed(entry_id);
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
             while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
                 && *l == lane
+                && typed(next_id) == first_typed
                 && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
                 if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {
@@ -854,7 +858,17 @@ impl Actor {
             let report = turn.asked.kind == TurnKind::Report;
             let ended =
                 crate::chat::team::conclusion::Ended { said, explicit, hops, report, card_open, waiting: &waiting };
-            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
+                && crate::chat::team::conclusion::query_ended(
+                    &self.hub,
+                    side,
+                    group,
+                    turn.asked.delivers.as_deref(),
+                    &ended,
+                );
+            if !query {
+                crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            }
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.
             if let Some(question) = &turn.asked.question {

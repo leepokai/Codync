@@ -7,7 +7,7 @@
 use super::conversation::{self, End, Record};
 use super::{
     Back, BotReply, BotRequest, Hold, MessageLifetime, REQUEST_QUOTE_BYTES, RequestStatus, Via, heard, relayed,
-    relaying_key, request_prompt, send_reply, visible_bot,
+    relaying_key, request_prompt, send_reply, visible,
 };
 use crate::agent::bot::Delivery;
 use crate::analytics::errors::host_error;
@@ -83,7 +83,10 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
         return;
     }
     let text = entry.data["text"].as_str().unwrap_or_default();
-    let recipient = visible_bot(hub, &record.to);
+    let row = hub.store.bot(&record.to).ok().flatten().filter(|row| !row.deleted);
+    let query = asker.is_none() && row.as_ref().is_some_and(|r| r.config.in_box() && r.config.owner() == record.from);
+    let recipient =
+        row.filter(|row| query || visible(row)).map(|r| r.config).ok_or_else(|| anyhow::anyhow!(RECIPIENT_GONE));
     let name = recipient.as_ref().map_or_else(|_| hub.bot_name(&record.to), |cfg| cfg.name.clone());
     let sender = sender(&record, asker.as_ref()).to_owned();
     hub.team.readmit(&sender);
@@ -100,7 +103,7 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
     let started = record.status == RequestStatus::Sent;
     match recipient {
         // A sibling's message isn't sent again: the thread it went to answered from a session the restart cut off.
-        _ if lifetime.via == Via::TellThread => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
+        _ if lifetime.via == Via::TellThread && !query => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
         // Its actor claimed the turn, or its threads or their reports are still on the way.
         Ok(cfg)
             if started
@@ -119,7 +122,9 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
             };
             hub.team.push(request, true);
         }
-        Ok(_) if !started && local.is_some_and(|row| !row.sends()) => lifetime.end(&End::Failed(CLOSED), "failed"),
+        Ok(_) if !query && !started && local.is_some_and(|row| !row.sends()) => {
+            lifetime.end(&End::Failed(CLOSED), "failed");
+        }
         Ok(_) if started => lifetime.end(&End::Failed(INTERRUPTED), "failed"),
         Ok(cfg) => {
             let name = peer.map_or_else(|| hub.bot_name(&record.from), |peer| peer.name);
@@ -127,7 +132,11 @@ fn settle(hub: &Arc<Hub>, entry: &Entry) {
             // Its side session is held to what the rules say now.
             let level = conversation::get(&hub.store, &entry.bot_id)
                 .map_or(Access::Ask, |talk| conversation::level(hub, &talk, &cfg.id));
-            let prompt = request_prompt(&who, &name, &record.from, &record.id, level, text);
+            let prompt = if query {
+                super::query_prompt(text)
+            } else {
+                request_prompt(&who, &name, &record.from, &record.id, level, text)
+            };
             // Not taken: the lifetime ends it, and the sender hears so.
             if let Err(error) = lifetime.deliver(&cfg.id, &entry.bot_id, prompt) {
                 tracing::warn!(request = record.id, error = format!("{error:#}"), "couldn't send a bot request again");

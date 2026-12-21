@@ -17,9 +17,7 @@ use std::sync::Mutex;
 /// Anything else (a routine, background work, a follow-up, the bot's instructions, skills, fallbacks or memory, a dev
 /// server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any tool added
 /// after this list: a new tool is held until it is listed here.
-const UNDER_CEILING: [&str; 25] = [
-    "ask_chat",
-    "message_bot",
+const UNDER_CEILING: [&str; 23] = [
     "send_message",
     "send_file",
     "request_decision",
@@ -392,7 +390,7 @@ mod tests {
     fn a_ceiling_holds_every_tool_but_reading_and_answering_until_it_is_lifted() {
         let ceilings = Ceilings::default();
         ceilings.set("a", Access::Ask);
-        assert!(ceilings.check_tool("a", "message_bot").is_ok(), "what it sends carries the level on");
+        assert!(ceilings.check_tool("a", "send_message").is_ok(), "what it sends carries the level on");
         let refused = ceilings.check_tool("a", "a_tool_added_later").expect_err("held until it is listed");
         assert!(refused.to_string().contains("the user's access rules hold it"), "{refused}");
         let refused = ceilings.check_tool("a", "save_routine").expect_err("it would run without the ceiling");
@@ -412,20 +410,18 @@ mod tests {
         assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Ask, Access::Allow));
         assert!(!ceilings.held("t").is_from_message());
         // Messaging tools are allowed under every hold: what they send carries its level on.
-        for tool in ["ask_chat", "message_bot"] {
-            assert!(ceilings.check_tool("t", tool).is_ok(), "{tool}");
-        }
+        assert!(ceilings.check_tool("t", "send_message").is_ok());
         assert!(ceilings.check_tool("t", "save_routine").is_err());
         // Handling an app's message at Auto: held to Auto, and what it sends on carries Auto.
         ceilings.hold("t", Hold::message(Access::Auto));
         assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Auto, Access::Auto));
         assert!(ceilings.held("t").is_from_message());
-        assert!(ceilings.check_tool("t", "ask_chat").is_ok());
+        assert!(ceilings.check_tool("t", "send_message").is_ok());
         // A side session held by its conversation: what it answers or tells others goes at that level, one bot further.
         ceilings.set("t", Access::Ask);
         assert_eq!(ceilings.carried("t"), Access::Ask);
         assert_eq!((ceilings.held("t").without_row(), ceilings.passes_on("t")), (Access::Ask, Access::Ask));
-        assert!(ceilings.check_tool("t", "message_bot").is_ok());
+        assert!(ceilings.check_tool("t", "send_message").is_ok());
         // `covers`: a freer turn never covers a stricter hold; a stricter turn covers a freer one.
         assert!(!Hold::FREE.covers(Hold::message(Access::Ask)));
         assert!(Hold::message(Access::Ask).covers(Hold::FREE));
@@ -494,7 +490,7 @@ mod tests {
         let ceilings = Ceilings::default();
         ceilings.hold("t", Hold::FREE.with_row(Access::Ask));
         assert_eq!(ceilings.access("t"), Access::Ask);
-        assert!(ceilings.check_tool("t", "add_task").is_err() && ceilings.check_tool("t", "ask_chat").is_ok());
+        assert!(ceilings.check_tool("t", "add_task").is_err() && ceilings.check_tool("t", "send_message").is_ok());
         assert_eq!((ceilings.carried("t"), ceilings.passes_on("t")), (Access::Allow, Access::Allow));
         assert_eq!(ceilings.held("t").without_row(), Access::Allow);
         assert!(ceilings.held("t").is_from_message());

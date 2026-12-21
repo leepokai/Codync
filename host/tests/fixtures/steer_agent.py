@@ -58,7 +58,7 @@ def chat_tool(name, arguments):
 
 
 def send_message(text):
-    chat_tool("send_message", {"text": text})
+    chat_tool("send_message", {"to": "user", "text": text})
 
 
 def run(rid, prompt):

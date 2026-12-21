@@ -75,7 +75,7 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 #[cfg(test)]
 pub use tools::thread_may;
-pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
+pub use tools::{TELL, TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
@@ -499,7 +499,22 @@ pub fn card_actor(card: &Entry) -> String {
     }
 }
 
-/// The task thread `cfg` works on.
+/// A direct follow-up stays local through retries, a host restart and replies
+/// to a request it sent. External apps retain their original permissions.
+pub fn direct_input(data: &Value) -> bool {
+    users_words(data) && data["decisionId"].is_null()
+}
+
+pub fn direct(hub: &Hub, cfg: &BotConfig) -> bool {
+    task_of(&hub.store, cfg).is_none_or(|task| {
+        task.reply_to == tasks::ReplyTo::Thread || task.source.is_user() && task.started_by.is_none()
+    }) || hub
+        .runtime(&cfg.id)
+        .message
+        .and_then(|id| hub.store.entry(&id))
+        .is_some_and(|entry| direct_input(&entry.data))
+}
+
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
@@ -653,9 +668,15 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let mut goes_on = false;
     let mut settled = None;
     let mut asked = None;
+    let mut prior = None;
     let ended = tasks::change(hub, bot, |tasks| {
-        goes_on = thread::unheard(&hub.store, &cfg.id);
-        if goes_on {
+        if let Some(first) = thread::waiting(&hub.store, &cfg.id).first() {
+            goes_on = true;
+            // An explicit steer joins the delegation. A separate typed turn has its own
+            // destination. Save the preceding report before it can see any of those words.
+            if direct_input(&first.data) && !matches!(outcome, Outcome::Stopped | Outcome::Waiting { .. }) {
+                prior = before_direct(hub, tasks, &cfg.id, outcome);
+            }
             return Ok(None);
         }
         let Some(task) = tasks::of_thread_mut(tasks, &cfg.id) else {
@@ -693,6 +714,11 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         stamp_report_level(tasks, &mut ended, carried);
         Ok(ended)
     });
+    if ended.is_ok()
+        && let Some(task) = prior
+    {
+        deliver(hub, bot, &task);
+    }
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
     }
@@ -839,6 +865,29 @@ fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: cod
     {
         report.level = lvl;
     }
+}
+
+/// The actor keeps its seat, folder and session for the user's queued turn.
+/// Only the delegated round closes. Recovery can still find its unacknowledged report.
+fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
+    let active = tasks::of_thread_mut(tasks, thread)?;
+    if !active.source.is_bot() || active.kind != Kind::Work || active.reply_to == tasks::ReplyTo::Thread {
+        return None;
+    }
+    let mut snapshot = active.clone();
+    let mut prior = end(std::slice::from_mut(&mut snapshot), thread, outcome)?;
+    if let Some(report) = prior.report.as_mut() {
+        let carried = hub.ceilings.carried(thread);
+        if carried.is_ceiling() {
+            report.level = Some(crate::access::Level::of(carried));
+        }
+    }
+    active.report.clone_from(&prior.report);
+    active.told.clear();
+    active.reply_to = tasks::ReplyTo::Thread;
+    active.restarted = true;
+    active.new_round();
+    Some(prior)
 }
 
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
@@ -1097,6 +1146,11 @@ pub(crate) fn with_boxes_held<T>(hub: &Hub, run: impl FnOnce() -> T) -> T {
 fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<String> {
     let sides = crate::chat::team::conversation::of(&hub.store, thread).into_iter();
     sides
+        // A finished-work query is independent of the lifetime of a later task.
+        .filter(|id| {
+            !crate::chat::team::conversation::get(&hub.store, id)
+                .is_some_and(|talk| crate::chat::team::conversation::own_work(hub, &talk))
+        })
         .map(|talk| crate::chat::group::chats::id(&talk, thread))
         .filter(|side| hub.has_actor(side))
         .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))

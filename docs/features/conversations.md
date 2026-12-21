@@ -104,37 +104,46 @@ to make:
 - **A thread born of a conversation is its side session.** `add_task` opens the (bot, new thread) conversation; the
   brief is its first message; the new thread has no earlier session to fork, so the thread itself is the side. Its
   own mode applies at Allow, as today.
-- **A home session writes into its own conversations.** The chat calling `message_bot` or `add_task` writes that
+- **A home session writes into its own conversations.** The chat calling `send_message` to `bot:<id>` or `add_task` writes that
   first message from the chat (it is the chat's words); the user writing into a conversation writes into it. What
   follows is between the side sessions.
 
-So every tool that moves words between a bot and its threads becomes a message of their conversation:
+### Sending a message
 
-| Today | Becomes |
+The built-in tool is `chat.send_message`. The host resolves the sender from its authenticated session and uses
+the current turn, room, owner and access rules. The caller must supply both `to` and `text`. It cannot supply a
+sender, permission level or return address. The built-in team server provides discovery through `list_bots`.
+The public MCP interface for outside applications and network mail keeps its own contract.
+
+| Recipient | Route |
 | --- | --- |
-| `add_task` (brief, a new thread) | opens the (bot, thread) conversation; the brief is its first message; the thread is the receiving side |
-| the thread's report (`Cmd::TaskReport`) | the thread's last message in that conversation; the bot's side session reads it; the conversation settles and the conclusion goes to the chat |
-| `tell_thread` from the chat | the chat writes into that conversation, `now` for urgent words ([below](#tell_thread-and-steer_task)) |
-| `steer_task` (first, now, replace, stop) | stays: it schedules the task, it says nothing in the conversation ([below](#tell_thread-and-steer_task)) |
-| `tell_thread` between threads | a message of the (thread, thread) conversation; the receiver's side session is forked from it |
-| `ask_chat` (a thread asks its bot) | a message of the (bot, thread) conversation; the bot's side session, forked from the chat, answers |
-| `answer_thread` | goes: the bot's side session answers by replying |
-| `message_bot` | opens or continues the (bot, bot) or (thread, bot) conversation, as today |
-| `take_news`, the `thread_reply` fallback | conclusions |
-| `recall_task`, `work_status` | unchanged (they read state, they move no words) |
+| `user` | Post in the originating chat, room or ordinary work thread. An optional `quote` names a message there. No fallback to the bot's chat. |
+| `coordinator` | Ask from delegated work or an eligible external task. A bot side session answers. A user-initiated thread turn stays local. |
+| `bot:<id>` | Use a visible address from `list_bots`, including remote addresses. Groups use mentions. An external task can reach only its permitted local bots. |
+| `thread:<taskId>` | Pass words to managed work, or ask a working sibling through its own side session. A sibling cannot schedule or resume work. |
 
-### `tell_thread` and `steer_task`
+A thread side session can answer only its own open request. `replyTo` identifies that request. The host checks
+the recipient, current conversation and open request together. Without the ID only a unique open request to
+that peer is inferred. A wrong or expired ID fails without starting another exchange. A successful queued
+receipt means the host accepted the message. The answer or failure arrives asynchronously.
 
-**Decided** (「steer task 應該要保留吧，因為排到最前面還有立即開始這些和 tell thread 是不同維度的問題」): two tools, two
-jobs.
+### Task delivery and scheduling
 
-- **`tell_thread` is the conversation's content**: the chat's or a thread's words, a message of their conversation. It
-  keeps `now` for urgent words (a working thread reads them at its next step). Its `reply` flag goes: in a
-  conversation every message can be answered, so asking is writing a question. Parameters: `thread`, `text`, `now`.
-- **`steer_task` is the task's schedule**, unchanged in what it does: `first` (a waiting task to the front), `now` (a
-  waiting task starts now, `insteadOf` choosing which working task gives way), `replace` (a new brief: the task starts
-  over in a new (bot, thread) conversation whose first message is the new brief), `stop` (the task stops, the
-  conversation settles and its conclusion goes home). It writes nothing into the conversation itself.
+`add_task` starts delegated work and `steer_task` still controls order, starting, replacement and stopping.
+`send_message({to:"thread:t1", text:"Check the new tests", now:true})` asks a running task to read the
+message at its next step. Waiting work keeps its place. See [work](work.md#tools-on-the-chat-mcp-server).
+
+For done or failed work, `send_message({to:"thread:t1", text:"What did CI report?"})` asks a fork of the saved
+thread session. The task keeps its status and result, even with all seats occupied. The question and answer
+belong to the conversation. The answering fork's conclusion B is kept with the protected history only. It
+never gets a pending delivery key, even if the task is active again by settlement or the host restarts.
+The asking side reads the answer and its conclusion A is the single delivery to the coordinator. The raw
+answer does not also start a home turn. An explicit `intent:"resume"` requests a new delegated round with
+the usual ownership, capacity and usage checks. A stopped task still needs new work.
+
+When the user writes directly in a thread, that turn has its own task context and replies only there. It
+cannot contact the coordinator or generate a report to it. Queued direct words start a separate turn after
+the delegation has reported. A decision answer or a steer within the current turn preserves its destination.
 
 ### One history, a new fork after settlement
 
@@ -172,19 +181,6 @@ Next exchange    latest Ada home -> Ada side   latest Bo home -> Bo side
 Side sessions take no thread seat and [stop when idle](../plans/idle-and-prompt-cache.md). Preserving the exact
 home prefix can reduce the cost of reading it again. New messages still need processing, and a provider's cache
 can expire or miss. A new fork has no guaranteed cache hit or price.
-
-### Proposal for one messaging tool
-
-This is a routing proposal. The current tools above remain in use.
-
-- The sender would choose an explicit `to`. A single `send_message` would cover the messaging parts of
-  `message_bot`, `tell_thread` and `ask_chat`. The host would resolve the recipient from the origin of the turn
-  and enforce permissions. `to: "user"` would mean the user's window for the sender, including a thread's own window.
-- When the user writes directly in a thread, that turn would answer there only. The thread already has the full
-  task context. Asking, notifying or reporting back to the coordinator, including via an automatic conclusion,
-  would add an unnecessary exchange. This choice follows the origin of that turn. A task the coordinator assigned
-  would still report its outcome normally under the [work model](work.md).
-- The split between sending words and controlling work (scheduling, replacing or stopping a task) remains open.
 
 ## Permission rules
 
@@ -226,8 +222,8 @@ lower a rule rather than raise it when unsure of a computer.
 
 ### Sending on from a held side session
 
-**Built** (bitter lesson): a held side session may `message_bot` and message threads like any session; the block on
-`message_bot` / `ask_chat` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
+**Built** (bitter lesson): a held side session may `send_message` to `bot:<id>` and message threads like any session; the block on
+`send_message` to `bot:<id>` / `send_message` to `coordinator` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
 from the level travelling with the words instead: the conversation it opens stores the sender's held level as its
 `floor`, and every turn of the receiving side is held to `stricter(rule now, floor)`. Example: Reviewer's side
 session, held to Ask by laptop, asks Scout (here, Bypass). The new Reviewer ⇄ Scout conversation gets floor Ask, so
@@ -243,7 +239,7 @@ decided only that it travels): `Letter::level` (`Envelope.level`, left out at `a
 (`Ceilings::carried`, what floors a conversation here). The receiving computer opens its conversation at that floor
 (`Message::level`, `remote::requested`), so its side session is held to `stricter(its rule for the sender now,
 floor)`; `deny` read off a letter counts as `ask`, and a letter carrying a level to a coding agent's session there is
-refused like one under a ceiling. A held turn's `message_bot` to a session or a cloud assistant on this computer is
+refused like one under a ceiling. A held turn's `send_message` to `bot:<id>` to a session or a cloud assistant on this computer is
 refused too: neither can be held. A letter that carries a level goes as its own request, `deliverHeld`, which a host
 from before codync-network 0.6 can't read: it never takes such a letter unheld, and the letter waits in the outbox as
 for a computer that is away until that host updates (a day at most). That is the one concession to older peers, and
@@ -268,7 +264,7 @@ composer there says so under the box ("You type at Ask here") with a link to the
 A message in the conversation may itself be held further than the conversation is: its writer's turn had read a third
 party's words under Ask. It keeps that level, and the turn that reads or quotes it, the user's own included, is held to
 it and reads every word. An answer by `replyTo` carries the level of the turn that gave it, a thread's included, and so
-does the answer to a thread's question (`ask_chat`): it goes back as that turn ends, however long the turn took.
+does the answer to a thread's question (`send_message` to `coordinator`): it goes back as that turn ends, however long the turn took.
 
 ## Conclusions
 
@@ -279,13 +275,13 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
   and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation. When the user writes directly
   to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
-  `tell_thread` from the bot delegates again.
+  `send_message` with `intent:"resume"` from the bot delegates again.
 - **Who writes it.** Each side session, for its own home, in its settling turn: the side-session prompt asks it to end
   with what its home needs to know (results, decisions, what's still open), in its own words. No schema; how long and
   what goes in is the agent's call. If the turn ends without one, the host uses its last message.
 - **What its home gets.** At Allow: the conclusion **wakes** the home session, a turn of its own, as a task's report
   wakes the chat today (`Cmd::TaskReport`): an idle coordinator that handed out a task hears it finished and goes on
-  with the next step without the user. A working home reads it at its next step (as `tell_thread` words arrive today).
+  with the next step without the user. A working home reads it at its next step (as `send_message` to `thread:<taskId>` words arrive today).
   Below Allow the same, framed as the other party's ([below](#below-allow-framed-not-held)).
 
 ### Below Allow: framed, not held
@@ -343,7 +339,7 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 
 | Rule | Where | Proposal |
 | --- | --- | --- |
-| A held turn can't `message_bot` / `ask_chat` / `answer_thread` | `ceilings.rs:43` | delete; the level travels instead ([sending on](#sending-on-from-a-held-side-session)) |
+| A held turn can't `send_message` to `bot:<id>` / `send_message` to `coordinator` / `answer_thread` | `ceilings.rs:43` | delete; the level travels instead ([sending on](#sending-on-from-a-held-side-session)) |
 | One open question per thread (`Work::questions`) | `ask_chat.rs` | delete: a thread may send several messages in its conversation |
 | `answer_thread` only to an open question; `forUser` refused; the `bots_own` gate | `ask_chat.rs`, `thread.rs:252` | delete with `answer_thread`; levels decide |
 | A conclusion from below Allow waits for the user before a private chat reads it (the drafts' proposal) | none yet | dropped: it wakes the chat, framed ([below Allow](#below-allow-framed-not-held)) |
@@ -353,7 +349,7 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 
 ## Restart and the handoff
 
-- A local `message_bot` request or reply running in a [shim](../architecture/agent-shim.md) can stay in the same
+- A local `send_message` to `bot:<id>` request or reply running in a [shim](../architecture/agent-shim.md) can stay in the same
   session across a host crash or restart. The new host rebuilds the sender's wait before it reads the agent's answer.
   It checks the current rule and conversation floor against the running turn's hold. A mismatch stops the old
   agent. Each new turn still reads its own level from the rules.
@@ -378,8 +374,8 @@ A report identical to the preceding message points to it instead of repeating it
 Another exchange continues below the cards. A remote side's home report stays on its computer.
 
 The app reads `data.reports[]` (`home`, `to`, `level`, `text`, `through`) on that message, projected by
-`team::conclusion::timeline` for history, catch-up and live events. The watermark, queued delivery and saved
-card are written together. This preserves positions when both sides settle or the home has already read its
+`team::conclusion::timeline` for history, catch-up and live events. The watermark, exchange boundary, card and any pending delivery are written together. A finished-task
+query saves the answering side’s card without a pending delivery. This preserves positions when both sides settle or the home has already read its
 report. Earlier records lack round boundaries. Only explicit conclusions attributable to a local side can
 be shown, alongside the original message. The home capsule still uses its own short summary.
 
@@ -394,7 +390,7 @@ the conversation line, the thread's question row and the quoted line a thread sh
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
   name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
 - **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
-  thread's `ask_chat`), **From** / **Messaged**.
+  thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
   working (the thinking orb, no word; the terminal writes **Working**),
   **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
@@ -439,12 +435,12 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
   `peer` the one elsewhere. `origin` names the task the conversation handed out.
 - **One conversation for a thread's life.** Each later task of a thread is a new message in it. A task that starts over
   (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
-- **A thread's `message_bot` opens (thread, other)**, not (its bot, other).
+- **A thread's `send_message` to `bot:<id>` opens (thread, other)**, not (its bot, other).
 - **A report no conversation takes** (it couldn't be opened, the bot left the group, its side session failed or said
   nothing) is a
   conclusion of its own (`conclusion::report_home`), at the level the report's turn was held to.
 - **A reply a conversation couldn't take** goes to the bot's own chat only when nothing holds it (`speak::reply_home`).
-- **A conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's
+- **An ordinary deliverable conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's
   chat it could start a turn that answers into a conversation already settled.
 - **One check for the rounds**, on the receiving bot (`team::limit::rounds`).
 - **A thread's question is a message of the conversation** (`ask_chat::say`), at the level its turn carried. A task
@@ -466,7 +462,7 @@ The first draft's questions and the owner's answers:
 7. Handing out a task, reporting, steering and asking are messages of the (bot, thread) conversation.
 8. A conclusion from below Allow wakes its home, a private chat or a thread, at its own mode, framed only
    (「不限制」, 「我自己想要盡可能減少人類規則」).
-9. `tell_thread` (the conversation's content, with `now`) and `steer_task` (the task's schedule) both stay, each with
+9. `send_message` to `thread:<taskId>` (the conversation's content, with `now`) and `steer_task` (the task's schedule) both stay, each with
    its own job.
 10. The 8 handoffs between computers become an adjustable setting: `conversationRounds`, off by default, in Limits
     (「改成一個可以調整的設定」).

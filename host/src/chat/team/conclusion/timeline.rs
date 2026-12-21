@@ -17,9 +17,20 @@ fn destination(store: &Store, id: &str) -> Option<String> {
 
 /// Commit the delivery, watermark and card together. Updating the same entry for both sides
 /// leaves the high-water mark alone. Reactions use this same lock.
-pub(super) fn keep(hub: &Hub, side: &str, home: &str, newest: i64, conclusion: &Conclusion) -> anyhow::Result<bool> {
+pub(super) fn keep(
+    hub: &Hub,
+    side: &str,
+    home: &str,
+    newest: i64,
+    conclusion: &Conclusion,
+    delivery: super::Delivery,
+) -> anyhow::Result<bool> {
     let _guard = hub.emit_lock.locked();
-    let mut set = vec![(pending_key(side, newest), serde_json::to_string(conclusion)?)];
+    // History is durable but never eligible for a prompt, including during restart.
+    let mut set = Vec::new();
+    if delivery == super::Delivery::Home {
+        set.push((pending_key(side, newest), serde_json::to_string(conclusion)?));
+    }
     let mut changes = Vec::new();
     if let Some(mut anchor) = hub.store.messages_through(&Lane::main(&conclusion.conversation), 0, newest, 1)?.pop()
         && let Some(name) = destination(&hub.store, home)
@@ -95,6 +106,42 @@ mod tests {
     use codync_network::Access;
 
     #[tokio::test]
+    async fn history_cannot_be_requeued_by_repeating_settlement() {
+        use super::super::Delivery;
+
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        let b = bot("b", "Bo", "/tmp");
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        let lane = Lane::main(&talk.id);
+        let side = chats::id(&talk.id, "b");
+        hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"final":true, "text":"answer", "author":"b"})).unwrap();
+        let newest = hub.store.last_seq(&talk.id);
+        let report = Conclusion {
+            conversation: talk.id.clone(),
+            from: "Ada".into(),
+            text: "private history".into(),
+            level: crate::access::Level::Ask,
+            work: true,
+            hops: 1,
+        };
+        assert!(keep(&hub, &side, "b", newest, &report, Delivery::History).unwrap());
+        assert!(hub.store.kv_get(&pending_key(&side, newest)).is_none());
+        assert!(!keep(&hub, &side, "b", newest, &report, Delivery::Home).unwrap());
+        assert!(take(&hub, "b").is_none());
+        assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
+        let anchor = hub.store.history(&talk.id, i64::MAX, 1).unwrap().remove(0);
+        assert!(!anchor.data.to_string().contains("private history"));
+        let reports = &wire(&hub.store, &anchor)["data"]["reports"];
+        assert_eq!(reports.as_array().unwrap().len(), 1);
+        assert_eq!(reports[0]["level"], "ask");
+        assert_eq!(reports[0]["text"], "private history");
+    }
+
+    #[tokio::test]
     async fn earlier_messages_only_identify_explicit_local_reports() {
         let hub = hub();
         let a = bot("a", "Ada", "/tmp");
@@ -163,7 +210,10 @@ mod tests {
                     work: false,
                     hops: 0,
                 };
-                assert!(!keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate).unwrap());
+                assert!(
+                    !keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate, super::super::Delivery::Home)
+                        .unwrap()
+                );
                 assert!(take(&hub, id).is_none());
                 assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
                 assert_eq!(hub.store.kv_get(&settled_key(&chats::id(&talk.id, id))), Some(newest.to_string()));

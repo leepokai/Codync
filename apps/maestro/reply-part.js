@@ -16,8 +16,8 @@ if (typeof CLEANUP !== 'undefined') {
   // A long message pushes the quoted one out of sight, then a late answer quotes it (`reply_to`), as a background
   // result sends it.
   const text = Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join('\n\n')
-  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { text } })
-  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { text: 'About that one.', reply_to: output.asked } })
+  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { to: 'user', text } })
+  api('chatCall', { botId: output.bot.id, name: 'send_message', arguments: { to: 'user', text: 'About that one.', quote: output.asked } })
 } else {
   const name = `Reply check ${Math.random().toString(36).slice(2, 6)}`
   const bot = api('createBot', {

@@ -19,23 +19,22 @@ run at once is the user's setting. For more of the same work, add a task with af
 change the same code, queue the later one with after too; if they must run side by side, say in each brief what the \
 other one is doing. \
 steer_task moves a task first, starts it now, replaces its brief or stops it. You talk to a thread by its task's \
-id: tell_thread passes words on to it without starting its task over (what the user adds about work under way, a fact \
-it needs); a thread whose task is done or failed goes on from them in the same session, so when one ended waiting on \
-something (CI, a review), tell_thread it to go on rather than adding a new task. You never wait on a thread: what \
-you want to know it says in its report, and what a thread is doing now, work_status shows. A thread that asks you something (ask_chat) asks your side of your \
+id: send_message to thread:<taskId> passes words to working or waiting tasks. After work ends it only asks a fork. \
+To continue finished work (CI is green, for example), send_message to that thread with intent resume. Never wait: what \
+you want to know it says in its report, and what a thread is doing now, work_status shows. A thread that asks you something (send_message to coordinator) asks your side of your \
 conversation with it, which answers it there. When a thread's choice card waits for the user (awaiting user), only \
 the user answers it: tell them it waits for their choice, and don't stop the task and add a new one. \
 recall_task looks back at your tasks, ended ones too, up to 30 days: what one was asked, what it found and its \
 thread's steps. A plan thread the user opened from this chat (/plan, or your open_plan) is one of your threads too: \
 work_status lists it with kind plan. It only reads and plans with the user, takes no seat and never reports to you; \
-tell_thread passes words to it, steer_task stop ends it, and only the user starts work \
+send_message to thread:<taskId> passes words to it, steer_task stop ends it, and only the user starts work \
 from its plan. Only quick answers and work of a few tool calls you do here yourself.";
 
 /// Said with each message in the bot's own chat: with the instructions alone, a real agent (Claude, 2026-11-15) did
 /// 90 seconds of reading in the chat's turn instead of handing the work on.
 pub const EACH_TURN: &str = "If this needs more than a few tool calls, don't do it in this turn: call add_task first \
 (the chat must stay free for the user), then say briefly that it is under way. What is about a task under way, or \
-more of the work a thread did, tell_thread passes on to its thread.";
+a question about finished work, send_message to thread:<taskId> handles. To continue finished work include intent resume.";
 
 /// How a thread works and ends its task, after its brief.
 const TASK_RULES: &str = "Work until it's done, with the steps the user's own instructions require for it where they \
@@ -45,7 +44,7 @@ required steps ran and which couldn't. What you need that you can't do from here
 
 /// Said with the rules of a task whose thread can reach the others (`peer`).
 const TELL_OTHERS: &str = "If you change something others must follow (a function signature, a data format, a name, a \
-repo-wide convention), tell each working thread it concerns once with tell_thread (work_status lists them): what \
+repo-wide convention), tell each working thread it concerns once with send_message to thread:<taskId> (work_status lists them): what \
 changed, from what to what, and what they have to do. Nothing else needs telling them.";
 
 /// What a thread is told to work on `task`: a `<task_brief>` with the work and what was said about it, then how its
@@ -107,7 +106,7 @@ pub(super) fn stuck(task: &Task, evidence: &str) -> String {
         .attr("task", &task.id)
         .data(&format!(
             "Task \"{}\" ({}) looks stuck: {evidence}. Look at it (work_status, recall_task) and do one thing: \
-             tell_thread its thread what to change, steer_task it (stop, or replace it with a better brief), or, if \
+             send_message to thread:<taskId> with what to change, steer_task it (stop, or replace it with a better brief), or, if \
              it is fine, reply exactly (pass). This is Codync checking on your work, not the user speaking: if you \
              act, tell the user in a sentence what you did.",
             task.title, task.id
@@ -140,7 +139,7 @@ const TOLD_LONGEST: usize = 280;
 /// Said after each message the user writes to a thread, so the thread knows who speaks and where its answer
 /// goes.
 const IN_THREAD: &str = "The user wrote this to you directly, in this task's thread, which they read. Answer here. \
-If the chat still has work pending, include its result in your final message.";
+Use send_message to user only in this window. Do not contact the coordinator for this question.";
 
 /// Said with what the bot's chat passes on to a thread (`tell_thread`), so the thread knows it isn't the user there.
 const RELAYED: &str = "Your chat passed this on to you while you work on this task (it may carry what the user said \
@@ -525,9 +524,12 @@ mod tests {
         assert!(prompt.contains("the steps the user's own instructions require for it where they set"), "{prompt}");
         assert!(prompt.contains("which of those required steps ran and which couldn't"), "{prompt}");
         // A plan thread can't reach the other threads.
-        assert!(prompt.contains("tell each working thread it concerns once with tell_thread"), "{prompt}");
+        assert!(
+            prompt.contains("tell each working thread it concerns once with send_message to thread:<taskId>"),
+            "{prompt}"
+        );
         let plan = Task { kind: Kind::Plan, ..task.clone() };
-        assert!(!task_prompt(&plan, true).contains("tell_thread"));
+        assert!(!task_prompt(&plan, true).contains("send_message to thread:<taskId>"));
         task.cut_in = true;
         assert!(task_prompt(&task, true).contains("set aside"));
         let next = task_prompt(&task, false);

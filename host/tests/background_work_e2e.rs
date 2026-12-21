@@ -56,6 +56,7 @@ async fn a_permission_asked_after_the_turn_gets_the_bots_automatic_answer() {
     host.call("stop", json!({"botId": bot})).await;
     let stopped = nth_answer(&host, &bot, 4).await;
     assert_eq!(stopped["result"]["outcome"]["outcome"], "cancelled", "{stopped}");
-    let send = json!({"botId": bot, "name": "send_message", "arguments": {"text": "Done in the background."}});
+    let send =
+        json!({"botId": bot, "name": "send_message", "arguments": {"to":"user","text": "Done in the background."}});
     assert!(host.refused("chatCall", send).await.contains("stopped"));
 }

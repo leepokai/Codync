@@ -618,7 +618,7 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here. {GUIDANCE} {}",
+             with send_message to bot:<id> answers the open one. @-mentions call no one here. {GUIDANCE} {}",
             crate::chat::team::conclusion::ask()
         )
     } else {
@@ -632,13 +632,13 @@ fn member_prompt(
                    request needs of it and no more.";
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
-         user, with your instructions, memory and tools. The room sees what you send with send_message and \
+         user, with your instructions, memory and tools. The room sees what you send with send_message to user and \
          send_file and the artifacts you publish, or your final reply when you send nothing. Keep it short and conversational. \
          {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". \
          {private} Reactions are rare: react(emoji, to) only where a person would, \
          never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
          nothing to add, a reaction and \"{PASS}\" agrees without a message. Each room_message carries its \
-         message's id: reply_to takes it to quote that message."
+         message's id: send_message to user takes it as quote, send_file as reply_to."
     ));
     out.push(String::new());
 

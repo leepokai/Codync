@@ -275,7 +275,7 @@ async fn sent_messages_are_the_reply() {
         .as_str()
         .unwrap()
         .to_owned();
-    let send = |text: &str| json!({"botId": bot, "name": "send_message", "arguments": {"text": text}});
+    let send = |text: &str| json!({"botId": bot, "name": "send_message", "arguments": {"to":"user","text": text}});
 
     // Before its agent ever ran there's no one to talk to.
     let idle = reqwest::Client::new()
@@ -296,7 +296,7 @@ async fn sent_messages_are_the_reply() {
     assert_eq!(first["data"]["final"], true);
     // `reply_to` quotes a message of the chat above the bot's (issue #402); one it can't quote still goes out, unquoted.
     let asked = host.wait_for(&bot, |e| e["kind"] == "user").await;
-    let quoting = |text: &str, id: &Value| json!({"botId": bot, "name": "send_message", "arguments": {"text": text, "reply_to": id}});
+    let quoting = |text: &str, id: &Value| json!({"botId": bot, "name": "send_message", "arguments": {"to":"user","text": text, "quote": id}});
     let answer = host.call("chatCall", quoting("About that:", &asked["id"])).await;
     assert!(answer.get("warning").is_none(), "{answer}");
     let quoted = host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["text"] == "About that:").await;

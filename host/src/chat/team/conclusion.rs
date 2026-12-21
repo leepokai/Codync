@@ -168,6 +168,47 @@ pub struct Said {
     report: bool,
 }
 
+/// A query has no outstanding work in the original thread. Settle each side
+/// against this exchange, even if the user already resumed the underlying task.
+pub fn query_ended(hub: &Hub, bot: &str, group: &str, reply: Option<&str>, ended: &Ended<'_>) -> bool {
+    let Some(talk) = conversation::get(&hub.store, group).filter(|c| conversation::own_work(hub, c)) else {
+        return false;
+    };
+    // A coordinator may also have asked a different bot from this conversation.
+    // Only its reply to the request addressed to this particular thread settles here.
+    let delivery = if is_thread(hub, bot) {
+        if reply.is_some() {
+            return false;
+        }
+        Delivery::History
+    } else if reply
+        .and_then(|id| conversation::record(hub, id))
+        .is_some_and(|request| request.from == bot && request.to != bot && talk.members.contains(&request.to))
+    {
+        Delivery::Home
+    } else {
+        return false;
+    };
+    if hub.routines.stopping() {
+        return true;
+    }
+    let side = chats::id(group, bot);
+    let text = ended.explicit.map(|s| (s.trim().to_owned(), true)).or_else(|| ended.said.map(written));
+    // An unheard reply already has a fallback in group::speak.
+    if delivery == Delivery::Home && text.is_none() {
+        return true;
+    }
+    let said = Said { text, held: hub.ceilings.access(&side), hops: ended.hops, report: false };
+    conclude(hub, &talk, bot, &said, hub.store.last_seq(group), delivery);
+    true
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivery {
+    Home,
+    History,
+}
+
 /// Side session → what its last turn said, until its conversation settles: the end of another side's turn may be what
 /// settles it, a turn the room stopped waiting for included.
 pub type Unsettled = Mutex<HashMap<String, Said>>;
@@ -227,12 +268,12 @@ fn settle(hub: &Hub, talk: &BotConfig) {
     };
     // Let go before the conclusion goes home, which may take a box's lock.
     for (member, said) in ready {
-        conclude(hub, talk, member, &said, newest);
+        conclude(hub, talk, member, &said, newest, Delivery::Home);
     }
 }
 
 /// Settled conversation `talk`'s conclusion goes home to `bot`, whose side there last `said` that.
-fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64) {
+fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64, delivery: Delivery) {
     let group = talk.id.as_str();
     let side = chats::id(group, bot);
     let since = hub.store.kv_get(&settled_key(&side)).and_then(|s| s.parse::<i64>().ok());
@@ -263,7 +304,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64) {
         work: conversation::own_work(hub, talk),
         hops,
     };
-    match timeline::keep(hub, &side, bot, newest, &conclusion) {
+    match timeline::keep(hub, &side, bot, newest, &conclusion, delivery) {
         Ok(true) => {}
         Ok(false) => return,
         Err(error) => {
@@ -271,6 +312,9 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64) {
             tracing::warn!(chat = %side, error = format!("{error:#}"), "couldn't keep a conversation's conclusion");
             return;
         }
+    }
+    if delivery == Delivery::History {
+        return;
     }
     show(hub, bot, &conclusion);
     let properties = json!({
@@ -367,7 +411,7 @@ fn said_since(hub: &Hub, group: &str, bot: &str, since: i64, newest: i64) -> Opt
     let (said, levels): (Vec<String>, Vec<Access>) = lines
         .into_iter()
         .filter(|e| e.seq > since && e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot)
-        .filter(|e| e.data["final"] == true)
+        .filter(|e| e.data["final"] == true && e.data["request"].is_null())
         .filter_map(|e| Some((written(e.data["text"].as_str()?).0, work::level::of(&e.data))))
         .filter(|(text, _)| !text.trim().is_empty())
         .unzip();

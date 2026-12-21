@@ -59,7 +59,7 @@ or cloud assistant, and writes to a cloud assistant or answers another computer 
 Between two apps, the user may hold or close one direction with a row `app:X → app:Y`
 ([access rules](codync-network.md#access-rules)): it applies to X's threads and to X's own calls on Y's threads.
 
-A thread an app started may [ask another bot](work.md#asking-another-bot) too, with `list_bots` and `message_bot`. It asks
+A thread an app started may [ask another bot](work.md#asking-another-bot) too, with `list_bots` and `send_message` to `bot:<id>`. It asks
 as the app: the app's row for the bot it asks decides, not the one for the bot its thread is on, only this computer's
 bots are in reach, and the answer comes back to the thread, not to the app's inbox.
 

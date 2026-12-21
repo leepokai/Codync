@@ -1,5 +1,5 @@
 # Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): the
-# question of a thread the user started leaves a row in the bot's chat that opens their conversation, which leads on to the
+# question of a delegated thread leaves a row in the bot's chat that opens their conversation, which leads on to the
 # thread, the chat's answer there says "From the chat", and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
 # card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
@@ -19,16 +19,16 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*Asked by.*Keep it ${output.run}.*"
+    visible: ".*Handed out.*Keep it ${output.run}.*"
     timeout: 30000
 - takeScreenshot: thread-sources-chat
-- tapOn: ".*Asked by.*Keep it ${output.run}.*"
+- tapOn: ".*Handed out.*Keep it ${output.run}.*"
 # Their conversation: the question is the thread's, whose name leads on to it.
 - extendedWaitUntil:
-    visible: ".*From thread CHATQ:Keep it ${output.run}.*"
+    visible: ".*From thread Keep it ${output.run}.*"
     timeout: 20000
 - takeScreenshot: thread-sources-conversation
-- tapOn: ".*From thread CHATQ:Keep it ${output.run}.*"
+- tapOn: ".*From thread Keep it ${output.run}.*"
 - extendedWaitUntil:
     visible: ".*From the chat.*"
     timeout: 20000

@@ -33,9 +33,6 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-/// The thread's tool.
-pub const TOOL: &str = "ask_chat";
-
 /// A question a thread put to its bot, which the bot's side session's turn on it follows; the newest a thread asked is
 /// what its task waits on between turns (`Work::questions`, by thread).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,17 +159,6 @@ enum Closed {
 pub(super) fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
     let properties = json!({"outcome": outcome});
     analytics::capture(hub, event, properties.as_object().cloned().unwrap_or_default());
-}
-
-pub fn tool() -> Value {
-    json!({
-        "name": TOOL,
-        "description": "Ask your bot's chat (the one that gave you this task, or whose thread the user opened here) a question while you work: what it or the user meant, a choice within the task, a fact you can't find yourself. Use it instead of stopping or guessing on something that matters: your chat answers from what it knows, and when only the user can decide, it says so and you ask them with request_decision. The call hands the question over and returns at once; it never waits. The answer comes to you later as a message from your chat. Go on with what doesn't depend on it, or end your turn: your task waits for the answer and goes on with it.",
-        "inputSchema": {"type": "object", "properties": {
-            "question": {"type": "string", "description": "What to ask, standing alone: your chat sees only this and the task's title."},
-        }, "required": ["question"]},
-        "annotations": {"readOnlyHint": false, "idempotentHint": false},
-    })
 }
 
 /// What `ask_chat` returns: the question is with the chat.

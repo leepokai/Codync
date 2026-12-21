@@ -41,7 +41,7 @@ pub fn thread(hub: &Hub, bot: &str, id: &str) -> Result<String> {
 }
 
 /// The user's messages that wait for their turn in `thread`.
-fn waiting(store: &Store, thread: &str) -> Vec<Entry> {
+pub(super) fn waiting(store: &Store, thread: &str) -> Vec<Entry> {
     store.queued_messages(thread).unwrap_or_else(|error| {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting messages");
         Vec::new()
@@ -294,7 +294,9 @@ pub fn heard(hub: &Hub, cfg: &BotConfig, words: &[String]) {
             if !prompts::opening(task, words) {
                 note(&mut task.notes, words);
             }
-            task.told.push(words.to_owned());
+            if task.reply_to != tasks::ReplyTo::Thread {
+                task.told.push(words.to_owned());
+            }
         }
         let over = task.told.len().saturating_sub(TOLD_KEPT);
         task.told.drain(..over);

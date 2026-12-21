@@ -498,7 +498,13 @@ impl Actor {
         }
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
-        self.record_sent(saved, text)?;
+        if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
+            // A local bubble cannot replace a separate report owed to the coordinator.
+            saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
+            self.last_text = None;
+        } else {
+            self.record_sent(saved, text)?;
+        }
         self.set_activity("Working…");
         Ok(())
     }

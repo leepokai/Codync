@@ -143,6 +143,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
             // A thread's `tell_thread` and `work_status` are its own, to its siblings (`work::peer`).
+            if name == work::TELL || name == "ask_chat" {
+                bail!("use send_message with a recipient");
+            }
             let peer = work::peer::takes(hub, bot, name)?;
             if !peer {
                 work::refuse_chat_only(hub, bot, name)?;
@@ -153,8 +156,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
                 work::plan::tools::call(hub, bot, name, &b["arguments"])?
-            } else if name == work::ask_chat::TOOL {
-                work::ask_chat::ask(hub, bot, &b["arguments"]).await?
+            } else if name == "send_message" {
+                crate::chat::send::call(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
                 // A group chat's call changes its bot, as one from the bot's own chat does.
                 crate::chat::profile::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
@@ -204,6 +207,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "teamCall" => {
             let (caller, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
+            if name != "list_bots" {
+                bail!("use chat.send_message with a recipient");
+            }
             let bot = work::acting_as(hub, caller, name)?;
             crate::chat::team::call_async(hub, &bot, caller, name, &b["arguments"]).await?
         }

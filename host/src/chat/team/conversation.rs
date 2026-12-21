@@ -52,6 +52,34 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
         Some(json!({"id": id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
+    let mut counterparts = serde_json::Map::new();
+    for viewer in &conversation.members {
+        if let Some(id) = conversation.members.iter().find(|m| *m != viewer)
+            && let Ok(Some(row)) = hub.store.bot(id)
+            && !row.deleted
+        {
+            let other = &row.config;
+            let title = if other.in_box() && work::card_task(&hub.store, other).is_none() {
+                "Thread".to_owned()
+            } else {
+                seen_from(hub, viewer, Side::Bot(other)).0
+            };
+            counterparts.insert(viewer.clone(), title.into());
+        }
+    }
+    v["counterparts"] = Value::Object(counterparts);
+    v["topic"] = hub
+        .store
+        .kv_get(&format!("conversation.topic.{}", conversation.id))
+        .map(Value::String)
+        .or_else(|| {
+            v["threads"]
+                .as_array()?
+                .iter()
+                .find(|t| t["taskId"].as_str() == kept.origin.as_deref())
+                .map(|t| t["title"].clone())
+        })
+        .unwrap_or(Value::Null);
     if let Some(Peer { name, rule: Some(PeerRule::Computer { computer, .. }), .. }) = &kept.peer {
         v["peer"]["place"] = computer.as_str().into();
         v["peer"]["label"] = name.strip_suffix(&format!(" on {computer}")).unwrap_or(name).into();

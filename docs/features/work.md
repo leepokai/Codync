@@ -1716,3 +1716,10 @@ thread's dev server, a task sent back to waiting by a restart end to end, a task
 turn end to end, a newer wake-up taking a waiting one's place, the card reminder's push, a thread's message given back to its task
 by a dropped turn end to end (`requeue_unheard` in a thread), and the box's lines in a
 known harness's prompt.
+
+## Original messages in conversations
+
+For delegated work, the [conversation](conversations.md#capsule) shows the actual instructions, follow-ups,
+reports and replies. The thread links consecutive relays from its coordinator through one capsule. Its own
+user input stays inline. On a completed-task query the answering fork can submit a history-only result.
+The original thread never receives that submission, even after an explicit resume.

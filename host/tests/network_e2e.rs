@@ -108,7 +108,7 @@ impl Host {
                 "createBot",
                 json!({
                     "name": name, "backend": "custom", "notify": false,
-                    "command": common::python_agent(&agent),
+                    "command": format!("{} --report",common::python_agent(&agent)),
                 }),
             )
             .await;
@@ -706,7 +706,7 @@ async fn a_computer_trusted_less_talks_to_a_copy_of_the_bots_chat_held() {
     let (desk, laptop, reviewer, lead) = two_computers().await;
     list_modes(&desk, "Reviewer", &["bypassPermissions", "default"]);
     let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/team_agent.py");
-    let command = format!("{} --fork", common::python_agent(&agent));
+    let command = format!("{} --fork --report", common::python_agent(&agent));
     desk.call("updateBot", json!({"id": reviewer, "command": command})).await;
     let relayed = |text: &'static str| move |e: &Value| is_final(e) && e["data"]["text"] == text;
     desk.call("send", json!({"botId": reviewer, "text": "the user's own business"})).await;

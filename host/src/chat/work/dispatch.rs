@@ -568,7 +568,16 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 Ok(message)
             }
         };
-        message.and_then(|message| super::thread::post(hub, thread, message))
+        message.and_then(|mut message| {
+            let group = super::exchange::incoming(hub, thread, task, &mut message)?;
+            let entry = super::thread::post(hub, thread, message)?;
+            if let Some(group) = group
+                && let Err(error) = super::exchange::assigned(hub, &group, bot, task)
+            {
+                tracing::warn!(error = format!("{error:#}"), "couldn't record the assignment");
+            }
+            Ok(entry)
+        })
     };
     if let Err(error) = posted {
         host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);

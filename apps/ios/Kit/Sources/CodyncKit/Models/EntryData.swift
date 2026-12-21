@@ -120,6 +120,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var held: String?
     /// notice: what a conversation settled on.
     public var conclusion: Conclusion?
+    public var foldable: Bool?
     public var reports: [RoundReport]?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?

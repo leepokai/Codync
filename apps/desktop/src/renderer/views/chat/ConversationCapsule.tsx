@@ -67,7 +67,10 @@ export function ConversationHeader({ conversation }: { conversation: Bot }) {
   return (
     <HStack as="span" gap={7} className="conversation-header tw:min-w-0">
       <HStack as="span" gap={0} className="conversation-pair tw:flex-none">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
-      <Text size="body" weight="medium" tone="text" truncate>{name}</Text>
+      <VStack gap={1} className="tw:min-w-0">
+        <Text size="body" weight="medium" tone="text" truncate>{talk?.topic ?? name}</Text>
+        {talk?.topic && talk.topic !== name ? <Text size="caption" tone="secondary" truncate>{name}</Text> : null}
+      </VStack>
       <LevelMark level={talk?.level ?? null} />
     </HStack>
   )
@@ -122,7 +125,7 @@ export function RoundReports({ entry }: { entry: Entry }) {
     <VStack key={report.home + report.through} gap={8} className="round-report tw:w-full tw:py-3.5 tw:px-4 tw:my-2 tw:[border-radius:var(--radius-l)] tw:bg-field tw:wrap-anywhere">
       <HStack gap={8}>
         <Icon name="checkmark.circle" size={16} />
-        <Text size="subheadline" weight="semibold">{tr('Conclusion')} → {report.to}</Text>
+        <Text size="subheadline" weight="semibold">{tr('Conclusion')}{report.delivery === 'history' ? ` · ${report.to} · ${tr('History only')}` : ` → ${report.to}`}</Text>
         <LevelMark level={report.level ?? null} />
       </HStack>
       {report.text.trim() === entry.data.text?.trim()

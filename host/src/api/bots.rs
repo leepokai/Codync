@@ -156,6 +156,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
                 work::plan::tools::call(hub, bot, name, &b["arguments"])?
+            } else if name == "report_conclusion" {
+                crate::chat::team::conclusion::submission::submit(hub, bot, &b["arguments"])?
             } else if name == "send_message" {
                 crate::chat::send::call(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {

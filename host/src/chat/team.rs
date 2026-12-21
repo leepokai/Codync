@@ -318,6 +318,9 @@ pub(crate) fn relayed(hub: &Hub, replies: &[BotReply], running: &[crate::store::
 
 impl BotReply {
     /// The request's message whose reply this is, while the host still keeps it to send again.
+    pub fn original(&self) -> &str {
+        self.outcome.as_deref().unwrap_or_else(|error| error.as_str())
+    }
     pub fn entry(&self) -> Option<&str> {
         self.entry.as_deref()
     }

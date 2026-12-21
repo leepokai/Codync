@@ -154,8 +154,8 @@ Next exchange    latest Ada home -> Ada side   latest Bo home -> Bo side
 ```
 
 - Within an exchange, keep the side session across questions, replies and work. A pending request, a running
-  turn, outstanding work or a card waiting for the user keeps the exchange open. Writing a conclusion tag can
-  suggest the summary's words. Only [settlement](#conclusions) with a saved conclusion advances the boundary.
+  turn, outstanding work or a card waiting for the user keeps the exchange open. A private submission cannot
+  close the exchange. Host [settlement](#conclusions) advances the boundary even when neither side submitted.
 - The host saves the covered sequence with the pending conclusion. Each side remembers separately which boundary
   it has crossed. Reading a conclusion, restarting the host or receiving a duplicate completion cannot consume
   the other side's next fork. Several exchanges while a side is silent require just one refresh when it returns.
@@ -262,9 +262,15 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
   and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation. When the user writes directly
   to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
   `send_message` with `intent:"resume"` from the bot delegates again.
-- **Who writes it.** Each side session, for its own home, in its settling turn: the side-session prompt asks it to end
-  with what its home needs to know (results, decisions, what's still open), in its own words. No schema; how long and
-  what goes in is the agent's call. If the turn ends without one, the host uses its last message.
+- **Who writes it.** A side calls `report_conclusion` with private `text` and an optional short public `topic`.
+  All chat sessions share the tool list. The host accepts calls only from a running side belonging to this
+  conversation. It chooses the home from that identity. An identical retry is harmless. A changed retry,
+  a closed turn or an arbitrary recipient is refused. Submitting does not send a message, start a turn or
+  declare settlement. The host retains the completed side while it waits for its peer and uses its turn's
+  level or the current level, whichever is stricter.
+- **Missing submission.** Keep ordinary messages as messages. A successful report turn or finished-task
+  query can still return the original task report or answer to the coordinator once, at its source level,
+  without inventing a private card. Do not run another turn to get a summary. Direct thread input stays local.
 - **What its home gets.** At Allow: the conclusion **wakes** the home session, a turn of its own, as a task's report
   wakes the chat today (`Cmd::TaskReport`): an idle coordinator that handed out a task hears it finished and goes on
   with the next step without the user. A working home reads it at its next step (as `send_message` to `thread:<taskId>` words arrive today).
@@ -365,11 +371,23 @@ query saves the answering side’s card without a pending delivery. This preserv
 report. Earlier records lack round boundaries. Only explicit conclusions attributable to a local side can
 be shown, alongside the original message. The home capsule still uses its own short summary.
 
-A side can end its reply with a standalone `<conclusion>…</conclusion>` block. A report without an outward
-reply leaves the message “未附對外回覆”. Examples in fenced code and inline text remain literal.
+The host preserves actual delegation, follow-up and original report messages as display records keyed by
+their source. They appear in sequence alongside actual replies and never enter the prompt history a second
+time. Do not infer missing historical exchanges from XML, timestamps or task status. The host still strips
+historical standalone private blocks from outward messages. Examples in fenced code remain literal.
 
-One row on every client for each stretch of a conversation in a chat or thread that is one of its sides. It replaced
-the conversation line, the thread's question row and the quoted line a thread showed when another thread wrote to it.
+The tab uses the submitted subject, then the originating task title, then the existing conversation name.
+The header keeps the participants and access level. Long messages expand in place. A capsule resolves its
+counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
+host relays use this same entry point. A typed user message always breaks the run.
+
+| Exchange | Local result |
+| --- | --- |
+| Coordinator delegates | The original report stays in sequence. Only the coordinator side submits a summary. |
+| Working threads | Each side addresses its own thread at its next step. |
+| Query of ended task | The coordinator receives one result. The answering side keeps history only, even after resume. |
+
+A card's `delivery` indicates routing (`home` or `history`), never a read receipt. Older cards lack this field.
 
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
   after it starts the next one.

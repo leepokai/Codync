@@ -231,10 +231,12 @@ import kotlinx.coroutines.delay
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.conversation?.topic ?: bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
                 }
-                ConnectionSubtitle(state, devServerSummary(bot.devServers))
+                if (bot.conversation?.topic?.let { it != bot.name } == true) {
+                    Text(bot.name, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
         }
         HeaderButton("list.bullet", "Full conversation") { store.showTrace(true) }

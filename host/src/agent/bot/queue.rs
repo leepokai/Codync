@@ -729,7 +729,7 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        self.complete_group(Err(anyhow!("couldn't start: {e:#}")), None);
+        self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
         let asked = self.note_routine_setup(e);
         if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
@@ -835,7 +835,7 @@ impl Actor {
         Ok(())
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>, explicit: Option<&str>) {
+    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
             // How far into its chain the turn was, for its conclusion to carry on.
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
@@ -856,8 +856,20 @@ impl Actor {
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
             let report = turn.asked.kind == TurnKind::Report;
-            let ended =
-                crate::chat::team::conclusion::Ended { said, explicit, hops, report, card_open, waiting: &waiting };
+            let draft = result
+                .is_ok()
+                .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))
+                .flatten();
+            let explicit = draft.as_ref().map(|d| d.text.as_str());
+            let original = turn.asked.fallback.as_deref().filter(|_| result.is_ok());
+            let ended = crate::chat::team::conclusion::Ended {
+                said: original,
+                explicit,
+                hops,
+                report,
+                card_open,
+                waiting: &waiting,
+            };
             let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
                 && crate::chat::team::conclusion::query_ended(
                     &self.hub,

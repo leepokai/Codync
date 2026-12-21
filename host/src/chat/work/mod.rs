@@ -22,6 +22,7 @@ pub mod archive;
 pub mod ask_chat;
 pub mod context_use;
 mod dispatch;
+mod exchange;
 pub mod external;
 mod fill;
 mod leftovers;
@@ -1094,6 +1095,10 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
         if let Some(group) = task.chat.group() {
             crate::chat::group::speak::report(hub, bot, group, report);
         } else if let Some(talk) = handed {
+            if let Err(error) = exchange::reported(hub, &talk.id, task, &report) {
+                tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
+                return;
+            }
             let group = FromGroup { id: talk.id, name: talk.name };
             crate::chat::group::speak::report(hub, bot, &group, report);
         } else if crate::chat::team::conclusion::report_home(hub, bot, None, &report) {

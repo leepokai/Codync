@@ -408,7 +408,12 @@ public struct ChatView: View {
                 let size: CGFloat = 22
                 if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
             }
-            Text(bot?.name ?? "")
+            VStack(spacing: 1) {
+                Text(bot?.conversation?.topic ?? bot?.name ?? "")
+                if let bot, let topic = bot.conversation?.topic, topic != bot.name {
+                    Text(bot.name).font(.caption2).foregroundStyle(Palette.secondary)
+                }
+            }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)

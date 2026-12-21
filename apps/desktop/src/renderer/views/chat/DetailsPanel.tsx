@@ -125,7 +125,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
     ...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []),
     ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true })),
     ...plans.map((t) => ({ id: planTab(t.id), label: t.title, icon: PLAN_VIEW.icon, verbatim: true })),
-    ...conversations.map((c) => ({ id: conversationTab(c.id), label: c.name, icon: 'bubble.left.and.bubble.right', verbatim: true })),
+    ...conversations.map((c) => ({ id: conversationTab(c.id), label: c.conversation?.topic ?? c.name, icon: 'bubble.left.and.bubble.right', verbatim: true })),
   ]
   const [stored, setStored] = usePref(prefs.panelLayout)
   const layout = panelLayout(stored, (tab) => fixed.some((v) => v.id === tab))

@@ -107,10 +107,27 @@ async fn start(hub: Arc<Hub>, saved: Saved) -> Result<()> {
     spawned
 }
 
+/// The line that runs `saved`, and what it adds to the environment: in its bot's sandbox where Codync's holds the bot,
+/// so a server it starts changes no more than the bot itself. Blocking.
+fn held_line(hub: &Hub, saved: &Saved) -> Result<(String, Vec<(String, String)>)> {
+    let bot = hub.store.bot(&saved.bot)?.context("the server's bot is gone")?.config;
+    let Some(policy) = crate::sandbox::bots_shell(&hub.store, &bot, std::path::Path::new(&saved.folder))? else {
+        return Ok((saved.command.clone(), Vec::new()));
+    };
+    let mut env = Vec::new();
+    let line = crate::sandbox::wrap_shell(&saved.command, &policy, &mut env)?;
+    Ok((line, env))
+}
+
 async fn spawn(hub: &Arc<Hub>, saved: &Saved) -> Result<()> {
     // Not `shell::exec`: a command line may start with variables or chain several commands. The login shell's
     // environment, never the agent's: that one can hold its API keys.
-    let mut command = codync_agent::shell::line(&saved.command).tokio();
+    let (line, env) = {
+        let (hub, saved) = (hub.clone(), saved.clone());
+        tokio::task::spawn_blocking(move || held_line(&hub, &saved)).await??
+    };
+    let mut command = codync_agent::shell::line(&line).tokio();
+    command.envs(env);
     command
         .current_dir(&saved.folder)
         .stdin(Stdio::null())

@@ -111,7 +111,12 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         crate::market::vault::unlock(hub.clone()).await?;
     }
     let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
-    let ready = match profile.filter(|p| *p != Profile::Off) {
+    // A background job of a bot in Codync's sandbox runs in it too, read only: it changes nothing but by its answer.
+    let profile_held = match profile {
+        Some(profile) => Some(profile),
+        None => held(hub, cfg)?,
+    };
+    let ready = match profile_held.filter(|p| *p != Profile::Off) {
         Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None).await?),
         None => None,
     };
@@ -252,6 +257,17 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         crate::sandbox::restore(hub, cfg, ready.locks, crate::sandbox::Ran::Side).await;
     }
     result
+}
+
+/// The sandbox a background job of `cfg`'s bot runs in: none unless the user turned Codync's on for it.
+fn held(hub: &Hub, cfg: &BotConfig) -> Result<Option<Profile>> {
+    if crate::sandbox::setting_of(&hub.store, cfg).hold != crate::sandbox::Hold::Codync {
+        return Ok(None);
+    }
+    if let Some(gap) = codync_agent::footprint::sandbox_gap(&cfg.backend) {
+        bail!("this bot's sandbox can't hold the job's agent: {gap}");
+    }
+    Ok(Some(Profile::SideReadOnly))
 }
 
 /// The next card of a side question's `cards` the user answers or lets expire; never for a job without cards.

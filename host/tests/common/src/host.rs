@@ -72,7 +72,12 @@ impl Host {
 
     /// [`Self::start`] with `env` on top of the test host's own.
     pub async fn start_with(env: &[(&str, &OsStr)]) -> Self {
-        let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
+        Self::start_in(std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4())), env).await
+    }
+
+    /// [`Self::start_with`] on data folder `home`, made and removed with the host: outside the temporary folders for a
+    /// bot whose own folder the OS sandbox must hold.
+    pub async fn start_in(home: PathBuf, env: &[(&str, &OsStr)]) -> Self {
         let (child, base) = super::serve_with(&home, env).await;
         let token = std::fs::read_to_string(home.join("token"))
             .expect("a host that answers has written its token")

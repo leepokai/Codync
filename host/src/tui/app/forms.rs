@@ -40,6 +40,7 @@ impl App {
             }));
             return;
         }
+        self.refresh_sandbox(&b.id);
         let mut f = Form {
             bot_id: b.id.clone(),
             name: Editor::with(&b.name),
@@ -139,6 +140,17 @@ impl App {
         {
             return Some(Overlay::Form(f));
         }
+        if matches!(field, Field::Sandbox | Field::SandboxFolders | Field::AppThreads)
+            && let Some(asks) = self.sandbox_key(&mut f, k)
+        {
+            if !asks {
+                return Some(Overlay::Form(f));
+            }
+            let id = f.bot_id.clone();
+            self.overlays.push(Overlay::Form(f));
+            self.confirm_apps_bare(&id);
+            return None;
+        }
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Char('s') if ctrl => {
@@ -166,8 +178,8 @@ impl App {
                 }
             }
             KeyCode::Backspace | KeyCode::Delete if field == Field::Folder && f.projects.is_none() => f.cwd.clear(),
-            // A project is added with the folder picker (recent, browse, or ^L a path).
-            KeyCode::Enter if field == Field::Projects => {
+            // A project or a folder is added with the folder picker (recent, browse, or ^L a path).
+            KeyCode::Enter if matches!(field, Field::Projects | Field::SandboxFolders) => {
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder("");
                 return None;

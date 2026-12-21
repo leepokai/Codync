@@ -100,6 +100,23 @@ fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor"
 fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
     buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
 
+/** Saves a change to the bot's Sandbox setting at once (a null field stays); the host refuses what can't be held, with the reason. */
+fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null) =
+    command("setBotSandbox", buildJsonObject {
+        put("botId", bot.id)
+        putJsonObject("change") {
+            hold?.let { put("hold", WireJson.encodeToJsonElement(it)) }
+            writable?.let { put("writable", WireJson.encodeToJsonElement(it)) }
+            isolateApps?.let { put("isolateApps", it) }
+        }
+    }, sandboxKey(bot))
+
+/** Reads the bot's sandbox again: the agent's own settings change without the host knowing. */
+fun AppStore.refreshBotSandbox(bot: Bot) = command("botSandbox", body("botId" to bot.id), sandboxKey(bot))
+
+/** The busy key of [setBotSandbox] for [bot]. */
+internal fun sandboxKey(bot: Bot) = "sandbox:" + bot.id
+
 /** Answers the chat's folder trust card [entryId] (`answerFolderTrust`): the host trusts the folder (or not) and returns the
  *  card's entry. Throws when the computer didn't take it, so the card shows why. */
 suspend fun AppStore.answerFolderTrust(entryId: String, trust: Boolean) =

@@ -309,8 +309,8 @@ scoped to the thread; where the sandbox can't run, an Auto thread's turns run at
 level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
 too, is held there by its level only. The rest of the sandbox plan is
 [sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided). Since 2026-12-17 the
-Codync sandbox is off by default for every bot and thread, outside sources included, and whether #1036 stays is
-open ([decided 10, D9](codync-sandbox.md#decided)).
+Codync sandbox is off by default for a bot's own work; the isolation of #1036 stays on by default, as a per-bot setting
+the user can turn off ([decided 10 and 13](codync-sandbox.md#decided)).
 
 ## UI
 

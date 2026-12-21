@@ -646,6 +646,8 @@ export interface HandoffCard {
 
 /** notice: another agent of the bot's chain carried on, or (`back`) the bot's own is back. */
 export interface AgentSwitch {
+  /** The host's short reason or return translation key for automatic moves. */
+  label?: string
   from: string
   to: string
   back: boolean

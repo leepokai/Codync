@@ -9,6 +9,19 @@ private fun Bot.stepBanner(name: (Login, own: Boolean) -> String, clock: (Long) 
     stepBannerPhrase(name, clock, now)?.let { fill(it.key, it.values) }
 
 class FallbacksTest {
+    @Test fun switchShowsTheResetOnlyForUsage() {
+        val change = buildJsonObject {
+            put("fromName", "Claude · Opus")
+            put("toName", "Claude · Sonnet")
+            put("label", "Usage limit")
+            put("reason", "usageLimit")
+            put("resetsAt", 5)
+        }
+        assertEquals("Usage limit · Resets 5", change.switchNote({ it }, Long::toString))
+        val back = JsonObject(change + mapOf("back" to JsonPrimitive(true), "label" to JsonPrimitive("Switched back")))
+        assertEquals("Switched back", back.switchNote({ it }, Long::toString))
+    }
+
     @Test fun `a bot decodes its fallbacks, the step it runs on and its resting agents, and an older host's without them`() {
         val bot = HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"Scout","backend":"claude",
             "fallbacks":[{"backend":"codex","model":"gpt-5.5","modelOptions":{"effort":"high"}},{"backend":"gemini","model":null}],

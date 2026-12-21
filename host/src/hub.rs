@@ -344,6 +344,15 @@ impl Hub {
                 self.spawn_bot(row.config);
             }
         }
+        for id in self.adoptions.sides() {
+            if let Some(row) = self.store.bot(&id)?
+                && !row.deleted
+                && row.config.is_group_chat()
+                && !self.has_actor(&id)
+            {
+                self.spawn_bot(row.config);
+            }
+        }
         crate::chat::work::ask_chat::expire(self);
         crate::chat::work::restore(self);
         crate::chat::messages::hand_on_queued(self, left_queued);

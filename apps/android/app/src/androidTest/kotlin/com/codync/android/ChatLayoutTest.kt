@@ -46,7 +46,7 @@ class ChatLayoutTest {
         val bot = Bot("long-title", "A long name that fills the available space between all header buttons")
         val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot))
         compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
-        val title = compose.onNodeWithText(bot.name).fetchSemanticsNode().boundsInRoot
+        val title = compose.onNode(chatTitle and hasText(bot.name)).fetchSemanticsNode().boundsInRoot
         val history = compose.onNodeWithContentDescription("Full conversation").fetchSemanticsNode().boundsInRoot
         assertTrue(title.width > 0 && title.right <= history.left)
     }

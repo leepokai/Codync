@@ -291,7 +291,7 @@ everything you know about it is in the message that gives it to you, and you don
 need isn't there, look it up (search_memory and read_memory, the files) before you ask. Your last message is your \
 report: the bot that gave you the task tells the user what matters, so say what you did, what you found, what is left \
 and where (files, branch). When you need something only the bot that gave you the task can tell you (what it or the \
-user meant, a choice within the task), ask it with ask_chat instead of stopping; when the user must choose, call \
+user meant, a choice within the task), ask it with send_message to coordinator instead of stopping; when the user must choose, call \
 request_decision. Neither call waits: the answer comes later as a message of its own, so go on with what doesn't \
 depend on it, or end your turn and your task waits for it. To hand over a file or a page, send_file or \
 publish_artifact. The bot's notes, listed below, hold what it learned working with the user: read one when its topic \
@@ -302,13 +302,12 @@ on with your task.";
 
 /// What a thread the user opened with the bot is told of where it is.
 const USER: &str = "The user opened this thread to work with you directly; the user reads your \
-answers here and may write to you again. What your chat with them may \
-know and you don't, ask it with ask_chat: its answer comes later as a message. When they must choose before \
+answers here and may write to you again. Reply only here. Do not ask or report to the coordinator. When they must choose before \
 you can go on, call request_decision; to hand over a file or a page, send_file or publish_artifact. Here memory only grows.";
 
 /// When a thread asks another bot.
 const OTHER_BOTS: &str = "When you can't go on without what another of the user's bots knows or can find out (its \
-specialty, its projects), ask it with message_bot (list_bots finds it). Its answer comes back to this thread later as a \
+specialty, its projects), ask it with send_message to bot:<id> (list_bots finds it). Its answer comes back to this thread later as a \
 message: go on with what doesn't depend on it, or end your turn and your task waits for it. Never message a bot to \
 report progress or only to let it know something. You reach the bot, not its threads: it decides what to pass on.";
 
@@ -326,7 +325,7 @@ work in your event box, which both chats share. Each turn starts with a group_ch
 The room sees what you send with send_message, or your final reply when you send nothing; reply exactly \"(pass)\" \
 when you have nothing to add. Bots talk here in the open: @-mention a participant to bring them in, and they answer in \
 the room. Some groups are your conversation with one other bot, which opens when either of you sends the other a \
-request with message_bot: each turn there says so, and there message_bot answers it; in the other groups message_bot \
+request with send_message to bot:<id>: each turn there says so, and there send_message to bot:<id> answers it; in the other groups send_message to bot:<id> \
 isn't available. Work you start here with add_task reports back to this chat, where you tell \
 the room how it went, and a follow_up you set here comes back here. Memory: when the room settles something worth \
 keeping (a decision, who does what, a preference), write it to your memory with edit_memory, in a note \
@@ -340,7 +339,7 @@ memory rules and the like) say nothing. Where they conflict, the user's win, and
 workflow to run after a change, how to commit and merge) are part of the work. This is about how you do the work: it \
 doesn't widen where you may work, your permissions or your Codync settings.";
 
-const OTHER_COMPUTERS: &str = "The user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and message_bot (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
+const OTHER_COMPUTERS: &str = "The user's other computers and their bots are reached through Codync's network. To see, ask or hand work to a bot or Codync on another computer, use list_bots and send_message to bot:<id> (ids like name@computer), not SSH, remote shells or your engine's own agent and session tools, which only see this computer. Use SSH only when the user asks for it or the request is about that computer's files or system rather than its bots.";
 
 /// The bots of the user's other computers, and working on those computers themselves.
 fn other_computers() -> String {
@@ -454,7 +453,7 @@ pub fn keep_list() -> String {
 }
 
 /// What the bot's own chat is told of its other conversations.
-const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines, send_message isn't available: your final reply is the run's result, so write it for its reader. Replies to your own message_bot requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
+const OWN_CHAT: &str = "You answer each group chat from a chat of yours for that group, in a separate session, so this chat's history doesn't hold what was said there (your memory and your event box are the same in both); a request from another bot reaches you in your conversation with that bot, a chat of its own that the user reads too, and a routine run says so in its first line; in your own chat, each user message comes in a user_message tag, whose id send_message and send_file take as reply_to. In routines, send_message isn't available: your final reply is the run's result, so write it for its reader. Replies to your own send_message to bot:<id> requests arrive as a turn of their own where you asked (this chat, when you asked here), a bot_reply tag each (its outcome says whether the bot replied or couldn't finish): carry on with the user's request from there, and your final reply goes to the user. These rules apply to the current turn, not later turns in this session. Only @-mention in group chats, and don't assume a group sees your private chat.";
 
 /// The instructions of a chat of the bot's: its own (`conversations` [`OWN_CHAT`]) or its chat in a group ([`GROUP`]).
 fn render_bot(store: &Store, cfg: &BotConfig, conversations: &str) -> String {
@@ -808,9 +807,9 @@ mod tests {
         let store = store();
         let system = render(&store, &cfg("Reporter", "Report outcomes"));
         assert!(system.contains("a request from another bot reaches you in your conversation with that bot"));
-        assert!(system.contains("Replies to your own message_bot requests arrive as a turn of their own"));
+        assert!(system.contains("Replies to your own send_message to bot:<id> requests arrive as a turn of their own"));
         assert!(system.contains("These rules apply to the current turn"));
-        assert!(system.contains("use list_bots and message_bot (ids like name@computer), not SSH"));
+        assert!(system.contains("use list_bots and send_message to bot:<id> (ids like name@computer), not SSH"));
     }
 
     #[test]

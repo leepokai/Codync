@@ -99,7 +99,7 @@ pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
 fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
     let task = super::task_of(&hub.store, cfg)?;
     Some(Asker {
-        to_chat: !task.source.is_user(),
+        to_chat: !task.source.is_user() && !super::direct(hub, cfg),
         app: task.started_by.as_ref().map(super::peer::app),
         task_id: task.id,
         title: task.title,

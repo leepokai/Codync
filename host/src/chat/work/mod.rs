@@ -75,7 +75,7 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 #[cfg(test)]
 pub use tools::thread_may;
-pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
+pub use tools::{TELL, TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
@@ -500,6 +500,15 @@ pub fn card_actor(card: &Entry) -> String {
 }
 
 /// The task thread `cfg` works on.
+pub fn direct(hub: &Hub, cfg: &BotConfig) -> bool {
+    task_of(&hub.store, cfg).is_none_or(|task| task.source.is_user() && task.started_by.is_none())
+        || hub
+            .runtime(&cfg.id)
+            .message
+            .and_then(|id| hub.store.entry(&id))
+            .is_some_and(|entry| users_words(&entry.data))
+}
+
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }

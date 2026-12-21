@@ -497,6 +497,7 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
     let rows: Vec<(String, Side<'_>, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
         .into_iter()
         .filter_map(|(side, other, new_turn)| match side {
+            Side::Bot(bot) if new_turn == 1 && bot.in_box() && request.asker.is_none() => None,
             Side::Bot(bot) => {
                 let chat = thread.clone().filter(|_| new_turn == 0).unwrap_or_else(|| bot.id.clone());
                 Some((chat, other, new_turn))
@@ -675,14 +676,10 @@ pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Opti
     // A thread's side session answers what its thread was asked.
     let bot = crate::store::group_chat_member(turn).filter(|_| crate::store::is_thread_side_id(turn)).unwrap_or(bot);
     let open = hub.team.open_for(bot);
-    if let Some(id) = reply_to {
-        return open
-            .into_iter()
-            .find(|r| r.id == id)
-            .map(|r| Some(r.id))
-            .ok_or_else(|| anyhow!("no open request {id} was sent to you: it was answered, cancelled or never yours"));
-    }
-    let Some(conversation) = at(hub, turn) else { return Ok(None) };
+    let Some(conversation) = at(hub, turn) else {
+        anyhow::ensure!(reply_to.is_none(), "replyTo must be answered from its conversation");
+        return Ok(None);
+    };
     let named = match hub.network.recipient(to) {
         Ok(crate::network::Recipient::Here(id)) => id,
         Ok(crate::network::Recipient::There(target)) => hub.network.address_text(&target),
@@ -693,13 +690,20 @@ pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Opti
         Some(peer) => [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name),
         None => named != bot && conversation.members.contains(&named),
     };
+    if let Some(id) = reply_to {
+        anyhow::ensure!(
+            is_peer && open.iter().any(|r| r.id == id && r.conversation == conversation.id),
+            "no open request {id} from that recipient in this conversation"
+        );
+        return Ok(Some(id.to_owned()));
+    }
     if !is_peer {
         return Ok(None);
     }
-    let mut here: Vec<_> = open.into_iter().filter(|r| r.conversation == conversation.id).collect();
-    // One it has taken up comes before one still waiting.
-    here.sort_by_key(|r| !r.started);
-    Ok(here.into_iter().next().map(|r| r.id))
+    let mut here = open.into_iter().filter(|r| r.conversation == conversation.id);
+    let first = here.next();
+    anyhow::ensure!(here.next().is_none(), "several requests are open: specify replyTo");
+    Ok(first.map(|r| r.id))
 }
 
 /// The conversation `turn`'s running turn is in.
@@ -800,7 +804,7 @@ pub fn forget_bot(hub: &Hub, bot: &str) {
 
 /// The open requests `bot` was asked up to `until` (ms), taken out: dropped, each is cancelled and its sender hears so.
 pub fn asked_until(hub: &Hub, bot: &str, until: i64) -> Vec<super::BotRequest> {
-    hub.team.take_all(|r| r.member() == bot && r.asked_at <= until)
+    hub.team.take_all(|r| r.member() == bot && !r.lifetime.query() && r.asked_at <= until)
 }
 
 #[cfg(test)]

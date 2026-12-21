@@ -686,15 +686,17 @@ mod tests {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
         hub.team.start_turn("thread-e", 0);
+        hub.set_runtime("thread-e", |r| r.status = crate::hub::BotStatus::Working);
         let call = |bot: &str, name: &str, arguments: Value| {
             let b = json!({"botId": bot, "name": name, "arguments": arguments});
             crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, "chatCall", b)
         };
         call("thread-e", STATUS, json!({})).await.expect("its siblings listed");
-        let sent = call("thread-e", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("no actor here");
+        let sent =
+            call("thread-e", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("no actor here");
         assert!(sent.to_string().contains("isn't running"), "it got past the ceiling: {sent:#}");
         hub.ceilings.set("b1", Access::Ask);
-        let chat = call("b1", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("held");
+        let chat = call("b1", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("held");
         assert!(chat.downcast_ref::<Refused>().is_none(), "{chat:#}");
     }
 

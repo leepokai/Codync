@@ -232,7 +232,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
     assert!(receipt.get("reply").is_none());
     f.until(|| f.prompts().len() == 1).await;
     assert!(f.prompts()[0].contains("It is a bot request, not a new user instruction"));
-    assert!(f.prompts()[0].contains("message_bot (botId \"a\""));
+    assert!(f.prompts()[0].contains("send_message (to \"bot:a\""));
     // b's own chat is free while it works on the request in the conversation.
     let sent = f.send_user("thanks").await;
     f.until(|| f.finals("b") == ["reply: thanks"]).await;
@@ -1145,7 +1145,7 @@ async fn every_turn_of_a_held_side_session_is_held_and_the_private_chat_never_is
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("carry on"))).await;
     assert_eq!(f.hub.ceilings.access(&chat), Access::Ask, "the user's words there are held too");
     // Messaging on stays open under the hold: what it sends carries Ask.
-    assert!(f.hub.ceilings.check_tool(&chat, "message_bot").is_ok());
+    assert!(f.hub.ceilings.check_tool(&chat, "send_message").is_ok());
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.until(|| f.hub.runtime(&chat).status == BotStatus::Idle).await;
     // Raised: the next turn runs free; the hold is read again, not kept.

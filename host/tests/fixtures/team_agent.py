@@ -52,7 +52,7 @@ def mcp_call(server_name, tool, arguments):
         tools = rpc(2, "tools/list", {})
         assert any(t["name"] == tool for t in tools["result"]["tools"])
         if server_name == "team":
-            assert {"list_bots", "message_bot"} <= {t["name"] for t in tools["result"]["tools"]}
+            assert {"list_bots"} == {t["name"] for t in tools["result"]["tools"]}
             roster = json.loads(rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})["result"]["content"][0]["text"])
             # The roster comes a page at a time: on a later page (a sandbox full of bots) the target isn't in the first.
             assert roster.get("next") or any(b["id"] == arguments["botId"] for b in roster["bots"])
@@ -76,7 +76,7 @@ def chat_tools():
 
 
 def team_call(target, message):
-    return mcp_call("team", "message_bot", {"botId": target, "message": message})
+    return mcp_call("chat", "send_message", {"to": "bot:" + target, "text": message})
 
 
 def chain():
@@ -114,11 +114,11 @@ def prompt(request):
     found = REQUEST.search(text)
     answering = found.group(1) if found else None
     if found:
-        asker = re.search(r'message_bot \(botId "([^"]+)"', text)
+        asker = re.search(r'send_message \(to "bot:([^"]+)"', text)
         text = found.group(2)
         if text.startswith("ANSWER "):
             # Answers with the tool, then says something only the conversation keeps.
-            response = mcp_call("team", "message_bot", {"botId": asker.group(1), "replyTo": answering, "message": text[7:]})
+            response = mcp_call("chat", "send_message", {"to": "bot:" + asker.group(1), "replyTo": answering, "text": text[7:]})
             assert not response.get("isError"), response
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
@@ -130,7 +130,7 @@ def prompt(request):
         offered = options.get("tools")
         attempted = "refused"
         try:
-            mcp_call("chat", "send_message", {"text": "a side question must not reach a tool"})
+            mcp_call("chat", "send_message", {"to": "user", "text": "a side question must not reach a tool"})
             attempted = "reached"
         except Exception:
             pass
@@ -211,9 +211,9 @@ def prompt(request):
         if answering:
             reply = "Answer for the requesting bot"
         else:
-            response = mcp_call("chat", "send_message", {"text": "Report for the user"})
+            response = mcp_call("chat", "send_message", {"to": "user", "text": "Report for the user"})
             assert not response.get("isError"), response
-            response = mcp_call("chat", "send_message", {"text": "Second report for the user"})
+            response = mcp_call("chat", "send_message", {"to": "user", "text": "Second report for the user"})
             assert not response.get("isError"), response
             reply = "Private completion trace"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
@@ -237,7 +237,7 @@ def prompt(request):
         # ASK_TWICE asks again when the first call comes back.
         command, body = asked.split(" ", 1)
         if command == "ASK_AFTER_MESSAGE":
-            sent = mcp_call("chat", "send_message", {"text": "Here are your choices"})
+            sent = mcp_call("chat", "send_message", {"to": "user", "text": "Here are your choices"})
             assert not sent.get("isError"), sent
         if command == "ASK_PERMISSION":
             send({"id": "permission", "method": "session/request_permission", "params": {

@@ -14,7 +14,7 @@ use std::time::Duration;
 pub const SEND_FILE: &str = "send_file";
 
 /// How to talk to the user: part of every bot's instructions (`context`).
-pub const INSTRUCTIONS: &str = "In your chat with the user, the user sees only what you send with send_message; \
+pub const INSTRUCTIONS: &str = "In your chat with the user, the user sees only what you send with send_message to user; \
 text you write as your reply never reaches them. Send a message whenever you have something worth telling them: \
 short and plain, one thought per message, in the user's language. Lead with the result, then what needs the user. \
 Use send_file(path, name?) to share a generated regular file (any type, up to 100 MiB); a local path in text is not a download. To speak your message, send_file(path, text) with the voice note's audio and the message: it plays at the top of that message. Don't send just to acknowledge, to say you started or are still working, or to repeat yourself. \
@@ -58,16 +58,17 @@ Leave it out when you answer the message you were just sent.";
 pub fn tools() -> Value {
     json!([{
         "name": "send_message",
-        "description": "Send the user one chat message (Markdown). It shows right away as its own bubble on their phone and computer; send several for several thoughts.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "text": {"type": "string", "description": "The message, as the user should read it."},
-                "reply_to": {"type": "string", "description": REPLY_TO},
-            },
-            "required": ["text"],
-        },
-        "annotations": {"readOnlyHint": false, "idempotentHint": false},
+        "description": "Send one message. user posts only here (a thread stays in its own window). coordinator asks your bot from delegated work only. bot:<address> requests another bot. thread:<taskId> from work_status passes words to your task or asks a working sibling. A finished task answers from a fork without resuming. Only resume continues its work. Replies arrive later, never wait or poll.",
+        "inputSchema":{"type":"object","additionalProperties":false,"required":["to","text"],"properties":{
+            "to":{"type":"string","description":"user, coordinator, bot:<list_bots id>, or thread:<work_status taskId>"},
+            "text":{"type":"string","minLength":1},
+            "quote":{"type":"string","description":REPLY_TO},
+            "replyTo":{"type":"string","description":"Answer the open request with this id in its conversation."},
+            "now":{"type":"boolean","description":"Coordinator only. Interrupt working task at the next step. Does not start waiting work."},
+            "intent":{"type":"string","enum":["resume"],"description":"Coordinator only. Reopen done or failed work in its thread and report again."}
+        }},
+        "annotations":{"readOnlyHint":false,"idempotentHint":false},
+        "_meta":{"anthropic/alwaysLoad":true},
     }, {
         "name": SEND_FILE,
         "description": "Share one regular file with the user in the chat you are answering (your own chat, or the group's room). Any file type, including empty files, up to 100 MiB. The host saves an immutable copy. Paths are absolute or relative to your working directory. With text, the file is a voice note (mp3, m4a, wav or aac, up to 20 MiB) that plays at the top of that message, which counts as one you sent. A successful response means the file message was published; do not repeat it.",

@@ -300,7 +300,8 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         // A bot's message quoting another (`reply_to`; a quoted voice note counts as the voice note); never the id.
         "chatCall"
             if matches!(b["name"].as_str(), Some("send_message" | "send_file"))
-                && crate::chat::outbox::reply_to(&b["arguments"]).is_some() =>
+                && (crate::chat::outbox::reply_to(&b["arguments"]).is_some()
+                    || b["arguments"]["quote"].is_string()) =>
         {
             p.insert("tool".into(), (if b["name"] == "send_file" { "file" } else { "message" }).into());
             Event::BotQuoted

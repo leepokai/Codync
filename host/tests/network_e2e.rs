@@ -999,8 +999,8 @@ async fn a_computer_called_cloud_is_named_with_its_network_and_x_at_cloud_is_a_c
     assert!(id.ends_with(&format!("@cloud.{network}")), "always with its network: {row}");
     // Bare, `@cloud` is a cloud assistant's address, never that computer.
     let to_cloud =
-        json!({"botId": reviewer, "name": "message_bot", "arguments": {"botId": "lead@cloud", "message": "hi"}});
-    let refused = desk.refused("teamCall", to_cloud).await;
+        json!({"botId": reviewer, "name": "send_message", "arguments": {"to":"bot:lead@cloud","text": "hi"}});
+    let refused = desk.refused("chatCall", to_cloud).await;
     assert!(refused.contains("no cloud assistant is called lead@cloud"), "{refused}");
 }
 

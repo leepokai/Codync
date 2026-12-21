@@ -213,6 +213,14 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
         work: conversation::own_work(hub, talk),
         hops,
     };
+    // The only request to a thread from its own coordinator is a query.
+    // Its fork never delivers home, even if that task has since resumed.
+    if conclusion.work && is_thread(hub, bot) {
+        if let Err(error) = hub.store.kv_set(&settled_key(&side), &newest.to_string()) {
+            tracing::warn!(error = format!("{error:#}"), "could not record query boundary");
+        }
+        return;
+    }
     if let Err(error) = hub
         .store
         .kv_set_json(&pending_key(&side, newest), &conclusion)

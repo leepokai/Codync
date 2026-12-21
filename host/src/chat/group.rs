@@ -616,7 +616,7 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here. {GUIDANCE} {}",
+             with send_message to bot:<id> answers the open one. @-mentions call no one here. {GUIDANCE} {}",
             crate::chat::team::conclusion::ask()
         )
     } else {

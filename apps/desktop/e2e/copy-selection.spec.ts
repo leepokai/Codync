@@ -71,7 +71,11 @@ test("a message's right-click Copy copies the selected text, and the whole messa
     await expect.poll(() => clipboard()).toBe(text)
     await reply.hover()
     await page.locator('.message.agent', { hasText: text }).last().getByRole('button', { name: 'Copy', exact: true }).click()
-    await expect.poll(() => clipboard()).toBe(await reply.innerText())
+    // Copy keeps the source Markdown, including list markers rendered as bullets.
+    const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+    const source = entries.find(entry => entry.kind === 'agent' && entry.data.text?.includes(text))?.data.text
+    expect(source).toBeTruthy()
+    await expect.poll(() => clipboard() === source).toBe(true)
     await bubble.hover()
     await copy.click()
     await expect.poll(() => clipboard()).toBe(text)

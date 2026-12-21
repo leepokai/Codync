@@ -275,6 +275,25 @@ async fn a_runs_request_cut_off_by_a_restart_answers_the_run() {
 }
 
 #[tokio::test]
+async fn a_request_queued_during_approval_keeps_the_same_fork() {
+    let host = Host::start().await;
+    let lead = host.bot("lead").await;
+    let reviewer = host.forking_bot("reviewer").await;
+    host.call("send", json!({"botId": reviewer, "text": "context"})).await;
+    host.wait_for(&reviewer, |e| e["data"]["final"] == true).await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer}")})).await;
+    let link = host.wait_for(&lead, |e| e["data"]["conversation"].is_object()).await;
+    let talk = link["data"]["conversation"]["id"].as_str().expect("a conversation");
+    let card = host.wait_for(talk, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    host.call("send", json!({"botId": lead, "text": format!("DELEGATE {reviewer} follow-up")})).await;
+    host.wait_for(talk, |e| e["data"]["text"] == "follow-up").await;
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.wait_for(talk, |e| e["data"]["text"] == "reply: follow-up").await;
+    host.wait_finished().await;
+    assert_eq!(host.forked("reviewer"), ["session"]);
+}
+
+#[tokio::test]
 async fn a_conversation_and_a_room_begin_as_forks_of_the_bots_own_chat() {
     let mut host = Host::start().await;
     let lead = host.bot("lead").await;

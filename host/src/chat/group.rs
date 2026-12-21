@@ -209,6 +209,7 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
             }
             turn = hub.groups.ended(&lane, t.epoch);
         }
+        crate::chat::team::conclusion::room_ended(&hub, &group_id);
     });
 }
 
@@ -423,7 +424,8 @@ fn raised(hub: &Hub, lines: &[Entry], hold: Hold) -> Hold {
 /// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
 /// the room yet, reads the recent ones, said by it or not.
 fn unread(hub: &Hub, lane: &Lane, me: &str, fresh: bool) -> Result<Vec<Entry>> {
-    let seen = if fresh { 0 } else { hub.store.last_spoke(lane, me) };
+    let covered = crate::chat::team::conclusion::covered(&hub.store, &lane.chat)?;
+    let seen = if fresh { covered } else { covered.max(hub.store.last_spoke(lane, me)) };
     hub.store.messages_after(lane, seen, HISTORY_LINES)
 }
 

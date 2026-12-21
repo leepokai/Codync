@@ -94,6 +94,11 @@ fn boundary_key(group: &str) -> String {
     format!("conversation.boundary.{group}")
 }
 
+/// Keep settled messages on the timeline. Replaying them could carry yesterday's restriction into a new exchange.
+pub(crate) fn covered(store: &crate::store::Store, group: &str) -> anyhow::Result<i64> {
+    Ok(store.kv_read(&boundary_key(group))?.map(|v| v.parse()).transpose()?.unwrap_or_default())
+}
+
 /// Each side crosses a settled exchange independently, even if only its peer wrote a conclusion.
 /// Keep this separate from the pending delivery, which can disappear before either side speaks again.
 pub(crate) fn next_exchange(
@@ -185,9 +190,23 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let held = hub.ceilings.access(&side);
         hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
     }
+    settle(hub, &talk);
+}
+
+/// The user's room turn has asked every speaker, including any who followed a request.
+pub(crate) fn room_ended(hub: &Hub, group: &str) {
+    if !hub.routines.stopping()
+        && let Some(talk) = conversation::get(&hub.store, group)
+    {
+        settle(hub, &talk);
+    }
+}
+
+fn settle(hub: &Hub, talk: &BotConfig) {
+    let group = &talk.id;
     // Both conclusions cover the same snapshot, even if handing one home starts more work immediately.
     let newest = hub.store.last_seq(group);
-    if !settled(hub, &talk) {
+    if hub.groups.more_to_say(group) || !settled(hub, talk) {
         return;
     }
     let ready: Vec<_> = {
@@ -202,7 +221,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
     };
     // Let go before the conclusion goes home, which may take a box's lock.
     for (member, said) in ready {
-        conclude(hub, &talk, member, &said, newest);
+        conclude(hub, talk, member, &said, newest);
     }
 }
 

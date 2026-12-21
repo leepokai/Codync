@@ -1,7 +1,7 @@
 //! Talking to a thread: the user writes to the thread that works, or worked, one of the bot's own tasks, as to a
 //! chat. The thread is a bot with an actor, so the message is a message in the thread's own chat: it waits behind a
 //! running turn, can be sent now or removed, and starts a turn when none runs. A task that ended is reopened by
-//! the first message, and reports again when that turn ends. A routine's run takes words as any thread does: what the
+//! the first message and answers there. A routine's run takes words as any thread does: what the
 //! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
 //! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
@@ -188,6 +188,9 @@ pub(super) fn send(
         if reopened {
             let task = tasks::find(tasks, id)?;
             reopen(hub, &owner, task, &mut thread)?;
+            if matches!(author, Author::User { .. }) && !task.source.is_user() {
+                task.reply_to = tasks::ReplyTo::Thread;
+            }
             // A thread the user started takes no seat.
             let seated = task.source.seated();
             let over = tasks::over_ceiling(tasks::in_seats(tasks), owner.max_threads);

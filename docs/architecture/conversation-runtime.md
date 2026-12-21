@@ -66,7 +66,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 | Source | Waits for a seat | Its result | The user may write to its thread |
 | --- | --- | --- | --- |
-| The bot (`add_task`, from its own chat or its chat in a group) | Yes | A report: its (bot, thread) conversation's, whose conclusion is a turn of the chat, or in a group, a turn of its chat there, where it speaks up (a conclusion of its own in its own chat when it left the group) | Yes |
+| The bot (`add_task`, from its own chat or its chat in a group) | Yes | For delegated rounds only (a direct follow-up to ended work stays in the thread), a report: its (bot, thread) conversation's, whose conclusion is a turn of the chat, or in a group, a turn of its chat there, where it speaks up (a conclusion of its own in its own chat when it left the group) | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |

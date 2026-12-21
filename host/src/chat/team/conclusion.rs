@@ -289,14 +289,12 @@ fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
     // A bot's own thread is its side itself: their conversation is that thread's task, which moves on while it works,
     // whatever it asked meanwhile. A thread that only talked to another bot or thread is done with it once answered.
     let own_work = conversation::own_work(hub, talk);
+    let report = own_work && hub.unsettled.locked().get(&chats::id(&talk.id, bot)).is_some_and(|said| said.report);
     let thread_works = |member: &str| {
         own_work
-            && hub
-                .store
-                .bot(member)
-                .ok()
-                .flatten()
-                .is_some_and(|row| row.config.in_box() && (runs(member) || work::works(&hub.store, &row.config)))
+            && hub.store.bot(member).ok().flatten().is_some_and(|row| {
+                row.config.in_box() && work::holds_conclusion(&hub.store, &row.config, runs(member), report)
+            })
     };
     !conversation::busy(hub, bot, &talk.id)
         && talk.members.iter().all(|m| !open(m) && !thread_works(m) && !runs(&chats::id(&talk.id, m)))
@@ -740,6 +738,30 @@ mod tests {
             let events = hub.analytics.take_events();
             assert_eq!(events.iter().filter(|e| e["event"] == "conclusion_lost").count(), lost, "report: {report}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_direct_follow_up_does_not_hold_the_prior_delegations_conclusion() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let owner = bot("a", "Ada", "/tmp");
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("b", "Bo", "/tmp") };
+        for cfg in [&owner, &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::handed(&hub, "a", "b", "task").expect("made");
+        let tasks = json!([{"id": "task", "title": "Check", "brief": "x", "status": "working",
+            "order": 1, "createdAt": 0, "thread": "b", "replyTo": "thread"}]);
+        hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+        hub.set_runtime("b", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(1);
+        });
+        assert!(!settled(&hub, &talk, "a"), "a question still belongs to the active round");
+        let report =
+            Ended { explicit: None, said: Some("original"), hops: 0, report: true, card_open: false, waiting: &[] };
+        turn_ended(&hub, "a", &talk.id, &report);
+        assert!(take(&hub, "a").expect("the earlier report").prompt.contains("original"));
     }
 
     /// What a turn came to reaches the other side before the turn's status changes: that side may be done by then, and

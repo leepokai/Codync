@@ -2623,7 +2623,7 @@ async fn the_chat_tells_an_ended_thread_to_go_on_in_its_own_session() {
 }
 
 #[tokio::test]
-async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
+async fn a_user_reopens_a_task_without_waking_the_chat_until_the_bot_delegates_again() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD Quick|look around").await;
@@ -2650,10 +2650,20 @@ async fn a_message_to_an_ended_task_reopens_it_and_it_reports_again() {
     assert!(said.starts_with("Thread one more thing HOLD:again NEST: same session; Refused: add_task isn't"), "{said}");
     assert_eq!(over["status"], "done");
     task(&host, &bot, "Other", "done").await;
-    wait("every report", async || (relayed(&host, &bot).await.len() == 3).then_some(())).await;
+    // Other's report and a subsequent bot-directed round give the chat time to consume both reports.
+    wait("the other report", async || {
+        relayed(&host, &bot).await.iter().any(|r| r.contains("Report Other")).then_some(())
+    })
+    .await;
+    host.reply(&bot, "TELL Quick|check once more").await;
+    reply(&host, &bot, "Told:").await;
+    wait("the delegated follow-up", async || {
+        relayed(&host, &bot).await.iter().any(|r| r.contains("Heard check once more")).then_some(())
+    })
+    .await;
     let reports = relayed(&host, &bot).await;
-    let second = reports.iter().find(|r| r.starts_with("Relayed: Thread")).expect("it reported again");
-    assert!(second.contains("not the thread's, one a line:\none more thing HOLD:again NEST"), "{second}");
+    assert_eq!(reports.len(), 3, "{reports:?}");
+    assert!(reports.iter().all(|r| !r.contains("one more thing")), "{reports:?}");
     assert_eq!(thread_prompts(&host, &bot)[0]["session"], task_prompts(&host, &bot, "Quick")[0]["session"]);
 
     // An agent that can't pick a session up again: a new one, told the work and what it reported.

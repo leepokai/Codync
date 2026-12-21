@@ -27,7 +27,7 @@ updates:
       prefix: build
       include: scope
   - package-ecosystem: npm
-    directory: /web
+    directories: [/web, /web/lint]
     target-branch: dev
     schedule:
       interval: weekly

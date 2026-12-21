@@ -6,8 +6,10 @@ import { settle } from './test-support/main-module.ts'
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: updating stops the bundled host after unregistering screen and persists restart`, async () => {
     const f = hostUpdateFixture({ platform })
+    ;(f.host as unknown as { local: object | null }).local = { url: 'http://127.0.0.1:7777' }
     await f.host.prepareForUpdate()
     await settle()
+    assert.equal(f.host.local, null, 'a stopped host is no longer attached, so events wait for it to answer again')
     assert.deepEqual(f.order, ['unregisterScreen', 'stop'])
     assert.equal(f.persisted.hostRestartAfterAppUpdate, true)
     await f.host.refresh()

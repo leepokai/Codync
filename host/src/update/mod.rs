@@ -2,6 +2,7 @@
 //! of their binaries; a host the desktop app bundles hands an update request to
 //! the app. A signed manifest is required before executing new code.
 mod install;
+pub use install::Method;
 pub(crate) mod release;
 #[cfg(test)]
 mod tests;
@@ -82,7 +83,7 @@ enum Route {
 /// How `installHostUpdate` updates this computer, or why it can't: both what `hello.canUpdate`
 /// promises and what the call does. Homebrew and development builds update through their owners.
 fn route(executable: &Path) -> Result<Route> {
-    if install::method(executable) != install::Method::AppBundle {
+    if install::method(executable) != Method::AppBundle {
         require_self_updating(executable)?;
         release::platform()?;
         return Ok(Route::Worker);
@@ -106,7 +107,7 @@ fn note_latest(version: &str) {
 /// current and offer the update. None until a lookup succeeds and on development builds; also on a host
 /// Homebrew owns, which `brew` updates.
 pub fn latest_version() -> Option<String> {
-    let homebrew = service::current_exe().is_ok_and(|exe| install::method(&exe) == install::Method::Homebrew);
+    let homebrew = service::current_exe().is_ok_and(|exe| install::method(&exe) == Method::Homebrew);
     LATEST.locked().clone().filter(|_| !homebrew)
 }
 
@@ -150,7 +151,7 @@ pub fn request_install(port: u16, force: bool) -> Result<()> {
             APP_REQUESTED.store(crate::store::now_ms(), Ordering::Release);
             Ok(())
         }
-        Route::Worker => spawn_worker(port, force, None),
+        Route::Worker => spawn_worker(port, force, None, Trigger::Device),
     }
 }
 
@@ -166,6 +167,103 @@ struct State {
     available_version: Option<String>,
     checked_at: Option<i64>,
     error: Option<String>,
+    /// What started the update this state is about (`host_update_finished`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    trigger: Option<Trigger>,
+    /// Completed attempts waiting for the running host, independent of later checks and retries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending: Vec<(Trigger, Option<Stage>)>,
+}
+
+impl State {
+    fn finish(&mut self, stage: Option<Stage>) {
+        if let Some(trigger) = self.trigger.take() {
+            self.pending.push((trigger, stage));
+        }
+    }
+}
+
+/// What started an update (`host_update_finished`'s `trigger`; `--trigger` of the worker it schedules).
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq, clap::ValueEnum)]
+#[serde(rename_all = "snake_case")]
+pub enum Trigger {
+    /// The daily check of a standalone host (`automatic_loop`).
+    Automatic,
+    /// The cloud: a cloud computer's update order, or a release below its emergency floor.
+    Cloud,
+    /// A paired device's `installHostUpdate`.
+    Device,
+    /// `codync-host update` at a terminal.
+    #[default]
+    Cli,
+}
+
+/// Where a failed update stopped (`host_update_finished`'s `stage`). Each is an `anyhow` context on the error, read
+/// back with `Stage::of`; the error's message never leaves the computer.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    /// This install can't update itself (an app bundle, Homebrew, no installed service, an unsupported platform).
+    NotAllowed,
+    /// The release's signed manifest couldn't be found, read or verified.
+    Lookup,
+    /// A bot was working.
+    Busy,
+    Download,
+    /// The archive's executable couldn't be unpacked, or didn't run as the release's version.
+    Unpack,
+    /// The running host didn't stop; nothing was replaced.
+    Stop,
+    /// The new host didn't come up healthy; the previous one was restored.
+    Start,
+    /// Restoring the previous host failed too.
+    Rollback,
+    /// The independent updater couldn't be started.
+    Launch,
+    Other,
+}
+
+impl Stage {
+    fn of(error: &anyhow::Error) -> Self {
+        error.downcast_ref::<Self>().copied().unwrap_or(Self::Other)
+    }
+}
+
+impl std::fmt::Display for Stage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::NotAllowed => "this host can't update itself",
+            Self::Lookup => "looking up the release",
+            Self::Busy => "waiting for the host to be idle",
+            Self::Download => "downloading the release",
+            Self::Unpack => "unpacking the release",
+            Self::Stop => "stopping the running host",
+            Self::Start => "starting the new host",
+            Self::Rollback => "restoring the previous host",
+            Self::Launch => "starting the updater",
+            Self::Other => "updating the host",
+        })
+    }
+}
+
+/// A worker holds the update lock through restart. Drain its results on the next idle poll.
+fn take_finished() -> Result<Vec<(Trigger, Option<Stage>)>> {
+    let _lock = lock()?;
+    let mut state: State = read("update-state.json")?;
+    let pending = std::mem::take(&mut state.pending);
+    if !pending.is_empty() {
+        write("update-state.json", &state)?;
+    }
+    Ok(pending)
+}
+
+/// How this host was installed and whether it updates itself (`host_started`'s `install` and `auto_update`).
+pub fn install_report(managed: bool) -> (Method, bool) {
+    let Ok(executable) = service::current_exe() else { return (Method::Standalone, false) };
+    let automatic = !managed
+        && read::<Config>("update-config.json").is_ok_and(|c| c.automatic)
+        && require_self_updating(&executable).is_ok();
+    (install::method(&executable), automatic)
 }
 
 fn read<T: serde::de::DeserializeOwned + Default>(name: &str) -> Result<T> {
@@ -224,11 +322,17 @@ pub fn set_automatic(enabled: bool) -> Result<Value> {
 }
 
 pub async fn check() -> Result<Value> {
+    check_for(None).await
+}
+
+/// A check; `trigger`: one that installs what it finds, so a failed lookup is that update's failure.
+async fn check_for(trigger: Option<Trigger>) -> Result<Value> {
     crate::environment::Environment::current().require_release_updates()?;
     let _lock = lock()?;
     let mut state: State = read("update-state.json")?;
     ensure!(!awaiting_worker(&state), "a host update is starting");
     state.checked_at = Some(crate::store::now_ms());
+    state.trigger = trigger;
     match release::latest().await {
         Ok(release) => {
             note_latest(&release.version);
@@ -242,6 +346,7 @@ pub async fn check() -> Result<Value> {
         Err(error) => {
             state.phase = "failed".into();
             state.error = Some(format!("{error:#}"));
+            state.finish(Some(Stage::Lookup));
             write("update-state.json", &state)?;
             return Err(error);
         }
@@ -264,14 +369,24 @@ pub async fn apply(port: u16, force: bool, worker: bool, wanted: Option<&str>) -
         }
     };
     let target = service::current_exe()?;
-    install::require_standalone(&target)?;
-    let mut state = State { phase: "checking".into(), checked_at: Some(crate::store::now_ms()), ..State::default() };
+    install::require_standalone(&target).context(Stage::NotAllowed)?;
+    // A worker carries on the update its host scheduled; anything else was started here.
+    let previous: State = read("update-state.json")?;
+    let trigger = if worker { previous.trigger.unwrap_or_default() } else { Trigger::Cli };
+    let mut state = State {
+        phase: "checking".into(),
+        checked_at: Some(crate::store::now_ms()),
+        trigger: Some(trigger),
+        pending: previous.pending,
+        ..State::default()
+    };
     write("update-state.json", &state)?;
     let result = async {
         let release = match wanted {
-            Some(version) => release::tagged(&semver::Version::parse(version)?).await?,
-            None => release::latest().await?,
-        };
+            Some(version) => release::tagged(&semver::Version::parse(version)?).await,
+            None => release::latest().await,
+        }
+        .context(Stage::Lookup)?;
         if semver::Version::parse(&release.version)? <= semver::Version::parse(env!("CARGO_PKG_VERSION"))? {
             state.phase = "upToDate".into();
             return Ok(());
@@ -287,6 +402,9 @@ pub async fn apply(port: u16, force: bool, worker: bool, wanted: Option<&str>) -
     if let Err(error) = &result {
         state.phase = "failed".into();
         state.error = Some(format!("{error:#}"));
+        state.finish(Some(Stage::of(error)));
+    } else if state.phase == "complete" {
+        state.finish(None);
     }
     write("update-state.json", &state)?;
     result?;
@@ -301,30 +419,38 @@ pub async fn apply(port: u16, force: bool, worker: bool, wanted: Option<&str>) -
 
 /// The updater must live outside the daemon's job/cgroup. Otherwise stopping
 /// the host would also kill the process responsible for starting its replacement.
-pub fn spawn_worker(port: u16, force: bool, target: Option<&str>) -> Result<()> {
+pub fn spawn_worker(port: u16, force: bool, target: Option<&str>, trigger: Trigger) -> Result<()> {
     crate::environment::Environment::current().require_release_updates()?;
     let _lock = lock()?;
     let previous: State = read("update-state.json")?;
     ensure!(!awaiting_worker(&previous), "a host update is already starting");
-    let executable = service::current_exe()?;
-    require_self_updating(&executable)?;
-    let mut args = vec!["update".to_owned(), "--worker".to_owned(), "--port".to_owned(), port.to_string()];
-    if force {
-        args.push("--force".to_owned());
-    }
-    if let Some(version) = target {
-        args.extend(["--target".to_owned(), version.to_owned()]);
-    }
-    let mut state = State { phase: "scheduled".into(), checked_at: Some(crate::store::now_ms()), ..previous };
-    state.error = None;
-    write("update-state.json", &state)?;
-    if let Err(error) = spawn_job(&executable, &args) {
+    let mut state = State {
+        phase: "scheduled".into(),
+        checked_at: Some(crate::store::now_ms()),
+        error: None,
+        trigger: Some(trigger),
+        ..previous
+    };
+    let started = (|| {
+        let executable = service::current_exe()?;
+        require_self_updating(&executable).context(Stage::NotAllowed)?;
+        let mut args = vec!["update".to_owned(), "--worker".to_owned(), "--port".to_owned(), port.to_string()];
+        if force {
+            args.push("--force".to_owned());
+        }
+        if let Some(version) = target {
+            args.extend(["--target".to_owned(), version.to_owned()]);
+        }
+        write("update-state.json", &state)?;
+        spawn_job(&executable, &args).context(Stage::Launch)
+    })();
+    if let Err(error) = &started {
         state.phase = "failed".into();
         state.error = Some(format!("{error:#}"));
+        state.finish(Some(Stage::of(error)));
         write("update-state.json", &state)?;
-        return Err(error);
     }
-    Ok(())
+    started
 }
 
 /// Whether an update is starting or installing now: its worker holds the lock, or was just scheduled.
@@ -391,15 +517,15 @@ fn job_command(executable: &Path, args: &[String]) -> std::process::Command {
 /// Checks for a release now and installs it in the background (the cloud refused this version).
 pub fn update_soon(port: u16) {
     if crate::environment::Environment::current() == crate::environment::Environment::Main {
-        tokio::spawn(install_available(port));
+        tokio::spawn(install_available(port, Trigger::Cloud));
     }
 }
 
 /// Installs a newer release, if there is one, through the independent updater.
-async fn install_available(port: u16) {
-    match check().await {
+async fn install_available(port: u16, trigger: Trigger) {
+    match check_for(Some(trigger)).await {
         Ok(status) if status["state"]["availableVersion"].is_string() => {
-            match tokio::task::spawn_blocking(move || spawn_worker(port, false, None)).await {
+            match tokio::task::spawn_blocking(move || spawn_worker(port, false, None, trigger)).await {
                 Ok(Ok(())) => {}
                 result => tracing::warn!(?result, "could not start the host update"),
             }
@@ -416,6 +542,15 @@ pub async fn automatic_loop(hub: Arc<Hub>) {
     let mut last_check = None;
     loop {
         tokio::time::sleep(Duration::from_mins(1)).await;
+        match tokio::task::spawn_blocking(take_finished).await {
+            Ok(Ok(results)) => {
+                for (trigger, stage) in results {
+                    crate::analytics::host_update_finished(&hub, trigger, stage);
+                }
+            }
+            Ok(Err(error)) => tracing::debug!(error = format!("{error:#}"), "update outcomes unavailable"),
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "update outcome task failed"),
+        }
         let enabled = read::<Config>("update-config.json").is_ok_and(|c| c.automatic);
         // A cloud computer's updates come from the cloud (`remote::managed`).
         if !enabled || hub.busy() || crate::remote::managed::is_managed(&hub.store) {
@@ -428,6 +563,6 @@ pub async fn automatic_loop(hub: Arc<Hub>) {
         if !service::current_exe().is_ok_and(|exe| require_self_updating(&exe).is_ok()) {
             continue;
         }
-        install_available(hub.port).await;
+        install_available(hub.port, Trigger::Automatic).await;
     }
 }

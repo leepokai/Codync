@@ -248,6 +248,19 @@ Development builds must be rebuilt. The independent updater refuses to overwrite
 those installations. The Linux desktop app uses the installed host, which updates
 with the commands above, independently of the app.
 
+## Update telemetry
+
+What the updaters run into goes to PostHog as categories, never messages
+([analytics events](../reference/analytics-events.md)): `host_started` says how the host was installed
+(`install`) and whether it updates itself (`auto_update`); `host_update_finished` how a standalone host's update
+ended, what started it and the stage a failure stopped at (`update::Stage`, an `anyhow` context on each step's
+error). Pending results survive later checks and retries in `update-state.json` until the running host
+queues them for analytics. Cloud computers follow cloud orders and report `auto_update: false`.
+`app_update_failed` records where the desktop app's
+own update failed and a category of why (`apps/desktop/src/shared/update-failure.ts`). A host the desktop app
+bundles updates only while the app runs: one whose app stays closed reports nothing about updates and keeps its
+version.
+
 ## Release configuration
 
 Both workflows (`host.yml`, `release-desktop.yml`) run for a `vMAJOR.MINOR.PATCH` tag and publish

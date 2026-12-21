@@ -139,7 +139,7 @@ pub fn update_to(hub: &Hub, order: UpdateOrder) {
     tracing::info!(version = order.version, force = order.force, "the cloud asked for a newer host; updating");
     let port = hub.port;
     tokio::task::spawn_blocking(move || {
-        if let Err(e) = update::spawn_worker(port, order.force, Some(&order.version)) {
+        if let Err(e) = update::spawn_worker(port, order.force, Some(&order.version), update::Trigger::Cloud) {
             tracing::warn!(error = format!("{e:#}"), "couldn't start the update the cloud asked for");
         }
     });

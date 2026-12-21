@@ -377,7 +377,7 @@ export function androidPair(boxes, flows) {
 
 async function runPair(values, flows) {
   if (values.devices || values.results || values.ci || process.env.CI || process.platform !== 'darwin' ||
-      process.arch !== 'arm64' || output('maestro', ['--version']).trim().split('\n').at(-1) !== '2.13.0') {
+      process.arch !== 'arm64' || output('maestro', ['--version'])?.trim().split('\n').at(-1) !== '2.13.0') {
     throw new Error('--android-sandboxes requires local Apple Silicon Maestro 2.13.0 without --devices or --results.')
   }
   const pair = androidPair(values['android-sandboxes'].split(',').map((name) => ({

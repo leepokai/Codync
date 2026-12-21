@@ -1,10 +1,18 @@
 // Checks tools/maestro-run.mjs: what it reads from a flow's header, and how it splits flows into runs.
+import { spawnSync } from 'node:child_process'
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { androidPair, driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, reduceMotionBack, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
+
+// Missing Maestro must give the same actionable requirement as an unsupported CLI version.
+const missingCli = spawnSync(process.execPath, [join(import.meta.dirname, 'maestro-run.mjs'), '--android-sandboxes', 'a,b', '--tags', 'onboarding', '--dry-run'], {
+  env: { ...process.env, PATH: '', CI: '' }, encoding: 'utf8',
+})
+assert.equal(missingCli.status, 1)
+assert.match(missingCli.stderr, /requires local Apple Silicon Maestro 2\.13\.0/)
 
 // Two named sandboxes divide the selected flows once. No alias may share a host or device.
 const boxes = ['a', 'b'].map((name, i) => ({ name, token: name, serial: `emulator-${5554 + 2 * i}`, port: 19300 + i }))

@@ -431,9 +431,14 @@ function MessageActions({ visible, className, reactions, reply, rewind, copy, la
   const more = useRef<HTMLButtonElement>(null)
   const direct = copy.length === 1 ? copy[0] : undefined
   const extra = direct ? last : [...copy, ...last]
-  const shown = visible || menu !== null
+  const [focused, setFocused] = useState(false)
+  const shown = visible || focused || menu !== null
   return (
-    <div className={`${messageActionsStyle} ${className} ${shown ? 'shown' : ''}`} aria-hidden={!shown}>
+    <div
+      className={`${messageActionsStyle} ${className} ${shown ? 'shown' : ''}`}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
+    >
       <Action ref={smile} className={messageActionStyle} title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
         <Icon name="face.smiling" size={14} />
       </Action>

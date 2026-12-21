@@ -1697,7 +1697,7 @@ mod tests {
         assert_eq!(ended.status, Status::Failed);
         assert!(ended.report.is_none());
         assert_eq!(finished_properties(&ended, None)["directReply"], "thread");
-        assert!(saved[0].told.is_empty());
+        assert_eq!(saved[0].told, Vec::<String>::new());
         let earlier = saved[0].report.as_ref().expect("still pending");
         assert_eq!(earlier.outcome, Ok("original".into()));
         assert!(earlier.level.is_none());

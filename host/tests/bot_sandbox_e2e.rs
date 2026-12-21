@@ -125,8 +125,8 @@ fn steps(steps: &[(&str, String)]) -> String {
     steps.iter().map(|(kind, what)| format!("DO:{kind}:{what}")).collect::<Vec<_>>().join(" ")
 }
 
-fn pid(answer: &str) -> &str {
-    answer.split_whitespace().nth(1).expect("the agent's pid")
+fn instance(answer: &str) -> &str {
+    answer.split_whitespace().nth(1).expect("the agent's instance id")
 }
 
 #[tokio::test]
@@ -165,7 +165,7 @@ async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() 
     assert_eq!(kinds, ["own", "project", "added"]);
 
     let held = place.ask(&bot, &tries).await;
-    assert_ne!(pid(&held), pid(&free), "the agent started again");
+    assert_ne!(instance(&held), instance(&free), "the agent started again");
     let came = held.split_once("did: ").expect("its notes").1;
     // Where the kernel can't refuse a write to a locked file (Landlock), the host puts it back after the turn.
     let full = place.host.call("hello", json!({})).await["sandbox"]["support"] == "full";
@@ -184,7 +184,7 @@ async fn a_bot_that_asks_nothing_changes_only_its_folders_and_reads_no_secret() 
     assert!(place.notices(&bot).await.iter().any(|n| n.starts_with("Now in the Codync sandbox")));
     let again = place.ask(&bot, "DO:write:here.txt").await;
     if full {
-        assert_eq!(pid(&again), pid(&held), "nothing changed: the same agent goes on");
+        assert_eq!(instance(&again), instance(&held), "nothing changed: the same agent goes on");
     }
 
     // One folder less: the next message is held by it.
@@ -531,5 +531,5 @@ async fn a_limited_network_holds_after_a_restart() {
     for said in [&before, &after] {
         assert!(said.ends_with("connect=refused; proxy=let"), "{said}");
     }
-    assert_ne!(pid(&before), pid(&after), "a new agent, behind the new host's proxy");
+    assert_ne!(instance(&before), instance(&after), "a new agent, behind the new host's proxy");
 }

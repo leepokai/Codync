@@ -134,6 +134,9 @@ def do(step):
             "udp": lambda at: connect(at, socket.SOCK_DGRAM)}[kind](rest)
 
 
+# Independent bubblewrap PID namespaces can each report PID 2.
+instance = os.urandom(16).hex()
+
 for line in sys.stdin:
     message = json.loads(line)
     method, identifier, params = message.get("method"), message.get("id"), message.get("params") or {}
@@ -157,7 +160,7 @@ for line in sys.stdin:
             update(params["sessionId"], {"sessionUpdate": "async_task_spawned", "asyncTaskId": "work",
                                          "name": "code-change", "taskType": "workflow"})
         notes = [f"{step.split(':')[0]}={do(step)}" for step in re.findall(r"DO:(.+?)(?= DO:|;;|\n|$)", text)]
-        say(params["sessionId"], f"pid {os.getpid()} did: " + "; ".join(notes))
+        say(params["sessionId"], f"instance {instance} pid {os.getpid()} did: " + "; ".join(notes))
         send({"id": identifier, "result": {"stopReason": "end_turn"}})
         for host in later:
             own_turn(params["sessionId"], host)

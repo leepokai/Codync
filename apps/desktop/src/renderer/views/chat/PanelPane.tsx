@@ -50,8 +50,8 @@ export function MultiTab({ bot, thread, tab }: { bot: Bot; thread?: string | nul
 
 /**
  * One pane of the panel beside a conversation: its views as tabs, each with its own close button, sharing the row's
- * width as a browser's do (more than fit at their
- * narrowest scroll sideways), then `+`, which shows the chooser in place of a view: every view of the bot, opened by a click or
+ * width until they reach their minimum and scroll sideways. The trailing `+` shows the chooser in place of a view,
+ * with every view of the bot opened by a click or
  * by its key while the pane has the focus. `flush`: the view shown fills the pane itself (a web page). `first`: the
  * pane the sheet gives the focus to, so the keys scroll it. `actions`: the panel's own buttons, at the end of the row.
  */

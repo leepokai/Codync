@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, holdTask, openPage, setPref, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, holdTask, openPage, setPref, shoot, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 /** The buttons at the window bar's end, by name, in order. */
 const barButtons = (page: Page) => page.locator('.window-bar-end button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.getAttribute('title')))
@@ -130,7 +130,7 @@ test("a panel's tabs scroll and reorder independently with + in sight", async ({
     await expect(row.getByRole('tab', { selected: true })).toHaveText('Details')
     await expect(row.getByRole('tab', { selected: true })).toBeInViewport()
     await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')[0]?.tabs)).toEqual([...tabs.slice(1), tabs[0]])
-    await row.screenshot({ path: info.outputPath('sorted.png') })
+    await shoot(row, info.outputPath('sorted.png'))
 
     await openPage(page, 'Threads')
     await page.locator(`[data-thread-row="${title}"]`).click()

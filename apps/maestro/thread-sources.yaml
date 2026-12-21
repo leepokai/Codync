@@ -30,7 +30,7 @@ onFlowComplete:
 - takeScreenshot: thread-sources-conversation
 - tapOn: ".*From thread Keep it ${output.run}.*"
 - extendedWaitUntil:
-    visible: ".*From ${output.bot.name}.*"
+    visible: ".*From,? ${output.bot.name},? Allow.*"
     timeout: 20000
 - runScript:
     file: thread-sources.js

@@ -40,6 +40,22 @@ The owner's words (2026-12-18):
   hard limits left are security boundaries (levels, the private chat) and the user's own opt-in brakes in Limits.
 - **One capsule on every client** (decided), with the held level drawn for Allow, Auto and Ask alike.
 
+For two bots on the same computer, only the side sessions exchange messages. When the conversation settles,
+each side sends its conclusion back to the same home session it forked from.
+
+```text
+       Bot A home session                  Bot B home session
+               ↓ fork                              ↓ fork
+┌────────────────────────── Conversation ─────────────────────────┐
+│         Fork Chat A         ←─────→         Fork Chat B         │
+│        (side session)                      (side session)       │
+└─────────────────────────────────────────────────────────────────┘
+               ↓                                   ↓
+          Conclusion A                        Conclusion B
+               ↓                                   ↓
+       Bot A home session                  Bot B home session
+```
+
 ## Names
 
 | Term | Meaning | Today |

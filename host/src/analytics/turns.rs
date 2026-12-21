@@ -804,6 +804,13 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
+            FailureKind::Exited
+                if e.chain().any(|cause| {
+                    cause.to_string().contains("ModuleNotFoundError: No module named 'fast_agent_acp'")
+                }) =>
+            {
+                "fast_agent_entry_missing"
+            }
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",
@@ -959,6 +966,10 @@ mod tests {
         assert_eq!(code(&setup), ("not_installed", None));
         let hung = Err::<(), _>(Failure::error(FailureKind::Timeout, "no answer")).context("starting");
         assert_eq!(code(&hung.expect_err("failed")), ("timeout", None));
+        let exited = Failure::error(FailureKind::Exited, "agent process exited");
+        assert_eq!(code(&exited), ("exited", None));
+        let missing_entry = exited.context("ModuleNotFoundError: No module named 'fast_agent_acp'").context("starting");
+        assert_eq!(code(&missing_entry), ("fast_agent_entry_missing", None));
         let raced = Err::<(), _>(Failure::error(FailureKind::Exited, "agent process exited"))
             .context(Failure::new(FailureKind::StartRace, "table settings already exists"))
             .context("starting");

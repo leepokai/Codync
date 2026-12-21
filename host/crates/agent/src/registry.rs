@@ -379,13 +379,13 @@ pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
             };
             let dir = install().await?;
             if let Some(bin) = uv::bin(&dir, spec).await {
-                return Ok(installed_cmd(uvx, &bin));
+                return Ok(spec.command(uvx, &bin));
             }
             // As an npm build's: the command it lost is installed again, as `uvx` would.
             let _ = tokio::fs::remove_file(dir.join(".installed")).await;
             let dir = install().await?;
             let bin = uv::bin(&dir, spec).await.ok_or_else(|| anyhow!("{name} has no command to run"))?;
-            Ok(installed_cmd(uvx, &bin))
+            Ok(spec.command(uvx, &bin))
         }
         None if needs_node(agent) => bail!("{name} needs Node.js on this computer: add it in Extensions"),
         None => bail!("{name} has no build for this computer (needs uv)"),
@@ -850,6 +850,43 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         );
     }
 
+    #[tokio::test]
+    async fn cached_fast_agent_runs_the_implementation_even_with_a_broken_console_script() {
+        let id = format!("test-{}", uuid::Uuid::new_v4());
+        let spec = "fast-agent-acp==0.10.66";
+        let entry = json!({"package": spec, "args": ["-x"], "env": {"FAST_AGENT_MODEL": "codexplan"}});
+        let agent = json!({"id": id, "version": "0.10.66", "distribution": {"uvx": entry}});
+        let dir = build_dir(&agent).unwrap();
+        let bin = dir.join("bin");
+        let python =
+            dir.join("tool/fast-agent-acp").join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" });
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(&python, "").unwrap();
+        std::fs::write(dir.join(".installed"), spec).unwrap();
+        std::fs::write(bin.join(if cfg!(windows) { "fast-agent-acp.exe" } else { "fast-agent-acp" }), "broken")
+            .unwrap();
+        let uv = bin.join(if cfg!(windows) { "uv.exe" } else { "uv" });
+        std::fs::write(&uv, "").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(uv, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let _path = crate::backends::TestSearchPath::set(bin);
+        let cmd = command(&agent, |_| panic!("a cached build must stay offline")).await.unwrap();
+        let ready = downloaded(&agent).await;
+        std::fs::remove_file(&python).unwrap();
+        let missing = downloaded(&agent).await;
+        STARTED_FROM.locked().remove(&dir);
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+        let interpreter = shell::quote(&python.to_string_lossy());
+        let entry_point = shell::quote("from fast_agent.cli.commands.acp import main; main()");
+        assert_eq!(cmd.program, format!("{}{interpreter} -I -c {entry_point}", env_prefix(&entry["env"])));
+        assert_eq!(cmd.args, "-x");
+        assert_eq!((ready, missing), (Some(true), Some(false)));
+    }
+
     /// A Python build ran as `uvx <package>`, resolved again on every start, and never counted as on this computer. It
     /// is installed once with `uv tool install` (its environment and commands in its build folder) and started from
     /// there with the registry's args and env.
@@ -871,9 +908,9 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         let _path = crate::backends::TestSearchPath::set(tools.clone());
         let id = format!("test-{}", uuid::Uuid::new_v4());
         let uvx =
-            json!({"package": "fast-agent-acp==0.10.66", "args": ["-x"], "env": {"FAST_AGENT_MODEL": "codexplan"}});
-        let agent = json!({"id": id, "name": "fast-agent", "version": "0.10.66", "distribution": {"uvx": uvx}});
-        let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.10.66");
+            json!({"package": "fast-agent-acp==0.10.67", "args": ["-x"], "env": {"FAST_AGENT_MODEL": "codexplan"}});
+        let agent = json!({"id": id, "name": "fast-agent", "version": "0.10.67", "distribution": {"uvx": uvx}});
+        let dir = crate::setup::get().data_dir.join("agents").join(&id).join("0.10.67");
 
         let before = downloaded(&agent).await;
         let first = command(&agent, |_| {}).await.unwrap();
@@ -888,7 +925,7 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
         let _ = std::fs::remove_dir_all(&tools);
         assert_eq!((before, after), (Some(false), Some(true)));
-        let install = "tool install --compile-bytecode -- fast-agent-acp==0.10.66\n";
+        let install = "tool install --compile-bytecode -- fast-agent-acp==0.10.67\n";
         assert_eq!(runs, install.repeat(2), "uv ran once, and again for the command it lost");
         let bin = shell::quote(&dir.join("bin/fast-agent-acp").to_string_lossy());
         assert_eq!(first, Cmd { program: format!("env FAST_AGENT_MODEL=codexplan {bin}"), args: "-x".to_owned() });

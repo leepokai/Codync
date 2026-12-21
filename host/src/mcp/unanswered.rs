@@ -55,7 +55,7 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Chat, "publish_artifact") => "list_artifacts shows whether it was published.",
         (Server::Chat, "start_dev_server" | "stop_dev_server") => "list_dev_servers shows whether it was done.",
         // Words to a thread, a chat or another bot.
-        (Server::Chat, "tell_thread" | "answer_thread" | "ask_chat") | (Server::Team, _) => {
+        (Server::Chat, "tell_thread" | "ask_chat") | (Server::Team, _) => {
             "It can't be checked: don't send it again unless you know it didn't arrive."
         }
         (Server::Chat, "add_task" | "steer_task" | "open_plan" | "save_plan" | "propose_start_work") => {
@@ -79,6 +79,7 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Memory, _) => "read_memory shows whether it was done.",
         (Server::Computer, _) => "Look at the screen before doing it again.",
         (Server::Composio, _) => "Check in the app itself before running it again.",
+        (Server::RemoteWork, _) => "Look on that computer (remote_read, remote_job) before doing it again.",
         _ => "Check whether it took effect before calling it again; a call that only reads is safe to repeat.",
     }
 }

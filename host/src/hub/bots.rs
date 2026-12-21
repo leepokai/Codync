@@ -33,15 +33,21 @@ impl Hub {
         crate::agent::workspace::prepare(cfg)
     }
 
-    pub fn create_bot(self: &Arc<Self>, cfg: BotConfig) -> Result<Value> {
+    pub fn create_bot(self: &Arc<Self>, mut cfg: BotConfig) -> Result<Value> {
+        cfg.id = String::new();
         self.create_bot_if(cfg, || Ok(()))
     }
 
     /// Creates `cfg` like [`Self::create_bot`], but runs `check` inside the same `emit_lock` as the save: a caller
     /// that waited on an approval card can refuse what changed meanwhile without a read-then-write gap
-    /// (`chat::manage::writes`).
+    /// (`chat::manage::writes`). A `cfg.id` it is given stays: a caller that stored it first can tell later whether
+    /// this bot was made (`chat::manage::check_create`).
     pub fn create_bot_if(self: &Arc<Self>, mut cfg: BotConfig, check: impl FnOnce() -> Result<()>) -> Result<Value> {
-        cfg.id = uuid::Uuid::new_v4().to_string();
+        if cfg.id.is_empty() {
+            cfg.id = uuid::Uuid::new_v4().to_string();
+        } else if self.store.bot(&cfg.id)?.is_some() {
+            bail!("bot {} already exists", cfg.id);
+        }
         cfg.created_at = crate::store::now_ms();
         cfg.position = self.new_bot_position()?;
         // Only the host makes two bots' conversation.
@@ -140,6 +146,7 @@ impl Hub {
             cfg.plain = row.config.plain;
             self.settle_config(&mut cfg, Some(&row.config))?;
             crate::agent::own_memory::settle(&mut cfg, &row.config, patch);
+            crate::agent::session_messaging::settle(&mut cfg, &row.config, patch);
             self.store.save_bot(&cfg)?;
             // Noted in save order, under the save's lock; every change is noted, a form's revert alone reported.
             let flipped = cfg.backend != row.config.backend
@@ -178,7 +185,10 @@ impl Hub {
             if crate::chat::memory::on(&cfg) != crate::chat::memory::on(&before) {
                 crate::chat::memory::codync_switched(self, &cfg);
             }
-            if cfg.fallbacks != before.fallbacks
+            // Its own agent, login, command and model are a step of its threads' chain too.
+            let own_step = crate::agent::fallback::chain::own_step;
+            if own_step(&cfg) != own_step(&before)
+                || cfg.fallbacks != before.fallbacks
                 || cfg.thread_agent != before.thread_agent
                 || cfg.thread_fallbacks != before.thread_fallbacks
                 || cfg.thread_mode != before.thread_mode
@@ -187,16 +197,21 @@ impl Hub {
                 || cfg.fast_mode != before.fast_mode
                 || cfg.computer != before.computer
                 || cfg.manage_team != before.manage_team
+                || cfg.agent_messaging != before.agent_messaging
                 || cfg.compaction != before.compaction
+                || cfg.idle_compaction != before.idle_compaction
+                || cfg.cache_warming != before.cache_warming
                 || cfg.harness_memory != before.harness_memory
                 || cfg.codync_memory != before.codync_memory
                 || cfg.remember_person != before.remember_person
                 || cfg.mode != before.mode
-                || cfg.backend != before.backend
             {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
+            if cfg.projects != before.projects {
+                crate::sandbox::servers_changed(self, &cfg);
+            }
             self.reconfigure(&id, cfg.clone())?;
         }
         // Once every step that can fail is done, so a card is never cancelled with its messages left unsent, and after

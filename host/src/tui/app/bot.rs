@@ -11,6 +11,7 @@ use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
 use super::project_settings::ProjectSettings;
+use super::sandbox::BotSandbox;
 use super::tilde;
 use super::work::{self, WorkTask};
 
@@ -102,6 +103,13 @@ pub struct Bot {
     pub compaction_sizes: Option<codync_mem::compaction::Sizes>,
     /// Where the agent compacts on its own by the user's settings, shown beside Auto.
     pub agent_compact_size: Option<u64>,
+    /// Compact while idle (`idleCompaction`); `None` where Codync doesn't summarize its chats.
+    pub idle_compaction: Option<AgentSwitch>,
+    /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
+    /// and Codync starts a new session with a summary.
+    pub idle_compaction_via: Option<String>,
+    /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
+    pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
     pub fallbacks: Vec<crate::store::Fallback>,
     /// The bot may set its own fallbacks.
@@ -149,6 +157,8 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
+    pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
@@ -170,6 +180,8 @@ pub struct Bot {
     pub slow_near_limit: Option<Brake>,
     /// Bot-to-bot work without the user pauses near the usage limit (`pauseNearLimit`); `None` from a host without it.
     pub pause_near_limit: Option<Brake>,
+    /// The agent's own session messaging allowed (`agentMessaging`); `None` for an agent with none Codync can close.
+    pub agent_messaging: Option<bool>,
     /// Its limits on runaway work (`limits`): those the host has (a group's too); empty from a host before them.
     pub limits: BTreeMap<LimitKey, Limit>,
     /// Its folder is in a git repository: where `thread_worktrees` matters.
@@ -186,6 +198,8 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// What its Sandbox fields show; `None` for a group, and from an older host.
+    pub sandbox: Option<BotSandbox>,
     /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
     pub plan_unavailable: Option<PlanUnavailable>,
 }
@@ -283,6 +297,12 @@ impl AgentModel {
                 || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
             Some(ModelOption { id, name, values, default, reasoning })
         });
+        // An agent with several providers: the field shows one model at a time, so its name says whose it is.
+        let group = &v["group"];
+        let name = match (group["model"].as_str(), group["name"].as_str()) {
+            (Some(model), Some(provider)) => format!("{model} · {provider}"),
+            _ => name,
+        };
         Some(Self {
             id,
             name,
@@ -381,6 +401,9 @@ impl Bot {
             compaction: serde_json::from_value(v["compaction"].clone()).ok().flatten(),
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),
+            idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
+            idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
+            cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
             thread_agent: serde_json::from_value(v["threadAgent"].clone()).ok().flatten(),
@@ -430,6 +453,7 @@ impl Bot {
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
+            level: v["conversation"]["level"].as_str().map(str::to_owned),
             peer: v["conversation"]["peer"]["id"]
                 .as_str()
                 .zip(v["conversation"]["peer"]["name"].as_str())
@@ -442,6 +466,7 @@ impl Bot {
             thread_worktrees: v["threadWorktrees"].as_bool(),
             slow_near_limit: Brake::parse(v, "slowNearLimit"),
             pause_near_limit: Brake::parse(v, "pauseNearLimit"),
+            agent_messaging: v["agentMessaging"].as_bool(),
             limits: parse_limits(&v["limits"]),
             git_repo: v["gitRepo"] == true,
             git_installed: v["gitInstalled"] != false,
@@ -450,6 +475,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            sandbox: BotSandbox::parse(&v["sandbox"]),
             plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }
@@ -555,6 +581,44 @@ impl Brake {
         let (range, step) = (crate::store::BRAKE_PERCENTS, crate::store::BRAKE_STEP);
         let step = |p: u8| if d < 0 { p.saturating_sub(step) } else { p.saturating_add(step) };
         Self { percent: self.percent.map(|p| step(p).clamp(*range.start(), *range.end())), ..self }
+    }
+}
+
+/// A per-bot switch the user's own agent settings may decide instead (`idleCompaction`, `cacheWarming`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentSwitch {
+    /// The bot's own, which Space turns on or off.
+    Bot(bool),
+    /// Set in the user's agent settings, read only; `None` where they don't say.
+    Agent(Option<bool>),
+}
+
+impl AgentSwitch {
+    /// `key` and `<key>From` of bot `v`; `None` from a host or an agent without the switch.
+    fn parse(v: &Value, key: &str) -> Option<Self> {
+        let on = v[key].as_bool();
+        if v[format!("{key}From")] == "agent" { Some(Self::Agent(on)) } else { on.map(Self::Bot) }
+    }
+
+    /// Whether it's on; `None` where the agent's settings don't say.
+    #[must_use]
+    pub fn on(self) -> Option<bool> {
+        match self {
+            Self::Bot(on) => Some(on),
+            Self::Agent(on) => on,
+        }
+    }
+
+    /// The bot's own value, the one a save sends; `None` for the agent's settings, which Codync doesn't change.
+    #[must_use]
+    pub fn own(self) -> Option<bool> {
+        if let Self::Bot(on) = self { Some(on) } else { None }
+    }
+
+    /// Space on it: the bot's own turns over, the agent's settings stay.
+    #[must_use]
+    pub fn toggled(self) -> Self {
+        if let Self::Bot(on) = self { Self::Bot(!on) } else { self }
     }
 }
 

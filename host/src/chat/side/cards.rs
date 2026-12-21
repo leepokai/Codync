@@ -30,10 +30,13 @@ type Pick = (String, Option<String>);
 pub struct Cards(Mutex<HashMap<String, mpsc::UnboundedSender<Pick>>>);
 
 /// The user's press on approval card `card` (`respondPermission`, a voice call): a side question's goes to [`answer`],
-/// any other to the actor that asked.
-pub fn press(hub: &Hub, card: &Entry, option: Option<String>) -> Result<()> {
+/// one of Codync's own actions' to its row (no actor needs to hold it), any other to the actor that asked.
+pub fn press(hub: &Arc<Hub>, card: &Entry, option: Option<String>) -> Result<()> {
     if card.data["side"] == true {
         return answer(hub, &card.id, option.as_deref());
+    }
+    if card.data["action"].is_string() {
+        return crate::actions::press(hub, card, option.as_deref());
     }
     let owner = crate::chat::work::card_actor(card);
     hub.send_cmd(&owner, crate::agent::bot::Cmd::Permission { entry_id: card.id.clone(), option_id: option })

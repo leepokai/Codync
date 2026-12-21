@@ -69,7 +69,7 @@ pub(super) fn crosses_turbo(before: &BotConfig, after: &BotConfig) -> bool {
 }
 
 /// How long a running turn's switch to a mode the user just picked may hold the actor (`Actor::mode_changed`).
-const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
+pub(super) const MID_TURN_SWITCH: Duration = Duration::from_secs(10);
 
 use crate::chat::team::ceiling_of as ceiling;
 
@@ -161,12 +161,6 @@ impl Actor {
                 let kept = modes.and_then(|m| m.kept_id(wanted.as_deref().unwrap_or_default(), mode));
                 (mode.clone(), Some((notice, kept)))
             }
-            // Held without its modes (`Conn::modes_unread`): asked for as it is; refused, the turn doesn't start.
-            Switch::Missing if modes.is_none() && conn.modes_unread.as_deref() == Some(sid) => {
-                crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Unread);
-                let id = wanted.clone().unwrap_or_default();
-                (Mode { name: id.clone(), id, description: None }, None)
-            }
             Switch::Missing => {
                 let message = format!(
                     "{} doesn't have {}, the mode this bot works in, so this turn didn't start. Pick another under \
@@ -177,7 +171,7 @@ impl Actor {
                 if on_fallback {
                     return Err(acp::Failure::error(acp::FailureKind::ModeMissing, message));
                 }
-                bail!(message);
+                return Err(super::StartFailure::error(super::StartKind::ModeMissing, message));
             }
         };
         let current = modes.and_then(|m| m.current.as_deref());
@@ -193,7 +187,9 @@ impl Actor {
         }
         if let Some((notice, kept)) = stand_in {
             self.notice(&notice, super::NoticeStyle::Info);
-            if let Some(kept) = kept.filter(|_| !on_fallback) {
+            // A thread's mode is its bot's (or its task's own), which `chat::work` gives it back at every host start:
+            // storing the stand-in on it made each start "put it right" again (`approvals_sync_failed` `stale`).
+            if let Some(kept) = kept.filter(|_| !on_fallback && !self.cfg.is_thread()) {
                 self.keep_stand_in(&kept);
             }
         }
@@ -427,7 +423,7 @@ mod tests {
         hub.ceilings.set(&turbo.id, Access::Ask);
         assert!(!turbo_process_allowed(&turbo, &hub), "Ask ceiling is a permission boundary");
         hub.ceilings.set(&turbo.id, Access::Deny);
-        assert!(turbo_process_allowed(&turbo, &hub), "Deny isn't a turn ceiling; it has no process to run");
+        assert!(!turbo_process_allowed(&turbo, &hub), "words from elsewhere at Deny hold the turn as Ask, never free");
         hub.ceilings.set(&turbo.id, Access::Allow);
         let auto = cfg("antigravity", Some("auto"), None);
         assert!(crosses_turbo(&auto, &turbo));

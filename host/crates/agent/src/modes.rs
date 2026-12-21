@@ -91,8 +91,12 @@ impl Modes {
             (text(&option["id"]), text(&option["currentValue"]), list)
         } else {
             let modes = &session["modes"];
-            let list = modes["availableModes"].as_array().into_iter().flatten().filter_map(|m| entry(&m["id"], m));
-            (None, text(&modes["currentModeId"]), list.collect())
+            let list: Vec<Mode> =
+                modes["availableModes"].as_array().into_iter().flatten().filter_map(|m| entry(&m["id"], m)).collect();
+            if mirrors_thinking(session, &list) {
+                return None;
+            }
+            (None, text(&modes["currentModeId"]), list)
         };
         let auto = auto_mode(backend, &list).map(|m| m.id.clone());
         (!list.is_empty()).then(|| Self {
@@ -227,11 +231,14 @@ pub fn approves_requests(mode: Option<&str>) -> bool {
 
 /// What a session in `modes` (none: the agent lists none) does for a bot that wants `wanted`: the agent's own id, or
 /// [`AUTO`] for its Auto mode under any id; `None`, [`ASK`] and [`APPROVE`] for the mode the session opened in. Any
-/// other agent's id runs in this agent's stand-in for it.
+/// other agent's id runs in this agent's stand-in for it; on an agent without modes, only one that asks nothing
+/// ([`asks_nothing`]) runs, in the mode the session opened in.
 pub fn switch<'a>(modes: Option<&'a Modes>, wanted: Option<&str>) -> Switch<'a> {
     let lacked = wanted.filter(|id| !carries_over(id));
     let Some(modes) = modes else {
-        return if lacked.is_some() { Switch::Missing } else { Switch::Stay };
+        // An agent without modes works in the one its session opened in, and what it asks comes to the user: never
+        // freer than a mode that asks nothing, so it may run a bot in one (Pi taking over from Claude's Bypass).
+        return if lacked.is_some_and(|id| !asks_nothing(Some(id))) { Switch::Missing } else { Switch::Stay };
     };
     match (modes.own(wanted), lacked) {
         (Some(mode), _) if modes.current.as_deref() != Some(&mode.id) => Switch::To(mode),
@@ -308,6 +315,18 @@ fn auto_mode<'a>(backend: &str, list: &'a [Mode]) -> Option<&'a Mode> {
     list.iter()
         .find(|m| matches!(backend, "claude" | "antigravity") && m.id == AUTO)
         .or_else(|| list.iter().find(|m| m.name.eq_ignore_ascii_case("auto review")))
+}
+
+/// Whether the older `modes` field only repeats the session's reasoning option (category `thought_level`), as pi-acp
+/// lists pi's thinking levels there (#1312): how hard the model thinks, not how the agent asks, so no modes at all.
+fn mirrors_thinking(session: &Value, list: &[Mode]) -> bool {
+    let thinking =
+        session["configOptions"].as_array().into_iter().flatten().filter(|o| o["category"] == "thought_level");
+    let mut levels = Vec::new();
+    for option in thinking {
+        flatten(&option["options"], &mut levels);
+    }
+    !list.is_empty() && list.iter().all(|m| levels.iter().any(|level| level.id == m.id))
 }
 
 fn flatten(options: &Value, out: &mut Vec<Mode>) {
@@ -454,6 +473,33 @@ mod tests {
         assert_eq!(in_effect(&Value::Null, "codex", Some("plan")).as_deref(), Some("plan"), "no list read yet");
     }
 
+    /// pi-acp 0.0.36's `session/new` answer: pi's thinking levels as a `thought_level` option, repeated as `modes`.
+    fn pi() -> Value {
+        let levels = crate::pi::THINKING_LEVELS;
+        let modes: Vec<Value> =
+            levels.iter().map(|l| json!({"id": l, "name": format!("Thinking: {l}"), "description": null})).collect();
+        let options: Vec<Value> =
+            levels.iter().map(|l| json!({"value": l, "name": format!("Thinking: {l}"), "description": null})).collect();
+        json!({
+            "configOptions": [
+                {"type": "select", "id": "model", "category": "model", "currentValue": "m", "options": [{"value": "m"}]},
+                {"type": "select", "id": "thought_level", "category": "thought_level", "currentValue": "medium", "options": options},
+            ],
+            "modes": {"currentModeId": "medium", "availableModes": modes},
+        })
+    }
+
+    #[test]
+    fn pis_thinking_levels_are_not_its_modes() {
+        assert_eq!(Modes::from_session(&pi(), "pi"), None, "so clients offer Ask me and Approve automatically");
+        // A full-access bot Pi takes over from Claude Code still gets its turn.
+        assert_eq!(switch(Modes::from_session(&pi(), "pi").as_ref(), Some(BYPASS)), Switch::Stay);
+        // Modes of their own beside a reasoning option stay modes.
+        let mut own = pi();
+        own["modes"] = json!({"currentModeId": "ask", "availableModes": [{"id": "ask", "name": "Ask"}, {"id": "code", "name": "Code"}]});
+        assert_eq!(Modes::from_session(&own, "pi").map(|m| m.list.len()), Some(2));
+    }
+
     #[test]
     fn a_mode_the_agent_lacks_runs_in_its_stand_in_never_a_freer_one() {
         let codex = Modes::from_session(&codex(), "codex").unwrap();
@@ -470,6 +516,9 @@ mod tests {
         assert_eq!(to(&legacy, Some("default")).as_deref(), Some("as ask"));
         assert_eq!(to(&legacy, Some("plan")).as_deref(), Some("missing"), "nothing as careful as Plan");
         assert_eq!(switch(None, Some("plan")), Switch::Missing, "an agent without modes");
+        assert_eq!(switch(None, Some(BYPASS)), Switch::Stay, "what it asks still comes to the user");
+        assert_eq!(switch(None, Some("agent-full-access")), Switch::Stay);
+        assert_eq!(switch(None, Some("acceptEdits")), Switch::Missing, "it may do more than edits unasked");
         assert_eq!(switch(None, Some(AUTO)), Switch::Stay);
         assert_eq!(switch(None, None), Switch::Stay);
         assert_eq!((switch(None, Some(ASK)), switch(None, Some(APPROVE))), (Switch::Stay, Switch::Stay), "its own");

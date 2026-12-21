@@ -51,9 +51,10 @@ struct ThreadModelChip: View {
     var body: some View {
         Button { open = true } label: {
             RunChipLabel(registry: store.agentRegistry(agent), account: store.accountName(saved.login),
-                         model: saved.model.id ?? L10n.tr("Default"), run: task.fallbackRun)
+                         model: store.chipName(saved), run: task.fallbackRun)
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: saved, from: store)
         // Switching needs the computer, as a bot's model chip does.
         .disabled(store.connection != .online)
         .accessibilityLabel(L10n.tr("Model"))

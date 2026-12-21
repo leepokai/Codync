@@ -7,18 +7,22 @@ folder and signs in in a terminal, which is all a stand-in needs to be:
   nothing on the computer's own login.
 - `devin acp` answers each message with the login it runs on, and the model and effort when it lists
   any. A login profile with a `many-models` file beside its login file lists as many models as the file says, as the
-  real one lists over a thousand."""
+  real one lists over a thousand. One with the variable `STAND_IN_PROVIDERS` (an API key login profile's, so a phone
+  flow can set it through the API) lists models of two providers, in ACP's groups, one name under both."""
 
 import json
 import time
 import os
 import sys
 
-# Set only for a login profile, with its data folder in XDG_DATA_HOME (`codync_agent::accounts`: `devin`).
+# Set only for a login profile: an account's has its data folder in XDG_DATA_HOME (`codync_agent::accounts`: `devin`),
+# an API key's has none, so it has no login file.
 PROFILE = os.environ.get("CODYNC_AGENT_ACCOUNT")
 # The login file of that login profile. None on the computer's own login, whose files the stand-in never reads or
 # writes: a real Devin's login there must not count.
-LOGIN = os.path.join(os.environ["XDG_DATA_HOME"], "devin", "credentials.toml") if PROFILE else None
+DATA = os.environ.get("XDG_DATA_HOME") if PROFILE else None
+LOGIN = os.path.join(DATA, "devin", "credentials.toml") if DATA else None
+PROVIDERS = PROFILE and os.environ.get("STAND_IN_PROVIDERS")
 # A number of models to list, written there by a spec.
 MANY_MODELS = os.path.join(os.path.dirname(LOGIN), "many-models") if LOGIN else None
 
@@ -56,17 +60,23 @@ def effort(level):
 
 
 def new_session(config):
-    """Answers the session, and puts its current settings in `config` (empty without a `many-models` file)."""
+    """Answers the session, and puts its current settings in `config` (empty when it lists no models)."""
     config.clear()
-    if not MANY_MODELS or not os.path.isfile(MANY_MODELS):
+    if PROVIDERS:
+        groups = [("North", ["Comet", "Meteor"]), ("South", ["Comet"])]
+        options = [{"group": name.lower(), "name": name,
+                    "options": [{"value": f"{name}/{m}".lower(), "name": m} for m in models]} for name, models in groups]
+        listed = [m for group in options for m in group["options"]]
+    elif MANY_MODELS and os.path.isfile(MANY_MODELS):
+        with open(MANY_MODELS, encoding="utf-8") as f:
+            options = listed = [{"value": f"variant-{i}", "name": f"Variant {i}"} for i in range(int(f.read()))]
+    else:
         return {"sessionId": "s1"}
-    with open(MANY_MODELS, encoding="utf-8") as f:
-        options = [{"value": f"variant-{i}", "name": f"Variant {i}"} for i in range(int(f.read()))]
-    config.update(model="variant-0", effort="medium")
+    config.update(model=listed[0]["value"], effort="medium")
     model = {"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": config["model"],
              "options": options}
     select = effort(config["effort"])
-    config["listed"] = {o["id"]: {c["value"] for c in o["options"]} for o in (model, select)}
+    config["listed"] = {"model": {m["value"] for m in listed}, "effort": {c["value"] for c in select["options"]}}
     return {"sessionId": "s1", "configOptions": [model, select]}
 
 

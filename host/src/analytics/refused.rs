@@ -22,7 +22,8 @@ impl std::fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// `error`'s category when it is a [`Refused`], else `other`.
+/// `error`'s category when it is a [`Refused`], else what it ran into as `errors::cause` names it (`actor_gone`,
+/// `sqlite:<code>`, `serde`), else `other`.
 pub fn category(error: &anyhow::Error) -> &'static str {
-    error.downcast_ref::<Refused>().map_or("other", |refused| refused.category)
+    error.downcast_ref::<Refused>().map_or_else(|| super::errors::cause(error), |refused| refused.category)
 }

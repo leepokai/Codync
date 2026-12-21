@@ -34,13 +34,21 @@ pub async fn serve(home: &Path) -> (Child, String) {
 
 /// [`serve`] with `env` on top of the test host's own.
 pub async fn serve_with(home: &Path, env: &[(&str, &std::ffi::OsStr)]) -> (Child, String) {
+    serve_on(home, env, None).await
+}
+
+/// [`serve_with`] on `port` when given: a restarted host keeps its port, as an installed one does, so what its
+/// agents' Codync servers (`codync-host mcp … --port`) call still reaches it.
+pub async fn serve_on(home: &Path, env: &[(&str, &std::ffi::OsStr)], port: Option<u16>) -> (Child, String) {
     let deadline = Instant::now() + Duration::from_secs(30);
     let _ = std::fs::create_dir_all(home);
     // The host logs to stdout (`tracing`) and panics to stderr: both go to one file.
     let log = home.join("host.log");
     let mut last = String::new();
     loop {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port();
+        let port = port.unwrap_or_else(|| {
+            std::net::TcpListener::bind("127.0.0.1:0").expect("free port").local_addr().expect("port").port()
+        });
         let base = format!("http://127.0.0.1:{port}");
         let mut child = Command::new(host_binary())
             .args(["serve", "--bind", "127.0.0.1", "--port", &port.to_string()])
@@ -147,6 +155,12 @@ pub fn kill(pid: &str) {
         command.args(["-KILL", pid])
     };
     command.status().expect("run the kill command");
+}
+
+/// Sends signal `name` (`-STOP`, `-KILL`, …) to process `pid`.
+#[cfg(unix)]
+pub fn signal(name: &str, pid: &str) {
+    assert!(Command::new("kill").args([name, pid]).status().expect("kill runs").success());
 }
 
 /// Whether process `pid` still runs.

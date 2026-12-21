@@ -19,8 +19,11 @@ import { driver, sleep } from "./driver.mjs";
 import { turnOf } from "./model.mjs";
 import { stopDaemons, stopHost } from "./processes.mjs";
 import { SCENARIOS } from "./scenarios.mjs";
+import { checkSelection, scenariosOf } from "./selection.mjs";
 
 const REGISTRY = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
+// What a provider answers to a missing, expired or revoked API key.
+const KEY_REFUSED = /api.?key|unauthori[sz]ed|unauthenticated|\b401\b|expired|invalid.{0,20}(key|token|credential)|not (logged|signed) in|authenticat/iu;
 
 const [hostBin, ...flags] = process.argv.slice(2);
 if (!hostBin) throw new Error("usage: node check.mjs <codync-host> [--all] [--only <backend>] [--scenario <name>[,<name>...]]");
@@ -28,15 +31,17 @@ const flag = (name) => (flags.includes(name) ? flags[flags.indexOf(name) + 1] : 
 const all = flags.includes("--all");
 const only = flag("--only");
 const picked = flag("--scenario")?.split(",");
-for (const name of picked ?? []) if (!SCENARIOS.some((s) => s.name === name)) throw new Error(`no scenario ${name}: ${SCENARIOS.map((s) => s.name).join(", ")}`);
 const accepted = JSON.parse(readFileSync(new URL("accepted.json", import.meta.url), "utf8")).agents;
+checkSelection(accepted, SCENARIOS, only, picked);
 const registry = await (await fetch(REGISTRY, { signal: AbortSignal.timeout(30_000) })).json();
 const latest = Object.fromEntries(registry.agents.map((agent) => [agent.id, agent.version]));
 
 const rows = [];
 const started = Date.now();
-for (const [id, { backend, version = "-", mode, registry: listed = true, server, known = {} }] of Object.entries(accepted)) {
+for (const [id, { backend, version = "-", mode, registry: listed = true, server, known = {}, real = false, model, key, renew }] of Object.entries(accepted)) {
   if (only && only !== backend) continue;
+  // A real agent runs only when named: its job alone holds its key (agent-upstream.yml), never the mocked agents' job.
+  if (real && !only) continue;
   // An agent outside the ACP registry runs on its installed CLI: no version to follow, so it runs every time.
   const now = listed ? latest[id] : "installed";
   if (!now) {
@@ -47,10 +52,19 @@ for (const [id, { backend, version = "-", mode, registry: listed = true, server,
     rows.push({ id, scenario: "-", version, now, result: "unchanged" });
     continue;
   }
-  const scenarios = SCENARIOS.filter((s) => (!s.agents || s.agents.includes(backend)) && (!picked || picked.includes(s.name)));
+  const scenarios = scenariosOf(SCENARIOS, backend, picked, real);
+  if (!scenarios.length) {
+    console.log(`${id}: none of ${picked.join(", ")} runs on ${backend}`);
+    continue;
+  }
   console.log(`${id} ${version} -> ${now}: ${scenarios.map((s) => s.name).join(", ")} on ${backend}`);
   const at = Date.now();
-  for (const result of await runAgent(backend, mode, scenarios, server)) {
+  const results = real && !process.env[key]
+    ? [{ scenario: "key", result: "failed", detail: `no ${key} in the environment` }]
+    : await runAgent(backend, mode, scenarios, server, real ? { model, key } : null);
+  for (const result of results) {
+    // A real agent's failure says how to renew its key: missing, or refused by its provider (expired or revoked).
+    if (real && result.result === "failed" && (result.scenario === "key" || KEY_REFUSED.test(result.detail))) result.detail = `${renew}: ${result.detail}`;
     const { reason, match } = known[result.scenario] ?? {};
     // Known only as the failure it names: any other failure of that scenario still fails.
     if (reason && result.result === "failed" && new RegExp(match, "u").test(result.detail)) Object.assign(result, { result: "known", detail: `${reason} (${result.detail})` });
@@ -82,14 +96,20 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 process.exit(rows.some((r) => r.result === "failed") ? 1 : 0);
 
 /** `scenarios` on new bots of `backend` in `mode`, in a host of its own with a home of its own: a row for each. `server`
- * (`cli`/`registry`): the one an agent with both must run on, a row of its own. */
-async function runAgent(backend, mode, scenarios, server) {
+ * (`cli`/`registry`): the one an agent with both must run on, a row of its own. `real` ({ model, key }): an agent on its
+ * real provider, not the mock, on the API key in the env var `key` and pinned to `model`. */
+async function runAgent(backend, mode, scenarios, server, real) {
   const asked = [];
   const mock = new LLMock({ port: 0, responsesTools: "extended" });
   // Each scenario answers its own mark; a request of none (titles, summaries) gets "ok".
   // Every request's mark and model first (a predicate that never matches), for scenarios that check what reached the model.
   mock.on({ predicate: (request) => void asked.push({ mark: turnOf(request).mark, model: request.model }) }, () => ({ content: "never" }));
-  const of = (request) => scenarios.find((s) => s.mark === turnOf(request).mark || turnOf(request).mark?.startsWith(`${s.mark}-`));
+  // The longest match: one scenario's mark may open another's (`mcp`, `mcp-approval`).
+  const longest = scenarios.toSorted((a, b) => b.mark.length - a.mark.length);
+  const of = (request) => {
+    const { mark } = turnOf(request);
+    return longest.find((s) => mark === s.mark || mark?.startsWith(`${s.mark}-`));
+  };
   // Gemini ends a tool call with STOP: aimock's FUNCTION_CALL is no Gemini finish reason, and agy >= 1.5.28 discards
   // the response ("unspecified provider stop reason"). Antigravity is the one backend on the Gemini wire.
   const finished = (reply) => (backend === "antigravity" && reply?.toolCalls && !reply.finishReason ? { ...reply, finishReason: "stop" } : reply);
@@ -114,7 +134,9 @@ async function runAgent(backend, mode, scenarios, server) {
   };
   let env;
   const send = (args, done) => execFile(hostBin, ["send", "--port", port, ...args], { env }, (_, stdout) => done(stdout));
-  const t = driver({ request, send, asked, backend, mode, home });
+  const t = driver({ request, send, asked, backend, mode, home, model: real?.model });
+  // The host's output so far, for a scenario that reads what the host logged.
+  t.log = () => log;
   const startHost = async () => {
     host = spawn(hostBin, ["serve", "--bind", "127.0.0.1", "--port", port], { env, stdio: ["ignore", "pipe", "pipe"] });
     host.stdout.on("data", (d) => (log += d));
@@ -131,9 +153,12 @@ async function runAgent(backend, mode, scenarios, server) {
     for (const dir of [home, data]) mkdirSync(dir, { recursive: true });
     const own = { ...withoutCredentials(process.env), HOME: home, CODYNC_HOME: data, CODYNC_CLOUD: "off", CODYNC_ANALYTICS_ENV: "dev", CODYNC_AGENT_SHIMS: "off" };
     const base = server === "registry" ? withOldCli(backend, own, path.join(root, "old-cli")) : own;
-    env = { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
+    env = real
+      ? { ...base, [real.key]: process.env[real.key] }
+      : { ...base, ...pointAtMock(backend, { url: mock.url, home, env: base }) };
     await startHost();
-    await t.installed();
+    // A real agent has no download to wait out (its CLI is installed) and every turn is paid: its scenario is its one turn.
+    if (!real) await t.installed();
     t.restartHost = async () => {
       const leftover = await stopHost(host);
       if (leftover) throw new Error(`agent processes outlived the host's restart: ${leftover}`);

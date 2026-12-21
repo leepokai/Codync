@@ -110,7 +110,7 @@ public struct Location: Codable, Hashable, Sendable {
 public struct PermissionOption: Codable, Hashable, Sendable, Identifiable {
     public var optionId: String
     public var name: String
-    /// allow_once | allow_always | reject_once | reject_always
+    /// allow_once | allow_conversation | allow_always | reject_once | reject_always
     public var kind: String
     public var id: String { optionId }
 }
@@ -295,6 +295,8 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
     public var curated: Bool?
     /// Missing when the host can't tell.
     public var signedIn: Bool?
+    /// Whether the computer's own login of it is there to run on (`hasDefaultLogin`); nil from older hosts.
+    public var defaultLogin: Bool?
     public var canInstall: Bool?
     /// Only for an agent that runs on Node.js, on a computer without its own: Codync's copy
     /// is `missing` or `added`.
@@ -319,6 +321,14 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
+
+    /// The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does.
+    public var pickerName: String {
+        if available { return name }
+        if installed != true, curated == true { return "\(name) (not installed)" }
+        if needsNode { return "\(name) (needs Node.js)" }
+        return installed == true ? "\(name) (can't run yet)" : "\(name) (not installed)"
+    }
 }
 
 /// How an agent can be signed in, from asking the agent itself.
@@ -412,6 +422,8 @@ public struct Hello: Codable, Sendable {
     public var routineFolder: Bool?
     /// A bot has projects (`Bot.projects`) and lives in its own folder. Missing on older hosts: its `cwd` is the project.
     public var projects: Bool?
+    /// What its sandbox can enforce. Missing on older hosts.
+    public var sandbox: HostSandbox?
     /// A new worktree gets the bot's `sharedFolders` linked: the setting shows. Missing on older hosts.
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.
@@ -568,6 +580,11 @@ public struct BotDraft: Codable, Hashable, Sendable {
     public var slowNearLimitPercent: Int?
     public var pauseNearLimit: Bool?
     public var pauseNearLimitPercent: Int?
+    /// Nil where the bot has no such switch, so it isn't sent.
+    public var agentMessaging: Bool?
+    /// Nil where the bot has no such switch, or the user's agent config decides it, so it isn't sent.
+    public var idleCompaction: Bool?
+    public var cacheWarming: Bool?
     /// The bot's limits (`Limit.Key`), by wire key; sent whole, the host merges them. Nil where the host has none.
     public var limits: [String: Limit]?
     /// The whole list, the first the default. Nil where the host has no projects (an older one), so it isn't sent.
@@ -627,6 +644,10 @@ public struct BotDraft: Codable, Hashable, Sendable {
         slowNearLimitPercent = bot.slowNearLimitPercent
         pauseNearLimit = bot.pauseNearLimit
         pauseNearLimitPercent = bot.pauseNearLimitPercent
+        agentMessaging = bot.agentMessaging
+        // One the user's agent config decides is never sent back as Codync's own.
+        idleCompaction = bot.idleCompactionFrom == nil ? bot.idleCompaction : nil
+        cacheWarming = bot.cacheWarmingFrom == nil ? bot.cacheWarming : nil
         limits = bot.limits
         projects = bot.projects
         worktreeMode = bot.worktreeMode
@@ -705,8 +726,8 @@ public struct BotDraft: Codable, Hashable, Sendable {
         follow(\.notify); follow(\.notificationLevel); follow(\.connectors); follow(\.skills); follow(\.computer); follow(\.manageTeam)
         follow(\.sharedMemory); follow(\.harnessMemory); follow(\.codyncMemory); follow(\.rememberPerson)
         follow(\.dreamAgent); follow(\.dreamModelRule); follow(\.dreamModels); follow(\.dreamIdleMinutes); follow(\.dreamBatch); follow(\.offeredToNetwork); follow(\.reachableByAssistants)
-        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.projects); follow(\.worktreeMode)
-        follow(\.sharedFolders)
+        follow(\.compaction); follow(\.maxThreads); follow(\.threadWorktrees); follow(\.slowNearLimit); follow(\.slowNearLimitPercent); follow(\.pauseNearLimit); follow(\.pauseNearLimitPercent); follow(\.agentMessaging); follow(\.projects); follow(\.worktreeMode)
+        follow(\.sharedFolders); follow(\.idleCompaction); follow(\.cacheWarming)
         // Limit by limit: one changed on another device survives a save here that changed a different one.
         if let fresh = fresh.limits {
             var merged = draft.limits ?? [:]

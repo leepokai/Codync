@@ -26,7 +26,7 @@ const CHECK_IN: &str = "Check in on the user. Look at what you know: your memory
 const OPENING: &str = "The user just started a voice call with you, and you speak first. What you send is read aloud. In one or two short sentences, tell them what deserves their attention now (from your memory, recent conversations and connected services), or greet them and ask what they'd like to do. No lists, code or links.";
 
 /// The lead's id, if the computer has one.
-fn id(store: &Store) -> Result<Option<String>> {
+pub(crate) fn id(store: &Store) -> Result<Option<String>> {
     Ok(store.bots()?.into_iter().find(|b| !b.deleted && b.config.lead).map(|b| b.config.id))
 }
 

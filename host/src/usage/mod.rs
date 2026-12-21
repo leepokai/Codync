@@ -392,13 +392,16 @@ async fn read(hub: &Hub, readers: Vec<&'static Reader>) {
     for reader in readers {
         if default_logins {
             readings.push(Box::pin(async move {
-                let reading = match (reader.read)(hub).await {
+                let outcome = (reader.read)(hub).await;
+                let name = outcome.name();
+                let reading = match outcome {
                     Outcome::Read(windows) => Reading::All(windows),
                     // Skipped while the agent is being read already, whose reading lands instead, or on purpose.
                     Outcome::Skipped => return,
                     Outcome::Failed if usage::busy(reader.id) => return,
                     Outcome::Failed => Reading::Unknown,
                 };
+                tracing::debug!(agent = reader.id, outcome = name, "usage reading ended");
                 hub.update_usage(|usage| usage.land(reader, reader.source, None, reading));
             }));
         }

@@ -171,7 +171,7 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
             .as_str()
             .unwrap()
             .to_owned();
-    // Busy in its own chat until `release` exists. The room's prompt quotes the chat clipped, past the word.
+    // Busy in its own chat until `release` exists.
     let busy = format!("{} BLOCK", "long work ".repeat(40));
     host.call("send", json!({"botId": member, "text": busy})).await;
     let started = Instant::now();
@@ -189,7 +189,8 @@ async fn a_member_busy_in_its_own_chat_answers_the_room_from_its_reply_thread() 
     let prompts = std::fs::read_to_string(folder.join("prompts.jsonl")).unwrap();
     let room = prompts.lines().find(|p| p.contains("<group_chat ")).unwrap();
     let first = r#"from=\"user\">\nfirst\n</room_message>"#;
-    assert!(room.contains("Your own chat with the user lately") && room.contains(first), "{room}");
+    // Its session is a copy of the chat's (the busy turn's words are its history): none of it is pasted in.
+    assert!(room.contains(first) && !room.contains("long work"), "{room}");
     std::fs::write(folder.join("release"), "").unwrap();
 }
 
@@ -536,6 +537,28 @@ async fn a_bot_never_works_in_a_mode_its_agent_refused_to_switch_to() {
 }
 
 #[tokio::test]
+async fn a_tool_call_sent_again_while_it_runs_keeps_its_one_card() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Repeats", "tests/fixtures/repeated_tool_call_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "run it twice"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "done").await;
+    let cards: Vec<Value> = host.entries(&bot).await.into_iter().filter(|e| e["kind"] == "tool").collect();
+    let shown: Vec<_> =
+        cards.iter().map(|e| (&e["data"]["title"], &e["data"]["status"], &e["data"]["output"])).collect();
+    // The call sent twice is one card; the id used again once that call had ended is another call.
+    assert_eq!(
+        shown,
+        [
+            (&json!("printf beta"), &json!("completed"), &json!("beta")),
+            (&json!("printf gamma"), &json!("completed"), &json!("")),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_session_that_ended_in_the_agent_is_closed_and_loaded_again() {
     if common::python_missing() {
         return;
@@ -584,4 +607,34 @@ async fn reasoning_is_per_bot_and_applies_with_default_and_legacy_models() {
     host.call("updateBot", json!({"id": bot, "modelOptions": {}})).await;
     host.call("send", json!({"botId": bot, "text": "reset"})).await;
     host.wait_for(&bot, Duration::from_mins(1), speed_reply("explicit medium", "reset")).await;
+}
+
+/// One scripted turn calls Codync's tools by every name an agent has for them: each agent's own name reads as Codync's
+/// tool there, its memory as bookkeeping, and the other agents' names stay as they came.
+#[tokio::test]
+async fn codyncs_tools_are_read_by_the_names_the_bots_own_agent_gives_them() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/own_tool_names_agent.py");
+    for (backend, task, memory) in [
+        ("goose", "chat: add task · From Goose", "memory: read memory · MEMORY.md"),
+        ("antigravity", "MCP Tool add_task", "MCP Tool read_memory"),
+    ] {
+        let bot = json!({
+            "name": backend, "backend": backend, "command": common::python_agent(&agent), "notify": false,
+        });
+        let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+        host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+        let own: Vec<_> = host
+            .entries(&bot)
+            .await
+            .into_iter()
+            .filter(|e| ["chat", "memory"].contains(&e["data"]["tool"]["server"].as_str().unwrap_or_default()))
+            .map(|e| (e["data"]["title"].clone(), e["data"]["bookkeeping"].clone()))
+            .collect();
+        assert_eq!(own, [(json!(task), json!(false)), (json!(memory), json!(true))], "{backend}");
+    }
 }

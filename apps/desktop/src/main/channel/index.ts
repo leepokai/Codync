@@ -3,6 +3,7 @@ import { appHeader } from '../../shared/compat'
 import type { AccountService } from '../account'
 import { isAttended, onAttention } from '../attention'
 import { identity, signatureHeader } from '../cloud'
+import { streamStamp } from '../stream-stamp'
 import { unb64url } from './crypto.ts'
 import { RelayChannel, unreachable, type ChannelError, type Socket } from './relay-channel.ts'
 
@@ -61,7 +62,7 @@ function subscription(path: string): { sub: 'events' | 'term'; body: unknown } |
 
 function openStream(account: AccountService, sender: WebContents, id: string, computerId: string, signKey: string, path: string) {
   const send = (channel: string, payload: unknown) => {
-    if (!sender.isDestroyed()) sender.send(channel, id, payload, Date.now())
+    if (!sender.isDestroyed()) sender.send(channel, id, payload, ...streamStamp())
   }
   const end = (error: ChannelError | null) => {
     if (!streams.delete(id)) return

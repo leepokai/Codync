@@ -159,8 +159,10 @@ private val TAB_DOT = 8.dp
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
  * left and dims; the system back gesture drags it away like the iOS edge swipe.
  */
-@Composable fun <T : Any> NavStack(stack: List<T>, key: (T) -> Any, pop: () -> Unit, modifier: Modifier = Modifier,
+@Composable fun <T : Any> NavStack(pages: List<T>, key: (T) -> Any, pop: () -> Unit, modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit) {
+    // Two pages under one key would take the same keyed slot and saved state, which Compose refuses.
+    val stack = onePerKey(pages, key)
     val holder = rememberSaveableStateHolder()
     var shown by remember { mutableStateOf(stack) }
     val away = remember { Animatable(0f) }
@@ -202,6 +204,13 @@ private val TAB_DOT = 8.dp
         }
     }
 }
+
+/** [pages] with one page per key: a page whose key comes again goes back to that place, as Back would return there. */
+internal fun <T> onePerKey(pages: List<T>, key: (T) -> Any): List<T> =
+    pages.fold(emptyList()) { kept, page ->
+        val at = kept.indexOfFirst { key(it) == key(page) }
+        if (at >= 0) kept.take(at) + page else kept + page
+    }
 
 /** A tappable row that dims while pressed (`Button { } .buttonStyle(.plain)`). */
 @Composable fun Modifier.plainButton(enabled: Boolean = true, role: Role = Role.Button, action: () -> Unit): Modifier {

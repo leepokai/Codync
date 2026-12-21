@@ -5,11 +5,12 @@ import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import type { BotStore } from '../../store/bot-store'
-import type { AgentModels } from '@shared/agent-models'
+import { modelChoices, modelLabel, type AgentModels } from '@shared/agent-models'
+import { dreamLogin } from '@shared/fallbacks'
 import type { Backend, Bot, Fallback } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
 import { AgentStepRow } from './AgentStepRow'
-import { modelChoices, useAgentModels } from './agent-models'
+import { useAgentModels } from './agent-models'
 
 /** Dreaming's quiet minutes and messages a run on offer, the host's defaults (20, 15) among them. */
 const DREAM_IDLE = [5, 10, 20, 30, 60]
@@ -47,7 +48,8 @@ export function codyncRows(bot: Bot, harness: string, host: BotStore, tr: Tr, tu
 function cheapestLabel(backend: Backend | undefined, catalog: AgentModels | null, tr: Tr): string {
   const id = backend?.cheapest
   if (!id) return tr("Cheapest · uses the bot's model")
-  const name = catalog?.models.find((m) => m.id === id)?.name ?? id
+  const model = catalog?.models.find((m) => m.id === id)
+  const name = model ? modelLabel(model) : id
   return tr('Cheapest · {name}').replaceAll('{name}', () => name)
 }
 
@@ -67,8 +69,10 @@ export function DreamSettings({ bot }: { bot: Bot }) {
   const pick = (backend: string, loginProfile: string | null): Fallback => ({
     backend, loginProfile, model: backends.find((b) => b.id === backend)?.cheapest ?? null, modelOptions: {},
   })
-  // The bot's own agent and login, else (a custom command, which the apps can't pick) the first agent on the computer.
-  const start = () => own ? pick(own.id, bot.loginProfile ?? null) : pick(backends.find((b) => b.available)?.id ?? bot.backend, null)
+  const start = () => {
+    const on = dreamLogin(bot, backends)
+    return on ? pick(on.backend, on.loginProfile ?? null) : null
+  }
   const agentChoices = [{ id: 'follow', label: 'Same as this bot' }, { id: 'pick', label: 'Pick one' }]
   const rules = [
     { id: 'same' as const, label: 'Same as the bot' },

@@ -23,6 +23,7 @@ pub async fn scan_loop(hub: Arc<Hub>) {
     if let Err(error) = resume(&hub).await {
         tracing::warn!(error = format!("{error:#}"), "couldn't restore dev servers");
     }
+    hub.dev_servers.restored.send_replace(true);
     let mut interfaces = Vec::new();
     loop {
         scan(&hub, &mut interfaces).await;
@@ -89,12 +90,12 @@ impl DevServers {
         agents.values().filter_map(Agent::running).collect()
     }
 
-    /// Whether the agent of `id` (a bot or a thread) runs a server it left listening through its own shell, read now.
-    pub async fn agent_serves(&self, id: &str) -> bool {
+    /// How many of the commands the agent of `id` (a bot or a thread) ran left a server listening, read now.
+    pub async fn agent_serving_commands(&self, id: &str) -> usize {
         let agent = self.agents.locked().get(id).and_then(Agent::running);
         match agent {
-            Some(agent) => detected::serves(&agent).await,
-            None => false,
+            Some(agent) => detected::serving_commands(&agent).await,
+            None => 0,
         }
     }
 }

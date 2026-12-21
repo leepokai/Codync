@@ -21,7 +21,7 @@ async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     }
     let result = f.message("overflow");
     assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full(16))));
-    f.hub.send_cmd("a", Cmd::Stop).unwrap();
+    f.press_stop("a").await;
     f.until(|| !f.hub.team.0.locked().active.contains_key("a")).await;
     f.hub.team.start_turn("a", 0);
     let result = f.message("a new sender turn cannot bypass its quota");

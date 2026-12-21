@@ -138,6 +138,15 @@ export default defineConfig([
     },
   },
   {
+    // A promise nobody awaits or catches ends as an unhandled rejection report: await it, return it, `.catch` it, or
+    // mark it `void` where dropping its result is safe.
+    files: ['src/renderer/**/*.{ts,tsx}'],
+    ignores: ['src/renderer/**/*.test.ts'],
+    languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } },
+    plugins: { '@typescript-eslint': tseslint.plugin },
+    rules: { '@typescript-eslint/no-floating-promises': 'error' },
+  },
+  {
     files: ['src/renderer/**/*.{ts,tsx}'],
     ignores: ['src/renderer/components/**'],
     rules: {

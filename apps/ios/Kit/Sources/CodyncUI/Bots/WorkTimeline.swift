@@ -152,7 +152,7 @@ private struct GroupChatRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Image(systemName: "bubble.left.and.bubble.right").font(.footnote).foregroundStyle(Palette.secondary)
-                        .accessibilityLabel(L10n.tr("Group chat"))
+                        .accessibilityLabel(L10n.tr(model.bots[reply.group]?.isConversation == true ? "Conversation" : "Group chat"))
                     Text(model.bots[reply.group]?.name ?? L10n.tr("Group chat")).foregroundStyle(Palette.text).lineLimit(1)
                 }
                 Text(reply.line()).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)

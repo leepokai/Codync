@@ -60,6 +60,10 @@ snapshot and removals clear the reference. No client renders arbitrary remote SV
 Custom images remain static. Built-in characters keep their existing animation mechanism.
 iOS stores content-addressed PNGs in an account-scoped App Group directory (kept on sign-out; erased by Start over or Delete account); ActivityKit carries only the filename.
 A small per-computer/bot local pointer lets a running activity follow replacement/removal.
+The pointers, then the prune of PNGs no pointer or running activity names, are written off the main thread
+(`BackgroundWrite`, in the order asked, after the mirror cache saves queued before them); a PNG written in the last
+minute is kept, since an activity about to start on it isn't listed yet. An activity redraws only once its pointer
+is written, so it never reads the old one.
 Local state revisions trigger redraws without putting image bytes into APNs payloads.
 An offline activity keeps its last cached image until the app reconnects and receives the new snapshot.
 Missing custom assets show a still built-in fallback. The desktop island receives the

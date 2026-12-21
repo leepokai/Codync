@@ -179,7 +179,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
     var app by remember { mutableStateOf<ComposioApp?>(null) }
     var connector by remember { mutableStateOf<MarketConnector?>(null) }
     val connect = ConnectionRequestActions({ id, item -> setupEntry = id; app = item }, { id, item -> setupEntry = id; connector = item })
-    val addFallback = openDetails?.let { open -> { owner: Bot -> open(DetailsRequest.fallbacks(owner.id)) } }
+    val openSettings = openDetails?.let { open -> { owner: Bot -> open(DetailsRequest.settings(owner.id)) } }
     val talks = task.talk && threadId != null
     // The message of the user's a rewind waits to be confirmed for; a thread they can write to offers it.
     var rewinding by remember { mutableStateOf<RewindTarget?>(null) }
@@ -236,12 +236,12 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
                     RowIn(arrivals, item.id, item.mine) {
                         when (item) {
                             is ChatItem.Separator -> TimeSeparator(item.at)
-                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, addFallback, openArtifact, rewind) {
+                            is ChatItem.Message -> ThreadMessage(item, thread.told?.id, bot, state, store, connect, openSettings, openArtifact, rewind) {
                                 planShown = PlanOpen(it)
                             }
                             is ChatItem.Pending -> PendingBubble(item.send, item.groupStart, state, store, retry = { store.deliverToThread(taskId, item.send) },
                                 discard = { store.discardThreadSend(taskId, item.send.nonce) })
-                            is ChatItem.Conversation -> ConversationLinkRow(bot.id, item.entries, state, store)
+                            is ChatItem.Conversation -> ConversationCapsuleRow(bot.id, item.entries, state, store)
                         }
                     }
                 }
@@ -298,7 +298,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
  * opened here as there.
  */
 @Composable private fun ThreadMessage(item: ChatItem.Message, toldId: String?, bot: Bot, state: AppState, store: AppStore,
-    connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?,
+    connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?, openArtifact: (OpenArtifact) -> Unit, rewind: ((Entry) -> Unit)?,
     openPlan: (Int) -> Unit) {
     val entry = item.entry
     val own = entry.botId != bot.id
@@ -318,7 +318,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             PlainMessageRow(entry, bot, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
         else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
-            connect = connect, addFallback = addFallback, openArtifact = openArtifact)
+            connect = connect, openSettings = openSettings, openArtifact = openArtifact)
     }
 }
 

@@ -292,7 +292,7 @@ final class AppStore {
 
     /// Records why pairing failed (nothing when it was called off) and hands the error on.
     private func pairingFailed(_ error: any Error) -> any Error {
-        if let reason = AnalyticsEvent.PairingFailure(error) { Analytics.shared.capture(.pairingFailed(reason)) }
+        if let event = AnalyticsEvent.pairingFailure(error) { Analytics.shared.capture(event) }
         return error
     }
 

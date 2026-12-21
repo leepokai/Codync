@@ -40,3 +40,8 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Third-party: the secret detection rules in host/crates/memory/src/secrets/gitleaks.toml are
+gitleaks' default configuration (https://github.com/gitleaks/gitleaks, v8.30.1), used under the
+MIT License, Copyright (c) 2019 Zachary Rice; the full license is in
+host/crates/memory/src/secrets/GITLEAKS-LICENSE.

@@ -107,6 +107,17 @@ class RoutineTest {
         assertEquals("<Last run <failed>>", RoutineListing(listOf(routine), listOf(failed)).summary(routine) { "<$it>" })
     }
 
+    @Test fun `a routine waiting for its agent says what the user has to do before a failed run`() {
+        val routine = Routine("r", "b", "Morning", "Report", emptyList(), true, triggerDescriptions = listOf("Every day"),
+            needsSetup = RoutineSetupNeed("claude", "Claude Code", "sign_in"))
+        val failed = RoutineRun("old", "r", "b", "failed")
+        assertEquals("Waiting for Claude Code sign-in", RoutineListing(listOf(routine), listOf(failed)).summary(routine))
+        assertEquals("<Waiting for {agent} sign-in>".replace("{agent}", "Claude Code"), routine.waitingLine { "<$it>" })
+        val missing = routine.copy(needsSetup = RoutineSetupNeed("codex", "Codex", "install"))
+        assertEquals("Waiting for Codex to be installed", missing.waitingLine())
+        assertEquals(null, routine.copy(needsSetup = null).waitingLine())
+    }
+
     @Test fun aRoutinesOwnTimeoutStaysAmongThePhonesChoices() {
         val presets = routineTimeoutChoices(null)
         assertEquals(60L, presets.first()); assertEquals(86400L, presets.last())

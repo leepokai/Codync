@@ -46,10 +46,12 @@ function adb(...args) {
 /** The serials of every running emulator. */
 export const emulators = () => adb('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
 
+const runningName = (serial) => adb('-s', serial, 'emu', 'avd', 'name').split('\n')[0].trim()
+
 /** The adb serial of the running emulator of this AVD, else null (`adb emu avd name` asks each emulator). */
 export function serialOf(avd) {
   const serials = emulators()
-  return serials.find((s) => adb('-s', s, 'emu', 'avd', 'name').split('\n')[0].trim() === avd) ?? null
+  return serials.find((s) => runningName(s) === avd) ?? null
 }
 
 export const avdExists = (avd) => existsSync(join(avdHome(), `${avd}.ini`))
@@ -66,8 +68,10 @@ export function createAvd(avd) {
 
 /** Stops the AVD's emulator and waits until adb no longer lists it; false when it wasn't running, throws when it won't stop. */
 export async function stopAvd(avd) {
+  mustBeOurs(avd)
   const serial = serialOf(avd)
   if (!serial) return false
+  if (runningName(serial) !== avd) throw new Error(`${serial} changed before shutdown.`)
   adb('-s', serial, 'emu', 'kill')
   await until(() => !emulators().includes(serial), { timeout: 30_000, every: 500, what: `${avd} (${serial}) stopping after emu kill` })
   return true

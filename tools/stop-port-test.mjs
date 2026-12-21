@@ -2,7 +2,11 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import { fileURLToPath } from 'node:url'
-import { listeners } from './stop-port.mjs'
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { listeners, sandboxOf, stopPort } from './stop-port.mjs'
 
 const freePort = () => new Promise((done) => {
   const s = createServer().listen(0, '127.0.0.1', () => {
@@ -20,11 +24,35 @@ const check = (ok, what) => {
   }
 }
 
+const home = mkdtempSync(join(tmpdir(), 'sandbox-selection-'))
+try {
+  const worktree = join(home, 'default')
+  const record = (name, owner = worktree) => {
+    const dir = join(home, '.codync-dev-' + name)
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'sandbox.json'), JSON.stringify({ worktree: owner }))
+  }
+  record('a')
+  record('b')
+  record('other', home)
+  assert.equal(sandboxOf(worktree, 'b', home).name, 'b')
+  assert.equal(sandboxOf(worktree, 'other', home), undefined)
+  assert.equal(sandboxOf(worktree, 'missing', home), undefined)
+  assert.throws(() => sandboxOf(worktree, undefined, home), /Specify --name/)
+  record('default')
+  assert.equal(sandboxOf(worktree, undefined, home).name, 'default')
+} finally {
+  rmSync(home, { recursive: true })
+}
+
 const port = await freePort()
 // A server whose command line holds the port, as `serve --port N` does.
 const server = spawn(process.execPath, ['-e', `require('net').createServer().listen(${port}, '127.0.0.1')`, '--', 'serve', '--port', String(port)], { stdio: 'ignore' })
 for (let i = 0; i < 40 && !listeners(port).length; i++) await sleep(100)
 check(listeners(port).includes(server.pid), `the server listens on ${port}`)
+
+await assert.rejects(stopPort(port, console.log, process.pid), /another process/)
+check(listeners(port).includes(server.pid), 'a reused sandbox port keeps its new listener')
 
 const script = fileURLToPath(new URL('./stop-port.mjs', import.meta.url))
 const r = spawnSync(process.execPath, [script, String(port)], { encoding: 'utf8', timeout: 30_000 })

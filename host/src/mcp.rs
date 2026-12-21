@@ -23,6 +23,49 @@ pub use remote::serve_remote;
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// The protocol versions the `codync` server speaks, newest first (`server/discover`).
 const VERSIONS: [&str; 4] = ["2026-07-28", "2025-11-25", PROTOCOL_VERSION, "2025-03-26"];
+const CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
+
+fn non_empty(value: &Value) -> Option<&str> {
+    value.as_str().map(str::trim).filter(|name| !name.is_empty())
+}
+
+/// Client name carried on a request: `params.clientInfo.name` on `initialize`, else
+/// `_meta["io.modelcontextprotocol/clientInfo"].name` (2026-07-28, or bare `_meta.clientInfo.name`).
+fn client_name<'a>(method: &str, params: &'a Value) -> Option<&'a str> {
+    let meta = &params["_meta"];
+    let from_init = (method == "initialize").then(|| non_empty(&params["clientInfo"]["name"])).flatten();
+    from_init.or_else(|| non_empty(&meta[CLIENT_INFO]["name"])).or_else(|| non_empty(&meta["clientInfo"]["name"]))
+}
+
+#[derive(Default)]
+struct ClientIdentity {
+    remembered: Option<String>,
+    push_started: bool,
+}
+
+impl ClientIdentity {
+    /// Latches the first non-empty client name seen on this stdio server, returning the effective
+    /// name and whether the network push loop should start now.
+    fn observe(
+        &mut self,
+        server: Server,
+        method: &str,
+        params: &Value,
+        env: impl Fn(&str) -> Option<std::ffi::OsString>,
+    ) -> (String, bool) {
+        if self.remembered.is_none()
+            && let Some(name) = client_name(method, params)
+        {
+            self.remembered = Some(name.to_owned());
+        }
+        let effective = self.remembered.clone().unwrap_or_default();
+        let start_push = !self.push_started && matches!(server, Server::Network) && push::wanted(&effective, env);
+        if start_push {
+            self.push_started = true;
+        }
+        (effective, start_push)
+    }
+}
 
 /// A call that may wait for a session's mail, with time for the host to answer.
 const WAIT_REPLY: Duration = Duration::from_secs(crate::chat::team::mailbox::WAIT_MAX_SECS + 15);
@@ -157,8 +200,8 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync", crate::chat::team::assistant::INSTRUCTIONS.to_owned(), crate::chat::team::assistant::tools())
         }
     };
-    // The client's name from `initialize` (`clientInfo.name`): which agent the network server serves.
-    let client: Arc<OnceLock<String>> = Arc::default();
+    // The client's name from `initialize` or per-request `_meta`: which agent the network server serves.
+    let mut client = ClientIdentity::default();
     // Requests still running, by id: a cancelled one stops, and its host call with it (a team change's card expires).
     let mut running = std::collections::HashMap::<String, tokio::task::AbortHandle>::new();
     while let Some(line) = lines.next_line().await? {
@@ -173,18 +216,18 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         };
         running.retain(|_, request| !request.is_finished());
         let key = id.to_string();
+        let method = msg["method"].as_str().unwrap_or_default();
+        let (client_name, start_push) = client.observe(server, method, &msg["params"], |k| std::env::var_os(k));
+        if start_push {
+            tokio::spawn(push::run(port));
+        }
         let (replies, token, bot, available_tools) =
             (replies.clone(), token.clone(), bot.clone(), available_tools.clone());
-        let (instructions, client) = (instructions.clone(), client.clone());
+        let instructions = instructions.clone();
         let request = tokio::spawn(async move {
             let params = &msg["params"];
             let reply = match msg["method"].as_str().unwrap_or_default() {
                 "initialize" => {
-                    let agent = params["clientInfo"]["name"].as_str().unwrap_or_default().to_owned();
-                    let first = client.set(agent.clone()).is_ok();
-                    if first && matches!(server, Server::Network) && push::wanted(&agent, |k| std::env::var_os(k)) {
-                        tokio::spawn(push::run(port));
-                    }
                     let info = json!({
                         "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
                         "capabilities": capabilities(server),
@@ -201,13 +244,10 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                     None,
                 )),
                 method @ ("tasks/get" | "tasks/update" | "tasks/cancel") if matches!(server, Server::Network) => {
-                    tasks::method(port, &token, client.get().map_or("", String::as_str), method, params)
-                        .await
-                        .map(|v| (v, None))
+                    tasks::method(port, &token, &client_name, method, params).await.map(|v| (v, None))
                 }
                 "subscriptions/listen" if matches!(server, Server::Network) => {
-                    let client = client.get().map_or("", String::as_str);
-                    tasks::listen(port, &token, client, &id, params, &replies).await.map(|v| (v, None))
+                    tasks::listen(port, &token, &client_name, &id, params, &replies).await.map(|v| (v, None))
                 }
                 "ping" => Ok((json!({}), None)),
                 "tools/list" => Ok((
@@ -218,9 +258,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
                     None,
                 )),
                 "tools/call" => Ok(match server {
-                    Server::Network => {
-                        network_call(port, &token, client.get().map_or("", String::as_str), params).await
-                    }
+                    Server::Network => network_call(port, &token, &client_name, params).await,
                     _ => (call(port, &token, &bot, params, server).await, None),
                 }),
                 method => Err(json!({"code": -32601, "message": format!("unknown method {method}")})),
@@ -752,5 +790,60 @@ pub(crate) mod tests {
         let answer = send(port, "t", Server::Manage, &params, json!({"botId": "lead"})).await;
         assert_ne!(answer["isError"], true, "{answer}");
         assert!(answer["content"][0]["text"].as_str().unwrap_or_default().contains("Kept"), "{answer}");
+    }
+
+    #[test]
+    fn client_identity_reads_stateless_meta_and_starts_push_once() {
+        let env = |k: &str| (k == "CLAUDE_CODE_MESSAGING_SOCKET").then(|| std::ffi::OsString::from("/tmp/claude.sock"));
+        let expect_push = cfg!(unix);
+
+        let mut stateless = ClientIdentity::default();
+        assert_eq!(stateless.observe(Server::Network, "server/discover", &json!({}), env), (String::new(), false));
+        let meta = json!({"_meta": {CLIENT_INFO: {"name": "claude-code", "version": "2.1.353"}}});
+        assert_eq!(
+            stateless.observe(Server::Network, "tools/call", &meta, env),
+            ("claude-code".to_owned(), expect_push)
+        );
+        assert_eq!(
+            stateless.observe(Server::Network, "tools/call", &json!({}), env),
+            ("claude-code".to_owned(), false)
+        );
+
+        let mut on_discover = ClientIdentity::default();
+        assert_eq!(
+            on_discover.observe(Server::Network, "server/discover", &meta, env),
+            ("claude-code".to_owned(), expect_push)
+        );
+        assert_eq!(
+            on_discover.observe(Server::Network, "tasks/get", &json!({"taskId": "t1"}), env),
+            ("claude-code".to_owned(), false)
+        );
+
+        let mut legacy = ClientIdentity::default();
+        let init = json!({"protocolVersion": PROTOCOL_VERSION, "clientInfo": {"name": "claude-code"}});
+        assert_eq!(legacy.observe(Server::Network, "initialize", &init, env), ("claude-code".to_owned(), expect_push));
+        assert_eq!(legacy.observe(Server::Network, "tools/call", &json!({}), env), ("claude-code".to_owned(), false));
+
+        let mut bare_meta = ClientIdentity::default();
+        let bare = json!({"_meta": {CLIENT_INFO: {"name": "   "}, "clientInfo": {"name": "claude-code"}}});
+        assert_eq!(
+            bare_meta.observe(Server::Network, "tools/call", &bare, env),
+            ("claude-code".to_owned(), expect_push)
+        );
+        // Once latched, a later conflicting name does not switch the stdio server's kind mid-session.
+        let other = json!({"_meta": {CLIENT_INFO: {"name": "codex-mcp-client"}}});
+        assert_eq!(bare_meta.observe(Server::Network, "tools/call", &other, env), ("claude-code".to_owned(), false));
+
+        // On `initialize`, legacy `params.clientInfo.name` takes precedence over conflicting `_meta`.
+        let mut init_precedence = ClientIdentity::default();
+        let mixed = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "clientInfo": {"name": "claude-code"},
+            "_meta": {CLIENT_INFO: {"name": "codex-mcp-client"}},
+        });
+        assert_eq!(
+            init_precedence.observe(Server::Network, "initialize", &mixed, env),
+            ("claude-code".to_owned(), expect_push)
+        );
     }
 }

@@ -27,18 +27,27 @@ struct Server {
 
 impl Server {
     fn start(host: &Host, token: &str) -> Self {
+        Self::start_with_env(host, &[("CODYNC_MCP_TOKEN", token)])
+    }
+
+    fn start_with_env(host: &Host, extra_env: &[(&str, &str)]) -> Self {
         let port = host.base.rsplit(':').next().expect("the host's port");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_codync-host"))
-            .args(["mcp", "network", "--port", port])
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_codync-host"));
+        cmd.args(["mcp", "network", "--port", port])
             .env("CODYNC_HOME", &host.home)
-            .env("CODYNC_MCP_TOKEN", token)
             .env_remove("CODYNC_BOT")
+            .env_remove("CODYNC_TOKEN")
+            .env_remove("CODYNC_MCP_TOKEN")
+            .env_remove("CLAUDE_CODE_MESSAGING_SOCKET")
+            .env_remove("CLAUDE_CODE_SESSION_ID")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .expect("codync-host mcp network starts");
+            .kill_on_drop(true);
+        for (k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        let mut child = cmd.spawn().expect("codync-host mcp network starts");
         let stdin = child.stdin.take().expect("its piped stdin");
         let stdout = BufReader::new(child.stdout.take().expect("its piped stdout")).lines();
         Self { _child: child, stdin, stdout, next: 0 }
@@ -205,4 +214,34 @@ async fn a_client_that_declares_nothing_gets_what_it_always_did() {
     assert!(body["thread"]["taskId"].is_string() && answered["result"]["resultType"].is_null(), "{answered}");
     let listen = server.request("subscriptions/listen", json!({"notifications": {"taskIds": ["x"]}})).await;
     assert_eq!(listen["error"]["code"], -32021, "{listen}");
+}
+
+#[tokio::test]
+async fn a_stateless_claude_code_client_joins_without_initialize() {
+    let host = Host::start().await;
+    let base_meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let client_meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": {"name": "claude-code", "version": "2.1.353"},
+    });
+
+    let mut from_discover = Server::start_with_env(&host, &[("CLAUDE_CODE_SESSION_ID", "claude-2026-discover")]);
+    let found = from_discover.request("server/discover", json!({"_meta": client_meta})).await;
+    assert!(found["result"]["supportedVersions"].to_string().contains("2026-07-28"), "{found}");
+    let who = from_discover.request("tools/call", json!({"name": "whoami", "arguments": {}, "_meta": base_meta})).await;
+    let body: Value = serde_json::from_str(who["result"]["content"][0]["text"].as_str().expect("whoami text")).unwrap();
+    assert_eq!(body["kind"], "claude-code", "{body}");
+    assert!(body["note"].is_null(), "session should be persistent: {body}");
+
+    let mut from_call = Server::start_with_env(&host, &[("CLAUDE_CODE_SESSION_ID", "claude-2026-call")]);
+    let found = from_call.request("server/discover", json!({"_meta": base_meta})).await;
+    assert!(found["result"]["supportedVersions"].to_string().contains("2026-07-28"), "{found}");
+    let who = from_call.request("tools/call", json!({"name": "whoami", "arguments": {}, "_meta": client_meta})).await;
+    let body: Value = serde_json::from_str(who["result"]["content"][0]["text"].as_str().expect("whoami text")).unwrap();
+    assert_eq!(body["kind"], "claude-code", "{body}");
+    assert!(body["note"].is_null(), "session should be persistent: {body}");
 }

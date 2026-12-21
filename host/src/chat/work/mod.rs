@@ -1686,10 +1686,11 @@ mod tests {
         let mut task = working("a", "t1");
         end(std::slice::from_mut(&mut task), "t1", Outcome::Done(Some("original".into()))).expect("ended");
         task.status = Status::Working;
-        task.reply_to = tasks::ReplyTo::Thread;
         task.restarted = true;
         task.told.push("follow-up".into());
-        let mut saved: [Task; 1] = serde_json::from_value(json!([task])).expect("reloaded");
+        let mut stored = json!([task]);
+        stored[0]["replyTo"] = "thread".into();
+        let mut saved: [Task; 1] = serde_json::from_value(stored).expect("reloaded");
         let mut over = end_claimed(&mut saved, "t1", Outcome::Failed(Failure::Restart, CUT_OFF.into()));
         stamp_report_level(&mut saved, &mut over, codync_network::Access::Ask);
         let (ended, _) = over.expect("cut off");

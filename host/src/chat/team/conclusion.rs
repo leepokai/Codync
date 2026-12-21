@@ -169,8 +169,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
     }
     for member in &talk.members {
         let side = chats::id(group, member);
-        let Some(report) = hub.unsettled.locked().get(&side).map(|said| said.report) else { continue };
-        if !settled(hub, &talk, member, report) {
+        if !hub.unsettled.locked().contains_key(&side) || !settled(hub, &talk, member) {
             continue;
         }
         // Let go before the conclusion goes home, which may take a box's lock.
@@ -275,7 +274,7 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
 
 /// Whether nothing in `talk` will move on without a new message: no request in it open, nothing `bot` started there
 /// running, and no turn of a side session of this computer's running there.
-fn settled(hub: &Hub, talk: &BotConfig, bot: &str, report: bool) -> bool {
+fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
     let runs = |id: &str| {
         let runtime = hub.runtime(id);
@@ -284,6 +283,7 @@ fn settled(hub: &Hub, talk: &BotConfig, bot: &str, report: bool) -> bool {
     // A bot's own thread is its side itself: their conversation is that thread's task, which moves on while it works,
     // whatever it asked meanwhile. A thread that only talked to another bot or thread is done with it once answered.
     let own_work = conversation::own_work(hub, talk);
+    let report = own_work && hub.unsettled.locked().get(&chats::id(&talk.id, bot)).is_some_and(|said| said.report);
     let thread_works = |member: &str| {
         own_work
             && hub.store.bot(member).ok().flatten().is_some_and(|row| {
@@ -751,7 +751,7 @@ mod tests {
             rt.status = crate::hub::BotStatus::Working;
             rt.started_at = Some(1);
         });
-        assert!(!settled(&hub, &talk, "a", false), "a question still belongs to the active round");
+        assert!(!settled(&hub, &talk, "a"), "a question still belongs to the active round");
         let report = Ended { said: Some("original"), hops: 0, report: true, card_open: false, waiting: &[] };
         turn_ended(&hub, "a", &talk.id, &report);
         assert!(take(&hub, "a").expect("the earlier report").prompt.contains("original"));
@@ -777,11 +777,11 @@ mod tests {
             });
         };
         works(1);
-        assert!(!settled(&hub, &talk, "a", false), "b's turn runs");
+        assert!(!settled(&hub, &talk, "a"), "b's turn runs");
         hub.mark_turn_ended(&side);
-        assert!(settled(&hub, &talk, "a", false), "b's turn ended, though its status shows it");
+        assert!(settled(&hub, &talk, "a"), "b's turn ended, though its status shows it");
         works(2);
-        assert!(!settled(&hub, &talk, "a", false), "its next turn runs like any other");
+        assert!(!settled(&hub, &talk, "a"), "its next turn runs like any other");
 
         // a's turn ends meanwhile, as one the room stopped waiting for does: b's end settles both sides.
         turn_ended(&hub, "a", &talk.id, &said(Some("a is done")));

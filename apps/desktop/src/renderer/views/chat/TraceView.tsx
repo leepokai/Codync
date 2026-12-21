@@ -1,4 +1,3 @@
-import './trace.css'
 import { useState } from 'react'
 import { isWorkingIn, type Entry, type EntryData } from '@shared/models'
 import { CardSection, Disclosure } from '../../components/Controls'
@@ -17,6 +16,7 @@ import { ComputerTag } from './ComputerTag'
 import { toolComputer, toolParams, toolTitle } from './tool-labels'
 import { useFollowEnd } from './follow-end'
 import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turns'
+import './trace.css'
 import { useTr } from '../../lib/use-language'
 
 /**

@@ -222,7 +222,7 @@ function AnswerRows({ options, answering, respond, label }: {
       {options.map((o, i) => (
         <Action
           key={o.optionId}
-          className={answering === null || answering === o.optionId ? `decision-option approval-answer` : `decision-option approval-answer dimmed`}
+          className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
           disabled={answering !== null}
           onClick={() => respond(o.optionId)}
         >

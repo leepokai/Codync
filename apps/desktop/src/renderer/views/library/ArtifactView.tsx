@@ -34,7 +34,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
   return (
-    <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : `artifact-layer fade-in`} onKeyDown={(e) => {
+    <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
       // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return

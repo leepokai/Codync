@@ -1,4 +1,3 @@
-import './usage.css'
 import type { UsageProvider } from '@shared/models'
 import { agentIconURL, AgentIcon } from '../../components/AgentIcon'
 import { agentSolid } from '../../components/agent-brands'
@@ -8,6 +7,7 @@ import { HStack } from '../../components/Stack'
 import { palette } from '../../lib/theme'
 import { providerRegistry, tightest } from './usage-logins'
 import { mascotShape, providerTint } from './usage-model'
+import './usage.css'
 
 /** Whether any of the provider's limits is nearly used up (its mascot shows a red alert). */
 export function nearlyUsedUp(provider: UsageProvider) {

@@ -43,7 +43,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
     <VStack gap={20}>
       {error ? <Text size="caption" tone="danger" role="alert">{error}</Text> : null}
       {items.length === 0 ? (
-        <VStack gap={4} className={`outlined-card library-empty`}>
+        <VStack gap={4} className="outlined-card library-empty">
           <Text size="callout" weight="semibold">{tr('Library is empty')}</Text>
           <Text size="callout" tone="secondary">{fill(tr('Artifacts {name} makes and files shared in this chat show here.'), { name: store.bots.get(botId)?.name ?? '' })}</Text>
         </VStack>
@@ -73,7 +73,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
 /** One line of the Library: what it is, its name, and what can be done with it. */
 function Row({ leading, children, trailing }: { leading: ReactNode; children: ReactNode; trailing?: ReactNode }) {
   return (
-    <HStack gap={4} className={`outlined-card library-row`}>
+    <HStack gap={4} className="outlined-card library-row">
       <HStack gap={10} grow className="library-row-main">
         <span className="library-row-icon">{leading}</span>
         {children}

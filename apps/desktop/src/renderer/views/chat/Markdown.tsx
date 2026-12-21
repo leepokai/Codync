@@ -1,4 +1,3 @@
-import './markdown.css'
 import { memo, type ReactNode } from 'react'
 import { isWebLink } from '@shared/links'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
@@ -7,12 +6,7 @@ import { openLink, reportMarkdownMarker } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-
-const headingStyle = [
-  '',
-  '',
-  '',
-]
+import './markdown.css'
 
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
 // `AttributedString(markdown:)`.
@@ -54,7 +48,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {
       return <div className="md-text md-spaced md-body">{inline(block.text)}</div>
     case 'heading':
       return (
-        <div className={`md-text md-spaced ${headingStyle[Math.min(block.level, 3) - 1]}`}>
+        <div className={`md-text md-spaced md-heading-${Math.min(block.level, 3)}`}>
           {inline(block.text)}
         </div>
       )

@@ -1,4 +1,3 @@
-import './pairing-code.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import QRCode from 'qrcode'
 import type { CloudStatus, PairingInfo } from '@shared/models'
@@ -6,6 +5,7 @@ import { IconButton, Spinner } from '../components/Controls'
 import { HStack, VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useScreenViewed } from '../store/analytics'
+import './pairing-code.css'
 import { useTr } from '../lib/use-language'
 
 /**

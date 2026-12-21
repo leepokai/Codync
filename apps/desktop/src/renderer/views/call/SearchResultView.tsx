@@ -1,7 +1,7 @@
-import './search-result.css'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { searchDocument, searchLink, type SearchResult } from './search-result'
+import './search-result.css'
 
 /** Ephemeral alongside the live answer; never written to chat, memory, or browser storage. */
 export function SearchResultView({ result }: { result: SearchResult }) {

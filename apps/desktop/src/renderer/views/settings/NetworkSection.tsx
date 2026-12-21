@@ -1,4 +1,3 @@
-import './network.css'
 import { useEffect, useState } from 'react'
 import type { Network, NetworkComputer } from '@shared/network'
 import { SESSION_WAKES } from '@shared/limits'
@@ -20,6 +19,7 @@ import { AccessRuleSheet } from './AccessRuleSheet'
 import { InviteSheet, NetworkSetupSheet, RecoverSheet, RecoveryCodeSheet } from './NetworkSheets'
 import { errorText } from './parts'
 import { RuleSheet } from './RuleSheet'
+import './network.css'
 
 /** A sheet or dialog open for one network. */
 type Open =

@@ -1,4 +1,3 @@
-import './computer-tab.css'
 import { Action } from '../../components/Primitives'
 import type { Bot } from '@shared/models'
 import { useEffect, useRef, useState } from 'react'
@@ -18,6 +17,7 @@ import { OtherComputers } from './OtherComputers'
 import { Notice, ScreenPrompt, type ScreenPromptKind } from '../screen/ScreenNotice'
 import { usePauseWhenIdle } from '../screen/use-idle-pause'
 import { screenComputer, useScreenSession, useVideo, useViewSize, useWindowShown } from '../screen/use-screen-session'
+import './computer-tab.css'
 
 /** The computer the bot lives on: how it is, a live look at its screen (watch the bot, click to take over), and whether
  * the bot may use it; then the user's other computers it may work on. This computer's own screen is right here, so it
@@ -29,7 +29,7 @@ export function ComputerTab({ bot }: { bot: Bot }) {
   useScreenViewed('bot_computer')
   return (
     <>
-      <div className={`outlined-card computer-tab-card`}>
+      <div className="outlined-card computer-tab-card">
         <HStack gap={8} className="computer-tab-header">
           <ComputerBadge computer={store.computer} size={20} />
           <Text weight="medium" truncate grow>{store.hostName}</Text>
@@ -92,7 +92,7 @@ function ComputerUse({ bot }: { bot: Bot }) {
   const screen = store.screen
   if (!screen) return null
   return (
-    <div className={`outlined-card details-switch`}>
+    <div className="outlined-card details-switch">
       <RowLabel grow label="Use the computer" detail={computerUseNote(screen, tr)} />
       <HStack as="span" align="stretch" className="details-switch-control">
         <Switch label="Use the computer" on={bot.computer} disabled={store.isOffline || (!bot.computer && computerUseImpossible(screen))} onChange={(on) => store.setComputer(bot, on)} />

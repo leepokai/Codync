@@ -107,7 +107,7 @@ export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread
   // One that didn't go and can go again is deleted from its menu, not from a button under it.
   const deletes = () => (status === 'failed' && resendable(entry) ? [failedDeleteItem(() => store.discardFromThread(entry))] : [])
   return (
-    <VStack align="flex-end" gap={4} className={status === 'queued' ? `work-thread-mine queued` : 'work-thread-mine'} data-message-status={status}>
+    <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={{ items: deletes }} /> : null}
       {entry.data.text ? (
         <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>

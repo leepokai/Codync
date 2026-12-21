@@ -286,7 +286,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               </HStack>
             ) : null}
             <Action
-              className={trailing === 'interrupt' ? `press composer-send interrupt` : `press composer-send`}
+              className={trailing === 'interrupt' ? 'press composer-send interrupt' : 'press composer-send'}
               disabled={!enabled}
               aria-label={label}
               title={label}

@@ -1,4 +1,3 @@
-import './search-palette.css'
 import { FilterInput, FilterList, Result, Results } from '../components/FilterList'
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
@@ -7,6 +6,7 @@ import { VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useTr } from '../lib/use-language'
 import { matchItems, type PaletteItem } from './palette-items'
+import './search-palette.css'
 
 const isMac = window.codync.platform === 'darwin'
 const modifier = isMac ? '⌘' : 'Ctrl+'

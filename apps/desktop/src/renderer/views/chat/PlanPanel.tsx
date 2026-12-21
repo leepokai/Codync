@@ -1,4 +1,3 @@
-import './plan-panel.css'
 import { useEffect } from 'react'
 import { isNoPlanYet } from '@shared/plans'
 import type { WorkTask } from '@shared/work'
@@ -13,6 +12,7 @@ import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { relativeTime } from './chat-items'
 import { MarkdownText } from './Markdown'
+import './plan-panel.css'
 
 /** The panel's Plan tab, beside a plan thread: its view in the chooser, and what the thread's header button opens. */
 export const PLAN_VIEW = { id: 'plan', label: 'Plan', icon: 'doc.text', key: 'p' }

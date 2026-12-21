@@ -122,7 +122,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <Text size="body" weight="semibold" className="routines-title">{tr(`Later`)}</Text>
           <VStack gap={8}>
             {followUps.map((followUp) => (
-              <HStack key={followUp.id} gap={10} align="flex-start" className={`outlined-card dashed follow-up-card`}>
+              <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card dashed follow-up-card">
                 <IconSlot width={14} tone="secondary" className="follow-up-icon"><Icon name="clock" size={13} /></IconSlot>
                 <VStack gap={3} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>
@@ -144,13 +144,13 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
         {loadError ? <Text size="caption" tone="danger">{loadError}</Text> : null}
         {error ? <Text size="caption" tone="danger" className="routines-error">{error}</Text> : null}
         {routines.length === 0 ? (
-          <Text as="div" size="callout" tone="secondary" className={`outlined-card routines-empty`}>
+          <Text as="div" size="callout" tone="secondary" className="outlined-card routines-empty">
             {loaded ? tr(`No routines yet. Ask the bot for one, or set it up yourself with +.`) : tr(`Loading routines…`)}
           </Text>
         ) : (
           <VStack gap={8}>
             {routines.map((routine) => (
-              <HStack key={routine.id} gap={12} className={`outlined-card routines-card`}>
+              <HStack key={routine.id} gap={12} className="outlined-card routines-card">
                 <Action className="routine-row" onClick={() => open(routine.id)}>
                   <Text tone="text">{routine.name}</Text>
                   <Text size="caption" tone={routine.lastError || routine.needsSetup ? 'danger' : 'secondary'}>{summary(routine)}</Text>

@@ -23,7 +23,7 @@ export function ArtifactFrame({ id, html, title, preview = false }: { id: string
   if (shown === null) return null
   return (
     <iframe
-      className={preview ? `artifact-frame preview` : 'artifact-frame'}
+      className={preview ? 'artifact-frame preview' : 'artifact-frame'}
       src={artifactFrameURL(id, shown, preview)}
       title={title}
       // Its own origin already keeps it from the app; same-origin lets the artifact keep its own storage. A card opens nothing.

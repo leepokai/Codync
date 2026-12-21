@@ -1,4 +1,3 @@
-import './invite-sheet.css'
 import type { ReactElement } from 'react'
 import appIcon from '../../../resources/icon.png'
 import { Button } from '../components/Controls'
@@ -6,6 +5,7 @@ import { ModalHeader, Sheet } from '../components/Overlay'
 import { HStack, VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useTr } from '../lib/use-language'
+import './invite-sheet.css'
 
 /**
  * An invitation over the chat window (GitHub star, Ko-fi): its symbol and title, a sentence, where it leads, then

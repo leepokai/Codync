@@ -77,7 +77,7 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
           trailing={<IconButton title="Open a view" icon="plus" size={26} onClick={choose} />}
           className="panel-tabs-row" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
           {pane.tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
-            <span key={v.id} className={v.id === pane.shown ? `panel-tab on` : 'panel-tab'}>
+            <span key={v.id} className={v.id === pane.shown ? 'panel-tab on' : 'panel-tab'}>
               <Tab value={v.id} className="panel-tab-pick" title={v.verbatim ? v.label : undefined}>
                 {v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
                 <span className="panel-tab-name">{name(v)}</span>

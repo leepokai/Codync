@@ -1,4 +1,3 @@
-import './whats-new.css'
 import { Action } from '../components/Primitives'
 import { BetaTag, CardForm } from '../components/Controls'
 import { Icon } from '../components/Icon'
@@ -12,6 +11,7 @@ import type { Feature } from '../lib/whats-new'
 import { clipFailed, clipUrl } from '../lib/whats-new-clips'
 import { openLink } from '../store/analytics'
 import { FormSheet } from './marketplace/pieces'
+import './whats-new.css'
 
 /**
  * The highlights of the releases this device hasn't seen, once, over the chat window: each one's clip over its name

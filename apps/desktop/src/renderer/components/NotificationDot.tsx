@@ -1,6 +1,6 @@
-import './notification-dot.css'
 import type { Dot } from '@shared/dot'
 import { useTr } from '../lib/use-language'
+import './notification-dot.css'
 
 const LABEL: Record<Dot, string> = { needsYou: 'Needs you', failed: 'Failed', unread: 'Unread' }
 const CLASS: Record<Dot, string> = { needsYou: 'needs-you', failed: 'failed', unread: 'unread' }

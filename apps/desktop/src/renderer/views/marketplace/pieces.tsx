@@ -88,14 +88,13 @@ export function ItemRow({ title, subtitle, icon, trailing, onOpen }: {
       </VStack>
     </>
   )
-  const row = ''
   return (
     <div
       className={`market-row ${onOpen ? 'openable' : ''}`}
     >
       {onOpen ? (
-        <Action className={row} aria-label={title} onClick={onOpen}>{content}</Action>
-      ) : <div className={row}>{content}</div>}
+        <Action className="market-row-content" aria-label={title} onClick={onOpen}>{content}</Action>
+      ) : <div className="market-row-content">{content}</div>}
       {trailing}
     </div>
   )

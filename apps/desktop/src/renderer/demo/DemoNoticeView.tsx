@@ -1,10 +1,10 @@
-import './demo-notice.css'
 import { Icon } from '../components/Icon'
 import { usePresence } from '../components/Overlay'
 import { HStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useModel } from '../lib/observable'
 import { DEMO_NOTICE, demoNotice } from './notice'
+import './demo-notice.css'
 
 /** The web demo's notice for what only the installed app does: slides up at the bottom, goes by itself. English, like the demo's story. */
 export function DemoNoticeView() {

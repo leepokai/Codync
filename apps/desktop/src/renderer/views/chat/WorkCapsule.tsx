@@ -29,7 +29,7 @@ export function WorkCapsule({ botId, open }: { botId: string; open: () => void }
       <ComposerReveal open={label !== null}>
         {label ? (
           <div className="work-capsule-slot">
-            <HStack gap={2} className={label.stops ? 'work-capsule' : `work-capsule plain`}>
+            <HStack gap={2} className={label.stops ? 'work-capsule' : 'work-capsule plain'}>
               <Action className="work-capsule-open" onClick={open}>
                 <WorkDot mark={WORK_MARK[label.mark]} />
                 <Text size="callout" tone="secondary" className="work-capsule-lead">{tr('Work')} ·</Text>

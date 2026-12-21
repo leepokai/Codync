@@ -1,4 +1,3 @@
-import './other-computers.css'
 import { useContext, useState } from 'react'
 import type { Bot } from '@shared/models'
 import { fill } from '@shared/fill'
@@ -17,6 +16,7 @@ import { useStore } from '../../store/context'
 import { useBotComputers } from '../../store/use-bot-computers'
 import { ComputerBadge } from '../ComputerBadge'
 import { OpenNetwork } from '../NavRail'
+import './other-computers.css'
 
 /** A folder being typed for a computer: added to its list, or the first one as its switch turns on. */
 interface Adding {
@@ -74,7 +74,7 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   const openNetwork = useContext(OpenNetwork)
   if (model.phase === 'failed') {
     return (
-      <HStack gap={8} className={`outlined-card other-computers-note`}>
+      <HStack gap={8} className="outlined-card other-computers-note">
         <Text size="caption" tone="danger" grow role="alert">{model.error ?? ''}</Text>
         <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void model.load()} />
       </HStack>
@@ -84,14 +84,14 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   if (!view) return null
   if (!view.inNetwork) {
     return (
-      <VStack gap={6} className={`outlined-card other-computers-note`}>
+      <VStack gap={6} className="outlined-card other-computers-note">
         <Text size="caption" tone="secondary">{tr('Add this computer to a network to let its bots work on other computers.')}</Text>
         {openNetwork ? <Button kind="link" className="other-computers-link" onClick={openNetwork}>Network</Button> : null}
       </VStack>
     )
   }
   if (!view.computers.length) {
-    return <Text as="div" size="caption" tone="secondary" className={`outlined-card other-computers-note`}>{tr("No other computers in this computer's networks yet.")}</Text>
+    return <Text as="div" size="caption" tone="secondary" className="outlined-card other-computers-note">{tr("No other computers in this computer's networks yet.")}</Text>
   }
   return <>{view.computers.map((row) => <ComputerCard key={row.computerId || row.computer} model={model} row={row} askFolder={askFolder} />)}</>
 }

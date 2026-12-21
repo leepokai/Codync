@@ -174,7 +174,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
-    const cls = start ? `chat-row group-start` : 'chat-row'
+    const cls = start ? 'chat-row group-start' : 'chat-row'
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
     if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} openArtifact={openArtifact} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>

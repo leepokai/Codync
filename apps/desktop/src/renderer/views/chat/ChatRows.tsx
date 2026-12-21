@@ -62,7 +62,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
   switch (entry.kind) {
     case 'user':
       return (
-        <VStack align="flex-end" gap={4} className={groupStart ? `chat-row group-start` : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+        <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
@@ -71,7 +71,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
       )
     case 'agent':
       return (
-        <VStack align="flex-start" gap={4} className={groupStart ? `chat-row group-start` : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+        <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat?.conversation ? (
             <HStack gap={8} className="conversation-speaker">
               <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
@@ -283,7 +283,7 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false }: { ent
       {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} className="bubble-quote agent-quote" jumps /> : null}
       <div className="message-body">
         <Bubble
-          className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : `bubble agent`}
+          className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : 'bubble agent'}
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >

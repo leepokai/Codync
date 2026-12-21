@@ -1,4 +1,3 @@
-import './startup-recovery.css'
 import { isSSHConnecting } from '@shared/ssh-startup'
 import { Button, Spinner } from '../components/Controls'
 import { Icon } from '../components/Icon'
@@ -7,6 +6,7 @@ import { useApp } from '../store/context'
 import { HostStateView } from './HostStateView'
 import { SSHRow } from './settings/SSHRow'
 import { useSSH } from './settings/ssh-model'
+import './startup-recovery.css'
 import { useTr } from '../lib/use-language'
 
 /** Saved remote computers remain visible while no computer is ready for a chat. */

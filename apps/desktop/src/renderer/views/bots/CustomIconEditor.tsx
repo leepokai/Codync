@@ -1,4 +1,3 @@
-import './custom-icon-editor.css'
 import { TextInput } from '../../components/Primitives'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Spinner } from '../../components/Controls'
@@ -11,6 +10,7 @@ import { IconEditor } from '../../store/icon-editor'
 import { account, useAccount } from '../../store/account'
 import { Dialog, usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
+import './custom-icon-editor.css'
 import { SwitchRow } from './parts'
 
 /** Changes are saved immediately, independently of the bot's text settings. */

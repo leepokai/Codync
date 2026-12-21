@@ -33,7 +33,7 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
   )
   return (
     <VStack align="flex-start" className="agent-inset">
-      <div className={open ? `working expanded` : 'working'}>
+      <div className={open ? 'working expanded' : 'working'}>
         {details ? (
           <Action className="working-toggle" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>
             {status}

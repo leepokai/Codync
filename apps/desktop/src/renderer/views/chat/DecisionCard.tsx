@@ -51,7 +51,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
             {choices.map((choice, i) => (
               <Action
                 key={`${i}-${choice}`}
-                className={answering === null || answering === choice ? 'decision-option' : `decision-option dimmed`}
+                className={answering === null || answering === choice ? 'decision-option' : 'decision-option dimmed'}
                 disabled={answering !== null}
                 onClick={() => respond(choice)}
               >
@@ -99,7 +99,7 @@ function OwnAnswer({ disabled, reply }: { disabled: boolean; reply: (text: strin
   }
   const prompt = trNow('Something else')
   return (
-    <div className={disabled ? `decision-option decision-own dimmed` : `decision-option decision-own`}>
+    <div className={disabled ? 'decision-option decision-own dimmed' : 'decision-option decision-own'}>
       <OptionBadge><Icon name="pencil" size={11} /></OptionBadge>
       <TextInput
         value={text}

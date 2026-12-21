@@ -28,7 +28,7 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   return (
     <VStack align="center" gap={6} className="conversation-settled">
       <Action
-        className={failed ? `press conversation-capsule failed` : `press conversation-capsule`}
+        className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
         title={tr('Open conversation')}
         disabled={!conversation}
         onClick={() => {

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.codync.android.core.Entry
+import com.codync.android.core.fill
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.JsonArray
@@ -79,6 +80,8 @@ internal val Entry.takesOwnWords: Boolean
     val pending = d.text("status") == "pending"
     // Another computer's bot asking to use this one: who asks for what, then Allow and Decline.
     if (pending && d.isGrantRequest) return GrantRequestCard(d, answering, respond)
+    // The bot's sandbox asking about a domain that isn't on its allowlist: the headline says it all.
+    val network = d.networkRequest
     var expanded by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<String?>(null) }
     val headline = when (d.text("toolKind")) {
@@ -93,16 +96,18 @@ internal val Entry.takesOwnWords: Boolean
     val tool = d.toolLabel
     // A labeled tool's arguments, drawn in place of the request's raw detail.
     val params = d.toolParams.takeIf { tool != null }
-    val hasDetail = !d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty()
+    val hasDetail = network == null && (!d.text("command").isNullOrEmpty() || !d.text("detail").isNullOrEmpty() || diffs.isNotEmpty())
     Column(Modifier.padding(end = 40.dp).widthIn(max = 420.dp).clip(RoundedRectangle(22.dp)).background(Palette.bubbleAgent).padding(vertical = 16.dp, horizontal = 8.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // The rows run 8dp wider than the rest, so their numbers line up under the text, as on the choice card.
         // The choice card's form: the question, where it runs with Details, the request in a well.
         Column(Modifier.padding(horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(tr(headline), style = Type.headline, color = Palette.text)
+            Text(network?.let { (host, bot) -> fill(tr("{name} wants to connect to {host}"), mapOf("name" to bot, "host" to host)) } ?: tr(headline),
+                style = Type.headline, color = Palette.text)
             val path = d.text("cwd")?.let { " · " + it.trimEnd('/').substringAfterLast('/') } ?: ""
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", path), Modifier.weight(1f),
+                Text(if (network != null) "$hostName · ${tr("Not on its allowlist")}"
+                    else tr("Runs on {name}{path}").replace("{name}", hostName).replace("{path}", path), Modifier.weight(1f),
                     style = Type.caption, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (hasDetail) {
                     val turn by animateFloatAsState(if (expanded) 90f else 0f, Motion.layout(), label = "Chevron")
@@ -113,14 +118,14 @@ internal val Entry.takesOwnWords: Boolean
                     }
                 }
             }
-            if (tool != null) {
+            if (network == null && tool != null) {
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ToolMark(d, 15.dp, "terminal")
                     Text(tr(tool.title), Modifier.weight(1f, fill = false), style = Type.body.medium, color = Palette.text)
                     RemoteComputerTag(d, Type.body)
                 }
                 params?.let { ParamRows(if (expanded) it else it.take(4)) }
-            } else Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
+            } else if (network == null) Text(d.text("title").orEmpty(), Modifier.padding(top = 4.dp).fillMaxWidth().clip(RoundedRectangle(10.dp))
                 .background(Palette.field).padding(horizontal = 10.dp, vertical = 8.dp),
                 style = Type.subheadline.monospaced, color = Palette.secondary, maxLines = if (expanded) Int.MAX_VALUE else 3)
         }
@@ -134,7 +139,7 @@ internal val Entry.takesOwnWords: Boolean
             }
         }
         if (pending) {
-            val rank = mapOf("allow_once" to 0, "allow_always" to 1, "reject_once" to 2, "reject_always" to 3)
+            val rank = mapOf("allow_once" to 0, "allow_conversation" to 1, "allow_always" to 2, "reject_once" to 3, "reject_always" to 4)
             val options = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
                 .sortedBy { rank[it.text("kind")] ?: 9 }
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -160,6 +165,13 @@ internal val Entry.takesOwnWords: Boolean
     }
 }
 
+/** The domain a network card asks about and the bot it is for (`network`); null for any other request. */
+internal val JsonObject.networkRequest: Pair<String, String>?
+    get() = (this["network"] as? JsonObject)?.let { n -> n.text("host")?.let { it to n.text("bot").orEmpty() } }
+
+/** How a network card reads in a line; null for any other request. */
+@Composable internal fun networkTitle(d: JsonObject): String? = d.networkRequest?.let { (host, _) -> fill(tr("Connect to {host}"), mapOf("host" to host)) }
+
 /** The agent's own name for an option, trimmed; empty when it sent none. */
 private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
 
@@ -168,7 +180,9 @@ private fun nativeName(option: JsonObject?): String = option?.text("name").orEmp
  * standard label for its kind only when the name is blank.
  */
 internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> String): String =
-    nativeName(option).ifEmpty {
+    // Codync's own kind (a network card's): its name is there for apps that don't know it.
+    if (option.text("kind") == "allow_conversation") translate("Allow for this conversation")
+    else nativeName(option).ifEmpty {
         when (option.text("kind")) {
             "allow_once" -> translate("Allow once"); "allow_always" -> translate("Always allow"); "reject_once" -> translate("Deny"); "reject_always" -> translate("Never")
             else -> ""
@@ -179,7 +193,8 @@ internal fun permissionOptionLabel(option: JsonObject, translate: (String) -> St
 internal fun permissionOutcomeLabel(d: JsonObject, translate: (String) -> String): String = when (d.text("status")) {
     "answered" -> {
         val chosen = (d["options"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.firstOrNull { it.text("optionId") == d.text("selected") }
-        nativeName(chosen).ifEmpty {
+        if (chosen?.text("kind") == "allow_conversation") translate("Allowed for this conversation")
+        else nativeName(chosen).ifEmpty {
             when (chosen?.text("kind")) {
                 "allow_once" -> translate("Allowed once"); "allow_always" -> translate("Always allowed"); "reject_once" -> translate("Denied"); "reject_always" -> translate("Never allowed")
                 else -> translate("Answered")

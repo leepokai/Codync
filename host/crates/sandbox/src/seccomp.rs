@@ -15,7 +15,8 @@ use crate::policy::{Network, Policy};
 pub(crate) fn filter(policy: &Policy) -> Result<seccompiler::BpfProgram, Error> {
     let program = match policy.network {
         Network::Off => network_off(),
-        Network::On => vm_sockets_off(),
+        // With only some ports the network namespace holds it.
+        Network::On | Network::Ports(_) => vm_sockets_off(),
     };
     program.map_err(|e| Error::Unenforceable(format!("seccomp: {e}")))
 }

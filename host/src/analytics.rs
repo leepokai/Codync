@@ -55,7 +55,7 @@ pub use remote_work::{
 pub use reported::track;
 pub use sandbox::{
     LockRestoreReason, app_thread_held_to_ask, sandbox_failed, sandbox_held_changed, sandbox_lock_restored,
-    sandbox_setting_changed, sandbox_started,
+    sandbox_network_answered, sandbox_network_blocked, sandbox_setting_changed, sandbox_started,
 };
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use skills::agent_skill_unlisted;

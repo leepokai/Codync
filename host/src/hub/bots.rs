@@ -209,6 +209,9 @@ impl Hub {
                 crate::chat::work::bot_changed(self, &cfg);
             }
             crate::chat::group::chats::follow(self, &cfg);
+            if cfg.projects != before.projects {
+                crate::sandbox::servers_changed(self, &cfg);
+            }
             self.reconfigure(&id, cfg.clone())?;
         }
         // Once every step that can fail is done, so a card is never cancelled with its messages left unsent, and after

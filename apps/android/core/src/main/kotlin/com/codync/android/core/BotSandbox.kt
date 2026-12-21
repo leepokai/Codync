@@ -28,7 +28,23 @@ data class BotSandbox(
     /** Why it can't hold an outside app's thread on it. */
     val appsUnavailable: String? = null,
     val folders: List<Folder> = emptyList(),
+    /** Where it may connect to in Codync's sandbox; null from a host that can't limit it yet. */
+    val network: Network? = null,
+    /** On the allowlist: what it may reach without asking (`example.com`, `*.example.com`). */
+    val domains: List<String> = emptyList(),
+    /** This computer's ports it may connect to where the network isn't open. */
+    val localPorts: List<Int> = emptyList(),
+    /** Why this computer can't limit the network. */
+    val networkUnavailable: String? = null,
 ) {
+    /** Anywhere, its model and a list (it asks about the rest), or its model alone; [label]: as the Network picker names it. */
+    @Serializable
+    enum class Network(val label: String) {
+        @SerialName("open") Open("Anywhere"),
+        @SerialName("allowlist") Allowlist("Allowlist"),
+        @SerialName("modelOnly") ModelOnly("Model only"),
+    }
+
     @Serializable
     enum class Holder {
         @SerialName("off") Off,
@@ -95,6 +111,22 @@ data class BotSandbox(
 
     /** The folders the user added. */
     val added: List<String> get() = folders.filter { it.kind == "added" }.map { it.path }
+
+    /** What its network setting means, or why this computer can't limit it. */
+    val networkCaption: Phrase get() = if (networkUnavailable != null) Phrase("Not available here: {reason}", mapOf("reason" to networkUnavailable))
+        else Phrase(when (network) {
+            Network.Allowlist -> "Only its model and the domains below. It asks you about any other."
+            Network.ModelOnly -> "Only its model. The commands it runs can't connect anywhere else."
+            Network.Open, null -> "It can connect anywhere."
+        })
+
+    /** The picker can change: the computer can limit the network, or the bot is already limited and can be let go. */
+    val networkPicks: Boolean get() = networkUnavailable == null || (network ?: Network.Open) != Network.Open
+
+    companion object {
+        /** A typed port the host takes (1024 to 65535); null for anything else. */
+        fun typedPort(text: String): Int? = text.trim().toIntOrNull()?.takeIf { it in 1024..65_535 }
+    }
 }
 
 /** A bot's `sandbox`, lenient: one this app can't read is none, never a lost bot. */

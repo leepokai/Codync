@@ -366,6 +366,7 @@ impl Conn {
             locks: None,
             #[cfg(test)]
             fixture_lock_snapshot: false,
+            proxy: None,
             under: None,
         }
     }

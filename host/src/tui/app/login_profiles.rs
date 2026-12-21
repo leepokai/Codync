@@ -5,6 +5,7 @@
 use serde_json::Value;
 
 use super::{App, FIELDS, Field, Form, Scope, cycle};
+use crate::sandbox::Network;
 use crate::tui::l10n::tr;
 
 impl App {
@@ -49,6 +50,14 @@ impl App {
             }
             Field::Sandbox | Field::AppThreads => self.bots.get(&f.bot_id).is_some_and(|b| b.sandbox.is_some()),
             Field::SandboxFolders => self.bots.get(&f.bot_id).is_some_and(|b| b.held_by_codync().is_some()),
+            Field::SandboxNetwork | Field::SandboxDomains | Field::SandboxPorts => {
+                let network = self.bots.get(&f.bot_id).and_then(super::Bot::held_by_codync).and_then(|s| s.network);
+                match field {
+                    Field::SandboxNetwork => network.is_some(),
+                    Field::SandboxDomains => network == Some(Network::Allowlist),
+                    _ => network.is_some_and(|n| n != Network::Open),
+                }
+            }
             Field::SharedFolders => self.shared_project(f).is_some(),
             Field::WorktreeMode => {
                 let bot = self.bots.get(&f.bot_id);

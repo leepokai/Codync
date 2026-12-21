@@ -1,9 +1,9 @@
 //! `sandbox_started`, `sandbox_start_failed`, `sandbox_lock_restored`, `app_thread_ask_without_sandbox`,
-//! `sandbox_setting_changed`, `sandbox_held_changed`: agents in the OS sandbox (`crate::sandbox`: plan threads, side questions, outside apps' threads, bots), never a path or a policy.
+//! `sandbox_setting_changed`, `sandbox_held_changed`, `sandbox_network_blocked`, `sandbox_network_answered`: agents in the OS sandbox (`crate::sandbox`: plan threads, side questions, outside apps' threads, bots), never a path, a domain or a policy.
 
 use super::{Event, capture};
 use crate::hub::Hub;
-use crate::sandbox::{Held, Profile, Sandbox};
+use crate::sandbox::{Answer, Blocked, Held, Profile, Sandbox};
 use codync_sandbox::Support;
 use serde_json::json;
 
@@ -106,10 +106,12 @@ pub fn app_thread_held_to_ask(hub: &Hub, agent: &str) {
 }
 
 /// The user changed a bot's Sandbox setting (`sandbox::set`), on agent `agent`: what it is now and which part changed;
-/// folders as a count, never their paths.
+/// folders, domains and ports as counts, never which.
 pub fn sandbox_setting_changed(hub: &Hub, agent: &str, before: &Sandbox, now: &Sandbox) {
     let p = json!({
         "agent": agent, "hold": now.hold, "isolate_apps": now.isolate_apps, "folders": now.writable.len(),
+        "network": now.network, "domains": now.domains.len(), "local_ports": now.local_ports.len(),
+        "network_changed": before.network != now.network,
         "hold_changed": before.hold != now.hold, "apps_changed": before.isolate_apps != now.isolate_apps,
         "backend": codync_sandbox::backend().as_str(),
     });
@@ -121,6 +123,18 @@ pub fn sandbox_setting_changed(hub: &Hub, agent: &str, before: &Sandbox, now: &S
 pub fn sandbox_held_changed(hub: &Hub, agent: &str, held: Held) {
     let p = json!({"agent": agent, "held": held});
     capture(hub, Event::SandboxHeldChanged, p.as_object().cloned().unwrap_or_default());
+}
+
+/// A sandboxed agent's connection was refused: `reason` ([`Blocked`]).
+pub fn sandbox_network_blocked(hub: &Hub, reason: Blocked) {
+    let p = json!({"reason": reason, "backend": codync_sandbox::backend().as_str()});
+    capture(hub, Event::SandboxNetworkBlocked, p.as_object().cloned().unwrap_or_default());
+}
+
+/// The user answered a network card, or it expired with its turn (none).
+pub fn sandbox_network_answered(hub: &Hub, answer: Option<Answer>) {
+    let answer = answer.map_or_else(|| json!("expired"), |answer| json!(answer));
+    capture(hub, Event::SandboxNetworkAnswered, json!({"answer": answer}).as_object().cloned().unwrap_or_default());
 }
 
 #[cfg(test)]

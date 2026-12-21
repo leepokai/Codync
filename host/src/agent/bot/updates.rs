@@ -397,8 +397,13 @@ impl Actor {
     }
 
     /// Back to work once no card of this turn waits.
-    fn continue_when_answered(&self) {
-        if self.perms.is_empty() && self.asked.is_empty() && self.action_cards.is_empty() && self.turn.is_some() {
+    pub(super) fn continue_when_answered(&self) {
+        if self.perms.is_empty()
+            && self.asked.is_empty()
+            && self.action_cards.is_empty()
+            && self.network_cards.is_empty()
+            && self.turn.is_some()
+        {
             self.hub.set_runtime(&self.cfg.id, |r| {
                 r.status = BotStatus::Working;
                 r.activity = "Continuing…".into();
@@ -443,7 +448,7 @@ impl Actor {
     }
 
     /// Posts an approval card where the user is and tells them it needs them. Its id.
-    fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
+    pub(super) fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
@@ -469,6 +474,9 @@ impl Actor {
 
     /// The agent's permission request on card `entry_id` gets the user's press (none: cancelled).
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
+        if self.answer_network(entry_id, option_id.as_deref()).await {
+            return;
+        }
         let Some(request) = self.perms.remove(entry_id) else {
             // Its request, sent again after a host restart, takes it as it comes back (`kept_cards`).
             self.hold_kept_permission(entry_id, option_id);

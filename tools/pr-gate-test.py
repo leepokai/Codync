@@ -40,6 +40,14 @@ failed = {"__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conc
 greptile_check = {"__typename": "CheckRun", "name": "Greptile Review", "status": "IN_PROGRESS", "conclusion": ""}
 vercel = {"__typename": "StatusContext", "context": "Vercel", "state": "SUCCESS"}
 assert gate.ci([ok, skipped, vercel, greptile_check]) == ("pass", [])
+# A slow e2e workflow's final-run status is deferred()'s, never CI's pending; only a pending one defers. A workflow its
+# paths didn't start leaves no status, so it defers nothing.
+pending_final = {"__typename": "StatusContext", "context": "final run: Android e2e", "state": "PENDING"}
+done_final = {**pending_final, "context": "final run: Desktop e2e", "state": "SUCCESS"}
+assert gate.ci([ok, skipped, pending_final, done_final]) == ("pass", [])
+assert gate.deferred([ok, skipped, pending_final, done_final, vercel]) == ["Android e2e"]
+assert gate.deferred([ok, done_final]) == []
+assert gate.deferred([ok, {**vercel, "state": "PENDING"}]) == []
 assert gate.ci([ok, running]) == ("pending", [])
 assert gate.ci([running, failed]) == ("pending", ["test"])
 assert gate.ci([ok, failed]) == ("fail", ["test"])
@@ -238,13 +246,13 @@ assert gate.min_score("main", ["cloud/x"]) == 4
 
 base = {"head_moved": False, "mergeable": "MERGEABLE", "ci": "pass", "running": [], "awaiting_approval": [], "missing": [],
         "approved": [], "proven": False, "require_proven": False, "require_score": False, "greptile": {"score": 4, "commit": head, "current": True, "out_of_credits": None}, "min_score": 4, "unhandled": [],
-        "codex_pending": False, "waited_out": False, "title_problems": []}
+        "codex_pending": False, "waited_out": False, "title_problems": [], "deferred": [], "labeled": False}
 
 
 def decided(**change):
     s = {**base, **change}
     s["greptile"] = {"out_of_credits": None, **s["greptile"]}
-    s["ready"], s["settled"] = gate.decide(s)
+    gate.judge(s)
     return s["ready"], s["settled"], gate.exit_code(s)
 
 
@@ -300,6 +308,17 @@ assert decided(require_proven=True, proven=True) == (True, True, 0)
 assert gate.title_problems("fix(host): keep the queue", "dev") == [] == gate.title_problems("release: 2.61.2", "main")
 assert gate.title_problems("bugfix: keep the queue", "dev")
 assert decided(title_problems=["x"]) == (False, True, 1)
+# A slow e2e workflow that deferred its jobs holds the merge: exit 6 asks for the final run once all else passes,
+# never before, and once labeled the gate waits for the runs that label starts (docs/guides/pr-loops.md#the-outer-loop-final-gate).
+assert decided(deferred=["Android e2e"]) == (False, True, 6)
+assert decided(deferred=["Android e2e"], unhandled=[{"why": "no reply"}]) == (False, True, 1)
+assert decided(deferred=["Android e2e"], ci="fail") == (False, True, 1)
+assert decided(deferred=["Android e2e"], running=[3]) == (False, False, 2)
+assert decided(deferred=["Android e2e"], codex_pending=True) == (False, False, 2)
+assert decided(deferred=["Android e2e"], labeled=True) == (False, False, 2)
+# Labeled, a later push runs the slow jobs at once: no status is left pending, and the gate reads them as any check.
+assert decided(labeled=True) == (True, True, 0)
+assert decided(labeled=True, ci="fail") == (False, True, 1)
 assert gate.exit_code({"pr": 1, "error": "HTTP 502"}) == 3
 
 
@@ -364,6 +383,98 @@ assert gate.earlier_failures([{"id": 5, "name": "Claude review", "run_attempt": 
     {"check": "Android e2e / review", "run": 6, "attempt": 1, "kind": "test"},
     {"check": "Android e2e / flows", "run": 6, "attempt": 1, "kind": "test"}]
 
+
+# --final labels a pull request that passes but for its deferred final run, once; without it the gate only says so.
+def final_gh(labels, posted, rollup=None):
+    def fake(*args):
+        if args[:2] == ("pr", "view"):
+            return {"headRefOid": head, "baseRefName": "dev", "title": "feat(host): keep x", "mergeable": "MERGEABLE",
+                    "labels": [{"name": n} for n in labels],
+                    "statusCheckRollup": rollup or [{**ok, "workflowName": "codync-host"}, pending_final]}
+        if args[:3] == ("api", "-X", "POST"):
+            posted.append(args[3:])
+            return {}
+        if args[0] == "api" and "actions/runs?head_sha=" in args[1]:
+            return [{"id": 1, "name": "codync-host", "status": "completed", "conclusion": "success",
+                     "created_at": "2026-12-20T00:00:00Z", "run_attempt": 1}]
+        if args[:2] == ("api", "--paginate") and "/comments" in args[3]:
+            return [[summary(5, head), codex("completed")]]
+        if args[:2] == ("api", "graphql"):
+            return [{"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": []},
+                                                          "reviewThreads": {"nodes": []}}}}}]
+        if args[:2] == ("api", "--paginate") and "/files" in args[3]:
+            return [[{"filename": "host/src/x.rs"}]]
+        raise AssertionError(args)
+    return fake
+
+
+posted = []
+gate.gh = final_gh([], posted)
+assert gate.exit_code(gate.state(1, None)) == 6 and posted == []
+s = gate.state(1, None, final=True)
+assert posted == [("repos/leepokai/Codync/issues/1/labels", "-f", "labels[]=ready-to-merge")], posted
+assert s["labeled"] and gate.exit_code(s) == 2
+posted.clear()
+# The pre-push hook's read sees the same: nothing at work on a head that waits only for its final run.
+gate.gh = final_gh([], posted)
+read = gate.state(1, None)
+assert read["deferred"] == ["Android e2e"] and not gate.busy(read) and posted == []
+gate.gh = final_gh(["ready-to-merge"], posted)
+assert gate.exit_code(gate.state(1, None, final=True)) == 2 and posted == []
+# The final run's status went green but no slow job ran: the gate fails it, never passes it.
+host_ok = {**ok, "workflowName": "codync-host"}
+ran = {**pending_final, "state": "SUCCESS", "targetUrl": "https://github.com/leepokai/Codync/actions/runs/70"}
+in_run = {"detailsUrl": "https://github.com/leepokai/Codync/actions/runs/70/job/71"}
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "final / decide"}])
+s = gate.state(1, None)
+assert s["ci"] == "fail" and s["failing"] == ["final run: Android e2e (no slow job ran)"] and not s["ready"], s
+gate.gh = final_gh(["ready-to-merge"], posted, [host_ok, ran, {**ok, **in_run, "workflowName": "Android e2e", "name": "flows"}])
+assert gate.exit_code(gate.state(1, None)) == 0
+gate.gh = fake_gh
+
+# A final run that fails only in its slow jobs reruns each such run's failed jobs once, by itself: a pass is flaky and
+# merges; a second failure, or any failure outside the final run, is real (docs/guides/pr-loops.md).
+final_ok = {**pending_final, "state": "SUCCESS"}
+e2e_url = "https://github.com/leepokai/Codync/actions/runs/40/job/41"
+e2e_failed = {**failed, "workflowName": "Android e2e", "name": "Android emulator · 1 of 6", "detailsUrl": e2e_url}
+lint_failed = {**failed, "workflowName": "codync-host", "name": "lint", "detailsUrl": "https://github.com/leepokai/Codync/actions/runs/50/job/51"}
+first = [{"id": 40, "name": "Android e2e", "run_attempt": 1, "status": "completed"}]
+reran = []
+gate.gh = lambda *args: reran.append(args)
+roll = [final_ok, e2e_failed]
+assert gate.ran_final(roll) == {"Android e2e"}
+# A final run whose status says it ran but whose slow jobs were all skipped (a broken `run` output) passes nothing.
+linked = {**final_ok, "targetUrl": "https://github.com/leepokai/Codync/actions/runs/40"}
+e2e_ok = {**ok, "workflowName": "Android e2e", "name": "Android emulator · 1 of 6", "detailsUrl": e2e_url}
+decide_ok = {**e2e_ok, "name": "final / decide"}
+assert gate.skipped_final([linked, decide_ok]) == ["final run: Android e2e (no slow job ran)"]
+assert gate.skipped_final([linked, decide_ok, e2e_ok]) == []
+# Only a job of the final run itself counts: the push run's success in the same workflow (host's lint) doesn't, nor
+# does a status that links no run.
+push_ok = {**e2e_ok, "name": "lint", "detailsUrl": "https://github.com/leepokai/Codync/actions/runs/39/job/1"}
+assert gate.skipped_final([linked, decide_ok, push_ok]) == ["final run: Android e2e (no slow job ran)"]
+assert gate.skipped_final([final_ok, e2e_ok]) == ["final run: Android e2e (no slow job ran)"]
+assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], first, {"Android e2e"}) == [40]
+assert reran == [("api", "-X", "POST", "repos/leepokai/Codync/actions/runs/40/rerun-failed-jobs")], reran
+reran.clear()
+again = [{**first[0], "run_attempt": 2}]
+assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], again, {"Android e2e"}) == [] and reran == []
+assert gate.rerun_final([*roll, lint_failed], ["Android emulator · 1 of 6", "lint"], first, {"Android e2e"}) == []
+assert gate.rerun_final(roll, ["Android emulator · 1 of 6"], first, set()) == []
+# While its rerun goes, the gate waits; the attempt it replaced is flaky, not an earlier failure to settle.
+assert decided(ci="fail", reran=[40]) == (False, False, 2)
+gate.gh = fake_gh
+assert gate.earlier_failures([{"id": 6, "name": "Android e2e", "run_attempt": 2}], {"Android e2e"}) == []
+assert len(gate.earlier_failures([{"id": 6, "name": "Android e2e", "run_attempt": 2}], {"Android e2e"}, flaky=True)) == 2
+# What a push would cut short: a check or reviewer still at work, never GitHub computing mergeability.
+assert gate.busy({**base, "ci": "pending"}) and gate.busy({**base, "greptile": {"current": False}})
+assert gate.busy({**base, "deferred": ["x"], "labeled": True})
+assert not gate.busy({**base, "mergeable": "UNKNOWN"}) and not gate.busy({**base, "ci": "fail"})
+# A red head the gate settled without Greptile, silent past REVIEW_WAIT (exit 1 above: fix it), takes its fix's push.
+silent = {**base, "greptile": missing_review, "waited_out": True}
+assert not gate.busy({**silent, "ci": "fail"}) and gate.busy(silent) and gate.busy({**silent, "ci": "fail", "running": [3]})
+# Greptile out of credits is waited for no longer, by a push either.
+assert not gate.busy({**base, "greptile": {"current": False, "out_of_credits": {"at": "x"}}})
 
 # Greptile out of credits. Its notice is on one pull request of the repository, so the repository's comments are read,
 # last updated first.
@@ -550,7 +661,7 @@ real_gh_text = gate.gh_text
 full = {**base, "pr": 934, "head": "e751abc" + "0" * 33, "ci": "fail", "failing": ["host / test", "lint"],
         "failing_jobs": [{"check": "host / test", "job": 7, "url": "https://github.com/x/actions/runs/1/job/7"}],
         "greptile": {**base["greptile"], "score": 5}, "unhandled": [{"why": "no reply"}] * 2}
-full["ready"], full["settled"] = gate.decide(full)
+gate.judge(full)
 
 
 class Events:
@@ -588,7 +699,7 @@ def watched(states, events=None, budget=3600, hold=0):
 
 
 waiting = {**full, "ci": "pending", "failing": [], "running": [1], "greptile": {**full["greptile"], "current": False}}
-waiting["ready"], waiting["settled"] = gate.decide(waiting)
+gate.judge(waiting)
 failed = gate.subprocess.CalledProcessError(1, ["gh"], stderr="HTTP 502")
 code, out, events, logs, saved = watched([waiting, failed, waiting, full])
 assert code == 1 and out.count("\n") == 1, out
@@ -626,7 +737,7 @@ assert code == 1 and " why=conflict " in out, out
 for change, code_want, want in (({}, 0, "GATE ready pr=934 head=aaaaaaa ci=pass score=-/4 unhandled=0 greptile=skipped:credits_used_up details="),
                                 ({"unhandled": [{"why": "no reply"}]}, 1, "GATE not_ready pr=934 head=aaaaaaa ci=pass score=-/4 unhandled=1 greptile=skipped:credits_used_up why=unhandled ")):
     s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "greptile": unscored, **change}
-    s["ready"], s["settled"] = gate.decide(s)
+    gate.judge(s)
     code, out, *_ = watched([s])
     assert code == code_want and out.startswith(want), out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an

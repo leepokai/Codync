@@ -75,6 +75,7 @@ impl App {
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
+            sandbox_item: Editor::default(),
             notify: b.notify,
             notification_level: b.notification_level,
             computer: b.computer,
@@ -140,9 +141,7 @@ impl App {
         {
             return Some(Overlay::Form(f));
         }
-        if matches!(field, Field::Sandbox | Field::SandboxFolders | Field::AppThreads)
-            && let Some(asks) = self.sandbox_key(&mut f, k)
-        {
+        if let Some(asks) = self.sandbox_key(&mut f, k) {
             if !asks {
                 return Some(Overlay::Form(f));
             }

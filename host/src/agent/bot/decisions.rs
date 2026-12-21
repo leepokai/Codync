@@ -215,7 +215,12 @@ impl Actor {
     }
 
     fn continue_after_decision(&self) {
-        if self.asked.is_empty() && self.perms.is_empty() && self.turn.is_some() && !self.stop_requested {
+        if self.asked.is_empty()
+            && self.perms.is_empty()
+            && self.network_cards.is_empty()
+            && self.turn.is_some()
+            && !self.stop_requested
+        {
             self.hub.set_runtime(&self.cfg.id, |r| {
                 if r.status == BotStatus::NeedsYou {
                     r.status = BotStatus::Working;

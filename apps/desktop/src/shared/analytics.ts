@@ -91,6 +91,10 @@ export type SetupTerminalFailure = 'start' | 'refused' | 'outdated_host' | 'reco
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
+  /** The full Quit (`FullQuit`): confirmed (sent before the host stops), canceled, or its host wouldn't stop. */
+  | { event: 'app_quit'; outcome: 'quit' | 'canceled' | 'stop_failed' }
+  /** The host's start at login couldn't follow Open at login (`on`: what it was set to). */
+  | { event: 'host_login_start_failed'; on: boolean }
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }

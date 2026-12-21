@@ -703,6 +703,7 @@ fn choice(card: Option<&Value>, option: &Value) -> &'static str {
         .and_then(|o| o["kind"].as_str());
     match kind {
         Some("allow_once") => "allow_once",
+        Some("allow_conversation") => "allow_conversation",
         Some("allow_always") => "allow_always",
         Some("reject_once") => "reject_once",
         Some("reject_always") => "reject_always",

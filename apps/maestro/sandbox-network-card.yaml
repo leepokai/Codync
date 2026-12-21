@@ -1,0 +1,38 @@
+# A sandboxed bot on an allowlist that wants a domain which isn't listed (docs/features/codync-sandbox.md): the chat asks,
+# and Always allow lets it through. `.invalid` names lead nowhere, so nothing leaves the computer. Where the computer
+# can't limit the network the flow skips the card. Both phones, already paired to the isolated dev host, in English.
+#   node tools/maestro-run.mjs --tags permission   (passes -e SANDBOX_AGENT="$PWD/host/tests/fixtures/sandbox_agent.py")
+appId: com.pokai.Codync.ios.dev
+tags:
+  - permission
+onFlowComplete:
+  - runScript:
+      file: bot-sandbox.js
+      env:
+        CLEANUP: "true"
+---
+- runScript: bot-sandbox.js
+- runFlow: subflows/bot-list.yaml
+- runFlow:
+    when:
+      true: ${output.bot.network}
+    commands:
+      - tapOn: "${output.bot.name}.*"
+      - runScript:
+          file: bot-sandbox.js
+          env:
+            ASK: "asked.invalid"
+      - extendedWaitUntil:
+          visible: "${output.bot.name} wants to connect to asked.invalid"
+          timeout: 30000
+      - assertVisible: ".*Not on its allowlist"
+      - assertVisible: "Allow once"
+      - assertVisible: "Allow for this conversation"
+      - assertVisible: "Deny"
+      - waitForAnimationToEnd
+      - takeScreenshot: sandbox-network-card
+      - tapOn: "Always allow"
+      - extendedWaitUntil:
+          visible: ".*proxy=let.*"
+          timeout: 20000
+      - takeScreenshot: sandbox-network-allowed

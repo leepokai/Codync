@@ -16,7 +16,7 @@ mod tools;
 #[cfg(windows)]
 pub(crate) use detected::agent_blocks_reopen;
 pub(crate) use platform::process_start;
-pub use run::{remove, restart, stop};
+pub use run::{reenter_sandbox, remove, restart, stop};
 pub use scan::scan_loop;
 pub use tools::{BRIEF, START, TOOLS, call, tools};
 pub(crate) use tools::{check as check_start, execute as execute_start};
@@ -214,6 +214,8 @@ pub struct DevServers {
     detected: Mutex<HashMap<String, Vec<Detected>>>,
     /// By the bot or thread whose agent it is; in one order from scan to scan, so a list several agents share is too.
     agents: Mutex<BTreeMap<String, Agent>>,
+    /// Held while a bot's servers start again in its changed sandbox.
+    reentering: tokio::sync::Mutex<()>,
     /// Wakes the port scan for a server that just started.
     wake: Notify,
     /// Set once the saved servers are read back at start (`scan::resume`): what an action checks waits for it.

@@ -101,15 +101,28 @@ fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = fals
     buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
 
 /** Saves a change to the bot's Sandbox setting at once (a null field stays); the host refuses what can't be held, with the reason. */
-fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null) =
-    command("setBotSandbox", buildJsonObject {
-        put("botId", bot.id)
-        putJsonObject("change") {
-            hold?.let { put("hold", WireJson.encodeToJsonElement(it)) }
-            writable?.let { put("writable", WireJson.encodeToJsonElement(it)) }
-            isolateApps?.let { put("isolateApps", it) }
-        }
+fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null,
+    network: BotSandbox.Network? = null, domains: List<String>? = null, localPorts: List<Int>? = null) =
+    command("setBotSandbox", sandboxChange(bot) {
+        hold?.let { put("hold", WireJson.encodeToJsonElement(it)) }
+        writable?.let { put("writable", WireJson.encodeToJsonElement(it)) }
+        isolateApps?.let { put("isolateApps", it) }
+        network?.let { put("network", WireJson.encodeToJsonElement(it)) }
+        domains?.let { put("domains", WireJson.encodeToJsonElement(it)) }
+        localPorts?.let { put("localPorts", WireJson.encodeToJsonElement(it)) }
     }, sandboxKey(bot))
+
+/** Saves a list the user types into ([domains] or [localPorts]). Throws when the computer didn't take it, so the prompt says why. */
+suspend fun AppStore.saveSandboxList(bot: Bot, domains: List<String>? = null, localPorts: List<Int>? = null) =
+    receiveReply(callHost("setBotSandbox", sandboxChange(bot) {
+        domains?.let { put("domains", WireJson.encodeToJsonElement(it)) }
+        localPorts?.let { put("localPorts", WireJson.encodeToJsonElement(it)) }
+    }))
+
+private fun sandboxChange(bot: Bot, change: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+    put("botId", bot.id)
+    putJsonObject("change", change)
+}
 
 /** Reads the bot's sandbox again: the agent's own settings change without the host knowing. */
 fun AppStore.refreshBotSandbox(bot: Bot) = command("botSandbox", body("botId" to bot.id), sandboxKey(bot))

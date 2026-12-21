@@ -117,7 +117,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         None => held(hub, cfg)?,
     };
     let ready = match profile_held.filter(|p| *p != Profile::Off) {
-        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None).await?),
+        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None, &Arc::default()).await?),
         None => None,
     };
     let policy = ready.as_ref().map(|r| &r.policy);

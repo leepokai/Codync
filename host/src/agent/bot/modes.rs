@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Display only. Never write this projection into the user's choice. The session takes
-/// precedence over the last model probe, which may predate a switch or resume.
+/// precedence over the saved id. A cached catalog cannot confirm a live permission.
 pub(crate) fn running_mode(hub: &Hub, on: &BotConfig) -> Option<String> {
     hub.ceilings.current_mode(on).or_else(|| on.mode.clone())
 }
@@ -103,11 +103,9 @@ impl Actor {
             if conn.turbo && turbo_process_allowed(&self.cfg, &self.hub) {
                 modes.current = Some(codync_agent::modes::BYPASS.into());
             }
-            let changed = conn.modes.get(sid).is_none_or(|known| known.current != modes.current);
-            self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
             conn.modes.insert(sid.to_owned(), modes);
-            if changed {
-                self.hub.emit_bot(&self.cfg.id);
+            if listing == Listing::Session || self.turn_session.as_deref() == Some(sid) {
+                self.publish_modes(sid);
             }
         } else if listing == Listing::Session && !conn.modes.contains_key(sid) {
             self.hub.ceilings.note_modes(&self.cfg, None);
@@ -117,12 +115,21 @@ impl Actor {
     /// The session is in mode `id` now: a `current_mode_update`, or a switch the agent answered without its modes.
     pub(super) fn note_current_mode(&mut self, sid: &str, id: Option<&str>) {
         if let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) {
-            let changed = modes.current.as_deref() != id;
             modes.current = id.map(str::to_owned);
-            self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
-            if changed {
-                self.hub.emit_bot(&self.cfg.id);
+            if self.turn_session.as_deref() == Some(sid) {
+                self.publish_modes(sid);
             }
+        }
+    }
+
+    /// Re-select the session on a warm switch too. Late updates from a parked session
+    /// stay in its own entry until it runs again.
+    fn publish_modes(&self, sid: &str) {
+        let Some(modes) = self.conn.as_ref().and_then(|c| c.modes.get(sid)) else { return };
+        let before = self.hub.ceilings.current_mode(&self.cfg);
+        self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
+        if before != modes.current_catalog_id() {
+            self.hub.emit_bot(&self.cfg.id);
         }
     }
 
@@ -130,6 +137,7 @@ impl Actor {
     /// stand-in, with a notice: the bot never works more freely than the mode the user picked. Without a stand-in, or
     /// refused, the turn fails; on a fallback step as a `ModeMissing` failure, so the turn moves on to the next agent.
     pub(super) async fn sync_mode(&mut self, sid: &str) -> Result<()> {
+        self.publish_modes(sid);
         // Turbo is a launch flag: there is no ACP mode of that name to switch to, and a plan thread must never
         // inherit the flag from its owner. A process that reached this point with it under a tighter ceiling is a
         // permission boundary that must not be reused: fail closed.

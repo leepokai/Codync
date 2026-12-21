@@ -153,8 +153,8 @@ struct SessionModes {
 #[derive(Default)]
 pub struct Ceilings {
     holds: Mutex<HashMap<String, Hold>>,
-    /// Live session modes seen on each bot's current agent `(agent_key, modes)`: `Some(None)` when a session opened
-    /// listing no modes at all. Keyed by agent identity so fallbacks and `Reconfigure` never inherit stale modes.
+    /// Live session modes seen on each bot's current agent. A session with no modes is recorded separately from one
+    /// not yet opened. Agent identity scopes the list; the requested mode also scopes the displayed selection.
     modes: Mutex<HashMap<String, SessionModes>>,
 }
 

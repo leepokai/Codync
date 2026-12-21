@@ -829,13 +829,9 @@ fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: cod
         return;
     }
     let Some((task, _)) = ended.as_mut() else { return };
-    if task.report.is_none() {
-        return;
-    }
+    let Some(report) = &mut task.report else { return };
     let lvl = Some(crate::access::Level::of(carried));
-    if let Some(report) = &mut task.report {
-        report.level = lvl;
-    }
+    report.level = lvl;
     if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
         && let Some(report) = &mut saved.report
     {

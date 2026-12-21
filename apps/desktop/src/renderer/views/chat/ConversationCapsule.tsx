@@ -118,7 +118,9 @@ export function RoundReports({ entry }: { entry: Entry }) {
         <Text size="subheadline" weight="semibold">{tr('Conclusion')} → {report.to}</Text>
         <LevelMark level={report.level ?? null} />
       </HStack>
-      <Text size="body" className="report-text">{report.text}</Text>
+      {report.text === entry.data.text
+        ? <Text size="footnote" tone="secondary">↑ {tr('Same as the message above')}</Text>
+        : <Text size="body" className="report-text">{report.text}</Text>}
     </VStack>
   ))
 }

@@ -120,10 +120,10 @@ struct ConversationHeldCaption: View {
 }
 
 struct RoundReports: View {
-    let reports: [RoundReport]?
+    let entry: Entry
 
     var body: some View {
-        ForEach(reports ?? [], id: \.self) { report in
+        ForEach(entry.data.reports ?? [], id: \.self) { report in
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle")
@@ -133,7 +133,11 @@ struct RoundReports: View {
                     }
                 }
                 .font(.subheadline)
-                Text(report.text).textSelection(.enabled)
+                if report.text == entry.data.text {
+                    Text("↑ \(L10n.tr("Same as the message above"))").font(.footnote).foregroundStyle(Palette.secondary)
+                } else {
+                    Text(report.text).textSelection(.enabled)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(14)

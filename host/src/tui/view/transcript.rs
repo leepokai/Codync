@@ -449,7 +449,16 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             let title = format!(" ✓ {} → {to}{level}", tr("Conclusion"));
             gap(out);
             let mut lines = md::wrap(&[Span::styled(title, t.text)], width, &[], &[]);
-            lines.extend(md::render(body, width, 1));
+            if body == e.text() {
+                lines.extend(md::wrap(
+                    &[Span::styled(tr("Same as the message above"), t.dim)],
+                    width,
+                    &[Span::raw(" ↑ ")],
+                    &[],
+                ));
+            } else {
+                lines.extend(md::render(body, width, 1));
+            }
             out.lines.extend(with_bg(lines, width, t.band));
         }
     }

@@ -248,7 +248,8 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
                 Text("${tr("Conclusion")} → $target", Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = Palette.text)
                 ConversationLevel.of(report.text("level"))?.let { ConversationLevelMark(it) }
             }
-            SelectionContainer { Text(body, style = Type.body, color = Palette.text) }
+            if (body == entry.text) Text("↑ ${tr("Same as the message above")}", style = Type.footnote, color = Palette.secondary)
+            else SelectionContainer { Text(body, style = Type.body, color = Palette.text) }
         }
     }
 }

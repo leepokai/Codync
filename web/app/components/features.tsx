@@ -16,7 +16,7 @@ const steps = [
   {
     title: "Approve from your phone",
     body: "Edits and commands arrive as cards: allow once, always allow or deny. A notification comes only when a bot needs you or finishes.",
-    visual: <Phone src="/screens/approval.webp" alt="An approval card on the iPhone: a bot asks to edit src/pace.js, with Allow once, Always allow and Deny" />,
+    visual: <Phone src="/screens/approval.webp" alt="An approval card on the iPhone: a bot asks to edit src/pace.js, with choices to allow once, allow during this session or deny" />,
   },
   {
     title: "Glance without opening the app",

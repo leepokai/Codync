@@ -41,7 +41,7 @@ pub fn thread(hub: &Hub, bot: &str, id: &str) -> Result<String> {
 }
 
 /// The user's messages that wait for their turn in `thread`.
-fn waiting(store: &Store, thread: &str) -> Vec<Entry> {
+pub(super) fn waiting(store: &Store, thread: &str) -> Vec<Entry> {
     store.queued_messages(thread).unwrap_or_else(|error| {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting messages");
         Vec::new()

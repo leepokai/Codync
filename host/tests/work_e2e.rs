@@ -2399,7 +2399,7 @@ async fn result(host: &Host, bot: &str, title: &str, prefix: &str) -> Value {
 }
 
 #[tokio::test]
-async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_with_the_users_words() {
+async fn a_queued_user_turn_stays_local_and_only_the_delegation_reports() {
     let host = Host::start().await;
     let bot = bot_with(&host, 1).await;
     host.reply(&bot, "ADD Slow|HOLD:slow").await;
@@ -2454,20 +2454,14 @@ async fn a_message_to_a_working_thread_waits_its_turn_and_the_task_reports_once_
     })
     .await;
 
-    // The task's own turn ends: the task isn't over while a message waits. That message's turn is its end, in the
-    // session that did the work, and its one report ends with the user's words.
+    // The delegated result is separate from the waiting user's local turn.
     release(&host, &bot, "slow");
     let done = result(&host, &bot, "Slow", "Thread").await;
     assert_eq!(done["result"], "Thread also the tests: same session");
     assert_eq!((&done["status"], &done["thread"]), (&json!("done"), &slow["thread"]));
     let relayed_once = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed_once.starts_with("Relayed: Thread also the tests: same session"), "{relayed_once}");
-    let words =
-        "the user wrote to it directly. These are the user's own words, not the thread's, one a line:\nalso the tests";
-    assert!(relayed_once.contains(words), "{relayed_once}");
-    assert!(!relayed_once.contains("and the docs"), "what was taken back was never said: {relayed_once}");
-    tokio::time::sleep(Duration::from_millis(400)).await;
-    assert_eq!(relayed(&host, &bot).await.len(), 1, "the turn before the message reported nothing");
+    assert_eq!(relayed_once, "Relayed: Report Slow: briefed; no chat");
+    assert_eq!(relayed(&host, &bot).await.len(), 1);
 
     let prompts = thread_prompts(&host, &bot);
     assert_eq!(prompts.len(), 1);
@@ -2519,14 +2513,14 @@ async fn files_sent_to_a_thread_are_its_own_and_go_with_it() {
     wait("its file to leave the thread", async || (!file.exists()).then_some(())).await;
     assert!(!host.post("readUpload", &read).await.0, "nor can a client read it");
 
-    // With words: the task's report names the file with them.
+    // A separate user turn keeps its attachment and words local.
     let upload = upload_to_thread(&host, &bot, &slow, "log.txt").await;
     let body = json!({"botId": bot, "taskId": slow["id"], "text": "see this", "attachments": [upload]});
     host.call("send", body).await;
     release(&host, &bot, "slow");
     let done = result(&host, &bot, "Slow", "Thread").await;
     let relayed = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed.contains("one a line:\nsee this (sent files: log.txt)"), "{relayed}");
+    assert_eq!(relayed, "Relayed: Report Slow: briefed; no chat");
 
     // A file to the ended task reopens it.
     let upload = upload_to_thread(&host, &bot, &done, "more.png").await;

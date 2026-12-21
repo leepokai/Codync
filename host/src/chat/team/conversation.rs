@@ -68,7 +68,7 @@ pub fn relevel(hub: &Hub) {
 
 /// Whether `conversation` is between a bot and its own thread: one bot's work, which the user's row for messages
 /// between this computer's bots and threads doesn't hold (handed-out work goes on at Read and Deny too).
-pub(super) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
+pub(crate) fn own_work(hub: &Hub, conversation: &BotConfig) -> bool {
     let [a, b] = conversation.members.as_slice() else { return false };
     let thread_of = |m: &str| hub.store.bot(m).ok().flatten().and_then(|row| row.config.thread_of);
     thread_of(a).as_deref() == Some(b.as_str()) || thread_of(b).as_deref() == Some(a.as_str())

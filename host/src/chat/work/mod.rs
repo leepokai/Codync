@@ -660,9 +660,15 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let mut goes_on = false;
     let mut settled = None;
     let mut asked = None;
+    let mut prior = None;
     let ended = tasks::change(hub, bot, |tasks| {
-        goes_on = thread::unheard(&hub.store, &cfg.id);
-        if goes_on {
+        if let Some(first) = thread::waiting(&hub.store, &cfg.id).first() {
+            goes_on = true;
+            // An explicit steer joins the delegation. A separate typed turn has its own
+            // destination. Save the preceding report before it can see any of those words.
+            if users_words(&first.data) && !matches!(outcome, Outcome::Stopped | Outcome::Waiting { .. }) {
+                prior = before_direct(hub, tasks, &cfg.id, outcome);
+            }
             return Ok(None);
         }
         let Some(task) = tasks::of_thread_mut(tasks, &cfg.id) else {
@@ -700,6 +706,11 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         stamp_report_level(tasks, &mut ended, carried);
         Ok(ended)
     });
+    if ended.is_ok()
+        && let Some(task) = prior
+    {
+        deliver(hub, bot, &task);
+    }
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
     }
@@ -846,6 +857,29 @@ fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: cod
     {
         report.level = lvl;
     }
+}
+
+/// The actor keeps its seat, folder and session for the user's queued turn.
+/// Only the delegated round closes. Recovery can still find its unacknowledged report.
+fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
+    let active = tasks::of_thread_mut(tasks, thread)?;
+    if !active.source.is_bot() || active.kind != Kind::Work || active.reply_to == tasks::ReplyTo::Thread {
+        return None;
+    }
+    let mut snapshot = active.clone();
+    let mut prior = end(std::slice::from_mut(&mut snapshot), thread, outcome)?;
+    if let Some(report) = prior.report.as_mut() {
+        let carried = hub.ceilings.carried(thread);
+        if carried.is_ceiling() {
+            report.level = Some(crate::access::Level::of(carried));
+        }
+    }
+    active.report = prior.report.clone();
+    active.told.clear();
+    active.reply_to = tasks::ReplyTo::Thread;
+    active.restarted = true;
+    active.new_round();
+    Some(prior)
 }
 
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
@@ -1104,6 +1138,11 @@ pub(crate) fn with_boxes_held<T>(hub: &Hub, run: impl FnOnce() -> T) -> T {
 fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<String> {
     let sides = crate::chat::team::conversation::of(&hub.store, thread).into_iter();
     sides
+        // A finished-work query is independent of the lifetime of a later task.
+        .filter(|id| {
+            !crate::chat::team::conversation::get(&hub.store, id)
+                .is_some_and(|talk| crate::chat::team::conversation::own_work(hub, &talk))
+        })
         .map(|talk| crate::chat::group::chats::id(&talk, thread))
         .filter(|side| hub.has_actor(side))
         .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))

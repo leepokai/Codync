@@ -94,6 +94,9 @@ pub(super) fn tell_closing(
         close()?;
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
+        if passed == Passed::Told && !task.status.ended() && task.reply_to == tasks::ReplyTo::Thread {
+            anyhow::bail!("the user is talking to this thread directly");
+        }
         if passed == Passed::Told && ended == Ended::Reopen && task.id == words_id && !task.status.ended() {
             anyhow::bail!("task is already active");
         }

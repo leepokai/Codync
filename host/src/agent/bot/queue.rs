@@ -694,10 +694,14 @@ impl Actor {
                 continue;
             }
             let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
+            let typed =
+                |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::users_words(&e.data));
+            let first_typed = typed(entry_id);
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
             while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
                 && *l == lane
+                && typed(next_id) == first_typed
                 && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
                 if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {

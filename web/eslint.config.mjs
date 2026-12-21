@@ -1,6 +1,5 @@
 import { defineConfig, globalIgnores } from "eslint/config";
-import nextVitals from "eslint-config-next/core-web-vitals";
-import nextTs from "eslint-config-next/typescript";
+import { nextVitals, nextTs } from "./lint/next.mjs";
 
 // ESLint 10: eslint-config-next bundles eslint-plugin-react 7.37, eslint-plugin-import 2.32 and
 // eslint-plugin-jsx-a11y 6.10, whose peer ranges stop at ESLint 9. package.json's `overrides` point

@@ -29,7 +29,6 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10.17.0",
-    "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",
     "typescript": "^7"
   },
@@ -42,6 +41,12 @@
     },
     "eslint-plugin-jsx-a11y": {
       "eslint": "$eslint"
+    },
+    "ts-api-utils": {
+      "typescript": "^6.0.3"
     }
-  }
+  },
+  "workspaces": [
+    "lint"
+  ]
 }

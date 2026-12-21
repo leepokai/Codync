@@ -168,3 +168,8 @@ a change of our own from a worktree of `origin/dev`: the version in every place 
   `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
   (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
   the overrides and that comment in the same pull request.
+- **TypeScript 7 in `web/`.** Next builds with the TypeScript 7 CLI. Its ESLint config still
+  loads the TypeScript 6 compiler API through typescript-eslint. Keep eslint-config-next in the
+  `web/lint` workspace with that peer and keep ts-api-utils there via the root override. When
+  all three support the new API, move the ESLint config dependency and imports back to the
+  website and remove the workspace and override together.

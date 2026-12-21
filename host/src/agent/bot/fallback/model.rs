@@ -67,18 +67,23 @@ impl Actor {
         let why =
             if weekly { "reached its weekly limit" } else { reason.map_or("can't answer right now", Reason::phrase) };
         let resets = rested.filter(|r| r.reason == Reason::UsageLimit).map(|r| r.until);
-        let when = resets.map(|t| format!(" (resets in {})", carry::in_words(t - now))).unwrap_or_default();
+        let when = resets.map(|t| format!(" (resets {})", carry::in_words(t - now))).unwrap_or_default();
         let text = format!("{from_name} {why}; {to_name} carries on{when}.");
-        // The apps word `modelFallback` as a weekly limit: any other reason goes as the text alone.
-        self.notice_data(if weekly {
-            json!({
-                "text": text,
-                "style": NoticeStyle::Info,
-                "modelFallback": {"agent": backend, "from": from_name, "to": to_name, "resetsAt": resets},
-            })
-        } else {
-            json!({"text": text, "style": NoticeStyle::Info})
+        let agent = self.named(backend, self.cfg.login_profile.as_deref());
+        let label = if weekly { "Weekly limit" } else { reason.map_or("Can't answer", Reason::switch_label) };
+        let mut data = json!({
+            "text": text,
+            "style": NoticeStyle::Info,
+            "agentSwitch": {
+                "from": backend, "to": backend, "back": false, "reason": reason, "resetsAt": resets,
+                "fromName": format!("{agent} · {from_name}"), "toName": format!("{agent} · {to_name}"),
+                "label": label, "carried": null,
+            },
         });
+        if weekly {
+            data["modelFallback"] = json!({"agent": backend, "from": from_name, "to": to_name, "resetsAt": resets});
+        }
+        self.notice_data(data);
         crate::analytics::model_fell_back(&self.hub, backend, &from_key, &rest::model_key(backend, to));
     }
 

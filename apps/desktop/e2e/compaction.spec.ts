@@ -277,7 +277,8 @@ test('a bot on an agent Codync does not summarize for has no Summarize long chat
   const name = `Summarize gemini e2e ${Date.now()}`
   let botId: string | undefined
   try {
-    const bot = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'gemini', connectors: [], skills: [], notify: false })).bot
+    // On the scripted agent: Gemini CLI's own would be a real agent where it's installed.
+    const bot = (await api<{ bot: Bot }>(page, 'createBot', { name, backend: 'gemini', command: fixtureCommand(agent), connectors: [], skills: [], notify: false })).bot
     botId = bot.id
     expect(bot.compaction).toBeNull()
     const menu = await settingsMenu(page, name)

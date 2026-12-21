@@ -314,6 +314,8 @@ impl Candidate {
     pub async fn on_computer(&self) -> bool {
         match self {
             Self::Ready(_) => true,
+            // The e2e sandbox runs none: none is here ([`crate::real_agents`]).
+            Self::Build(_) if crate::real_agents::refused() => false,
             Self::Build(agent) => launch_kind(agent).is_none() || downloaded(agent).await == Some(true),
         }
     }
@@ -322,6 +324,9 @@ impl Candidate {
 /// Downloads the agent first if needed.
 /// `progress` receives short status lines ("Downloading Cursor…").
 pub async fn command(agent: &Value, progress: impl Fn(&str)) -> Result<Cmd> {
+    if crate::real_agents::refused() {
+        return Err(crate::real_agents::refuse(agent["id"].as_str().unwrap_or("agent"), "registry build").await);
+    }
     let name = agent["name"].as_str().unwrap_or("agent");
     let d = &agent["distribution"];
     match launch_kind(agent) {
@@ -398,13 +403,22 @@ fn installed_cmd(entry: &Value, bin: &Path) -> Cmd {
 /// Codync already has `agent`'s registry build on this computer: its archive unpacked, or its npm or Python package
 /// installed. `None`: this computer can't run it.
 pub(crate) async fn downloaded(agent: &Value) -> Option<bool> {
-    let mark = match launch_kind(agent)? {
+    let kind = launch_kind(agent)?;
+    let mark = match kind {
         Launch::Download => "",
         Launch::Npx => agent["distribution"]["npx"]["package"].as_str()?,
         Launch::Uvx => agent["distribution"]["uvx"]["package"].as_str()?,
     };
     let dir = build_dir(agent).ok()?;
-    Some(installed(&dir, mark).await)
+    if !installed(&dir, mark).await {
+        return Some(false);
+    }
+    // A partial cleanup can leave the marker behind. Starting a package without its launcher reinstalls it.
+    Some(match kind {
+        Launch::Download => true,
+        Launch::Npx => npm::bin(&dir, npm::Spec::parse(mark)?).await.is_some(),
+        Launch::Uvx => uv::bin(&dir, uv::Spec::parse(mark)?).await.is_some(),
+    })
 }
 
 pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
@@ -807,6 +821,7 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         command(&agent("pi-acp@0.0.37"), |_| {}).await.unwrap();
         let changed = (runs(), std::fs::read_to_string(dir.join(".installed")).unwrap());
         std::fs::remove_file(dir.join("node_modules/.bin/pi-acp")).unwrap();
+        let missing = Candidate::Build(agent("pi-acp@0.0.37")).on_computer().await;
         let repaired = command(&agent("pi-acp@0.0.37"), |_| {}).await.map(|_| runs()).map_err(|e| format!("{e:#}"));
         std::fs::write(tools.join("fail"), "").unwrap();
         let offline = command(&agent("pi-acp@0.0.38"), |_| {}).await.map_err(|e| format!("{e:#}"));
@@ -821,6 +836,7 @@ printf '#!/bin/sh\necho pi-acp\n' > "$prefix/node_modules/.bin/pi-acp"
         assert_eq!(after, (Some(true), 1), "npm ran once");
         assert_eq!(cut_short, 2, "an install without its mark is made again");
         assert_eq!(changed, (3, "pi-acp@0.0.37".to_owned()), "a changed package is installed again");
+        assert!(!missing, "an automatic check must not reinstall a missing npm launcher");
         assert_eq!(repaired, Ok(4), "an install that lost its launcher is installed again");
         let offline = offline.expect_err("npm failed");
         assert!(offline.contains("npm install failed: npm error code ENOTFOUND"), "{offline}");
@@ -864,6 +880,7 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         let again = command(&agent, |_| {}).await.unwrap();
         let after = downloaded(&agent).await;
         std::fs::remove_file(dir.join("bin/fast-agent-acp")).unwrap();
+        let missing = Candidate::Build(agent.clone()).on_computer().await;
         let repaired = command(&agent, |_| {}).await.map_err(|e| format!("{e:#}"));
         let runs = std::fs::read_to_string(tools.join("runs")).unwrap_or_default();
 
@@ -876,6 +893,7 @@ chmod +x "$UV_TOOL_BIN_DIR/fast-agent-acp"
         let bin = shell::quote(&dir.join("bin/fast-agent-acp").to_string_lossy());
         assert_eq!(first, Cmd { program: format!("env FAST_AGENT_MODEL=codexplan {bin}"), args: "-x".to_owned() });
         assert_eq!(again, first);
+        assert!(!missing, "an automatic check must not reinstall a missing uv command");
         assert_eq!(repaired, Ok(first));
     }
 

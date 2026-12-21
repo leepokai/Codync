@@ -33,7 +33,7 @@
     "wrangler": "^4.140.0"
   },
   "overrides": {
-    "@cloudflare/vitest-pool-workers": {
+    "@cloudflare/vitest-plugin": {
       "zod": "^4.6.6",
       "miniflare": {
         "undici": "^7.30.5",

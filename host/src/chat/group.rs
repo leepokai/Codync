@@ -732,6 +732,13 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Ho
         return asked.within(message);
     }
     let author = e.data["author"].as_str().unwrap_or_default();
+    let reply;
+    let text = if group.conversation.is_some() && e.data["request"].is_null() {
+        reply = crate::chat::team::conclusion::outward(text);
+        &reply
+    } else {
+        text
+    };
     let text = codync_agent::acp::truncate(text, LINE_CHARS);
     let from = if author == me.id {
         format!("{} (you)", me.name)

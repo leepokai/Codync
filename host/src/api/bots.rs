@@ -312,7 +312,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
             let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
-            json!({"entries": hub.store.history(bot, before, limit)?})
+            let entries = hub.store.history(bot, before, limit)?;
+            let shown: Vec<_> =
+                entries.iter().map(|e| crate::chat::team::conclusion::timeline::wire(&hub.store, e)).collect();
+            json!({"entries":shown})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
         "createBot" => {

@@ -54,7 +54,12 @@ const user = (id: string, botId: string, at: number, text: string, quoting?: See
   id, botId, kind: 'user', at,
   data: { text, status: 'sent', ...(quoting ? { replyTo: { id: quoting.id, author: quoting.data.author ?? botId, text: quoting.data.text ?? '' } } : {}) },
 })
-const reply = (id: string, botId: string, author: string, at: number, text: string): SeedEntry => ({ id, botId, kind: 'agent', at, data: { text, final: true, author } })
+const reply = (id: string, botId: string, author: string, at: number, text: string, reports?: EntryData['reports']): SeedEntry => ({
+  id, botId, kind: 'agent', at, data: {
+    text, final: true, author, reports,
+    fromThread: bots.find(bot => bot.id === botId)?.conversation?.threads.find(thread => thread.id === author),
+  },
+})
 /** A message of a conversation as a chat that is a side of it shows it, and what the conversation settled on. */
 const linked = (id: string, botId: string, at: number, conversation: ConversationLink): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conversation } })
 const settled = (id: string, botId: string, at: number, conclusion: Conclusion): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conclusion } })
@@ -110,7 +115,10 @@ const entries: SeedEntry[] = [
   linked('s5c', 'scout', 56, { id: 'scout-pacer', name: 'Pacer', status: 'completed' }),
   settled('s5d', 'scout', 55, { conversation: 'scout-pacer', from: 'Pacer', text: 'The pace math matches, and the New Year fix covers weeklyTotals too.', level: 'allow' }),
   reply('c1', 'scout-pacer', 'scout', 56, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),
-  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.'),
+  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.', [
+    { home: 'scout', through: 2, to: 'Scout', level: 'allow', text: 'The pace calculation is ready to ship.' },
+    { home: 'pacer', through: 2, to: 'Pacer', level: 'allow', text: 'Keep the year boundary covered in the weekly totals tests.' },
+  ]),
   reply('s6', 'scout', 'scout', 55, 'I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `"2026-W53"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.'),
 
   // Reviewer looks it over.

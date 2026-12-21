@@ -441,6 +441,18 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         _ => {}
     }
+    if let Some(cards) = e.data["reports"].as_array() {
+        for card in cards {
+            let Some((to, body)) = card["to"].as_str().zip(card["text"].as_str()) else { continue };
+            let level =
+                card["level"].as_str().and_then(level_word).map_or_else(String::new, |level| format!(" · {level}"));
+            let title = format!(" ✓ {} → {to}{level}", tr("Conclusion"));
+            gap(out);
+            let mut lines = md::wrap(&[Span::styled(title, t.text)], width, &[], &[]);
+            lines.extend(md::render(body, width, 1));
+            out.lines.extend(with_bg(lines, width, t.band));
+        }
+    }
 }
 
 /// A quiet line from the computer.

@@ -842,6 +842,11 @@ impl Actor {
                     None => work::ask_chat::unheard(&self.hub, question),
                 }
             }
+            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
+                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
+            } else {
+                result
+            };
             let _ = turn.reply.send(result);
         }
     }

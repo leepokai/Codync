@@ -107,3 +107,18 @@ function LevelMark({ level }: { level: string | null }) {
     </HStack>
   )
 }
+
+/** Both sides' reports stay at the end of the exchange they cover. */
+export function RoundReports({ entry }: { entry: Entry }) {
+  const tr = useTr()
+  return entry.data.reports?.map(report => (
+    <VStack key={report.home + report.through} gap={8} className="round-report">
+      <HStack gap={8}>
+        <Icon name="checkmark.circle" size={16} />
+        <Text size="subheadline" weight="semibold">{tr('Conclusion')} → {report.to}</Text>
+        <LevelMark level={report.level ?? null} />
+      </HStack>
+      <Text size="body" className="report-text">{report.text}</Text>
+    </VStack>
+  ))
+}

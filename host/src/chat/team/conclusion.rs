@@ -10,6 +10,8 @@
 //! (`conclusion_lost`, `why: home_ended`), so nothing reopens a task, or loops, for it. A report of the bot's own work
 //! that comes home without its conversation ([`report_home`]) is a conclusion of its own, in the same store and turn.
 
+pub mod timeline;
+mod words;
 use super::conversation;
 use crate::LockExt;
 use crate::access::Level;
@@ -26,6 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+pub use words::outward;
 
 /// How much of a conclusion the chat's line shows.
 const LINE_BYTES: usize = 600;
@@ -38,7 +41,7 @@ const LAST_LINES: i64 = 50;
 pub fn ask() -> String {
     format!(
         "When this exchange is done (you have what you needed, or answered what you were asked, and nothing you started \
-         here still runs), end your final message with {}…{}: what your own chat with the user (or your thread, \
+         here still runs), write the reply to the other side first, then on a new line end your final message with {}…{}: what your own chat with the user (or your thread, \
          when you speak for one) needs to know of it (results, decisions, what is still open), in a few lines. It is \
          handed to it.",
         Tag::Conclusion.open(),
@@ -167,6 +170,7 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let held = hub.ceilings.access(&side);
         hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
     }
+    let newest = hub.store.last_seq(group);
     for member in &talk.members {
         let side = chats::id(group, member);
         if !hub.unsettled.locked().contains_key(&side) || !settled(hub, &talk, member) {
@@ -175,16 +179,15 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         // Let go before the conclusion goes home, which may take a box's lock.
         let said = hub.unsettled.locked().remove(&side);
         if let Some(said) = said {
-            conclude(hub, &talk, member, &said);
+            conclude(hub, &talk, member, &said, newest);
         }
     }
 }
 
 /// Settled conversation `talk`'s conclusion goes home to `bot`, whose side there last `said` that.
-fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
+fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64) {
     let group = talk.id.as_str();
     let side = chats::id(group, bot);
-    let newest = hub.store.last_seq(group);
     let since = hub.store.kv_get(&settled_key(&side)).and_then(|s| s.parse::<i64>().ok());
     if since == Some(newest) {
         return;
@@ -195,7 +198,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
     let (turn, hops, report, said) = (said.held, said.hops, said.report, said.text.as_deref());
     let wrote = said.map(written).filter(|(_, written)| *written).map(|(text, _)| (text, true, turn));
     let found = wrote
-        .or_else(|| said_since(hub, group, bot, since.unwrap_or(0)).map(|(text, held)| (text, false, held)))
+        .or_else(|| said_since(hub, group, bot, since.unwrap_or(0), newest).map(|(text, held)| (text, false, held)))
         .or_else(|| said.map(|said| (written(said).0, false, turn)));
     let Some((text, written, held)) = found.filter(|(text, ..)| !text.trim().is_empty()) else {
         if !report {
@@ -213,11 +216,8 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said) {
         work: conversation::own_work(hub, talk),
         hops,
     };
-    if let Err(error) = hub
-        .store
-        .kv_set_json(&pending_key(&side, newest), &conclusion)
-        .and_then(|()| hub.store.kv_set(&settled_key(&side), &newest.to_string()))
-    {
+    if let Err(error) = timeline::keep(hub, &side, bot, newest, &conclusion) {
+        lost(hub, talk, Lost::NotSaved);
         tracing::warn!(chat = %side, error = format!("{error:#}"), "couldn't keep a conversation's conclusion");
         return;
     }
@@ -260,6 +260,8 @@ enum Lost {
     NothingSaid,
     /// Its home is a thread whose task ended, which takes none.
     HomeEnded,
+    /// The transcript or home delivery could not be saved.
+    NotSaved,
 }
 
 /// `conclusion_lost` for a conversation of `kind` (`why`).
@@ -267,6 +269,7 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
     let why = match why {
         Lost::NothingSaid => "nothing_said",
         Lost::HomeEnded => "home_ended",
+        Lost::NotSaved => "not_saved",
     };
     let properties = json!({"kind": conversation::kind(hub, talk), "why": why});
     analytics::capture(hub, Event::ConclusionLost, properties.as_object().cloned().unwrap_or_default());
@@ -298,21 +301,16 @@ fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
 
 /// The conclusion in `said`, when its turn wrote one, else all of it.
 fn written(said: &str) -> (String, bool) {
-    let (open, close) = (Tag::Conclusion.open(), Tag::Conclusion.close());
-    let inner = said.rfind(&open).and_then(|start| {
-        let body = &said[start + open.len()..];
-        Some(body[..body.find(&close)?].trim().to_owned())
-    });
-    match inner {
-        Some(text) => (text, true),
+    match words::split(said).1 {
+        Some(text) => (text.trim().to_owned(), true),
         None => (said.trim().to_owned(), false),
     }
 }
 
 /// `bot`'s final messages in conversation `group` after entry `since`, oldest first, and the strictest level among them;
 /// `None` when it said none.
-fn said_since(hub: &Hub, group: &str, bot: &str, since: i64) -> Option<(String, Access)> {
-    let lines = hub.store.history(group, i64::MAX, LAST_LINES).ok()?;
+fn said_since(hub: &Hub, group: &str, bot: &str, since: i64, newest: i64) -> Option<(String, Access)> {
+    let lines = hub.store.history(group, newest.saturating_add(1), LAST_LINES).ok()?;
     let (said, levels): (Vec<String>, Vec<Access>) = lines
         .into_iter()
         .filter(|e| e.seq > since && e.kind == EntryKind::Agent.as_str() && e.data["author"] == bot)
@@ -494,7 +492,7 @@ mod tests {
         assert_eq!(written(&format!("did it\n{open}\nfixed the login\n{close}")), ("fixed the login".into(), true));
         assert_eq!(written("  just this  "), ("just this".into(), false));
         let unclosed = format!("{open}unclosed");
-        assert_eq!(written(&unclosed), (unclosed.clone(), false));
+        assert_eq!(written(&unclosed), ("unclosed".into(), true));
     }
 
     #[test]

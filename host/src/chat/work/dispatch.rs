@@ -570,6 +570,9 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         };
         message.and_then(|mut message| {
             let group = super::exchange::incoming(hub, thread, task, &mut message)?;
+            if let Some(id) = &group {
+                message["conversationAnchor"] = format!("exchange:{id}:assignment:{}", task.id).into();
+            }
             let entry = super::thread::post(hub, thread, message)?;
             if let Some(group) = group
                 && let Err(error) = super::exchange::assigned(hub, &group, bot, task)

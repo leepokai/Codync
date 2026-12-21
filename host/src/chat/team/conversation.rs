@@ -48,7 +48,7 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
     v["level"] = Level::of(level(hub, conversation, side)).word().into();
     let threads = conversation.members.iter().filter_map(|id| {
         let cfg = hub.store.bot(id).ok().flatten()?.config;
-        let (task, title) = cfg.in_box().then(|| work::card_task(&hub.store, &cfg)).flatten()?;
+        let (task, title) = cfg.in_box().then(|| work::conversation_task(&hub.store, &cfg)).flatten()?;
         Some(json!({"id": id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
@@ -59,11 +59,7 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
             && !row.deleted
         {
             let other = &row.config;
-            let title = if other.in_box() && work::card_task(&hub.store, other).is_none() {
-                "Thread".to_owned()
-            } else {
-                seen_from(hub, viewer, Side::Bot(other)).0
-            };
+            let title = seen_from(hub, viewer, Side::Bot(other)).0;
             counterparts.insert(viewer.clone(), title.into());
         }
     }
@@ -610,9 +606,10 @@ pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
             else {
                 return Ok(false);
             };
-            if e.data["conversation"]["status"] == status {
+            if e.data["conversation"]["status"] == status && e.data["conversationAnchor"] == entry {
                 return Ok(false);
             }
+            e.data["conversationAnchor"] = entry.into();
             e.data["conversation"]["status"] = status;
             Ok(true)
         });

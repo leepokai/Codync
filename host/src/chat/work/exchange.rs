@@ -77,7 +77,7 @@ mod tests {
         for cfg in [&owner, &thread] {
             hub.store.save_bot(cfg).unwrap();
         }
-        hub.store.kv_set_json("work.a",&json!([{"id":"task","title":"#1425 docs cleanup","brief":"docs","status":"working","order":1,"createdAt":0,"thread":"t"}])).unwrap();
+        hub.store.kv_set_json("work.a",&json!([{"id":"task","title":"#1425 docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"thread":"t"}])).unwrap();
         let talk = conversation::handed(&hub, "a", "t", "task").unwrap();
         let meta = conversation::wire(&hub, &talk);
         assert_eq!(meta["counterparts"]["a"], "#1425 docs cleanup");

@@ -215,6 +215,8 @@ def prompt(request):
     if text.split("\n\n")[-1] == "REPORT":
         if answering:
             reply = "Answer for the requesting bot"
+            if "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": reply})
         else:
             response = mcp_call("chat", "send_message", {"to": "user", "text": "Report for the user"})
             assert not response.get("isError"), response

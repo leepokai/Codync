@@ -182,10 +182,7 @@ pub fn query_ended(hub: &Hub, bot: &str, group: &str, reply: Option<&str>, ended
         .explicit
         .map(|s| (s.trim().to_owned(), true))
         .or_else(|| ended.said.filter(|_| delivery == Delivery::Home).map(|s| (s.to_owned(), false)));
-    // An unheard reply already has a fallback in group::speak.
-    if delivery == Delivery::Home && text.is_none() {
-        return true;
-    }
+    // Even an unheard reply closes the exchange. group::speak handles the missing answer.
     let said = Said::new(hub, &side, group, text, ended);
     conclude(hub, &talk, bot, &said, hub.store.last_seq(group), delivery);
     true
@@ -340,7 +337,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64, de
         return;
     }
     if *written {
-        show(hub, bot, &conclusion);
+        show(hub, bot, &conclusion, Some(newest));
     }
     let properties = json!({
         "kind": conversation::kind(hub, talk), "level": conclusion.level.word(), "rounds": chats::round(&hub.store, &side),
@@ -368,7 +365,7 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
         tracing::warn!(bot, task = report.task, error = format!("{error:#}"), "couldn't keep a task's report");
         return false;
     }
-    show(hub, bot, &conclusion);
+    show(hub, bot, &conclusion, None);
     home(hub, bot);
     true
 }
@@ -437,12 +434,23 @@ fn other_side(hub: &Hub, talk: &BotConfig, bot: &str) -> String {
 /// The chat shows the conclusion: who it was with, at what level. A notice of its own (`data.conclusion`), not one
 /// of the conversation's link rows, which the clients fold into one line per run. A thread shows it as the words it
 /// reads ([`to_thread`]).
-fn show(hub: &Hub, bot: &str, conclusion: &Conclusion) {
+fn anchor(hub: &Hub, group: &str, through: Option<i64>) -> Option<String> {
+    let through = through?;
+    hub.store
+        .exchange_anchor(group, through)
+        .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't locate conclusion"))
+        .ok()
+        .flatten()
+        .map(|row| row.id)
+}
+
+fn show(hub: &Hub, bot: &str, conclusion: &Conclusion, through: Option<i64>) {
     if is_thread(hub, bot) {
         return;
     }
     let text = truncate(&conclusion.text, LINE_BYTES);
     let data = json!({
+        "conversationAnchor": anchor(hub, &conclusion.conversation, through),
         "text": format!("Settled with {}: {text}", conclusion.from), "style": "info",
         "conclusion": {
             "conversation": conclusion.conversation, "from": conclusion.from, "text": text, "level": conclusion.level.word(),
@@ -486,7 +494,7 @@ fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
             thread,
             &shown,
             &told,
-            json!({"conversation":conclusion.conversation,"from":conclusion.from,"text":truncate(&conclusion.text,LINE_BYTES),"level":conclusion.level.word()}),
+            json!({"anchor":anchor(hub, &conclusion.conversation, key.rsplit_once('#').and_then(|(_,n)|n.parse().ok())),"conversation":conclusion.conversation,"from":conclusion.from,"text":truncate(&conclusion.text,LINE_BYTES),"level":conclusion.level.word()}),
         ) {
             Ok(()) => read_in(hub, Home::Thread, &thread.id, std::slice::from_ref(&key)),
             Err(error) if analytics::category(&error) != work::TASK_ENDED => {
@@ -583,8 +591,10 @@ pub fn restore(hub: &Hub) {
         let Some(side) = key.strip_prefix(WAITING) else { continue };
         let Some(group) = chats::group_id(side) else { continue };
         let Some(said) = hub.store.kv_get_json::<Said>(&key) else { continue };
+        // A crash may separate the two side commits. A peer that already committed
+        // the same snapshot advanced the boundary, but did not deliver this side.
         if said.boundary < 0
-            || covered(&hub.store, group).ok() != Some(said.boundary)
+            || !covered(&hub.store, group).is_ok_and(|seq| seq == said.boundary || seq == said.through)
             || said.through != hub.store.last_seq(group)
             || conversation::get(&hub.store, group)
                 .is_none_or(|c| !c.members.iter().any(|m| chats::id(group, m) == side))
@@ -943,6 +953,31 @@ mod tests {
         hub.mark_turn_ended(&side);
         turn_ended(&hub, "b", &talk.id, &said(None));
         assert!(!take(&hub, "a").expect("the first").prompt.contains("waiting for b"));
+    }
+
+    #[tokio::test]
+    async fn restart_between_side_commits_keeps_the_other_private_result_once() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        let group = &talk.id;
+        hub.add_entry(&Lane::main(group), EntryKind::User, 1, &json!({"text":"hi"}));
+        let side = chats::id(group, "b");
+        let end =
+            Ended { said: None, explicit: None, topic: None, hops: 0, report: false, card_open: false, waiting: &[] };
+        let pending = Said::new(&hub, &side, group, Some(("only Bo".into(), true)), &end);
+        hub.store.kv_set_json(&format!("{WAITING}{side}"), &pending).unwrap();
+        turn_ended(&hub, "a", group, &end);
+        restore(&hub);
+        restore(&hub);
+        assert!(take(&hub, "a").is_none());
+        let delivered = take(&hub, "b").unwrap();
+        assert_eq!(delivered.keys.len(), 1);
+        assert!(delivered.prompt.contains("only Bo"));
     }
 
     #[tokio::test]

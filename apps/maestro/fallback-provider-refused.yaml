@@ -31,7 +31,7 @@ onFlowComplete:
           appId: com.pokai.Codync.android.dev
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
-    visible: "OpenCode was refused by its model's provider. Codex carried on."
+    visible: ".*Provider refused.*"
     timeout: 10000
 - assertNotVisible: ".*[Ss]ign in.*"
 - takeScreenshot: fallback-provider-refused

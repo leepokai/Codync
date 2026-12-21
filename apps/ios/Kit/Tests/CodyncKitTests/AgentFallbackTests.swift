@@ -58,6 +58,10 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     func entry(_ data: String) throws -> Entry {
         try JSONDecoder().decode(Entry.self, from: Data(#"{"id":"e","seq":1,"botId":"b","rev":1,"kind":"notice","turn":1,"createdAt":0,"updatedAt":0,"data":\#(data)}"#.utf8))
     }
+    let move = try entry(#"{"agentSwitch":{"fromName":"Claude · Opus","toName":"Claude · Sonnet","label":"Usage limit","reason":"usageLimit","resetsAt":5}}"#)
+    #expect(move.data.agentSwitch?.switchNote?.contains(" · ") == true)
+    let returned = try entry(#"{"agentSwitch":{"fromName":"Codex","toName":"Claude","label":"Switched back","back":true,"reason":"usageLimit","resetsAt":5}}"#)
+    #expect(returned.data.agentSwitch?.switchNote == L10n.tr("Switched back"))
     let line = try entry(#"{"text":"Claude Code reached its usage limit (resets in 2 h). Codex carried on.","style":"info","agentSwitch":{"from":"claude","to":"codex","back":false,"reason":"usageLimit","resetsAt":5,"carried":"This turn so far"}}"#)
     #expect(line.isChat && line.data.agentSwitch?.to == "codex" && line.data.agentSwitch?.carried == "This turn so far")
     let back = try entry(#"{"text":"Back on Claude Code.","style":"info","agentSwitch":{"from":"codex","to":"claude","back":true,"reason":null,"resetsAt":null,"carried":null}}"#)

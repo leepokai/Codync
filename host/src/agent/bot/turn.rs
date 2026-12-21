@@ -601,12 +601,11 @@ impl Actor {
         let grouped = self.active_group.is_some() || self.active_workflow.is_some();
         let sent = std::mem::take(&mut self.sent);
         let reacted = std::mem::take(&mut self.reacted);
-        let mut explicit = None;
+
         if !sent.is_empty() {
             if self.side_hold().is_some() {
-                let (answer, reports) = crate::chat::team::conclusion::messages(&sent);
+                let (answer, _) = crate::chat::team::conclusion::messages(&sent);
                 final_text = Some(answer);
-                explicit = reports;
             } else {
                 final_text = Some(sent.join("\n\n"));
             }
@@ -628,7 +627,6 @@ impl Actor {
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
                 final_text = text;
-                explicit = None;
             }
         }
         if final_text.is_none() {
@@ -689,9 +687,9 @@ impl Actor {
             }
         }
         if stopped || failed || stop_reason != "end_turn" {
-            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), None);
+            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
         } else {
-            self.complete_group(Ok(final_text.clone()), explicit.as_deref());
+            self.complete_group(Ok(final_text.clone()));
         }
         let goes_on = self.end_task(|| {
             if stopped {

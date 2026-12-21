@@ -3,7 +3,7 @@
 use super::{Conclusion, conversation, pending_key, settled_key, words, work};
 use crate::LockExt;
 use crate::hub::Hub;
-use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
+use crate::store::{BotConfig, Entry, EntryKind, Store};
 use serde_json::{Value, json};
 
 fn key(entry: &Entry) -> String {
@@ -24,23 +24,30 @@ pub(super) fn keep(
     newest: i64,
     conclusion: &Conclusion,
     delivery: super::Delivery,
+    topic: Option<&str>,
 ) -> anyhow::Result<bool> {
-    let _guard = hub.emit_lock.locked();
+    let guard = hub.emit_lock.locked();
     // History is durable but never eligible for a prompt, including during restart.
     let mut set = Vec::new();
-    if delivery == super::Delivery::Home {
+    if delivery != super::Delivery::History {
         set.push((pending_key(side, newest), serde_json::to_string(conclusion)?));
     }
     let mut changes = Vec::new();
-    if let Some(mut anchor) = hub.store.messages_through(&Lane::main(&conclusion.conversation), 0, newest, 1)?.pop()
+    if delivery != super::Delivery::Original
+        && let Some(mut anchor) = hub.store.exchange_anchor(&conclusion.conversation, newest)?
         && let Some(name) = destination(&hub.store, home)
     {
         let k = key(&anchor);
         let mut cards: Vec<Value> =
             hub.store.kv_read(&k)?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default();
         cards.retain(|c| c["home"] != home || c["through"] != newest);
+
+        if let Some(title) = topic {
+            set.push((format!("conversation.topic.{}", conclusion.conversation), title.to_owned()));
+        }
+        let route = if delivery == super::Delivery::History { "history" } else { "home" };
         cards.push(
-            json!({"home":home,"to":name,"level":conclusion.level.word(),"text":conclusion.text,"through":newest}),
+            json!({"home":home,"to":name,"delivery":route,"topic":topic,"level":conclusion.level.word(),"text":conclusion.text,"through":newest}),
         );
         set.push((k, serde_json::to_string(&cards)?));
         anchor.data["hasReports"] = true.into();
@@ -59,6 +66,10 @@ pub(super) fn keep(
     for e in updated {
         let _ = hub.events.send(crate::hub::entry_event(&hub.store, &e));
     }
+    drop(guard);
+    if set.iter().any(|(k, _)| k.starts_with("conversation.topic.")) {
+        hub.emit_bot(&conclusion.conversation);
+    }
     Ok(true)
 }
 
@@ -66,6 +77,30 @@ pub(super) fn keep(
 /// trustworthy round markers. Show only explicit reports, beside their local author's entry.
 pub fn wire(store: &Store, e: &Entry) -> Value {
     let mut v = json!(e);
+    if let Some(anchor) = e.data["conclusion"]["anchor"].as_str() {
+        v["data"]["conversationAnchor"] = anchor.into();
+    }
+    // A forwarded message was posted before its display copy. Its immutable row ID links the two.
+    if e.kind == EntryKind::User.as_str()
+        && e.data["relay"] == true
+        && e.data["conversationAnchor"].is_null()
+        && let Some(group) = e.data["conversation"]["id"].as_str()
+    {
+        v["data"]["conversationAnchor"] = format!("exchange:{group}:followup:{}", e.id).into();
+    }
+    if e.kind == EntryKind::Notice.as_str() && e.data["exchange"].is_string() {
+        v["kind"] = EntryKind::Agent.as_str().into();
+        v["data"]["final"] = true.into();
+    }
+    if v["kind"] == "agent"
+        && v["data"]["final"] == true
+        && e.data["author"].is_string()
+        && let Some(text) = v["data"]["text"].as_str()
+        && (text.lines().take(7).count() > 6 || text.chars().take(601).count() > 600)
+        && conversation::get(store, &e.bot_id).is_some()
+    {
+        v["data"]["foldable"] = true.into();
+    }
     if e.data["hasReports"] == true {
         v["data"]["reports"] = store.kv_get_json::<Value>(&key(e)).unwrap_or(Value::Null);
     }
@@ -103,6 +138,7 @@ mod tests {
     use crate::chat::calls::context::tests::{bot, hub};
     use crate::chat::group::chats;
     use crate::prompt::Tag;
+    use crate::store::Lane;
     use codync_network::Access;
 
     #[tokio::test]
@@ -128,9 +164,9 @@ mod tests {
             work: true,
             hops: 1,
         };
-        assert!(keep(&hub, &side, "b", newest, &report, Delivery::History).unwrap());
+        assert!(keep(&hub, &side, "b", newest, &report, Delivery::History, None).unwrap());
         assert!(hub.store.kv_get(&pending_key(&side, newest)).is_none());
-        assert!(!keep(&hub, &side, "b", newest, &report, Delivery::Home).unwrap());
+        assert!(!keep(&hub, &side, "b", newest, &report, Delivery::Home, None).unwrap());
         assert!(take(&hub, "b").is_none());
         assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
         let anchor = hub.store.history(&talk.id, i64::MAX, 1).unwrap().remove(0);
@@ -196,7 +232,15 @@ mod tests {
                     &hub,
                     id,
                     &talk.id,
-                    &Ended { explicit: None, said: Some(&raw), hops: 0, report: false, card_open: false, waiting: &[] },
+                    &Ended {
+                        topic: None,
+                        explicit: Some(&format!("report {id} {round}")),
+                        said: Some(&raw),
+                        hops: 0,
+                        report: false,
+                        card_open: false,
+                        waiting: &[],
+                    },
                 );
                 let pending = take(&hub, id).unwrap();
                 assert!(pending.prompt.contains(&format!("report {id} {round}")));
@@ -211,7 +255,7 @@ mod tests {
                     hops: 0,
                 };
                 assert!(
-                    !keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate, super::super::Delivery::Home)
+                    !keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate, super::super::Delivery::Home, None)
                         .unwrap()
                 );
                 assert!(take(&hub, id).is_none());

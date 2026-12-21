@@ -176,6 +176,7 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat", "steer_task") => with(I::Task, "Steer task", "Steer task: {title}", "{title}", task("task")),
         ("chat", "recall_task") => with(I::Task, "Recall task", "Recall task: {title}", "{title}", task("task")),
         ("chat", "work_status") => Some((I::Task, "Check tasks".into())),
+        ("chat", "report_conclusion") => Some((I::Task, "Report conclusion".into())),
         ("chat", "send_message") => match input["to"].as_str() {
             Some("coordinator") => Some((I::Question, "Ask the coordinator".into())),
             Some(to) if to.starts_with("thread:") => {

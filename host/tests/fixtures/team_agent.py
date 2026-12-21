@@ -120,6 +120,8 @@ def prompt(request):
             # Answers with the tool, then says something only the conversation keeps.
             response = mcp_call("chat", "send_message", {"to": "bot:" + asker.group(1), "replyTo": answering, "text": text[7:]})
             assert not response.get("isError"), response
+            if "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": text[7:]})
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             return
@@ -213,6 +215,8 @@ def prompt(request):
     if text.split("\n\n")[-1] == "REPORT":
         if answering:
             reply = "Answer for the requesting bot"
+            if "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": reply})
         else:
             response = mcp_call("chat", "send_message", {"to": "user", "text": "Report for the user"})
             assert not response.get("isError"), response
@@ -359,6 +363,8 @@ def prompt(request):
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
             added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
+            if answering and "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": "reply: " + words.split("\n\n")[-1]})
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],
             }})

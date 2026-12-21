@@ -543,6 +543,17 @@ impl Store {
         Ok(st.query_map(params![bot_id, after_seq, limit, groups], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// End an exchange on the last visible message, skipping intervening tool activity.
+    pub fn exchange_anchor(&self, group: &str, through: i64) -> Result<Option<Entry>> {
+        let db = self.db.locked();
+        let sql = format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id=?1 AND seq<=?2 AND {NOT_REMOVED} AND {NOT_SIDE}
+            AND (kind='user' OR (kind='agent' AND json_extract(data,'$.final')=1)
+                OR (kind='notice' AND json_type(data,'$.exchange')='text')) ORDER BY seq DESC LIMIT 1"
+        );
+        Ok(db.query_row(&sql, params![group, through], row_entry).optional()?)
+    }
+
     /// The newest entry of a bot's chat.
     pub fn last_seq(&self, bot_id: &str) -> i64 {
         let c = self.db.locked();

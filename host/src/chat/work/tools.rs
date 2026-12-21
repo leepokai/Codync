@@ -78,8 +78,7 @@ pub fn chat_owner(hub: &Hub, bot: &str) -> String {
     if crate::store::is_group_chat_id(bot) { super::owner(&hub.store, bot) } else { bot.to_owned() }
 }
 
-/// The `chat` server's tools a thread neither lists (`mcp::chat_tools`) nor may call: `send_message` (its last message
-/// is its report), `react` (it answers no chat message, but see [`thread_may`]), and what changes the bot, its skills
+/// The `chat` server's tools a thread neither lists (`mcp::chat_tools`) nor may call: `react` (it answers no chat message, but see [`thread_may`]), and what changes the bot, its skills
 /// or its box. What asks the user or shares with them goes to the thread's actor, which posts it in the bot's chat.
 fn chat_only(name: &str) -> bool {
     use crate::chat::{fallbacks, profile, reactions, skills};

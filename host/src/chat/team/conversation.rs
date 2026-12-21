@@ -670,7 +670,7 @@ pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
 }
 
 /// A request of `bot`'s peer's it may answer now, from `turn`'s running turn: the one `reply_to` names, else, when the
-/// turn is `bot`'s in a conversation and `to` is the other side there, the oldest open one (talking to your peer there
+/// turn is `bot`'s in a conversation and `to` is the other side there, the only open one (talking to your peer there
 /// is answering it).
 pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Option<&str>) -> Result<Option<String>> {
     // A thread's side session answers what its thread was asked.
@@ -690,17 +690,14 @@ pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Opti
         Some(peer) => [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name),
         None => named != bot && conversation.members.contains(&named),
     };
+    let mut here = open.into_iter().filter(|r| {
+        r.conversation == conversation.id
+            && (is_peer || (peer.is_none() && r.thread_sender.as_deref() == Some(named.as_str())))
+    });
     if let Some(id) = reply_to {
-        anyhow::ensure!(
-            is_peer && open.iter().any(|r| r.id == id && r.conversation == conversation.id),
-            "no open request {id} from that recipient in this conversation"
-        );
+        anyhow::ensure!(here.any(|r| r.id == id), "no open request {id} from that recipient in this conversation");
         return Ok(Some(id.to_owned()));
     }
-    if !is_peer {
-        return Ok(None);
-    }
-    let mut here = open.into_iter().filter(|r| r.conversation == conversation.id);
     let first = here.next();
     anyhow::ensure!(here.next().is_none(), "several requests are open: specify replyTo");
     Ok(first.map(|r| r.id))

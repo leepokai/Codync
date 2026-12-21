@@ -34,7 +34,7 @@ from its plan. Only quick answers and work of a few tool calls you do here yours
 /// 90 seconds of reading in the chat's turn instead of handing the work on.
 pub const EACH_TURN: &str = "If this needs more than a few tool calls, don't do it in this turn: call add_task first \
 (the chat must stay free for the user), then say briefly that it is under way. What is about a task under way, or \
-more of the work a thread did, send_message to thread:<taskId> passes on to its thread.";
+a question about finished work, send_message to thread:<taskId> handles. To continue finished work include intent resume.";
 
 /// How a thread works and ends its task, after its brief.
 const TASK_RULES: &str = "Work until it's done, with the steps the user's own instructions require for it where they \

@@ -874,7 +874,7 @@ fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) 
             report.level = Some(crate::access::Level::of(carried));
         }
     }
-    active.report = prior.report.clone();
+    active.report.clone_from(&prior.report);
     active.told.clear();
     active.reply_to = tasks::ReplyTo::Thread;
     active.restarted = true;

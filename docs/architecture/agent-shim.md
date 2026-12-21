@@ -216,7 +216,7 @@ an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-e
 turn ran on (on `left`, `adopted`, and a `failed` as the host stopped) and `task: working` for a thread that stopped
 with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`).
 
-`codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
+`codync-host uninstall` and `codync-host quit` (the app's full Quit) stop every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
 bot's agent goes on until a host is back, or for `UNATTENDED` after it. Neither does a crash.
 
 Windows has no shim: a crash there stops the agent with the host, and the turn resumes the old way, as before.

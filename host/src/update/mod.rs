@@ -170,12 +170,17 @@ struct State {
     /// What started the update this state is about (`host_update_finished`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trigger: Option<Trigger>,
-    /// Where a failed update stopped.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    stage: Option<Stage>,
-    /// Its outcome went to analytics already (`take_finished`).
-    #[serde(default)]
-    reported: bool,
+    /// Completed attempts waiting for the running host, independent of later checks and retries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pending: Vec<(Trigger, Option<Stage>)>,
+}
+
+impl State {
+    fn finish(&mut self, stage: Option<Stage>) {
+        if let Some(trigger) = self.trigger.take() {
+            self.pending.push((trigger, stage));
+        }
+    }
 }
 
 /// What started an update (`host_update_finished`'s `trigger`; `--trigger` of the worker it schedules).
@@ -241,23 +246,23 @@ impl std::fmt::Display for Stage {
     }
 }
 
-/// How an update ended, once (`host_update_finished`): the state a worker or a failed start left, read by the running
-/// host, which reports it and marks it reported. None while an update runs, after a plain check, or when reported.
-pub fn take_finished() -> Option<(Trigger, Option<Stage>)> {
-    let _lock = lock().ok()?;
-    let mut state: State = read("update-state.json").ok()?;
-    let trigger = state.trigger.filter(|_| !state.reported && matches!(state.phase.as_str(), "complete" | "failed"))?;
-    let stage = (state.phase == "failed").then(|| state.stage.unwrap_or(Stage::Other));
-    state.reported = true;
-    write("update-state.json", &state).ok()?;
-    Some((trigger, stage))
+/// A worker holds the update lock through restart. Drain its results on the next idle poll.
+fn take_finished() -> Result<Vec<(Trigger, Option<Stage>)>> {
+    let _lock = lock()?;
+    let mut state: State = read("update-state.json")?;
+    let pending = std::mem::take(&mut state.pending);
+    if !pending.is_empty() {
+        write("update-state.json", &state)?;
+    }
+    Ok(pending)
 }
 
 /// How this host was installed and whether it updates itself (`host_started`'s `install` and `auto_update`).
-pub fn install_report() -> (Method, bool) {
+pub fn install_report(managed: bool) -> (Method, bool) {
     let Ok(executable) = service::current_exe() else { return (Method::Standalone, false) };
-    let automatic =
-        read::<Config>("update-config.json").is_ok_and(|c| c.automatic) && require_self_updating(&executable).is_ok();
+    let automatic = !managed
+        && read::<Config>("update-config.json").is_ok_and(|c| c.automatic)
+        && require_self_updating(&executable).is_ok();
     (install::method(&executable), automatic)
 }
 
@@ -328,8 +333,6 @@ async fn check_for(trigger: Option<Trigger>) -> Result<Value> {
     ensure!(!awaiting_worker(&state), "a host update is starting");
     state.checked_at = Some(crate::store::now_ms());
     state.trigger = trigger;
-    state.stage = None;
-    state.reported = false;
     match release::latest().await {
         Ok(release) => {
             note_latest(&release.version);
@@ -343,7 +346,7 @@ async fn check_for(trigger: Option<Trigger>) -> Result<Value> {
         Err(error) => {
             state.phase = "failed".into();
             state.error = Some(format!("{error:#}"));
-            state.stage = Some(Stage::Lookup);
+            state.finish(Some(Stage::Lookup));
             write("update-state.json", &state)?;
             return Err(error);
         }
@@ -368,11 +371,13 @@ pub async fn apply(port: u16, force: bool, worker: bool, wanted: Option<&str>) -
     let target = service::current_exe()?;
     install::require_standalone(&target).context(Stage::NotAllowed)?;
     // A worker carries on the update its host scheduled; anything else was started here.
-    let trigger = if worker { read::<State>("update-state.json")?.trigger.unwrap_or_default() } else { Trigger::Cli };
+    let previous: State = read("update-state.json")?;
+    let trigger = if worker { previous.trigger.unwrap_or_default() } else { Trigger::Cli };
     let mut state = State {
         phase: "checking".into(),
         checked_at: Some(crate::store::now_ms()),
         trigger: Some(trigger),
+        pending: previous.pending,
         ..State::default()
     };
     write("update-state.json", &state)?;
@@ -397,7 +402,9 @@ pub async fn apply(port: u16, force: bool, worker: bool, wanted: Option<&str>) -
     if let Err(error) = &result {
         state.phase = "failed".into();
         state.error = Some(format!("{error:#}"));
-        state.stage = Some(Stage::of(error));
+        state.finish(Some(Stage::of(error)));
+    } else if state.phase == "complete" {
+        state.finish(None);
     }
     write("update-state.json", &state)?;
     result?;
@@ -422,8 +429,6 @@ pub fn spawn_worker(port: u16, force: bool, target: Option<&str>, trigger: Trigg
         checked_at: Some(crate::store::now_ms()),
         error: None,
         trigger: Some(trigger),
-        stage: None,
-        reported: false,
         ..previous
     };
     let started = (|| {
@@ -442,7 +447,7 @@ pub fn spawn_worker(port: u16, force: bool, target: Option<&str>, trigger: Trigg
     if let Err(error) = &started {
         state.phase = "failed".into();
         state.error = Some(format!("{error:#}"));
-        state.stage = Some(Stage::of(error));
+        state.finish(Some(Stage::of(error)));
         write("update-state.json", &state)?;
     }
     started
@@ -537,8 +542,14 @@ pub async fn automatic_loop(hub: Arc<Hub>) {
     let mut last_check = None;
     loop {
         tokio::time::sleep(Duration::from_mins(1)).await;
-        if let Ok(Some((trigger, stage))) = tokio::task::spawn_blocking(take_finished).await {
-            crate::analytics::host_update_finished(&hub, trigger, stage);
+        match tokio::task::spawn_blocking(take_finished).await {
+            Ok(Ok(results)) => {
+                for (trigger, stage) in results {
+                    crate::analytics::host_update_finished(&hub, trigger, stage);
+                }
+            }
+            Ok(Err(error)) => tracing::debug!(error = format!("{error:#}"), "update outcomes unavailable"),
+            Err(error) => tracing::warn!(error = format!("{error:#}"), "update outcome task failed"),
         }
         let enabled = read::<Config>("update-config.json").is_ok_and(|c| c.automatic);
         // A cloud computer's updates come from the cloud (`remote::managed`).

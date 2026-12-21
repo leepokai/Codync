@@ -697,7 +697,8 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     agent::auth::seed_used(&hub.store).await;
     hub.start()?;
     network::start(&hub).await;
-    let install = tokio::task::spawn_blocking(update::install_report).await?;
+    let managed = remote::managed::is_managed(&hub.store);
+    let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
     analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {

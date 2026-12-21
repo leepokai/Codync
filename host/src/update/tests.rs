@@ -242,3 +242,19 @@ fn an_inaccessible_update_lock_does_not_keep_a_cloud_computer_awake() {
     let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
     assert!(!super::lock_contended(&Err(denied.into())));
 }
+
+#[test]
+fn a_plain_check_and_a_retry_preserve_unreported_outcomes_across_restart() {
+    use super::{State, Trigger};
+    let mut state = State { trigger: Some(Trigger::Device), ..State::default() };
+    state.finish(Some(Stage::Download));
+    // A subsequent plain check has no trigger and contributes no update outcome.
+    state.trigger = None;
+    state.phase = "upToDate".into();
+    state.finish(None);
+    state.trigger = Some(Trigger::Cli);
+    state.finish(None);
+    super::write("update-state.json", &state).unwrap();
+    assert_eq!(super::take_finished().unwrap(), vec![(Trigger::Device, Some(Stage::Download)), (Trigger::Cli, None)]);
+    assert!(super::take_finished().unwrap().is_empty());
+}

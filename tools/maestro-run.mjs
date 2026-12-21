@@ -130,15 +130,15 @@ export function outcomes(files, report, passed) {
  * all of them). Appends each attempt's outcomes to `results` when given. Returns whether everything passed in the end.
  */
 async function maestro(args, files, retries, results, lane) {
-  const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
   for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
-    if (!lane) rmSync(report, { force: true })
+    lane?.signal.throwIfAborted()
     if (lane && serialOf(avdName(lane.name)) !== lane.serial) throw new Error(`Android device changed for ${lane.name}.`)
     const attemptDir = lane && mkdtempSync(join(lane.dir, 'attempt-'))
     const extra = lane ? ['--driver-host-port', String(lane.port), '--debug-output', attemptDir, '--test-output-dir', attemptDir] : []
-    const xml = lane ? join(attemptDir, 'report.xml') : report
+    const xml = lane ? join(attemptDir, 'report.xml') : join(tmpdir(), `maestro-report-${process.pid}.xml`)
+    if (!lane) rmSync(xml, { force: true })
     const command = [...args, ...extra, '--format', 'junit', '--output', xml, ...files]
-    const passed = lane ? await runAndroid(command, attemptDir) : spawnSync('maestro', command, { stdio: 'inherit' }).status === 0
+    const passed = lane ? await runAndroid(command, attemptDir, lane.signal) : spawnSync('maestro', command, { stdio: 'inherit' }).status === 0
     const text = existsSync(xml) ? readFileSync(xml, 'utf8') : null
     const reached = outcomes(files, text, passed)
     if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
@@ -349,13 +349,20 @@ function lock() {
 }
 
 // One JVM home per attempt also isolates Library/Logs/maestro, adb keys and session state.
-function runAndroid(command, dir) {
+function runAndroid(command, dir, signal) {
   console.log(`Android outputs: ${dir}`)
   const env = { ...process.env, MAESTRO_OPTS: `${process.env.MAESTRO_OPTS ?? ''} -Duser.home="${dir}"` }
   return new Promise((done, reject) => {
     const child = spawn('maestro', command, { env, stdio: 'inherit' })
-    child.once('error', reject)
-    child.once('close', (code) => done(code === 0))
+    const stop = () => child.kill('SIGTERM')
+    signal.addEventListener('abort', stop, { once: true })
+    let failure
+    child.once('error', (error) => { failure = error })
+    child.once('close', (code) => {
+      signal.removeEventListener('abort', stop)
+      if (failure) reject(failure)
+      else done(code === 0)
+    })
   })
 }
 
@@ -384,12 +391,22 @@ async function runPair(values, flows) {
     await response.body?.cancel()
     if (!response.ok) throw new Error(`${box.name} hello failed (${response.status}).`)
   }
-  // A rejected setup or failed spawn must not release the lock while its sibling is still running.
-  const settled = await Promise.allSettled(pair.map(({ box, ids, flows }, i) => {
-    const dir = values['dry-run'] ? null : mkdtempSync(join(box.home, 'maestro-'))
-    return runFlows(values, flows, box, ids, { dir, port: 27351 + i, name: box.name, serial: box.serial })
-  }))
-  for (const result of settled) if (result.status === 'rejected') throw result.reason
+  // Keep the lock through cancellation and any slower sibling, even if one spawn fails.
+  const controller = new AbortController()
+  const cancel = () => controller.abort()
+  const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
+  for (const signal of signals) process.on(signal, cancel)
+  try {
+    const settled = await Promise.allSettled(pair.map(async ({ box, ids, flows }, i) => {
+      const dir = values['dry-run'] ? null : mkdtempSync(join(box.home, 'maestro-'))
+      await runFlows(values, flows, box, ids, { dir, port: 27351 + i, name: box.name, serial: box.serial, signal: controller.signal })
+    }))
+    controller.signal.throwIfAborted()
+    const failures = settled.filter((result) => result.status === 'rejected')
+    if (failures.length) throw new Error(failures.map((result) => result.reason.message).join('\n'))
+  } finally {
+    for (const signal of signals) process.off(signal, cancel)
+  }
 }
 
 async function main() {

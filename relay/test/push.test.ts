@@ -6,11 +6,8 @@ const base = { alert: { title: "Codync", body: "Needs you" }, threadId: "b1", ca
 assert.equal(alertAps({ ...base, mutableContent: true })["mutable-content"], 1);
 assert.equal("mutable-content" in alertAps(base), false);
 assert.equal("mutable-content" in alertAps({ ...base, mutableContent: false }), false);
-// A silent alert stays in the notification center without sound or waking the screen.
 assert.equal(alertAps(base).sound, "default");
 assert.equal("interruption-level" in alertAps(base), false);
-assert.equal(alertAps({ ...base, silent: true })["interruption-level"], "passive");
-assert.equal("sound" in alertAps({ ...base, silent: true }), false);
 assert.deepEqual(alertAps(base).alert, { title: "Codync", body: "Needs you" });
 console.log("push tests ok");
 
@@ -41,6 +38,8 @@ assert.equal((await request("/register", { token: "ab".repeat(32), env: "typo", 
 assert.equal((await request("/push", { ticket, alert: { title: 123 } })).status, 400);
 assert.equal((await request("/push", { ticket, alert: { body: "fallback" }, data: { aps: {} } })).status, 400);
 assert.equal((await request("/push", { ticket, alert: { body: "fallback" }, data: { sealed: "x".repeat(4096) } })).status, 413);
+// No provider credentials are configured. A silent alert from an older host must stop at the relay.
+assert.equal((await request("/push", { ...base, ticket, silent: true })).status, 200);
 const activityTicket = await sealTicket(env, { t: "ab".repeat(32), e: "sandbox", k: "liveactivity" });
 assert.equal((await request("/push", { ticket: activityTicket, liveActivity: { event: "start", contentState: state } })).status, 400);
 console.log("push request validation tests ok");

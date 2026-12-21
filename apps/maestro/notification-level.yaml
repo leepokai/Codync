@@ -1,5 +1,5 @@
 # Notification levels (docs/design/push-and-live-activity.md#levels): the computer's card picks how much this phone
-# rings, and a bot's settings can override it, which the host keeps. The card's row shows only on a build that can
+# receives, and a bot's settings can override it, which the host keeps. The card's row shows only on a build that can
 # push (an Android build without Firebase, as in CI, has none). The phone must already be signed in and paired with
 # the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow
 # makes its own bot:
@@ -52,18 +52,18 @@ onFlowComplete:
 # A computer this phone hasn't picked a level for is at Important (on a build that can push).
 - runFlow:
     when:
-      visible: "Results you're waiting for and what needs you make a sound. The rest arrives silently."
+      visible: "Results you're waiting for, and what needs you"
     commands:
       - takeScreenshot: notification-level-computer
       - tapOn: "Important"
       - takeScreenshot: notification-level-menu
       - tapOn: "Only when needed.*"
-      - assertVisible: "Only questions, approvals and errors make a sound. The rest arrives silently."
+      - assertVisible: "Only questions, approvals and errors"
       - takeScreenshot: notification-level-computer-needed
       # Back to Important, the default the other flows expect.
       - tapOn: "Only when needed"
       - tapOn: "Important.*"
-      - assertVisible: "Results you're waiting for and what needs you make a sound. The rest arrives silently."
+      - assertVisible: "Results you're waiting for, and what needs you"
 - runFlow:
     file: subflows/bot-list.yaml
 # The bot's own level, which the host keeps.

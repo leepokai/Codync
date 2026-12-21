@@ -55,9 +55,8 @@ impl AlertSource {
     }
 }
 
-/// Whether a device at `level` sounds for it. What needs the user and what failed always does; a quiet one still
-/// arrives, silently.
-fn sounds(level: NotificationLevel, kind: AlertKind, source: AlertSource) -> bool {
+/// Only matching devices receive an alert. Input requests and failures reach every enabled level.
+fn allows_alert(level: NotificationLevel, kind: AlertKind, source: AlertSource) -> bool {
     kind != AlertKind::Done
         || match level {
             NotificationLevel::All => true,
@@ -292,7 +291,7 @@ fn alert_event(
     // only looks its setting up.
     let rings: Vec<_> = [NotificationLevel::All, NotificationLevel::Important, NotificationLevel::Needed]
         .into_iter()
-        .filter(|device| sounds(level.unwrap_or(*device), kind, source))
+        .filter(|device| allows_alert(level.unwrap_or(*device), kind, source))
         .collect();
     let mut alert = json!({"botId": bot.owner(), "kind": kind, "title": title, "body": body, "rings": rings});
     if bot.is_thread() {
@@ -392,6 +391,10 @@ pub fn notify(
     let mut notifications = Vec::new();
     let mut sent = Vec::new();
     for t in hub.store.push_tickets() {
+        let level = level.or(t.level).unwrap_or(NotificationLevel::All);
+        if !allows_alert(level, kind, source) {
+            continue;
+        }
         let mut data = json!({"botId": bot.owner(), "computerId": computer_id, "ctx": t.ctx});
         if bot.is_thread() {
             data["threadId"] = bot.id.clone().into();
@@ -415,21 +418,15 @@ pub fn notify(
                 Err(error) => tracing::warn!(error = format!("{error:#}"), "couldn't seal a notification"),
             }
         }
-        let level = level.or(t.level).unwrap_or(NotificationLevel::All);
-        let silent = !sounds(level, kind, source);
-        sent.push(crate::analytics::alert_pushed(hub, kind, source, level, silent));
-        let mut notification = json!({
+        sent.push(crate::analytics::alert_pushed(hub, kind, source, level));
+        notifications.push(json!({
             "ticket": t.ticket,
             "alert": {"title": "Codync", "body": generic},
             "mutableContent": true,
             "threadId": format!("{computer_id}:{}", bot.id),
             "category": kind,
             "data": data,
-        });
-        if silent {
-            notification["silent"] = true.into();
-        }
-        notifications.push(notification);
+        }));
     }
     if !notifications.is_empty() {
         post(format!("{relay}/push-batch"), json!({"notifications": notifications}), sent);
@@ -612,7 +609,7 @@ mod tests {
     }
 
     #[test]
-    fn a_level_holds_the_sound_of_what_the_user_is_not_waiting_for_and_never_of_what_needs_them() {
+    fn levels_filter_completed_work_but_always_allow_input_and_failures() {
         use NotificationLevel::{All, Important, Needed};
         for source in [
             AlertSource::Reply,
@@ -626,13 +623,13 @@ mod tests {
             AlertSource::Card,
         ] {
             for level in [All, Important, Needed] {
-                assert!(sounds(level, AlertKind::NeedsInput, source), "{level:?} {source:?}");
-                assert!(sounds(level, AlertKind::Failed, source), "{level:?} {source:?}");
+                assert!(allows_alert(level, AlertKind::NeedsInput, source), "{level:?} {source:?}");
+                assert!(allows_alert(level, AlertKind::Failed, source), "{level:?} {source:?}");
             }
             let waited = matches!(source, AlertSource::Reply | AlertSource::Report | AlertSource::Workflow);
-            assert!(sounds(All, AlertKind::Done, source), "{source:?}");
-            assert_eq!(sounds(Important, AlertKind::Done, source), waited, "{source:?}");
-            assert!(!sounds(Needed, AlertKind::Done, source), "{source:?}");
+            assert!(allows_alert(All, AlertKind::Done, source), "{source:?}");
+            assert_eq!(allows_alert(Important, AlertKind::Done, source), waited, "{source:?}");
+            assert!(!allows_alert(Needed, AlertKind::Done, source), "{source:?}");
         }
     }
 
@@ -677,29 +674,33 @@ mod tests {
         for (ticket, level) in [("old-app", None), ("important", Some(Important)), ("needed", Some(Needed))] {
             hub.store.add_push_ticket(ticket, ticket, None, None, "Phone", level).expect("registered");
         }
-        let silent = |batch: &Value| -> Vec<(String, bool)> {
+        let tickets = |batch: Value| {
             batch["notifications"]
                 .as_array()
                 .expect("a batch")
                 .iter()
-                .map(|n| (n["ticket"].as_str().unwrap_or_default().to_owned(), n["silent"] == true))
-                .collect()
-        };
-        let tickets = |quiet: [bool; 3]| {
-            ["old-app", "important", "needed"].iter().map(|t| (*t).to_owned()).zip(quiet).collect::<Vec<_>>()
+                .map(|n| {
+                    assert!(n.get("silent").is_none());
+                    n["ticket"].as_str().expect("ticket").to_owned()
+                })
+                .collect::<Vec<_>>()
         };
         let mut b = bot("level-1", "Bot", "/tmp");
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
-        assert_eq!(silent(&next(&mut pushes).await), tickets([false, true, true]));
+        assert_eq!(tickets(next(&mut pushes).await), ["old-app"]);
 
         b.id = "level-2".into();
-        b.notification_level = Some(All);
-        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
-        assert_eq!(silent(&next(&mut pushes).await), tickets([false, false, false]));
+        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
+        assert_eq!(tickets(next(&mut pushes).await), ["old-app", "important"]);
 
         b.id = "level-3".into();
+        b.notification_level = Some(All);
+        notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
+        assert_eq!(tickets(next(&mut pushes).await), ["old-app", "important", "needed"]);
+
+        b.id = "level-4".into();
         b.notification_level = Some(Needed);
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
-        assert_eq!(silent(&next(&mut pushes).await), tickets([true, true, true]));
+        assert!(tokio::time::timeout(Duration::from_millis(500), pushes.recv()).await.is_err());
     }
 }

@@ -63,7 +63,6 @@ const ticket = { p: "fcm" as const, t: "CaseSensitiveToken", k: "alert" as const
 const alert = { alert: { title: "Codync", body: "A bot needs you" }, data: { botId: "bot", computerId: ticket.h, ctx: "local", sealed: "ciphertext" } };
 assert.equal(fcmData(ticket, alert).sealed, "ciphertext");
 assert.equal("silent" in fcmData(ticket, alert), false);
-assert.equal(fcmData(ticket, { ...alert, silent: true }).silent, "1");
 assert.equal("workflowId" in fcmData(ticket, alert), false);
 const stepAlert = fcmData(ticket, { ...alert, data: { ...alert.data, workflowId: "flow", stepId: "step", nodeId: "node" } });
 assert.deepEqual([stepAlert.workflowId, stepAlert.stepId, "runId" in stepAlert, "nodeId" in stepAlert], ["flow", "step", false, false]);

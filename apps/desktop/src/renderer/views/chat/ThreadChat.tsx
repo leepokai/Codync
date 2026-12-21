@@ -171,7 +171,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className={`${chatRowStyle} group-start`}><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
     if (it.kind === 'conversation') {
-      return <div className={`${chatRowStyle} notice`}><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+      return <div className={`${chatRowStyle} notice`}><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={threadId} entries={it.entries} /></OpenConversation.Provider></div>
     }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart

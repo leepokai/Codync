@@ -149,7 +149,7 @@ pub const TASK_ENDED: &str = "ended";
 /// The conclusion of a conversation thread `thread` was a side of goes home to it (`team::conclusion`): words passed
 /// on (`shown` in its transcript, `told` the agent hears), kept with its task, which it reads at its next step and
 /// which never stop its turn. Refused once its task ended: nothing reopens it for that.
-pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str) -> Result<()> {
+pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str, card: Value) -> Result<()> {
     let steer = tasks::change(hub, thread.owner(), |tasks| {
         let working = |task: &&mut Task| matches!(task.status, Status::Working | Status::NeedsYou);
         let task = tasks::of_thread_mut(tasks, &thread.id).filter(working);
@@ -157,6 +157,7 @@ pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str) -> 
         let mut data = Passed::Told.data(shown);
         data[crate::chat::prompt::TOLD] = told.into();
         data[CONCLUDED] = true.into();
+        data["conclusion"] = card;
         note(&mut task.relayed, shown);
         let (entry, queued) = post_to(hub, thread, data)?;
         Ok(queued.then_some(entry.id))
@@ -327,7 +328,15 @@ fn pass_on(
             if !hold.access().is_ceiling() {
                 note(&mut task.relayed, text);
             }
-            post_to(hub, thread, data)
+            let group = super::exchange::incoming(hub, thread, task, &mut data)?;
+            let posted = post_to(hub, thread, data)?;
+            if let Some(group) = group
+                && let Err(error) =
+                    super::exchange::mirror(hub, &group, thread.owner(), &posted.0.id, "followup", text, hold.access())
+            {
+                tracing::warn!(error = format!("{error:#}"), "couldn't record the follow-up");
+            }
+            Ok(posted)
         }
         Passed::Replied { .. } => post_to(hub, thread, data),
     }

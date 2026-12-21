@@ -272,9 +272,8 @@ def heard_sibling(text):
     words = first(text, "thread_message").lines()[-1]
     hold(words)
     if words.startswith("status please"):
-        report = ET.Element("conclusion")
-        report.text = "Query history B"
-        return "Heard thread: " + words + "\n\n" + ET.tostring(report, encoding="unicode")
+        chat_tool("report_conclusion", {"text": "Query history B"})
+        return "Heard thread: " + words
     return "Heard thread: " + words
 
 
@@ -729,6 +728,10 @@ def prompt(request):
         running -= 1
 
 
+# The scripted side summarizes all its replies in the exchange, as an agent with session history would.
+exchange_replies = {}
+
+
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
@@ -737,6 +740,14 @@ def respond(request):
         send({"id": request["id"], "error": SIGNED_OUT})
         return
     reply = answer(text, session)
+    # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
+    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
+    if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
+        # A second task can finish in the same exchange before the first report settles.
+        # The next fork gets its own session and thus starts with no previous submissions.
+        replies = exchange_replies.setdefault(session, [])
+        replies.append(reply)
+        chat_tool("report_conclusion", {"text": "\n\n".join(replies), "topic": "Review"})
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return

@@ -71,7 +71,7 @@ public enum ConversationLevel: String, Sendable {
 public extension Entry {
     /// The conversation this notice leads to, nil for any other entry: a message of it, or what it settled on.
     var conversationId: String? {
-        kind == "notice" ? data.conversation?.id ?? data.conclusion?.conversation : nil
+        (kind == "notice" || (kind == "user" && data.from == "host")) ? data.conversation?.id ?? data.conclusion?.conversation : nil
     }
 }
 
@@ -106,7 +106,8 @@ public struct ConversationCapsule: Equatable, Sendable {
         conclusion = entries.last?.data.conclusion
         count = links.count
         let peer = conversation?.conversation?.peer
-        name = peer?.label ?? links.last?.name ?? conclusion?.from ?? ""
+        let other = entries.first.flatMap { conversation?.conversation?.counterparts?[$0.botId] }
+        name = peer?.label ?? other ?? links.last?.name ?? conclusion?.from ?? ""
         place = peer?.place
         app = links.last?.app?.label
         attention = open && (conversation?.waiting ?? 0) > 0
@@ -131,6 +132,7 @@ public struct ConversationCapsule: Equatable, Sendable {
 
 /// A local side's report at the end of one exchange.
 public struct RoundReport: Codable, Hashable, Sendable {
+    public var delivery: String?
     public let home: String
     public let to: String
     public let text: String

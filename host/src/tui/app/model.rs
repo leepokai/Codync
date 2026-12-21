@@ -301,15 +301,13 @@ impl Entry {
     /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
     pub fn conversation(&self) -> Option<&str> {
         let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
-        (self.kind == Kind::Notice)
-            .then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation")))
-            .flatten()
+        self.capsule().then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation"))).flatten()
     }
 
     /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
     /// without its conversation).
     pub fn capsule(&self) -> bool {
-        self.kind == Kind::Notice
+        (self.kind == Kind::Notice || (self.kind == Kind::User && self.data["from"] == "host"))
             && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
     }
 

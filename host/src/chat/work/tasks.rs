@@ -816,6 +816,13 @@ pub(super) fn of_thread<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task>
     tasks.iter().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
 }
 
+/// A conversation keeps its participants after work ends. Never use this for routing work.
+pub(super) fn display_task<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task> {
+    of_thread(tasks, thread).or_else(|| {
+        tasks.iter().filter(|t| t.thread.as_deref() == Some(thread)).max_by_key(|t| (t.ended_at, t.created_at))
+    })
+}
+
 /// The task `thread` works on, to change.
 pub(super) fn of_thread_mut<'a>(tasks: &'a mut [Task], thread: &str) -> Option<&'a mut Task> {
     tasks.iter_mut().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))

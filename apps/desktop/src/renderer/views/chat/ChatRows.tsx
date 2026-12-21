@@ -61,6 +61,9 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
 }) {
   const store = useStore()
   const selected = useSelectedPart()
+  const tr = useTr()
+  const [expanded, setExpanded] = useState(false)
+  const foldable = !!chat?.conversation && entry.data.foldable
   const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, store.hostSupported ? selected.part() : '')) : undefined
   switch (entry.kind) {
     case 'user':
@@ -75,13 +78,20 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? `${chatRowStyle} group-start` : chatRowStyle} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat?.conversation ? (
+          {chat?.conversation && groupStart ? (
             <HStack gap={8} className="conversation-speaker tw:max-w-full tw:[&_>_.author-label]:min-w-0 tw:[&_>:last-child]:flex-none">
               <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
               <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
             </HStack>
           ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
-          <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} />
+          <div className={foldable && !expanded ? 'tw:max-h-36 tw:overflow-hidden tw:w-full' : 'tw:contents'}>
+            <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} />
+          </div>
+          {foldable ? (
+            <Action className="press tw:text-accent" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              <Text size="footnote" tone="accent">{expanded ? tr('Show less') : tr('Show more')}</Text>
+            </Action>
+          ) : null}
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent tw:pl-8.5' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>

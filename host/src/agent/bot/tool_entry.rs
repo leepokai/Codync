@@ -126,7 +126,10 @@ fn hands_back(data: &Value) -> bool {
 /// them; it reads the label, so [`merge_label`] runs first. Always written, so clients tell an older host's unflagged
 /// call from one that isn't bookkeeping.
 pub(super) fn mark_bookkeeping(cfg: &BotConfig, data: &mut Value) {
-    let flag = sends_message(data) || keeps_memory(cfg, data) || hands_back(data);
+    let flag = calls(data, "chat", Some("report_conclusion"))
+        || sends_message(data)
+        || keeps_memory(cfg, data)
+        || hands_back(data);
     data["bookkeeping"] = flag.into();
 }
 
@@ -172,6 +175,10 @@ pub(super) fn merge_label(
     renamed: &Renamed,
     names: &dyn Names,
 ) -> Option<(Fallback, String, String)> {
+    if calls(data, "chat", Some("report_conclusion")) {
+        redact_submission(data);
+        return None;
+    }
     if let Some(kept) = input.and_then(tool_input::kept) {
         data["input"] = kept;
     }
@@ -206,10 +213,20 @@ pub(super) fn merge_label(
         let server = own_tool::unread(title_of(data), input?, renamed)?;
         return Some((Fallback::Unread, server.to_owned(), String::new()));
     };
+    if label.server == "chat" && label.name == "report_conclusion" {
+        redact_submission(data);
+    }
     let new = data["tool"]["server"] != label.server.as_str() || data["tool"]["name"] != label.name.as_str();
     let why = fallback.filter(|_| new).map(|f| (f, label.server.clone(), label.name.clone()));
     data["tool"] = serde_json::to_value(&label).expect("a label is plain strings");
     why
+}
+
+fn redact_submission(data: &mut Value) {
+    if let Some(map) = data.as_object_mut() {
+        map.retain(|k, _| matches!(k.as_str(), "status" | "toolCallId" | "toolKind" | "author" | "level" | "tool"));
+    }
+    data["title"] = "Report conclusion".into();
 }
 
 fn title_of(data: &Value) -> &str {

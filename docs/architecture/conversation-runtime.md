@@ -126,3 +126,7 @@ what its approval card showed, at the moment it is written)
 is answered by a throwaway agent from a snapshot of the chat (`chat/side.rs`: the bot's own permission mode, inside the
 OS sandbox read only, its requests on approval cards the user answers; none where no sandbox holds the agent), outside
 every session. A [group](../features/groups-and-replies.md) has no agent of its own.
+
+## Conversation submissions
+
+A settled exchange advances the fork boundary even without a private submission. Display copies of delegated instructions and reports stay out of unread model history. See [conclusions](../features/conversations.md#conclusions).

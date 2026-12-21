@@ -3845,6 +3845,23 @@ async fn a_fork_answer_never_joins_a_reopened_thread_or_replays_after_restart() 
     assert_eq!(concluded(&host, thread).await.len(), 0);
     assert!(!json!(history(&host, thread).await).to_string().contains("status please"));
     let chat = history(&host, &bot).await;
+    let talk = capsules(&chat, "handedOut").remove(0);
+    let transcript = history(&host, talk["id"].as_str().unwrap()).await;
+    let cards: Vec<_> = transcript.iter().filter_map(|entry| entry["data"]["reports"].as_array()).flatten().collect();
+    assert_eq!(
+        cards.iter().filter(|card| card["home"] == thread && card["text"] == "Query history B").count(),
+        1,
+        "{cards:?}"
+    );
+    assert_eq!(
+        cards.iter().filter(|card| card["home"] == bot && card["text"] == "Fork answered once").count(),
+        1,
+        "{cards:?}"
+    );
+    assert!(transcript.iter().any(|e| e["data"]["text"] == "status please HOLD:query"));
+    assert!(transcript.iter().any(|e| e["data"]["text"] == "Heard thread: status please HOLD:query"));
+    assert!(!json!(history(&host, thread).await).to_string().contains("Query history B"));
+    assert!(!json!(chat).to_string().contains("Query history B"));
     assert_eq!(
         chat.iter()
             .filter(|e| e["kind"] == "agent" && e["data"]["final"] == true && e["data"]["text"] == "Fork answered once")
@@ -3871,6 +3888,6 @@ async fn a_queued_question_survives_restart_without_restarting_work() {
     let after = task(&host, &bot, "Ship", "done").await;
     assert_eq!(after["result"], done["result"]);
     let thread = done["thread"].as_str().unwrap();
-    assert!(concluded(&host, thread).await.is_empty());
+    assert_eq!(concluded(&host, thread).await.len(), 0);
     assert!(!json!(history(&host, thread).await).to_string().contains("status please queued"));
 }

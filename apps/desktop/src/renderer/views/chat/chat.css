@@ -567,3 +567,24 @@
   display: flex;
   flex: none;
 }
+
+.conversation-speaker {
+  max-width: 100%;
+}
+.conversation-speaker > .author-label {
+  min-width: 0;
+}
+.conversation-speaker > :last-child {
+  flex: none;
+}
+.round-report {
+  width: 100%;
+  padding: 14px 16px;
+  margin-block: 8px;
+  border-radius: var(--radius-l);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.report-text {
+  white-space: pre-wrap;
+}

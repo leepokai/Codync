@@ -128,3 +128,12 @@ public struct ConversationCapsule: Equatable, Sendable {
         return run.first?.conversationId == id && run.last?.data.conclusion == nil
     }
 }
+
+/// A local side's report at the end of one exchange.
+public struct RoundReport: Codable, Hashable, Sendable {
+    public let home: String
+    public let to: String
+    public let text: String
+    public let level: String?
+    public let through: Int64
+}

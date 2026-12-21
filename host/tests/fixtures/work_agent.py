@@ -63,6 +63,7 @@ nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
 import hashlib
+import xml.etree.ElementTree as ET
 import json
 import os
 import pathlib
@@ -270,6 +271,10 @@ def heard_sibling(text):
     """A turn on another thread's message."""
     words = first(text, "thread_message").lines()[-1]
     hold(words)
+    if words.startswith("status please"):
+        report = ET.Element("conclusion")
+        report.text = "Query history B"
+        return "Heard thread: " + words + "\n\n" + ET.tostring(report, encoding="unicode")
     return "Heard thread: " + words
 
 

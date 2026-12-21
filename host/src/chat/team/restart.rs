@@ -171,7 +171,7 @@ fn relay(hub: &Hub, entry: &Entry) {
     let sender = sender(&record, asker.as_ref()).to_owned();
     let peer = conversation::get(&hub.store, &entry.bot_id).and_then(|c| c.conversation).and_then(|c| c.peer);
     let outcome = if record.status == RequestStatus::Completed {
-        Ok(hub.store.kv_get(&relaying_key(&entry.id)).unwrap_or_default())
+        Ok(super::conclusion::outward(&hub.store.kv_get(&relaying_key(&entry.id)).unwrap_or_default()))
     } else {
         Err(record.detail.clone().unwrap_or_else(|| "it ended without a reply".to_owned()))
     };

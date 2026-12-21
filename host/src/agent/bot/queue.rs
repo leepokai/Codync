@@ -729,7 +729,7 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
+        self.complete_group(Err(anyhow!("couldn't start: {e:#}")), None);
         let asked = self.note_routine_setup(e);
         if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
@@ -835,7 +835,7 @@ impl Actor {
         Ok(())
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
+    pub(super) fn complete_group(&mut self, result: Result<Option<String>>, explicit: Option<&str>) {
         if let Some(turn) = self.active_group.take() {
             // How far into its chain the turn was, for its conclusion to carry on.
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
@@ -856,7 +856,8 @@ impl Actor {
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
             let report = turn.asked.kind == TurnKind::Report;
-            let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
+            let ended =
+                crate::chat::team::conclusion::Ended { said, explicit, hops, report, card_open, waiting: &waiting };
             let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
                 && crate::chat::team::conclusion::query_ended(
                     &self.hub,
@@ -877,6 +878,11 @@ impl Actor {
                     None => work::ask_chat::unheard(&self.hub, question),
                 }
             }
+            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
+                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
+            } else {
+                result
+            };
             let _ = turn.reply.send(result);
         }
     }

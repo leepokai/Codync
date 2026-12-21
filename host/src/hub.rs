@@ -245,11 +245,11 @@ pub struct Hub {
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
 /// threads skips it, and the others keep it out of the chats they list.
-fn entry_event(e: &Entry) -> Value {
+pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
     if crate::store::is_side_id(&e.bot_id) {
         json!({"type": "threadEntry", "rev": e.rev, "thread": e.bot_id, "entry": e})
     } else {
-        json!({"type": "entry", "rev": e.rev, "entry": e})
+        json!({"type": "entry", "rev": e.rev, "entry": crate::chat::team::conclusion::timeline::wire(store,e)})
     }
 }
 
@@ -665,7 +665,7 @@ impl Hub {
         let _g = self.emit_lock.locked();
         match self.store.insert_entry(lane, kind, turn, data) {
             Ok(e) => {
-                let _ = self.events.send(entry_event(&e));
+                let _ = self.events.send(entry_event(&self.store, &e));
                 Some(e)
             }
             Err(error) => {
@@ -697,7 +697,7 @@ impl Hub {
             let _guard = self.emit_lock.locked();
             let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
             if added {
-                let _ = self.events.send(entry_event(&entry));
+                let _ = self.events.send(entry_event(&self.store, &entry));
             }
             (entry, added)
         };
@@ -719,7 +719,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let (moved, card) = self.store.move_action(change)?;
             if let Some(card) = &card {
-                let _ = self.events.send(entry_event(card));
+                let _ = self.events.send(entry_event(&self.store, card));
             }
             (moved, card)
         };
@@ -760,7 +760,7 @@ impl Hub {
         match self.store.update_entries_kv(entries, delete, &[], put) {
             Ok(updated) => {
                 for e in &updated {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
             }
             Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
@@ -779,7 +779,7 @@ impl Hub {
         match self.store.update_entry_turn(id, turn, data) {
             Ok(e) => {
                 if let Some(e) = &e {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
                 e
             }
@@ -797,7 +797,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let rewound = self.store.rewind_entries(bot, from_seq, from_turn)?;
             for e in &rewound {
-                let _ = self.events.send(entry_event(e));
+                let _ = self.events.send(entry_event(&self.store, e));
             }
             rewound
         };
@@ -818,7 +818,7 @@ impl Hub {
                 return Ok(e);
             }
             let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
-            let _ = self.events.send(entry_event(&e));
+            let _ = self.events.send(entry_event(&self.store, &e));
             (e, waited)
         };
         if waited != e.waits_on_user() {

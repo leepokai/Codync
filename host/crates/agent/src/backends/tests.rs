@@ -173,19 +173,30 @@ fn only_a_missing_registry_build_is_not_on_this_computer() {
     assert_eq!(found, [None, None, Some(vec![true, false]), Some(vec![false])]);
 }
 
-/// Whether a uvx package is in uv's cache isn't known, so it isn't said to be here. A build this computer can't run
-/// downloads nothing: its start says what it needs.
+/// A Python build is on this computer once uv installed it into its build folder (before #762's install, uv's cache
+/// couldn't be read, so it never was). A build this computer can't run downloads nothing: its start says what it needs.
 #[test]
-fn a_uvx_build_is_not_known_to_be_on_this_computer() {
+fn a_uvx_build_is_on_this_computer_once_installed() {
     let dir = TempDir::new();
-    write_cli(&dir.0, "uvx");
+    write_cli(&dir.0, "uv");
     let _path = TestSearchPath::set(dir.0.clone());
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let id = format!("test-{}", uuid::Uuid::new_v4());
     let here = |distribution: Value| {
-        let build = registry::Candidate::Build(json!({"id": "a", "version": "1", "distribution": distribution}));
+        let build = registry::Candidate::Build(json!({"id": id, "version": "1", "distribution": distribution}));
         runtime.block_on(build.on_computer())
     };
-    assert!(!here(json!({"uvx": {"package": "a==1"}})));
+    let uvx = json!({"uvx": {"package": "a==1"}});
+    let before = here(uvx.clone());
+    let folder = crate::setup::get().data_dir.join("agents").join(&id).join("1");
+    let bin = folder.join("bin");
+    std::fs::create_dir_all(&bin).expect("the build's commands folder");
+    std::fs::write(folder.join(".installed"), "a==1").expect("its mark");
+    let incomplete = here(uvx.clone());
+    std::fs::write(bin.join(format!("a{}", std::env::consts::EXE_SUFFIX)), "").expect("the installed command");
+    let installed = here(uvx);
+    let _ = std::fs::remove_dir_all(folder.parent().expect("the agent's folder"));
+    assert_eq!((before, incomplete, installed), (false, false, true));
     assert!(here(json!({"npx": {"package": "a@1"}})), "no Node.js here");
 }
 
@@ -281,6 +292,30 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     registry::set_cache(None);
 }
 
+/// #596: an agent whose CLI is installed but whose adapter needs the Node.js this computer lacks is listed as
+/// installed, with what it lacks instead of how to install it.
+#[cfg(unix)]
+#[test]
+fn an_installed_agent_without_the_node_its_adapter_needs_says_so() {
+    let dir = TempDir::new();
+    for cli in ["pi", "codex"] {
+        write_versioned_cli(&dir.0, cli, "1.0.0");
+    }
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": [{"id": "pi-acp", "distribution": {"npx": {"package": "pi-acp"}}}]})));
+    let listed = list();
+    registry::set_cache(None);
+    let entry = |id: &str| listed.iter().find(|a| a["id"] == id).unwrap();
+    let pi = entry("pi");
+    assert_eq!((&pi["installed"], &pi["available"], &pi["node"]), (&json!(true), &json!(false), &json!("missing")));
+    assert!(pi["installHint"].as_str().unwrap().starts_with("Pi is installed, but it needs Node.js"), "{pi}");
+    // Codex runs on its own CLI through Codync's adapter, with no Node.js.
+    let codex = entry("codex");
+    assert_eq!((&codex["installed"], &codex["available"], &codex["node"]), (&json!(true), &json!(true), &json!(null)));
+    let goose = entry("goose");
+    assert!(goose["installHint"].as_str().unwrap().starts_with("Install"), "one that isn't there: {goose}");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_list_asked_for_during_the_first_registry_download_holds_what_it_adds() {
@@ -361,4 +396,45 @@ async fn codex_signs_in_with_a_device_code_unless_asked_for_the_browser() {
     assert!(browser_login_command("codex").await.expect("a command").ends_with(" login"));
     // An agent with one way to sign in keeps it.
     assert_eq!(browser_login_command("claude").await.expect("a command"), login_command("claude").await.expect("one"));
+}
+
+/// The registry lists Moonshot's archived Kimi CLI as `kimi` and Kimi Code as `kimi-code`. Kimi runs on Kimi Code's
+/// build, is listed once with its description, and an archived `kimi` on the search path counts as no Kimi Code: the
+/// install hint and the build take over, and the launch says why.
+#[tokio::test]
+async fn kimi_runs_kimi_code_never_the_archived_kimi_cli() {
+    let dir = TempDir::new();
+    let _path = TestSearchPath::set(dir.0.clone());
+    let binary = json!({registry::platform().expect("a platform with builds"): {"archive": "x", "cmd": "./kimi"}});
+    let agents = [
+        json!({"id": "kimi", "name": "Kimi CLI (Legacy)", "description": "Archived", "distribution": {"binary": binary}}),
+        json!({"id": "kimi-code", "name": "Kimi Code", "description": "Kimi Code itself",
+            "distribution": {"npx": {"package": "@moonshot-ai/kimi-code@2.10.1", "args": ["acp"]}}}),
+    ];
+    registry::set_cache(Some(json!({"agents": agents})));
+    let not_installed = launch_candidates("kimi");
+    let listed = list();
+    let launcher = dir.0.join(if cfg!(windows) { "kimi.cmd" } else { "kimi" });
+    std::fs::write(&launcher, "#!/usr/bin/python3\nfrom kimi_cli.cli import main\nmain()\n").expect("the old launcher");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).expect("mark it executable");
+    }
+    let archived = (installed("kimi"), launch_candidates_async("kimi").await);
+    registry::set_cache(None);
+
+    let build = |ways: &[registry::Candidate]| match ways {
+        [registry::Candidate::Build(agent)] => agent["id"].as_str().map(str::to_owned),
+        _ => None,
+    };
+    assert_eq!(build(&not_installed.expect("Kimi can start")).as_deref(), Some("kimi-code"));
+    let kimi: Vec<_> = listed.iter().filter(|b| b["name"] == "Kimi Code" || b["id"] == "kimi-code").collect();
+    assert_eq!(kimi.len(), 1, "{kimi:?}");
+    assert_eq!((kimi[0]["id"].as_str(), kimi[0]["description"].as_str()), (Some("kimi"), Some("Kimi Code itself")));
+    let (installed, launch) = archived;
+    let launch = launch.expect("Kimi can start");
+    assert!(!installed, "the archived Kimi CLI isn't Kimi Code");
+    assert_eq!(build(&launch.candidates).as_deref(), Some("kimi-code"));
+    assert_eq!(launch.cli_skipped.map(antigravity::Fallback::as_str), Some("archived"));
 }

@@ -101,9 +101,9 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
     var added by remember { mutableStateOf<String?>(null) }
     // The steps in the rows' new order.
     fun reorderTo(next: List<String>, via: ReorderVia) {
-        val from = next.map(ids::indexOf)
-        ids.clear(); ids += next
-        change(from.map(list::get))
+        val moved = FallbackRowOrder(ids.toList(), list).reordered(next) ?: return
+        ids.clear(); ids += moved.ids
+        change(moved.steps)
         Analytics.capture(AnalyticsEvent.FallbackReordered(via))
     }
     val haptics = LocalHapticFeedback.current
@@ -147,7 +147,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                     val detail = when {
                         c.suggested -> suggested
                         c.unknown -> unknown
-                        chain.any { it.login == c.step.login } -> modelsOf(c.step.login)?.models?.firstOrNull { it.id == c.step.model }?.name ?: default
+                        chain.any { it.login == c.step.login } -> modelsOf(c.step.login)?.models?.firstOrNull { it.id == c.step.model }?.label ?: default
                         else -> null
                     }
                     MenuItem(names[c.step.login].orEmpty(), verbatim = true, detail = detail, enabled = !c.unknown, divider = i == firstOther && i > 0) { add(c.step, open = !c.suggested) }
@@ -174,10 +174,12 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
                         // Lifted by its shadow alone: scaled up, the card around the list would clip its place number.
                         Box(Modifier.graphicsLayer { translationY = reorder.translation(id) }.then(if (lifted) Modifier.shadow(6.dp, RoundedRectangle(14.dp)).background(Palette.surface, RoundedRectangle(14.dp)) else Modifier)) {
                             FallbackRow(state, store, place + 1, fallback, own, taken(head, list, index), bot, running?.sameStep(fallback) == true, added == id,
-                                { change(list.toMutableList().apply { set(index, it) }) }) {
-                                added = null
-                                ids.removeAt(index)
-                                change(list.filterIndexed { i, _ -> i != index })
+                                { if (index in list.indices) change(list.toMutableList().apply { set(index, it) }) }) {
+                                FallbackRowOrder(ids.toList(), list).removing(id)?.let { left ->
+                                    added = null
+                                    ids.clear(); ids += left.ids
+                                    change(left.steps)
+                                }
                             }
                         }
                     }
@@ -196,7 +198,7 @@ private fun taken(head: Fallback, list: List<Fallback>, but: Int): List<Fallback
 /** TalkBack's Move up / Move down: row [id] one place ([by]). */
 private fun shift(ids: List<String>, list: List<Fallback>, id: String, by: Int, reorder: (List<String>, ReorderVia) -> Unit) {
     val at = ids.indexOf(id)
-    if (at + by !in ids.indices || list.size != ids.size) return
+    if (at < 0 || at + by !in ids.indices || list.size != ids.size) return
     reorder(ids.toMutableList().apply { add(at + by, removeAt(at)) }, ReorderVia.Accessibility)
 }
 

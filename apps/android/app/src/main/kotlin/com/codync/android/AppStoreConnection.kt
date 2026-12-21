@@ -48,6 +48,16 @@ suspend fun AppStore.refreshConnection() {
     withTimeoutOrNull(20_000) { state.first { it.actualConnection !is LinkState.Connecting } }
 }
 
+/** Waits until the app is in front, still on account [generation], and the computer is reachable. */
+internal suspend fun AppStore.awaitReachable(generation: Int) {
+    combine(foregroundState, state) { visible, current ->
+        visible && current.generation == generation && current.actualConnection is LinkState.Ready
+    }.first { it }
+}
+
+/** The app is in front and the computer is reachable right now. */
+internal val AppStore.reachable: Boolean get() = foregroundState.value && state.value.actualConnection is LinkState.Ready
+
 fun AppStore.setForeground(active: Boolean) {
     foreground = active
     foregroundState.value = active
@@ -193,6 +203,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             refresh()
             receiveArtifacts(batch)
             receiveNetwork(batch)
+            receiveBotComputers(batch)
             receiveSetups(batch)
             receiveModels(batch)
             receiveThreads(batch)

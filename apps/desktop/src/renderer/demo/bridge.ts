@@ -122,6 +122,8 @@ const bridge: CodyncBridge = {
     supported: false,
     level: async () => 'off',
     setLevel: async () => 'off',
+    blocked: async () => false,
+    openSettings: async () => {},
     show() {},
   },
   island: {

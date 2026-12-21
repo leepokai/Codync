@@ -21,6 +21,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
+    /// notice (error): the bot's sandbox kept the turn from starting, which its Sandbox settings fix.
+    public var sandboxSettings: Bool?
     /// notice: the user started a new session here (the bot's menu or `/new`): a divider, nothing above it reaches the agent.
     public var newSession: Bool?
     /// notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once.
@@ -58,6 +60,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var diffs: [FileDiff]?
     public var locations: [Location]?
     public var options: [PermissionOption]?
+    /// permission: the bot's sandbox asks whether it may connect to a domain that isn't on its allowlist.
+    public var network: NetworkRequest?
     /// Additive notice card (its `status` is a `DecisionStatus`). Permission options retain their existing object format.
     public var decision: Bool?
     public var question: String?
@@ -71,6 +75,9 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again
     /// to the next one: its new card is below.
     public var askedAgain: Bool?
+    /// permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+    /// asks to use this one); nil for an agent's request, and from a host that doesn't say.
+    public var actionKind: String?
     public var command: String?
     public var detail: String?
     public var cwd: String?
@@ -111,8 +118,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var botReply: Bool?
     /// user, in a thread: the level the turn that read it was lowered to (`ask`, `auto`); nil when it wasn't.
     public var held: String?
-    /// notice in a bot's chat: a thread asked the chat something (`ThreadAsk.swift`).
-    public var threadAsk: ThreadAsk?
+    /// notice: what a conversation settled on.
+    public var conclusion: Conclusion?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).
@@ -231,6 +238,17 @@ public extension EntryData {
         guard case let .object(map)? = input, !map.isEmpty else { return nil }
         return map.keys.sorted().map { ($0, map[$0]?.text ?? "") }
     }
+
+    /// The other computer a remote tool's call ran on (`remote_read`, `remote_bash`, … take `computer`), shown beside
+    /// the tool's name; nil for any other call.
+    var remoteComputer: String? {
+        guard tool?.server == "remote", case let .object(map)? = input, let name = map["computer"]?.string else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// An approval card asking to let another computer's bot use this computer (`remoteGrant`).
+    var isGrantRequest: Bool { actionKind == "remoteGrant" }
 }
 
 /// A memory line from an older host, known only to keep it out of the chat.

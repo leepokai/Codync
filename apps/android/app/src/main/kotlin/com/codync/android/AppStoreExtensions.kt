@@ -43,7 +43,8 @@ internal fun AppStore.setupTerminal(owner: String, backend: String, step: String
                     method?.let { put("method", it) }; loginProfile?.let { put("loginProfile", it) }; put("cols", cols); put("rows", rows) }, 300_000)
                 return response.jsonObject.getValue("term").jsonPrimitive.content
             }
-            override suspend fun awaitActive() { foregroundState.first { it } }
+            override suspend fun awaitActive() = awaitReachable(generation)
+            override fun reachable() = this@setupTerminal.reachable
             override fun output(term: String): Flow<TerminalEvent> = flow {
                 val active = connection()
                 emitAll(active.subscribe("term", body("term" to term)).map(TerminalEvent::decode))
@@ -147,11 +148,7 @@ suspend fun AppStore.composioApps(search: String, cursor: String?): ComposioApps
 internal fun AppStore.appConnection(owner: String, slug: String, resumeId: String? = null): AppConnectionSession = appConnections.getOrPut(owner) {
     val generation = state.value.generation
     val transport = object : AppConnectionTransport {
-        override suspend fun awaitActive() {
-            combine(foregroundState, state) { visible, current ->
-                visible && current.generation == generation && current.actualConnection is LinkState.Ready
-            }.first { it }
-        }
+        override suspend fun awaitActive() = awaitReachable(generation)
         override suspend fun start(): ComposioConnect {
             val response = hostQuery("composioConnect", body("toolkit" to slug), 60_000, generation)
             return WireJson.decodeFromJsonElement(response)

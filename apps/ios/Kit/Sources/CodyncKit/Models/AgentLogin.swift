@@ -87,8 +87,13 @@ public extension Backend {
         }
     }
 
-    /// The logins a step can run on: the computer's own (nil, first) and the login profiles that are signed in.
-    var stepLogins: [String?] { [nil] + (loginProfiles ?? []).filter(\.signedIn).map(\.id) }
+    /// Whether the default login (the one the computer already has) is there to run on, so the agent pickers list it: the
+    /// host says; an older one doesn't, so any not known to be signed out is.
+    var hasDefaultLogin: Bool { defaultLogin ?? (signedIn != false) }
+
+    /// The logins a step can run on: the computer's own while it's there (nil, first) and the login profiles that are
+    /// signed in. Empty: nothing to run the agent on, so no picker lists it.
+    var stepLogins: [String?] { (hasDefaultLogin ? [nil] : []) + (loginProfiles ?? []).filter(\.signedIn).map(\.id) }
 
     /// The logins the chain (`taken`) doesn't have yet. A login it has comes again only on another model.
     func freeLogins(taken: [AgentLogin]) -> [String?] {
@@ -98,15 +103,7 @@ public extension Backend {
     /// The fallbacks the editor's + suggests first when this is the chain's own agent: its other signed-in logins the
     /// chain doesn't have (`taken`). Another login of the same agent picks up the same session, so nothing is lost.
     func suggestedLogins(taken: [AgentLogin]) -> [String?] {
-        guard available else { return [] }
-        return freeLogins(taken: taken).filter { $0 != nil || signedIn != false }
-    }
-
-    /// The logins a chat's box can switch to (the desktop's `readySeats`): a default login still waiting on a sign-in is
-    /// left out, unless it's the one in use. Nil: the usual ones.
-    func readyLogins(on: AgentLogin) -> [String?]? {
-        guard signedIn == false, on != AgentLogin(backend: id) else { return nil }
-        return loginProfileChoices(picked: on.backend == id ? on.loginProfile : nil).map(\.id)
+        available ? freeLogins(taken: taken) : []
     }
 
     /// The logins `step` can pick on this agent: every signed-in one (one the chain has, on another model), and its own,
@@ -134,11 +131,13 @@ public struct LoginSeat: Hashable, Sendable, Identifiable {
 
 public extension Backend {
     /// This agent once per login, named after `label`: its default login, then its login profiles. `logins`: the ones
-    /// that can be picked (nil: the default login), when not all can; by default the default login and the signed-in
-    /// profiles, with the one `on` is on. The default login is named only beside login profiles.
+    /// that can be picked (nil: the default login), when not all can; by default the default login while it's there
+    /// (`hasDefaultLogin`) and the signed-in profiles, with the one `on` is on. An agent without a login has no row:
+    /// Extensions lists it, to sign in to. The default login is named only beside login profiles.
     func loginSeats(label: String, on: AgentLogin, logins: [String?]? = nil) -> [LoginSeat] {
         let current = on.backend == id ? on.loginProfile : nil
-        let ids: [String?] = logins ?? [nil] + loginProfileChoices(picked: current).map(\.id)
+        let own: [String?] = hasDefaultLogin || on == AgentLogin(backend: id) ? [nil] : []
+        let ids: [String?] = logins ?? own + loginProfileChoices(picked: current).map(\.id)
         return ids.map { profile in
             LoginSeat(login: AgentLogin(backend: id, loginProfile: profile), agent: label, account: loginName(profile))
         }
@@ -197,7 +196,7 @@ public extension BotFallback {
     /// models already isn't offered; one whose list hasn't come comes last.
     static func addChoices(_ backends: [Backend], head: BotFallback, taken: [BotFallback], models: (AgentLogin) -> AgentModels?) -> [FallbackChoice] {
         let logins = taken.map(\.login)
-        let own = backends.first { $0.id == head.backend && $0.id != "custom" && $0.isEnabled }
+        let own = backends.find { $0.id == head.backend && $0.id != "custom" && $0.isEnabled }
         let suggested = (own?.suggestedLogins(taken: logins) ?? []).map {
             FallbackChoice(step: BotFallback(backend: head.backend, loginProfile: $0, model: head.model, modelOptions: head.modelOptions), suggested: true, unknown: false)
         }

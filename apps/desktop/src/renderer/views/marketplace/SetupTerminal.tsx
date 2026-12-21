@@ -5,6 +5,7 @@ import { SheetPage } from '../../components/Overlay'
 import { HStack, Spacer } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { trackSetupTerminalFailure } from '../../store/analytics'
 import { useHostTerminal } from '../../components/use-host-terminal'
 import { useApp, useStore } from '../../store/context'
 import type { Backend } from '@shared/models'
@@ -35,6 +36,7 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
     // Leaving the screen ends whatever is still running.
     closeOnLeave: true,
     onExit: () => void store.refreshBackends(),
+    onFailure: trackSetupTerminalFailure,
   })
 
   const title = method?.name ?? `Sign in to ${backend.name}`

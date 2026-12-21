@@ -12,6 +12,9 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.*
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 @Serializable data class AgentBackend(val id: String, val name: String, val installed: Boolean = false,
     val available: Boolean = false, val description: String? = null, val installHint: String = "",
@@ -35,13 +38,26 @@ import kotlinx.serialization.json.*
     /** Offered for new picks on this computer (`setAgentEnabled`). True from older hosts, which offer every agent. */
     val enabled: Boolean = true,
     /** Codync installed part of this agent itself and can uninstall it (`uninstallAgent`). False on older hosts. */
-    val uninstallable: Boolean = false) {
+    val uninstallable: Boolean = false,
+    /** Whether the computer's own login of it is there to run on (`hasDefaultLogin`); null from older hosts. */
+    val defaultLogin: Boolean? = null) {
     /** Offered for new picks: a host that doesn't say (an older one) offers every agent. */
     val isEnabled: Boolean get() = enabled
     /** Codync can uninstall what it installed for this agent on this computer. */
     val canUninstall: Boolean get() = uninstallable
+    /** Whether the default login (the one the computer already has) is there to run on, so the agent pickers list it:
+     *  the host says; an older one doesn't, so any not known to be signed out is. */
+    val hasDefaultLogin: Boolean get() = defaultLogin ?: (signedIn != false)
     /** Runs on Node.js and the computer has none yet. */
     val needsNode: Boolean get() = node == "missing"
+    /** The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does. */
+    val pickerName: String get() = when {
+        available -> name
+        !installed && curated -> "$name (not installed)"
+        needsNode -> "$name (needs Node.js)"
+        installed -> "$name (can't run yet)"
+        else -> "$name (not installed)"
+    }
     /** Its login profiles sign in through the agent, in a browser on the computer: no terminal opens. */
     val signsInBrowser: Boolean get() = loginProfileSignIn == "browser"
 }
@@ -106,7 +122,10 @@ sealed interface TerminalEvent {
 
 interface SetupTerminalTransport {
     suspend fun setup(cols: Int, rows: Int): String
+    /** Waits until the app is in front and the computer is reachable. */
     suspend fun awaitActive() {}
+    /** The computer is reachable right now: only a failure while it is counts toward giving up. */
+    fun reachable(): Boolean = true
     fun output(term: String): Flow<TerminalEvent>
     suspend fun input(term: String, bytes: ByteArray)
     suspend fun resize(term: String, cols: Int, rows: Int)
@@ -118,7 +137,40 @@ interface TerminalSink {
     fun input(enabled: Boolean)
 }
 /** Why a setup terminal gave up (analytics `setup_terminal_failed`). */
-enum class SetupTerminalFailure(val wire: String) { Start("start"), Reconnect("reconnect"), Gone("gone"), Input("input") }
+enum class SetupTerminalFailure(val wire: String) {
+    /** It didn't start and the computer didn't answer. */
+    Start("start"),
+    /** The computer answered the start with a refusal. */
+    Refused("refused"),
+    /** The computer's Codync is too old for this start (an unknown method or step, or a channel too old to name its version). */
+    OutdatedHost("outdated_host"),
+    Reconnect("reconnect"), Gone("gone"), Input("input");
+    companion object {
+        /** Why a start failed (iOS `SetupTerminalFailure.start(after:)`). */
+        fun ofStart(error: Throwable): SetupTerminalFailure = when {
+            error !is HostError -> Start
+            error.status == 404 || error.message.startsWith("`step` is") -> OutdatedHost
+            // Only a host too old to name its version asks for its own update, whatever this app is.
+            error is VersionRefused && error.refusal.mismatch("") is VersionMismatch.UpdateHost -> OutdatedHost
+            else -> Refused
+        }
+    }
+}
+/**
+ * How long a setup terminal keeps reattaching (iOS `ReconnectBudget`): it gives up only once its failed attempts have taken
+ * [limit] while the computer was reachable. Time away (the app in the background, the computer offline) never counts, any
+ * output starts it over, and one attempt counts for [perAttempt] at most: a stream that stayed open for minutes and then
+ * dropped is one failure, not minutes of them.
+ */
+class ReconnectBudget(private val limit: Duration = 30.seconds, private val perAttempt: Duration = 5.seconds) {
+    private var spent = Duration.ZERO
+    fun reset() { spent = Duration.ZERO }
+    /** One failed attempt that took [elapsed] (with its wait before the next); true once it is time to give up. */
+    fun failed(elapsed: Duration, reachable: Boolean): Boolean {
+        if (reachable) spent += minOf(elapsed, perAttempt)
+        return spent >= limit
+    }
+}
 /**
  * [link]: the sign-in link the output printed last, for Copy link. [term]: the terminal it attached to, once the computer
  * answered. [latest]: what it printed last, for a one-line status; empty until it printed anything past its command line.
@@ -131,7 +183,9 @@ data class SetupTerminalState(val starting: Boolean = true, val connected: Boole
  * Screen ownership and account ownership are separate: leaving closes the PTY, rotation replays it. [keepsRunning]: an
  * install, which runs on the computer on its own, so leaving only stops watching it (its Stop closes it on purpose).
  */
-class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupTerminalTransport, private val keepsRunning: Boolean = false) {
+class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupTerminalTransport, private val keepsRunning: Boolean = false,
+    private val clock: TimeSource = TimeSource.Monotonic) {
+    private val retryDelay = 1.seconds
     private val job = SupervisorJob(parent.coroutineContext[Job])
     private val scope = CoroutineScope(parent.coroutineContext + job)
     private val mutableState = MutableStateFlow(SetupTerminalState())
@@ -181,9 +235,10 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
             // Account retirement also owns cleanup, before its channel is removed.
             awaitCancellation()
         } catch (cancelled: CancellationException) { started.cancel(); throw cancelled }
-        catch (_: Exception) {
+        catch (error: Exception) {
             started.completeExceptionally(IOException("Couldn't start agent setup. Check the computer and try again."))
-            mutableState.update { it.copy(starting = false, error = "Couldn't start agent setup. Check the computer and try again.", failure = SetupTerminalFailure.Start) }
+            mutableState.update { it.copy(starting = false, error = "Couldn't start agent setup. Check the computer and try again.",
+                failure = SetupTerminalFailure.ofStart(error)) }
         } finally {
             job.cancel()
             commands.close()
@@ -197,34 +252,36 @@ class SetupTerminalSession(parent: CoroutineScope, private val transport: SetupT
         outputJob = scope.launch {
             val id = try { started.await() } catch (cancelled: CancellationException) { throw cancelled }
                 catch (_: Exception) { return@launch }
-            var attempts = 0
+            val budget = ReconnectBudget()
             while (!closed) {
+                transport.awaitActive()
+                val attempt = clock.markNow()
                 try {
-                    transport.awaitActive()
                     target.reset(); recent = ""; target.input(!inputFailed && state.value.exitCode == null)
                     // A size that didn't reach the computer while it was away goes now.
                     commands.trySend(null)
                     mutableState.update { it.copy(connected = true, error = if (inputFailed) it.error else null) }
                     transport.output(id).collect { event ->
-                        attempts = 0
+                        budget.reset()
                         when (event) {
                             is TerminalEvent.Output -> { target.write(event.bytes); read(event.bytes) }
                             is TerminalEvent.Exit -> { target.input(false); mutableState.update { it.copy(exitCode = event.code, connected = false) } }
                         }
                     }
                     if (state.value.exitCode != null) return@launch
-                    throw IOException("Terminal stream ended.")
+                    // Ended with no exit code: the connection under it changed (the app left, a new route). Not a failure.
+                    target.input(false); mutableState.update { it.copy(connected = false) }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (error: Exception) {
                     target.input(false); mutableState.update { it.copy(connected = false) }
                     val gone = error is HostError && error.status == 404
-                    if (gone || ++attempts > 5) {
+                    if (gone || budget.failed(attempt.elapsedNow() + retryDelay, transport.reachable())) {
                         mutableState.update { it.copy(error = "This setup terminal is unavailable. Go back and check the agent again.",
                             failure = if (gone) SetupTerminalFailure.Gone else SetupTerminalFailure.Reconnect) }
                         return@launch
                     }
                 }
-                delay(1_000)
+                delay(retryDelay)
             }
         }
     }

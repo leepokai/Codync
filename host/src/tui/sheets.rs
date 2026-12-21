@@ -18,6 +18,7 @@ mod login_keys_view;
 mod market_view;
 mod memory_import_view;
 mod memory_view;
+mod other_computers_view;
 pub use all_work_view::draw as all_work;
 pub use computer_view::draw as computer;
 pub use details_view::draw as details;

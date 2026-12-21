@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-/// Said with another bot's answer in the thread.
-const REPLIED: &str = "This is another bot's answer to the request you sent with message_bot from here, not the \
-    user's words. Go on with your work with it; your last message is again what it came to.";
+/// Said with another bot's or thread's answer in the thread.
+const REPLIED: &str = "This is the answer to a message you sent from here (message_bot, or tell_thread to another \
+    thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
 
 /// Told to a thread whose agent can't work as carefully as another bot's answer needs.
 const CANT_HOLD: &str = "An answer to the request you sent with message_bot came, but your agent has no mode careful \
@@ -83,10 +83,21 @@ pub fn may_ask(cfg: &BotConfig) -> bool {
 /// The thread `turn` is, to ask another bot from. None for a bot's chat or a group chat.
 pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
     let cfg = hub.store.bot(turn).ok()??.config;
-    if !may_ask(&cfg) {
-        return None;
+    may_ask(&cfg).then(|| named(hub, &cfg)).flatten()
+}
+
+/// Names the thread `author` on the message `data` it wrote in a conversation (`data.fromThread`): no client lists a
+/// thread among the bots. Nothing for a bot.
+pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
+    let cfg = hub.store.bot(author).ok().flatten().map(|row| row.config);
+    if let Some(thread) = cfg.filter(|cfg| cfg.is_thread() && !cfg.is_group_chat()).and_then(|cfg| named(hub, &cfg)) {
+        data[super::peer::FROM] = serde_json::json!(thread);
     }
-    let task = super::task_of(&hub.store, &cfg)?;
+}
+
+/// The thread `cfg` as a message names it.
+fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
+    let task = super::task_of(&hub.store, cfg)?;
     Some(Asker {
         to_chat: !task.source.is_user(),
         app: task.started_by.as_ref().map(super::peer::app),
@@ -94,6 +105,19 @@ pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
         title: task.title,
         bot_id: cfg.owner().to_owned(),
     })
+}
+
+/// Routine run `task_id` of `bot_id` as the thread that asked: what a request a host before 2.64.3 left open names
+/// (`request.run`). A run's answer goes to its bot's chat when the run can't take it.
+pub fn of_run(hub: &Hub, bot_id: &str, task_id: &str) -> Asker {
+    let title = tasks::load(&hub.store, bot_id).into_iter().find(|t| t.id == task_id).map(|t| t.title);
+    Asker {
+        task_id: task_id.to_owned(),
+        title: title.unwrap_or_default(),
+        bot_id: bot_id.to_owned(),
+        app: None,
+        to_chat: true,
+    }
 }
 
 /// `thread` sent `request`, which it waits for the answer to. Called before the request can be answered, so an answer
@@ -145,6 +169,7 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
         if let Some(thread) = &thread {
             closed(hub, thread, request);
         }
+        Ok(())
     };
     let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(hold.carried), outcome);
@@ -376,7 +401,7 @@ mod tests {
             ended: Ended::Refuse,
             hold: Hold::message(Access::Ask),
         };
-        tell::tell_closing(&hub, "b1", "a", &words, || {}).expect("told");
+        tell::tell_closing(&hub, "b1", "a", &words, || Ok(())).expect("told");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
         assert!(docs.relayed.is_empty(), "{:?}", docs.relayed);
         let posted = hub.store.history("thread-1", i64::MAX, 5).expect("read");

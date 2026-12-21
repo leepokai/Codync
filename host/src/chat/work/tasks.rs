@@ -4,6 +4,7 @@ use super::dispatch::{self, Standing, Wait};
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
+use crate::chat::team::RequestStatus;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
@@ -212,6 +213,10 @@ pub struct Setup {
     /// `place`); none: the bot's worktree mode decides (`worktree::wanted`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceChoice>,
+    /// A folder on another computer it works in with the remote tools (`crate::remote_work::folder`); its thread
+    /// still runs here, in `cwd` or the bot's folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<crate::remote_work::folder::RemoteFolder>,
 }
 
 /// A model with its own settings (`BotConfig::model`, `model_options`): they go together, as in a bot's setup.
@@ -487,14 +492,9 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// Messages its thread sent to other threads (`peer`), which the user's limit counts.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub messaged: u32,
-}
-
-#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if takes a reference")]
-fn is_zero(n: &u32) -> bool {
-    *n == 0
+    /// Its capsule in the bot's chat (`dispatch::begin`), which follows its status ([`change`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capsule: Option<String>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -598,7 +598,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
-            messaged: 0,
+            capsule: None,
         }
     }
 
@@ -705,9 +705,33 @@ pub fn setups(store: &Store) -> Vec<(String, String)> {
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let _g = hub.work.boxes.locked();
+    change_held(hub, bot, change)
+}
+
+/// [`change`] for a caller that holds the box's lock.
+pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let mut tasks = load(&hub.store, bot);
+    let before: HashMap<String, Status> = tasks.iter().map(|t| (t.id.clone(), t.status)).collect();
     let out = change(&mut tasks)?;
+    let mut moved = Vec::new();
+    for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
+        let Some(capsule) = task.capsule.clone() else { continue };
+        // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
+        if task.status == Status::Waiting {
+            task.capsule = None;
+        }
+        moved.push((capsule, task.status));
+    }
     hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;
+    for (capsule, status) in moved {
+        let status = match status {
+            Status::Working | Status::NeedsYou => RequestStatus::Sent,
+            Status::Done => RequestStatus::Completed,
+            Status::Failed => RequestStatus::Failed,
+            Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
+        };
+        crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
+    }
     Ok(out)
 }
 
@@ -817,14 +841,7 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     let tasks = load(&hub.store, &cfg.id);
     let mut waits: HashMap<String, Wait> = HashMap::new();
     if tasks.iter().any(|i| i.status == Status::Waiting) {
-        let capacity = dispatch::capacity(hub, cfg, &tasks, None);
-        let standings = dispatch::standings(
-            &tasks,
-            &capacity,
-            |thread| dispatch::thread_state(hub, thread, None),
-            |task| dispatch::held(hub, task),
-        );
-        waits.extend(standings.into_iter().map(|(id, standing)| {
+        waits.extend(dispatch::standings_now(hub, cfg, &tasks).into_iter().map(|(id, standing)| {
             let wait = match standing {
                 Standing::Wait(wait) => wait,
                 // About to start, or to be taken.
@@ -1072,6 +1089,10 @@ pub(super) fn row(
         "seat": seat,
         "origin": task.source.origin(),
     });
+    // A folder on another computer it works in with the remote tools (`remote_work::folder`).
+    if let Some(remote) = &task.setup.remote {
+        row["remote"] = json!(remote);
+    }
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();
         // The folder Codync made for a thread without a bot: clients name it "Own folder" and list such threads together.
@@ -1199,6 +1220,25 @@ pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotSt
 /// Whether thread `thread` (of bot `bot`) works on a task now.
 pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
     of_thread(&load(store, bot), thread).is_some()
+}
+
+/// Whether any of bot `bot`'s threads works on a task now.
+pub fn threads_working(store: &Store, bot: &str) -> bool {
+    working(&load(store, bot)) > 0
+}
+
+/// How the last task thread `thread` (of bot `bot`) worked on ended, for analytics: `done`, `stopped`, or `failed`
+/// with what kept it from finishing (`failed_restart`). None while it still works on one, or never did.
+pub fn thread_ended_by(store: &Store, bot: &str, thread: &str) -> Option<String> {
+    let tasks = load(store, bot);
+    let last = tasks.iter().filter(|t| t.thread.as_deref() == Some(thread)).max_by_key(|t| t.ended_at.unwrap_or(0))?;
+    match (last.status, last.failure) {
+        (Status::Done, _) => Some("done".into()),
+        (Status::Stopped, _) => Some("stopped".into()),
+        (Status::Failed, Some(failure)) => Some(format!("failed_{}", serde_json::to_value(failure).ok()?.as_str()?)),
+        (Status::Failed, None) => Some("failed".into()),
+        (Status::Waiting | Status::Working | Status::NeedsYou, _) => None,
+    }
 }
 
 /// The thread bots that work on a task now, on the whole computer.

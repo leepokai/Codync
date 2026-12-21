@@ -4,179 +4,94 @@ name: Desktop e2e
 # (docs/guides/test-stack.md#in-ci): the host this commit builds, the stand-in agent CLIs, no window on
 # the screen. Nightly on dev, by hand, and on PRs that change the desktop app or the host: after-code-change runs only a change's own specs
 # locally, so the whole suite has to meet it here. A PR into dev runs it on Linux; release PRs into main, the nightly and
-# manual runs on macOS (docs/guides/test-stack.md#macos-only-on-release-pull-requests).
+# manual runs on macOS (docs/guides/test-stack.md#macos-only-on-release-pull-requests). Windows runs beside them on
+# release PRs, the nightly and manual runs, and on a PR into dev that touches Windows (the `windows` job below).
+# Each OS is one call of desktop-e2e-platform.yml.
 on:
   schedule:
     - cron: "0 19 * * *" # 03:00 in Taiwan; schedules run from the default branch, so the job checks out dev
   workflow_dispatch:
+    inputs:
+      windows_only:
+        description: Run only the Windows jobs (skips macOS).
+        type: boolean
+        default: false
   pull_request:
-    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs"]
+    # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
 
-# A newer push to the same PR supersedes the run in progress.
+# A newer push to the same PR supersedes the run in progress; another label's run (which runs nothing) has a group of its
+# own, so it never cancels one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  # The host is built once (about 6 minutes on a warm cache) and handed to every shard, so the
-  # shards, which need a runner each, spend their time on the specs.
-  host:
-    runs-on: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
-    timeout-minutes: 30
-    # The commit built, so the shards test the same one even when dev moves on during the build, and the OS it was
-    # built on, which the shards run on and are named after.
-    outputs:
-      sha: ${{ steps.commit.outputs.sha }}
-      os: ${{ runner.os }}
-      jobs: ${{ steps.jobs.outputs.jobs }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2 # The merge commit's base, which the burn-in compares with.
-          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
-      - id: commit
-        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      # The suite's two shards, and on a pull request into dev that changes specs, jobs that burn those in.
-      - name: Plan the shards and the burn-in
-        id: jobs
-        env:
-          BURN_IN: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && '1' || '' }}
-        run: node tools/ci-burn-in.mjs desktop --shards 2 ${BURN_IN:+--burn-in}
-      - name: Install Rust (rust-toolchain.toml)
-        working-directory: host
-        run: rustup toolchain install
-      # Restored from the cache rust-cache.yml saves on dev; pull requests only read it, so they don't
-      # crowd the repository's 10 GB of caches with a copy each.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: host
-          shared-key: desktop-e2e-host
-          save-if: ${{ github.event_name != 'pull_request' }}
-      # Built before the sandbox starts, so its 30-second start wait never includes the compile.
-      - name: Build the host
-        run: tools/ci-desktop-host.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-e2e-host
-          path: apps/desktop/build/native/codync-host
-          if-no-files-found: error
-          # A shard re-run ("Re-run failed jobs") downloads it again without rebuilding.
-          retention-days: 7
+  # The pull request's final run decides whether the jobs run now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
 
-  # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does. A burn-in job
-  # (docs/guides/test-stack.md#burn-in) is one more, which runs only the specs the pull request changed.
-  e2e:
-    # "Desktop Linux · 1 of 2", "Desktop macOS · 1 of 2" or "Desktop Linux · burn-in 1 of 1" on the checks page.
-    name: Desktop ${{ needs.host.outputs.os }} · ${{ matrix.name }}
-    needs: host
-    runs-on: ${{ needs.host.outputs.os == 'Linux' && 'ubuntu-24.04' || 'macos-26' }}
-    # A burn-in stops itself after 45 minutes of tests (tools/ci-burn-in.mjs), so its summary is written.
-    timeout-minutes: ${{ matrix.burnIn && 60 || 45 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.host.outputs.jobs) }}
-    env:
-      # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run, attempt and shard,
-      # so a re-run never takes over an old account that --prune may delete.
-      CHECKOUT: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}
-      # Fork and Dependabot runs get no secrets: their sandbox is in no account, and the specs that need one skip
-      # themselves. The key itself goes only to the two steps that use it.
-      ACCOUNT: ${{ secrets.CODYNC_CLERK_SECRET_KEY != '' }}
-    defaults:
-      run:
-        working-directory: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.id }}/apps/desktop
+  # Linux for a PR into dev, macOS for the rest.
+  desktop:
+    needs: final
+    if: ${{ needs.final.outputs.run == 'true' && !inputs.windows_only }}
+    uses: ./.github/workflows/desktop-e2e-platform.yml
+    with:
+      runner: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
+      shards: 2
+      burn-in: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+    secrets:
+      CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+
+  # Whether Windows runs: always, but on a PR into dev only when it touches what behaves differently there: what
+  # after-code-change's full tier names for Linux and Windows (tools/after-code-change/plan.mjs: the desktop main process
+  # and preload, its packaging, the host's service, screen and shell), the host's binaries and the app's host check,
+  # the cua-driver native-host.mjs bundles, the sandbox these specs run on, a file named for Windows, or Windows-only
+  # code (docs/guides/test-stack.md#windows-in-ci).
+  scope:
+    needs: final
+    if: needs.final.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.scope.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
         with:
           persist-credentials: false
-          ref: ${{ needs.host.outputs.sha }}
-          path: ${{ env.CHECKOUT }}
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: ${{ env.CHECKOUT }}/apps/desktop/package-lock.json
-      # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
-      - run: npm ci || npm ci
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-e2e-host
-          path: ${{ runner.temp }}/host
-      - name: Use the built host
-        run: |
-          chmod +x "$RUNNER_TEMP/host/codync-host"
-          echo "CODYNC_HOST_BIN=$RUNNER_TEMP/host/codync-host" >> "$GITHUB_ENV"
-      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs.
-      - name: A display (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          Xvfb :99 -screen 0 1920x1080x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
-          echo DISPLAY=:99 >> "$GITHUB_ENV"
-      # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
-      - name: Start the sandbox
+          fetch-depth: 2 # The merge commit's base, which the change is compared with.
+      - id: scope
         env:
-          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+          INTO_DEV: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' }}
+          PATHS: '^(apps/desktop/src/(main|preload)/|apps/desktop/src/shared/host-|apps/desktop/(electron-builder[^/]*|package(-lock)?\.json|native/|resources/)|apps/desktop/tools/(dev|native-host)\.mjs$|apps/desktop/e2e/(sandbox\.ts$|own-host/|playwright)|host/src/(service|screen|bin)/|host/crates/(computer|screen-protocol)/|host/crates/agent/src/shell\.rs$|\.github/workflows/desktop-e2e|tools/ci-desktop-host|packaging/cua-driver/)|^(apps/desktop|host)/.*windows'
+          CODE: '^[+-].*(cfg\(windows\)|target_os = "windows"|win32|isWindows)'
         run: |
-          npm run dev -- --sandbox --cdp ${CODYNC_CLERK_SECRET_KEY:+--cloud} > "$RUNNER_TEMP/sandbox.log" 2>&1 &
-          for _ in $(seq 1 150); do
-            cdp=$(grep -o 'DevTools protocol *127.0.0.1:[0-9]*' "$RUNNER_TEMP/sandbox.log" | grep -o '[0-9]*$' || true)
-            if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then
-              exit 0
-            fi
-            sleep 2 # sleep-ok: the poll interval of this loop, which exits the moment the DevTools port answers.
-          done
-          cat "$RUNNER_TEMP/sandbox.log"
-          exit 1
-      # Each Playwright run also writes a JSON report, which the Summary step turns into the failed tests' list.
-      # Not on a burn-in: the suite's shards check the same sign-in, and its one run would count among the burned-in ones.
-      - name: The app is signed into the test account
-        if: env.ACCOUNT == 'true' && !matrix.burnIn
-        run: npm run e2e -- signed-in.spec.ts --reporter=list,json
-        env:
-          CODYNC_E2E_ACCOUNT: 1
-          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-signed-in.json
-      - name: Run the specs
-        run: |
-          read -ra args <<< "$ARGS"
-          npm run e2e -- "${args[@]}" --reporter=list,html,json
-        env:
-          ARGS: ${{ matrix.args }}
-          # On a burn-in only: the app's slowdowns its repeats take in turn. A race shows only at some speeds (the old
-          # fallback-reorder.spec.ts failed at 1 to 2.5 times and never at 3, 4 or 6), so one rate would miss it.
-          CODYNC_E2E_CPU_THROTTLE: ${{ matrix.burnIn && '1,1.5,2,2.5,4' || '' }}
-          PLAYWRIGHT_HTML_OPEN: never
-          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
-          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-shard.json
-      # The failed tests on the checks page, without opening the log; also when the sandbox never started.
-      - name: Summary
-        if: always()
-        env:
-          TITLE: Desktop ${{ runner.os }} · ${{ matrix.name }}
-          JOB_STATUS: ${{ job.status }}
-          BURN_IN: ${{ matrix.burnIn && '1' || '' }}
-        run: node ../../tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --playwright "$RUNNER_TEMP/e2e-signed-in.json" "$RUNNER_TEMP/e2e-shard.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Logs
-        if: failure()
-        run: |
-          mkdir -p test-results; cp "$RUNNER_TEMP/sandbox.log" ~/.codync-dev-*/host.log test-results/ || true
-          cat "$RUNNER_TEMP/sandbox.log"; tail -200 ~/.codync-dev-*/host.log
-      # Also when a spec only passed on its retry: its failed attempt left a trace (retain-on-failure).
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() || hashFiles(format('{0}/apps/desktop/test-results/**/trace.zip', env.CHECKOUT)) != ''
-        with:
-          name: desktop-e2e-report-${{ matrix.id }}
-          path: |
-            ${{ env.CHECKOUT }}/apps/desktop/playwright-report
-            ${{ env.CHECKOUT }}/apps/desktop/test-results
-          retention-days: 14
-      - name: Delete the test account
-        if: always() && env.ACCOUNT == 'true'
-        env:
-          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
-        run: node tools/ci-account-cleanup.mjs "$CHECKOUT"
+          windows=true
+          if [ "$INTO_DEV" = true ]; then
+            git diff --name-only HEAD^1 HEAD > "$RUNNER_TEMP/files"
+            git diff HEAD^1 HEAD -- host apps/desktop > "$RUNNER_TEMP/diff"
+            if ! grep -qiE "$PATHS" "$RUNNER_TEMP/files" && ! grep -qE "$CODE" "$RUNNER_TEMP/diff"; then windows=false; fi
+          fi
+          echo "windows=$windows" | tee -a "$GITHUB_OUTPUT"
+
+  windows:
+    needs: scope
+    if: needs.scope.outputs.windows == 'true'
+    uses: ./.github/workflows/desktop-e2e-platform.yml
+    with:
+      runner: windows-latest
+      # Three shards: a Windows runner takes longer over the suite than Linux and macOS ones.
+      shards: 3
+      own-host: true
+      tag: w
+    secrets:
+      CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}

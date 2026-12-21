@@ -57,8 +57,6 @@ enum Answer {
     Superseded,
     /// The plan thread was stopped.
     Stopped,
-    /// The host restarted while the card waited.
-    Restart,
 }
 
 /// How work started (`plan_work_started`'s `via`).
@@ -204,7 +202,7 @@ fn claim(hub: &Hub, bot: &str, task_id: &str, from: Option<&str>, to: Option<&st
 fn answer_open(hub: &Arc<Hub>, card: &Entry, choice: &str) -> Result<Value> {
     let cfg = hub.store.bot(&card.bot_id)?.filter(|r| !r.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let mut data = card.data.clone();
-    decision::mark_answered(&mut data, choice, None);
+    decision::mark_answered(&mut data, choice);
     hub.set_entry(&card.id, &data);
     if choice != OPEN {
         return Ok(json!({"choice": choice}));
@@ -226,7 +224,7 @@ fn answer_open(hub: &Arc<Hub>, card: &Entry, choice: &str) -> Result<Value> {
 fn close(hub: &Hub, bot: &str, task_id: &str, card: &Entry, choice: Option<&str>) {
     let mut data = card.data.clone();
     match choice {
-        Some(choice) => decision::mark_answered(&mut data, choice, None),
+        Some(choice) => decision::mark_answered(&mut data, choice),
         None => decision::mark_expired(&mut data, "the plan moved on"),
     }
     hub.set_entry(&card.id, &data);
@@ -248,11 +246,6 @@ fn close(hub: &Hub, bot: &str, task_id: &str, card: &Entry, choice: Option<&str>
 fn captured(hub: &Hub, outcome: Answer) {
     let properties = json!({"outcome": outcome});
     analytics::capture(hub, Event::PlanWorkAnswered, properties.as_object().cloned().unwrap_or_default());
-}
-
-/// A start card was waiting when the host restarted: it expired (`Store::expire_pending`).
-pub fn expired_by_restart(hub: &Hub) {
-    captured(hub, Answer::Restart);
 }
 
 /// A new save of plan `task_id` ends its open start card `card`, which named the version before.

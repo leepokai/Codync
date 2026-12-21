@@ -1,0 +1,266 @@
+name: Desktop e2e on one OS
+
+# The desktop Playwright suite on one OS, called by desktop-e2e.yml (which says when each OS runs:
+# docs/guides/test-stack.md#in-ci): the host this commit builds, built once and handed to every shard, each shard
+# with its own headless sandbox, as `after-code-change` runs it. On Windows, also the host replacement no sandbox can
+# reach (e2e/own-host/).
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: The runner every job runs on (ubuntu-24.04, macos-26, windows-latest).
+        type: string
+        required: true
+      shards:
+        description: How many shards the suite splits into.
+        type: number
+        required: true
+      burn-in:
+        description: Also burn in the specs the pull request changed (docs/guides/test-stack.md#burn-in).
+        type: boolean
+        default: false
+      own-host:
+        description: Also run e2e/own-host/, which installs the app's own host service (CI runners only).
+        type: boolean
+        default: false
+      tag:
+        description: Set before each shard's id, so two OSes in one run name their sandboxes, test accounts and artifacts apart.
+        type: string
+        default: ""
+    secrets:
+      CODYNC_CLERK_SECRET_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Git Bash on Windows: the steps are one script for every OS.
+    shell: bash
+
+jobs:
+  # The host is built once (about 6 minutes on a warm cache) and handed to every shard, so the
+  # shards, which need a runner each, spend their time on the specs.
+  host:
+    runs-on: ${{ inputs.runner }}
+    # A Windows build on a cold cache takes about 20 minutes.
+    timeout-minutes: 45
+    # The commit built, so the shards test the same one even when dev moves on during the build, and the OS it was
+    # built on, which the shards run on and are named after.
+    outputs:
+      sha: ${{ steps.commit.outputs.sha }}
+      os: ${{ runner.os }}
+      jobs: ${{ steps.jobs.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # The merge commit's base, which the burn-in compares with.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+      - id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # The suite's shards, and with burn-in on a pull request that changes specs, jobs that burn those in.
+      - name: Plan the shards and the burn-in
+        id: jobs
+        env:
+          SHARDS: ${{ inputs.shards }}
+          BURN_IN: ${{ inputs.burn-in && '1' || '' }}
+        run: node tools/ci-burn-in.mjs desktop --shards "$SHARDS" ${BURN_IN:+--burn-in}
+      - name: Install Rust (rust-toolchain.toml)
+        working-directory: host
+        run: rustup toolchain install
+      # Restored from the cache rust-cache.yml saves on dev (its key names the OS); pull requests only read it, so they
+      # don't crowd the repository's 10 GB of caches with a copy each.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host
+          shared-key: desktop-e2e-host
+          save-if: ${{ github.event_name != 'pull_request' }}
+      # Built before the sandbox starts, so its 30-second start wait never includes the compile.
+      - name: Build the host
+        run: tools/ci-desktop-host.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-e2e-host${{ inputs.tag }}
+          # Windows' host has its service runner beside it (codync-dev-hostw.exe), which e2e/own-host/ installs.
+          path: |
+            apps/desktop/build/native/codync-host
+            apps/desktop/build/native/codync-host.exe
+            apps/desktop/build/native/codync-dev-hostw.exe
+          if-no-files-found: error
+          # A shard re-run ("Re-run failed jobs") downloads it again without rebuilding.
+          retention-days: 7
+
+  # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does. A burn-in job
+  # (docs/guides/test-stack.md#burn-in) is one more, which runs only the specs the pull request changed.
+  e2e:
+    # "Desktop Linux · 1 of 2", "Desktop Windows · 2 of 3" or "Desktop Linux · burn-in 1 of 1" on the checks page.
+    name: Desktop ${{ needs.host.outputs.os }} · ${{ matrix.name }}
+    needs: host
+    runs-on: ${{ inputs.runner }}
+    # A burn-in stops itself after 45 minutes of tests (tools/ci-burn-in.mjs), so its summary is written.
+    timeout-minutes: ${{ matrix.burnIn && 60 || 45 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.host.outputs.jobs) }}
+    env:
+      # The sandbox, and its Clerk test account, are named after the checkout's folder: one per run, attempt, OS and
+      # shard, so a re-run never takes over an old account that --prune may delete.
+      CHECKOUT: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tag }}${{ matrix.id }}
+      # Fork and Dependabot runs get no secrets: their sandbox is in no account, and the specs that need one skip
+      # themselves. The key itself goes only to the two steps that use it.
+      ACCOUNT: ${{ secrets.CODYNC_CLERK_SECRET_KEY != '' }}
+    defaults:
+      run:
+        # A job's defaults replace the workflow's, so Git Bash again.
+        shell: bash
+        working-directory: ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.tag }}${{ matrix.id }}/apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.host.outputs.sha }}
+          path: ${{ env.CHECKOUT }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ${{ env.CHECKOUT }}/apps/desktop/package-lock.json
+      # Once more when the registry times out (EIDLETIMEOUT took a shard down); the second run reads the npm cache.
+      - run: npm ci || npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-e2e-host${{ inputs.tag }}
+          path: ${{ runner.temp }}/host
+      - name: Use the built host
+        run: |
+          bin="$RUNNER_TEMP/host/codync-host"
+          if [ "$RUNNER_OS" = Windows ]; then bin="$bin.exe"; fi
+          chmod +x "$bin"
+          echo "CODYNC_HOST_BIN=$bin" >> "$GITHUB_ENV"
+      # A Linux runner has no screen, and Ubuntu keeps Chromium's sandbox from the namespaces it needs.
+      - name: A display (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          Xvfb :99 -screen 0 1920x1080x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          echo DISPLAY=:99 >> "$GITHUB_ENV"
+      # The checkout is a main checkout, so --sandbox. With the key it signs into its test account on the dev cloud.
+      - name: Start the sandbox
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+        run: |
+          npm run dev -- --sandbox --cdp ${CODYNC_CLERK_SECRET_KEY:+--cloud} > "$RUNNER_TEMP/sandbox.log" 2>&1 &
+          for _ in $(seq 1 150); do
+            cdp=$(grep -o 'DevTools protocol *127.0.0.1:[0-9]*' "$RUNNER_TEMP/sandbox.log" | grep -o '[0-9]*$' || true)
+            if [ -n "$cdp" ] && curl -sf "http://127.0.0.1:$cdp/json/version" > /dev/null; then
+              exit 0
+            fi
+            sleep 2 # sleep-ok: the poll interval of this loop, which exits the moment the DevTools port answers.
+          done
+          cat "$RUNNER_TEMP/sandbox.log"
+          exit 1
+      # Each Playwright run also writes a JSON report, which the Summary step turns into the failed tests' list.
+      # Not on a burn-in: the suite's shards check the same sign-in, and its one run would count among the burned-in ones.
+      - name: The app is signed into the test account
+        if: env.ACCOUNT == 'true' && !matrix.burnIn
+        run: npm run e2e -- signed-in.spec.ts --reporter=list,json
+        env:
+          CODYNC_E2E_ACCOUNT: 1
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-signed-in.json
+      - name: Run the specs
+        run: |
+          read -ra args <<< "$ARGS"
+          npm run e2e -- "${args[@]}" --reporter=list,html,json
+        env:
+          ARGS: ${{ matrix.args }}
+          # On a burn-in only: the app's slowdowns its repeats take in turn. A race shows only at some speeds (the old
+          # fallback-reorder.spec.ts failed at 1 to 2.5 times and never at 3, 4 or 6), so one rate would miss it.
+          CODYNC_E2E_CPU_THROTTLE: ${{ matrix.burnIn && '1,1.5,2,2.5,4' || '' }}
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-shard.json
+      # The failed tests on the checks page, without opening the log; also when the sandbox never started.
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Desktop ${{ runner.os }} · ${{ matrix.name }}
+          JOB_STATUS: ${{ job.status }}
+          BURN_IN: ${{ matrix.burnIn && '1' || '' }}
+        run: node ../../tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --playwright "$RUNNER_TEMP/e2e-signed-in.json" "$RUNNER_TEMP/e2e-shard.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Logs
+        if: failure()
+        run: |
+          mkdir -p test-results; cp "$RUNNER_TEMP/sandbox.log" ~/.codync-dev-*/host.log test-results/ || true
+          cat "$RUNNER_TEMP/sandbox.log"; tail -200 ~/.codync-dev-*/host.log
+      # Also when a spec only passed on its retry: its failed attempt left a trace (retain-on-failure).
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() || hashFiles(format('{0}/apps/desktop/test-results/**/trace.zip', env.CHECKOUT)) != ''
+        with:
+          name: desktop-e2e-report-${{ matrix.id }}${{ inputs.tag }}
+          path: |
+            ${{ env.CHECKOUT }}/apps/desktop/playwright-report
+            ${{ env.CHECKOUT }}/apps/desktop/test-results
+          retention-days: 14
+      - name: Delete the test account
+        if: always() && env.ACCOUNT == 'true'
+        env:
+          CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
+        run: node tools/ci-account-cleanup.mjs "$CHECKOUT"
+
+  # The app as a user runs it, managing its own host service, which no sandbox does (it starts its host itself): an
+  # older build of the host already running is replaced, and the app attaches to its own (e2e/own-host/). It installs
+  # Codync Dev's service on the runner, so only CI runs it.
+  own-host:
+    if: inputs.own-host
+    name: Desktop ${{ needs.host.outputs.os }} · own host
+    needs: host
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ needs.host.outputs.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci || npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-e2e-host${{ inputs.tag }}
+          path: ${{ runner.temp }}/host
+      - name: Run the specs
+        run: npx playwright test -c e2e/own-host/playwright.config.ts --reporter=list,html,json
+        env:
+          CODYNC_E2E_OWN_HOST: ${{ runner.temp }}/host
+          PLAYWRIGHT_HTML_OPEN: never
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e-own-host.json
+      - name: Summary
+        if: always()
+        env:
+          TITLE: Desktop ${{ runner.os }} · own host
+          JOB_STATUS: ${{ job.status }}
+        run: node ../../tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --playwright "$RUNNER_TEMP/e2e-own-host.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Logs
+        if: failure()
+        run: |
+          cat test-results/*/app.log || true
+          tail -200 ~/.codync-dev/host.log || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: desktop-e2e-report-own-host${{ inputs.tag }}
+          path: |
+            apps/desktop/playwright-report
+            apps/desktop/test-results
+          retention-days: 14

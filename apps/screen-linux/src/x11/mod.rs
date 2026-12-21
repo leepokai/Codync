@@ -6,9 +6,9 @@ mod capture;
 mod input;
 mod keymap;
 
-use crate::backend::{self, Display};
+use crate::control::{self, Display};
 use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use codync_screen_protocol::Status;
 use std::sync::{Arc, Mutex, PoisonError};
 use x11rb::connection::Connection;
 use x11rb::protocol::Event;
@@ -81,30 +81,29 @@ impl X11 {
     }
 
     /// The whole X screen, sized live (a VNC client may resize it).
-    pub fn display(&self, id: Option<u64>) -> Result<Display> {
+    pub fn display(&self, id: Option<u32>) -> Result<Display> {
         if id.is_some_and(|id| id != 0) {
             bail!("no such display");
         }
         let root = self.conn.get_geometry(self.root)?.reply()?;
         Ok(Display {
             id: 0,
-            x: 0,
-            y: 0,
             width: f64::from(root.width),
             height: f64::from(root.height),
+            desktop: None,
         })
     }
 
-    pub fn status(&self) -> Value {
+    pub fn status(&self) -> Status {
         match self.display(None) {
-            Ok(d) => backend::status(&[d], true, true),
+            Ok(d) => control::status(&[d], true, true),
             Err(error) => {
                 tracing::warn!(
                     display = self.name,
                     error = format!("{error:#}"),
                     "can't read the X screen size"
                 );
-                backend::status(&[], false, false)
+                control::status(&[], false, false)
             }
         }
     }
@@ -112,6 +111,10 @@ impl X11 {
     /// The whole screen with its pointer, from the display's one capture (started if none runs).
     pub fn source(&self) -> Result<gst::Element> {
         let mut capture = self.capture.lock().unwrap_or_else(PoisonError::into_inner);
+        // One that failed is stopped before the next opens the display.
+        if capture.as_ref().is_some_and(capture::Capture::failed) {
+            *capture = None;
+        }
         let capture = match &mut *capture {
             Some(c) => c,
             none @ None => none.insert(capture::Capture::start(&self.name)?),
@@ -147,6 +150,15 @@ impl X11 {
                     Ok(_) => {}
                     Err(error) => {
                         tracing::error!(display = x.name, %error, "lost the X display");
+                        // Each stream it fed fails as its capture's, so the host and viewers hear why.
+                        if let Some(capture) =
+                            &*x.capture.lock().unwrap_or_else(PoisonError::into_inner)
+                        {
+                            capture.fail();
+                        }
+                        // sleep-ok: lets the helper end those sessions and tell the host before it quits.
+                        // ponytail: a fixed wait; quit through the host link's shutdown if a notice is ever lost.
+                        std::thread::sleep(std::time::Duration::from_secs(1));
                         std::process::exit(1);
                     }
                 }

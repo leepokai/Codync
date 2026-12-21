@@ -178,12 +178,22 @@ fn routine_row(buf: &mut Buffer, inner: Rect, y: u16, selected: bool, it: &Value
         .filter_map(Value::as_str)
         .map(|text| tr(text).into_owned())
         .collect();
-    let (line, style) = match it["lastError"].as_str() {
-        Some(e) => (format!("{} · {e}", when.join(" · ")), t.red),
-        None => (when.join(" · "), t.secondary),
+    let (line, style) = match (waiting_for(it), it["lastError"].as_str()) {
+        (Some(waiting), _) => (waiting, t.red),
+        (None, Some(e)) => (format!("{} · {e}", when.join(" · ")), t.red),
+        (None, None) => (when.join(" · "), t.secondary),
     };
     let room = usize::from(inner.width.saturating_sub(2));
     put(buf, inner.x + 2, y + 1, u(room), &truncate(&line, room), style.patch(t.panel));
+}
+
+/// A routine waiting for its agent (`needsSetup`): what the user has to do, as its row's second line.
+fn waiting_for(it: &Value) -> Option<String> {
+    let need = &it["needsSetup"];
+    let name = need["name"].as_str()?;
+    let text =
+        if need["setup"] == "install" { "Waiting for {agent} to be installed" } else { "Waiting for {agent} sign-in" };
+    Some(tr(text).replace("{agent}", name))
 }
 
 #[cfg(test)]
@@ -221,6 +231,18 @@ mod tests {
         for gone in ["Threads", "Event box", "Free", "Recent", "i edits", "default model"] {
             assert_eq!(at(gone), None, "{gone}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_routine_waiting_for_its_agent_says_so_in_place_of_its_schedule() {
+        let app = test_app();
+        let routine = json!({"id": "r", "name": "Morning summary", "enabled": true,
+            "triggerDescriptions": ["Every day at 09:00"], "needsSetup": {"agent": "claude", "name": "Claude Code",
+            "setup": "sign_in"}});
+        let list = DetailsPage { bot: "b".into(), routines: Some(vec![routine]), ..Default::default() };
+        let lines = page(&app, &list);
+        assert!(lines.iter().any(|line| line.contains("Waiting for Claude Code sign-in")), "{lines:#?}");
+        assert!(!lines.iter().any(|line| line.contains("Every day at 09:00")));
     }
 
     #[tokio::test]

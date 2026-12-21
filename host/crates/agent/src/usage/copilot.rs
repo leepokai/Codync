@@ -78,9 +78,13 @@ async fn read(bin: &Path) -> Result<Vec<Window>, Stage> {
         .map_err(|_| Stage::Timeout)?
         .map_err(|error| {
             tracing::debug!(error = format!("{error:#}"), "couldn't read Copilot's quota");
-            Stage::Prompt
+            // Signed out, the server refuses the quota: no plan to read, not a failure.
+            if crate::acp::needs_sign_in(&error) { Stage::SignedOut } else { Stage::Prompt }
         })?;
-    parse(&reply, super::now_ms()).ok_or(Stage::Parse)
+    parse(&reply, super::now_ms()).ok_or_else(|| {
+        tracing::debug!(fields = ?super::acp_read::fields(&reply), "Copilot's quota reply has no reading");
+        Stage::Parse
+    })
 }
 
 async fn read_quota(mut stdin: ChildStdin, stdout: ChildStdout) -> Result<Value> {
@@ -93,7 +97,7 @@ async fn read_quota(mut stdin: ChildStdin, stdout: ChildStdout) -> Result<Value>
             continue;
         }
         if !message["error"].is_null() {
-            bail!("the server refused: {}", message["error"]["message"]);
+            return Err(anyhow::Error::new(crate::acp::rpc_error(&message["error"])).context("the server refused"));
         }
         return Ok(message["result"].clone());
     }
@@ -264,5 +268,29 @@ mod tests {
         their_write.write_all(frame.as_bytes()).await.unwrap();
         let answer = read_frame(&mut BufReader::new(ours)).await.unwrap();
         assert_eq!(answer["id"], 2, "the header's name goes by any case, among others");
+    }
+
+    /// A fake `copilot --headless` whose quota request is refused with `refusal`.
+    #[cfg(unix)]
+    async fn read_refused(refusal: &str) -> Result<Vec<Window>, Stage> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("codync-copilot-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/copilot_quota_server.py");
+        let bin = dir.join("copilot");
+        let script = format!("#!/bin/sh\nexec python3 '{}' '{refusal}'\n", fixture.display());
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let outcome = read(&bin).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        outcome
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_quota_refused_for_sign_in_is_a_skipped_reading_and_another_refusal_a_failure() {
+        let signed_out = read_refused("Not authenticated").await.expect_err("nothing to read signed out");
+        assert_eq!(serde_json::to_value(signed_out).unwrap(), json!("signed_out"), "the reason the app reports");
+        assert_eq!(read_refused("quota service unavailable").await, Err(Stage::Prompt));
     }
 }

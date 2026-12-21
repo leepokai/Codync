@@ -121,6 +121,19 @@ export interface Bot {
   compactionTokens: CompactionSizes | null
   /** Where the agent compacts on its own by the user's settings (Claude Code's `autoCompactWindow`), shown beside Auto; null when unknown. */
   agentCompactSize: number | null
+  /** *Compact while idle*: summarizes a long chat before its cache expires; null where it isn't shown (exactly when
+   *  `compaction` is null). */
+  idleCompaction: boolean | null
+  /** `agent` where the user's own agent config decides `idleCompaction`: shown, not changed here. */
+  idleCompactionFrom: SettingSource | null
+  /** What *Compact while idle* runs: the agent's own compact command (`/compact`), or null where it has none and
+   *  Codync starts a new session with a summary. */
+  idleCompactionVia: string | null
+  /** *Keep the cache warm*: the agent's own keep-warm pings; null where the agent sends none, or (with
+   *  `cacheWarmingFrom` set) where its own config's state is unknown. */
+  cacheWarming: boolean | null
+  /** `agent` where the agent's own config decides `cacheWarming`: shown, not changed here. */
+  cacheWarmingFrom: SettingSource | null
   /** Moves whenever memory changes, so an open memory screen fetches it again. */
   memoryRev: number
   autoName: boolean
@@ -150,6 +163,9 @@ export interface Bot {
    * Continue. Null from a host before the setting. */
   pauseNearLimit: boolean | null
   pauseNearLimitPercent: number | null
+  /** The agent's own messaging between sessions of the computer, allowed in Limits (off by default); null for an agent
+   * with none Codync can close, or a host before it (docs/features/bot-collaboration.md#the-agents-own-session-messaging). */
+  agentMessaging: boolean | null
   /** The bot's limits (a group's on its room turns), each off by default, by key (`shared/limits.ts`); null from a host
    * before them. */
   limits: Record<string, Limit> | null
@@ -163,6 +179,8 @@ export interface Bot {
   /** The default project's own agent settings and whether the chat uses them; null without a default project, one
    * with no agent config the chat doesn't use, or from a host before them. Only `setProjectSettings` changes it. */
   projectSettings: ProjectSettings | null
+  /** What its Sandbox section shows (`setBotSandbox` changes it); null for a group and from a host before it. */
+  sandbox: BotSandbox | null
   /** When its threads get a worktree; null from a host before projects (it has `threadWorktrees`). */
   worktreeMode: WorktreeMode | null
   /** Per project (its path), the folders of its main checkout linked into each new worktree of it (`node_modules`);
@@ -197,7 +215,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null } : null,
+    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -255,6 +273,11 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     compaction: raw.compaction ?? null,
     compactionTokens: raw.compactionTokens ?? null,
     agentCompactSize: raw.agentCompactSize ?? null,
+    idleCompaction: raw.idleCompaction ?? null,
+    idleCompactionFrom: raw.idleCompactionFrom === 'agent' ? 'agent' : null,
+    idleCompactionVia: typeof raw.idleCompactionVia === 'string' ? raw.idleCompactionVia : null,
+    cacheWarming: raw.cacheWarming ?? null,
+    cacheWarmingFrom: raw.cacheWarmingFrom === 'agent' ? 'agent' : null,
     memoryRev: raw.memoryRev ?? 0,
     autoName: raw.autoName ?? false,
     createdAt,
@@ -271,11 +294,13 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     slowNearLimitPercent: raw.slowNearLimitPercent ?? null,
     pauseNearLimit: raw.pauseNearLimit ?? null,
     pauseNearLimitPercent: raw.pauseNearLimitPercent ?? null,
+    agentMessaging: raw.agentMessaging ?? null,
     limits: normalizeLimits(raw.limits),
     gitRepo: raw.gitRepo ?? false,
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
     projectSettings: raw.projectSettings ?? null,
+    sandbox: raw.sandbox ?? null,
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
@@ -303,7 +328,7 @@ export interface Fallback {
   modelOptions: Record<string, string>
 }
 
-/** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · notStarting · modelMissing · modeMissing */
+/** Why an agent can't answer: usageLimit · outOfCredits · rateLimited · overloaded · signedOut · providerAuth · notStarting · modelMissing · modeMissing */
 export type FallbackReason = string
 
 /** One of an agent's own `/` commands (ACP `available_commands_update`). */
@@ -365,6 +390,70 @@ export const folderName = (b: Bot, tr: (text: string) => string) => {
 /** When a bot's threads get a git worktree of their own, in a project that is a git repository. */
 export type WorktreeMode = 'off' | 'sideBySide' | 'always'
 
+/** A bot's sandbox (`docs/features/codync-sandbox.md`): what the user chose, what holds it now, and what it may change. */
+export interface BotSandbox {
+  /** The user's choice, kept while the agent's own sandbox takes its place. */
+  hold: 'off' | 'codync'
+  /** Threads outside apps start on it, at a level below Allow, run isolated. */
+  isolateApps: boolean
+  /** `agent`: the agent's own is on, whatever the choice. */
+  inEffect: 'off' | 'codync' | 'agent'
+  /** The agent's own sandbox, `by` what turned it on; null for an agent without one. */
+  own: { state: 'on' | 'off' | 'unknown'; by?: 'mode' | 'settings' } | null
+  /** Why Codync's can't be chosen for it here. */
+  unavailable: { reason: string; text: string } | null
+  /** Why it can't hold an outside app's thread on it. */
+  appsUnavailable: string | null
+  folders: SandboxFolder[]
+  /** Where it may connect to in Codync's sandbox; missing from a host that can't limit it yet. */
+  network?: SandboxNetwork
+  /** On `allowlist`: what it may reach without asking (`example.com`, `*.example.com`). */
+  domains?: string[]
+  /** This computer's ports it may connect to where the network isn't `open`. */
+  localPorts?: number[]
+  /** Why this computer can't limit the network. */
+  networkUnavailable?: string | null
+}
+
+/** Anywhere, its model and a list (it asks about the rest), or its model alone. */
+export type SandboxNetwork = 'open' | 'allowlist' | 'modelOnly'
+
+/** What a network card asks: may `bot` connect to `host`. */
+export interface NetworkRequest {
+  host: string
+  bot: string
+}
+
+/** A folder a sandboxed bot may change; `refused` says why the sandbox keeps it read only all the same. */
+export interface SandboxFolder {
+  path: string
+  kind: 'own' | 'project' | 'added'
+  refused?: string
+}
+
+/** What a client changes of it (`setBotSandbox`); a field left out stays. */
+export interface SandboxChange {
+  hold?: BotSandbox['hold']
+  writable?: string[]
+  isolateApps?: boolean
+  network?: SandboxNetwork
+  domains?: string[]
+  localPorts?: number[]
+}
+
+/** `sandbox` as it shows while `change` is being saved. A folder taken out goes at once, so a second change made before
+ * the host answers doesn't send it back; one added shows once the host has checked it. */
+export function sandboxWhileSaving(sandbox: BotSandbox, { writable, domains, localPorts, ...shown }: SandboxChange): BotSandbox {
+  return {
+    ...sandbox,
+    ...shown,
+    domains: domains ? sandbox.domains?.filter((d) => domains.includes(d)) : sandbox.domains,
+    localPorts: localPorts ? sandbox.localPorts?.filter((p) => localPorts.includes(p)) : sandbox.localPorts,
+    inEffect: sandbox.inEffect === 'agent' ? 'agent' : shown.hold ?? sandbox.inEffect,
+    folders: writable ? sandbox.folders.filter((f) => f.kind !== 'added' || writable.includes(f.path)) : sandbox.folders,
+  }
+}
+
 /** The default project's agent settings (`docs/features/project-agent-settings.md`): `ask` until the user answers. */
 export interface ProjectSettings {
   project: string
@@ -414,7 +503,7 @@ export interface FileDiff {
 export interface PermissionOption {
   optionId: string
   name: string
-  /** allow_once | allow_always | reject_once | reject_always */
+  /** allow_once | allow_conversation | allow_always | reject_once | reject_always */
   kind: string
 }
 
@@ -490,34 +579,41 @@ export interface ConnectionRequest {
   [key: string]: unknown
 }
 
-/** A group that is the conversation between two bots: not in any list, reached from a row in a bot's chat. `peer` is
- * the other side when it isn't one of this computer's bots. */
+/** A group that is the conversation between two sides (bots or threads): not in any list, reached from its capsule.
+ * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
-  peer: { id: string; name: string } | null
+  peer: { id: string; name: string; label?: string; place?: string } | null
+  /** The level its side session here runs at now: allow | auto | ask. */
+  level: string | null
+  /** The members that are threads, which no list shows. */
+  threads: { id: string; taskId: string; title: string; botId: string }[]
 }
 
-/** notice: a request between bots, in a bot's own chat; it opens their conversation. */
+/** notice: a message of a conversation, in a chat or thread that is one of its sides; its capsule opens it. */
 export interface ConversationLink {
   id: string
-  /** The other bot's name. */
+  /** The other side's name. */
   name: string
   /** queued | sent | completed | failed | cancelled */
   status: string
-  /** The other bot asked; this chat's bot got the request. */
+  /** The other side began it. */
   incoming?: boolean
+  /** What it was when not just a message: a thread's question to its bot, or a task the bot handed out. */
+  lead?: 'asked' | 'handedOut'
+  /** The outside app whose thread the other side is. */
+  app?: { label: string }
 }
 
-/** notice in a bot's chat: a thread the user or an outside app started asked the chat something; it opens that thread. */
-export interface ThreadAsk {
-  taskId: string
-  title: string
-  /** The outside app whose thread it is. */
-  app?: { label: string }
-  /** queued | working | done | failed */
-  status: string
-  /** The level the chat's turn was lowered to for it (`ask`, `auto`); none when it wasn't. */
-  held?: string
+/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+export interface Conclusion {
+  conversation: string
+  from: string
+  text: string
+  level: string
 }
+
+/** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
+export type SettingSource = 'agent'
 
 /** When Codync summarizes a bot's chat ahead of time: a preset, or at a size in tokens. */
 export type CompactionThreshold = 'early' | 'nearLimit' | 'off' | number
@@ -548,6 +644,8 @@ export interface HandoffCard {
 
 /** notice: another agent of the bot's chain carried on, or (`back`) the bot's own is back. */
 export interface AgentSwitch {
+  /** The host's short reason or return translation key for automatic moves. */
+  label?: string
   from: string
   to: string
   back: boolean
@@ -603,7 +701,7 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
-  threadAsk?: ThreadAsk
+  conclusion?: Conclusion
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -617,6 +715,8 @@ export interface EntryData {
   modelFallback?: ModelFallback
   /** notice (error): the bot has no fallbacks and its agent ran out; offers to add one. */
   addFallback?: boolean
+  /** notice: its bot's sandbox kept the turn from starting, which its Sandbox settings fix. */
+  sandboxSettings?: boolean
   /** notice: the user started a new session here (the bot's menu or `/new`); drawn as a divider, and nothing above it reaches the agent. */
   newSession?: boolean
   /** notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once. */
@@ -664,6 +764,8 @@ export interface EntryData {
   locations?: { path: string; line?: number }[]
   options?: PermissionOption[]
   selected?: string
+  /** permission: the bot's sandbox asks whether it may connect to this domain (`isNetworkRequest`). */
+  network?: NetworkRequest
   /** An additive notice card; older clients still display its text. Its `status` is a `DecisionStatus`. */
   decision?: boolean
   /** What the bot asks the user to choose (`request_decision`). */
@@ -678,6 +780,9 @@ export interface EntryData {
   forUser?: { message?: string }
   /** permission, decision: the last host's card, expired as the host restarted, whose request the agent sent again to the next one: its new card is below. */
   askedAgain?: boolean
+  /** permission: the kind of Codync's own action an approval card asks about (`remoteGrant`: another computer's bot
+   * asks to use this one); absent for an agent's request, and from a host that doesn't say. */
+  actionKind?: string
   command?: string
   detail?: string
   cwd?: string
@@ -876,6 +981,8 @@ export interface Backend {
   installed?: boolean
   curated?: boolean
   signedIn?: boolean
+  /** Whether the computer's own login of it is there to run on (`hasDefaultLogin`; absent from older hosts). */
+  defaultLogin?: boolean
   canInstall?: boolean
   /** Only for an agent that runs on Node.js, on a computer without its own: Codync's copy is missing or added. */
   node?: 'missing' | 'added' | null
@@ -917,6 +1024,10 @@ export interface LoginProfile {
   vars?: string[]
 }
 
+/** Whether `backend`'s default login (the one the computer already has) is there to run on, so the agent pickers list it:
+ *  the host says; an older one doesn't, so any not known to be signed out is. */
+export const hasDefaultLogin = (backend: Backend): boolean => backend.defaultLogin ?? backend.signedIn !== false
+
 /** The login profiles a bot on `backend` can pick. One that isn't signed in can't run a bot; `picked`, the bot's own, stays listed so its row shows it. */
 export const loginProfileChoices = (backend: Backend, picked: string | null): LoginProfile[] =>
   (backend.loginProfiles ?? []).filter((p) => p.signedIn || p.id === picked)
@@ -927,6 +1038,18 @@ export interface ScreenDisplay {
   width: number
   height: number
   main: boolean
+}
+
+/** Whether bots can use a computer, or people view its screen, and why not. */
+export interface ScreenCapability {
+  feature: 'computerUse' | 'remoteScreen'
+  level: 'full' | 'partial' | 'unsupported'
+  /** What bots act through: the computer-use driver, or GNOME's and KDE's portal. */
+  backend?: 'driver' | 'portal'
+  /** The host's name for it; one this app doesn't know shows no explanation. */
+  reason?: string
+  /** The package or version `reason` is about. */
+  detail?: string
 }
 
 export interface ScreenState {
@@ -940,8 +1063,12 @@ export interface ScreenState {
   displays: ScreenDisplay[]
   userControl: boolean
   agentBot?: string | null
+  /** Who `agentBot` is, for one that isn't a bot here (another computer's: "lead on laptop"); null from older hosts. */
+  agentName?: string | null
   /** Bots with computer use can act here (Windows: always; elsewhere Remote screen is on). */
   computerUse: boolean
+  /** What this computer can do and why not; empty from a host that doesn't say. */
+  capabilities: ScreenCapability[]
   viewers: number
 }
 
@@ -957,7 +1084,9 @@ export function normalizeScreen(raw: Partial<ScreenState> | undefined | null): S
     displays: raw.displays ?? [],
     userControl: raw.userControl ?? false,
     agentBot: raw.agentBot ?? null,
+    agentName: raw.agentName ?? null,
     computerUse: raw.computerUse ?? false,
+    capabilities: raw.capabilities ?? [],
     viewers: raw.viewers ?? 0,
   }
 }
@@ -995,6 +1124,8 @@ export interface Hello {
   /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
    * older hosts, which hide nothing. */
   botThreadStatus?: boolean
+  /** What this computer's sandbox can enforce; a bot's Sandbox section shows its `gaps`. Absent from older hosts. */
+  sandbox?: { support: 'full' | 'partial' | 'unsupported'; gaps?: string[]; reason?: string }
   /** Days after a thread last ended that the computer deletes it, 0 never (`setThreadKeepDays`); it lists older threads
    * (`olderThreads`). Absent from older hosts. */
   threadKeepDays?: number
@@ -1224,6 +1355,10 @@ export interface BotDraft {
   dreamBatch?: number
   /** Left out where the bot has none: the host keeps what it has. */
   compaction?: CompactionThreshold
+  /** The bot's own switches; left out where the bot has none or the user's agent config decides them (`…From`), so
+   *  a value read from that config is never saved as the bot's. Left out, the host keeps what it has. */
+  idleCompaction?: boolean
+  cacheWarming?: boolean
   /** The most threads at once, 1 to 99 or null for no limit; left out for a host before the box. */
   maxThreads?: number | null
   /** Left out for a host before worktrees, and for one with `worktreeMode`. */
@@ -1233,6 +1368,8 @@ export interface BotDraft {
   slowNearLimitPercent?: number
   pauseNearLimit?: boolean
   pauseNearLimitPercent?: number
+  /** Left out where the bot has no such switch. */
+  agentMessaging?: boolean
   /** Only the limits changed here: the host merges them into the saved ones, so another device's change to another
    * limit stays. */
   limits?: Record<string, Limit>
@@ -1276,11 +1413,14 @@ export function draftOf(bot: Bot): BotDraft {
     offeredToNetwork: bot.offeredToNetwork ?? undefined,
     reachableByAssistants: bot.reachableByAssistants ?? undefined,
     compaction: bot.compaction ?? undefined,
+    ...(bot.idleCompaction === null || bot.idleCompactionFrom ? {} : { idleCompaction: bot.idleCompaction }),
+    ...(bot.cacheWarming === null || bot.cacheWarmingFrom ? {} : { cacheWarming: bot.cacheWarming }),
     maxThreads: wireMaxThreads(bot.maxThreads),
     slowNearLimit: bot.slowNearLimit ?? undefined,
     slowNearLimitPercent: bot.slowNearLimitPercent ?? undefined,
     pauseNearLimit: bot.pauseNearLimit ?? undefined,
     pauseNearLimitPercent: bot.pauseNearLimitPercent ?? undefined,
+    agentMessaging: bot.agentMessaging ?? undefined,
     ...(bot.worktreeMode === null
       ? { threadWorktrees: bot.threadWorktrees ?? undefined }
       : { projects: bot.projects, worktreeMode: bot.worktreeMode }),

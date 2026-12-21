@@ -80,6 +80,8 @@ impl Outcome {
 #[derive(Clone, Debug)]
 pub struct Finished {
     backend: String,
+    /// The login profile a sign-in was for (none: the computer's own login).
+    profile: Option<String>,
     step: Step,
     /// An install's: the CLI the computer ran before it began.
     pub(super) cli_before: Option<PathBuf>,
@@ -131,7 +133,14 @@ impl Terms {
             Outcome::Failed
         };
         let (backend, step, mode) = (term.key.agent.clone(), term.key.step, term.key.mode);
-        let _ = self.finished.send(Finished { backend, step, cli_before: term.cli_before.clone(), mode, outcome });
+        let _ = self.finished.send(Finished {
+            backend,
+            profile: term.key.profile.clone(),
+            step,
+            cli_before: term.cli_before.clone(),
+            mode,
+            outcome,
+        });
         if term.is_setup() {
             self.emit_setups();
         }
@@ -157,6 +166,9 @@ pub fn start(hub: &Arc<Hub>) {
                     // What the install left behind is now Codync's to uninstall for that agent.
                     if f.outcome == Outcome::Done && f.step == Step::Install && !f.backend.is_empty() {
                         crate::agent::agents::record_install(&hub.store, &f.backend, f.cli_before.as_deref());
+                    }
+                    if f.step == Step::Login && f.outcome == Outcome::Done {
+                        crate::agent::fallback::given_keys(&hub, &f.backend, f.profile.as_deref());
                     }
                     let mut props = serde_json::Map::new();
                     props.insert("step".into(), json!(f.step));

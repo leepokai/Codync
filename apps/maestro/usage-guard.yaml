@@ -111,21 +111,23 @@ onFlowComplete:
 - takeScreenshot: usage-guard-limits
 - tapOn: "Limit waiting tasks.*"
 - scrollUntilVisible:
-    element: "Limit messages between threads.*"
+    element: "Limit conversation rounds.*"
     centerElement: true
     timeout: 60000
-- tapOn: "Limit messages between threads.*"
+- tapOn: "Limit conversation rounds.*"
 - assertVisible:
-    id: "limit-threadMessages"
-- tapOn: "Limit messages between threads.*"
+    id: "limit-conversationRounds"
+- tapOn: "Limit conversation rounds.*"
+# Last in Work without you, for a Claude Code bot: the agent's own session messaging, off until allowed.
 - scrollUntilVisible:
-    element: "Limit bot-to-bot rounds.*"
+    element: "Allow the agent's own session messaging.*"
     centerElement: true
     timeout: 60000
-- tapOn: "Limit bot-to-bot rounds.*"
 - assertVisible:
-    id: "limit-botRounds"
-- tapOn: "Limit bot-to-bot rounds.*"
+    id: "agent-messaging"
+- takeScreenshot: usage-guard-agent-messaging
+- tapOn: "Allow the agent's own session messaging.*"
+- tapOn: "Allow the agent's own session messaging.*"
 - scrollUntilVisible:
     element: "Work without you"
     direction: UP

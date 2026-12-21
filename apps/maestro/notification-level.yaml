@@ -49,19 +49,21 @@ onFlowComplete:
       - tapOn:
           text: "Allow"
           optional: true
+# A computer this phone hasn't picked a level for is at Important (on a build that can push).
 - runFlow:
     when:
-      visible: "Every reply and report"
+      visible: "Results you're waiting for and what needs you make a sound. The rest arrives silently."
     commands:
       - takeScreenshot: notification-level-computer
-      - tapOn: "All"
+      - tapOn: "Important"
       - takeScreenshot: notification-level-menu
       - tapOn: "Only when needed.*"
       - assertVisible: "Only questions, approvals and errors make a sound. The rest arrives silently."
       - takeScreenshot: notification-level-computer-needed
-      # Back to All, which the other flows expect.
+      # Back to Important, the default the other flows expect.
       - tapOn: "Only when needed"
-      - tapOn: "All.*"
+      - tapOn: "Important.*"
+      - assertVisible: "Results you're waiting for and what needs you make a sound. The rest arrives silently."
 - runFlow:
     file: subflows/bot-list.yaml
 # The bot's own level, which the host keeps.

@@ -56,7 +56,10 @@ pub(super) async fn command_reading_for(
 ) -> Option<Vec<Window>> {
     reading::guarded_for(app, guard_key, backend, async {
         let text = ask(app, backend, command).await?;
-        parse(&text).ok_or(Stage::Parse)
+        parse(&text).ok_or_else(|| {
+            tracing::debug!(backend, headings = ?headings(&text), "the usage report has no reading");
+            Stage::Parse
+        })
     })
     .await
 }
@@ -90,10 +93,11 @@ impl Talk<'_> {
     ) -> Result<String, Stage> {
         let session = self.session(app, init, dir, backend).await.map_err(|error| {
             tracing::debug!(backend, error = format!("{error:#}"), "couldn't open the usage session");
-            Stage::Session
+            if crate::acp::needs_sign_in(&error) { Stage::SignedOut } else { Stage::Session }
         })?;
         self.wait_for_commands().await;
         if !self.commands.iter().flatten().any(|name| name == command) {
+            tracing::debug!(backend, commands = ?self.commands, "the session doesn't offer the usage command");
             return Err(Stage::NoCommand);
         }
         self.text.clear();
@@ -169,6 +173,16 @@ impl Talk<'_> {
             _ => {}
         }
     }
+}
+
+/// A report's headings, for a debug line that tells a changed format without the numbers.
+fn headings(text: &str) -> Vec<&str> {
+    text.lines().map(str::trim).filter(|line| line.starts_with('#')).collect()
+}
+
+/// A reply's top-level fields, for a debug line that tells a changed format without the account's numbers.
+pub(super) fn fields(reply: &Value) -> Vec<&str> {
+    reply.as_object().map(|object| object.keys().map(String::as_str).collect()).unwrap_or_default()
 }
 
 fn can_resume(init: &Value) -> bool {
@@ -263,12 +277,18 @@ mod tests {
 
         /// One reading from the fake agent, which advertises `advertises`, and the methods it was asked.
         async fn read(&self, advertises: &str) -> (Result<String, Stage>, Vec<String>) {
+            self.read_as(advertises, false).await
+        }
+
+        /// The same, from an agent that is `signed_out`.
+        async fn read_as(&self, advertises: &str, signed_out: bool) -> (Result<String, Stage>, Vec<String>) {
             let log = self.dir.join("calls.log");
             let _ = std::fs::remove_file(&log);
             let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/usage_command_agent.py");
             let env = [
                 ("USAGE_AGENT_LOG".to_owned(), log.to_string_lossy().into_owned()),
                 ("USAGE_AGENT_COMMAND".to_owned(), advertises.to_owned()),
+                ("USAGE_AGENT_SIGNED_OUT".to_owned(), if signed_out { "1" } else { "0" }.to_owned()),
             ];
             let (acp, mut inbox) =
                 Acp::spawn(&crate::shell::python(&fixture), env!("CARGO_MANIFEST_DIR"), &env).unwrap();
@@ -304,5 +324,14 @@ mod tests {
         let (second, calls) = fake.read("usage").await;
         assert_eq!(second.as_deref(), Ok("the report"), "only the command's own reply counts");
         assert_eq!(calls, ["initialize", "session/resume", "session/prompt"]);
+    }
+
+    #[tokio::test]
+    async fn a_signed_out_agent_is_a_skipped_reading_not_a_failed_session() {
+        let fake = Fake::new();
+        let (outcome, calls) = fake.read_as("usage", true).await;
+        let stage = outcome.expect_err("a signed-out agent has nothing to read");
+        assert_eq!(serde_json::to_value(stage).unwrap(), json!("signed_out"), "the reason the app reports");
+        assert!(!calls.iter().any(|call| call == "session/prompt"), "{calls:?}");
     }
 }

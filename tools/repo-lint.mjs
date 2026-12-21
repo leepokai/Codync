@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
@@ -21,6 +22,12 @@ export const CHECKS = [
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
     paths: ['host/*.rs'],
     message: 'Log an error as `error = format!("{e:#}")`: `%e` / `?e` drop anyhow\'s context chain (AGENTS.md, language & style; docs/guides/logging.md).',
+  },
+  {
+    name: 'screen-linux-crates-stand-alone',
+    pattern: '^[^#]*workspace[[:space:]]*=[[:space:]]*true',
+    paths: ['host/crates/computer/Cargo.toml', 'host/crates/screen-protocol/Cargo.toml'],
+    message: 'Write it out in this manifest: apps/screen-linux builds on this crate, and Dependabot reads it there without the workspace above, so one inherited setting stops every update of apps/screen-linux (docs/guides/dependency-updates.md).',
   },
   {
     name: 'maestro-transient-text',
@@ -71,6 +78,11 @@ export const CHECKS = [
     message: "Text the host adds to an agent prompt is built by `crate::prompt` as XML tags: `Element::new(Tag::…)` with `.ours()` for Codync's own words and `.data()` for outside ones, `prompt::note(NoteKind::…)` for a note; no `[Codync: …]`, `[Task]`, `«…»` or other bracket header, and no Codync tag written by hand. A new purpose gets a `Tag` (docs/architecture/prompt-format.md).",
   },
   {
+    name: 'analytics-catalogue',
+    run: (src) => analyticsCatalogue(src),
+    message: 'Keep docs/reference/analytics-events.md and the code that sends events in step: a new event gets its row (who sends it, when, its properties) in the same change, a removed one loses its row, and every event the desktop app reports through `track` is an `analytics::Reported` variant in host/src/analytics/reported.rs, else the host refuses it and it never reaches PostHog (docs/features/analytics.md#adding-a-feature).',
+  },
+  {
     name: 'hidden-unicode',
     run: (src) => src.grep(HIDDEN_UNICODE, ['.'], ['-I'], '-P').map(escapeHidden),
     message: 'Take out the invisible or reordering character (zero-width space, bidi override or isolate, word joiner, BOM, tag character): it hides or reorders text a reviewer reads (trojan source). Write it as an escape (`\\u202e`) where code needs one (docs/guides/security-check.md#tools).',
@@ -79,6 +91,11 @@ export const CHECKS = [
     name: 'secret-files',
     run: (src) => src.list(SECRET_FILES).filter((file) => !/(^|\/)\.env(\.[\w-]+)?\.example$/.test(file)),
     message: 'Unstage the file: .env files, private keys, keystores, provisioning profiles and token files stay out of git (local secrets live in the git-ignored .env.<env>, docs/reference/secrets.md). A template is named .env.<env>.example.',
+  },
+  {
+    name: 'committed-media',
+    run: (src) => src.list(['**']).filter(isMedia).flatMap((file) => mediaProblem(file, src.size(file)) ?? []),
+    message: MEDIA_FIX,
   },
   {
     name: 'tool-test-git',
@@ -132,6 +149,77 @@ const promptFormat = (src) => {
     const [, , text] = line.match(/^(.+?):\d+:(.*)$/) ?? []
     return text !== undefined && !/^\s*(\/\/|#|\*)/.test(text)
   })
+}
+
+/** The analytics catalogue: every event has a row in one of its `| Event |` tables. */
+const ANALYTICS_CATALOGUE = 'docs/reference/analytics-events.md'
+/**
+ * Where each sender names its events, and how a name is written there. `mentioned`: the catalogue names it in prose
+ * (the website's section), not in a table row.
+ */
+const ANALYTICS_SENDERS = [
+  { file: 'host/src/analytics/event.rs', name: /Self::\w+ => "([a-z0-9_]+)"/g },
+  { file: 'apps/desktop/src/shared/analytics.ts', name: /event: '([a-z0-9_]+)'/g },
+  { file: 'apps/desktop/src/main/analytics.ts', name: /send\('([a-z0-9_]+)'/g },
+  { file: 'apps/ios/Kit/Sources/CodyncKit/Analytics/AnalyticsEvent.swift', name: /case \.\w+(?:\([^)]*\))?: "([a-z0-9_$]+)"/g },
+  { file: 'apps/android/app/src/main/kotlin/com/codync/android/AnalyticsEvent.kt', name: /AnalyticsEvent\("([a-z0-9_$]+)"\)/g },
+  { file: 'cloud/src/analytics.ts', name: /event: "([a-z0-9_]+)"/g },
+  { file: 'web/app/analytics.tsx', name: /event: "([a-z0-9_]+)"/g, mentioned: true },
+]
+/** What the host's `track` accepts (`analytics::Reported`): the desktop's events must each be one of its variants. */
+const ANALYTICS_REPORTED = 'host/src/analytics/reported.rs'
+const ANALYTICS_DESKTOP = 'apps/desktop/src/shared/analytics.ts'
+const snakeCase = (name) => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase()
+/** The first-column names of the catalogue's `| Event | …` tables. */
+const catalogueRows = (text) => {
+  const rows = new Set()
+  let inTable = false
+  for (const line of text.split('\n')) {
+    if (/^\| Event \|/.test(line)) inTable = true
+    else if (!line.startsWith('|')) inTable = false
+    else if (inTable) {
+      const name = line.match(/^\| `([a-z0-9_$]+)` \|/)?.[1]
+      if (name) rows.add(name)
+    }
+  }
+  return rows
+}
+/** Events a sender names that the catalogue lacks, catalogue rows no sender names, and desktop events `track` refuses. */
+const analyticsCatalogue = (src) => {
+  const paths = [ANALYTICS_CATALOGUE, ANALYTICS_REPORTED, ...ANALYTICS_SENDERS.map((sender) => sender.file)]
+  if (!src.exists(ANALYTICS_CATALOGUE) || !src.files(paths).length) return []
+  const catalogue = src.read(ANALYTICS_CATALOGUE)
+  const rows = catalogueRows(catalogue)
+  const findings = []
+  const named = new Map()
+  for (const { file, name, mentioned } of ANALYTICS_SENDERS) {
+    if (!src.exists(file)) {
+      findings.push(`${file}: gone; point ANALYTICS_SENDERS in tools/repo-lint.mjs at where its events are named now`)
+      continue
+    }
+    const names = [...src.read(file).matchAll(name)].map((m) => m[1])
+    named.set(file, names)
+    if (!names.length) findings.push(`${file}: no event names read; update its pattern in ANALYTICS_SENDERS`)
+    for (const event of names) {
+      const listed = rows.has(event) || (mentioned && catalogue.includes(`\`${event}\``))
+      if (!listed) findings.push(`${ANALYTICS_CATALOGUE}: no row for \`${event}\`, which ${file} sends`)
+    }
+  }
+  const sent = new Set([...named.values()].flat())
+  for (const event of rows) if (!sent.has(event)) findings.push(`${ANALYTICS_CATALOGUE}: \`${event}\` has a row, but nothing sends it`)
+  if (src.exists(ANALYTICS_REPORTED) && named.has(ANALYTICS_DESKTOP)) findings.push(...trackRefusals(src, named.get(ANALYTICS_DESKTOP)))
+  return findings
+}
+/** The desktop events the host's `track` refuses: those that aren't an `analytics::Reported` variant. */
+const trackRefusals = (src, desktopEvents) => {
+  const reported = src.read(ANALYTICS_REPORTED)
+  const start = reported.indexOf('pub enum Reported {')
+  const body = start < 0 ? '' : reported.slice(start, reported.indexOf('\n}\n', start))
+  const accepted = new Set([...body.matchAll(/^ {4}([A-Z]\w*)\b/gm)].map((m) => snakeCase(m[1])))
+  if (!accepted.size) return [`${ANALYTICS_REPORTED}: no \`Reported\` variants read`]
+  return [...new Set(desktopEvents)]
+    .filter((event) => !accepted.has(event))
+    .map((event) => `${ANALYTICS_DESKTOP}: \`${event}\` isn't an \`analytics::Reported\` variant, so the host's \`track\` refuses it`)
 }
 
 /** A gradient's direction as `start>end`, in iOS `UnitPoint` names. */
@@ -324,6 +412,8 @@ const source = (cwd, staged) => {
     exists: (file) => (staged ? git(['ls-files', '--', file]).trim() !== '' : existsSync(join(cwd, file))),
     /** A file's text, from the index when staged. */
     read: (file) => (staged ? git(['show', `:${file}`]) : readFileSync(join(cwd, file), 'utf8')),
+    /** A file's size in bytes, from the index when staged. */
+    size: (file) => (staged ? Number(git(['cat-file', '-s', `:${file}`])) : lstatSync(join(cwd, file)).size),
     /** The staged diff of `paths`, without context. */
     stagedDiff: (paths) => git(['diff', '--cached', '-U0', '--', ...paths]).split('\n'),
   }

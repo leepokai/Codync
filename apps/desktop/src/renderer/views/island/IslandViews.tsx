@@ -126,7 +126,7 @@ export function Empty({ model }: { model: IslandModel }) {
 }
 
 /** Deny on the left, the main allow on the right. */
-const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_once: 3 })[kind] ?? 1.5
+const optionOrder = (kind: string) => ({ reject_always: 0, reject_once: 1, allow_always: 2, allow_conversation: 3, allow_once: 4 })[kind] ?? 1.5
 
 export function Approval({ model, card }: { model: IslandModel; card: IslandPermission }) {
   const options = [...card.options].sort((a, b) => optionOrder(a.kind) - optionOrder(b.kind))

@@ -88,6 +88,7 @@ fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
         Some(match task.folder.as_ref()? {
             Folder::Own => truncate(&tr("Own folder"), room),
             Folder::Path(folder) => md::truncate_path(&tilde(folder, &app.home), room),
+            Folder::Remote(folder) => md::truncate_path(folder, room),
         })
     })
 }
@@ -352,7 +353,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     } else if s.link.is_some_and(|at| at < links.len()) {
         Keys::Link
     } else if let Some(e) = app.pickable(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
-        if e.conversation_link().is_some() {
+        if e.capsule() {
             Keys::Conversation
         } else {
             let opens = e.artifact().is_some();
@@ -459,7 +460,7 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
                 picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
-        } else if (e.kind == Kind::Decision || e.conversation_link().is_some())
+        } else if (e.kind == Kind::Decision || e.capsule())
             && let Some(b) = app.bots.get(&s.bot)
         {
             // A plan thread's own card (its start card, its questions), and what it asked another bot: drawn and

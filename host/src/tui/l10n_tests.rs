@@ -319,6 +319,7 @@ fn fallback_lines_read_in_traditional_chinese() {
         Reason::RateLimited,
         Reason::Overloaded,
         Reason::SignedOut,
+        Reason::ProviderAuth,
         Reason::NotStarting,
     ];
     for rest in rests.map(Some).into_iter().chain([None]) {

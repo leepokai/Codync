@@ -53,9 +53,6 @@ def mcp_call(server_name, tool, arguments):
         assert any(t["name"] == tool for t in tools["result"]["tools"])
         if server_name == "team":
             assert {"list_bots"} == {t["name"] for t in tools["result"]["tools"]}
-            roster = json.loads(rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})["result"]["content"][0]["text"])
-            # The roster comes a page at a time: on a later page (a sandbox full of bots) the target isn't in the first.
-            assert roster.get("next") or any(b["id"] == arguments["botId"] for b in roster["bots"])
         response = rpc(4, "tools/call", {"name": tool, "arguments": arguments})
         mcp.stdin.close()
         return response["result"]
@@ -191,6 +188,9 @@ def prompt(request):
         target, *given = text.split("\n", 1)[0].split(" ", 2)[1:]
         update({"sessionUpdate": "tool_call", "toolCallId": "delegate", "title": "Message reviewer", "status": "in_progress"})
         message = "REPORT" if text.startswith("DELEGATE_REPORT ") else (given or ["PERMISSION review the changes"])[0]
+        listing = mcp_call("team", "list_bots", {})
+        roster = json.loads(listing["content"][0]["text"])
+        assert roster.get("next") or any(b["id"] == target for b in roster["bots"])
         response = team_call(target, message)
         assert not response.get("isError"), response
         result = json.loads(response["content"][0]["text"])

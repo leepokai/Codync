@@ -87,6 +87,30 @@ impl Store {
         Ok(())
     }
 
+    /// Publish a side's conclusion and advance the exchange boundary together. Concurrent ends of the same
+    /// exchange may each publish their own conclusion, but each side publishes at most once.
+    pub(crate) fn save_conclusion(
+        &self,
+        settled: &str,
+        newest: i64,
+        pending: &str,
+        value: &impl serde::Serialize,
+        boundary: &str,
+    ) -> Result<bool> {
+        const ADVANCE: &str =
+            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2";
+        let value = serde_json::to_string(value)?;
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        if tx.execute(ADVANCE, params![settled, newest])? == 0 {
+            return Ok(false);
+        }
+        tx.execute("INSERT OR REPLACE INTO kv(k,v) VALUES(?1,?2)", params![pending, value])?;
+        tx.execute(ADVANCE, params![boundary, newest])?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     /// Sets `k` to `new` only while it still holds `old`; answers whether it did.
     pub fn kv_replace(&self, k: &str, old: &str, new: &str) -> Result<bool> {
         Ok(self.db.locked().execute("UPDATE kv SET v = ?3 WHERE k = ?1 AND v = ?2", params![k, old, new])? == 1)

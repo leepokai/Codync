@@ -21,9 +21,9 @@ export const BotRow = memo(function BotRow({ bot, store, usingComputer, members,
   // The cached roster paints before hello names the agents. Follow the store so that arrival replaces "Custom agent".
   useModel(store)
   return (
-    <HStack gap={10} className="bot-row">
+    <HStack gap={10} className="bot-row tw:[padding:9px_0] tw:w-full">
       <AvatarWithStatus bot={bot} members={members} size={30} face={rowFace(bot, members, store, agent, portrait)} />
-      <VStack gap={2} className="bot-row-text">
+      <VStack gap={2} className="bot-row-text tw:flex-1 tw:min-w-0 tw:overflow-hidden tw:[line-height:calc(16px_*_var(--scale))] tw:[transition:opacity_var(--layout)]">
         <HStack align="baseline" gap={4} shrink>
           {bot.pinned ? <Icon name="pin.fill" size={10} color="var(--tertiary)" /> : null}
           <Text size="body" weight={bot.dot ? 'semibold' : 'medium'} tone="text" truncate>{bot.name}</Text>

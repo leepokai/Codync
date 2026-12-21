@@ -73,6 +73,19 @@ fn folder_trust_line(e: &Entry) -> Option<String> {
     Some(format!("{} · {state}", e.notice_text()))
 }
 
+fn switch_line(change: &serde_json::Value) -> Option<String> {
+    let from = change["fromName"].as_str()?;
+    let to = change["toName"].as_str()?;
+    let label = tr(change["label"].as_str()?);
+    let reset = change["resetsAt"]
+        .as_i64()
+        .filter(|_| change["back"] != true && change["reason"] == "usageLimit")
+        .map(|ms| fill(&tr("Resets {time}"), &[("time", &when_future(ms))]))
+        .map(|time| format!(" · {time}"))
+        .unwrap_or_default();
+    Some(format!("{from} → {to} ({label}{reset})"))
+}
+
 pub(super) fn gap(out: &mut Built) {
     if !out.lines.is_empty() {
         out.lines.push(Line::default());
@@ -338,12 +351,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         Kind::Notice => {
             let from = out.lines.len();
-            if e.conversation_link().is_some() {
+            if e.capsule() {
                 conversation_line(out, app, b, &[e], width);
-                return;
-            }
-            if e.thread_ask().is_some() {
-                thread_ask_line(out, b, e, width);
                 return;
             }
             let text = if let Some(line) = folder_trust_line(e) {
@@ -366,7 +375,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 let hint = if unfoldable(e).is_some() { " · o shows what it carried" } else { "" };
                 // One the user made (another agent or login profile) says whether its handoff is still pending.
                 let mark = if e.data["agentSwitch"]["manual"] == true { "⇄" } else { "↪" };
-                format!("{mark} {}{hint}", e.notice_text())
+                let line = switch_line(&e.data["agentSwitch"]).unwrap_or_else(|| e.notice_text());
+                format!("{mark} {line}{hint}")
             } else if e.call().is_some() {
                 // A voice call's line: its title and length; `o` shows the conversation.
                 format!("{} · o shows the call", e.notice_text())
@@ -378,6 +388,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · {resend}{add}", e.notice_text())
             } else if app.fallback_owner(&b.id, e).is_some() {
                 format!("{} · A adds a fallback", e.notice_text())
+            } else if app.sandbox_owner(&b.id, e).is_some() {
+                format!("{} · A: {}", e.notice_text(), tr("Open Sandbox settings"))
             } else if let Some(hint) = super::project_settings::offer_hint(b, e) {
                 format!("{}{hint}", e.notice_text())
             } else if e.retries() {
@@ -421,12 +433,34 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.retries()
                 || e.continues()
                 || e.adds_fallback()
+                || e.opens_sandbox()
                 || e.plan_thread().is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
             }
         }
         _ => {}
+    }
+    if let Some(cards) = e.data["reports"].as_array() {
+        for card in cards {
+            let Some((to, body)) = card["to"].as_str().zip(card["text"].as_str()) else { continue };
+            let level =
+                card["level"].as_str().and_then(level_word).map_or_else(String::new, |level| format!(" · {level}"));
+            let title = format!(" ✓ {} → {to}{level}", tr("Conclusion"));
+            gap(out);
+            let mut lines = md::wrap(&[Span::styled(title, t.text)], width, &[], &[]);
+            if body.trim() == e.text().trim() {
+                lines.extend(md::wrap(
+                    &[Span::styled(tr("Same as the message above"), t.dim)],
+                    width,
+                    &[Span::raw(" ↑ ")],
+                    &[],
+                ));
+            } else {
+                lines.extend(md::render(body, width, 1));
+            }
+            out.lines.extend(with_bg(lines, width, t.band));
+        }
     }
 }
 
@@ -508,46 +542,102 @@ pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
-/// Requests between this chat's bot and another (`run`, never empty, all in one conversation) as one compact line
-/// ("· Messaged O Owen ›", "· 3 messages with O Owen ›"): who, never what. A click or `↵` opens their conversation.
+/// A conversation's capsule: `run`, never empty, the rows in a row that lead to it ("· Messaged O Owen Ask ›",
+/// "· Asked by Fix login · Waiting for you ›"): who, the level they have there, and how it stands, never what was said.
+/// What it settled on goes under it. A click or `↵` opens it.
 fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width: usize) {
-    let links: Vec<_> = run.iter().filter_map(|e| e.conversation_link()).collect();
-    let (Some(first), Some(&(id, name, _))) = (run.first(), links.last()) else { return };
+    let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
+    let links: Vec<&serde_json::Value> =
+        run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
+    let conclusion = Some(&last.data["conclusion"]).filter(|c| c.is_object());
+    let id = last.conversation();
+    let talk = id.and_then(|id| app.bots.get(id));
     let t = theme();
     gap(out);
     let from = out.lines.len();
-    let open = links.iter().any(|(.., status)| matches!(*status, "queued" | "sent"));
-    let waiting = open && app.bots.get(id).is_some_and(|c| c.waiting > 0);
-    let failed = links.iter().any(|(.., status)| matches!(*status, "failed" | "cancelled"));
+    let says = |l: &&&serde_json::Value, words: &[&str]| l["status"].as_str().is_some_and(|s| words.contains(&s));
+    let handed = links.iter().find(|l| l["lead"] == "handedOut");
+    let open = links.iter().any(|l| says(&l, &["queued", "sent"]));
+    let waiting = open && talk.is_some_and(|c| c.waiting > 0);
+    // Handed out work stands as its task does; else one message that failed is worth a look.
+    let failed = handed.map_or_else(
+        || links.iter().any(|l| says(&l, &["failed", "cancelled"])),
+        |l| says(&l, &["failed", "cancelled"]),
+    );
+    let one = links.last().filter(|_| links.len() == 1);
+    let incoming = one.is_none_or(|l| l["incoming"] == true);
     let lead = match links.len() {
-        1 if first.data["conversation"]["incoming"] == true => tr("Message from").into_owned(),
-        1 => tr("Messaged").into_owned(),
-        count => fill(&tr("{count} messages with"), &[("count", &count.to_string())]),
+        _ if handed.is_some() => tr("Handed out").into_owned(),
+        count if count > 1 => fill(&tr("{count} messages with"), &[("count", &count.to_string())]),
+        _ => tr(match (one.is_some_and(|l| l["lead"] == "asked"), incoming) {
+            (true, true) => "Asked by",
+            (true, false) => "Asked",
+            (false, true) => "From",
+            (false, false) => "Messaged",
+        })
+        .into_owned(),
+    };
+    let answered = one.is_some_and(|l| l["lead"] == "asked" && l["incoming"] != true && l["status"] == "completed");
+    let state = match () {
+        () if waiting => Some("Waiting for you"),
+        () if open => Some("Working"),
+        () if failed => Some("Failed"),
+        () if conclusion.is_some() => Some("Settled"),
+        () if answered => Some("Answered"),
+        () => None,
     };
     let (mark, tone) = match () {
         () if waiting => (" ◆ ", t.amber),
         () if failed => (" × ", t.red),
         () => (" · ", t.secondary),
     };
-    let peer = app.bots.get(id).and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
-    let state = open.then(|| format!(" · {}", tr(if waiting { "Waiting for you" } else { "Working" })));
-    // The state is never cut off: the name gives way to it.
-    let room = width.saturating_sub(w(&lead) + state.as_deref().map_or(0, w) + 8);
+    let name =
+        links.last().and_then(|l| l["name"].as_str()).or_else(|| conclusion?["from"].as_str()).unwrap_or_default();
+    let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
+    let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
+    let level = level.and_then(level_word).map(|word| format!("  {}", tr(word)));
+    let peer = talk.and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
+    let state = state.map(|word| format!(" · {}", tr(word)));
+    // What follows the name is never cut off: the name gives way to it.
+    let after: usize = [&application, &state, &level].into_iter().flatten().map(|s| w(s)).sum();
+    let room = width.saturating_sub(w(&lead) + after + 8);
     let mut line = vec![Span::styled(format!("{lead} "), if failed { t.red } else { t.secondary })];
     if let Some(peer) = peer {
         line.extend([person(app, &peer.id), Span::raw(" ")]);
     }
     let color = peer.map_or("gray", |p| p.color.as_str());
     line.push(Span::styled(truncate(name, room), if failed { t.red } else { name_style(color) }));
-    if let Some(state) = state {
-        line.push(Span::styled(state, tone));
+    line.extend(application.map(|app| Span::styled(app, t.secondary)));
+    line.extend(state.map(|state| Span::styled(state, tone)));
+    line.extend(level.map(|level| Span::styled(level, t.secondary)));
+    if let Some(id) = id {
+        line.push(Span::styled(" ›", t.dim));
+        let wide = u(line.iter().map(|s| w(&s.content)).sum());
+        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
     }
-    line.push(Span::styled(" ›", t.dim));
-    let wide = u(line.iter().map(|s| w(&s.content)).sum());
-    out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
     line.insert(0, Span::styled(mark, tone));
     out.lines.push(Line::from(line));
+    if let Some(text) = conclusion.and_then(|c| c["text"].as_str()) {
+        let indent = [Span::raw("   ")];
+        out.lines.extend(md::wrap(&[Span::styled(text.to_owned(), t.secondary)], width, &indent, &indent));
+        // Below Allow: whose words they are, and how far they were held.
+        let held = conclusion.and_then(|c| level_word(c["level"].as_str()?)).filter(|level| *level != "Allow");
+        if let (Some(level), Some(who)) = (held, conclusion.and_then(|c| c["from"].as_str())) {
+            let words = fill(&tr("From {name}, at {level}"), &[("name", who), ("level", &tr(level))]);
+            out.lines.extend(md::wrap(&[Span::styled(words, t.dim)], width, &indent, &indent));
+        }
+    }
     out.messages.push((first.id.clone(), from, out.lines.len()));
+}
+
+/// A level as the apps name it; none for a word this app doesn't know.
+pub(super) fn level_word(level: &str) -> Option<&'static str> {
+    match level {
+        "allow" => Some("Allow"),
+        "auto" => Some("Auto"),
+        "ask" => Some("Ask"),
+        _ => None,
+    }
 }
 
 /// After the author's name (the first `at` columns) in a conversation between bots: the thread of theirs that asked
@@ -562,54 +652,6 @@ fn asking_thread(out: &mut Built, e: &Entry, at: usize, width: usize) -> Option<
         out.buttons.push((out.lines.len(), u(at + 1), u(w(&text)), click));
     }
     Some(Span::styled(format!(" {text}"), theme().dim))
-}
-
-/// A thread's question to this chat (`threadAsk`) as one compact line, two where it doesn't fit ("· Message from ↪ Fix login · Cursor ›"): who,
-/// never what. A click or `↵` opens the thread.
-fn thread_ask_line(out: &mut Built, b: &Bot, e: &Entry, width: usize) {
-    let ask = &e.data["threadAsk"];
-    let (Some(task), Some(title)) = (ask["taskId"].as_str(), ask["title"].as_str()) else { return };
-    let t = theme();
-    gap(out);
-    let from = out.lines.len();
-    let failed = ask["status"] == "failed";
-    let working = matches!(ask["status"].as_str(), Some("queued" | "working"));
-    let details = [
-        ask["app"]["label"].as_str().map(str::to_owned),
-        super::thread::held_line("Answer held to {level}", &ask["held"]),
-        working.then(|| tr("Working").into_owned()),
-    ];
-    let details = details.into_iter().flatten().fold(String::new(), |all, part| all + " · " + &part);
-    let lead = format!("{} ↪ ", tr("Message from"));
-    // What follows the title is never cut off: the title gives way to it.
-    // Where that leaves the title too little, they go under it, whole.
-    let beside = width.saturating_sub(w(&lead) + w(&details) + 6);
-    let under = !details.is_empty() && beside < w(title).min(12);
-    let room = if under { width.saturating_sub(w(&lead) + 6) } else { beside };
-    let (mark, tone) = if failed { (" × ", t.red) } else { (" · ", t.secondary) };
-    let mut line = vec![
-        Span::styled(mark, tone),
-        Span::styled(lead, tone),
-        Span::styled(truncate(title, room), if failed { t.red } else { t.bold }),
-    ];
-    let mut rows = vec![];
-    if under {
-        rows.push(Line::from(line));
-        let details = Span::styled(details.trim_start_matches(" · ").to_owned(), t.secondary);
-        rows.extend(md::wrap(&[details], width.saturating_sub(2), &[Span::raw("   ")], &[Span::raw("   ")]));
-    } else {
-        line.push(Span::styled(details, t.secondary));
-        rows.push(Line::from(line));
-    }
-    if let Some(last) = rows.last_mut() {
-        last.push_span(Span::styled(" ›", t.dim));
-    }
-    for row in rows {
-        let wide = u(row.width().saturating_sub(3));
-        out.buttons.push((out.lines.len(), 3, wide, Click::ThreadAsk { bot: b.id.clone(), task: task.to_owned() }));
-        out.lines.push(row);
-    }
-    out.messages.push((e.id.clone(), from, out.lines.len()));
 }
 
 /// A message's reactions, under it: the user's, then the bots', each emoji with who chose it.

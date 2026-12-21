@@ -46,6 +46,15 @@ pub enum Reported {
         at_login: Option<bool>,
     },
     WindowOpened,
+    /// The desktop app's full Quit (Quit Codync, ⌘Q), which stops the host with it.
+    AppQuit {
+        outcome: QuitOutcome,
+    },
+    /// `codync-host login` failed: the host's start at login couldn't follow the app's Open at login.
+    HostLoginStartFailed {
+        /// What it was being set to.
+        on: bool,
+    },
     /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
     ComposerPageupScrolledChat,
     /// A message box's saved draft came back without some of its files: their kept copies were gone or unreadable.
@@ -191,6 +200,12 @@ pub enum Reported {
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
+    },
+    /// The desktop app's own update failed: where, a category of what it ran into, and whether the person started it.
+    AppUpdateFailed {
+        stage: AppUpdateStage,
+        error: AppUpdateError,
+        manual: bool,
     },
     SshKexGap {
         reason: SshKexGap,
@@ -513,6 +528,35 @@ pub enum WindowRecoveryOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum ComputerHeadingTarget {
     Reconnect,
+    #[serde(other)]
+    Other,
+}
+
+/// Where the desktop app's own update failed (`app_update_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateStage {
+    Check,
+    Download,
+    Install,
+    /// Stopping the host before the installer runs.
+    Prepare,
+    #[serde(other)]
+    Other,
+}
+
+/// What the desktop app's update ran into, as a category (`apps/desktop/src/shared/update-failure.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateError {
+    Network,
+    /// The app runs from a disk image or a translocated copy, which Squirrel.Mac can't replace.
+    ReadOnly,
+    Permission,
+    DiskFull,
+    Signature,
+    /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
+    Feed,
     #[serde(other)]
     Other,
 }
@@ -1127,6 +1171,21 @@ pub enum PreviewFailure {
     Other,
 }
 
+/// How a full Quit ended (`Reported::AppQuit`): sent before the host stops, so a host that did stop sends
+/// nothing more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuitOutcome {
+    /// The person confirmed; the host is stopping.
+    Quit,
+    /// The person kept Codync open at the prompt.
+    Canceled,
+    /// The host couldn't be stopped: it keeps running.
+    StopFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a computer couldn't be added to the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1212,6 +1271,8 @@ mod tests {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
+            (json!({"event": "app_quit", "app": "desktop", "outcome": "stop_failed"}), Event::AppQuit),
+            (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
             (
@@ -1325,6 +1386,10 @@ mod tests {
                 Event::SshConnectProblem,
             ),
             (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                Event::AppUpdateFailed,
+            ),
             (
                 json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
                 Event::SetupTerminalFailed,

@@ -57,7 +57,7 @@ export function cardActions({ state, audio, toggle, view, preview, download }: {
   ]
 }
 
-type CardKeyAction = { kind: 'first' } | { kind: 'menu' } | { kind: 'seek'; seconds: number }
+type CardKeyAction = { kind: 'menu' } | { kind: 'seek'; seconds: number }
 
 /**
  * What a key on a focused card does. Nothing while its menu is open: focus stays on the card, so Enter would
@@ -65,7 +65,6 @@ type CardKeyAction = { kind: 'first' } | { kind: 'menu' } | { kind: 'seek'; seco
  */
 export function cardKeyAction(key: { key: string; shiftKey: boolean }, menuOpen: boolean, audio?: AudioSnapshot): CardKeyAction | undefined {
   if (menuOpen) return undefined
-  if (key.key === 'Enter' || key.key === ' ') return { kind: 'first' }
   if (key.key === 'ContextMenu' || (key.shiftKey && key.key === 'F10')) return { kind: 'menu' }
   const seconds = seekKeyTarget(key.key, audio)
   return seconds === undefined ? undefined : { kind: 'seek', seconds }
@@ -84,7 +83,7 @@ function seekKeyTarget(key: string, audio: AudioSnapshot | undefined) {
 
 /** Whether a click on a card runs its first action: anywhere but its own buttons and the voice note's bar, which run theirs. */
 export function clickRunsFirstAction(target: { closest(selector: string): unknown }) {
-  return !target.closest('button, input')
+  return !target.closest('button, input, .file-card-progress')
 }
 
 /** The line under a shared file's name: its size, the download's progress, or what went wrong. */

@@ -206,8 +206,8 @@ note, the resend and the thread rows all read it. A turn passes over a model-sco
 Moving between two steps on the same login is a change of model, not of agent: the session stays. The agent is
 stopped and reopens the same session (`session/load` or `session/resume`) on the new model (`select_model` sets it with
 `session/set_config_option` or `session/set_model`); the handoff owed is a `Change::Model` with `resume`, told as a
-recap only when the agent can't reopen it (`Actor::change_model`). The chat says "Opus reached its usage limit; Sonnet
-carries on." (the text alone: `modelFallback`, which the apps word as a weekly limit, goes only with one), and `agentStep` names the step by its place (`step`) and model. Going back up the chain
+recap only when the agent can't reopen it (`Actor::change_model`). The divider names both models on that login
+("Claude Code · Opus → Claude Code · Sonnet (Usage limit)"), and `agentStep` names the step by its place (`step`) and model. Going back up the chain
 is the same move the other way. Rests, `headBack` and the network rules are unchanged: a turn starts from the top,
 and the head is back once neither its login nor its own model rests (`fallback::head_rest`, on the wire as
 `agentStep.headRest`).
@@ -406,8 +406,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
-- **Chat**: one line where another agent took over ("Claude Code reached its usage limit (resets in 2 h). Codex carried
-  on.") or the bot's own came back ("Back on Claude Code."), posted only once that agent has its session
+- **Chat**: the same divider as a manual handoff, with each agent's logo and name ("Claude Code → Codex
+  (Usage limit · Resets Tue 3:00 PM)"). A return reads "Switched back". The terminal uses ↪ and the names.
+  Each phone keeps the logo with its name and wraps long labels. Older notices without display names keep the
+  host sentence so the login and model survive. The divider appears only once that agent has its session
   (`tell_moved` in `start_turn`): a start that fails posts none and moves on again, or ends in the failure notice, and
   the next line names the agent the turn first left; why it left that agent is read as the step is picked (its rest,
   `Actor::resting`), so a rest that ends while the next agent starts still gives the line its reason and reset time; it unfolds to what the agent was told (past 8,000 bytes,
@@ -430,8 +432,10 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
-  the panel names the bot's mode as its own agent lists it. The terminal UI's chat header already names the mode and
-  Fast mode on any step.
+  the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
+  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  a cached list. Codync's Approve automatically remains visible while the host auto-approves the agent's
+  requests. An unrecognized id in a native catalog selects no preset and shows “Not available”.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.
@@ -464,8 +468,10 @@ All additive (no `minApp` change):
 - Methods: `switchBack {botId, taskId?}`, `setChatModel {botId, backend, loginProfile?, model}` (`hello.chatModel`),
   `setThreadModel {botId, taskId, follow: true}` (`hello.threadFollow`), `cancelResend {botId, taskId?}`,
   `setAutoResend {enabled}` (`hello.autoResend`, event `autoResend`).
-- Notices: `agentSwitch: {from, to, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
-  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only; another reason goes as the text alone).
+- Notices: `agentSwitch: {from, to, fromName, toName, label, back, reason, resetsAt, carried}`; failure notices' `addFallback: true` and
+  `resend: {at, state}`; `modelFallback: {agent, from, to, resetsAt}` (a weekly limit only).
+  Automatic moves include the short translation key in `label`, including moves between models on one login.
+  Only usage limits show the reset time. Manual moves use `state` instead.
 - Analytics: `agent_fell_back {agent, reason, done_bytes}`; `chat_model_picked {agent, onFallback, onCommand}`; `agent_returned {agent,
   trigger}`; `fallback_flapped {agent, reason}`; `fallback_reason_missing {agent}`; `thread_fallbacks_stale {agent}`; `model_fell_back {agent, from, to}`; `network_wait {outcome: waiting | resent | cancelled, agent, reason, restsEnded}`; `resend {outcome: scheduled | sent |
   cancelled | resumed_too, pastSignIn}`; `setting_changed {setting: auto_resend}`; `thread_model_switched` with `onFallback` and `follow`; `handoff_carried {agent, kind, bytes, window_known}` for each recap (`kind: move` after a move to another folder, `model` after a switch of model)

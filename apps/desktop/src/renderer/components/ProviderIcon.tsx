@@ -12,5 +12,5 @@ const providerTint = (provider: string) => (provider === 'boat' ? 'rgb(38, 63, 1
 export function ProviderIcon({ provider, size }: { provider: string; size: number }) {
   const url = byId.get(provider)
   if (!url) return <Icon name="cloud" size={size * 0.8} scaled={false} color="var(--text)" />
-  return <span aria-hidden className="agent-icon" style={{ width: size, height: size, background: providerTint(provider), WebkitMaskImage: `url("${url}")` }} />
+  return <span aria-hidden className="agent-icon tw:inline-block tw:flex-none" style={{ width: size, height: size, background: providerTint(provider), WebkitMaskImage: `url("${url}")` }} />
 }

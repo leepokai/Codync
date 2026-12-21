@@ -1,3 +1,4 @@
+import { Option, Options } from '../../components/Choices'
 import { useState, type CSSProperties, type PointerEvent } from 'react'
 import type { ModelOption } from '@shared/agent-models'
 
@@ -23,10 +24,11 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
     onPick(step.id)
   }
   return (
-    <div
-      className="model-effort"
-      role="radiogroup"
-      aria-label={option.name}
+    <Options
+      className="model-effort tw:relative tw:flex tw:justify-between tw:h-7.5 tw:py-0 tw:px-1 tw:rounded-full tw:bg-field tw:touch-none tw:select-none"
+      value={chosen ?? ''}
+      onValueChange={onPick}
+      label={option.name}
       style={{ '--at': at / (steps.length - 1), '--inset': `${INSET}px` } as CSSProperties}
       onPointerDown={(e) => {
         if (e.button !== 0) return
@@ -38,14 +40,14 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
       }}
       onLostPointerCapture={() => setDragged(null)}
     >
-      <span className="model-effort-fill" />
-      <span className="model-effort-knob" />
+      <span className="model-effort-fill tw:absolute tw:[inset:0_auto_0_0] tw:[width:calc(var(--inset)_+_(100%_-_2_*_var(--inset))_*_var(--at))] tw:[border-radius:var(--radius-pill)_0_0_var(--radius-pill)] tw:[background-image:radial-gradient(circle,_rgba(var(--text-rgb),_0.22)_0.8px,_transparent_1px)] tw:[background-size:4px_4px] tw:[transition:width_var(--layout)]" />
+      <span className="model-effort-knob tw:absolute tw:[top:3px] tw:[left:calc(var(--inset)_+_(100%_-_2_*_var(--inset))_*_var(--at))] tw:w-6 tw:h-6 tw:[margin-left:-12px] tw:z-2 tw:pointer-events-none tw:rounded-full tw:[background:#fff] tw:[box-shadow:0_1px_4px_rgba(0,_0,_0,_0.18)] tw:[transition:left_var(--layout)]" />
       {steps.map((v) => (
         // The pointer picks on the track; a click here is the keyboard's (Space or Enter).
-        <button key={v.id} role="radio" aria-checked={v.id === chosen} title={v.name} className="model-effort-step" onClick={(e) => (e.detail === 0 ? onPick(v.id) : undefined)}>
-          <span className="model-effort-dot" />
-        </button>
+        <Option key={v.id} value={v.id} title={v.name} className="model-effort-step tw:relative tw:z-1 tw:w-4.5 tw:grid tw:[place-items:center]">
+          <span className="model-effort-dot tw:w-1 tw:h-1 tw:rounded-full tw:bg-tertiary" />
+        </Option>
       ))}
-    </div>
+    </Options>
   )
 }

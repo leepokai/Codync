@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import type { Bot } from '@shared/models'
 import { givesWay, taskLine, type WorkTask } from '@shared/work'
 import { Dialog } from '../../components/Overlay'
@@ -38,9 +39,9 @@ export function CutInDialog({ bot, task, onClose }: { bot: Bot; task: WorkTask |
     >
       <VStack gap={6}>
         {task ? bot.work.filter(givesWay).map((giving) => (
-          <button
+          <Action
             key={giving.id}
-            className="cut-in-pick"
+            className="cut-in-pick tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:py-2 tw:px-3 tw:[border-radius:var(--radius-m)] tw:bg-field tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.11)]"
             onClick={() => {
               store.workCutIn(bot.id, task.id, giving.id)
               onClose()
@@ -52,7 +53,7 @@ export function CutInDialog({ bot, task, onClose }: { bot: Bot; task: WorkTask |
               <Text size="caption" tone="secondary" truncate>{taskLine(giving, tr)}</Text>
             </VStack>
             {giving.startedAt !== null ? <Timer since={giving.startedAt} /> : null}
-          </button>
+          </Action>
         )) : null}
       </VStack>
     </Dialog>

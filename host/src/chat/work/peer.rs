@@ -1,11 +1,11 @@
 //! Threads of one bot talking to each other, without the bot's chat in between: `tell_thread` and `work_status` as a
 //! thread has them. A message reaches only a thread that is working now (a turn, background work, or waiting on a
 //! card or an answer); a waiting or ended task refuses it. It is a message of the two threads' conversation
-//! (docs/plans/conversations.md#who-talks-from-where): the thread told answers from its side session there, a fork of
+//! (docs/features/conversations.md#who-talks-from-where): the thread told answers from its side session there, a fork of
 //! its own session, so its own turn goes on untouched, and that answer comes back to the teller as words, which its task
 //! waits for as for another bot's (`thread_reply`). Once the conversation settles, the side session's conclusion goes
-//! home to the thread told (`team::conclusion`). The thread told shows the message in its transcript (`fromThread`,
-//! display only). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
+//! home to the thread told (`team::conclusion`). Both threads show a capsule that leads to it
+//! (`team::conversation::open`). Every working thread of one bot takes part, whoever started it (the bot, the user, an outside app over
 //! MCP, a routine's run); never a plan thread, another bot's thread or a thread without a bot ([`takes_part`]). A
 //! message carries its sender's level (`super::level`), which holds the side session that answers it
 //! (`docs/plans/trust-domains.md`).
@@ -19,7 +19,7 @@ use crate::access::{self, Level};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::{BotConfig, EntryKind, Lane};
+use crate::store::BotConfig;
 use anyhow::{Result, anyhow};
 use codync_network::Access;
 use serde_json::{Value, json};
@@ -29,9 +29,6 @@ pub const STATUS: &str = "work_status";
 
 /// The field of a message's `data` that says which thread sent it: `{taskId, title, titleHidden?, app?}` ([`named`]).
 pub const FROM: &str = "fromThread";
-
-/// The field of such a message's `data` that holds the id of the task it was sent to.
-const TO: &str = "toTask";
 
 /// Whether `name`, called from `bot`, is a thread's own tool here rather than the chat's.
 pub fn takes(hub: &Hub, bot: &str, name: &str) -> Result<bool> {
@@ -159,8 +156,6 @@ struct Checked {
     to: BotConfig,
     /// The level it carries, which holds the side session that answers it.
     level: Access,
-    /// What the thread told shows of it, in its transcript ([`FROM`]).
-    shown: Value,
     /// What the side session that answers it is asked.
     lead: String,
     /// The thread told, as the teller may see it.
@@ -188,10 +183,6 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
 fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
     crate::chat::team::tell_thread(hub, owner, me, &checked.to, team_told(text, checked))?;
-    let lane = Lane::main(&checked.to.id);
-    if hub.add_entry(&lane, EntryKind::User, hub.store.max_turn(&checked.to.id) + 1, &checked.shown).is_none() {
-        tracing::warn!(thread = %checked.to.id, "couldn't show a sibling's message in its thread");
-    }
     if !tasks::thread_works(&hub.store, &owner.id, &checked.to.id) {
         super::told_over(hub, &checked.to.id, None);
     }
@@ -208,7 +199,7 @@ fn team_told<'a>(text: &'a str, checked: &Checked) -> crate::chat::team::ThreadT
 fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &str, text: &str) -> Result<Checked> {
     let refused = |category, why: String| Refused::error(category, why);
     // Its own app's words count too: what the app held to Ask (`accessLimit`) must not go on at Allow.
-    let (held, carried) = (hub.ceilings.passes_on(&me.id), hub.ceilings.carried(&me.id));
+    let held = hub.ceilings.passes_on(&me.id);
     let sender = mine(owner, tasks, &me.id)?;
     let (sender_id, sender_by) = (sender.id.clone(), sender.started_by.clone());
     let Some(target) = tasks.iter().find(|t| t.id == id) else {
@@ -238,11 +229,8 @@ fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &
     let reach = Reach { owner, sender: &sender_id };
     check_target(target, &reach, &target_label)?;
     let to = thread_of(&hub.store, target)?;
-    let mut from = named(hub, target, sender);
+    let from = named(hub, target, sender);
     let exchange = overlap::exchange(hub, &sender_id, id);
-    if let Some(exchange) = exchange {
-        from["overlap"] = json!(exchange);
-    }
     // Its side session runs at the level the message carries and this computer's own row.
     let held = access::stricter(level, local);
     if !hub.ceilings.can_hold(&hub.store, &to, held) {
@@ -260,18 +248,10 @@ fn check(hub: &Hub, owner: &BotConfig, me: &BotConfig, tasks: &mut [Task], id: &
         );
         return Err(refused("cant_hold", why));
     }
-    let mut shown = json!({"text": text, "from": "host", FROM: from, TO: id});
-    if level.is_ceiling() || sender_by.is_some() {
-        msg_level::stamp(&mut shown, level);
-    }
-    msg_level::stamp_row(&mut shown, local);
-    if carried.is_ceiling() {
-        shown[msg_level::CARRIED] = true.into();
-    }
-    let lead = lead(&shown[FROM], exchange, text, held);
+    let lead = lead(&from, exchange, text, held);
     let name = visible_title(hub, sender, target);
     msg_level::record_cross_domain(hub, sender_by.as_ref(), target_by.as_ref(), "tell", Level::of(level), "sent");
-    Ok(Checked { to, level, shown, lead, name })
+    Ok(Checked { to, level, lead, name })
 }
 
 /// Who a message comes from: the task `sender` of bot `owner`'s box.
@@ -508,7 +488,6 @@ mod tests {
 
         let sent = say(&hub, "thread-1", "b").expect("sent");
         assert_eq!(sent.to.id, "thread-2");
-        assert_eq!(sent.shown[FROM], json!({"taskId": "a", "title": "OAuth"}));
         assert_eq!(sent.name, "Refactor\nauth", "the teller names it");
         let opening = format!(r#"<{} thread="a" title="OAuth">"#, Tag::ThreadMessage.name());
         assert!(sent.lead.contains(&opening) && sent.lead.contains("Your reply is the answer"), "{}", sent.lead);
@@ -540,15 +519,12 @@ mod tests {
     #[tokio::test]
     async fn this_computers_own_row_holds_its_threads_messages() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
-        let hold = |data: &Value| msg_level::hold(None, [data]);
-        let free = say(&hub, "thread-1", "b").expect("sent").shown;
-        assert!(free.get(msg_level::ROW).is_none() && free.get(msg_level::FIELD).is_none(), "as before it: {free}");
-        assert_eq!(hold(&free), crate::chat::team::Hold::FREE);
+        let free = say(&hub, "thread-1", "b").expect("sent");
+        assert!(free.level == Access::Allow && !free.lead.contains("level="), "as before it: {}", free.lead);
 
         access::set_local(&hub.store, Level::Ask).expect("saved");
         let held = say(&hub, "thread-1", "c").expect("sent, held");
-        assert_eq!(hold(&held.shown), crate::chat::team::Hold::FREE.with_row(Access::Ask), "{}", held.shown);
-        assert_eq!(msg_level::of(&held.shown), Access::Allow, "nothing to carry on");
+        assert_eq!(held.level, Access::Allow, "nothing to carry on");
         assert!(held.lead.contains(r#"level="ask""#), "its side session hears it held: {}", held.lead);
 
         for level in [Level::Read, Level::Deny] {
@@ -577,9 +553,6 @@ mod tests {
         // App thread at Ask messages a Bypass thread: its side session answers at Ask, stamped with its app.
         let sent = say(&hub, "thread-e", "a").expect("delivered under min");
         assert_eq!(sent.level, Access::Ask, "the conversation's floor");
-        assert_eq!(sent.shown[FROM]["app"]["label"], "App");
-        assert_eq!(sent.shown[FROM]["app"]["from"], "app:c");
-        assert_eq!(msg_level::of(&sent.shown), Access::Ask);
         assert!(sent.lead.contains(r#"app="App""#) && sent.lead.contains(r#"level="ask""#), "{}", sent.lead);
         assert!(sent.lead.contains("outside app") && sent.lead.contains("data"), "{}", sent.lead);
 
@@ -587,11 +560,10 @@ mod tests {
         say(&hub, "thread-1", "e").expect("sent down");
         say(&hub, "thread-e", "a").expect("answered");
 
-        // A held turn carries its level on: `thread-1` handling Ask tells `thread-2` → stamped at Ask + carried.
+        // A held turn carries its level on: `thread-1` handling Ask tells `thread-2` → at Ask.
         hub.ceilings.hold("thread-1", crate::chat::team::Hold::message(Access::Ask));
         let sent = say(&hub, "thread-1", "b").expect("sent carrying level");
-        assert_eq!((sent.level, msg_level::of(&sent.shown)), (Access::Ask, Access::Ask));
-        assert_eq!(sent.shown[msg_level::CARRIED], true);
+        assert_eq!(sent.level, Access::Ask);
         hub.ceilings.hold("thread-1", crate::chat::team::Hold::FREE);
     }
 
@@ -714,15 +686,17 @@ mod tests {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
         hub.team.start_turn("thread-e", 0);
+        hub.set_runtime("thread-e", |r| r.status = crate::hub::BotStatus::Working);
         let call = |bot: &str, name: &str, arguments: Value| {
             let b = json!({"botId": bot, "name": name, "arguments": arguments});
             crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, "chatCall", b)
         };
         call("thread-e", STATUS, json!({})).await.expect("its siblings listed");
-        let sent = call("thread-e", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("no actor here");
+        let sent =
+            call("thread-e", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("no actor here");
         assert!(sent.to_string().contains("isn't running"), "it got past the ceiling: {sent:#}");
         hub.ceilings.set("b1", Access::Ask);
-        let chat = call("b1", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("held");
+        let chat = call("b1", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("held");
         assert!(chat.downcast_ref::<Refused>().is_none(), "{chat:#}");
     }
 
@@ -736,8 +710,8 @@ mod tests {
         let answered = say(&hub, "thread-1", "b").expect("answered").lead;
         assert!(answered.contains("reply exactly (pass)"), "{answered}");
         assert!(answered.contains("If it answers what you told it"), "it may not have spoken first: {answered}");
-        let plain = say(&hub, "thread-3", "a").expect("no conflict");
-        assert!(plain.shown[FROM].get("overlap").is_none());
+        let plain = say(&hub, "thread-3", "a").expect("no conflict").lead;
+        assert!(!plain.contains("conflict"), "{plain}");
     }
 
     /// Thread ⇄ thread is a conversation: no count of a task's messages caps it (only the bot's brake on rounds,
@@ -798,7 +772,6 @@ mod tests {
         // Even after granting `allThreads` to app `c`, a message across apps names neither side's title.
         clients::let_in(&hub.store, &["c", "other"], &[Scope::Threads, Scope::AllThreads]);
         let sent = say(&hub, "thread-e", "y").expect("delivered");
-        assert_eq!(sent.shown[FROM]["title"], "App thread e", "the sender's title redacted: {}", sent.shown);
         assert!(sent.lead.contains(r#"title="App thread e""#), "{}", sent.lead);
         assert_eq!(sent.name, "Linear thread y", "nor the told one's to the teller");
         // Their conversation is named as each may see the other.

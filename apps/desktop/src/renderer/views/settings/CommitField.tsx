@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 
@@ -8,10 +9,10 @@ import { useTr } from '../../lib/use-language'
 export function CommitField(props: { label: string; placeholder: string; defaultValue: string; password?: boolean; disabled: boolean; commit: (input: HTMLInputElement) => void }) {
   const tr = useTr()
   return (
-    <div className="settings-row settings-appear">
+    <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
       <Text tone="text">{tr(props.label)}</Text>
-      <input
-        className="settings-field"
+      <TextInput
+        className="settings-field tw:flex-1 tw:min-w-0 tw:text-right"
         aria-label={tr(props.label)}
         type={props.password ? 'password' : undefined}
         autoComplete={props.password ? 'off' : undefined}

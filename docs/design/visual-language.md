@@ -36,11 +36,13 @@ module; this page says how to use them. Placement rules (which control, which me
 No green or blue in UI chrome (diff `added`/`removed` and a pull request's state glyph, `--pr-*`, excepted), no gradients (an agent's own logo excepted), no status dots beside every row, no
 tinted backgrounds for emphasis. Both themes are designed, not inverted: each token has its dark value in the same file.
 
-The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f6f6f6`, ink
-`#1a1c1f`; dark ground `#181818`, list column `#141414`, ink `#dfdfdf`, menus `#2d2d2d`, sheets `#363636`. `secondary`
+The desktop palette is a quiet neutral set (`styles/theme.css`): light ground `#ffffff`, list column `#f9f9f9`, ink
+`#0d0d0d`; dark ground `#212121`, list column `#171717`, ink `#ffffff`, menus `#2d2d2d`, sheets `#363636`. `secondary`
 and `tertiary` are the ink at about 70% and 50%; hairlines are the ink at 8% (`border`) and 12–16% (`stroke-strong`,
 the line around a text field); hover and chosen fills are the ink at 5–8% (`field`). The primary button is an ink
 pill (`accent-fill`) with the ground's color as its text.
+
+On desktop and phones, plain bot replies sit directly on the page. The user's messages keep a rounded light gray or charcoal fill. Use the list icon in the chat header for Full conversation.
 
 ## Type
 
@@ -78,8 +80,8 @@ A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
 
 ## Shape
 
-`radius-xs` 6 (badges, keys; desktop 7.5) · `radius-s` 10 (rows, wells, fields) · `radius-m` 12 (desktop 12.5: a bordered
-list box) · `radius-l` 16 (a settled, folded card; desktop 15: sheets, dialogs and menu rows) · `radius-xl` 22 (cards,
+`radius-xs` 6 (badges, keys; desktop 8) · `radius-s` 10 (rows, wells, fields) · `radius-m` 12 (desktop 12: a bordered
+list box) · `radius-l` 16 (a settled, folded card; desktop 16: sheets, dialogs and menu rows) · `radius-xl` 22 (cards,
 bubbles; desktop 20: menus) · pill (chips, the message box). A shape nested in another uses the smaller
 step. Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
 
@@ -114,6 +116,15 @@ two cards next to each other read as one family:
   ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
+
+## The conversation capsule
+
+A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
+other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
+semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
+Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
+not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 ## Slash commands
 

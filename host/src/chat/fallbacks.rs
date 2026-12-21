@@ -85,6 +85,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             let list = parse(&args["fallbacks"], &cfg.fallbacks)?;
             let (hub, bot) = (hub.clone(), bot.to_owned());
             let saved = tokio::task::spawn_blocking(move || {
+                crate::sandbox::keeps_fallbacks(&hub.store, &cfg, &list)?;
                 // The notice names what was saved: `update_bot` drops the bot's own agent and repeats.
                 let saved: Vec<Fallback> = serde_json::from_value(
                     hub.update_bot(&json!({"id": bot, "fallbacks": list}))?["fallbacks"].clone(),

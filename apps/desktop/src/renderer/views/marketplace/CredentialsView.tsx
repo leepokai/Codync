@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -10,6 +11,19 @@ import { ErrorText, Field, FormSheet, ScreenHeader, filled } from './pieces'
 import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 import './credentials.css'
+
+const credentialsPageStyle = [
+  'credentials-page tw:min-h-0 tw:[&_>_.card-form]:flex-1 tw:[&_>_.card-form]:min-h-0',
+  'tw:[&_.card-form-content]:w-full tw:[&_.card-form-content]:max-w-155 tw:[&_.card-form-content]:my-0',
+  'tw:[&_.card-form-content]:mx-auto tw:[&_.card-form-content]:[padding:20px_28px_32px]',
+  'tw:[&_.card-form-content]:gap-6 tw:[&_.card-form-content]:[font-size:var(--text-body)]',
+  'tw:[&_.card-section]:gap-2.5 tw:[&_.card-section-rows]:[background:none]',
+  'tw:[&_.card-section-rows]:[border-radius:0] tw:[&_.card-section-rows]:gap-2.5 tw:[&_.card-row]:min-h-0',
+  'tw:[&_.card-row]:p-0 tw:[&_.card-section-rows_>_.hairline]:hidden',
+  'tw:[&_.card-section-footer]:[font-size:var(--text-caption)] tw:[&_.card-section-footer]:[line-height:1.5]',
+  'tw:[&_.plain-row-button]:min-h-9.5 tw:[&_.plain-row-button]:py-2 tw:[&_.plain-row-button]:px-2.5',
+  'tw:[&_.plain-row-button]:[border-radius:var(--radius-s)] tw:[&_.plain-row-button:hover]:bg-surface',
+].join(' ')
 
 export function CredentialsView({ onBack }: { onBack: () => void }) {
   const dismiss = useDismiss()
@@ -50,18 +64,18 @@ export function CredentialsView({ onBack }: { onBack: () => void }) {
   }
 
   return (
-    <SheetPage className="credentials-page">
+    <SheetPage className={credentialsPageStyle}>
       <ScreenHeader title="Credentials" onBack={onBack} trailing={<IconButton title="Close" icon="xmark" onClick={dismiss} />} />
       <CardForm>
         <CardSection title="Storage">
-          <div className="credential-storage"><Icon name="lock.shield" size={20} /><div><strong>{tr(status?.provider ?? 'System credential store')}</strong><p>{tr('Encrypted on the connected computer.')}</p></div></div>
+          <div className="credential-storage tw:flex tw:items-center tw:gap-3 tw:py-3.5 tw:px-4 tw:bg-surface tw:[border-radius:var(--radius-m)] tw:[&_strong]:font-medium tw:[&_p]:[margin:4px_0_0] tw:[&_p]:text-secondary tw:[&_p]:[font-size:var(--text-caption)]"><Icon name="lock.shield" size={20} /><div><strong>{tr(status?.provider ?? 'System credential store')}</strong><p>{tr('Encrypted on the connected computer.')}</p></div></div>
         </CardSection>
         <CardSection title="Saved connections">
           {plugins.installedConnectors.filter((c) => c.keys.length > 0).map((c) => (
-            <button key={c.id} className="plain-row-button" onClick={() => setSelected(c)}>
-              <span className="credential-row-title">{c.name}</span>
+            <Action key={c.id} className="plain-row-button tw:flex tw:items-center tw:w-full" onClick={() => setSelected(c)}>
+              <span className="credential-row-title tw:flex-1">{c.name}</span>
               <Icon name="chevron.right" size={10} />
-            </button>
+            </Action>
           ))}
           {!plugins.installedConnectors.some((c) => c.keys.length > 0) ? <Text size="caption" tone="secondary">{tr(`No saved connection credentials yet.`)}</Text> : null}
           <Text size="caption" tone="secondary">{tr(`Values stay hidden. Select a connection to replace its credentials.`)}</Text>
@@ -201,5 +215,5 @@ export function ConnectorCredentialEditor({ connector, onSaved }: { connector: I
 /** Persistent labels keep a filled credential field identifiable. */
 function CredentialField({ label, ...props }: Parameters<typeof Field>[0] & { label: string }) {
   const tr = useTr()
-  return <label className="credential-field"><span>{tr(label)}</span><Field {...props} label={label} /></label>
+  return <label className="credential-field tw:flex tw:flex-col tw:[gap:7px] tw:[&_>_span]:[font-size:var(--text-callout)] tw:[&_>_span]:text-secondary tw:[&_.market-field]:min-h-9 tw:[&_.market-field]:[padding:9px_12px] tw:[&_.market-field]:[background:var(--bubble-user)] tw:[&_.market-field]:[border-radius:var(--radius-s)] tw:[&_.market-field:focus]:[outline:2px_solid_rgba(var(--text-rgb),_0.3)]"><span>{tr(label)}</span><Field {...props} label={label} /></label>
 }

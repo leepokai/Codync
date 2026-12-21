@@ -301,11 +301,8 @@ fn launch(command: &str, folders: &[PathBuf], sandbox: Sandbox) -> Result<Launch
     if isolation != Isolation::Sandboxed {
         return Ok(Launch { line: command.to_owned(), env: Vec::new(), isolation });
     }
-    let inner =
-        if cfg!(windows) { command.to_owned() } else { format!("/bin/sh -c {}", codync_agent::shell::quote(command)) };
     let mut env = Vec::new();
-    let exe = std::env::current_exe()?;
-    let line = crate::sandbox::wrap_command(&exe, &inner, &crate::sandbox::remote_shell(folders), &mut env)?;
+    let line = crate::sandbox::wrap_shell(command, &crate::sandbox::remote_shell(folders), &mut env)?;
     Ok(Launch { line, env, isolation })
 }
 

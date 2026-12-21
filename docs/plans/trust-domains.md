@@ -109,7 +109,7 @@ session: `StartedBy` gains the sender's kind and a session's address, since `cli
 without a token, and "no check inside one app" would take them all for one. Another computer keeps its network
 rules as they are, and its conversations hold the bot's side session there for every turn
 ([below](#conversations-with-other-computers)); that side session is a fork of the user's chat at every level (the
-owner's decision in [conversations](conversations.md#who-talks-from-where)). Only an app's thread asking
+owner's decision in [conversations](../features/conversations.md#who-talks-from-where)). Only an app's thread asking
 its own bot's chat may get the chat's private content (decided).
 
 ## What changes in today's rules
@@ -123,10 +123,10 @@ its own bot's chat may get the chat's private content (decided).
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
-| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). Since [conversations](conversations.md), a held side session can too |
+| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). Since [conversations](../features/conversations.md), a held side session can too |
 | Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
 | Network rules and letter ceilings | unchanged |
-| A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | every turn of the bot's side session there, at the level the rules give that side, read again at each turn ([conversations](conversations.md)) |
+| A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | every turn of the bot's side session there, at the level the rules give that side, read again at each turn ([conversations](../features/conversations.md)) |
 
 ## How the host does it
 
@@ -268,7 +268,7 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 
 ### Conversations with other computers
 
-Superseded by [conversations](conversations.md) (built in its PR 1): a conversation with a bot on another computer,
+Superseded by [conversations](../features/conversations.md) (built in its PR 1): a conversation with a bot on another computer,
 an outside app, a session or a cloud assistant holds every turn of the bot's side session there to the level the
 rules give that side, read again at each turn, instead of the turn that handles its text (the 2026-12-17 decision
 「只有那一輪」, `Hold::away`, `conversation::limited`, the levels kept on requests and the `feat/turn-background-held`
@@ -309,8 +309,8 @@ scoped to the thread; where the sandbox can't run, an Auto thread's turns run at
 level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
 too, is held there by its level only. The rest of the sandbox plan is
 [sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided). Since 2026-12-17 the
-Codync sandbox is off by default for every bot and thread, outside sources included, and whether #1036 stays is
-open ([decided 10, D9](codync-sandbox.md#decided)).
+Codync sandbox is off by default for a bot's own work; the isolation of #1036 stays on by default, as a per-bot setting
+the user can turn off ([decided 10 and 13](codync-sandbox.md#decided)).
 
 ## UI
 
@@ -426,7 +426,7 @@ Feature use only, never content:
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.
 
-6. **Conversations with other computers**: superseded by [conversations](conversations.md), which holds the side
+6. **Conversations with other computers**: superseded by [conversations](../features/conversations.md), which holds the side
    session for the whole conversation ([below](#conversations-with-other-computers)).
 
 ## Why this model

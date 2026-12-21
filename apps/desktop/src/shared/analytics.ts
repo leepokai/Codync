@@ -6,6 +6,7 @@ import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 import type { PlanUnavailableReason } from './plans'
+import type { AppUpdateError, AppUpdateStage } from './update-failure'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -91,6 +92,10 @@ export type SetupTerminalFailure = 'start' | 'refused' | 'outdated_host' | 'reco
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
+  /** The full Quit (`FullQuit`): confirmed (sent before the host stops), canceled, or its host wouldn't stop. */
+  | { event: 'app_quit'; outcome: 'quit' | 'canceled' | 'stop_failed' }
+  /** The host's start at login couldn't follow Open at login (`on`: what it was set to). */
+  | { event: 'host_login_start_failed'; on: boolean }
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
@@ -155,6 +160,8 @@ export type AnalyticsEvent =
   | { event: 'memory_both_on_answered'; confirmed: boolean }
   /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
   | { event: 'ssh_connect_problem'; problem: SSHProblem }
+  /** The app's own update failed: where (`stage`), what it ran into (a category), and whether the person had started it. */
+  | { event: 'app_update_failed'; stage: AppUpdateStage; error: AppUpdateError; manual: boolean }
   /** A sign-in left the key exchange to this computer's ssh, with no post-quantum one put first. Once per run and reason. */
   | { event: 'ssh_kex_gap'; reason: SSHKexGap }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }

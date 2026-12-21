@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef, useState } from 'react'
 import { Button, IconButton, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -63,12 +64,12 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
     ...(hasMore ? [{ title: 'Show older runs', action: onOlder }] : []),
   ]
   return (
-    <div className="workflow-hud">
+    <div className="workflow-hud tw:flex tw:flex-col tw:items-stretch tw:[background:var(--chrome-fill)] tw:[&_>_.hstack]:w-full tw:[&_>_.hstack]:py-2.5 tw:[&_>_.hstack]:px-3.5">
       <HStack gap={8}>
         {title ? <IconButton title="Undo" icon="arrow.uturn.backward" disabled={!canUndo} onClick={onUndo} /> : null}
         {title ? <IconButton title="Redo" icon="arrow.uturn.forward" disabled={!canRedo} onClick={onRedo} /> : null}
         {title ? (
-          <span className="workflow-title-wrap">
+          <span className="workflow-title-wrap tw:flex tw:min-w-0">
             <WorkflowTitleMenu
               title={title}
               versions={versions}
@@ -84,7 +85,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
             />
           </span>
         ) : null}
-        {title ? <Switch className="workflow-enabled" on={enabled} label="Enabled" onChange={onEnabled} /> : null}
+        {title ? <Switch className="workflow-enabled tw:w-auto! tw:flex-none tw:ml-2" on={enabled} label="Enabled" onChange={onEnabled} /> : null}
         {title ? (
           <WorkflowTip label="Script" below>
             <IconButton className="workflow-script-button" title="Script" systemTip={false} icon="chevron.left.forwardslash.chevron.right" size={34} iconSize={22} onClick={onScript} />
@@ -93,10 +94,10 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
         {progress && progress.total > 0 && !previewLabel && (live || (viewing && !followLive)) ? <Text size="caption" tone="secondary" tabular>{progress.done}/{progress.total}</Text> : null}
         <HStack grow />
         {viewing && !followLive ? (
-          <span className="workflow-viewing">
+          <span className="workflow-viewing tw:inline-flex tw:items-center tw:gap-1.5 tw:flex-none tw:[min-height:calc(30px_*_var(--scale))] tw:[padding:0_2px_0_10px] tw:rounded-full tw:[background:var(--bubble-user)] tw:whitespace-nowrap tw:font-semibold">
             <Icon name="clock" size={14} />
             <span>{tr('Run {number}').replaceAll('{number}', String(viewing.number))}</span>
-            <span className="workflow-viewing-time">{runWhenLabel(viewing.startedAt, tr)}</span>
+            <span className="workflow-viewing-time tw:text-secondary tw:[font-size:var(--text-caption)] tw:font-medium">{runWhenLabel(viewing.startedAt, tr)}</span>
             <WorkflowTip label="Latest results" below>
               <IconButton title="Latest results" systemTip={false} icon="xmark" size={22} onClick={onLatest} />
             </WorkflowTip>
@@ -104,33 +105,34 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
         ) : null}
         {title ? (
           <WorkflowTip label="History" below>
-            <button ref={historyButton} type="button" className="workflow-history" aria-label={tr('History')} aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => { if (!open) onShowHistory(); return !open })}>
+            <Action ref={historyButton} type="button" className="workflow-history tw:flex-none tw:whitespace-nowrap tw:inline-flex tw:items-center tw:gap-1.5 tw:[min-height:calc(30px_*_var(--scale))] tw:py-0 tw:px-2.5 tw:rounded-full tw:[background:var(--bubble-user)] tw:text-text tw:font-semibold" aria-label={tr('History')} aria-expanded={historyOpen} onClick={() => setHistoryOpen((open) => { if (!open) onShowHistory(); return !open })}>
               <Icon name="clock" size={14} />
               <span className="workflow-hud-label">{tr('History')}</span>
-              <span className="workflow-history-count">{runs.length}</span>
-            </button>
+              <span className="workflow-history-count tw:min-w-4.5 tw:[padding:1px_6px] tw:rounded-full tw:bg-surface tw:[font-size:var(--text-caption)] tw:tabular-nums tw:text-center">{runs.length}</span>
+            </Action>
           </WorkflowTip>
         ) : null}
-        <AnchoredMenu open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={historyButton} items={history} />        {title && !previewLabel ? (
+        <AnchoredMenu open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={historyButton} items={history} />
+        {title && !previewLabel ? (
           <WorkflowTip label={live ? 'Stop' : 'Run workflow'} below>
-            <Button className="workflow-run-now" label={live ? 'Stop' : 'Run workflow'} onClick={live ? onStop : onRun}>
+            <Button className="workflow-run-now tw:flex-none tw:whitespace-nowrap" label={live ? 'Stop' : 'Run workflow'} onClick={live ? onStop : onRun}>
               {live ? tr('Stop') : <><Icon name="play.fill" size={12} /><span className="workflow-hud-label">{tr('Run workflow')}</span></>}
             </Button>
           </WorkflowTip>
         ) : null}
       </HStack>
       {notice ? (
-        <HStack gap={8} className="workflow-banner">
+        <HStack gap={8} className="workflow-banner tw:flex tw:items-center tw:gap-2 tw:py-2 tw:px-3.5 tw:bg-surface">
           <Text size="caption" tone="secondary">{tr(notice)}</Text>
         </HStack>
       ) : null}
       {scripted && !previewLabel ? (
-        <HStack gap={8} className="workflow-banner">
+        <HStack gap={8} className="workflow-banner tw:flex tw:items-center tw:gap-2 tw:py-2 tw:px-3.5 tw:bg-surface">
           <Text size="caption" grow>{tr('This workflow decides its steps when it runs.')}</Text>
         </HStack>
       ) : null}
       {previewLabel ? (
-        <HStack gap={8} className="workflow-banner">
+        <HStack gap={8} className="workflow-banner tw:flex tw:items-center tw:gap-2 tw:py-2 tw:px-3.5 tw:bg-surface">
           <Text size="caption" grow>{previewLabel}</Text>
           <Button onClick={onRestore}>Make current</Button>
         </HStack>

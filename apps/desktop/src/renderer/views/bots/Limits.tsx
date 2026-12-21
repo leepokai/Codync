@@ -1,14 +1,15 @@
+import { fieldBoxStyle } from '../../styles/shared'
+import { TextInput } from '../../components/Primitives'
 import type { Bot, BotDraft } from '@shared/models'
 import { AGENT_MESSAGING, GROUP, NEAR_USAGE, PAUSE, SLOW, WITHOUT_YOU, shown, type Limit, type LimitSpec } from '@shared/limits'
 import { fill } from '@shared/fill'
 import { useEffect, useState } from 'react'
 import { CardSection, Reveal, SegmentedChoice, Stepper, ValueRow } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
-import { Text } from '../../components/Text'
 import { SEEDED_THREADS } from '@shared/work'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { SwitchRow } from './parts'
+import { GroupLabel, SwitchRow } from './parts'
 
 type Set = <K extends keyof BotDraft>(key: K, value: BotDraft[K]) => void
 
@@ -91,8 +92,8 @@ function ThreadsAtOnce({ draft, saved, set }: { draft: BotDraft; saved: Bot; set
       </ValueRow>
       <Reveal show={current !== null}>
         <ValueRow label="At most">
-          <input
-            className="field-box threads-input"
+          <TextInput
+            className={`${fieldBoxStyle} threads-input tw:w-16 tw:text-right tw:tabular-nums`}
             inputMode="numeric"
             aria-label={tr('At most')}
             value={text}
@@ -119,12 +120,6 @@ export function GroupLimitsSection({ limits, saved, set }: { limits: Record<stri
       {specs.map((spec) => <LimitRow key={spec.key} spec={spec} limit={limitOf({ limits }, saved, spec.key)} set={set} />)}
     </CardSection>
   )
-}
-
-/** A group of brakes' heading inside the card. */
-function GroupLabel({ title }: { title: string }) {
-  const tr = useTr()
-  return <Text as="div" size="footnote" weight="semibold" tone="secondary">{tr(title)}</Text>
 }
 
 /** One limit of the host's `limits` map. */

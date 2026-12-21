@@ -1,5 +1,7 @@
+import { decisionOptionStyle, disclosureChevronStyle, permissionCardStyle } from '../../styles/shared'
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
-import type { Entry, EntryData, FileDiff, PermissionOption } from '@shared/models'
+import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -8,10 +10,34 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { grantOptionLabel, isGrantRequest, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
+
+const approvalCardStyle = [
+  'approval-card tw:[&_.permission-card-title.selectable]:mt-1 tw:[&_.permission-card-title.selectable]:py-2',
+  'tw:[&_.permission-card-title.selectable]:px-2.5 tw:[&_.permission-card-title.selectable]:[line-height:1.45]',
+  'tw:[&_.permission-card-title.selectable]:[border-radius:var(--radius-s)]',
+  'tw:[&_.permission-card-title.selectable]:bg-field tw:[&_.permission-card-title]:wrap-anywhere',
+].join(' ')
+
+const codeBoxStyle = [
+  'code-box tw:[background:var(--code-background)] tw:[border-radius:8px] tw:overflow-auto tw:max-h-60',
+  'tw:[&.diff-box]:max-h-65',
+].join(' ')
+
+const codeBoxTextStyle = [
+  'code-box-text tw:m-0 tw:p-2 tw:[font-family:var(--mono)] tw:[font-size:calc(10px_*_var(--scale))] tw:text-text',
+  'tw:[width:max-content]',
+].join(' ')
+
+const requestLineStyle = [
+  'request-line tw:flex tw:items-center tw:gap-2 tw:[width:fit-content] tw:[max-width:calc(100%_+_16px)] tw:min-h-7',
+  'tw:[margin-inline:-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start',
+  'tw:[transition:background-color_var(--hover)] tw:hover:bg-field tw:[&_>_*]:flex-none',
+  'tw:[&_>_.truncate]:[flex:0_1_auto] tw:[&_>_.truncate]:min-w-0 tw:[&:focus:not(:focus-visible)]:outline-none',
+].join(' ')
 
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -33,14 +59,14 @@ export const permissionHeadline = (toolKind?: string) => {
   }
 }
 
-const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 }
+const rank: Record<string, number> = { allow_once: 0, allow_conversation: 1, allow_always: 2, reject_once: 3, reject_always: 4 }
 
 /** Allow before deny, once before always. */
 export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
 /** How a request reads: the host's sentence for an MCP tool, else its own title as `requestName` reads it. */
 function requestWords(d: EntryData, tr: (s: string) => string): { name: string; source: string | null; literal: boolean } {
-  const title = toolTitle(d, tr)
+  const title = networkTitle(d, tr) ?? toolTitle(d, tr)
   return title ? { name: title, source: null, literal: false } : requestName(d.title ?? '')
 }
 
@@ -83,10 +109,10 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   // Settled, there is nothing to answer: no card, one line that opens to where it ran and what it asked with.
   if (!pending) {
     return (
-      <div className="agent-inset">
+      <div className="agent-inset tw:pr-10">
         <RequestLine data={d} end={outcome(entry)} expanded={open} onClick={() => setOpen((o) => !o)} />
         <Reveal show={open}>
-          <VStack gap={6} className="request-detail">
+          <VStack gap={6} className="request-detail tw:[padding:2px_0_6px_20px]">
             <Text size="caption" tone="tertiary">{where}</Text>
             {d.command ? <CodeBox text={d.command} /> : null}
             {settledParams ? <ParamRows params={settledParams} clamp={false} /> : detail ? <CodeBox text={detail.slice(0, 2000)} /> : null}
@@ -104,6 +130,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
     )
   }
   if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
+  if (isNetworkRequest(d)) return <NetworkCard entry={entry} network={d.network} hostName={hostName} answering={answering} respond={respond} />
   const { name, source, literal } = requestWords(d, tr)
   const params = toolParams(d) ?? requestParams(detail)
   const shownParams = expanded ? params : params?.slice(0, 4)
@@ -114,8 +141,8 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const command = d.command && d.command !== name ? d.command : null
   const hasMore = !!command || (!params && !!detail) || !!d.diffs?.length || extraParams > 0
   return (
-    <div className="agent-inset">
-      <VStack gap={12} className="permission-card approval-card">
+    <div className="agent-inset tw:pr-10">
+      <VStack gap={12} className={`${permissionCardStyle} ${approvalCardStyle}`}>
         <VStack gap={8}>
           {/* What asks (its kind, or the server a tool comes from), then the request itself, then where it runs. */}
           <HStack gap={6}>
@@ -124,17 +151,17 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           </HStack>
           <VStack gap={2}>
             {literal ? (
-              <Text as="div" size="subheadline" mono tone="secondary" lines={expanded ? undefined : 3} className="selectable permission-card-title">{name}</Text>
+              <Text as="div" size="subheadline" mono tone="secondary" lines={expanded ? undefined : 3} className="selectable permission-card-title tw:wrap-anywhere">{name}</Text>
             ) : (
-              <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{name}</Text>
+              <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title tw:wrap-anywhere">{name}</Text>
             )}
-            <HStack gap={8} className="approval-card-meta">
+            <HStack gap={8} className="approval-card-meta tw:min-w-0">
               <Text size="caption" tone="tertiary" truncate grow>{where}</Text>
               {hasMore ? (
-                <button className="approval-card-details" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+                <Action className="approval-card-details tw:flex-none tw:inline-flex tw:items-center tw:gap-1 tw:[margin:-3px_-6px] tw:[padding:3px_6px] tw:[border-radius:var(--radius-xs)] tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.06)] tw:[&:focus:not(:focus-visible)]:outline-none" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
                   <Text size="caption" weight="medium" tone="secondary">{hiddenParams > 0 ? `${tr('Details')} · ${hiddenParams}` : tr('Details')}</Text>
-                  <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-                </button>
+                  <span className={`${disclosureChevronStyle} ${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+                </Action>
               ) : null}
             </HStack>
             <ThreadLine entry={entry} />
@@ -163,17 +190,48 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
   const tr = useTr()
   const d = entry.data
   return (
-    <div className="agent-inset">
-      <VStack gap={12} className="permission-card approval-card">
+    <div className="agent-inset tw:pr-10">
+      <VStack gap={12} className={`${permissionCardStyle} ${approvalCardStyle}`}>
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="desktopcomputer" size={12} color="var(--secondary)" />
             <Text size="caption" tone="secondary" truncate grow>{tr('Other computers')}</Text>
           </HStack>
-          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">{d.title ?? ''}</Text>
-          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines">{d.detail}</Text> : null}
+          <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title tw:wrap-anywhere">{d.title ?? ''}</Text>
+          {d.detail ? <Text as="div" size="caption" tone="secondary" className="selectable grant-card-lines tw:whitespace-pre-line">{d.detail}</Text> : null}
         </VStack>
         <AnswerRows options={sortedOptions(d.options ?? [])} answering={answering} respond={respond} label={(o) => grantOptionLabel(o, trNow)} />
+      </VStack>
+    </div>
+  )
+}
+
+/** The bot's sandbox asking about a domain that isn't on its allowlist: the connection waits for the answer. */
+function NetworkCard({ entry, network, hostName, answering, respond }: {
+  entry: Entry
+  network: NetworkRequest
+  hostName: string
+  answering: string | null
+  respond: (option: string | null) => void
+}) {
+  const tr = useTr()
+  return (
+    <div className="agent-inset tw:pr-10">
+      <VStack gap={12} className={`${permissionCardStyle} ${approvalCardStyle}`}>
+        <VStack gap={8}>
+          <HStack gap={6}>
+            <Icon name="globe" size={12} color="var(--secondary)" />
+            <Text size="caption" tone="secondary" truncate grow>{tr('Sandbox')}</Text>
+          </HStack>
+          <VStack gap={2}>
+            <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title tw:wrap-anywhere">
+              {fill(tr('{name} wants to connect to {host}'), { name: network.bot, host: network.host })}
+            </Text>
+            <Text size="caption" tone="tertiary">{`${hostName} · ${tr('Not on its allowlist')}`}</Text>
+            <ThreadLine entry={entry} />
+          </VStack>
+        </VStack>
+        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
       </VStack>
     </div>
   )
@@ -187,17 +245,17 @@ function AnswerRows({ options, answering, respond, label }: {
   label: (o: PermissionOption) => string
 }) {
   return (
-    <VStack gap={2} className="decision-options">
+    <VStack gap={2} className="decision-options tw:[margin-inline:-8px]">
       {options.map((o, i) => (
-        <button
+        <Action
           key={o.optionId}
-          className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
+          className={answering === null || answering === o.optionId ? `${decisionOptionStyle} approval-answer` : `${decisionOptionStyle} approval-answer dimmed`}
           disabled={answering !== null}
           onClick={() => respond(o.optionId)}
         >
           <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
-          <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
-        </button>
+          <Text size="body" tone="text" className="decision-option-label tw:flex-1 tw:min-w-0 tw:wrap-anywhere">{label(o)}</Text>
+        </Action>
       ))}
     </VStack>
   )
@@ -206,11 +264,11 @@ function AnswerRows({ options, answering, respond, label }: {
 /** Arguments as a quiet two-column list: the name, then its value (clamped to a few lines until opened). */
 export function ParamRows({ params, clamp }: { params: [string, string][]; clamp: boolean }) {
   return (
-    <dl className="param-rows">
+    <dl className="param-rows tw:grid tw:[grid-template-columns:minmax(0,_max-content)_minmax(0,_1fr)] tw:gap-x-3 tw:gap-y-1 tw:m-0">
       {params.map(([k, v]) => (
-        <div key={k} className="param-row">
-          <Text as="div" size="caption" tone="tertiary" truncate className="param-row-name">{k}</Text>
-          <Text as="div" size="caption" mono tone="secondary" lines={clamp ? 3 : undefined} className="selectable param-row-value">{v}</Text>
+        <div key={k} className="param-row tw:contents">
+          <Text as="div" size="caption" tone="tertiary" truncate className="param-row-name tw:max-w-35">{k}</Text>
+          <Text as="div" size="caption" mono tone="secondary" lines={clamp ? 3 : undefined} className="selectable param-row-value tw:wrap-anywhere tw:whitespace-pre-wrap">{v}</Text>
         </div>
       ))}
     </dl>
@@ -224,8 +282,8 @@ function outcome(entry: Entry) {
 
 export function CodeBox({ text }: { text: string }) {
   return (
-    <div className="code-box">
-      <pre className="selectable code-box-text">{text}</pre>
+    <div className={codeBoxStyle}>
+      <pre className={`selectable ${codeBoxTextStyle}`}>{text}</pre>
     </div>
   )
 }
@@ -234,16 +292,16 @@ export function DiffView({ diff }: { diff: FileDiff }) {
   const lines = diff.patch.split('\n').slice(0, 80)
   return (
     <VStack gap={4}>
-      <HStack gap={6} className="diff-header">
+      <HStack gap={6} className="diff-header tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:text-secondary">
         <Icon name={diff.isNew ? 'doc.badge.plus' : 'doc.text'} size={10} />
         <Text truncate grow>{diff.path.split('/').pop()}</Text>
         <Text tone="added">+{diff.added}</Text>
         <Text tone="removed">−{diff.removed}</Text>
       </HStack>
-      <div className="code-box diff-box">
-        <div className="code-box-text">
+      <div className={`${codeBoxStyle} diff-box`}>
+        <div className={codeBoxTextStyle}>
           {lines.map((line, i) => (
-            <Text as="div" key={i} tone={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'secondary'} className="diff-line">
+            <Text as="div" key={i} tone={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'secondary'} className="diff-line tw:whitespace-pre">
               {line || ' '}
             </Text>
           ))}
@@ -258,12 +316,12 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
   return (
-    <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <Action className={requestLineStyle} aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
-      <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
-      <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-    </button>
+      <Text size="caption" tone="tertiary" className="request-line-end tw:pl-1">{end}</Text>
+      <span className={`${disclosureChevronStyle} ${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+    </Action>
   )
 }
 
@@ -278,16 +336,16 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
   const icons = new Set(entries.map((e) => requestIcon(e.data.toolKind, e.data.title)))
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
   return (
-    <div className="agent-inset">
-      <button className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+    <div className="agent-inset tw:pr-10">
+      <Action className={requestLineStyle} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
-        <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>
-        <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-      </button>
+        <Text size="caption" tone="tertiary" className="request-line-end tw:pl-1">{outcome(entries[0])}</Text>
+        <span className={`${disclosureChevronStyle} ${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+      </Action>
       <Reveal show={open}>
-        <div className="request-run-list">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>
+        <div className="request-run-list tw:[padding:2px_0_0_20px] tw:[&_.chat-row]:pt-0 tw:[&_.chat-row.group-start]:pt-0 tw:[&_.request-line]:min-h-6 tw:[&_.request-line]:py-0.5 tw:[&_.agent-inset]:pr-0 tw:[&_.request-line-end]:hidden">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>
       </Reveal>
     </div>
   )

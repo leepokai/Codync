@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test'
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, claudeStatusline, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
+import { api, attach, claudeStatusline, keepPrefs, NO_STAND_INS, openDetails, openPage, sandbox, shoot, taskRow, typeMessage, withUsageShown, workAgent, workBot } from './sandbox.ts'
 
 /** Why the background-work specs skip themselves on Windows. */
 const NO_BACKGROUND_SESSIONS = "Windows has no sessions to tell what a thread left running in the background (host/src/agent/bot/background_work.rs)."
@@ -90,10 +90,8 @@ async function openDetailsFromCapsule(page: Page) {
 const section = (details: Locator, title: string) =>
   details.locator('.details-section', { has: details.page().locator('.details-section-title', { hasText: new RegExp(`^${title}$`) }) })
 
-/** A task's row in a section, not the row of the bot's conversation with its thread (`<bot> ⇄ <task>`, beside it while
- * the bot answers there). */
-const row = (details: Locator, title: string, task: string) =>
-  section(details, title).locator('.work-row[data-work-status]', { hasText: task }).filter({ hasNotText: '⇄' })
+/** A task's row in a section. */
+const row = (details: Locator, title: string, task: string) => taskRow(section(details, title), task)
 
 /** The pane's tab shown, from its tab row only: a view's own tabs (Memory's About you / This bot / Dreams) are not the pane's. */
 const shownTab = (details: Locator) => details.locator('.panel-tabs-row').getByRole('tab', { selected: true })
@@ -196,7 +194,7 @@ test("a thread that asks another goes on with its answer, and the one asked work
     // Refactor answers from its side of their conversation, its own turn going on meanwhile.
     await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'working', OAuth: 'done' })
     const thread = await openThread(details, row(details, 'Threads', 'Refactor'))
-    await expect(thread).toContainText('From thread OAuth')
+    await expect(thread.locator('.conversation-capsule', { hasText: 'OAuth' })).toBeVisible()
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-peer'), '')
     await expect.poll(() => statuses(page, botId!), { timeout: 20_000 }).toEqual({ Refactor: 'done', OAuth: 'done' })
   } finally {
@@ -289,10 +287,10 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     }, body)
     expect(refused).toContain('unknown backend')
     expect((await audit()).model).toEqual(before)
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-model')
     await panel.getByRole('option', { name: /e2e-thread-model/ }).click()
     // A quick second pick is saved after the first, and the chip shows it all along.
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model-2')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-model-2')
     await panel.getByRole('option', { name: /e2e-thread-model-2/ }).click()
     await expect(chip).toContainText('e2e-thread-model-2')
     await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model-2')
@@ -386,6 +384,14 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     await expect(row(details, 'Threads', 'Quick look')).toHaveAttribute('data-work-status', 'working')
     await expect(row(details, 'Recent', 'Quick look')).toHaveCount(0)
     await expect(section(details, 'Threads')).toContainText('2 / ∞')
+
+    // The two direct follow-ups stayed in the thread. Wait for the independent task's report
+    // before counting the reports so an asynchronous round trip can't make the check pass early.
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-e2e'), '')
+    const chat = page.locator('.transcript:not(.thread-chat .transcript)')
+    await expect(chat).toContainText('Relayed: Report Quick look')
+    await expect(chat).toContainText('Relayed: Report Audit the repo')
+    await expect(chat).not.toContainText('Relayed: Thread')
   } finally {
     await cleanUp(page, botId)
     await browser.close()
@@ -824,7 +830,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
 
     // Search in the header finds a thread by its bot's name (one waiting has none yet) and picks it in the list.
     await page.locator('.sidebar-header').getByRole('button', { name: 'Search', exact: true }).click()
-    await page.getByRole('dialog').getByRole('textbox', { name: 'Search', exact: true }).fill(name)
+    await page.getByRole('dialog').getByRole('combobox', { name: 'Search', exact: true }).fill(name)
     await expect(page.getByRole('dialog').getByRole('option')).toHaveText([/^Long job/])
     await page.keyboard.press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -1022,7 +1028,7 @@ test("a thread's menu, from its … on hover or a right-click, offers what appli
     expect(working.slice(0, -1)).toEqual(['Open thread', 'Rename', 'Open chat', 'New thread', 'Stop', 'Copy title'])
     // Where it works (its folder, or its worktree's branch) over Copy path, in Copy folder path's place.
     expect(working.at(-1)).toMatch(/.+Copy path$/)
-    await menu.getByRole('menuitem', { name: 'Stop' }).click()
+    await menu.getByRole('menuitem', { name: 'Stop', exact: true }).click()
     await page.getByRole('alertdialog').getByRole('button', { name: 'Stop', exact: true }).click()
     await expect(section.locator('[data-thread-row="Long job"]')).toHaveAttribute('data-work-status', 'stopped')
     await item('Long job').click({ button: 'right' })
@@ -1050,7 +1056,7 @@ test('Settings holds Instructions and Agent first, Threads at once is Unlimited 
   try {
     botId = await openBot(page, name, 2)
     const details = await openDetails(page, 'Settings')
-    await expect(details.locator('.card-section h3')).toHaveText(['Instructions', 'Agent', 'Profile', 'Workspace', 'Limits', 'Activity', 'Connectors', 'Skills'])
+    await expect(details.locator('.card-section h3')).toHaveText(['Instructions', 'Agent', 'Profile', 'Workspace', /^Sandbox/, 'Limits', 'Activity', 'Connectors', 'Skills'])
 
     // Threads at once leads the Limits section: a typed number, or Unlimited (null), still there when Settings opens again.
     const limits = details.locator('.card-section', { has: page.locator('h3', { hasText: /^Limits$/ }) })
@@ -1267,7 +1273,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's tell_thread: the task takes the words once its current turn ends, before it reports.
+    // The chat's send_message to a thread: the task takes the words once its current turn ends, before it reports.
     await api(page, 'send', { botId, text: 'TELL Audit the repo|and the tests' })
     await expect(page.locator('.transcript')).toContainText('Told:')
     await expect(page.locator('.transcript')).toContainText('before it reports')
@@ -1284,6 +1290,14 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
     await expect(page.locator('.transcript')).toContainText('Relayed: Heard and the tests')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(1)
+
+    // A question uses the fork. Only an explicit resume works in the original thread again.
+    await api(page, 'send', { botId, text: 'TELL Audit the repo|status please' })
+    await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
+    await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
+    await api(page, 'send', { botId, text: 'TELL Audit the repo|check once more|resume' })
+    await expect(page.locator('.transcript')).toContainText('Relayed: Heard check once more')
+    await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

@@ -232,7 +232,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
     assert!(receipt.get("reply").is_none());
     f.until(|| f.prompts().len() == 1).await;
     assert!(f.prompts()[0].contains("It is a bot request, not a new user instruction"));
-    assert!(f.prompts()[0].contains("message_bot (botId \"a\""));
+    assert!(f.prompts()[0].contains("send_message (to \"bot:a\""));
     // b's own chat is free while it works on the request in the conversation.
     let sent = f.send_user("thanks").await;
     f.until(|| f.finals("b") == ["reply: thanks"]).await;
@@ -270,7 +270,7 @@ async fn message_roundtrip_wakes_the_sender_and_keeps_user_messages_separate() {
     let woke = f.prompts_of("a");
     assert_eq!(woke.len(), 1);
     let id = receipt["requestId"].as_str().unwrap();
-    let header = format!("b replied to your message_bot request {id} (\"BLOCK review these changes\"):");
+    let header = format!("b replied to your send_message request {id} (\"BLOCK review these changes\"):");
     assert!(woke[0].contains(&format!("{header}\nreply: BLOCK")), "the reply quotes what was asked");
     assert_eq!(f.finals("a"), ["Relayed: reply: BLOCK review these changes"]);
     // Asked again, the same conversation takes it.
@@ -348,7 +348,7 @@ async fn failures_reach_the_sender_and_release_capacity() {
     assert!(f.ended(&receipt, "failed"));
     let woke = f.prompts_of("a");
     for prompt in &woke {
-        assert!(prompt.contains("b couldn't finish your message_bot request"), "{woke:?}");
+        assert!(prompt.contains("b couldn't finish your send_message request"), "{woke:?}");
     }
     assert!(woke[3].contains("couldn't start"), "{woke:?}");
     f.shutdown().await;
@@ -373,11 +373,11 @@ async fn stopping_the_conversation_cancels_its_requests_and_tells_the_sender() {
     let heard = || {
         let prompts = f.prompts_of("a").join("\n");
         [&running, &first, &second].iter().all(|r| {
-            prompts.contains(&format!("couldn't finish your message_bot request {}", r["requestId"].as_str().unwrap()))
+            prompts.contains(&format!("couldn't finish your send_message request {}", r["requestId"].as_str().unwrap()))
         })
     };
     f.until(|| f.idle("a") && heard()).await;
-    assert!(f.prompts_of("a").iter().all(|p| !p.contains("b replied to your message_bot")));
+    assert!(f.prompts_of("a").iter().all(|p| !p.contains("b replied to your send_message")));
     f.sending("a");
     let later = f.message("new work after Stop").unwrap();
     f.until(|| f.ended(&later, "completed")).await;
@@ -438,7 +438,10 @@ async fn replies_that_arrive_while_the_sender_works_are_one_turn() {
     std::fs::write(f.dir.join("a/release"), "").unwrap();
     f.until(|| f.took("a", 2)).await;
     let woke = &f.prompts_of("a")[1];
-    assert!(woke.contains("b replied to your message_bot") && woke.contains("c replied to your message_bot"), "{woke}");
+    assert!(
+        woke.contains("b replied to your send_message") && woke.contains("c replied to your send_message"),
+        "{woke}"
+    );
     f.shutdown().await;
 }
 
@@ -669,7 +672,7 @@ async fn deleting_either_bot_closes_their_conversation() {
         let prompts = f.prompts_of("a").join("\n");
         f.idle("a")
             && ids.iter().all(|id| prompts.contains(id.as_str()))
-            && prompts.matches("couldn't finish your message_bot request").count() == 2
+            && prompts.matches("couldn't finish your send_message request").count() == 2
     })
     .await;
     f.shutdown().await;
@@ -682,7 +685,7 @@ async fn deleting_either_bot_closes_their_conversation() {
     let id = running["requestId"].as_str().unwrap().to_owned();
     f.until(|| {
         let prompts = f.prompts_of("a").join("\n");
-        f.idle("a") && prompts.contains(&id) && prompts.contains("couldn't finish your message_bot request")
+        f.idle("a") && prompts.contains(&id) && prompts.contains("couldn't finish your send_message request")
     })
     .await;
     f.shutdown().await;
@@ -704,8 +707,8 @@ async fn a_restart_sends_waiting_requests_again_and_wakes_the_sender_for_the_run
     f.until(|| {
         let prompts = f.prompts_of("a").join("\n");
         f.idle("a")
-            && prompts.contains(&format!("b couldn't finish your message_bot request {running_id}"))
-            && prompts.contains(&format!("b replied to your message_bot request {queued_id}"))
+            && prompts.contains(&format!("b couldn't finish your send_message request {running_id}"))
+            && prompts.contains(&format!("b replied to your send_message request {queued_id}"))
     })
     .await;
     // The waiting request ran once, after the restart; the running one never ran again.
@@ -748,7 +751,7 @@ async fn a_reply_waiting_for_a_busy_sender_survives_a_restart() {
     assert_eq!(f.hub.store.unrelayed_replies().unwrap().len(), 1, "it waits for a's turn");
     let f = f.restart().await;
     let id = receipt["requestId"].as_str().unwrap().to_owned();
-    let relayed = |p: &String| p.contains(&format!("b replied to your message_bot request {id}"));
+    let relayed = |p: &String| p.contains(&format!("b replied to your send_message request {id}"));
     f.until(|| f.idle("a") && f.prompts_of("a").iter().any(relayed)).await;
     assert!(f.hub.store.unrelayed_replies().unwrap().is_empty());
     assert_eq!(f.prompts().len(), 1, "the request itself never ran again");
@@ -808,7 +811,7 @@ async fn a_restart_holds_a_waiting_answer_to_the_row_the_user_lowered_meanwhile(
     assert_eq!(f.hub.store.unrelayed_replies().unwrap().len(), 1, "it waits for a's turn");
     access::set_local(&f.hub.store, access::Level::Ask).unwrap();
     let f = f.restart().await;
-    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    let relayed = |p: &String| p.contains("b replied to your send_message request");
     f.until(|| f.idle("a") && f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
@@ -1126,7 +1129,7 @@ async fn stopping_the_conversation_sends_a_waiting_reply_home_unless_it_is_held(
 }
 
 /// A conversation with a party held below Allow holds every turn of the bot's side session there, the user's own
-/// words included, and never the bot's private chat (docs/plans/conversations.md#the-one-rule).
+/// words included, and never the bot's private chat (docs/features/conversations.md#the-one-rule).
 #[tokio::test]
 async fn every_turn_of_a_held_side_session_is_held_and_the_private_chat_never_is() {
     let f = Fixture::new();
@@ -1145,7 +1148,7 @@ async fn every_turn_of_a_held_side_session_is_held_and_the_private_chat_never_is
     f.until(|| f.prompts_of("a").iter().any(|p| p.contains("carry on"))).await;
     assert_eq!(f.hub.ceilings.access(&chat), Access::Ask, "the user's words there are held too");
     // Messaging on stays open under the hold: what it sends carries Ask.
-    assert!(f.hub.ceilings.check_tool(&chat, "message_bot").is_ok());
+    assert!(f.hub.ceilings.check_tool(&chat, "send_message").is_ok());
     std::fs::write(f.dir.join("a").join("release"), "").unwrap();
     f.until(|| f.hub.runtime(&chat).status == BotStatus::Idle).await;
     // Raised: the next turn runs free; the hold is read again, not kept.
@@ -1203,7 +1206,7 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     f.careful("b");
     let receipt = f.message("work").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
-    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("b replied to your message_bot request"))).await;
+    f.until(|| f.prompts_of("a").iter().any(|p| p.contains("b replied to your send_message request"))).await;
     f.until(|| f.idle("a")).await;
     // Its turn on the side session's conclusion says "Noted".
     let answers = |f: &Fixture| f.finals("a").into_iter().filter(|text| text != "Noted").count();
@@ -1215,7 +1218,7 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     let side = format!("groupchat-{}.a", f.conversation(&receipt));
     f.until(|| f.ended(&receipt, "completed")).await;
     f.until(|| f.hub.store.bot(&side).unwrap().is_some()).await;
-    f.until(|| f.prompts_of("a").iter().filter(|p| p.contains("b replied to your message_bot request")).count() == 2)
+    f.until(|| f.prompts_of("a").iter().filter(|p| p.contains("b replied to your send_message request")).count() == 2)
         .await;
     assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.until(|| f.hub.runtime(&side).status == BotStatus::Idle).await;
@@ -1237,7 +1240,7 @@ async fn an_answer_from_a_held_turn_keeps_its_hold_past_a_freer_conversation() {
     f.hub.ceilings.set(&format!("groupchat-{conversation}.b"), Access::Ask);
     std::fs::write(f.dir.join("b").join("release"), "").unwrap();
     f.until(|| f.ended(&receipt, "completed")).await;
-    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    let relayed = |p: &String| p.contains("b replied to your send_message request");
     f.until(|| f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
@@ -1274,32 +1277,34 @@ async fn a_limit_an_app_set_floors_its_conversation_whatever_its_rule_is_now() {
     f.shutdown().await;
 }
 
-/// A thread of the recipient's, or its side session, answers by `replyTo` from a turn held to Ask (it read a reply from
+/// Only the matching side session answers by `replyTo` from a turn held to Ask (it read a reply from
 /// a computer under Ask): the answer goes on at that turn's level and stays marked so in the conversation.
 #[tokio::test]
 async fn an_answer_from_a_held_turn_goes_back_at_its_level() {
-    for thread in [true, false] {
-        let f = Fixture::new();
-        f.careful("a");
-        let receipt = f.message("BLOCK work").unwrap();
-        let conversation = f.conversation(&receipt);
-        f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
-        let held = if thread { "thread-t".to_owned() } else { format!("groupchat-{conversation}.b") };
-        f.hub.ceilings.set(&held, Access::Ask);
-        let answer = json!({"botId": "a", "replyTo": receipt["requestId"], "message": "the answer"});
-        call_async(&f.hub, "b", &held, "message_bot", &answer).await.unwrap();
-        // The reply's turn waits for the running one in the conversation.
-        std::fs::write(f.dir.join("b").join("release"), "").unwrap();
-        let relayed = |p: &String| p.contains("b replied to your message_bot request");
-        f.until(|| f.prompts_of("a").iter().any(relayed)).await;
-        let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
-        assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
-        assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
-        let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
-        let said = lines.iter().find(|e| e.data["text"] == "the answer").expect("shown there");
-        assert_eq!(said.data["level"], "ask");
-        f.shutdown().await;
-    }
+    let f = Fixture::new();
+    f.careful("a");
+    let receipt = f.message("BLOCK work").unwrap();
+    let conversation = f.conversation(&receipt);
+    f.until(|| f.prompts_of("b").iter().any(|p| p.contains("BLOCK work"))).await;
+    let held = format!("groupchat-{conversation}.b");
+    f.hub.ceilings.set(&held, Access::Ask);
+    let answer = json!({"botId": "a", "replyTo": receipt["requestId"], "message": "the answer"});
+    f.hub.ceilings.set("thread-t", Access::Ask);
+    assert!(call_async(&f.hub, "b", "thread-t", "message_bot", &answer).await.is_err());
+    let wrong = json!({"botId":"c","replyTo":receipt["requestId"],"message":"misdirected"});
+    assert!(call_async(&f.hub, "b", &held, "message_bot", &wrong).await.is_err());
+    call_async(&f.hub, "b", &held, "message_bot", &answer).await.unwrap();
+    // The reply's turn waits for the running one in the conversation.
+    std::fs::write(f.dir.join("b").join("release"), "").unwrap();
+    let relayed = |p: &String| p.contains("b replied to your send_message request");
+    f.until(|| f.prompts_of("a").iter().any(relayed)).await;
+    let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
+    assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
+    let lines = f.hub.store.history(&conversation, i64::MAX, 100).unwrap();
+    let said = lines.iter().find(|e| e.data["text"] == "the answer").expect("shown there");
+    assert_eq!(said.data["level"], "ask");
+    f.shutdown().await;
 }
 
 /// The user writes in a conversation at Allow that shows words held to Ask: the turn that reads them sees them whole
@@ -1390,15 +1395,21 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
     conversation::finish(
         &f.hub,
         &waiting.id,
-        &End::Replied { text: "reply: work", shown: true, held: Access::Ask },
+        &End::Replied {
+            text: &format!("reply: work\n{}only for b{}", Tag::Conclusion.open(), Tag::Conclusion.close()),
+            shown: true,
+            held: Access::Ask,
+        },
         true,
     );
     assert_eq!(conversation::record(&f.hub, &waiting.id).unwrap().held, Some(Access::Ask));
     let f = f.restart().await;
-    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    let relayed = |p: &String| p.contains("b replied to your send_message request");
     f.until(|| f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(read.contains("reply: work"));
+    assert!(!read.contains("only for b"));
     f.shutdown().await;
 }
 
@@ -1452,7 +1463,7 @@ async fn an_update_keeps_the_hold_of_an_answer_still_waiting() {
     let waiting = f.hub.store.unrelayed_replies().unwrap().remove(0);
     kept_by_an_older_host(&f, &waiting.id);
     let f = f.restart().await;
-    let relayed = |p: &String| p.contains("b replied to your message_bot request");
+    let relayed = |p: &String| p.contains("b replied to your send_message request");
     f.until(|| f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");

@@ -1,3 +1,5 @@
+import { choicePickerStyle, fieldBoxStyle } from '../../styles/shared'
+import { TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
 import { DropdownMenu, IconButton, ValueRow } from '../../components/Controls'
@@ -80,7 +82,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
   return (
     <VStack>
       <ModalHeader icon="link" title={tr('Shared folders')} subtitle={lastPathComponent(project)} />
-      <VStack gap={10} className="shared-folders-body">
+      <VStack gap={10} className="shared-folders-body tw:[padding:4px_20px_20px]">
         <Text size="callout" tone="secondary">{tr("Linked into each new worktree, so installed packages don't have to be installed again.")}</Text>
         {names.map((n) => (
           <HStack key={n} gap={8} className="fade-in">
@@ -90,7 +92,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
           </HStack>
         ))}
         <HStack gap={8}>
-          <input className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
+          <TextInput className={fieldBoxStyle} autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -113,12 +115,12 @@ export function WorktreeModeRow({ draft, bot, onChange }: { draft: BotDraft; bot
     <ValueRow label="Worktree mode" detail={chosen.detail}>
       <DropdownMenu
         title={tr(chosen.label)}
-        className="choice-picker outlined"
+        className={`${choicePickerStyle} outlined`}
         items={() => WORKTREE_MODES.map((m) => ({
           title: m.label, detail: m.detail, selected: m.id === selection, action: () => onChange((d) => ({ ...d, worktreeMode: m.id })),
         }))}
       >
-        <span className="choice-label">{tr(chosen.label)}</span>
+        <span className="choice-label tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:flex-1 tw:min-w-0">{tr(chosen.label)}</span>
         <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
       </DropdownMenu>
     </ValueRow>

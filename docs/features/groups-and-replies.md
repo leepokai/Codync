@@ -25,7 +25,7 @@ quotes itself.
   `data.replyTo = {id, author, text}`: the answered message, who wrote it (`"user"` or a bot
   id) and its text (or its files' names when it has none), at most 500 bytes. The host builds
   it from `send`'s `replyTo` (`host/src/chat/replies.rs`), and for a bot's message from
-  `send_message` / `send_file`'s `reply_to` ([bots quote too](#bots-quote-too)).
+  `send_message`'s `quote` or `send_file`'s `reply_to` ([bots quote too](#bots-quote-too)).
 - Read state: one per chat (`read_rev`). A bot's `unread` counts final replies newer than
   it, plus every permission card still pending, read or not; `waiting` says how many of those are
   cards. The roster shows neither number but the bot's `dot` (amber while a card waits, else white while
@@ -70,7 +70,7 @@ quotes itself.
   (one that passed after seeing the mention isn't asked again). Nobody named,
   and the room turn ends after the round: a member brings a teammate in by naming it, and a
   `(pass)` costs no extra rounds. Members speak one at a time; each round starts one member later.
-- A member's chat in the group lists every tool of its own chat. `message_bot` is refused there
+- A member's chat in the group lists every tool of its own chat. `send_message` to `bot:<id>` is refused there
   (`work::acting_as`, `group_message_bot_refused`), with a message telling it to @-mention instead (a
   [two-bot conversation](#two-bots-conversations) takes it). `send_file` and `publish_artifact` post in the room as the bot's messages, like `send_message` (the artifact is the bot's, in its Library; a file is saved with the bot's, `readFile` reads it from the room). Members @-mention each other ([bot collaboration](bot-collaboration.md)).
   `follow_up` works and comes back to the group ([follow-ups](follow-ups.md)); `add_task` and the rest of the box's
@@ -90,7 +90,7 @@ quotes itself.
   chat](bot-collaboration.md#how-a-conversations-session-begins).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
-  sees what; `(pass)`; @-mention, not `message_bot`; work and follow-ups come back here; and what to keep in memory
+  sees what; `(pass)`; @-mention, not `send_message` to `bot:<id>`; work and follow-ups come back here; and what to keep in memory
   ([context and memory](context-and-memory.md#memory)). It runs on the bot's own agent and settings, copied from the bot
   before each room turn and as soon as the bot's setup changes (an approval turned to Ask holds at once), with the
   `team` and `routines` servers mounted as in the own chat; it gets computer use and Manage the team when the bot has
@@ -103,7 +103,7 @@ quotes itself.
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for
   @-mentions). Replying `(pass)` says nothing. A round where nobody speaks ends the room turn. A member can also
   react to someone's message (`react(emoji, to?)`), so it can agree with a reaction and pass.
-  Each room line is a `<room_message id from>` with its message's id, which `reply_to` takes (`group::line`), and
+  Each room line is a `<room_message id from>` with its message's id, which `quote` on a user message or `reply_to` on a file takes (`group::line`), and
   carries its reactions (`<room_message id="…" from="Ann">` then `Shipped. (reactions: User 👍, Ben 🎉)`), and a
   reply its quote (a `<replying_to>` inside the user's line).
 - A member that runs longer than 10 minutes counts as a pass and the room moves on; its answer
@@ -135,7 +135,8 @@ quotes itself.
 ## Two bots' conversations
 
 When one bot messages another ([bot collaboration](bot-collaboration.md)), the host opens a group of just the two: bot
-record `kind: "group"` with `conversation: {peer?: {id, name}}`, a field no other bot has. `members` is both bots, or
+record `kind: "group"` with `conversation` (`peer`, `level`, `threads`: [the wire](conversations.md#capsule)), a field no
+other bot has. A bot and its thread, and two threads, have one the same way. `members` is both sides, or
 only this computer's one when the other side is elsewhere (then `peer`, which authors its entries with `peer.id`).
 `name` is "A ⇄ B" with their current names; clients show it as is, and the user can't rename it or change its members.
 It isn't `hidden`; its unread doesn't count toward badge totals, its waiting cards do. It is never returned for
@@ -149,14 +150,14 @@ Everything a group does works in it (composer, attachments, reply, reactions, `@
 - Nothing waiting is dropped when you write: whoever is speaking finishes, your turn is next, then the requests and
   reports that hadn't started.
 - **Stop** also cancels its open requests, and each asker is told.
-- A bot answers with `message_bot`, and the host sends its last words when it doesn't.
+- A bot answers with `send_message` to `bot:<id>`, and the host sends its last words when it doesn't.
 
 Deleting either bot deletes the conversation.
 
 ## Starting work from a group
 
 A member can hand what the room decided to its own work: its chat in the group has the box's tools of its own chat
-(`add_task` with `after`, `steer_task`, `tell_thread`, `recall_task`, `work_status`), the same path
+(`add_task` with `after`, `steer_task`, `send_message` to `thread:<taskId>`, `recall_task`, `work_status`), the same path
 (`work::tools::admit`), all working on the bot's one box (`work::chat_owner`). Any of its chats may steer, write to or
 recall any task of the box.
 
@@ -235,7 +236,7 @@ offer Select Text without a check.
 
 ## Bots quote too
 
-`send_message` and `send_file` take an optional `reply_to`: the id of a message in the chat the bot's message lands
+`send_message` takes `to:"user"` and optional `quote`. `send_file` takes an optional `reply_to`: the id of a message in the chat the bot's message lands
 in (the user's, its own, an artifact card), built into `data.replyTo` by the same
 `replies::quote`, so a late answer shows what it answers (issue #402). The bot learns ids from
 the tag every user message in its own chat comes in, `<user_message id="<id>">`

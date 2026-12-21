@@ -1,3 +1,4 @@
+import { computerRosterContentStyle, computerRosterSectionStyle, rosterGhostCardStyle, rosterGhostStyle } from '../styles/shared'
 import { useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { moveInOrder } from '../lib/computer-roster'
@@ -72,13 +73,13 @@ export function SectionRoster({ computerId, items, folded, order, save, toggle, 
     {items.filter((item) => item.bot.pinned).map(row)}
     {shown.map((name) => <SectionBlock key={name} name={name} lifted={drag?.name === name}>
       {name === '' && !custom ? null : label(name)}
-      {name === '' ? <div className={`computer-roster-content ${drag ? 'collapsed' : ''}`} inert={drag !== null} aria-hidden={drag !== null}>
+      {name === '' ? <div className={`${computerRosterContentStyle} ${drag ? 'collapsed' : ''}`} inert={drag !== null} aria-hidden={drag !== null}>
         <div>{statusRows(byName.get('')?.items ?? [], row, statusOf)}</div>
       </div> : null}
     </SectionBlock>)}
-    {drag ? createPortal(<div ref={ghost} className="roster-ghost" style={{ width: drag.width,
+    {drag ? createPortal(<div ref={ghost} className={rosterGhostStyle} style={{ width: drag.width,
       translate: `${drag.at.x - drag.grab.x}px ${drag.at.y - drag.grab.y}px` }}>
-      <div className="roster-ghost-card">{label(drag.name, true)}</div>
+      <div className={rosterGhostCardStyle}>{label(drag.name, true)}</div>
     </div>, document.body) : null}
   </div>
 }
@@ -92,5 +93,5 @@ function statusRows(items: RosterItem[], row: (item: RosterItem) => ReactNode, s
 function SectionBlock({ name, lifted, children }: { name: string; lifted: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   useSlide(ref)
-  return <div ref={ref} data-roster-group={name} className={`computer-roster-section ${lifted ? 'lifted' : ''}`}>{children}</div>
+  return <div ref={ref} data-roster-group={name} className={`${computerRosterSectionStyle} ${lifted ? 'lifted' : ''}`}>{children}</div>
 }

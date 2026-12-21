@@ -180,7 +180,7 @@ struct ThreadChatView: View {
             .rewindDialog($rewinding)
             .fileExportSheet(model, botId: botId, active: details == nil && viewingImage == nil && previewing == nil)
             .codyncSheet(item: $artifact) { ArtifactView(target: $0) }
-            .conversationDestination($pushedChat, model: model)
+            .conversationDestination($pushedChat, model: model, overChat: false)
             .codyncSheet(item: $details) { request in
                 BotDetailsView(botId: botId, request: request) { picked in
                     details = nil
@@ -340,7 +340,7 @@ struct ThreadChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationLinkRow(botId: botId, entries: entries) { id in
+            ConversationCapsuleRow(botId: botId, entries: entries) { id in
                 Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
                 if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
             }
@@ -363,8 +363,9 @@ struct ThreadChatView: View {
                         PlanContextFold(text: context, isExpanded: $contextOpen)
                     }
                     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-                    ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
+                    ChatRow(entry: e, groupStart: groupStart, chat: bot,
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
+                            openSettings: showsDetails && bot?.plain != true ? { details = DetailsRequest(tab: .settings) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
                             openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
                 }

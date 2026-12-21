@@ -247,7 +247,7 @@ class WorkWordsTest {
     }
 
     @Test fun `add a fallback opens the bot's Settings, where its agent is`() {
-        assertEquals(DetailsRequest(DetailsTab.Settings, botId = "b"), DetailsRequest.fallbacks("b"))
+        assertEquals(DetailsRequest(DetailsTab.Settings, botId = "b"), DetailsRequest.settings("b"))
         // The title and the capsule open what the bot does.
         assertEquals(DetailsTab.Details, DetailsRequest().tab)
     }

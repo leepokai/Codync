@@ -8,21 +8,66 @@ on:
     branches: [dev]
     paths: ["host/**", "apps/screen-linux/**", "packaging/**", ".github/workflows/host.yml"]
   pull_request:
+    # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
+    types: [opened, synchronize, reopened, labeled]
     paths: ["host/**", "packaging/updates/**", "docs/reference/fixtures/remote-relay-vectors.json", "apps/ios/Kit/Sources/CodyncKit/Resources/Languages/**", "apps/ios/Kit/Sources/CodyncUI/Resources/Announcements/**", "apps/project.yml", ".github/workflows/release-desktop.yml", ".github/workflows/host.yml"]
 
 # A newer push to the same PR supersedes the run in progress; tag and dev runs always finish (dev runs queue, so
 # channel uploads never overlap).
+# Another label's run (which runs nothing) has a group of its own, so it never cancels one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  # Tags ship a commit its PR already tested.
-  test:
+  # Every push of a pull request: formatting and clippy, minutes where the whole suite below takes about 24. The tests
+  # of what a branch changed ran on its writer's computer before the push (tools/host-tests.py, which the pre-push hook
+  # requires): docs/guides/after-code-change.md#host-tests-before-each-push.
+  lint:
+    # The final run's head was linted on its push.
+    if: github.event_name == 'pull_request' && github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: host
+          shared-key: host-test
+          save-if: false
+      # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
+      - name: The noq-udp patch applies
+        run: |
+          if grep -q '^\[\[patch.unused\]\]' Cargo.lock || grep -A2 '^name = "noq-udp"' Cargo.lock | grep -q '^source'; then
+            echo 'noq-udp no longer comes from vendor/noq-udp: see vendor/noq-udp/CODYNC.md'; exit 1
+          fi
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+
+  # The pull request's final run decides whether the whole suite runs now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
     if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
+
+  # The whole suite on each OS, on a pull request's final run (every push of a release PR into main). Tags ship a
+  # commit its PR already tested.
+  test:
+    needs: final
+    if: needs.final.outputs.run == 'true'
     strategy:
       # One OS failing still shows how the others fare.
       fail-fast: false
@@ -48,18 +93,12 @@ jobs:
           workspaces: host
           shared-key: host-test
           save-if: false
-      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-nextest
-      # Cargo only warns when a patch stops applying (vendor/noq-udp/CODYNC.md).
-      - name: The noq-udp patch applies
-        if: runner.os == 'Linux'
-        run: |
-          if grep -q '^\[\[patch.unused\]\]' Cargo.lock || grep -A2 '^name = "noq-udp"' Cargo.lock | grep -q '^source'; then
-            echo 'noq-udp no longer comes from vendor/noq-udp: see vendor/noq-udp/CODYNC.md'; exit 1
-          fi
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Linux's formatting and clippy are the lint job's; clippy also reads each OS's own cfg code.
+      - if: runner.os != 'Linux'
+        run: cargo clippy --workspace --all-targets -- -D warnings
       # Each test in its own process (`host/.config/nextest.toml`): fixture hosts share no
       # process-global locks, so Windows runs them side by side too, and a test that only passes
       # on a retry shows as FLAKY instead of failing the run. The host has no doctests. In an empty home of
@@ -76,6 +115,7 @@ jobs:
           sudo apt-get install -y bubblewrap
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           node ../tools/temp-home.mjs cargo nextest run -p codync-sandbox --profile ci
+          node ../tools/temp-home.mjs cargo nextest run --test bot_sandbox_e2e --profile ci
 
   # Tags publish to GitHub's releases; dev pushes publish the same archives, signed alike, to the dev channel (R2),
   # from this repository only (a fork has neither key). Each platform builds with no secret and a read-only token;

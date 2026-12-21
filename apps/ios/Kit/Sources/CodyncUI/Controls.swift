@@ -265,10 +265,13 @@ public struct TabChoice<ID: Hashable>: View {
 public struct ChoiceList<ID: Hashable>: View {
     @Binding var selection: ID
     let options: [(id: ID, label: String, detail: String?)]
+    /// Those that can't be picked: their detail says why.
+    let disabled: Set<ID>
 
-    public init(selection: Binding<ID>, options: [(id: ID, label: String, detail: String?)]) {
+    public init(selection: Binding<ID>, options: [(id: ID, label: String, detail: String?)], disabled: Set<ID> = []) {
         _selection = selection
         self.options = options
+        self.disabled = disabled
     }
 
     public var body: some View {
@@ -277,7 +280,7 @@ public struct ChoiceList<ID: Hashable>: View {
                 Button { selection = option.id } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(L10n.tr(option.label)).foregroundStyle(Palette.text)
+                            Text(L10n.tr(option.label)).foregroundStyle(Palette.text).opacity(disabled.contains(option.id) ? 0.4 : 1)
                             if let detail = option.detail, !detail.isEmpty {
                                 Text(L10n.tr(detail)).font(.subheadline).foregroundStyle(Palette.secondary)
                             }
@@ -291,6 +294,7 @@ public struct ChoiceList<ID: Hashable>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(disabled.contains(option.id))
                 .accessibilityAddTraits(option.id == selection ? .isSelected : [])
             }
         }

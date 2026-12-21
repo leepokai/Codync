@@ -8,6 +8,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.65.0
 ### zh-Hant
+- 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
+- 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
+- 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
+- 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
+- Bot 設定新增「沙盒」（Beta，預設關閉）：打開「Codync 沙盒」後，Bot 只能改自己的資料夾、專案和你加的資料夾，憑證和 Codync 的資料都看不到，完整存取的 Bot 也一樣；還能限制網路，選「允許清單」後，Bot 要連清單外的網域時會跳出卡片問你。起不來時會停下並說明原因。外部 App 在 Bot 上開的 thread 仍預設在沙盒裡執行，現在可以在同一頁關掉。
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁，「其他電腦」列出同一網路裡的每台電腦，打開開關並選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。要求的權限要先在那台電腦上按「允許」才生效，等待時會顯示「等待 vps 上的允許」；Bot 正在那台電腦上執行的指令也會列出，可以直接停止。
 - 給了「Shell」的電腦下方多了「沙盒」開關，預設開啟：Bot 在那台電腦上的指令只能改你選的資料夾，憑證和 Codync 的資料都看不到。關掉要先在那台電腦上按「允許」，而且關掉後它的指令碰得到那台電腦上的一切；重新打開會立即生效，並停掉沒有沙盒的指令。
 - 其他電腦的 Bot 要求使用這台電腦時，這台電腦主助理的聊天裡會出現卡片，說明它要做什麼，按「允許」前會再確認一次，也可以「拒絕」。
@@ -20,6 +25,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 - 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天裡都統一成一顆膠囊：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 - 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 - Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
@@ -36,6 +42,11 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
+- Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
+- After a switch or fallback, the permissions menu shows the active agent’s mode.
+- Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.
+- Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
+- A bot's settings have a Sandbox (Beta, off by default): with Codync sandbox on, the bot can change only its own folder, its projects and the folders you add, and can't see your credentials or Codync's data, even with full access. You can limit its network too: on Allowlist, a card asks you when the bot wants a domain that isn't listed. If it can't start, the bot stops and says why. Threads outside apps start on a bot still run in a sandbox by default; you can now turn that off there.
 - Bots can work on your other computers: in a bot's details, the Computer page lists Other computers in the same network. Turn one on, pick its folders, then choose Files, Shell or Use the computer. What a bot asks for takes effect once someone taps Allow on that computer, and until then the row reads "Waiting for Allow on vps"; the commands the bot runs there are listed, each with Stop.
 - Under Shell, a Sandbox switch, on by default: the bot's commands on that computer can change only the folders you picked, and can't see your credentials or Codync's data. Turning it off waits for Allow on that computer and lets its commands reach everything there; turning it back on applies at once and stops the commands running without it.
 - When another computer's bot asks to use this one, a card in this computer's lead bot chat says what it asks for; Allow asks you to confirm first, or tap Decline.
@@ -48,6 +59,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - A conversation between two bots names the thread that asked and opens it.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in the chat: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
 - Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 - Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 - Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.

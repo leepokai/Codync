@@ -85,6 +85,7 @@ pub(super) fn tell_closing(
 ) -> Result<Told> {
     let Words { text, now, passed, ended, hold } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
+    let words_id = id;
     let id = match ended {
         Ended::Reopen => out_of_archive(hub, &owner, id)?,
         Ended::Refuse => id.to_owned(),
@@ -93,6 +94,16 @@ pub(super) fn tell_closing(
         close()?;
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
+        if passed == Passed::Told && !task.status.ended() && task.reply_to == tasks::ReplyTo::Thread {
+            anyhow::bail!("the user is talking to this thread directly");
+        }
+        if passed == Passed::Told && ended == Ended::Reopen && task.id == words_id && !task.status.ended() {
+            anyhow::bail!("task is already active");
+        }
+        // A fresh delegation expects a report, unlike a reply to ask_chat or message_bot.
+        if ended == Ended::Reopen && passed == Passed::Told {
+            task.reply_to = tasks::ReplyTo::Source;
+        }
         match task.status {
             // It would keep the words without their level, and read them freely when it starts.
             Status::Waiting if hold.access().is_ceiling() => {

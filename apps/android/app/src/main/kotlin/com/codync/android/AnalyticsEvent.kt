@@ -50,6 +50,7 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignedIn(val provider: SignInProvider) : AnalyticsEvent("signed_in") {
         override val properties get() = mapOf("provider" to provider.json)
     }
+    data object SwitchNoticeTruncated : AnalyticsEvent("switch_notice_truncated")
     data object SignedOut : AnalyticsEvent("signed_out")
     /** The app's Conscrypt didn't load at launch ([error]: the exception's type), so its TLS isn't post-quantum. */
     data class PostQuantumTlsUnavailable(val error: String) : AnalyticsEvent("pq_tls_unavailable") {

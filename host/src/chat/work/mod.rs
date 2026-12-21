@@ -75,7 +75,7 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 #[cfg(test)]
 pub use tools::thread_may;
-pub use tools::{TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
+pub use tools::{TELL, TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
@@ -296,7 +296,9 @@ enum Brake {
 
 /// Whether a task `bot` added from group `group` hasn't ended.
 pub fn unfinished_from(store: &Store, bot: &str, group: &str) -> bool {
-    tasks::load(store, bot).iter().any(|t| !t.status.ended() && t.chat.group().is_some_and(|g| g.id == group))
+    tasks::load(store, bot).iter().any(|t| {
+        !t.status.ended() && t.reply_to == tasks::ReplyTo::Source && t.chat.group().is_some_and(|g| g.id == group)
+    })
 }
 
 /// Whether a task `bot` added from group `group` ended and its report hasn't reached the room yet.
@@ -497,7 +499,22 @@ pub fn card_actor(card: &Entry) -> String {
     }
 }
 
-/// The task thread `cfg` works on.
+/// A direct follow-up stays local through retries, a host restart and replies
+/// to a request it sent. External apps retain their original permissions.
+pub fn direct_input(data: &Value) -> bool {
+    users_words(data) && data["decisionId"].is_null()
+}
+
+pub fn direct(hub: &Hub, cfg: &BotConfig) -> bool {
+    task_of(&hub.store, cfg).is_none_or(|task| {
+        task.reply_to == tasks::ReplyTo::Thread || task.source.is_user() && task.started_by.is_none()
+    }) || hub
+        .runtime(&cfg.id)
+        .message
+        .and_then(|id| hub.store.entry(&id))
+        .is_some_and(|entry| direct_input(&entry.data))
+}
+
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
@@ -508,9 +525,11 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     thread.then(|| task_of(store, cfg)).flatten().map_or_else(|| cfg.name.clone(), |task| task.title)
 }
 
-/// Whether thread `cfg` still works on a task: its conversation with its bot doesn't settle meanwhile.
-pub fn works(store: &Store, cfg: &BotConfig) -> bool {
-    task_of(store, cfg).is_some_and(|task| !task.status.ended())
+/// A report already in flight belongs to an earlier delegation if the user has reopened the
+/// thread. Waiting for the direct reply would strand that report: no new report will follow.
+pub fn holds_conclusion(store: &Store, cfg: &BotConfig, running: bool, report: bool) -> bool {
+    let Some(task) = task_of(store, cfg) else { return running };
+    (running || !task.status.ended()) && !(report && task.reply_to == tasks::ReplyTo::Thread)
 }
 
 /// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.
@@ -649,9 +668,15 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let mut goes_on = false;
     let mut settled = None;
     let mut asked = None;
+    let mut prior = None;
     let ended = tasks::change(hub, bot, |tasks| {
-        goes_on = thread::unheard(&hub.store, &cfg.id);
-        if goes_on {
+        if let Some(first) = thread::waiting(&hub.store, &cfg.id).first() {
+            goes_on = true;
+            // An explicit steer joins the delegation. A separate typed turn has its own
+            // destination. Save the preceding report before it can see any of those words.
+            if direct_input(&first.data) && !matches!(outcome, Outcome::Stopped | Outcome::Waiting { .. }) {
+                prior = before_direct(hub, tasks, &cfg.id, outcome);
+            }
             return Ok(None);
         }
         let Some(task) = tasks::of_thread_mut(tasks, &cfg.id) else {
@@ -689,6 +714,11 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
         stamp_report_level(tasks, &mut ended, carried);
         Ok(ended)
     });
+    if ended.is_ok()
+        && let Some(task) = prior
+    {
+        deliver(hub, bot, &task);
+    }
     if let Some(why) = settled {
         settled_event(hub, cfg, why, "asked");
     }
@@ -827,15 +857,37 @@ fn stamp_report_level(tasks: &mut [Task], ended: &mut Option<Over>, carried: cod
         return;
     }
     let Some((task, _)) = ended.as_mut() else { return };
+    let Some(report) = &mut task.report else { return };
     let lvl = Some(crate::access::Level::of(carried));
-    if let Some(report) = &mut task.report {
-        report.level = lvl;
-    }
+    report.level = lvl;
     if let Some(saved) = tasks.iter_mut().find(|t| t.id == task.id)
         && let Some(report) = &mut saved.report
     {
         report.level = lvl;
     }
+}
+
+/// The actor keeps its seat, folder and session for the user's queued turn.
+/// Only the delegated round closes. Recovery can still find its unacknowledged report.
+fn before_direct(hub: &Hub, tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
+    let active = tasks::of_thread_mut(tasks, thread)?;
+    if !active.source.is_bot() || active.kind != Kind::Work || active.reply_to == tasks::ReplyTo::Thread {
+        return None;
+    }
+    let mut snapshot = active.clone();
+    let mut prior = end(std::slice::from_mut(&mut snapshot), thread, outcome)?;
+    if let Some(report) = prior.report.as_mut() {
+        let carried = hub.ceilings.carried(thread);
+        if carried.is_ceiling() {
+            report.level = Some(crate::access::Level::of(carried));
+        }
+    }
+    active.report.clone_from(&prior.report);
+    active.told.clear();
+    active.reply_to = tasks::ReplyTo::Thread;
+    active.restarted = true;
+    active.new_round();
+    Some(prior)
 }
 
 fn end_claimed(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Over> {
@@ -870,10 +922,12 @@ fn close(hub: &Arc<Hub>, bot: &str, (task, worktree): Over, then: impl FnOnce(&A
     };
     let owner = bot.to_owned();
     worktree::settle_then(hub, bot, &task.id.clone(), worktree, Some(leftovers::When::TaskEnd), move |hub| {
-        let (undispatched, ended_at) = (task.undispatched, task.ended_at);
-        let task = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id).unwrap_or(task);
-        // As it ended then: reopened meanwhile, its row has no end.
-        ended(hub, &owner, &Task { ended_at, undispatched, ..task });
+        // Only the worktree changed for this round. A newer round may already have a different recipient.
+        let mut task = task;
+        if let Some(saved) = tasks::load(&hub.store, &owner).into_iter().find(|i| i.id == task.id) {
+            task.worktree = saved.worktree;
+        }
+        ended(hub, &owner, &task);
         then(hub);
     });
 }
@@ -928,6 +982,11 @@ fn end(tasks: &mut [Task], thread: &str, outcome: Outcome) -> Option<Task> {
     task.ended_at = Some(now_ms());
     task.result = result.as_ref().map(|r| r.clone().unwrap_or_else(|why| why)).filter(|r| !r.is_empty());
     task.failure = failure;
+    if task.reply_to == tasks::ReplyTo::Thread {
+        // Leave any earlier, unacknowledged report in the box for recovery. This round delivers nothing.
+        task.told.clear();
+        return Some(Task { report: None, ..task.clone() });
+    }
     task.report = result.map(|outcome| Report {
         task: task.id.clone(),
         title: task.title.clone(),
@@ -979,6 +1038,9 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     // the bug of a plan thread moving to Done before the user started it.
     if plan::is_open(task) {
         properties["planOpen"] = true.into();
+    }
+    if task.reply_to == tasks::ReplyTo::Thread {
+        properties["directReply"] = if task.report.is_some() { "unexpected_report" } else { "thread" }.into();
     }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
@@ -1084,6 +1146,11 @@ pub(crate) fn with_boxes_held<T>(hub: &Hub, run: impl FnOnce() -> T) -> T {
 fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<String> {
     let sides = crate::chat::team::conversation::of(&hub.store, thread).into_iter();
     sides
+        // A finished-work query is independent of the lifetime of a later task.
+        .filter(|id| {
+            !crate::chat::team::conversation::get(&hub.store, id)
+                .is_some_and(|talk| crate::chat::team::conversation::own_work(hub, &talk))
+        })
         .map(|talk| crate::chat::group::chats::id(&talk, thread))
         .filter(|side| hub.has_actor(side))
         .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))
@@ -1098,6 +1165,9 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     let thread = task.thread.as_deref().and_then(|thread| hub.store.bot(thread).ok().flatten());
     let agent = thread.as_ref().map(|thread| thread.config.backend.as_str());
     analytics::capture(hub, Event::WorkFinished, finished_properties(task, agent));
+    if task.reply_to == tasks::ReplyTo::Thread {
+        return;
+    }
     deliver(hub, bot, task);
     // Started from a group with no report for its bot to tell the room: the room still sees it end.
     if let (Some(group), Some(line), None) =
@@ -1663,6 +1733,28 @@ mod tests {
             "startedAt": 1, "hops": 2,
         }))
         .expect("a task")
+    }
+
+    #[test]
+    fn a_direct_follow_up_cut_off_on_restart_preserves_only_the_earlier_report() {
+        let mut task = working("a", "t1");
+        end(std::slice::from_mut(&mut task), "t1", Outcome::Done(Some("original".into()))).expect("ended");
+        task.status = Status::Working;
+        task.restarted = true;
+        task.told.push("follow-up".into());
+        let mut stored = json!([task]);
+        stored[0]["replyTo"] = "thread".into();
+        let mut saved: [Task; 1] = serde_json::from_value(stored).expect("reloaded");
+        let mut over = end_claimed(&mut saved, "t1", Outcome::Failed(Failure::Restart, CUT_OFF.into()));
+        stamp_report_level(&mut saved, &mut over, codync_network::Access::Ask);
+        let (ended, _) = over.expect("cut off");
+        assert_eq!(ended.status, Status::Failed);
+        assert!(ended.report.is_none());
+        assert_eq!(finished_properties(&ended, None)["directReply"], "thread");
+        assert_eq!(saved[0].told, Vec::<String>::new());
+        let earlier = saved[0].report.as_ref().expect("still pending");
+        assert_eq!(earlier.outcome, Ok("original".into()));
+        assert!(earlier.level.is_none());
     }
 
     #[test]

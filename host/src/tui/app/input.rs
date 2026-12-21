@@ -63,6 +63,7 @@ impl App {
                 Field::Name => Some(&mut f.name),
                 Field::Instructions => Some(&mut f.instructions),
                 Field::Model => Some(&mut f.model),
+                Field::SandboxDomains | Field::SandboxPorts => Some(&mut f.sandbox_item),
                 _ => None,
             },
             Overlay::Market(m) => Some(&mut m.query),
@@ -413,8 +414,9 @@ impl App {
             KeyCode::Char('D') => self.unqueue_last(),
             KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
-            // A conversation of two bots can't be deleted, pinned or made the lead from here.
-            KeyCode::Char('*' | 'x' | 'p') if self.bot().is_some_and(|b| b.conversation) => {}
+            KeyCode::Char('p') if self.bot().is_some_and(|b| b.conversation) => self.leave_to_chat(),
+            // A conversation of two bots can't be deleted or made the lead from here.
+            KeyCode::Char('*' | 'x') if self.bot().is_some_and(|b| b.conversation) => {}
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.

@@ -3,18 +3,18 @@
 
 export const palette = {
   background: "#FFFFFF",
-  surface: "#F4F4F4",
+  surface: "#F9F9F9",
   bubbleAgent: "#F0F0F0",
-  bubbleUser: "#E2E2E2",
+  bubbleUser: "#F4F4F4",
   border: "#E6E6E6",
-  text: "#141414",
-  secondary: "#6B6B6B",
+  text: "#0D0D0D",
+  secondary: "#5D5D5D",
   tertiary: "#9B9B9B",
   accentFill: "#000000",
   accentDim: "#D9D9D9",
   danger: "#C23A2B",
   warning: "#F0A030",
-  codeBackground: "#F4F4F4",
+  codeBackground: "#F9F9F9",
   added: "#2E7D32",
   removed: "#C62828",
 };

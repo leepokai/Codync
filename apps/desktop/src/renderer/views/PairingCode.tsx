@@ -5,7 +5,6 @@ import { IconButton, Spinner } from '../components/Controls'
 import { HStack, VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useScreenViewed } from '../store/analytics'
-import './pairing-code.css'
 import { useTr } from '../lib/use-language'
 
 
@@ -46,23 +45,23 @@ export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: str
   }, [expiresAt, load])
 
   return (
-    <VStack align="center" gap={12} className="pairing">
+    <VStack align="center" gap={12} className="pairing tw:p-4">
       {code ? (
         <>
-          <div className="pairing-qr fade-in">
+          <div className="pairing-qr tw:p-2.5 tw:[background:#fff] tw:[border-radius:var(--radius-m)] tw:[&_img]:block tw:[&_img]:[image-rendering:pixelated] fade-in">
             <img src={code.qr} alt={tr('Pairing code for {name}').replaceAll('{name}', () => name)} width={200} height={200} />
           </div>
-          <Text as="div" size="caption" tone="secondary" className="pairing-note">
+          <Text as="div" size="caption" tone="secondary" className="pairing-note tw:text-center">
             {/* In no account there's no relay: the note below says what reaches it. */}
             {cloud?.canJoinAccount ? tr("Scan with the Codync app or your phone's camera.") : tr(`Scan with the Codync app or your phone's camera. No Tailscale or open ports needed: your phone connects directly on the same Wi-Fi, and through the encrypted relay anywhere else.`)}
           </Text>
           {cloud?.canJoinAccount ? (
-            <Text as="div" size="caption" tone="attention" className="pairing-note">
+            <Text as="div" size="caption" tone="attention" className="pairing-note tw:text-center">
               {tr('Not in an account: phones connect only over Wi-Fi or Tailscale until a signed-in phone adds it to its account.')}
             </Text>
           ) : null}
           {cloud?.enabled !== true ? (
-            <Text as="div" size="caption" tone="attention" className="pairing-note">
+            <Text as="div" size="caption" tone="attention" className="pairing-note tw:text-center">
               {code.info.urls.length === 0
                 ? tr(`No network address found and “Reach from anywhere” is off. Connect to Wi-Fi or turn it on.`)
                 : tr('“Reach from anywhere” is off, so the phone only reaches {name} on the same network.').replaceAll('{name}', () => name)}
@@ -80,7 +79,7 @@ export function PairingCode({ name, cloud, requestCode, renew = 0 }: { name: str
         </>
       ) : error ? (
         <>
-          <Text as="div" size="caption" tone="danger" className="pairing-note fade-in">{error}</Text>
+          <Text as="div" size="caption" tone="danger" className="pairing-note tw:text-center fade-in">{error}</Text>
           <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void load()} />
         </>
       ) : (

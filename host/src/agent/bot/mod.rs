@@ -40,6 +40,8 @@ mod lifecycle;
 mod model_refused;
 pub(crate) use model_refused::select_or_default;
 mod modes;
+mod network_cards;
+pub(crate) use network_cards::NETWORK;
 mod opencode_logins;
 mod opened_servers;
 mod own_tool;
@@ -48,6 +50,8 @@ mod rebase;
 mod recall;
 mod rewind;
 mod session;
+mod side_turn;
+pub(crate) use side_turn::{Delivery, SideTurn};
 mod sign_in;
 mod start_failure;
 mod steer;
@@ -75,7 +79,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, mode_request};
+pub(crate) use modes::{antigravity_cli_usable, configured_mode, mode_request, running_mode};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
@@ -202,6 +206,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         perms: HashMap::new(),
         action_cards: HashSet::new(),
         loose_cards: HashSet::new(),
+        network: Arc::default(),
+        network_cards: HashMap::new(),
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
@@ -337,14 +343,33 @@ pub(crate) struct Conn {
     codex_home: Option<String>,
     /// The locked paths its sandbox can't block writes to (Linux), put back after each turn and when it ends. Some
     /// exactly when the process started in the OS sandbox (empty where the kernel blocks them).
-    #[handoff(live = "a plan thread's agent in the OS sandbox is never handed over (`Tie::Sandbox`)")]
+    #[handoff(live = "an agent with paths to put back is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
+    /// Its only way out, where its bot's network is limited (`sandbox::Proxy`).
+    #[handoff(live = "an agent that goes out through this process is never handed over (`Tie::Network`)")]
+    proxy: Option<crate::sandbox::Proxy>,
+    /// The sandbox, its folders and the servers' token the process started with (`sandbox::started_under`): its next
+    /// turn needs the same, or starts it again.
+    #[handoff(durable)]
+    under: Option<String>,
 }
 
 impl Conn {
     /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
     pub(crate) fn sandboxed(&self) -> bool {
         self.locks.is_some()
+    }
+
+    /// Whether its sandbox has locked paths it can't block writes to, which this process puts back.
+    fn puts_back(&self) -> bool {
+        self.locks.as_ref().is_some_and(|locks| !locks.is_empty())
+    }
+
+    /// Notes what an agent taken over from the last host started under. One in the sandbox has nothing to put back: an
+    /// agent with paths to put back is never handed over.
+    fn took_over(&mut self, under: Option<String>) {
+        self.locks = under.as_deref().is_some_and(crate::sandbox::is_sandboxed).then(Arc::default);
+        self.under = under;
     }
 
     pub(crate) fn adapter(&self) -> Adapter {
@@ -427,12 +452,13 @@ struct Actor {
     #[handoff(derived = "their kv rows, read on first use")]
     run_sessions: HashMap<String, String>,
     /// Where the current (or last) turn talks; entries go there.
-    #[handoff(derived = "the bot's own chat, the only one a turn resumes in")]
+    #[handoff(derived = "the kept side's conversation, otherwise the bot's own chat")]
     lane: Lane,
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    #[handoff(live = "a room turn ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
+    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
+    #[handoff(durable)]
     active_group: Option<GroupTurn>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
@@ -619,6 +645,12 @@ struct Actor {
     /// Cards that wait on no turn: other computers' grant requests (`remote_work::requests`).
     #[handoff(derived = "the pending grant requests of this computer (`remote_work::requests`), which outlive turns")]
     loose_cards: HashSet<String>,
+    /// What the user answered about the domains its sandboxed agent wanted to reach, for this conversation.
+    #[handoff(derived = "not handed over: after a host restart the card shows again")]
+    network: Arc<crate::sandbox::Answers>,
+    /// Network card id -> the domain it asks about (`network_cards`).
+    #[handoff(live = "an agent whose network is limited is never handed over (`Tie::Network`)")]
+    network_cards: HashMap<String, String>,
     /// The cards the last host left waiting on the agent this actor took over (`kept_cards`).
     #[handoff(durable)]
     kept_cards: kept_cards::KeptCards,
@@ -788,6 +820,7 @@ impl Actor {
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }
+        self.retire_locked().await;
         self.stop_spent().await;
         self.keep_row().await;
         if self.queue.is_empty() {
@@ -805,7 +838,10 @@ impl Actor {
         // A side session is held from the start, between its turns too (what its agent asks outside a turn).
         self.hold_turn();
         self.reopen_card();
-        if let Some(lane) = interrupted {
+        if let Some(record) = kept.as_ref().filter(|k| k.side.is_some()) {
+            self.hub.adoptions.wait_for_requests().await;
+            self.take_side(record, &done_tx).await;
+        } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
             self.take_idle(kept).await;
@@ -869,13 +905,14 @@ impl Actor {
         let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
-        self.complete_group(Err(anyhow!("bot shut down")));
+        self.complete_group(Err(anyhow!("bot shut down")), None);
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
         if kept {
             self.perms.clear();
         } else {
             self.expire_perms();
+            self.expire_network_cards();
             self.expire_unbound_kept(true);
             self.expire_action_cards(self.hub.is_stopping());
         }
@@ -953,7 +990,11 @@ impl Actor {
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
         // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        let conversation = self.side_hold().is_some();
+        if kind == EntryKind::Agent && conversation {
+            data["sideReply"] = true.into();
+        }
+        let held = if conversation { held.without_row() } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }
@@ -1213,6 +1254,8 @@ for line in sys.stdin:
             perms: std::collections::HashMap::new(),
             action_cards: std::collections::HashSet::new(),
             loose_cards: std::collections::HashSet::new(),
+            network: Arc::default(),
+            network_cards: std::collections::HashMap::new(),
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,

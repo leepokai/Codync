@@ -132,6 +132,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var startedAt: Int64?
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
+    public var runningMode: String?
     /// The fallback it runs on; nil on its own agent.
     public var agentStep: AgentStep?
     /// Agents of its chain resting now.
@@ -183,6 +184,8 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     /// Whether its chat uses its default project's agent settings, and the files that brings (`ProjectSettings`).
     /// Nil without a default project, when that project has no agent config, or from an older host.
     public var projectSettings: ProjectSettings?
+    /// What its Sandbox section shows. Nil for a group, or from an older host.
+    public var sandbox: BotSandbox?
 
     /// `path` is one of its projects and in a git repository: looked up by path, so a reorder or an unsaved add in
     /// a form can't shift it.
@@ -242,17 +245,38 @@ public extension Bot {
     struct Conversation: Codable, Hashable, Sendable {
         /// The other side when it isn't a bot of this computer (another computer's bot, a coding agent session).
         public var peer: Peer?
+        /// The level its side session here runs at now: allow | auto | ask.
+        public var level: String?
+        /// The members that are threads, which no list shows.
+        public var threads: [Side]?
 
-        public init(peer: Peer? = nil) { self.peer = peer }
+        public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
+            self.peer = peer
+            self.level = level
+            self.threads = threads
+        }
+
+        /// A thread that is one of the sides: `id` its row, `botId` its bot.
+        public struct Side: Codable, Hashable, Sendable {
+            public var id: String
+            public var taskId: String
+            public var title: String
+            public var botId: String
+        }
     }
 
     struct Peer: Codable, Hashable, Sendable {
         public var id: String
         public var name: String
+        /// Its name apart from `place`, the computer it is on.
+        public var label: String?
+        public var place: String?
 
-        public init(id: String, name: String) {
+        public init(id: String, name: String, label: String? = nil, place: String? = nil) {
             self.id = id
             self.name = name
+            self.label = label
+            self.place = place
         }
     }
 }
@@ -361,6 +385,7 @@ extension Bot {
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
+        runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []
@@ -386,6 +411,7 @@ extension Bot {
         worktreeMode = try? c.decodeIfPresent(WorktreeMode.self, forKey: .worktreeMode)
         sharedFolders = try? c.decodeIfPresent([String: [String]].self, forKey: .sharedFolders)
         projectSettings = try? c.decodeIfPresent(ProjectSettings.self, forKey: .projectSettings)
+        sandbox = try? c.decodeIfPresent(BotSandbox.self, forKey: .sandbox)
         gitInstalled = try? c.decodeIfPresent(Bool.self, forKey: .gitInstalled)
         // One this app can't read (no text) offers plans as before: the host still refuses one with its notice.
         planUnavailable = (try? c.decodeIfPresent(PlanUnavailable.self, forKey: .planUnavailable)).flatMap { $0 }

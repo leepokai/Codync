@@ -63,12 +63,12 @@ function PreviewPage({ entryId, file }: { entryId: string; file: SharedFile }) {
   return (
     <SheetPage>
       <ModalHeader title={file.name} trailing={<IconButtonBase title={downloadAction(state)} icon={busy ? 'xmark' : 'arrow.down.to.line'} size={28} onClick={download} />} />
-      {state ? <Text as="div" size="caption2" tone={state.kind === 'failed' ? 'danger' : 'secondary'} role={state.kind === 'failed' ? 'alert' : 'status'} className="attachment-viewer-note">{downloadDetail(state, file)}</Text> : null}
-      <div className="file-preview">
+      {state ? <Text as="div" size="caption2" tone={state.kind === 'failed' ? 'danger' : 'secondary'} role={state.kind === 'failed' ? 'alert' : 'status'} className="attachment-viewer-note tw:py-0 tw:px-4 tw:wrap-anywhere">{downloadDetail(state, file)}</Text> : null}
+      <div className="file-preview tw:flex-1 tw:min-h-0 tw:flex tw:flex-col">
         {preview.kind === 'pdf' ? <PdfFrame fileId={file.id} bytes={preview.bytes} title={file.name} />
-          : preview.kind === 'text' ? <pre className="file-preview-text">{preview.text}</pre>
+          : preview.kind === 'text' ? <pre className="file-preview-text tw:flex-1 tw:m-0 tw:[padding:4px_16px_16px] tw:overflow-auto tw:[font:var(--text-caption)_/_1.6_var(--mono)] tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text">{preview.text}</pre>
           : (
-            <VStack align="center" gap={12} className="file-preview-status">
+            <VStack align="center" gap={12} className="file-preview-status tw:m-auto tw:p-6 tw:text-center">
               {preview.kind === 'loading' ? <>
                 <Spinner size={24} />
                 <Text size="caption" tone="tertiary">{fill(tr('{received} of {size}'), { received: byteCount(preview.received), size: byteCount(file.size) })}</Text>
@@ -98,5 +98,5 @@ function PdfFrame({ fileId, bytes, title }: { fileId: string; bytes: Uint8Array;
       void window.codync.previews.hide(fileId)
     }
   }, [fileId, bytes])
-  return url ? <iframe className="file-preview-pdf" src={`${url}#toolbar=0`} title={title} /> : null
+  return url ? <iframe className="file-preview-pdf tw:flex-1 tw:[border:0] tw:w-full" src={`${url}#toolbar=0`} title={title} /> : null
 }

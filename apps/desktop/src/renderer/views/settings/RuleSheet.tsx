@@ -65,14 +65,14 @@ export function RuleSheet({ store, net }: { store: BotStore; net: Network }) {
   }
 
   return (
-    <VStack className="network-sheet">
+    <VStack className="network-sheet tw:w-110">
       <ModalHeader
         icon="list.bullet"
         title="Add rule"
         subtitle={net.name}
         trailing={busy ? <Spinner /> : <IconButton title="Add rule" icon="checkmark" onClick={() => void save()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <VStack gap={16} className="network-sheet-body tw:[padding:4px_20px_20px]">
         <CardSection>
           <ChoiceList selection={access} options={accessChoices} onChange={setAccess} />
         </CardSection>

@@ -91,3 +91,27 @@ test('the app replaces an older host build already running and attaches to its o
     rmSync(old, { recursive: true, force: true })
   }
 })
+
+test('changing login startup keeps the running Windows host until Quit removes it', async () => {
+  const run = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+  const approved = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`
+  const value = ['/v', 'CodyncDevHost']
+  const command = (...args: string[]) => execFileSync(exe(built), args, { env: { ...process.env, ...HOST_ENV }, timeout: 120_000 })
+  try {
+    command('install', '--port', String(PORT))
+    await expect.poll(health, { timeout: 60_000 }).not.toBeNull()
+    for (const [setting, byte] of [['on', '02'], ['off', '03']] as const) {
+      command('login', setting)
+      const entry = execFileSync('reg', ['query', approved, ...value], { encoding: 'utf8' })
+      expect(entry).toMatch(new RegExp(`REG_BINARY\\s+${byte}0{22}\\s*$`))
+      expect(execFileSync('reg', ['query', run, ...value], { encoding: 'utf8' })).toContain(RUNNER)
+      expect(await health()).not.toBeNull()
+    }
+    command('quit')
+    expect(await health()).toBeNull()
+    expect(spawnSync('reg', ['query', run, ...value]).status).toBe(1)
+  } finally {
+    spawnSync(exe(built), ['uninstall'])
+    spawnSync('reg', ['delete', approved, ...value, '/f'])
+  }
+})

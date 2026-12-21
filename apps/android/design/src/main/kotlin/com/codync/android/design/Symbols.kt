@@ -126,6 +126,7 @@ import androidx.annotation.DrawableRes
     "list.bullet.rectangle" -> R.drawable.sf_list_bullet_rectangle
     "lock.display" -> R.drawable.sf_lock_display
     "lock.fill" -> R.drawable.sf_lock_fill
+    "lock.open" -> R.drawable.sf_lock_open
     "lock.rectangle" -> R.drawable.sf_lock_rectangle
     "lock.shield" -> R.drawable.sf_lock_shield
     "lock.slash" -> R.drawable.sf_lock_slash

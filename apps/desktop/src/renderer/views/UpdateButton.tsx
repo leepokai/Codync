@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { useEffect, useState } from 'react'
 import type { UpdateState } from '@shared/ipc'
 import { updateAction } from '@shared/update-action'
@@ -33,8 +34,8 @@ export function UpdateBadge({ size }: { size: number }) {
   if (!updates?.supported || !updates.availableVersion) return null
   const action = updateAction(updates)
   return (
-    <button
-      className="update-badge"
+    <Action
+      className="update-badge tw:flex-none tw:grid tw:[place-items:center] tw:rounded-full tw:text-on-accent tw:bg-accent-fill tw:[transition:opacity_var(--hover),_transform_var(--hover)] tw:[&:hover:not(:disabled)]:opacity-85 tw:[&:active:not(:disabled)]:[transform:scale(.94)] tw:motion-reduce:[&:active:not(:disabled)]:[transform:none]"
       style={{ width: size, height: size }}
       title={action.label}
       aria-label={action.label}
@@ -43,7 +44,7 @@ export function UpdateBadge({ size }: { size: number }) {
       onClick={() => window.codync.updates.install()}
     >
       <BadgeIcon updates={updates} size={size} />
-    </button>
+    </Action>
   )
 }
 

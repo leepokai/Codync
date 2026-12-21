@@ -42,8 +42,8 @@ pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
     cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
-    handshake_failed, host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected,
-    push_trimmed, remote_screen_finished,
+    handshake_failed, host_started, host_update_finished, join_from_phone_answered, login_path_checked, login_typed,
+    phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
@@ -53,7 +53,10 @@ pub use remote_work::{
     remote_sandbox_changed,
 };
 pub use reported::track;
-pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
+pub use sandbox::{
+    app_thread_held_to_ask, sandbox_failed, sandbox_held_changed, sandbox_lock_restored, sandbox_network_answered,
+    sandbox_network_blocked, sandbox_setting_changed, sandbox_started,
+};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use skills::agent_skill_unlisted;
 pub use turns::{
@@ -196,6 +199,8 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// A stand-in was applied, but no corresponding session mode could be shown.
+    Display,
     /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
     /// in time: the turn was stopped.
     OwnTurn,
@@ -236,6 +241,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::Display => "display",
         ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());

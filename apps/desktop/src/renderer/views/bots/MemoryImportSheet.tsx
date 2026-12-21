@@ -1,3 +1,4 @@
+import { memoryEmptyStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, Spinner, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -54,8 +55,8 @@ export function MemoryImportSheet({ memory, rememberPerson }: { memory: MemorySt
           <Text size="caption" tone="secondary">{tr(skipReason(s.reason))}</Text>
         </VStack>)}
       </CardSection>
-        : !sources ? loadError ? null : <CardSection><p className="memory-muted">{tr('Loading…')}</p></CardSection>
-        : !sources.length ? <div className="memory-empty">
+        : !sources ? loadError ? null : <CardSection><p className="memory-muted tw:text-secondary">{tr('Loading…')}</p></CardSection>
+        : !sources.length ? <div className={memoryEmptyStyle}>
           <Icon name="brain" size={20} color="var(--tertiary)" />
           <span>{tr("Claude Code has no memory for this bot's folders.")}</span>
         </div>
@@ -64,7 +65,7 @@ export function MemoryImportSheet({ memory, rememberPerson }: { memory: MemorySt
             <Text key={group.type} size="caption" weight="semibold" tone="secondary">{tr(group.title)}</Text>,
             ...group.notes.map((note) => {
               const key = importKey(source.folder, note.file)
-              return <Switch key={key} on={picked.has(key)} onChange={(on) => toggle(key, on)} className="memory-import-row">
+              return <Switch key={key} on={picked.has(key)} onChange={(on) => toggle(key, on)} className="memory-import-row tw:text-start">
                 <VStack gap={2}>
                   <Text>{note.description}</Text>
                   <Text size="caption" tone="secondary">

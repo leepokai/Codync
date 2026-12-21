@@ -62,6 +62,25 @@ test("a message's right-click Copy copies the selected text, and the whole messa
     await expect(reply).toBeVisible()
     await settled(page)
 
+    const actions = page.locator('.message.user', { hasText: text }).locator('.message-actions')
+    const copy = actions.getByRole('button', { name: 'Copy', exact: true })
+    await page.mouse.move(0, 0)
+    await copy.focus()
+    await expect(actions).toHaveCSS('opacity', '1')
+    await copy.press('Enter')
+    await expect.poll(() => clipboard()).toBe(text)
+    await reply.hover()
+    await page.locator('.message.agent', { hasText: text }).last().getByRole('button', { name: 'Copy', exact: true }).click()
+    // Copy keeps the source Markdown, including list markers rendered as bullets.
+    const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+    const source = entries.find(entry => entry.kind === 'agent' && entry.data.text?.includes(text))?.data.text
+    expect(source).toBeTruthy()
+    await expect.poll(() => clipboard() === source).toBe(true)
+    await bubble.hover()
+    await copy.click()
+    await expect.poll(() => clipboard()).toBe(text)
+    await expect(actions.getByRole('button', { name: 'More message actions' })).toHaveCount(0)
+
     // Right-clicked on the selected words, as a person does: the selection stays.
     const at = await selectIn(bubble, 'selected-part')
     await page.mouse.click(at.x, at.y, { button: 'right' })

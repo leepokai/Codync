@@ -486,11 +486,11 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
     );
 }
 
-/// The question rows (`data.threadAsk`) in the bot's chat.
+/// The capsules of threads' questions in the bot's chat.
 async fn question_rows(host: &Host, bot: &str) -> Vec<Value> {
     let history = host.call("history", json!({"botId": bot})).await;
     let entries = history["entries"].as_array().expect("entries is a list").iter();
-    entries.filter(|e| e["data"]["threadAsk"].is_object()).map(|e| e["data"]["threadAsk"].clone()).collect()
+    entries.map(|e| e["data"]["conversation"].clone()).filter(|c| c["lead"] == "asked").collect()
 }
 
 #[tokio::test]
@@ -529,7 +529,10 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     let rows = question_rows(&host, &bot).await;
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["app"]["label"], "AppX", "{rows:?}");
-    assert_eq!((&rows[0]["status"], &rows[0]["held"]), (&json!("done"), &json!("ask")), "{rows:?}");
+    assert_eq!(rows[0]["status"], "completed", "{rows:?}");
+    let snapshot = host.snapshot().await;
+    let talk = snapshot["bots"].as_array().expect("a list").iter().find(|b| b["id"] == rows[0]["id"]);
+    assert_eq!(talk.expect("their conversation")["conversation"]["level"], "ask", "what its capsule draws");
 
     // The bot's own chat was never held: the user's message there runs in the bot's own mode.
     host.reply(&bot, "hello").await;
@@ -625,7 +628,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     assert!(floored, "a conversation floored at the app's limit");
     assert_eq!(conversation["conversation"]["floor"], Value::Null, "the app's own talk with Bo keeps no floor");
 
-    // Closed to X, Bo hears nothing; and its own bot is asked with ask_chat.
+    // Closed to X, Bo hears nothing; and the owner is addressed as coordinator.
     rule(&host, "read").await;
     // A word nothing else puts in Bo's prompts.
     let id = launch(&host, format!("BOTQ:{bo} quokka-417;")).await;
@@ -633,7 +636,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     assert!(refused.contains("access rules don't let this thread's app message Bo"), "{refused}");
     let id = launch(&host, format!("BOTQ:{mika} hello;")).await;
     let own = result(&host, &id, "Refused:").await;
-    assert!(own.contains("use ask_chat"), "{own}");
+    assert!(own.contains("your own bot") && own.contains("coordinator"), "{own}");
     assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("quokka-417"));
 
     // A host restart cuts Bo's work off: the thread that waits for it hears so.
@@ -647,7 +650,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     task(&host, &mika, &id, |t| t["awaiting"] == "bot").await;
     host.restart(|_| {}).await;
     let cut = result(&host, &id, "Heard bot:").await;
-    assert!(cut.contains("couldn't finish your message_bot request"), "{cut}");
+    assert!(cut.contains("couldn't finish your send_message request"), "{cut}");
 }
 
 /// The modes of the session of `bot`'s agent that first heard `words`, in order.

@@ -24,16 +24,16 @@ export function BotTransferSection() {
   return (
     <>
       <CardSection title="Bots" footer={footer}>
-        <HStack gap={8} className="settings-row">
-          <VStack grow className="settings-stack">
+        <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+          <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
             <Text>{tr('Import bots')}</Text>
             <Text size="caption" tone="secondary">{tr('From a Codync export, or agents exported from Grok Bot.')}</Text>
           </VStack>
           <Button kind="secondary" onClick={() => setImporting(true)}>Import…</Button>
         </HStack>
         {local.hello?.botExport ? (
-          <HStack gap={8} className="settings-row">
-            <VStack grow className="settings-stack">
+          <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+            <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
               <Text>{tr('Export bots')}</Text>
               <Text size="caption" tone="secondary">{tr('Every bot and group chat with its instructions, skills, routines and memories, in one .zip file.')}</Text>
             </VStack>

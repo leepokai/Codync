@@ -141,10 +141,10 @@ Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
 downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
-downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm package once its
-`.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to start an agent downloads nothing first: the
-host reads an agent's models only in those ways. A uvx build never counts as here, as its cache isn't read: the host
-reads the models of one only when a bot has run on it ([model selection](marketplace.md#model-selection)).
+downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm or Python package once
+its `.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to
+start an agent downloads nothing first: the host reads an agent's models only in those ways, or when a bot has run on
+its build ([model selection](marketplace.md#model-selection)).
 
 ## Installing
 
@@ -165,19 +165,22 @@ reads the models of one only when a bot has run on it ([model selection](marketp
   |---|---|---|
   | `Download` | the entry has an archive for this platform | fetched over HTTPS only (10 minutes at most), checked against the entry's `sha256` when it gives one, unpacked into `<data dir>/agents/<id>/<version>`, then marked `.installed` |
   | `Npx` | it has an npm package (the registry's `npx` distribution) and `npm` is found | `npm install --prefix <data dir>/agents/<id>/<version> -- <package>` (20 minutes at most), then marked `.installed` with the package; started as its launcher in `node_modules/.bin` (a `.cmd` on Windows), the command npx would pick: the package's only one, else the one named after it |
-  | `Uvx` | it has a Python package and `uvx` is found | `uvx <package>` |
+  | `Uvx` | it has a Python package (the registry's `uvx` distribution) and `uv` is found | `uv tool install --compile-bytecode -- <name>==<version>` (compiled now, not on the first start) with `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` in `<data dir>/agents/<id>/<version>` (`tool`, `bin`; 20 minutes at most, on the Python uv picks, downloading one if needed, as uvx did), then marked `.installed` with the package; started as `bin/<name>` (`.exe` on Windows), the command uvx runs. [fast-agent 0.10.66](../upstream-agents/fast-agent.md) uses the installed environment's Python directly because two packages supply conflicting launchers |
 
-  Windows on ARM takes the x64 archive when the entry has no ARM one (Windows 11 runs it). One npm install and one
-  archive download run at a time (a lock each); uvx doesn't wait. A build is installed once, the first time it is
-  tried, and every later start runs it from its folder without asking npm or the network: `npx -y` asked the npm
-  registry about the package on every start, about 2 s of a Pi bot's 4.6 s start, and couldn't start one offline
+  Windows on ARM takes the x64 archive when the entry has no ARM one (Windows 11 runs it). One npm install, one uv
+  install and one archive download run at a time (a lock each). A build is installed once, the first time it is
+  tried, and every later start runs it from its folder without asking npm, uv or the network: `npx -y` asked the npm
+  registry about the package on every start (and `uvx` resolved its package again), about 2 s of a Pi bot's 4.6 s start, and couldn't start one offline
   ([#762](https://github.com/leepokai/Codync/issues/762)). An install cut short has no `.installed` and is made again,
   as is one whose registry entry names another package under the same version. A new registry version installs into a
   new folder on the next start. After an install, older versions of that build are removed, except the ones this
   process started an agent from.
 
   An npm package is a name and a version only (`npm::Spec`: no flag, URL, git, file or alias spec), and its command a
-  plain path component. Its install scripts run, as under `npx`: 12 of the registry's 22 npm agents need them
+  plain path component; a Python one likewise (`uv::Spec`: `name`, `name==version` or `name@version`, no flag, URL,
+  path, extra, range or marker). The registry's Python agents on 2026-12-20: fast-agent (`fast-agent-acp`) and
+  [minion-code](../upstream-agents/minion-code.md). A Python wheel has no install script. Source builds run as under
+  uvx. npm runs install scripts as under `npx` because 12 of the registry's 22 npm agents need them
   (checked 2026-12-20: a postinstall that fetches the agent's own binary for Cline, Droid, Grok, Kilo, Kimi Code and
   Qoder; `node-pty`, `keytar`, `sharp`, `koffi` or `protobufjs` for Auggie, Bob, Dirac, Gemini, Nova and Qwen), and
   they run as the user, as the agent itself then does. The install runs outside an agent's sandbox, and a sandboxed
@@ -544,7 +547,6 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   installs their build and the user signs in.
 - **A package changed under the same version** (the registry's entry names another package, its version unchanged) is
   installed again into the same folder, which an agent started from it may still be running from.
-- **uvx's cache isn't read**, so `install_info` can't say whether a uvx build is downloaded.
 - **Own memory** can be turned off for five agents only; Gemini CLI and Hermes Agent share one that can't be.
 - **A Python agent and a CIDR bypass**: a system bypass entry that is a range is passed on in `no_proxy`, which
   Python matches by name only, so such an agent sends that address to the proxy.

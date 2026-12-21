@@ -1,7 +1,7 @@
 //! A group chat's session begins as a fork of its home session (`session/fork`): the bot's own chat, or for a thread's
 //! side session the thread's own, so it answers knowing what it has been doing, whatever level the other side is at:
 //! the user decided the shared prefix (and its prompt cache) is worth that a room or a less-trusted side may hear of
-//! the chat (docs/plans/conversations.md#who-talks-from-where). The fork keeps its source's instructions, tools and
+//! the chat (docs/features/conversations.md#who-talks-from-where). The fork keeps its source's instructions, tools and
 //! settings to the byte (docs/architecture/prompt-format.md#append-only). A conversation's side session runs every turn
 //! at the level its conversation reads from the rules ([`Actor::side_hold`]).
 use super::Actor;
@@ -80,7 +80,8 @@ impl Actor {
         let level = crate::access::Level::of(access).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
         let kind = conversation::kind(&self.hub, &conversation);
-        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised});
+        let fresh = self.active_group.as_ref().is_some_and(|turn| turn.fresh);
+        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised, "fresh": fresh});
         analytics::capture(
             &self.hub,
             analytics::Event::ConversationTurn,

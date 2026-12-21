@@ -63,8 +63,9 @@ pub fn arguments() -> &'static BTreeSet<String> {
 /// A team change that was refused, with why for analytics (`category`): `options` (a model setting the agent doesn't
 /// list), `catalog` (its model list didn't load), `denied` (the approval card wasn't allowed in time), `too_long` (its
 /// card couldn't show it all), `not_allowed` (Manage the team is off), `input` (an argument it can't take),
-/// `unknown_bot`, `mode` (a new bot on an agent that may lack the manager's mode), `self_fallbacks` (the user keeps the
-/// manager's own fallbacks), `limit` and `stale` (`writes`).
+/// `unknown_bot`, `sandbox` (it would reach past the sandbox the manager runs in), `mode` (a new bot on an agent that
+/// may lack the manager's mode), `self_fallbacks` (the user keeps the manager's own fallbacks), `limit` and `stale`
+/// (`writes`).
 pub use crate::analytics::Refused;
 
 pub fn tools() -> Value {
@@ -230,6 +231,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         ));
     }
     crate::hub::validate(&cfg)?;
+    cfg = boxed(hub, &manager.bot, cfg).await?;
     check_model_options(hub, &cfg.backend, cfg.login_profile.as_deref(), cfg.model.as_deref(), &fields, deadline)
         .await?;
     fields.insert("backend".into(), cfg.backend.clone().into());
@@ -250,12 +252,42 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     crate::actions::ask(hub, &manager.caller.id, ask).await
 }
 
+/// `new`, as boxed in as bot `maker`, which Codync's sandbox may hold (`sandbox::box_in`).
+async fn boxed(hub: &Arc<Hub>, maker: &BotConfig, mut new: BotConfig) -> Result<BotConfig> {
+    let (hub, maker) = (hub.clone(), maker.clone());
+    tokio::task::spawn_blocking(move || {
+        crate::sandbox::box_in(&hub.store, &maker, &mut new)
+            .map_err(|why| Refused::error("sandbox", format!("{why:#}")))?;
+        Ok(new)
+    })
+    .await?
+}
+
+/// Refuses bot `manager`, where Codync's sandbox holds it, a change to a bot it doesn't hold: that one's agent could
+/// then do for it what it can't.
+fn check_boxed(hub: &Hub, manager: &BotConfig, target: &BotConfig, fields: &Map<String, Value>) -> Result<()> {
+    use crate::sandbox::{Held, Hold};
+    if crate::sandbox::setting_of(&hub.store, manager).hold != Hold::Codync {
+        return Ok(());
+    }
+    if crate::sandbox::held(&hub.store, target) != Held::Codync {
+        let why = format!("you run in the Codync sandbox and {} doesn't: ask the user to change it", target.name);
+        return Err(Refused::error("sandbox", why));
+    }
+    let steps: Vec<crate::store::Fallback> =
+        fields.get("fallbacks").map(|list| serde_json::from_value(list.clone())).transpose()?.unwrap_or_default();
+    crate::sandbox::keeps_fallbacks(&hub.store, target, &steps)
+        .map_err(|why| Refused::error("sandbox", format!("{why:#}")))
+}
+
 /// The new bot [`create`] asked for, once allowed, from its payload: refused when the team changed since its card.
 pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Value> {
     let cfg: BotConfig = serde_json::from_value(payload["cfg"].clone())?;
     let seen: writes::Roster = serde_json::from_value(payload["seen"].clone())?;
     let routines: Vec<Value> = serde_json::from_value(payload["routines"].clone())?;
     let (bot, caller) = (member_of(payload, "bot", hub)?, member_of(payload, "caller", hub)?);
+    // Again as it is now: the user may have turned the maker's sandbox on since the card.
+    let cfg = boxed(hub, &bot, cfg).await?;
     let (name, who) = (cfg.name.clone(), crate::chat::work::session_name(&hub.store, &caller));
     let (created, saved) = {
         let hub = hub.clone();
@@ -307,6 +339,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     if fields.is_empty() && routines.is_empty() {
         return Err(Refused::error("input", "nothing to change"));
     }
+    check_boxed(hub, &manager.bot, &target, &fields)?;
     let model = model_after(&fields, target.model.as_deref());
     check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
     let seen = writes::Seen::of(hub, &target);
@@ -342,6 +375,7 @@ pub(crate) async fn execute_update(hub: &Arc<Hub>, payload: &Value) -> Result<Va
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
+            check_boxed(&hub, &agent_bot(&hub, &bot)?, &agent_bot(&hub, &id)?, &fields)?;
             if !fields.is_empty() {
                 let mut patch = Value::Object(fields);
                 patch["id"] = id.clone().into();

@@ -414,6 +414,7 @@ impl Actor {
         self.keep_row().await;
         // Written before this returns, so a Stop right after is sent after the prompt.
         let sent = SystemTime::now();
+        self.network.turn_began();
         let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
@@ -600,8 +601,15 @@ impl Actor {
         let grouped = self.active_group.is_some() || self.active_workflow.is_some();
         let sent = std::mem::take(&mut self.sent);
         let reacted = std::mem::take(&mut self.reacted);
+        let mut explicit = None;
         if !sent.is_empty() {
-            final_text = Some(sent.join("\n\n"));
+            if self.side_hold().is_some() {
+                let (answer, reports) = crate::chat::team::conclusion::messages(&sent);
+                final_text = Some(answer);
+                explicit = reports;
+            } else {
+                final_text = Some(sent.join("\n\n"));
+            }
         }
         // The bot talked through send_message, or a reaction (or one it held back) was its whole reply: what it wrote
         // stays in the trace. With a message that joined the turn, either may have answered only what came before it.
@@ -620,6 +628,7 @@ impl Actor {
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
                 final_text = text;
+                explicit = None;
             }
         }
         if final_text.is_none() {
@@ -679,11 +688,11 @@ impl Actor {
                 self.set_session(Some(&slot), None);
             }
         }
-        self.complete_group(if stopped || failed || stop_reason != "end_turn" {
-            Err(anyhow!("turn did not complete ({stop_reason})"))
+        if stopped || failed || stop_reason != "end_turn" {
+            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), None);
         } else {
-            Ok(final_text.clone())
-        });
+            self.complete_group(Ok(final_text.clone()), explicit.as_deref());
+        }
         let goes_on = self.end_task(|| {
             if stopped {
                 Outcome::Stopped
@@ -845,6 +854,7 @@ impl Actor {
         self.close_seg();
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_network_cards();
         self.expire_unbound_kept(true);
         self.expire_action_cards(false);
         for entry_id in self.tools.values() {

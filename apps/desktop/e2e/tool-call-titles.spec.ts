@@ -50,8 +50,7 @@ test('MCP tool calls read as sentences with their symbols, and their arguments o
     // Once it replied: Full conversation opens a call to its arguments.
     const answer = page.locator('.message.agent', { hasText: 'Opened the pull request.' }).last()
     await expect(answer).toBeVisible({ timeout: 20_000 })
-    await answer.locator('.bubble').click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Show what it did' }).click()
+    await page.getByRole('button', { name: 'Full conversation', exact: true }).click()
     const trace = page.locator('.trace-content')
     await trace.getByText('Add task: Fix login redirect').click()
     await expect(trace).toContainText('Keep the return URL across sign-in.')

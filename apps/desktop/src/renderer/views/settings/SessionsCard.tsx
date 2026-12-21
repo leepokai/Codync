@@ -1,3 +1,4 @@
+import { networkDotStyle } from '../../styles/shared'
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import type { NetworkSession } from '@shared/network'
@@ -50,16 +51,16 @@ function SessionRow({ session: s }: { session: NetworkSession }) {
   const detail = [s.title ? s.address : null, state ? tr(state) : null, tier ? tr(tier) : null].filter(Boolean).join(' · ')
   const dot = sessionDotTitle(s.state)
   return (
-    <HStack gap={8} className="settings-row settings-appear">
+    <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
       {/* No state, no dot: unknown isn't offline. */}
       <span
-        className={`network-dot${s.runs ? ' online' : ''}${s.state ? '' : ' unknown'}`}
+        className={`${networkDotStyle} ${s.runs ? ' online' : ''}${s.state ? '' : ' unknown'}`}
         role={dot ? 'img' : undefined}
         aria-label={dot ? tr(dot) : undefined}
         aria-hidden={dot ? undefined : true}
       />
       <AgentIcon registry={s.registry} size={16} />
-      <VStack grow className="settings-stack">
+      <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
         <Text truncate title={s.title ?? undefined}>{s.title ?? s.address}</Text>
         {detail ? <Text size="caption" tone="secondary" truncate>{detail}</Text> : null}
       </VStack>

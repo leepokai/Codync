@@ -1,0 +1,253 @@
+//! Cards belong to the owner's transcript only. The lane retains an opaque marker, never
+//! the private reports. Its last message keeps its position, even after another round starts.
+use super::{Conclusion, conversation, pending_key, settled_key, words, work};
+use crate::LockExt;
+use crate::hub::Hub;
+use crate::store::{BotConfig, Entry, EntryKind, Lane, Store};
+use serde_json::{Value, json};
+
+fn key(entry: &Entry) -> String {
+    format!("conversation.cards.{}.{}", entry.bot_id, entry.id)
+}
+
+fn destination(store: &Store, id: &str) -> Option<String> {
+    let cfg = store.bot(id).ok().flatten().filter(|row| !row.deleted)?.config;
+    Some(work::side_name(store, &cfg))
+}
+
+/// Commit the delivery, watermark and card together. Updating the same entry for both sides
+/// leaves the high-water mark alone. Reactions use this same lock.
+pub(super) fn keep(
+    hub: &Hub,
+    side: &str,
+    home: &str,
+    newest: i64,
+    conclusion: &Conclusion,
+    delivery: super::Delivery,
+) -> anyhow::Result<bool> {
+    let _guard = hub.emit_lock.locked();
+    // History is durable but never eligible for a prompt, including during restart.
+    let mut set = Vec::new();
+    if delivery == super::Delivery::Home {
+        set.push((pending_key(side, newest), serde_json::to_string(conclusion)?));
+    }
+    let mut changes = Vec::new();
+    if let Some(mut anchor) = hub.store.messages_through(&Lane::main(&conclusion.conversation), 0, newest, 1)?.pop()
+        && let Some(name) = destination(&hub.store, home)
+    {
+        let k = key(&anchor);
+        let mut cards: Vec<Value> =
+            hub.store.kv_read(&k)?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default();
+        cards.retain(|c| c["home"] != home || c["through"] != newest);
+        cards.push(
+            json!({"home":home,"to":name,"level":conclusion.level.word(),"text":conclusion.text,"through":newest}),
+        );
+        set.push((k, serde_json::to_string(&cards)?));
+        anchor.data["hasReports"] = true.into();
+        changes.push((anchor.id, anchor.data));
+    }
+    let Some(updated) = hub.store.save_conclusion(
+        &settled_key(side),
+        newest,
+        &super::boundary_key(&conclusion.conversation),
+        &changes,
+        &set,
+    )?
+    else {
+        return Ok(false);
+    };
+    for e in updated {
+        let _ = hub.events.send(crate::hub::entry_event(&hub.store, &e));
+    }
+    Ok(true)
+}
+
+/// The same projection for history, reconnect and live updates. Old transcripts have no
+/// trustworthy round markers. Show only explicit reports, beside their local author's entry.
+pub fn wire(store: &Store, e: &Entry) -> Value {
+    let mut v = json!(e);
+    if e.data["hasReports"] == true {
+        v["data"]["reports"] = store.kv_get_json::<Value>(&key(e)).unwrap_or(Value::Null);
+    }
+    if e.kind == EntryKind::Agent.as_str()
+        && e.data["final"] == true
+        && e.data["request"].is_null()
+        && let Some(text) = e.data["text"].as_str()
+        && text.contains(&crate::prompt::Tag::Conclusion.open())
+        && let Some(talk) = conversation::get(store, &e.bot_id)
+        && let (answer, Some(report)) = words::split(text)
+    {
+        v["data"]["text"] = if answer.is_empty() { words::EMPTY.into() } else { answer.into() };
+        if let Some(home) = e.data["author"].as_str()
+            && local(&talk, home)
+            && let Some(name) = destination(store, home)
+            && !report.trim().is_empty()
+            && e.data["sideReply"] != true
+            && e.data["hasReports"] != true
+        {
+            v["data"]["reports"] =
+                json!([{"home":home,"to":name,"text":report,"level":e.data["level"],"through":e.seq}]);
+        }
+    }
+    v
+}
+
+fn local(talk: &BotConfig, home: &str) -> bool {
+    talk.members.iter().any(|id| id == home)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Ended, read, take, turn_ended};
+    use super::*;
+    use crate::chat::calls::context::tests::{bot, hub};
+    use crate::chat::group::chats;
+    use crate::prompt::Tag;
+    use codync_network::Access;
+
+    #[tokio::test]
+    async fn history_cannot_be_requeued_by_repeating_settlement() {
+        use super::super::Delivery;
+
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        let b = bot("b", "Bo", "/tmp");
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        let lane = Lane::main(&talk.id);
+        let side = chats::id(&talk.id, "b");
+        hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"final":true, "text":"answer", "author":"b"})).unwrap();
+        let newest = hub.store.last_seq(&talk.id);
+        let report = Conclusion {
+            conversation: talk.id.clone(),
+            from: "Ada".into(),
+            text: "private history".into(),
+            level: crate::access::Level::Ask,
+            work: true,
+            hops: 1,
+        };
+        assert!(keep(&hub, &side, "b", newest, &report, Delivery::History).unwrap());
+        assert!(hub.store.kv_get(&pending_key(&side, newest)).is_none());
+        assert!(!keep(&hub, &side, "b", newest, &report, Delivery::Home).unwrap());
+        assert!(take(&hub, "b").is_none());
+        assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
+        let anchor = hub.store.history(&talk.id, i64::MAX, 1).unwrap().remove(0);
+        assert!(!anchor.data.to_string().contains("private history"));
+        let reports = &wire(&hub.store, &anchor)["data"]["reports"];
+        assert_eq!(reports.as_array().unwrap().len(), 1);
+        assert_eq!(reports[0]["level"], "ask");
+        assert_eq!(reports[0]["text"], "private history");
+    }
+
+    #[tokio::test]
+    async fn earlier_messages_only_identify_explicit_local_reports() {
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        let b = bot("b", "Bo", "/tmp");
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        let lane = Lane::main(&talk.id);
+        let raw = format!("{}done{}", Tag::Conclusion.open(), Tag::Conclusion.close());
+        for (author, text) in [("a", raw.as_str()), ("b", "ordinary"), ("unknown", raw.as_str())] {
+            hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"final":true,"author":author,"text":text})).unwrap();
+        }
+        let rows = hub.store.history(&talk.id, i64::MAX, 10).unwrap();
+        let local = wire(&hub.store, &rows[0]);
+        assert_eq!(local["data"]["text"], words::EMPTY);
+        assert_eq!(local["data"]["reports"][0]["to"], "Ada");
+        assert_eq!(local["data"]["reports"][0]["text"], "done");
+        assert_eq!(wire(&hub.store, &rows[1]), json!(rows[1]));
+        let unknown = wire(&hub.store, &rows[2]);
+        assert_eq!(unknown["data"]["text"], words::EMPTY);
+        assert!(unknown["data"]["reports"].is_null());
+    }
+
+    #[tokio::test]
+    async fn both_sides_keep_their_own_report_at_each_round_after_delivery() {
+        let hub = hub();
+        let a = bot("a", "Ada", "/tmp");
+        let b = bot("b", "Bo", "/tmp");
+        for cfg in [&a, &b] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).unwrap();
+        let lane = Lane::main(&talk.id);
+        for round in 1..=2 {
+            for id in ["a", "b"] {
+                let report = format!("report {id} {round}");
+                let raw = format!("answer {round}\n{}{report}{}", Tag::Conclusion.open(), Tag::Conclusion.close());
+                hub.add_entry(
+                    &lane,
+                    EntryKind::Agent,
+                    round,
+                    &json!({"final":true,"author":id,"text":raw,"sideReply":true}),
+                )
+                .unwrap();
+            }
+            let newest = hub.store.last_seq(&talk.id);
+            for id in ["a", "b"] {
+                let raw =
+                    format!("answer {round}\n{}report {id} {round}{}", Tag::Conclusion.open(), Tag::Conclusion.close());
+                turn_ended(
+                    &hub,
+                    id,
+                    &talk.id,
+                    &Ended { explicit: None, said: Some(&raw), hops: 0, report: false, card_open: false, waiting: &[] },
+                );
+                let pending = take(&hub, id).unwrap();
+                assert!(pending.prompt.contains(&format!("report {id} {round}")));
+                read(&hub, id, &pending.keys);
+                assert!(take(&hub, id).is_none());
+                let duplicate = Conclusion {
+                    conversation: talk.id.clone(),
+                    from: "other".into(),
+                    text: "duplicate".into(),
+                    level: crate::access::Level::Allow,
+                    work: false,
+                    hops: 0,
+                };
+                assert!(
+                    !keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate, super::super::Delivery::Home)
+                        .unwrap()
+                );
+                assert!(take(&hub, id).is_none());
+                assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
+                assert_eq!(hub.store.kv_get(&settled_key(&chats::id(&talk.id, id))), Some(newest.to_string()));
+            }
+            assert_eq!(hub.store.last_seq(&talk.id), newest);
+        }
+        let rows = hub.store.history(&talk.id, i64::MAX, 10).unwrap();
+        assert_eq!(rows.len(), 4);
+        for (index, e) in rows.iter().enumerate() {
+            let app = wire(&hub.store, e);
+            assert_eq!(app["data"]["text"], format!("answer {}", e.turn));
+            assert!(e.data.get("reports").is_none());
+            if index % 2 == 0 {
+                assert!(app["data"]["reports"].is_null());
+                continue;
+            }
+            let cards = app["data"]["reports"].as_array().unwrap();
+            assert_eq!(cards.len(), 2);
+            let reacted = crate::api::dispatch(
+                &hub,
+                &crate::api::devices::Caller::Local,
+                "react",
+                json!({"entryId":e.id,"emoji":"👍"}),
+            )
+            .await
+            .unwrap();
+            let data = &reacted["entry"]["data"];
+            assert_eq!(data["text"], app["data"]["text"]);
+            assert_eq!(data["reports"], app["data"]["reports"]);
+            assert_eq!(data["reactions"], json!(["👍"]));
+            for (card, id, name) in [(&cards[0], "a", "Ada"), (&cards[1], "b", "Bo")] {
+                assert_eq!(card["to"], name);
+                assert_eq!(card["text"], format!("report {id} {}", e.turn));
+            }
+        }
+    }
+}

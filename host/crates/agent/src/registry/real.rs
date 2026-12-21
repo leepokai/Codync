@@ -37,9 +37,9 @@ fn exit_category(tail: &str) -> &'static str {
 }
 
 /// How long `cmd` takes from its start to its answer to ACP `initialize` (no model is asked).
-async fn initialize(cmd: &str, cwd: &Path, env: &[(String, String)]) -> Result<Duration> {
+async fn initialize(cmd: &str, cwd: &Path, env: &[(String, String)]) -> Result<Duration, &'static str> {
     let began = std::time::Instant::now();
-    let (acp, mut rx) = Acp::spawn(cmd, &cwd.to_string_lossy(), env).map_err(|_| anyhow!("spawn failed"))?;
+    let (acp, mut rx) = Acp::spawn(cmd, &cwd.to_string_lossy(), env).map_err(|_| "spawn failed")?;
     let answer = tokio::time::timeout(
         Duration::from_mins(3),
         acp.request("initialize", json!({"protocolVersion": 1, "clientCapabilities": {}})),
@@ -48,10 +48,10 @@ async fn initialize(cmd: &str, cwd: &Path, env: &[(String, String)]) -> Result<D
     let elapsed = began.elapsed();
     let result = match answer {
         Ok(Ok(_)) => Ok(elapsed),
-        Err(_) => Err(anyhow!("initialize timed out")),
+        Err(_) => Err("initialize timed out"),
         Ok(Err(error)) => match exit_tail(&error, &mut rx).await {
-            Some(tail) => Err(anyhow!("exited ({})", exit_category(&tail))),
-            None => Err(anyhow!("initialize failed without exit detail")),
+            Some(tail) => Err(exit_category(&tail)),
+            None => Err("initialize failed without exit detail"),
         },
     };
     acp.kill().await;
@@ -80,14 +80,15 @@ async fn real_registry_builds_start_from_their_install() {
         };
         let kind = launch_kind(&agent);
         let began = std::time::Instant::now();
-        let cmd = match command(&agent, |_| {}).await {
-            Ok(cmd) => cmd,
-            Err(_) => {
-                failures.push(format!("{id} ({kind:?}): install failed"));
-                continue;
-            }
+        let Ok(cmd) = command(&agent, |_| {}).await else {
+            failures.push(format!("{id} ({kind:?}): install failed"));
+            continue;
         };
         let installed_in = began.elapsed();
+        let version = agent["version"]
+            .as_str()
+            .filter(|v| v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+            .unwrap_or("unknown");
         let installed = cmd.program.contains(&*build_dir(&agent).expect("its folder").to_string_lossy());
         let reused = command(&agent, |_| {}).await.is_ok_and(|again| again == cmd);
         // Each way twice, the second timed: the first run of the old way fills npm's or uv's cache, and the second is a
@@ -98,11 +99,11 @@ async fn real_registry_builds_start_from_their_install() {
         println!("{id} warm-up: runner {cold_old:?}, install {cold_new:?}");
         let (new, old) = (initialize(&cmd.acp(), &cwd, &[]).await, initialize(&old, &cwd, &[]).await);
         println!(
-            "{id} ({kind:?}): installed in {:.1} s; initialize from the install {}, through {} {}",
+            "{id} {version} ({kind:?}): installed in {:.1} s; initialize from the install {}, through {} {}",
             installed_in.as_secs_f64(),
-            new.as_ref().map_or_else(|e| format!("failed: {e:#}"), |t| format!("{:.2} s", t.as_secs_f64())),
+            new.as_ref().map_or_else(|e| format!("failed: {e}"), |t| format!("{:.2} s", t.as_secs_f64())),
             if kind == Some(Launch::Npx) { "npx" } else { "uvx" },
-            old.as_ref().map_or_else(|e| format!("failed: {e:#}"), |t| format!("{:.2} s", t.as_secs_f64())),
+            old.as_ref().map_or_else(|e| format!("failed: {e}"), |t| format!("{:.2} s", t.as_secs_f64())),
         );
         // An agent that doesn't start the old way either (minion-code 0.1.44 exits at once) fails only its install.
         if !installed || !reused || (new.is_err() && old.is_ok()) {
@@ -121,7 +122,7 @@ async fn registry_exit_diagnostics_never_echo_child_output() {
         r#"{python} -c "import sys; sys.stdin.readline(); sys.exit('PermissionError: [WinError 32] private')" "#
     );
     let error = initialize(&cmd, Path::new(env!("CARGO_MANIFEST_DIR")), &[]).await.unwrap_err();
-    assert_eq!(format!("{error:#}"), "exited (sharing violation)");
+    assert_eq!(error, "sharing violation");
     assert_eq!(exit_category("private"), "other stderr");
     assert_eq!(exit_category(""), "empty stderr");
 }

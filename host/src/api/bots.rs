@@ -735,7 +735,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "editHandoff" | "keepConversation" => crate::chat::handoff::call(hub, method, &b)?,
         "react" => {
             let e = hub.react(str_arg(&b, "entryId")?, str_arg(&b, "emoji")?)?;
-            json!({"entry": e})
+            json!({"entry": crate::chat::team::conclusion::timeline::wire(&hub.store, &e)})
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {

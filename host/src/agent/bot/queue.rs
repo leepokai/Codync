@@ -725,7 +725,7 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
+        self.complete_group(Err(anyhow!("couldn't start: {e:#}")), None);
         let asked = self.note_routine_setup(e);
         if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
@@ -810,7 +810,7 @@ impl Actor {
         }
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
+    pub(super) fn complete_group(&mut self, result: Result<Option<String>>, explicit: Option<&str>) {
         if let Some(turn) = self.active_group.take() {
             // How far into its chain the turn was, for its conclusion to carry on.
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
@@ -831,7 +831,8 @@ impl Actor {
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
             let report = turn.asked.kind == TurnKind::Report;
-            let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
+            let ended =
+                crate::chat::team::conclusion::Ended { said, explicit, hops, report, card_open, waiting: &waiting };
             crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.

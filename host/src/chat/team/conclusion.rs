@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-pub use words::outward;
+pub use words::{messages, outward};
 
 /// How much of a conclusion the chat's line shows.
 const LINE_BYTES: usize = 600;
@@ -125,6 +125,8 @@ impl Conclusion {
 pub struct Ended<'a> {
     /// What it said: none when it said nothing or failed.
     pub said: Option<&'a str>,
+    /// Reports from separately sent messages, read before their public replies are joined.
+    pub explicit: Option<&'a str>,
     /// How far into its chain it was (`limit::hops`).
     pub hops: u8,
     /// It was asked for a task's report, which comes home by itself when it said nothing (`group::speak`).
@@ -137,7 +139,7 @@ pub struct Ended<'a> {
 
 /// What a side session's last turn said (none: nothing, or it failed), and the level that turn was held to.
 pub struct Said {
-    text: Option<String>,
+    text: Option<(String, bool)>,
     held: Access,
     /// How far into its chain that turn was (`limit::hops`).
     hops: u8,
@@ -157,7 +159,7 @@ pub fn goes_on(hub: &Hub, bot: &str, group: &str) {
 /// `bot`'s side session in `group` ended a turn (`ended`). Once the conversation is settled, the conclusion goes home:
 /// its own, and that of a side whose turn ended while this one still ran.
 pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
-    let Ended { said, hops, report, card_open, waiting } = *ended;
+    let Ended { said, explicit, hops, report, card_open, waiting } = *ended;
     if hub.routines.stopping() {
         return;
     }
@@ -168,7 +170,8 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
         let side = chats::id(group, bot);
         // Held as strictly as the turn that said it, which may have read words held further than the conversation is.
         let held = hub.ceilings.access(&side);
-        hub.unsettled.locked().insert(side, Said { text: said.map(str::to_owned), held, hops, report });
+        let text = explicit.map(|s| (s.trim().to_owned(), true)).or_else(|| said.map(written));
+        hub.unsettled.locked().insert(side, Said { text, held, hops, report });
     }
     let newest = hub.store.last_seq(group);
     for member in &talk.members {
@@ -195,11 +198,11 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64) {
     // None written: what this side said since it last concluded, so nothing in between (a task's earlier report) is
     // lost. Either is held as strictly as the turn that said it, which may have read words held further than the
     // conversation is.
-    let (turn, hops, report, said) = (said.held, said.hops, said.report, said.text.as_deref());
-    let wrote = said.map(written).filter(|(_, written)| *written).map(|(text, _)| (text, true, turn));
+    let (turn, hops, report, said) = (said.held, said.hops, said.report, said.text.as_ref());
+    let wrote = said.filter(|(_, written)| *written).map(|(text, _)| (text.clone(), true, turn));
     let found = wrote
         .or_else(|| said_since(hub, group, bot, since.unwrap_or(0), newest).map(|(text, held)| (text, false, held)))
-        .or_else(|| said.map(|said| (written(said).0, false, turn)));
+        .or_else(|| said.map(|(text, _)| (text.clone(), false, turn)));
     let Some((text, written, held)) = found.filter(|(text, ..)| !text.trim().is_empty()) else {
         if !report {
             lost(hub, talk, Lost::NothingSaid);
@@ -624,7 +627,7 @@ mod tests {
                     &ending,
                     "thread-1",
                     &talk,
-                    &Ended { said, hops: 0, report: false, card_open: false, waiting: &[] },
+                    &Ended { explicit: None, said, hops: 0, report: false, card_open: false, waiting: &[] },
                 );
             });
             let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
@@ -728,7 +731,12 @@ mod tests {
             }
             let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
             hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"}));
-            turn_ended(&hub, "a", &talk.id, &Ended { said: None, hops: 0, report, card_open: false, waiting: &[] });
+            turn_ended(
+                &hub,
+                "a",
+                &talk.id,
+                &Ended { explicit: None, said: None, hops: 0, report, card_open: false, waiting: &[] },
+            );
             let events = hub.analytics.take_events();
             assert_eq!(events.iter().filter(|e| e["event"] == "conclusion_lost").count(), lost, "report: {report}");
         }
@@ -746,7 +754,14 @@ mod tests {
         }
         let talk = conversation::between(&hub, &a, conversation::Side::Bot(&b), Access::Allow).expect("made");
         let side = chats::id(&talk.id, "b");
-        let said = |said: Option<&'static str>| Ended { said, hops: 0, report: false, card_open: false, waiting: &[] };
+        let said = |said: Option<&'static str>| Ended {
+            explicit: None,
+            said,
+            hops: 0,
+            report: false,
+            card_open: false,
+            waiting: &[],
+        };
         let works = |since: i64| {
             hub.set_runtime(&side, |rt| {
                 rt.status = crate::hub::BotStatus::Working;

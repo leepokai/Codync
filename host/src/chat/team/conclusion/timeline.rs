@@ -140,7 +140,7 @@ mod tests {
                     &hub,
                     id,
                     &talk.id,
-                    &Ended { said: Some(&raw), hops: 0, report: false, card_open: false, waiting: &[] },
+                    &Ended { explicit: None, said: Some(&raw), hops: 0, report: false, card_open: false, waiting: &[] },
                 );
                 let pending = take(&hub, id).unwrap();
                 assert!(pending.prompt.contains(&format!("report {id} {round}")));
@@ -162,6 +162,18 @@ mod tests {
             }
             let cards = app["data"]["reports"].as_array().unwrap();
             assert_eq!(cards.len(), 2);
+            let reacted = crate::api::dispatch(
+                &hub,
+                &crate::api::devices::Caller::Local,
+                "react",
+                json!({"entryId":e.id,"emoji":"👍"}),
+            )
+            .await
+            .unwrap();
+            let data = &reacted["entry"]["data"];
+            assert_eq!(data["text"], app["data"]["text"]);
+            assert_eq!(data["reports"], app["data"]["reports"]);
+            assert_eq!(data["reactions"], json!(["👍"]));
             for (card, id, name) in [(&cards[0], "a", "Ada"), (&cards[1], "b", "Bo")] {
                 assert_eq!(card["to"], name);
                 assert_eq!(card["text"], format!("report {id} {}", e.turn));

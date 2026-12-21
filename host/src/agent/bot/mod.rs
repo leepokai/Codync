@@ -905,7 +905,7 @@ impl Actor {
         let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
-        self.complete_group(Err(anyhow!("bot shut down")));
+        self.complete_group(Err(anyhow!("bot shut down")), None);
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
         if kept {
@@ -990,7 +990,11 @@ impl Actor {
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
         // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        let conversation = self.side_hold().is_some();
+        if kind == EntryKind::Agent && conversation {
+            data["sideReply"] = true.into();
+        }
+        let held = if conversation { held.without_row() } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }

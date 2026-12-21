@@ -3080,6 +3080,8 @@
   "Asked by": "질문:",
   "Asked": "질문 대상:",
   "Handed out": "맡긴 작업:",
+  "Same as the message above": "위 메시지와 동일",
+  "Conclusion": "결론",
   "Settled": "마무리됨",
   "on {computer}": "({computer})",
   "You type at {level} here too": "여기서 입력한 내용도 ‘{level}’(으)로 처리됩니다",

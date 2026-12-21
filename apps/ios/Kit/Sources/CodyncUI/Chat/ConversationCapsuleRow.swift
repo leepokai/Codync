@@ -118,3 +118,31 @@ struct ConversationHeldCaption: View {
         }
     }
 }
+
+struct RoundReports: View {
+    let entry: Entry
+
+    var body: some View {
+        ForEach(entry.data.reports ?? [], id: \.self) { report in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle")
+                    Text("\(L10n.tr("Conclusion")) → \(report.to)").fontWeight(.semibold)
+                    if let level = report.level.flatMap(ConversationLevel.init(rawValue:)) {
+                        ConversationLevelMark(level: level).font(.footnote)
+                    }
+                }
+                .font(.subheadline)
+                if report.text.trimmingCharacters(in: .whitespacesAndNewlines) == entry.data.text?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                    Text("↑ \(L10n.tr("Same as the message above"))").font(.footnote).foregroundStyle(Palette.secondary)
+                } else {
+                    Text(report.text).textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Palette.field, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .padding(.vertical, 8)
+        }
+    }
+}

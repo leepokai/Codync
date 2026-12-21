@@ -189,11 +189,14 @@ fn a_uvx_build_is_on_this_computer_once_installed() {
     let uvx = json!({"uvx": {"package": "a==1"}});
     let before = here(uvx.clone());
     let folder = crate::setup::get().data_dir.join("agents").join(&id).join("1");
-    std::fs::create_dir_all(&folder).expect("the build folder");
+    let bin = folder.join("bin");
+    std::fs::create_dir_all(&bin).expect("the build's commands folder");
     std::fs::write(folder.join(".installed"), "a==1").expect("its mark");
+    let incomplete = here(uvx.clone());
+    std::fs::write(bin.join(format!("a{}", std::env::consts::EXE_SUFFIX)), "").expect("the installed command");
     let installed = here(uvx);
     let _ = std::fs::remove_dir_all(folder.parent().expect("the agent's folder"));
-    assert_eq!((before, installed), (false, true));
+    assert_eq!((before, incomplete, installed), (false, false, true));
     assert!(here(json!({"npx": {"package": "a@1"}})), "no Node.js here");
 }
 

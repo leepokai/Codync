@@ -1,3 +1,4 @@
+import { iconButtonStyle } from '../../styles/shared'
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { addChoices, agentLogins, freeStep, restLine, restOf, runningAgent, sameLogin, sameStep, stepBannerPhrase, stepLogins, type AddChoice, type Login, type Step } from '@shared/fallbacks'
 import type { Backend, Bot, BotDraft, Fallback } from '@shared/models'
@@ -124,7 +125,7 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
         <Spacer />
         {suggests ? <IconButton title="Why another login?" icon="info.circle" size={22} className="fade-in" onClick={() => setAboutLogins(true)} /> : null}
         {choices.length ? (
-          <DropdownMenu items={addItems} title={tr('Add fallback')} className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 fade-in">
+          <DropdownMenu items={addItems} title={tr('Add fallback')} className={`${iconButtonStyle} fade-in`}>
             <Icon name="plus" size={14} weight="medium" />
           </DropdownMenu>
         ) : null}

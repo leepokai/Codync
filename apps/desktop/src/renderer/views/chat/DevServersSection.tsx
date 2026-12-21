@@ -1,3 +1,4 @@
+import { outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { devServerAddress, devServerAddressTitle, devServerClick, devServerMenuRows, devServerValue, type DevServer, type DevServerMenuRow, type DevServerSummary } from '@shared/dev-servers'
@@ -36,7 +37,7 @@ export function DevServersSection({ bot }: { bot: Bot }) {
   return (
     <section className="details-section tw:flex tw:flex-col tw:gap-2.5 tw:min-w-0">
       <Text className="details-section-title tw:pl-0.5 tw:[font-size:var(--text-body)] tw:font-semibold tw:text-text">{tr(`Dev servers`)}</Text>
-      <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]">
+      <VStack className={outlinedCardStyle}>
         {bot.devServers.map((server) => <Row key={server.id} bot={bot} server={server} showLogs={() => setLogs(server)} />)}
       </VStack>
       <Sheet open={logs !== null} onClose={() => setLogs(null)} width={620} dismissOnDim>

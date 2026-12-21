@@ -1,3 +1,4 @@
+import { iconButtonStyle } from '../../styles/shared'
 import { TextArea } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { DropdownMenu, IconButton } from '../../components/Controls'
@@ -86,7 +87,7 @@ export function ScreenViewer({ store, watching }: { store: BotStore; watching: s
         }} />
       ) : null}
       {displays.length > 1 ? (
-        <DropdownMenu className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 screen-viewer-menu tw:w-7 tw:h-7 tw:[border-radius:8px]" title={tr('Displays')} items={() => displays.map((d) => ({
+        <DropdownMenu className={`${iconButtonStyle} screen-viewer-menu tw:w-7 tw:h-7 tw:[border-radius:8px]`} title={tr('Displays')} items={() => displays.map((d) => ({
           title: d.name, icon: 'display', verbatim: true, selected: d.id === session.display.id, action: () => {
             picked.current = d.id
             session.switchDisplay(d)

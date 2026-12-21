@@ -1,3 +1,4 @@
+import { panelChoiceStyle } from '../../styles/shared'
 import { Tab, TabStrip } from '../../components/Choices'
 import { Action } from '../../components/Primitives'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
@@ -10,6 +11,14 @@ import { Text } from '../../components/Text'
 import { BrowserTab } from './BrowserTab'
 import { TerminalTab } from './TerminalTab'
 import { useTr } from '../../lib/use-language'
+
+const panelTabStyle = [
+  'panel-tab tw:[flex:1_1_0] tw:[min-width:var(--tab-min)] tw:[max-width:var(--tab-max)]',
+  'tw:[container-type:inline-size] tw:flex tw:items-center tw:[height:calc(26px_*_var(--scale))]',
+  'tw:[border-radius:var(--radius-s)] tw:text-secondary',
+  'tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:text-text',
+  'tw:[&.on]:[background:var(--chat-button)] tw:[&.on]:text-text',
+].join(' ')
 
 /** A view a pane can show: its tab's name, its symbol in the chooser, and the key that opens it there. A thread's tab
  * (`verbatim`: named by its task, its symbol on the tab) has no key and is not in the chooser. */
@@ -73,7 +82,7 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
         {/* Its tabs share its width (`--tabs` caps it at each one's widest), down to each one's narrowest, then scroll. */}
         <TabStrip value={pane.shown} onChange={show} className="panel-tabs-row tw:[flex:1000_1_0] tw:min-w-0 tw:[max-width:calc(var(--tabs)_*_(var(--tab-max)_+_2px))] tw:flex tw:gap-0.5 tw:overflow-x-auto" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
           {pane.tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
-            <span key={v.id} className={v.id === pane.shown ? 'panel-tab tw:[flex:1_1_0] tw:[min-width:var(--tab-min)] tw:[max-width:var(--tab-max)] tw:[container-type:inline-size] tw:flex tw:items-center tw:[height:calc(26px_*_var(--scale))] tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:text-text tw:[&.on]:[background:var(--chat-button)] tw:[&.on]:text-text on' : 'panel-tab tw:[flex:1_1_0] tw:[min-width:var(--tab-min)] tw:[max-width:var(--tab-max)] tw:[container-type:inline-size] tw:flex tw:items-center tw:[height:calc(26px_*_var(--scale))] tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:text-text tw:[&.on]:[background:var(--chat-button)] tw:[&.on]:text-text'}>
+            <span key={v.id} className={v.id === pane.shown ? `${panelTabStyle} on` : panelTabStyle}>
               <Tab value={v.id} className="panel-tab-pick tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:5px] tw:[padding:0_0_0_9px] tw:[font-size:var(--text-body)] tw:whitespace-nowrap" title={v.verbatim ? v.label : undefined}>
                 {v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
                 <span className="panel-tab-name tw:min-w-0 tw:overflow-hidden tw:text-ellipsis">{name(v)}</span>
@@ -95,7 +104,7 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
           <div className="panel-chooser tw:flex tw:flex-col tw:gap-0.5 tw:w-full tw:max-w-75 tw:m-auto tw:p-3 fade-in">
             <Text as="div" size="body" weight="semibold" tone="text" className="panel-chooser-title tw:[padding:0_10px_10px] tw:text-center">{tr('Open a view')}</Text>
             {choices.map((v) => (
-              <Action key={v.id} className="panel-choice tw:flex tw:items-center tw:gap-2.5 tw:[height:calc(34px_*_var(--scale))] tw:py-0 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.06)] press" onClick={() => show(v.id)}>
+              <Action key={v.id} className={`${panelChoiceStyle} press`} onClick={() => show(v.id)}>
                 <span className="panel-choice-icon tw:flex-none tw:flex tw:justify-center tw:w-5.5"><Icon name={v.icon} size={15} color="var(--secondary)" /></span>
                 <Text size="body" tone="text" grow>{tr(v.label)}</Text>
                 <kbd className="panel-key tw:flex-none tw:min-w-5 tw:py-0.5 tw:px-1.5 tw:[border-radius:6px] tw:[background:rgba(var(--text-rgb),_0.08)] tw:text-secondary tw:[font-family:var(--font-mono,_ui-monospace,_monospace)] tw:[font-size:var(--text-caption)] tw:text-center">{v.key?.toUpperCase()}</kbd>

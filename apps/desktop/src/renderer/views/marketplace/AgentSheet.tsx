@@ -1,3 +1,4 @@
+import { agentTileStyle, capsuleActionStyle, nodeNoticeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
@@ -27,7 +28,7 @@ type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; m
 /** An agent's registry logo on a rounded tile. */
 export function AgentTile({ registry, icon, tile, radius }: { registry?: string | null; icon: number; tile: number; radius: number }) {
   return (
-    <div className="agent-tile tw:flex-none tw:grid tw:[place-items:center] tw:[background:var(--bubble-agent)] tw:text-text" style={{ width: tile, height: tile, borderRadius: radius }}>
+    <div className={agentTileStyle} style={{ width: tile, height: tile, borderRadius: radius }}>
       <AgentIcon registry={registry} size={icon} />
     </div>
   )
@@ -41,7 +42,7 @@ export function NodeNotice({ onAdd }: { onAdd: () => void }) {
   const store = useStore()
   const tr = useTr()
   return (
-    <div className="node-notice tw:flex tw:items-center tw:gap-3 tw:py-3 tw:px-3.5 tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)] fade-in">
+    <div className={`${nodeNoticeStyle} fade-in`}>
       <Icon name="shippingbox" size={15} color="var(--secondary)" />
       <VStack as="span" gap={2} grow>
         <Text size="subheadline" weight="semibold" tone="text">{tr("Node.js isn't on {name}").replaceAll('{name}', store.hostName)}</Text>
@@ -376,7 +377,7 @@ function SetupStepRow({ number, title, detail, done, action }: {
       </VStack>
       <span className="agent-row-gap tw:min-w-2" />
       {action ? (
-        <Action className="capsule-action tw:[font-size:var(--text-caption)] tw:font-semibold tw:text-text tw:[padding:7px_16px] tw:[background:var(--bubble-agent)] tw:rounded-full tw:whitespace-nowrap tw:flex-none tw:[transition:transform_var(--press),_opacity_var(--press)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85 agent-step-action tw:[padding:7px_14px]" onClick={action.run}>
+        <Action className={`${capsuleActionStyle} agent-step-action tw:[padding:7px_14px]`} onClick={action.run}>
           {tr(action.label)}
         </Action>
       ) : null}

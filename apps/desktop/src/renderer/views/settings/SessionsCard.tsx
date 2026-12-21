@@ -1,3 +1,4 @@
+import { networkDotStyle } from '../../styles/shared'
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import type { NetworkSession } from '@shared/network'
@@ -53,7 +54,7 @@ function SessionRow({ session: s }: { session: NetworkSession }) {
     <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
       {/* No state, no dot: unknown isn't offline. */}
       <span
-        className={`network-dot tw:[width:7px] tw:[height:7px] tw:flex-none tw:rounded-full tw:bg-tertiary tw:[&.online]:[background:var(--added)] tw:[&.unknown]:[visibility:hidden] ${s.runs ? ' online' : ''}${s.state ? '' : ' unknown'}`}
+        className={`${networkDotStyle} ${s.runs ? ' online' : ''}${s.state ? '' : ' unknown'}`}
         role={dot ? 'img' : undefined}
         aria-label={dot ? tr(dot) : undefined}
         aria-hidden={dot ? undefined : true}

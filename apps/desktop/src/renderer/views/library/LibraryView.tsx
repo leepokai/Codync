@@ -1,3 +1,4 @@
+import { iconButtonStyle, outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Artifact, LibraryItem } from '@shared/artifacts'
@@ -43,7 +44,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
     <VStack gap={20}>
       {error ? <Text size="caption" tone="danger" role="alert">{error}</Text> : null}
       {items.length === 0 ? (
-        <VStack gap={4} className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] library-empty tw:py-3.5 tw:px-4">
+        <VStack gap={4} className={`${outlinedCardStyle} library-empty tw:py-3.5 tw:px-4`}>
           <Text size="callout" weight="semibold">{tr('Library is empty')}</Text>
           <Text size="callout" tone="secondary">{fill(tr('Artifacts {name} makes and files shared in this chat show here.'), { name: store.bots.get(botId)?.name ?? '' })}</Text>
         </VStack>
@@ -73,7 +74,7 @@ export function LibraryView({ botId, openArtifact }: { botId: string; openArtifa
 /** One line of the Library: what it is, its name, and what can be done with it. */
 function Row({ leading, children, trailing }: { leading: ReactNode; children: ReactNode; trailing?: ReactNode }) {
   return (
-    <HStack gap={4} className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] library-row tw:min-h-11.5 tw:[padding:4px_6px_4px_14px]">
+    <HStack gap={4} className={`${outlinedCardStyle} library-row tw:min-h-11.5 tw:[padding:4px_6px_4px_14px]`}>
       <HStack gap={10} grow className="library-row-main tw:min-w-0">
         <span className="library-row-icon tw:grid tw:[place-items:center] tw:w-7 tw:flex-none">{leading}</span>
         {children}
@@ -89,7 +90,7 @@ function ArtifactRow({ artifact, open, onError }: { artifact: Artifact; open: ()
   const [renaming, setRenaming] = useState(false)
   const menu = (
     <DropdownMenu
-      className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 library-row-menu tw:w-7 tw:h-7 tw:[border-radius:var(--radius-xs)] tw:opacity-0 tw:[transition:opacity_var(--hover)]"
+      className={`${iconButtonStyle} library-row-menu tw:w-7 tw:h-7 tw:[border-radius:var(--radius-xs)] tw:opacity-0 tw:[transition:opacity_var(--hover)]`}
       title={tr('More actions')}
       items={() => [
         { title: 'Open', icon: 'doc.text', action: open },

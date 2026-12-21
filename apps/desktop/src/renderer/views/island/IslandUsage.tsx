@@ -1,3 +1,4 @@
+import { islandCardStyle, islandEmptyStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { usedText, windowTitle, type UsageProvider, type UsageWindow } from '@shared/models'
 import { prefs, usePref } from '../../lib/prefs'
@@ -67,7 +68,7 @@ export function UsageView({ model }: { model: IslandModel }) {
   const line = useResetLine()
   if (!usage.length) {
     return (
-      <div className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-empty tw:flex tw:items-center tw:gap-7 tw:[padding:0_22px_0_29px] tw:[&_.island-title]:[font-size:16px]">
+      <div className={`${islandCardStyle} ${islandEmptyStyle}`}>
         <span className="island-empty-text tw:flex-1 tw:min-w-0 tw:flex tw:flex-col tw:[gap:5px]">
           <span className="island-title tw:[font-size:17px] tw:font-bold">{tr('No usage yet.')}</span>
           <span className="island-subtitle tw:[font-size:13px] tw:[line-height:1.35] tw:text-secondary">{tr('Plan limits show up here once an agent reports them.')}</span>
@@ -78,7 +79,7 @@ export function UsageView({ model }: { model: IslandModel }) {
   return (
     <div className="island-row-cards tw:flex tw:h-full tw:gap-2.5">
       {usage.slice(0, 2).map((provider) => (
-        <div key={provider.id} className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-usage tw:flex-1 tw:min-w-0 tw:flex tw:flex-col tw:justify-center tw:gap-2 tw:py-0 tw:px-4.5">
+        <div key={provider.id} className={`${islandCardStyle} island-usage tw:flex-1 tw:min-w-0 tw:flex tw:flex-col tw:justify-center tw:gap-2 tw:py-0 tw:px-4.5`}>
           <div className="island-agent tw:flex tw:items-center tw:[gap:7px] tw:min-w-0 tw:h-6.5">
             <Mascot provider={provider} size={20} />
             <span className="island-agent-name tw:[font-size:14px] tw:font-semibold tw:whitespace-nowrap">{provider.name}</span>

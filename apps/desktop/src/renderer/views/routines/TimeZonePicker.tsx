@@ -1,3 +1,4 @@
+import { menuRowStyle, scheduleInputStyle } from '../../styles/shared'
 import { FilterList, Result, Results } from '../../components/FilterList'
 import { Action } from '../../components/Primitives'
 import { useMemo, useRef, useState } from 'react'
@@ -19,7 +20,7 @@ export function TimeZonePicker({ zone: saved, onChange }: { zone: string; onChan
     <>
       <Action
         ref={anchor}
-        className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] zone-button tw:flex tw:items-center tw:gap-2 tw:w-60 tw:max-w-full tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.11)]"
+        className={`${scheduleInputStyle} zone-button tw:flex tw:items-center tw:gap-2 tw:w-60 tw:max-w-full tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.11)]`}
         aria-label={tr('Time zone, {zone}').replaceAll('{zone}', () => zone)}
         aria-haspopup="listbox"
         aria-expanded={open}
@@ -58,7 +59,7 @@ function ZoneList({ zone, pick }: { zone: string; pick: (zone: string) => void }
               key={z.id}
               data-index={i}
               value={z.id}
-              className={`menu-row tw:flex-none tw:flex tw:items-center tw:gap-1.5 tw:w-full tw:[padding:5px_8px] tw:min-h-7.5 tw:[line-height:1.35] tw:[border-radius:var(--radius-l)] tw:[font-size:var(--text-callout)] tw:text-text tw:[transition:background-color_var(--hover)] tw:[&.destructive]:text-danger tw:[&[data-highlighted]]:bg-field tw:[&.highlight]:bg-field tw:[&[data-highlighted]]:outline-none tw:[&.highlight]:outline-none tw:[&.unavailable_>_*]:opacity-40 tw:[&[data-disabled]]:text-secondary tw:[&[data-disabled]]:cursor-default tw:[&[data-disabled]]:opacity-40 tw:[&[data-disabled]]:[background:none] `}
+              className={`${menuRowStyle} `}
             >
               <Text truncate grow>{zoneLabel(z.id)}</Text>
               <Text size="caption" tone="secondary">{z.offset}</Text>

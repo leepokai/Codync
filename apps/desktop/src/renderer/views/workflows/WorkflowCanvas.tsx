@@ -1,3 +1,4 @@
+import { workflowEdgesStyle, workflowEmptyStyle, workflowViewportStyle, workflowZoomStyle } from '../../styles/shared'
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, IconButton, SearchField } from '../../components/Controls'
 import { prefs, usePref } from '../../lib/prefs'
@@ -408,7 +409,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
 
   return (
     <div
-      className={`workflow-viewport tw:relative tw:flex-1 tw:min-h-0 tw:overflow-hidden tw:bg-surface tw:[background-image:radial-gradient(circle,_rgba(var(--text-rgb),_0.16)_1px,_transparent_1px)] tw:[background-position:var(--workflow-x)_var(--workflow-y)] tw:[background-size:var(--workflow-grid)_var(--workflow-grid)] tw:outline-none ${chrome ? '' : ' chrome-hidden'}`}
+      className={`${workflowViewportStyle} ${chrome ? '' : ' chrome-hidden'}`}
       ref={viewport}
       onContextMenu={onContextMenu}
       tabIndex={0}
@@ -420,7 +421,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
       onKeyUp={onKey}
     >
       <div className="workflow-world tw:absolute tw:top-0 tw:left-0 tw:w-0 tw:h-0 tw:[transform-origin:0_0]" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` }}>
-        <svg className="workflow-edges tw:absolute tw:top-0 tw:left-0 tw:overflow-visible tw:[width:1px] tw:[height:1px] tw:pointer-events-none">
+        <svg className={workflowEdgesStyle}>
           {graph.strokes.map((stroke) => (
             <path key={stroke.id} d={stroke.points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')} stroke={stroke.color} strokeWidth={stroke.width} fill="none" strokeLinecap="round" strokeLinejoin="round" />
           ))}
@@ -456,7 +457,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
       </div>
       {marquee ? <div className="workflow-marquee tw:absolute tw:[background:rgba(var(--text-rgb),_0.08)] tw:[box-shadow:inset_0_0_0_1px_var(--accent)] tw:pointer-events-none" style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height }} /> : null}
       {ready && graph.nodes.length === 0 ? (
-        <div className="workflow-empty tw:absolute tw:inset-0 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3 tw:pointer-events-none tw:[&_>_*]:pointer-events-auto">
+        <div className={workflowEmptyStyle}>
           <VStack gap={10} align="center">
             <span className="workflow-empty-mark tw:w-10 tw:h-10 tw:flex tw:items-center tw:justify-center tw:[border-radius:12px] tw:bg-surface tw:text-text"><Icon name="bolt" size={20} /></span>
             <Text weight="semibold">{tr('Start with a trigger')}</Text>
@@ -481,7 +482,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
       ) : null}
       {hint ? <div className="workflow-banner tw:flex tw:items-center tw:gap-2 tw:py-2 tw:px-3.5 tw:bg-surface"><Text size="caption">{hint}</Text></div> : null}
       {chrome && folded ? (
-        <div className="workflow-zoom tw:[&_.icon-button.selected]:[background:rgba(var(--text-rgb),_0.1)] tw:[&_.icon-button.selected]:text-text tw:[&_.icon-button.selected:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&_.icon-button.selected:hover:not(:disabled)]:text-text tw:absolute tw:left-4 tw:bottom-4 tw:flex tw:items-center tw:gap-0.5 tw:p-1 tw:bg-panel tw:rounded-full tw:[box-shadow:var(--shadow-m)]">
+        <div className={workflowZoomStyle}>
           <WorkflowTip label="Tools">
             <IconButton title="Tools" systemTip={false} icon="slider.horizontal.3" onClick={() => setFolded(false)} />
           </WorkflowTip>

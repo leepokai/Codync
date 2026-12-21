@@ -8,6 +8,8 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import './markdown.css'
 
+const mdSpacedStyle = 'md-spaced tw:[line-height:calc(1.2em_+_4px_*_var(--md-scale))] tw:[margin:calc(-2px_*_var(--md-scale))_0]'
+
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
 // `AttributedString(markdown:)`.
 
@@ -45,16 +47,16 @@ function draw(piece: Inline, key: string): ReactNode {
 const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {
   switch (block.kind) {
     case 'paragraph':
-      return <div className="md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere md-spaced tw:[line-height:calc(1.2em_+_4px_*_var(--md-scale))] tw:[margin:calc(-2px_*_var(--md-scale))_0] md-body tw:[font-size:var(--conversation)]">{inline(block.text)}</div>
+      return <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere ${mdSpacedStyle} md-body tw:[font-size:var(--conversation)]`}>{inline(block.text)}</div>
     case 'heading':
       return (
-        <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere md-spaced tw:[line-height:calc(1.2em_+_4px_*_var(--md-scale))] tw:[margin:calc(-2px_*_var(--md-scale))_0] md-heading-${Math.min(block.level, 3)}`}>
+        <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere ${mdSpacedStyle} md-heading-${Math.min(block.level, 3)}`}>
           {inline(block.text)}
         </div>
       )
     case 'bullet':
       return (
-        <HStack align="baseline" gap={6} className="md-spaced tw:[line-height:calc(1.2em_+_4px_*_var(--md-scale))] tw:[margin:calc(-2px_*_var(--md-scale))_0] md-body tw:[font-size:var(--conversation)]" style={{ paddingLeft: block.depth * 16 }}>
+        <HStack align="baseline" gap={6} className={`${mdSpacedStyle} md-body tw:[font-size:var(--conversation)]`} style={{ paddingLeft: block.depth * 16 }}>
           <Text tone="secondary" className="md-marker tw:tabular-nums tw:flex-none">{block.marker}</Text>
           <span className="md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere md-bullet-text tw:min-w-0">{inline(block.text)}</span>
         </HStack>
@@ -80,7 +82,7 @@ const MarkdownBlock = memo(function MarkdownBlock({ block }: { block: Block }) {
       )
     }
     case 'quote':
-      return <div className="md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere md-spaced tw:[line-height:calc(1.2em_+_4px_*_var(--md-scale))] tw:[margin:calc(-2px_*_var(--md-scale))_0] md-body tw:[font-size:var(--conversation)] md-quote tw:text-secondary tw:pl-2.5 tw:[box-shadow:inset_3px_0_0_var(--border)]">{inline(block.text)}</div>
+      return <div className={`md-text tw:text-text tw:whitespace-pre-wrap tw:wrap-anywhere ${mdSpacedStyle} md-body tw:[font-size:var(--conversation)] md-quote tw:text-secondary tw:pl-2.5 tw:[box-shadow:inset_3px_0_0_var(--border)]`}>{inline(block.text)}</div>
     case 'code':
       return (
         <div className="md-code tw:[background:var(--code-background)] tw:[border-radius:8px] tw:overflow-x-auto">

@@ -1,3 +1,4 @@
+import { introCardStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -49,6 +50,8 @@ import { RewindDialog, type RewindTarget } from './RewindDialog'
 import './chat.css'
 import './composer.css'
 import './chat-controls.css'
+
+const introCardHintStyle = 'intro-card-hint tw:pt-1 tw:[line-height:1.5] tw:[&.balanced]:max-w-90 tw:[&.balanced]:[text-wrap:balance]'
 
 /**
  * One endless conversation with a bot or a group chat. Only deliberate messages show here; tool
@@ -165,13 +168,13 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
     <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden" ref={root}>
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
       <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" inert={panel.covered}>
-        <div className="top-chrome tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:z-5 tw:[padding:10px_16px_14px] tw:grid tw:[place-items:center] tw:pointer-events-none tw:[&_>_*]:[grid-area:1_/_1] tw:[&_>_.thread-plan-lines]:relative tw:[&_>_.thread-plan-lines]:[grid-area:2_/_1] tw:[&_>_.thread-plan-lines]:[max-width:min(100%,_520px)] tw:[&_>_.thread-plan-lines]:pointer-events-auto">
+        <div className={topChromeStyle}>
           <div className="scroll-edge top top-fade tw:absolute tw:[inset:0_0_-32px]" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
           {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} /></>, bar.end) : null}
           {bar.title ? createPortal(<>
-          <Action className={`title-pill tw:pointer-events-auto tw:relative tw:flex tw:flex-col tw:items-center tw:gap-0.5 tw:[padding:7px_13px_7px_9px] tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:[max-width:60%] tw:[transition:opacity_var(--layout),_transform_var(--layout)] tw:[&:hover_.title-pill-chevron]:[width:calc(10px_*_var(--scale))] tw:[&:hover_.title-pill-chevron]:ml-0 tw:[&:hover_.title-pill-chevron]:opacity-100 tw:[&.hidden-by-call]:opacity-0 tw:[&.hidden-by-call]:[transform:translateY(-8px)] ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
+          <Action className={`${titlePillStyle} ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
               {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
               {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
@@ -387,12 +390,12 @@ function GroupIntroCard({ group }: { group: Bot }) {
   const members = store.members(group)
   const names = members.map((m) => m.name)
   return (
-    <div className="intro-card tw:flex tw:flex-col tw:items-center tw:gap-3.5 tw:max-w-110 tw:my-0 tw:mx-auto tw:py-0 tw:px-6 tw:text-center">
+    <div className={introCardStyle}>
       <GroupAvatar members={members} size={72} />
       <Text as="div" size="title2" weight="semibold" tone="text">{group.name}</Text>
       {group.name !== names.join(', ') ? <Text as="div" size="subheadline" tone="secondary">{names.join(' · ')}</Text> : null}
       {group.description ? <Text as="div" size="subheadline" tone="secondary">{group.description}</Text> : null}
-      <Text as="div" size="callout" tone="secondary" className="intro-card-hint tw:pt-1 tw:[line-height:1.5] tw:[&.balanced]:max-w-90 tw:[&.balanced]:[text-wrap:balance] balanced">{tr(`Everyone answers in turn. @mention a bot to ask just that one.`)}</Text>
+      <Text as="div" size="callout" tone="secondary" className={`${introCardHintStyle} balanced`}>{tr(`Everyone answers in turn. @mention a bot to ask just that one.`)}</Text>
     </div>
   )
 }
@@ -404,14 +407,14 @@ function IntroCard({ bot }: { bot: Bot }) {
     ? `${store.backendName(bot.backend)} · ${tr('Own folder')}`
     : fill(tr('{agent} in {path}'), { agent: store.backendName(bot.backend), path: bot.cwd })
   return (
-    <div className="intro-card tw:flex tw:flex-col tw:items-center tw:gap-3.5 tw:max-w-110 tw:my-0 tw:mx-auto tw:py-0 tw:px-6 tw:text-center">
+    <div className={introCardStyle}>
       <BotAvatar bot={bot} size={72} />
       <Text as="div" size="title2" weight="semibold" tone="text">{bot.name}</Text>
       <Text as="div" size="callout" tone="secondary" className="intro-card-path tw:wrap-anywhere">
         {where}
       </Text>
       {bot.description ? <Text as="div" size="subheadline" tone="secondary">{bot.description}</Text> : null}
-      <Text as="div" size="callout" tone="secondary" className="intro-card-hint tw:pt-1 tw:[line-height:1.5] tw:[&.balanced]:max-w-90 tw:[&.balanced]:[text-wrap:balance]">{tr(`Tell it what you need. You'll get a notification when it's done or needs you.`)}</Text>
+      <Text as="div" size="callout" tone="secondary" className={introCardHintStyle}>{tr(`Tell it what you need. You'll get a notification when it's done or needs you.`)}</Text>
     </div>
   )
 }

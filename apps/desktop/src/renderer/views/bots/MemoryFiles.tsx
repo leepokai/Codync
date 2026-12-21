@@ -1,3 +1,4 @@
+import { memoryContentStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState, type ReactElement } from 'react'
 import { CardForm, CardSection } from '../../components/Controls'
@@ -47,7 +48,7 @@ function NoteRow({ file, depth, open, items }: { file: MemoryFile; depth: number
   const tr = useTr()
   const menu = useContextMenu()
   return <HStack align="flex-start" gap={8} className="memory-note-row fade-in">
-    <Action className="press memory-content tw:flex tw:flex-col tw:gap-1 tw:flex-1 tw:min-w-0 tw:text-left tw:[&_strong]:flex tw:[&_strong]:items-center tw:[&_strong]:gap-1.5 tw:[&_strong]:font-medium tw:[&_strong]:wrap-anywhere tw:[&_span]:whitespace-pre-wrap tw:[&_span]:wrap-anywhere tw:[&_small]:text-secondary" style={{ paddingLeft: depth * 16 }} onClick={open} onContextMenu={items ? menu.onContextMenu : undefined}>
+    <Action className={`press ${memoryContentStyle}`} style={{ paddingLeft: depth * 16 }} onClick={open} onContextMenu={items ? menu.onContextMenu : undefined}>
       <Text truncate>{baseName(file.name)}</Text>
       {file.description ? <Text size="caption" tone="secondary" lines={2}>{file.description}</Text> : null}
       {file.tokens > NOTE_CAP

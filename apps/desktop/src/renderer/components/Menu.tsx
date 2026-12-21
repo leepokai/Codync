@@ -1,3 +1,4 @@
+import { menuPanelStyle, menuRowStyle } from '../styles/shared'
 import { Action } from './Primitives'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Popover as BasePopover } from '@base-ui/react/popover'
@@ -7,6 +8,18 @@ import { Icon } from './Icon'
 import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
 import { HStack, IconSlot } from './Stack'
 import { Text } from './Text'
+
+const anchoredPanelStyle = [
+  'anchored-panel tw:[&[data-ending-style]]:pointer-events-none tw:relative tw:flex tw:flex-col',
+  'tw:[max-height:var(--available-height)] tw:bg-panel tw:[border-radius:var(--radius-xl)]',
+  'tw:[box-shadow:var(--shadow-m)] tw:overflow-hidden tw:[transform-origin:var(--transform-origin)]',
+  'tw:[transition:opacity_var(--fade),_transform_var(--layout)] tw:[&[data-starting-style]]:opacity-0',
+  'tw:[&[data-ending-style]]:opacity-0 tw:[&[data-starting-style]]:[transform:scale(0.98)]',
+  'tw:[&[data-ending-style]]:[transform:scale(0.98)]',
+  'tw:[&[data-ending-style]]:[transition:opacity_var(--fade),_transform_var(--fade)] tw:focus:outline-none',
+  'tw:[&.action-menu]:w-65 tw:[&.action-menu]:[padding:7px] tw:[&.action-menu]:[border-radius:var(--radius-l)]',
+  'tw:[&.action-menu]:[box-shadow:var(--shadow-l)]',
+].join(' ')
 
 /** What every row in a Codync menu has. */
 interface MenuRow {
@@ -103,7 +116,7 @@ function Row({ item, kind, trigger, onClick }: { item: MenuItem; kind: MenuKind;
   }
   return (
     <Part
-      className={`menu-row tw:flex-none tw:flex tw:items-center tw:gap-1.5 tw:w-full tw:[padding:5px_8px] tw:min-h-7.5 tw:[line-height:1.35] tw:[border-radius:var(--radius-l)] tw:[font-size:var(--text-callout)] tw:text-text tw:[transition:background-color_var(--hover)] tw:[&.destructive]:text-danger tw:[&[data-highlighted]]:bg-field tw:[&.highlight]:bg-field tw:[&[data-highlighted]]:outline-none tw:[&.highlight]:outline-none tw:[&.unavailable_>_*]:opacity-40 tw:[&[data-disabled]]:text-secondary tw:[&[data-disabled]]:cursor-default tw:[&[data-disabled]]:opacity-40 tw:[&[data-disabled]]:[background:none] ${item.destructive ? ' destructive' : ''}`}
+      className={`${menuRowStyle} ${item.destructive ? ' destructive' : ''}`}
       role={item.selected === undefined ? 'menuitem' : 'menuitemradio'}
       aria-checked={item.selected}
       {...shared}
@@ -142,8 +155,8 @@ function RowList({ items, kind, openInPlace }: { items: MenuItem[]; kind: MenuKi
           <Row item={item} kind={kind} trigger />
           <BaseMenu.Portal>
             <BaseMenu.Positioner className="anchored tw:z-300" sideOffset={4} alignOffset={kind === 'actions' ? -7 : -4} collisionPadding={8}>
-              <BaseMenu.Popup className={`anchored-panel tw:[&[data-ending-style]]:pointer-events-none tw:relative tw:flex tw:flex-col tw:[max-height:var(--available-height)] tw:bg-panel tw:[border-radius:var(--radius-xl)] tw:[box-shadow:var(--shadow-m)] tw:overflow-hidden tw:[transform-origin:var(--transform-origin)] tw:[transition:opacity_var(--fade),_transform_var(--layout)] tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0 tw:[&[data-starting-style]]:[transform:scale(0.98)] tw:[&[data-ending-style]]:[transform:scale(0.98)] tw:[&[data-ending-style]]:[transition:opacity_var(--fade),_transform_var(--fade)] tw:focus:outline-none tw:[&.action-menu]:w-65 tw:[&.action-menu]:[padding:7px] tw:[&.action-menu]:[border-radius:var(--radius-l)] tw:[&.action-menu]:[box-shadow:var(--shadow-l)] ${kind === 'actions' ? ' action-menu' : ''}`} onKeyDown={claimEscape}>
-                <BaseMenu.List className={kind === 'actions' ? 'action-menu-rows tw:[max-height:calc(100vh_-_30px)] tw:overflow-y-auto' : 'menu-panel tw:[max-height:min(420px,_var(--available-height))] tw:p-1 tw:flex tw:flex-col tw:[gap:1px] tw:overflow-y-auto'}><RowList items={item.submenu} kind={kind} /></BaseMenu.List>
+              <BaseMenu.Popup className={`${anchoredPanelStyle} ${kind === 'actions' ? ' action-menu' : ''}`} onKeyDown={claimEscape}>
+                <BaseMenu.List className={kind === 'actions' ? 'action-menu-rows tw:[max-height:calc(100vh_-_30px)] tw:overflow-y-auto' : menuPanelStyle}><RowList items={item.submenu} kind={kind} /></BaseMenu.List>
               </BaseMenu.Popup>
             </BaseMenu.Positioner>
           </BaseMenu.Portal>
@@ -186,7 +199,7 @@ function MenuRows({ items, reactions, dismiss, search, query, fromEnd }: {
     </label>
   ) : null
   return (
-    <div ref={panel} className="menu-panel tw:[max-height:min(420px,_var(--available-height))] tw:p-1 tw:flex tw:flex-col tw:[gap:1px] tw:overflow-y-auto" onKeyDown={(e) => {
+    <div ref={panel} className={menuPanelStyle} onKeyDown={(e) => {
       if (e.key !== 'ArrowLeft' || !opened) return
       e.preventDefault()
       setOpened(null)

@@ -9,6 +9,54 @@ import { WorkflowFields } from './WorkflowFields'
 import { readingOrder } from './outline'
 import { fieldString, fixedHeight, isAnnotation, ports, splitJoinedInputs, type Branch, type Graph, type Node, type WorkflowStep } from './workflow'
 
+const workflowNodeStyle = [
+  'workflow-node tw:absolute tw:top-0 tw:left-0 tw:flex tw:flex-col tw:gap-2.5 tw:p-3.5 tw:bg-sheet',
+  'tw:[border-radius:var(--radius-l)]',
+  'tw:[box-shadow:0_1px_2px_rgba(var(--text-rgb),_0.06),_0_10px_24px_-14px_rgba(var(--text-rgb),_0.22)] tw:text-text',
+  'tw:[&.selected]:[box-shadow:0_0_0_1.5px_var(--text)] tw:[&_.workflow-run]:self-end',
+  'tw:[&_.workflow-run]:[min-height:calc(28px_*_var(--scale))] tw:[&_.workflow-run]:bg-field',
+  'tw:[&_.workflow-run]:text-text tw:[&_.workflow-run]:font-medium tw:[&.kind-prompt]:w-74 tw:[&.kind-agent]:w-87.5',
+  'tw:[&.kind-condition]:w-80 tw:[&.kind-trigger]:w-70 tw:[&.kind-approval]:w-70 tw:[&.kind-output]:w-70',
+  'tw:[&.kind-text]:w-70 tw:[&.kind-shape]:w-70 tw:[&_.card-row]:items-stretch tw:[&_.card-row]:min-h-0',
+  'tw:[&_>_.vstack]:min-w-0 tw:[&_.card-section]:min-w-0 tw:[&_.card-section-rows]:min-w-0 tw:[&_.card-row]:min-w-0',
+  'tw:[&_.labeled-row]:min-w-0 tw:[&_.labeled-row_>_.hstack]:min-w-0 tw:[&_.segmented]:min-w-0',
+  'tw:[&_.schedule-preview]:min-w-0 tw:[&_.schedule-preview_.hstack]:min-w-0 tw:[&_>_.vstack]:max-w-full',
+  'tw:[&_.card-section]:max-w-full tw:[&_.card-section-rows]:max-w-full tw:[&_.card-row]:max-w-full',
+  'tw:[&_.labeled-row]:max-w-full tw:[&_.labeled-row_>_.hstack]:max-w-full tw:[&_.segmented]:max-w-full',
+  'tw:[&_.schedule-preview]:max-w-full tw:[&_.schedule-preview_.hstack]:max-w-full',
+  'tw:[&_.card-section-rows]:overflow-hidden tw:[&_.card-section-rows]:[background:none]',
+  'tw:[&_.card-section-rows]:[border-radius:0] tw:[&_.card-row]:py-2.5 tw:[&_.card-row]:px-0',
+  'tw:[&_.hairline.inset]:mx-0 tw:[&_.labeled-row]:flex-col tw:[&_.labeled-row]:gap-1.5 tw:[&_.labeled-row]:w-full',
+  'tw:[&_.labeled-row-label]:w-auto tw:[&_.labeled-row_>_.hstack]:w-full tw:[&_.schedule-input]:w-full',
+  'tw:[&_.schedule-input]:min-w-0 tw:[&_.schedule-input]:max-w-full tw:[&.kind-note]:w-55 tw:[&.kind-note]:min-h-35',
+  'tw:[&.tone-yellow]:[background:#ff9800] tw:[&.tone-green]:[background:#00c972]',
+  'tw:[&.tone-blue]:[background:#1084fe] tw:[&.tone-blue]:[color:#fff] tw:[&.tone-violet]:[background:#9159fe]',
+  'tw:[&.tone-violet]:[color:#fff] tw:[&.tone-orange]:[background:#ff6700] tw:[&.tone-orange]:[color:#fff]',
+  'tw:[&.tone-gray]:[background:#777] tw:[&.tone-gray]:[color:#fff]',
+  'tw:[&.tone-yellow_.workflow-input]:[background:rgba(255,_255,_255,_0.72)]',
+  'tw:[&.tone-green_.workflow-input]:[background:rgba(255,_255,_255,_0.72)]',
+  'tw:[&.tone-orange_.workflow-input]:[background:rgba(255,_255,_255,_0.72)]',
+  'tw:[&.tone-gray_.workflow-input]:[background:rgba(255,_255,_255,_0.72)]',
+  'tw:[&.tone-blue_.workflow-input]:[background:rgba(255,_255,_255,_0.72)]',
+  'tw:[&.tone-violet_.workflow-input]:[background:rgba(255,_255,_255,_0.72)]',
+  'tw:[&.tone-yellow_.workflow-input]:[color:#141414] tw:[&.tone-green_.workflow-input]:[color:#141414]',
+  'tw:[&.tone-orange_.workflow-input]:[color:#141414] tw:[&.tone-gray_.workflow-input]:[color:#141414]',
+  'tw:[&.tone-blue_.workflow-input]:[color:#141414] tw:[&.tone-violet_.workflow-input]:[color:#141414]',
+].join(' ')
+
+const workflowPortStyle = [
+  'workflow-port tw:absolute tw:w-5.5 tw:h-5.5 tw:[margin:-11px] tw:p-0 tw:grid tw:[place-items:center]',
+  'tw:rounded-full tw:bg-sheet tw:text-secondary tw:[&.in]:[left:-14px] tw:[&.in]:[top:50%] tw:[&.out]:[right:-14px]',
+  'tw:[&.out]:[top:50%] tw:[&.yes]:[right:-14px] tw:[&.yes]:[top:32%] tw:[&.no]:[right:-14px] tw:[&.no]:[top:72%]',
+  'tw:[&.bad]:bg-danger tw:[&.bad]:[box-shadow:none]',
+].join(' ')
+
+const workflowDoneStyle = [
+  'workflow-done tw:flex tw:gap-2 tw:items-start tw:mt-2 tw:py-2 tw:px-2.5 tw:[border-radius:var(--radius-s)]',
+  'tw:[background:color-mix(in_srgb,_var(--added)_14%,_var(--sheet))] tw:[color:var(--added)]',
+  'tw:[&_.line-clamp]:flex-1 tw:[&_.line-clamp]:min-w-0 tw:[&_.line-clamp]:whitespace-pre-wrap',
+].join(' ')
+
 const KIND: Record<string, { title: string; icon: string }> = {
   trigger: { title: 'Trigger', icon: 'bolt' },
   prompt: { title: 'Prompt', icon: 'text.bubble' },
@@ -53,7 +101,7 @@ export function WorkflowNodes({ graph, selected, steps, readOnly, now, onEdit, o
         return (
           <article
             key={node.id}
-            className={`workflow-node tw:absolute tw:top-0 tw:left-0 tw:flex tw:flex-col tw:gap-2.5 tw:p-3.5 tw:bg-sheet tw:[border-radius:var(--radius-l)] tw:[box-shadow:0_1px_2px_rgba(var(--text-rgb),_0.06),_0_10px_24px_-14px_rgba(var(--text-rgb),_0.22)] tw:text-text tw:[&.selected]:[box-shadow:0_0_0_1.5px_var(--text)] tw:[&_.workflow-run]:self-end tw:[&_.workflow-run]:[min-height:calc(28px_*_var(--scale))] tw:[&_.workflow-run]:bg-field tw:[&_.workflow-run]:text-text tw:[&_.workflow-run]:font-medium tw:[&.kind-prompt]:w-74 tw:[&.kind-agent]:w-87.5 tw:[&.kind-condition]:w-80 tw:[&.kind-trigger]:w-70 tw:[&.kind-approval]:w-70 tw:[&.kind-output]:w-70 tw:[&.kind-text]:w-70 tw:[&.kind-shape]:w-70 tw:[&_.card-row]:items-stretch tw:[&_.card-row]:min-h-0 tw:[&_>_.vstack]:min-w-0 tw:[&_.card-section]:min-w-0 tw:[&_.card-section-rows]:min-w-0 tw:[&_.card-row]:min-w-0 tw:[&_.labeled-row]:min-w-0 tw:[&_.labeled-row_>_.hstack]:min-w-0 tw:[&_.segmented]:min-w-0 tw:[&_.schedule-preview]:min-w-0 tw:[&_.schedule-preview_.hstack]:min-w-0 tw:[&_>_.vstack]:max-w-full tw:[&_.card-section]:max-w-full tw:[&_.card-section-rows]:max-w-full tw:[&_.card-row]:max-w-full tw:[&_.labeled-row]:max-w-full tw:[&_.labeled-row_>_.hstack]:max-w-full tw:[&_.segmented]:max-w-full tw:[&_.schedule-preview]:max-w-full tw:[&_.schedule-preview_.hstack]:max-w-full tw:[&_.card-section-rows]:overflow-hidden tw:[&_.card-section-rows]:[background:none] tw:[&_.card-section-rows]:[border-radius:0] tw:[&_.card-row]:py-2.5 tw:[&_.card-row]:px-0 tw:[&_.hairline.inset]:mx-0 tw:[&_.labeled-row]:flex-col tw:[&_.labeled-row]:gap-1.5 tw:[&_.labeled-row]:w-full tw:[&_.labeled-row-label]:w-auto tw:[&_.labeled-row_>_.hstack]:w-full tw:[&_.schedule-input]:w-full tw:[&_.schedule-input]:min-w-0 tw:[&_.schedule-input]:max-w-full tw:[&.kind-note]:w-55 tw:[&.kind-note]:min-h-35 tw:[&.tone-yellow]:[background:#ff9800] tw:[&.tone-green]:[background:#00c972] tw:[&.tone-blue]:[background:#1084fe] tw:[&.tone-blue]:[color:#fff] tw:[&.tone-violet]:[background:#9159fe] tw:[&.tone-violet]:[color:#fff] tw:[&.tone-orange]:[background:#ff6700] tw:[&.tone-orange]:[color:#fff] tw:[&.tone-gray]:[background:#777] tw:[&.tone-gray]:[color:#fff] tw:[&.tone-yellow_.workflow-input]:[background:rgba(255,_255,_255,_0.72)] tw:[&.tone-green_.workflow-input]:[background:rgba(255,_255,_255,_0.72)] tw:[&.tone-orange_.workflow-input]:[background:rgba(255,_255,_255,_0.72)] tw:[&.tone-gray_.workflow-input]:[background:rgba(255,_255,_255,_0.72)] tw:[&.tone-blue_.workflow-input]:[background:rgba(255,_255,_255,_0.72)] tw:[&.tone-violet_.workflow-input]:[background:rgba(255,_255,_255,_0.72)] tw:[&.tone-yellow_.workflow-input]:[color:#141414] tw:[&.tone-green_.workflow-input]:[color:#141414] tw:[&.tone-orange_.workflow-input]:[color:#141414] tw:[&.tone-gray_.workflow-input]:[color:#141414] tw:[&.tone-blue_.workflow-input]:[color:#141414] tw:[&.tone-violet_.workflow-input]:[color:#141414] kind-${node.kind} ${selected.has(node.id) ? 'selected' : ''} ${tone ? `tone-${tone}` : ''}`}
+            className={`${workflowNodeStyle} kind-${node.kind} ${selected.has(node.id) ? 'selected' : ''} ${tone ? `tone-${tone}` : ''}`}
             data-node={node.id}
             style={{ transform: `translate(${node.at.x}px, ${node.at.y}px)`, width: node.size?.width, height: fixedHeight(node) }}
             ref={(el) => { if (el && el.offsetHeight) onHeight(node.id, el.offsetHeight) }}
@@ -128,18 +176,18 @@ function Ports({ node }: { node: Node }) {
   return (
     <>
       {ins.map((type) => (
-        <Action key={`in-${type}`} type="button" className="workflow-port tw:absolute tw:w-5.5 tw:h-5.5 tw:[margin:-11px] tw:p-0 tw:grid tw:[place-items:center] tw:rounded-full tw:bg-sheet tw:text-secondary tw:[&.in]:[left:-14px] tw:[&.in]:[top:50%] tw:[&.out]:[right:-14px] tw:[&.out]:[top:50%] tw:[&.yes]:[right:-14px] tw:[&.yes]:[top:32%] tw:[&.no]:[right:-14px] tw:[&.no]:[top:72%] tw:[&.bad]:bg-danger tw:[&.bad]:[box-shadow:none] in" data-port="in" data-node={node.id} aria-label={tr('Input')}>
+        <Action key={`in-${type}`} type="button" className={`${workflowPortStyle} in`} data-port="in" data-node={node.id} aria-label={tr('Input')}>
           <Icon name="arrow.right" size={12} weight="semibold" />
         </Action>
       ))}
       {outs.map((type) => node.kind === 'condition'
         ? (['yes', 'no'] as Branch[]).map((branch) => (
-          <Action key={branch} type="button" className={`workflow-port tw:absolute tw:w-5.5 tw:h-5.5 tw:[margin:-11px] tw:p-0 tw:grid tw:[place-items:center] tw:rounded-full tw:bg-sheet tw:text-secondary tw:[&.in]:[left:-14px] tw:[&.in]:[top:50%] tw:[&.out]:[right:-14px] tw:[&.out]:[top:50%] tw:[&.yes]:[right:-14px] tw:[&.yes]:[top:32%] tw:[&.no]:[right:-14px] tw:[&.no]:[top:72%] tw:[&.bad]:bg-danger tw:[&.bad]:[box-shadow:none] out ${branch}`} data-port="out" data-node={node.id} data-branch={branch} aria-label={branch === 'yes' ? 'Yes' : 'No'}>
+          <Action key={branch} type="button" className={`${workflowPortStyle} out ${branch}`} data-port="out" data-node={node.id} data-branch={branch} aria-label={branch === 'yes' ? 'Yes' : 'No'}>
             <Text size="caption">{branch === 'yes' ? 'Y' : 'N'}</Text>
           </Action>
         ))
         : (
-          <Action key={`out-${type}`} type="button" className="workflow-port tw:absolute tw:w-5.5 tw:h-5.5 tw:[margin:-11px] tw:p-0 tw:grid tw:[place-items:center] tw:rounded-full tw:bg-sheet tw:text-secondary tw:[&.in]:[left:-14px] tw:[&.in]:[top:50%] tw:[&.out]:[right:-14px] tw:[&.out]:[top:50%] tw:[&.yes]:[right:-14px] tw:[&.yes]:[top:32%] tw:[&.no]:[right:-14px] tw:[&.no]:[top:72%] tw:[&.bad]:bg-danger tw:[&.bad]:[box-shadow:none] out" data-port="out" data-node={node.id} aria-label={tr('Output')}>
+          <Action key={`out-${type}`} type="button" className={`${workflowPortStyle} out`} data-port="out" data-node={node.id} aria-label={tr('Output')}>
             <Icon name="arrow.right" size={12} weight="semibold" />
           </Action>
         ))}
@@ -198,7 +246,7 @@ function OutputDone({ text }: { text: string }) {
   const parts = splitJoinedInputs(text)
   if (!parts) {
     return (
-      <div className="workflow-done tw:flex tw:gap-2 tw:items-start tw:mt-2 tw:py-2 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:[background:color-mix(in_srgb,_var(--added)_14%,_var(--sheet))] tw:[color:var(--added)] tw:[&_.line-clamp]:flex-1 tw:[&_.line-clamp]:min-w-0 tw:[&_.line-clamp]:whitespace-pre-wrap">
+      <div className={workflowDoneStyle}>
         <Icon name="checkmark.circle.fill" size={14} />
         <Text size="caption" tone="added" lines={4}>{text}</Text>
       </div>
@@ -207,7 +255,7 @@ function OutputDone({ text }: { text: string }) {
   return (
     <div className="workflow-outputs tw:flex tw:flex-col tw:gap-1.5 tw:mt-2 tw:[&_.workflow-done]:mt-0">
       {parts.map((part) => (
-        <div key={part.label} className="workflow-done tw:flex tw:gap-2 tw:items-start tw:mt-2 tw:py-2 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:[background:color-mix(in_srgb,_var(--added)_14%,_var(--sheet))] tw:[color:var(--added)] tw:[&_.line-clamp]:flex-1 tw:[&_.line-clamp]:min-w-0 tw:[&_.line-clamp]:whitespace-pre-wrap">
+        <div key={part.label} className={workflowDoneStyle}>
           <Icon name="checkmark.circle.fill" size={14} />
           <VStack gap={2} className="workflow-output-copy tw:flex-1 tw:min-w-0">
             <Text size="caption" weight="semibold" tone="added">{part.label}</Text>

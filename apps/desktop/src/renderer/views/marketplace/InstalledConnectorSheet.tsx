@@ -1,3 +1,4 @@
+import { connectorActionStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, Spinner, ValueRow } from '../../components/Controls'
 import { Dialog, ModalHeader, SheetPage } from '../../components/Overlay'
@@ -65,7 +66,7 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
           </CardSection>
         ) : null}
       </CardForm>
-      <HStack justify="center" className="connector-action tw:[padding:12px_20px_20px] tw:[&_.styled-button]:min-w-40 tw:[&_.styled-button]:[min-height:calc(40px_*_var(--scale))]">
+      <HStack justify="center" className={connectorActionStyle}>
         <Button kind="secondary" disabled={busy} onClick={() => setRemoving(true)}>Remove</Button>
       </HStack>
       <Dialog

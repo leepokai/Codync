@@ -1,3 +1,4 @@
+import { fieldBoxStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
@@ -144,7 +145,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
 
   const instructions = (
     <Field label="Standing instructions" detail="Rules that always apply. Put task-specific requests in the chat instead.">
-      <AutoTextArea className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]" value={draft.description} placeholder="e.g. Reviews PRs. Never pushes without asking." minRows={3} maxRows={8} onChange={(v) => set('description', v)} />
+      <AutoTextArea className={fieldBoxStyle} value={draft.description} placeholder="e.g. Reviews PRs. Never pushes without asking." minRows={3} maxRows={8} onChange={(v) => set('description', v)} />
     </Field>
   )
   const ownRest = saved ? restOf(saved, draft, Date.now()) : null
@@ -171,7 +172,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
       compaction={compaction}>
       {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
       {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
-      {draft.backend === 'custom' && <TextInput className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)] bot-command tw:[font-size:var(--text-callout)] tw:font-normal tw:[font-family:var(--mono)]" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
+      {draft.backend === 'custom' && <TextInput className={`${fieldBoxStyle} bot-command tw:[font-size:var(--text-callout)] tw:font-normal tw:[font-family:var(--mono)]`} value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
       {fastShown && refusal ? <Text size="caption" tone="attention">{refusal}</Text> : null}
       <Text size="caption" tone="secondary">{tr('Changing the model starts a new agent session. Chat history is kept.')}</Text>
     </ModelPicker>
@@ -246,7 +247,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             </AnchoredPanel>
           </ValueRow>
           <Field label="Name">
-            <TextInput className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
+            <TextInput className={fieldBoxStyle} value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
           </Field>
           {/* Only a row when a bot made it: CardSection gives every child a row. */}
           {saved?.createdBy ? <CreatedBy bot={saved} creator={saved.createdBy} /> : null}

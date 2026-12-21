@@ -1,3 +1,4 @@
+import { fieldBoxStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import type { Bot, BotDraft } from '@shared/models'
 import { AGENT_MESSAGING, GROUP, NEAR_USAGE, PAUSE, SLOW, WITHOUT_YOU, shown, type Limit, type LimitSpec } from '@shared/limits'
@@ -92,7 +93,7 @@ function ThreadsAtOnce({ draft, saved, set }: { draft: BotDraft; saved: Bot; set
       <Reveal show={current !== null}>
         <ValueRow label="At most">
           <TextInput
-            className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)] threads-input tw:w-16 tw:text-right tw:tabular-nums"
+            className={`${fieldBoxStyle} threads-input tw:w-16 tw:text-right tw:tabular-nums`}
             inputMode="numeric"
             aria-label={tr('At most')}
             value={text}

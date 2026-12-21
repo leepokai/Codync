@@ -1,3 +1,4 @@
+import { agentTileStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../../components/Controls'
@@ -105,7 +106,7 @@ export function InstallSheet({ backend, step, back }: {
         <VStack gap={16} className="install-summary tw:w-full">
           <HStack gap={12}>
             {step === 'node'
-              ? <span className="agent-tile tw:flex-none tw:grid tw:[place-items:center] tw:[background:var(--bubble-agent)] tw:text-text install-tile tw:w-11 tw:h-11 tw:[border-radius:12px]"><Icon name="shippingbox" size={22} color="var(--text)" /></span>
+              ? <span className={`${agentTileStyle} install-tile tw:w-11 tw:h-11 tw:[border-radius:12px]`}><Icon name="shippingbox" size={22} color="var(--text)" /></span>
               : <AgentTile registry={backend?.registry ?? backend?.id} icon={26} tile={44} radius={12} />}
             <VStack gap={2} grow shrink>
               <Text size="headline" weight="semibold" tone="text" truncate>{name}</Text>

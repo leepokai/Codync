@@ -1,3 +1,4 @@
+import { workflowTitleStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
@@ -46,7 +47,7 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
       <Action
         ref={button}
         type="button"
-        className="workflow-title tw:flex tw:items-center tw:gap-1.5 tw:max-w-70 tw:min-w-0 tw:py-1 tw:px-2.5 tw:rounded-full tw:bg-transparent tw:text-inherit tw:[font:inherit] tw:[transition:background-color_var(--hover)] tw:[&_.truncate]:min-w-0"
+        className={workflowTitleStyle}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {

@@ -1,3 +1,4 @@
+import { fieldBoxStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Spinner } from '../../components/Controls'
@@ -47,7 +48,7 @@ export function CustomIconEditor({ target }: { target: string }) {
       onKeyDown={(event) => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) { event.preventDefault(); if (!disabled && url.trim()) void editor.save({ url: url.trim() }) } }}>
       <label htmlFor={urlId}>{tr('Image URL')}</label>
       <HStack gap={8}>
-        <TextInput id={urlId} className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]" type="url" placeholder="https://…" value={url} disabled={disabled}
+        <TextInput id={urlId} className={fieldBoxStyle} type="url" placeholder="https://…" value={url} disabled={disabled}
           autoFocus onChange={(event) => setURL(event.target.value)} />
         <IconButton title="Use URL" icon="arrow.up" size={36} disabled={disabled || !url.trim()}
           onClick={() => void editor.save({ url: url.trim() })} />

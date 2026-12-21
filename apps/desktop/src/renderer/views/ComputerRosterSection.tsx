@@ -1,3 +1,4 @@
+import { computerRosterChevronStyle, computerRosterContentStyle, computerRosterSectionStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton, Spinner } from '../components/Controls'
@@ -43,7 +44,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
   const id = store.computer.id
   useSlide(section)
   return (
-    <section ref={section} className={`computer-roster-section tw:flex-none tw:min-w-0 tw:[transition:opacity_var(--layout)] tw:[&.lifted]:opacity-0 ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
+    <section ref={section} className={`${computerRosterSectionStyle} ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
       <div className="computer-roster-heading tw:flex tw:items-center tw:gap-0.5 tw:[padding:12px_2px_4px]">
         <Action className="computer-roster-toggle tw:flex tw:items-center tw:[gap:5px] tw:flex-1 tw:min-w-0 tw:[padding:5px_4px] tw:text-secondary tw:[border-radius:var(--radius-s)] tw:cursor-grab tw:hover:[background:var(--bubble-agent)]" aria-expanded={!collapsed} data-computer-heading={id}
           aria-label={`${store.hostName}, ${store.connectionLabel}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: store.connectionLabel })}
@@ -63,7 +64,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
         {openWorkflows ? <IconButton className="computer-roster-action tw:flex-none" title="Workflows" icon="flowchart" size={24} onClick={openWorkflows} /> : null}
         {openExtensions ? <IconButton className="computer-roster-action tw:flex-none" title="Extensions" icon="square.grid.2x2" size={24} onClick={openExtensions} /> : null}
       </div>
-      <div className={`computer-roster-content tw:grid tw:[grid-template-rows:1fr] tw:opacity-100 tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout)] tw:[&.collapsed]:[grid-template-rows:0fr] tw:[&.collapsed]:opacity-0 tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden ${collapsed ? 'collapsed' : ''}`} inert={collapsed} aria-hidden={collapsed}>
+      <div className={`${computerRosterContentStyle} ${collapsed ? 'collapsed' : ''}`} inert={collapsed} aria-hidden={collapsed}>
         <div>{children}</div>
       </div>
     </section>
@@ -81,7 +82,7 @@ export function ComputerHeadingLabel({ store, collapsed, dot = null }: { store: 
         <span className={`computer-roster-status ${store.isUnreachable ? 'warning' : ''}`}>{tr(store.connectionLabel)}</span>
       </span>
       {dot ? <NotificationDot dot={dot} /> : null}
-      <span className={`computer-roster-chevron tw:flex-none tw:flex tw:[transition:transform_var(--layout)] tw:[&.collapsed]:[transform:rotate(-90deg)] ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
+      <span className={`${computerRosterChevronStyle} ${collapsed ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
     </>
   )
 }

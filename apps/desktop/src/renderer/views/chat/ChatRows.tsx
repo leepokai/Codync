@@ -1,3 +1,4 @@
+import { bubbleStyle, messageActionsStyle, messageBodyStyle, messageStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
@@ -36,6 +37,8 @@ import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
 import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
 import { groupTaskOf } from '@shared/group-task'
+
+const messageActionStyle = 'message-action tw:w-6.5 tw:h-6.5 tw:grid tw:[place-items:center] tw:text-secondary tw:hover:text-text'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -221,12 +224,12 @@ export function UserBubble({ entry, reply, rewind }: { entry: Entry; reply?: () 
   // A picture here has the same menu as the bubble: reactions and Reply, its own copy items in place of Copy.
   const menu: MessageMenu = { items: () => [...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []), ...deletes()], reactions: reactionPick(store, entry) }
   return (
-    <div className="message tw:flex tw:flex-col tw:w-full tw:[&.user]:items-end tw:[&.user]:pl-14 tw:[&.agent]:items-start tw:[&.user_.message-body]:items-end tw:[&.user_.message-body]:ml-22 tw:[&.user_.message-body]:[max-width:calc(100%_-_88px)] tw:[&.agent_.message-body]:items-start tw:[&.agent_.message-body]:[max-width:var(--agent-bubble-max)] tw:[&.agent_.message-body]:mr-22 tw:[&_>_.thread-line]:[padding:3px_2px_0] user" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
-      <div className="message-body tw:relative tw:flex tw:flex-col tw:gap-1 tw:min-w-0 tw:max-w-full tw:[&:hover_.work-thread-mine-actions]:opacity-100 tw:[&:hover_.work-thread-mine-actions]:pointer-events-auto">
+    <div className={`${messageStyle} user`} title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+      <div className={messageBodyStyle}>
         {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={menu} /> : null}
         {entry.data.text || entry.data.replyTo ? (
           <Bubble
-            className="bubble tw:py-2.5 tw:px-4 tw:[border-radius:var(--radius-xl)] tw:max-w-full tw:min-w-0 tw:[&.user]:bg-chat-user tw:[&.user]:text-text tw:[&.user]:[font-size:var(--conversation)] tw:[&.user]:[line-height:1.5] tw:[&.user]:whitespace-pre-wrap tw:[&.user]:wrap-anywhere tw:[&.agent]:px-0 tw:[&.agent]:bg-chat-agent user selectable"
+            className={`${bubbleStyle} user selectable`}
             reactions={reactionPick(store, entry)}
             items={(selection) => [
               textCopyItem(entry.data.text, selection),
@@ -278,12 +281,12 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false }: { ent
   const download = (file: SharedFile) => downloadItem(store.fileDownloads.states.get(file.id), () => store.fileDownloads.toggle(store.client, entry.id, file))
   const groupTask = groupTaskOf(entry.data.groupTask)
   return (
-    <div className="message tw:flex tw:flex-col tw:w-full tw:[&.user]:items-end tw:[&.user]:pl-14 tw:[&.agent]:items-start tw:[&.user_.message-body]:items-end tw:[&.user_.message-body]:ml-22 tw:[&.user_.message-body]:[max-width:calc(100%_-_88px)] tw:[&.agent_.message-body]:items-start tw:[&.agent_.message-body]:[max-width:var(--agent-bubble-max)] tw:[&.agent_.message-body]:mr-22 tw:[&_>_.thread-line]:[padding:3px_2px_0] agent" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
+    <div className={`${messageStyle} agent`} title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
       {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} className="bubble-quote tw:max-w-80 tw:mb-1 tw:select-none agent-quote tw:py-0 tw:px-2.5" jumps /> : null}
-      <div className="message-body tw:relative tw:flex tw:flex-col tw:gap-1 tw:min-w-0 tw:max-w-full tw:[&:hover_.work-thread-mine-actions]:opacity-100 tw:[&:hover_.work-thread-mine-actions]:pointer-events-auto">
+      <div className={messageBodyStyle}>
         <Bubble
-          className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : 'bubble tw:py-2.5 tw:px-4 tw:[border-radius:var(--radius-xl)] tw:max-w-full tw:min-w-0 tw:[&.user]:bg-chat-user tw:[&.user]:text-text tw:[&.user]:[font-size:var(--conversation)] tw:[&.user]:[line-height:1.5] tw:[&.user]:whitespace-pre-wrap tw:[&.user]:wrap-anywhere tw:[&.agent]:px-0 tw:[&.agent]:bg-chat-agent agent'}
+          className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : `${bubbleStyle} agent`}
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
@@ -430,14 +433,14 @@ function MessageActions({ visible, className, reactions, reply, rewind, copy, la
   const extra = direct ? last : [...copy, ...last]
   const shown = visible || menu !== null
   return (
-    <div className={`message-actions tw:absolute tw:bottom-0 tw:flex tw:items-center tw:gap-0.5 tw:opacity-0 tw:pointer-events-none tw:[transition:opacity_var(--hover)] tw:[&.shown]:opacity-100 tw:[&.shown]:pointer-events-auto tw:[&.leading]:[right:calc(100%_+_6px)] tw:[&.trailing]:[left:calc(100%_+_6px)] ${className} ${shown ? 'shown' : ''}`} aria-hidden={!shown}>
-      <Action ref={smile} className="message-action tw:w-6.5 tw:h-6.5 tw:grid tw:[place-items:center] tw:text-secondary tw:hover:text-text" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
+    <div className={`${messageActionsStyle} ${className} ${shown ? 'shown' : ''}`} aria-hidden={!shown}>
+      <Action ref={smile} className={messageActionStyle} title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
         <Icon name="face.smiling" size={14} />
       </Action>
       {reply ? <IconButton title="Reply" icon="arrowshape.turn.up.left" size={26} onClick={reply} /> : null}
       {rewind ? <IconButton {...REWIND_ACTION} size={26} onClick={rewind} /> : null}
       {direct ? <IconButton title={direct.title} icon="square.on.square" size={26} onClick={direct.action} /> : null}
-      {extra.length ? <Action ref={more} className="message-action tw:w-6.5 tw:h-6.5 tw:grid tw:[place-items:center] tw:text-secondary tw:hover:text-text" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
+      {extra.length ? <Action ref={more} className={messageActionStyle} title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
         <Icon name="ellipsis" size={14} />
       </Action> : null}
       <AnchoredMenu open={menu === 'reactions'} onClose={() => setMenu(null)} anchor={smile} items={() => []} reactions={reactions} />

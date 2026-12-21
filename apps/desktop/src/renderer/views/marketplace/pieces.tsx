@@ -1,3 +1,4 @@
+import { capsuleActionStyle, marketLogoStyle, skeletonTitleStyle } from '../../styles/shared'
 import { Tab, TabStrip } from '../../components/Choices'
 import { Action, TextArea, TextInput } from '../../components/Primitives'
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -12,6 +13,27 @@ import { ThinkingOrb } from '../../components/ThinkingOrb'
 import './marketplace.css'
 import './extensions-layout.css'
 
+const itemGridStyle = 'item-grid tw:grid tw:[grid-template-columns:repeat(auto-fill,_minmax(300px,_1fr))] tw:gap-x-2.5 tw:gap-y-1'
+
+const marketLogoImageStyle = [
+  'market-logo-image tw:absolute tw:inset-0 tw:hidden tw:w-full tw:h-full tw:object-contain tw:box-border',
+  'tw:[&.loaded]:block',
+].join(' ')
+
+const marketTileStyle = [
+  'market-tile tw:w-full tw:h-full tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)] tw:grid',
+  'tw:[place-items:center] tw:text-text',
+].join(' ')
+
+const marketLayerStyle = [
+  'market-layer tw:absolute tw:inset-0 tw:flex tw:flex-col',
+  'tw:[transition:transform_var(--layout),_opacity_var(--layout)] tw:[&:first-child]:relative',
+  'tw:[&:first-child]:[flex:1_1_auto] tw:[&:first-child]:min-h-0 tw:[&.off-leading]:[transform:translateX(-100%)]',
+  'tw:[&.off-leading]:opacity-0 tw:[&.off-leading]:pointer-events-none',
+  'tw:[&.off-trailing]:[transform:translateX(100%)] tw:[&.off-trailing]:opacity-0',
+  'tw:[&.off-trailing]:pointer-events-none',
+].join(' ')
+
 // Building blocks the Marketplace's screens share (kit MarketplaceView.swift "Pieces").
 
 export function MarketSection({ title, children }: { title: string; children: ReactNode }) {
@@ -25,7 +47,7 @@ export function MarketSection({ title, children }: { title: string; children: Re
 
 /** Two columns on wide screens, one on a narrow one. */
 export function ItemGrid({ children }: { children: ReactNode }) {
-  return <div className="item-grid tw:grid tw:[grid-template-columns:repeat(auto-fill,_minmax(300px,_1fr))] tw:gap-x-2.5 tw:gap-y-1">{children}</div>
+  return <div className={itemGridStyle}>{children}</div>
 }
 
 export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Add', icon, onAdd, onOpen }: {
@@ -57,7 +79,7 @@ export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Ad
         </HStack>
       ) : (
         <Action
-          className="capsule-action tw:[font-size:var(--text-caption)] tw:font-semibold tw:text-text tw:[padding:7px_16px] tw:[background:var(--bubble-agent)] tw:rounded-full tw:whitespace-nowrap tw:flex-none tw:[transition:transform_var(--press),_opacity_var(--press)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85"
+          className={capsuleActionStyle}
           onClick={(e) => {
             e.stopPropagation()
             onAdd()
@@ -100,12 +122,12 @@ export function SkeletonGrid() {
   return (
     <VStack gap={8} aria-busy="true" aria-label={tr('Loading…')}>
       <Text size="footnote" tone="secondary">{tr('Loading…')}</Text>
-      <div className="item-grid tw:grid tw:[grid-template-columns:repeat(auto-fill,_minmax(300px,_1fr))] tw:gap-x-2.5 tw:gap-y-1 skeleton">
+      <div className={`${itemGridStyle} skeleton`}>
         {[0, 1, 2, 3].map((i) => (
           <HStack key={i} gap={14} className="skeleton-row tw:py-2.5 tw:px-3">
             <div className="skeleton-icon tw:w-11.5 tw:h-11.5 tw:flex-none tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)]" />
             <VStack gap={8}>
-              <div className="skeleton-title tw:[background:var(--bubble-agent)] tw:w-30 tw:h-3 tw:[border-radius:var(--radius-xs)]" />
+              <div className={skeletonTitleStyle} />
               <div className="skeleton-subtitle tw:[background:var(--bubble-agent)] tw:w-47.5 tw:h-2.5 tw:[border-radius:5px]" />
             </VStack>
           </HStack>
@@ -169,12 +191,12 @@ export function ServiceLogo({ website, site, name, registryName, size = 46 }: { 
   const domain = site ?? serviceDomain(website, name, registryName)
   const radius = size * 0.26
   return (
-    <div className="market-logo tw:relative tw:flex-none tw:grid tw:[place-items:center] tw:[background:var(--bubble-agent)] service-logo tw:overflow-hidden" style={{ width: size, height: size, borderRadius: radius }}>
+    <div className={`${marketLogoStyle} service-logo tw:overflow-hidden`} style={{ width: size, height: size, borderRadius: radius }}>
       <Text size={size * 0.4} weight="semibold" tone="text" className="service-logo-initial tw:[font-family:ui-rounded,_var(--font)]">{name.slice(0, 1).toUpperCase() || '?'}</Text>
       {domain ? (
         <RemoteImage
           src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`}
-          className="market-logo-image tw:absolute tw:inset-0 tw:hidden tw:w-full tw:h-full tw:object-contain tw:box-border tw:[&.loaded]:block service-logo-image tw:[background:#fff]"
+          className={`${marketLogoImageStyle} service-logo-image tw:[background:#fff]`}
           style={{ padding: size * 0.2 }}
         />
       ) : null}
@@ -186,7 +208,7 @@ export function ServiceLogo({ website, site, name, registryName, size = 46 }: { 
 export function AppLogo({ url, name, size = 46 }: { url?: string | null; name: string; size?: number }) {
   const [loaded, setLoaded] = useState(false)
   return (
-    <div aria-hidden className="market-logo tw:relative tw:flex-none tw:grid tw:[place-items:center] tw:[background:var(--bubble-agent)]" style={{ width: size, height: size, borderRadius: size * 0.28 }}>
+    <div aria-hidden className={marketLogoStyle} style={{ width: size, height: size, borderRadius: size * 0.28 }}>
       {!loaded ? <Text size={size * 0.4} weight="semibold" tone="secondary">{name.slice(0, 1).toUpperCase()}</Text> : null}
       {url ? (
         <img
@@ -194,7 +216,7 @@ export function AppLogo({ url, name, size = 46 }: { url?: string | null; name: s
           alt=""
           draggable={false}
           onLoad={() => setLoaded(true)}
-          className={`market-logo-image tw:absolute tw:inset-0 tw:hidden tw:w-full tw:h-full tw:object-contain tw:box-border tw:[&.loaded]:block ${loaded ? ' loaded' : ''}`}
+          className={`${marketLogoImageStyle} ${loaded ? ' loaded' : ''}`}
           style={{ padding: size * 0.18 }}
         />
       ) : null}
@@ -204,7 +226,7 @@ export function AppLogo({ url, name, size = 46 }: { url?: string | null; name: s
 
 export function TileIcon({ name }: { name: string }) {
   return (
-    <div className="market-tile tw:w-full tw:h-full tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)] tw:grid tw:[place-items:center] tw:text-text">
+    <div className={marketTileStyle}>
       <Icon name={name} size={18} weight="medium" />
     </div>
   )
@@ -212,7 +234,7 @@ export function TileIcon({ name }: { name: string }) {
 
 export function SkillGlyph() {
   return (
-    <div className="market-tile tw:w-full tw:h-full tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)] tw:grid tw:[place-items:center] tw:text-text">
+    <div className={marketTileStyle}>
       <Icon name="book.pages" size={13} />
     </div>
   )
@@ -251,8 +273,8 @@ export function SlideStack({ base, top }: { base: ReactNode; top: ReactNode | nu
   if (top !== null) last.current = top
   return (
     <div className="market-stack tw:relative tw:h-full tw:overflow-hidden tw:flex tw:flex-col tw:bg-background">
-      <div className={`market-layer tw:absolute tw:inset-0 tw:flex tw:flex-col tw:[transition:transform_var(--layout),_opacity_var(--layout)] tw:[&:first-child]:relative tw:[&:first-child]:[flex:1_1_auto] tw:[&:first-child]:min-h-0 tw:[&.off-leading]:[transform:translateX(-100%)] tw:[&.off-leading]:opacity-0 tw:[&.off-leading]:pointer-events-none tw:[&.off-trailing]:[transform:translateX(100%)] tw:[&.off-trailing]:opacity-0 tw:[&.off-trailing]:pointer-events-none ${shown ? 'off-leading' : ''}`} inert={shown}>{base}</div>
-      {mounted ? <div className={`market-layer tw:absolute tw:inset-0 tw:flex tw:flex-col tw:[transition:transform_var(--layout),_opacity_var(--layout)] tw:[&:first-child]:relative tw:[&:first-child]:[flex:1_1_auto] tw:[&:first-child]:min-h-0 tw:[&.off-leading]:[transform:translateX(-100%)] tw:[&.off-leading]:opacity-0 tw:[&.off-leading]:pointer-events-none tw:[&.off-trailing]:[transform:translateX(100%)] tw:[&.off-trailing]:opacity-0 tw:[&.off-trailing]:pointer-events-none ${shown ? '' : 'off-trailing'}`}>{top ?? last.current}</div> : null}
+      <div className={`${marketLayerStyle} ${shown ? 'off-leading' : ''}`} inert={shown}>{base}</div>
+      {mounted ? <div className={`${marketLayerStyle} ${shown ? '' : 'off-trailing'}`}>{top ?? last.current}</div> : null}
     </div>
   )
 }

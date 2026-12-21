@@ -1,3 +1,4 @@
+import { iconButtonStyle } from '../../styles/shared'
 import { useState } from 'react'
 import { fill } from '@shared/fill'
 import type { CloudAssistant } from '@shared/network'
@@ -47,7 +48,7 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
               ) : null}
             </VStack>
             <DropdownMenu
-              className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35"
+              className={iconButtonStyle}
               title={tr('More')}
               disabled={disabled}
               items={() => [

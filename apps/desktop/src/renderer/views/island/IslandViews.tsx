@@ -1,3 +1,4 @@
+import { islandAgentSubtitleStyle, islandCardStyle, islandEmptyStyle } from '../../styles/shared'
 import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useRef } from 'react'
 import type { IslandBot, IslandPermission } from '@shared/island'
@@ -13,6 +14,16 @@ import { avatarColor, withAlpha } from '../../lib/theme'
 import type { IslandModel } from './island-model'
 import { useArrivals, useFlip, useSwap } from './island-motion'
 import { AgentRow, AMBER, badgeOf, BigCharacter, GREEN, KeyHint, MiniColumn, moodOf, RED, StateBadge, StatusDot, stepIcon } from './island-parts'
+
+const islandWithMinisStyle = [
+  'island-with-minis tw:flex tw:h-full tw:gap-2.5 tw:gap-0 tw:[&_>_.island-card]:flex-1',
+  'tw:[&_>_.island-card]:min-w-0',
+].join(' ')
+
+const islandAlertStyle = [
+  'island-alert tw:flex tw:items-center tw:gap-6 tw:[padding:0_20px_0_24px]',
+  'tw:[&_.island-agent-name]:[font-size:15px] tw:[&_.island-agent-subtitle]:[font-size:14px]',
+].join(' ')
 
 const veil = (color: string, alpha: number) => `radial-gradient(120% 90% at 50% 130%, ${withAlpha(color, alpha)}, ${withAlpha(color, 0)} 70%)`
 
@@ -73,7 +84,7 @@ export function Overview({ model }: { model: IslandModel }) {
   const steps = focus.steps.length ? focus.steps : [{ title: focus.detail, kind: 'other' }]
   return (
     <div className="island-row-cards tw:flex tw:h-full tw:gap-2.5">
-      <Action className={`island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-focus tw:w-80.5 tw:flex tw:items-center tw:[gap:13px] tw:[padding:0_14px_0_19px] tw:text-left tw:[font:inherit] tw:[&.alone]:w-auto tw:[&.alone]:flex-1 ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
+      <Action className={`${islandCardStyle} island-focus tw:w-80.5 tw:flex tw:items-center tw:[gap:13px] tw:[padding:0_14px_0_19px] tw:text-left tw:[font:inherit] tw:[&.alone]:w-auto tw:[&.alone]:flex-1 ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
         <span key={focus.ref} className={`island-swap-slot tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:inherit] ${swap}`}>
           <BigCharacter bot={focus} size={70} mood={moodOf(focus)} badge={badgeOf(focus)} />
           <span className="island-focus-text tw:flex-1 tw:min-w-0 tw:flex tw:flex-col">
@@ -88,7 +99,7 @@ export function Overview({ model }: { model: IslandModel }) {
         </span>
       </Action>
       {others.length ? (
-        <div ref={pills} className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-pills tw:flex-1 tw:min-w-0 tw:grid tw:[grid-template-columns:repeat(2,_minmax(0,_1fr))] tw:gap-2 tw:[align-content:center] tw:py-0 tw:px-2">
+        <div ref={pills} className={`${islandCardStyle} island-pills tw:flex-1 tw:min-w-0 tw:grid tw:[grid-template-columns:repeat(2,_minmax(0,_1fr))] tw:gap-2 tw:[align-content:center] tw:py-0 tw:px-2`}>
           {others.map((b) => (
             <Action
               key={b.ref}
@@ -115,7 +126,7 @@ export function Empty({ model }: { model: IslandModel }) {
   const tr = useTr()
   const focus = model.focus
   return (
-    <div className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-empty tw:flex tw:items-center tw:gap-7 tw:[padding:0_22px_0_29px] tw:[&_.island-title]:[font-size:16px]">
+    <div className={`${islandCardStyle} ${islandEmptyStyle}`}>
       {focus ? <BigCharacter bot={focus} size={62} mood="idle" badge={null} /> : null}
       <span className="island-empty-text tw:flex-1 tw:min-w-0 tw:flex tw:flex-col tw:[gap:5px]">
         <span className="island-title tw:[font-size:17px] tw:font-bold">{tr('Nothing running right now.')}</span>
@@ -133,8 +144,8 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
   const options = [...card.options].sort((a, b) => optionOrder(a.kind) - optionOrder(b.kind))
   const swap = useSwap(card.entryId)
   return (
-    <div className="island-with-minis tw:flex tw:h-full tw:gap-2.5 tw:gap-0 tw:[&_>_.island-card]:flex-1 tw:[&_>_.island-card]:min-w-0">
-      <div className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-alert tw:flex tw:items-center tw:gap-6 tw:[padding:0_20px_0_24px] tw:[&_.island-agent-name]:[font-size:15px] tw:[&_.island-agent-subtitle]:[font-size:14px]" style={{ background: `${veil(AMBER, 0.42)}, var(--island-card)` }}>
+    <div className={islandWithMinisStyle}>
+      <div className={`${islandCardStyle} ${islandAlertStyle}`} style={{ background: `${veil(AMBER, 0.42)}, var(--island-card)` }}>
         <div key={card.entryId} className={`island-swap-slot tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:inherit] ${swap}`}>
           <BigCharacter bot={card.bot} size={56} mood="needsYou" badge="needsYou" onOpen={() => model.openBot(card.ref)} />
           <div className="island-alert-text tw:flex-1 tw:min-w-0 tw:flex tw:flex-col tw:[gap:9px]">
@@ -162,8 +173,8 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
   const tr = useTr()
   const swap = useSwap(`${failed}:${bot.ref}`)
   return (
-    <div className="island-with-minis tw:flex tw:h-full tw:gap-2.5 tw:gap-0 tw:[&_>_.island-card]:flex-1 tw:[&_>_.island-card]:min-w-0">
-      <div className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-alert tw:flex tw:items-center tw:gap-6 tw:[padding:0_20px_0_24px] tw:[&_.island-agent-name]:[font-size:15px] tw:[&_.island-agent-subtitle]:[font-size:14px]" style={{ background: `${veil(failed ? RED : GREEN, failed ? 0.5 : 0.42)}, var(--island-card)` }}>
+    <div className={islandWithMinisStyle}>
+      <div className={`${islandCardStyle} ${islandAlertStyle}`} style={{ background: `${veil(failed ? RED : GREEN, failed ? 0.5 : 0.42)}, var(--island-card)` }}>
         <div key={`${failed}:${bot.ref}`} className={`island-swap-slot tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:inherit] ${swap}`}>
           <BigCharacter bot={bot} size={58} mood="idle" badge={failed ? 'failed' : 'finished'} onOpen={() => model.openBot(bot.ref)} />
           <div className="island-alert-text tw:flex-1 tw:min-w-0 tw:flex tw:flex-col tw:[gap:9px]">
@@ -199,8 +210,8 @@ export function Message({ model }: { model: IslandModel }) {
   const composition = useCompositionReset(() => model.compositionReset())
   if (!bot) return null
   return (
-    <div className="island-with-minis tw:flex tw:h-full tw:gap-2.5 tw:gap-0 tw:[&_>_.island-card]:flex-1 tw:[&_>_.island-card]:min-w-0">
-      <div className="island-card tw:relative tw:h-full tw:box-border tw:[border-radius:20px] tw:[background:var(--island-card)] tw:overflow-hidden tw:text-text island-message tw:flex tw:items-center tw:gap-5.5 tw:[padding:0_18px_0_20px]">
+    <div className={islandWithMinisStyle}>
+      <div className={`${islandCardStyle} island-message tw:flex tw:items-center tw:gap-5.5 tw:[padding:0_18px_0_20px]`}>
         <span key={bot.ref} className={`island-message-bot tw:block tw:flex-none ${swap}`}>
           <CharacterAvatar customIcon={bot.customIcon} shape={bot.shape} color={bot.color} size={44} mood={moodOf(bot)} dark />
         </span>
@@ -217,7 +228,7 @@ export function Message({ model }: { model: IslandModel }) {
               {bot.name}
               <Icon name="chevron.down" size={8} weight="bold" scaled={false} />
             </Action>
-            <span className="island-agent-subtitle tw:[font-size:13px] tw:text-secondary tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:min-w-0">{`${bot.backend} · ${bot.folder}`}</span>
+            <span className={islandAgentSubtitleStyle}>{`${bot.backend} · ${bot.folder}`}</span>
           </div>
           <EntryForm
             className="island-field tw:flex tw:items-center tw:gap-2 tw:h-10 tw:[border-radius:20px] tw:[background:var(--island-raised)] tw:[padding:0_5px_0_16px] tw:m-0 tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[border:0] tw:[&_input]:outline-none tw:[&_input]:bg-transparent tw:[&_input]:text-text tw:[&_input]:[font:inherit] tw:[&_input]:[font-size:14px] tw:[&_input]:select-text"

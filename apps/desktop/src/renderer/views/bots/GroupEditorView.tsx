@@ -1,3 +1,4 @@
+import { fieldBoxStyle, memberNameStyle, memberRowStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Limit } from '@shared/limits'
@@ -73,16 +74,16 @@ export function GroupEditorView({ group }: { group: Bot }) {
           <VStack>
             <div className="group-section-title tw:[font-size:var(--text-body)] tw:font-semibold tw:text-secondary tw:pb-1">{tr('Members')}</div>
             {picked.map((bot) => (
-              <div key={bot.id} className="member-row tw:flex tw:items-center tw:gap-3.5 tw:[width:calc(100%_+_16px)] tw:min-h-12 tw:[margin:0_-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-m)] tw:text-left tw:[transition:background-color_var(--hover),_transform_var(--press)] tw:[&.removable:hover]:[background:var(--bubble-agent)] tw:[&.removable_>_:last-child:not(.member-open)]:opacity-0 tw:[&.removable_>_:last-child:not(.member-open)]:[transition:opacity_var(--hover)] tw:[&.removable:hover_>_:last-child]:opacity-100 tw:[&.removable:focus-within_>_:last-child]:opacity-100 fade-in">
+              <div key={bot.id} className={`${memberRowStyle} fade-in`}>
                 <BotAvatar bot={bot} size={32} animated={false} />
-                <span className="member-name tw:flex-1 tw:min-w-0 tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis">{bot.name}</span>
+                <span className={memberNameStyle}>{bot.name}</span>
                 <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggle(bot.id)} />
               </div>
             ))}
             {adding ? (
               <>
                 <TextInput
-                  className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)] fade-in group-search tw:my-1.5 tw:mx-0 tw:bg-surface"
+                  className={`${fieldBoxStyle} fade-in group-search tw:my-1.5 tw:mx-0 tw:bg-surface`}
                   autoFocus
                   value={query}
                   placeholder={tr('Search bots')}
@@ -93,19 +94,19 @@ export function GroupEditorView({ group }: { group: Bot }) {
                   }}
                 />
                 {candidates.map((bot) => (
-                  <Action key={bot.id} className="member-row tw:flex tw:items-center tw:gap-3.5 tw:[width:calc(100%_+_16px)] tw:min-h-12 tw:[margin:0_-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-m)] tw:text-left tw:[transition:background-color_var(--hover),_transform_var(--press)] tw:[&.removable:hover]:[background:var(--bubble-agent)] tw:[&.removable_>_:last-child:not(.member-open)]:opacity-0 tw:[&.removable_>_:last-child:not(.member-open)]:[transition:opacity_var(--hover)] tw:[&.removable:hover_>_:last-child]:opacity-100 tw:[&.removable:focus-within_>_:last-child]:opacity-100 press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
+                  <Action key={bot.id} className={`${memberRowStyle} press fade-in`} aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
                     <BotAvatar bot={bot} size={32} animated={false} />
-                    <Text tone="secondary" className="member-name tw:flex-1 tw:min-w-0 tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis">{bot.name}</Text>
+                    <Text tone="secondary" className={memberNameStyle}>{bot.name}</Text>
                     <Icon name="plus.circle" size={18} color="var(--secondary)" />
                   </Action>
                 ))}
               </>
             ) : candidates.length ? (
-              <Action className="member-row tw:flex tw:items-center tw:gap-3.5 tw:[width:calc(100%_+_16px)] tw:min-h-12 tw:[margin:0_-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-m)] tw:text-left tw:[transition:background-color_var(--hover),_transform_var(--press)] tw:[&.removable:hover]:[background:var(--bubble-agent)] tw:[&.removable_>_:last-child:not(.member-open)]:opacity-0 tw:[&.removable_>_:last-child:not(.member-open)]:[transition:opacity_var(--hover)] tw:[&.removable:hover_>_:last-child]:opacity-100 tw:[&.removable:focus-within_>_:last-child]:opacity-100 press" onClick={() => setAdding(true)}>
+              <Action className={`${memberRowStyle} press`} onClick={() => setAdding(true)}>
                 <span className="member-add-icon tw:grid tw:[place-items:center] tw:w-8">
                   <Icon name="plus" size={16} color="var(--secondary)" />
                 </span>
-                <Text tone="secondary" className="member-name tw:flex-1 tw:min-w-0 tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis">{tr(`Add Member`)}</Text>
+                <Text tone="secondary" className={memberNameStyle}>{tr(`Add Member`)}</Text>
               </Action>
             ) : null}
             <Text as="div" size="caption" tone="tertiary" className="group-note tw:[padding:10px_0_0]">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>

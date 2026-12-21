@@ -14,6 +14,16 @@ import { Field } from '../marketplace/pieces'
 import './handoff.css'
 import { useTr } from '../../lib/use-language'
 
+const handoffTextStyle = [
+  'handoff-text tw:m-0 tw:[font-size:var(--text-callout)] tw:text-secondary tw:whitespace-pre-wrap tw:wrap-anywhere',
+  'tw:select-text tw:[line-height:1.45]',
+].join(' ')
+
+const agentSwitchCarriedStyle = [
+  'agent-switch-carried tw:[font-size:var(--text-caption)] tw:py-2.5 tw:px-3 tw:[border-radius:var(--radius-m)]',
+  'tw:[background:var(--bubble-agent)] tw:max-h-80 tw:overflow-auto',
+].join(' ')
+
 
 function Line({ icon, text }: { icon: string; text?: string }) {
   return (
@@ -61,7 +71,7 @@ export function SwitchDivider({ change }: { change: AgentSwitch }) {
       <div className="switch-divider tw:flex tw:items-center tw:gap-3 tw:text-secondary tw:[font-size:var(--text-caption)]">
         {change.carried ? <Action className="switch-divider-toggle tw:min-w-0 tw:inline-flex tw:text-inherit tw:[font:inherit] tw:[background:none] tw:[border:0] tw:p-0 tw:cursor-pointer" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</Action> : line}
       </div>
-      {expanded && change.carried ? <pre className="handoff-text tw:m-0 tw:[font-size:var(--text-callout)] tw:text-secondary tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[line-height:1.45] agent-switch-carried tw:[font-size:var(--text-caption)] tw:py-2.5 tw:px-3 tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)] tw:max-h-80 tw:overflow-auto fade-in">{change.carried}</pre> : null}
+      {expanded && change.carried ? <pre className={`${handoffTextStyle} ${agentSwitchCarriedStyle} fade-in`}>{change.carried}</pre> : null}
     </VStack>
   )
 }
@@ -74,7 +84,7 @@ export function AgentSwitchNotice({ entry, carried }: { entry: Entry; carried: s
     <div className="handoff-folded tw:max-w-155">
       {carried ? (
         <Disclosure expanded={expanded} onToggle={() => setExpanded(!expanded)} label={line}>
-          <pre className="handoff-text tw:m-0 tw:[font-size:var(--text-callout)] tw:text-secondary tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[line-height:1.45] agent-switch-carried tw:[font-size:var(--text-caption)] tw:py-2.5 tw:px-3 tw:[border-radius:var(--radius-m)] tw:[background:var(--bubble-agent)] tw:max-h-80 tw:overflow-auto fade-in">{carried}</pre>
+          <pre className={`${handoffTextStyle} ${agentSwitchCarriedStyle} fade-in`}>{carried}</pre>
         </Disclosure>
       ) : line}
     </div>
@@ -88,7 +98,7 @@ export function HandoffNotice({ entry, card }: { entry: Entry; card: HandoffCard
   const [expanded, setExpanded] = useState(false)
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const carried = <pre className="handoff-text tw:m-0 tw:[font-size:var(--text-callout)] tw:text-secondary tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[line-height:1.45] handoff-carried tw:[font-family:var(--mono,_ui-monospace,_monospace)] tw:max-h-80 tw:overflow-auto">{card.text}</pre>
+  const carried = <pre className={`${handoffTextStyle} handoff-carried tw:[font-family:var(--mono,_ui-monospace,_monospace)] tw:max-h-80 tw:overflow-auto`}>{card.text}</pre>
   if (card.status !== 'draft') {
     return (
       <div className="handoff-folded tw:max-w-155">

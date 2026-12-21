@@ -1,3 +1,4 @@
+import { capsuleActionStyle, fieldBoxStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
@@ -85,8 +86,8 @@ export function LoginProfiles({ backend, title = 'Login profiles', footer = 'A b
           rename={(name) => void rename(profile.id, name)}
         >
           {profile.kind === 'apiKey'
-            ? <Action className="capsule-action tw:[font-size:var(--text-caption)] tw:font-semibold tw:text-text tw:[padding:7px_16px] tw:[background:var(--bubble-agent)] tw:rounded-full tw:whitespace-nowrap tw:flex-none tw:[transition:transform_var(--press),_opacity_var(--press)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85 agent-step-action tw:[padding:7px_14px]" disabled={busy !== null} onClick={() => editKeys(profile.id)}>{tr('Edit keys')}</Action>
-            : profile.signedIn ? null : <Action className="capsule-action tw:[font-size:var(--text-caption)] tw:font-semibold tw:text-text tw:[padding:7px_16px] tw:[background:var(--bubble-agent)] tw:rounded-full tw:whitespace-nowrap tw:flex-none tw:[transition:transform_var(--press),_opacity_var(--press)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85 agent-step-action tw:[padding:7px_14px]" disabled={busy !== null} onClick={() => void start(profile.id)}>{tr('Sign in')}</Action>}
+            ? <Action className={`${capsuleActionStyle} agent-step-action tw:[padding:7px_14px]`} disabled={busy !== null} onClick={() => editKeys(profile.id)}>{tr('Edit keys')}</Action>
+            : profile.signedIn ? null : <Action className={`${capsuleActionStyle} agent-step-action tw:[padding:7px_14px]`} disabled={busy !== null} onClick={() => void start(profile.id)}>{tr('Sign in')}</Action>}
           {busy === profile.id ? <Spinner /> : <IconButton title="Remove login profile" icon="trash" disabled={busy !== null} onClick={() => void remove(profile.id)} />}
         </LoginProfileLine>
       ))}
@@ -137,7 +138,7 @@ function LoginProfileLine({ id, name, label, detail, rename, children }: {
       <VStack as="span" gap={2} grow>
         {editing ? (
           <TextInput
-            className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]"
+            className={fieldBoxStyle}
             autoFocus
             aria-label={tr('Login profile name')}
             placeholder={tr('Login profile name')}

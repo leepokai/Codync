@@ -15,6 +15,11 @@ import googleLogo from '../assets/google.svg'
 import type { SignInProvider } from '@shared/analytics'
 import './account-welcome.css'
 
+const welcomeBubbleStyle = [
+  'welcome-bubble tw:[padding:9px_14px] tw:[border-radius:18px] tw:[&.user]:[background:var(--bubble-user)]',
+  'tw:[&.agent]:[background:var(--bubble-agent)] tw:[&.agent]:[transform-origin:bottom_left]',
+].join(' ')
+
 const deviceName = window.codync.platform === 'darwin' ? 'Mac' : 'computer'
 
 /** Whether the welcome covers the window (`showsWelcome`). `finish`: the first run's choice was made. `back`: make it again, while signed out. */
@@ -191,12 +196,12 @@ function WelcomeChatGlimpse({ shown }: { shown: boolean }) {
   return (
     <VStack gap={10}>
       <HStack align="stretch" justify="flex-end" style={rise}>
-        <Text size="subheadline" tone="text" className="welcome-bubble tw:[padding:9px_14px] tw:[border-radius:18px] tw:[&.user]:[background:var(--bubble-user)] tw:[&.agent]:[background:var(--bubble-agent)] tw:[&.agent]:[transform-origin:bottom_left] user">{tr(`Fix the flaky login test`)}</Text>
+        <Text size="subheadline" tone="text" className={`${welcomeBubbleStyle} user`}>{tr(`Fix the flaky login test`)}</Text>
       </HStack>
       <HStack align="flex-end" gap={8} style={rise}>
         <CharacterAvatar shape="blob" color="blue" size={28} mood={replied ? 'idle' : 'working'} />
         {replied ? (
-          <Text size="subheadline" tone="text" className="welcome-bubble tw:[padding:9px_14px] tw:[border-radius:18px] tw:[&.user]:[background:var(--bubble-user)] tw:[&.agent]:[background:var(--bubble-agent)] tw:[&.agent]:[transform-origin:bottom_left] agent">
+          <Text size="subheadline" tone="text" className={`${welcomeBubbleStyle} agent`}>
             {tr(`Done. It raced the session refresh; tests pass on fix/login.`)}
           </Text>
         ) : (

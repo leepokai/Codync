@@ -1,3 +1,4 @@
+import { settingsCardStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import { useCallback, useState } from 'react'
 import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
@@ -371,7 +372,7 @@ function AccountComputerRow({ computer, olderCopy, onRemove }: { computer: Cloud
   const tr = useTr()
   const status = accountComputerStatus(computer, olderCopy)
   return (
-    <div className="settings-card tw:p-4 tw:w-full tw:bg-surface tw:[border-radius:var(--radius-l)] tw:mb-2 tw:flex tw:flex-col tw:gap-2 settings-appear">
+    <div className={`${settingsCardStyle} settings-appear`}>
       <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
         <span className={olderCopy ? 'settings-off tw:opacity-40' : undefined}>
           <ComputerBadge computer={{ id: computer.computerId, name: computer.name, signKey: computer.signKey, urls: [], device: computer.device ?? null }} size={22} />

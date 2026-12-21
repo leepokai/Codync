@@ -1,3 +1,4 @@
+import { decisionOptionStyle, disclosureChevronStyle, permissionCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
@@ -13,6 +14,30 @@ import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permi
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
+
+const approvalCardStyle = [
+  'approval-card tw:[&_.permission-card-title.selectable]:mt-1 tw:[&_.permission-card-title.selectable]:py-2',
+  'tw:[&_.permission-card-title.selectable]:px-2.5 tw:[&_.permission-card-title.selectable]:[line-height:1.45]',
+  'tw:[&_.permission-card-title.selectable]:[border-radius:var(--radius-s)]',
+  'tw:[&_.permission-card-title.selectable]:bg-field tw:[&_.permission-card-title]:wrap-anywhere',
+].join(' ')
+
+const codeBoxStyle = [
+  'code-box tw:[background:var(--code-background)] tw:[border-radius:8px] tw:overflow-auto tw:max-h-60',
+  'tw:[&.diff-box]:max-h-65',
+].join(' ')
+
+const codeBoxTextStyle = [
+  'code-box-text tw:m-0 tw:p-2 tw:[font-family:var(--mono)] tw:[font-size:calc(10px_*_var(--scale))] tw:text-text',
+  'tw:[width:max-content]',
+].join(' ')
+
+const requestLineStyle = [
+  'request-line tw:flex tw:items-center tw:gap-2 tw:[width:fit-content] tw:[max-width:calc(100%_+_16px)] tw:min-h-7',
+  'tw:[margin-inline:-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start',
+  'tw:[transition:background-color_var(--hover)] tw:hover:bg-field tw:[&_>_*]:flex-none',
+  'tw:[&_>_.truncate]:[flex:0_1_auto] tw:[&_>_.truncate]:min-w-0 tw:[&:focus:not(:focus-visible)]:outline-none',
+].join(' ')
 
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -117,7 +142,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const hasMore = !!command || (!params && !!detail) || !!d.diffs?.length || extraParams > 0
   return (
     <div className="agent-inset tw:pr-10">
-      <VStack gap={12} className="permission-card tw:[width:fit-content] tw:[min-width:min(100%,_300px)] tw:[max-width:min(100%,_420px)] tw:p-3.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-xl)] tw:[&.decision-card]:w-full tw:[&.approval-card]:w-full approval-card tw:[&_.permission-card-title.selectable]:mt-1 tw:[&_.permission-card-title.selectable]:py-2 tw:[&_.permission-card-title.selectable]:px-2.5 tw:[&_.permission-card-title.selectable]:[line-height:1.45] tw:[&_.permission-card-title.selectable]:[border-radius:var(--radius-s)] tw:[&_.permission-card-title.selectable]:bg-field tw:[&_.permission-card-title]:wrap-anywhere">
+      <VStack gap={12} className={`${permissionCardStyle} ${approvalCardStyle}`}>
         <VStack gap={8}>
           {/* What asks (its kind, or the server a tool comes from), then the request itself, then where it runs. */}
           <HStack gap={6}>
@@ -135,7 +160,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
               {hasMore ? (
                 <Action className="approval-card-details tw:flex-none tw:inline-flex tw:items-center tw:gap-1 tw:[margin:-3px_-6px] tw:[padding:3px_6px] tw:[border-radius:var(--radius-xs)] tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.06)] tw:[&:focus:not(:focus-visible)]:outline-none" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
                   <Text size="caption" weight="medium" tone="secondary">{hiddenParams > 0 ? `${tr('Details')} · ${hiddenParams}` : tr('Details')}</Text>
-                  <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+                  <span className={`${disclosureChevronStyle} ${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
                 </Action>
               ) : null}
             </HStack>
@@ -166,7 +191,7 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
   const d = entry.data
   return (
     <div className="agent-inset tw:pr-10">
-      <VStack gap={12} className="permission-card tw:[width:fit-content] tw:[min-width:min(100%,_300px)] tw:[max-width:min(100%,_420px)] tw:p-3.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-xl)] tw:[&.decision-card]:w-full tw:[&.approval-card]:w-full approval-card tw:[&_.permission-card-title.selectable]:mt-1 tw:[&_.permission-card-title.selectable]:py-2 tw:[&_.permission-card-title.selectable]:px-2.5 tw:[&_.permission-card-title.selectable]:[line-height:1.45] tw:[&_.permission-card-title.selectable]:[border-radius:var(--radius-s)] tw:[&_.permission-card-title.selectable]:bg-field tw:[&_.permission-card-title]:wrap-anywhere">
+      <VStack gap={12} className={`${permissionCardStyle} ${approvalCardStyle}`}>
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="desktopcomputer" size={12} color="var(--secondary)" />
@@ -192,7 +217,7 @@ function NetworkCard({ entry, network, hostName, answering, respond }: {
   const tr = useTr()
   return (
     <div className="agent-inset tw:pr-10">
-      <VStack gap={12} className="permission-card tw:[width:fit-content] tw:[min-width:min(100%,_300px)] tw:[max-width:min(100%,_420px)] tw:p-3.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-xl)] tw:[&.decision-card]:w-full tw:[&.approval-card]:w-full approval-card tw:[&_.permission-card-title.selectable]:mt-1 tw:[&_.permission-card-title.selectable]:py-2 tw:[&_.permission-card-title.selectable]:px-2.5 tw:[&_.permission-card-title.selectable]:[line-height:1.45] tw:[&_.permission-card-title.selectable]:[border-radius:var(--radius-s)] tw:[&_.permission-card-title.selectable]:bg-field tw:[&_.permission-card-title]:wrap-anywhere">
+      <VStack gap={12} className={`${permissionCardStyle} ${approvalCardStyle}`}>
         <VStack gap={8}>
           <HStack gap={6}>
             <Icon name="globe" size={12} color="var(--secondary)" />
@@ -224,7 +249,7 @@ function AnswerRows({ options, answering, respond, label }: {
       {options.map((o, i) => (
         <Action
           key={o.optionId}
-          className={answering === null || answering === o.optionId ? 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 approval-answer' : 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 approval-answer dimmed'}
+          className={answering === null || answering === o.optionId ? `${decisionOptionStyle} approval-answer` : `${decisionOptionStyle} approval-answer dimmed`}
           disabled={answering !== null}
           onClick={() => respond(o.optionId)}
         >
@@ -257,8 +282,8 @@ function outcome(entry: Entry) {
 
 export function CodeBox({ text }: { text: string }) {
   return (
-    <div className="code-box tw:[background:var(--code-background)] tw:[border-radius:8px] tw:overflow-auto tw:max-h-60 tw:[&.diff-box]:max-h-65">
-      <pre className="selectable code-box-text tw:m-0 tw:p-2 tw:[font-family:var(--mono)] tw:[font-size:calc(10px_*_var(--scale))] tw:text-text tw:[width:max-content]">{text}</pre>
+    <div className={codeBoxStyle}>
+      <pre className={`selectable ${codeBoxTextStyle}`}>{text}</pre>
     </div>
   )
 }
@@ -273,8 +298,8 @@ export function DiffView({ diff }: { diff: FileDiff }) {
         <Text tone="added">+{diff.added}</Text>
         <Text tone="removed">−{diff.removed}</Text>
       </HStack>
-      <div className="code-box tw:[background:var(--code-background)] tw:[border-radius:8px] tw:overflow-auto tw:max-h-60 tw:[&.diff-box]:max-h-65 diff-box">
-        <div className="code-box-text tw:m-0 tw:p-2 tw:[font-family:var(--mono)] tw:[font-size:calc(10px_*_var(--scale))] tw:text-text tw:[width:max-content]">
+      <div className={`${codeBoxStyle} diff-box`}>
+        <div className={codeBoxTextStyle}>
           {lines.map((line, i) => (
             <Text as="div" key={i} tone={line.startsWith('+') ? 'added' : line.startsWith('-') ? 'removed' : 'secondary'} className="diff-line tw:whitespace-pre">
               {line || ' '}
@@ -291,11 +316,11 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
   return (
-    <Action className="request-line tw:flex tw:items-center tw:gap-2 tw:[width:fit-content] tw:[max-width:calc(100%_+_16px)] tw:min-h-7 tw:[margin-inline:-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background-color_var(--hover)] tw:hover:bg-field tw:[&_>_*]:flex-none tw:[&_>_.truncate]:[flex:0_1_auto] tw:[&_>_.truncate]:min-w-0 tw:[&:focus:not(:focus-visible)]:outline-none" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <Action className={requestLineStyle} aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
       <Text size="caption" tone="tertiary" className="request-line-end tw:pl-1">{end}</Text>
-      <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+      <span className={`${disclosureChevronStyle} ${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
     </Action>
   )
 }
@@ -312,12 +337,12 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
   return (
     <div className="agent-inset tw:pr-10">
-      <Action className="request-line tw:flex tw:items-center tw:gap-2 tw:[width:fit-content] tw:[max-width:calc(100%_+_16px)] tw:min-h-7 tw:[margin-inline:-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background-color_var(--hover)] tw:hover:bg-field tw:[&_>_*]:flex-none tw:[&_>_.truncate]:[flex:0_1_auto] tw:[&_>_.truncate]:min-w-0 tw:[&:focus:not(:focus-visible)]:outline-none" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action className={requestLineStyle} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
         <Text size="caption" tone="tertiary" className="request-line-end tw:pl-1">{outcome(entries[0])}</Text>
-        <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
+        <span className={`${disclosureChevronStyle} ${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
       </Action>
       <Reveal show={open}>
         <div className="request-run-list tw:[padding:2px_0_0_20px] tw:[&_.chat-row]:pt-0 tw:[&_.chat-row.group-start]:pt-0 tw:[&_.request-line]:min-h-6 tw:[&_.request-line]:py-0.5 tw:[&_.agent-inset]:pr-0 tw:[&_.request-line-end]:hidden">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>

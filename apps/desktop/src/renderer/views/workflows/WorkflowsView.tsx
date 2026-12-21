@@ -1,3 +1,4 @@
+import { workflowEmptyStyle, workflowInputStyle, workflowViewportStyle } from '../../styles/shared'
 import { TextArea, TextInput } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -398,8 +399,8 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
           onStopStep={(stepId) => void haltStep(stepId)}
           onChrome={setChrome}
         />
-      ) : selected ? <div className="workflow-viewport tw:relative tw:flex-1 tw:min-h-0 tw:overflow-hidden tw:bg-surface tw:[background-image:radial-gradient(circle,_rgba(var(--text-rgb),_0.16)_1px,_transparent_1px)] tw:[background-position:var(--workflow-x)_var(--workflow-y)] tw:[background-size:var(--workflow-grid)_var(--workflow-grid)] tw:outline-none" /> : (
-        <div className="workflow-empty tw:absolute tw:inset-0 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-3 tw:pointer-events-none tw:[&_>_*]:pointer-events-auto">
+      ) : selected ? <div className={workflowViewportStyle} /> : (
+        <div className={workflowEmptyStyle}>
           <VStack gap={8} align="center">
             {notice ? <Text tone="secondary">{notice}</Text> : null}
             {store.workflows.length === 0 ? <Text weight="semibold">{tr('No workflows yet')}</Text> : null}
@@ -425,11 +426,11 @@ export function WorkflowsView({ focus, onFocused, shown: lastShown, onShown, ros
         </div>
       ) : null}
       <Dialog open={renaming} title="Rename" actions={[{ title: 'Rename', action: () => void rename() }]} onClose={() => setRenaming(false)}>
-        <TextInput className="workflow-input tw:w-full tw:min-w-0 tw:m-0 tw:p-2 tw:[border:none] tw:[border-radius:var(--radius-s)] tw:bg-field tw:text-text tw:[font:inherit] tw:[resize:vertical]" data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
+        <TextInput className={workflowInputStyle} data-autofocus aria-label={tr('Name')} value={name} onChange={(event) => setName(event.target.value)} />
       </Dialog>
       <Dialog open={confirmDelete} title="Delete workflow" actions={[{ title: 'Delete workflow', destructive: true, action: () => void remove() }]} onClose={() => setConfirmDelete(false)} />
       <Dialog open={scriptOpen} cardClassName="workflow-script-dialog" title={tr('Script')} actions={[{ title: 'Save', action: () => void saveScript() }]} onClose={() => setScriptOpen(false)}>
-        <TextArea className="workflow-input tw:w-full tw:min-w-0 tw:m-0 tw:p-2 tw:[border:none] tw:[border-radius:var(--radius-s)] tw:bg-field tw:text-text tw:[font:inherit] tw:[resize:vertical] workflow-script tw:min-h-90 tw:[height:min(62vh,_640px)] tw:[font-family:ui-monospace,_SFMono-Regular,_Menlo,_Consolas,_monospace] tw:[font-size:13px] tw:[line-height:1.5]" aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
+        <TextArea className={`${workflowInputStyle} workflow-script tw:min-h-90 tw:[height:min(62vh,_640px)] tw:[font-family:ui-monospace,_SFMono-Regular,_Menlo,_Consolas,_monospace] tw:[font-size:13px] tw:[line-height:1.5]`} aria-label={tr('Script')} value={scriptText} onChange={(event) => { scriptDirty.current = true; setScriptText(event.target.value) }} />
       </Dialog>
     </div>
       <ChatSidePanel open={chatting} filled={!chatPanel.beside} width={chatPanel.width} max={chatPanel.max} onResize={(w) => setChatWidth(chatPanel.dragged(w))}>

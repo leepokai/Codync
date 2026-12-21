@@ -1,3 +1,4 @@
+import { requestCardStyle } from '../../styles/shared'
 import type { Entry } from '@shared/models'
 import { Button, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -17,7 +18,7 @@ export function FolderTrustCard({ entry, request }: { entry: Entry; request: Con
   const busy = store.answering.has(entry.id)
 
   return (
-    <VStack gap={12} className="request-card tw:w-full tw:max-w-100 tw:box-border tw:self-start tw:py-3.5 tw:px-4 tw:[border:1px_solid_var(--border)] tw:[border-radius:20px] tw:[&_.market-field]:[padding:7px_12px] tw:[&_.market-field]:[border-radius:var(--radius-s)] tw:[&_.market-field]:[background:var(--bubble-agent)] tw:[&_.market-field]:box-border">
+    <VStack gap={12} className={requestCardStyle}>
       <HStack gap={14}>
         <AgentTile registry={backend?.registry ?? request.backend} icon={26} tile={46} radius={12} />
         <VStack gap={2} grow>

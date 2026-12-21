@@ -1,3 +1,4 @@
+import { threadOptionStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import { isPlan, PLAN_HOLD, PLAN_READ_ONLY, planLinks } from '@shared/plans'
@@ -7,6 +8,11 @@ import { Icon } from '../../components/Icon'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
+
+const threadPlanLineStyle = [
+  'thread-plan-line tw:max-w-full tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-s)]',
+  'tw:disabled:cursor-default',
+].join(' ')
 
 /**
  * Under a thread's title: on a plan thread, `Planning · read only`, which explains on a click that the OS sandbox holds
@@ -25,7 +31,7 @@ export function PlanLines({ task, work, open }: { task: WorkTask; work: readonly
     <VStack gap={4} align="center" className="thread-plan-lines">
       {plan ? (
         <>
-          <Action className="thread-option tw:[flex:0_1_auto] tw:min-w-0 tw:flex tw:items-center tw:gap-1.5 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover)] tw:[&_>_:not(.truncate)]:flex-none thread-plan-line tw:max-w-full tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-s)] tw:disabled:cursor-default" disabled={!held} aria-expanded={held ? explained : undefined} title={held ? tr(PLAN_HOLD) : undefined} onClick={() => setExplained((e) => !e)}>
+          <Action className={`${threadOptionStyle} ${threadPlanLineStyle}`} disabled={!held} aria-expanded={held ? explained : undefined} title={held ? tr(PLAN_HOLD) : undefined} onClick={() => setExplained((e) => !e)}>
             <Icon name="lock" size={10} />
             <Text size="caption" tone="secondary">{tr(PLAN_READ_ONLY)}</Text>
           </Action>
@@ -35,7 +41,7 @@ export function PlanLines({ task, work, open }: { task: WorkTask; work: readonly
         </>
       ) : null}
       {links.map((link) => (
-        <Action key={link.taskId} className="thread-option tw:[flex:0_1_auto] tw:min-w-0 tw:flex tw:items-center tw:gap-1.5 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover)] tw:[&_>_:not(.truncate)]:flex-none thread-plan-line tw:max-w-full tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-s)] tw:disabled:cursor-default" disabled={!open} title={link.text} onClick={() => open?.(link.taskId)}>
+        <Action key={link.taskId} className={`${threadOptionStyle} ${threadPlanLineStyle}`} disabled={!open} title={link.text} onClick={() => open?.(link.taskId)}>
           <Icon name={plan ? 'arrow.triangle.branch' : 'list.bullet.clipboard'} size={10} />
           <Text size="caption" tone="secondary" truncate>{link.text}</Text>
         </Action>

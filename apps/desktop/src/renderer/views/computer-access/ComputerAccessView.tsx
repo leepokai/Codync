@@ -1,3 +1,4 @@
+import { computerAccessStyle } from '../../styles/shared'
 import type { ReactNode } from 'react'
 import { Button, CardForm, CardSection, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -22,7 +23,7 @@ export function ComputerAccessView({ onContinue }: { onContinue?: (ready: boolea
     ? Number(screen?.capture === true) + Number(screen?.input === true)
     : Number(screen?.computerUse === true) - Number(helperReady) + Number(helperReady && screen?.capture === true))
   return (
-    <section className="computer-access tw:overflow-auto tw:w-full tw:[&_.computer-access-lead]:[font-size:var(--text-body)] tw:[&_.computer-access-lead]:[max-width:60ch] tw:[&_.computer-access-lead]:py-0 tw:[&_.computer-access-lead]:px-0.5 tw:[&_.computer-access-lead]:mb-4 tw:[&_p]:text-secondary tw:[&_p]:[font-size:var(--text-callout)] tw:[&_p]:[line-height:1.6] tw:[&_p]:m-0 tw:[&_p]:[text-wrap:pretty] tw:[&_h2]:[font-size:var(--text-body)] tw:[&_h2]:[line-height:28px] tw:[&_h2]:font-semibold tw:[&_h2]:m-0 tw:[&_h2]:[transition:color_var(--fade)] tw:[&_.styled-button]:min-h-7.5 tw:[&_.styled-button]:[font-size:var(--text-caption)] tw:[&_.styled-button]:py-1.5 tw:[&_.styled-button]:px-3 tw:[&_.styled-button:focus-visible]:[outline:2px_solid_var(--text)] tw:[&_.styled-button:focus-visible]:[outline-offset:3px] tw:[&_.computer-access-inline-note]:[flex-basis:100%] tw:[&_.computer-access-inline-note]:[font-size:var(--text-caption)] tw:[&_.computer-access-inline-note]:mb-0.5 tw:[&_.card-section-footer_p]:[font-size:var(--text-caption)] tw:[&_.card-section-footer_p]:[line-height:1.4]" aria-label={tr('Computer access setup')}>
+    <section className={computerAccessStyle} aria-label={tr('Computer access setup')}>
       <CardForm>
         <header className="computer-access-header tw:[&_>_:last-child]:mb-0">
           <p className="computer-access-lead">{tr(windows ? 'Let a bot work in your apps. You choose which bots can use this computer.' : 'Work in your apps with a bot, or access your screen from your phone. You choose which bots can use this computer.')}</p>

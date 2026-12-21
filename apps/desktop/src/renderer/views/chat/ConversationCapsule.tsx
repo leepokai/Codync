@@ -14,6 +14,12 @@ import { useStore } from '../../store/context'
 import { OpenConversation } from './DetailsPanel'
 import { capsule } from './conversation-state'
 
+const conversationCapsuleStyle = [
+  'conversation-capsule tw:flex tw:items-center tw:gap-1.5 tw:max-w-full tw:h-7 tw:py-0 tw:px-2.5 tw:rounded-full',
+  'tw:bg-field tw:text-secondary tw:whitespace-nowrap tw:[&:hover:enabled]:[background:rgba(var(--text-rgb),_0.08)]',
+  'tw:[&.failed]:text-danger',
+].join(' ')
+
 /** A conversation in a chat or a thread that is one of its sides (`botId`), from the run of its notices there: who it
  * is with, the level held there and how it stands, never what was said. Opens it. What it settled on goes under it. */
 export function ConversationCapsule({ botId, entries }: { botId: string; entries: Entry[] }) {
@@ -28,7 +34,7 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   return (
     <VStack align="center" gap={6} className="conversation-settled tw:max-w-full tw:my-0 tw:mx-auto tw:py-1.5 tw:px-0">
       <Action
-        className={failed ? 'press conversation-capsule tw:flex tw:items-center tw:gap-1.5 tw:max-w-full tw:h-7 tw:py-0 tw:px-2.5 tw:rounded-full tw:bg-field tw:text-secondary tw:whitespace-nowrap tw:[&:hover:enabled]:[background:rgba(var(--text-rgb),_0.08)] tw:[&.failed]:text-danger failed' : 'press conversation-capsule tw:flex tw:items-center tw:gap-1.5 tw:max-w-full tw:h-7 tw:py-0 tw:px-2.5 tw:rounded-full tw:bg-field tw:text-secondary tw:whitespace-nowrap tw:[&:hover:enabled]:[background:rgba(var(--text-rgb),_0.08)] tw:[&.failed]:text-danger'}
+        className={failed ? `press ${conversationCapsuleStyle} failed` : `press ${conversationCapsuleStyle}`}
         title={tr('Open conversation')}
         disabled={!conversation}
         onClick={() => {

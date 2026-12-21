@@ -1,3 +1,4 @@
+import { bubbleStyle, messageBodyStyle, messageStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { callConversation, withCallEntries, type CallMessage } from '@shared/calls'
 import type { Entry } from '@shared/models'
@@ -95,8 +96,8 @@ function CallMessageRow({ message }: { message: CallMessage }) {
   switch (message.speaker) {
     case 'user':
       return (
-        <div className="message tw:flex tw:flex-col tw:w-full tw:[&.user]:items-end tw:[&.user]:pl-14 tw:[&.agent]:items-start tw:[&.user_.message-body]:items-end tw:[&.user_.message-body]:ml-22 tw:[&.user_.message-body]:[max-width:calc(100%_-_88px)] tw:[&.agent_.message-body]:items-start tw:[&.agent_.message-body]:[max-width:var(--agent-bubble-max)] tw:[&.agent_.message-body]:mr-22 tw:[&_>_.thread-line]:[padding:3px_2px_0] user">
-          <div className="message-body tw:relative tw:flex tw:flex-col tw:gap-1 tw:min-w-0 tw:max-w-full tw:[&:hover_.work-thread-mine-actions]:opacity-100 tw:[&:hover_.work-thread-mine-actions]:pointer-events-auto"><Bubble className="bubble tw:py-2.5 tw:px-4 tw:[border-radius:var(--radius-xl)] tw:max-w-full tw:min-w-0 tw:[&.user]:bg-chat-user tw:[&.user]:text-text tw:[&.user]:[font-size:var(--conversation)] tw:[&.user]:[line-height:1.5] tw:[&.user]:whitespace-pre-wrap tw:[&.user]:wrap-anywhere tw:[&.agent]:px-0 tw:[&.agent]:bg-chat-agent user selectable" items={copy}><Text>{message.text}</Text></Bubble></div>
+        <div className={`${messageStyle} user`}>
+          <div className={messageBodyStyle}><Bubble className={`${bubbleStyle} user selectable`} items={copy}><Text>{message.text}</Text></Bubble></div>
         </div>
       )
     case 'voice':
@@ -105,8 +106,8 @@ function CallMessageRow({ message }: { message: CallMessage }) {
       return <Text as="div" size="footnote" tone="secondary" className="selectable">↳ {message.text}</Text>
     case 'bot':
       return (
-        <div className="message tw:flex tw:flex-col tw:w-full tw:[&.user]:items-end tw:[&.user]:pl-14 tw:[&.agent]:items-start tw:[&.user_.message-body]:items-end tw:[&.user_.message-body]:ml-22 tw:[&.user_.message-body]:[max-width:calc(100%_-_88px)] tw:[&.agent_.message-body]:items-start tw:[&.agent_.message-body]:[max-width:var(--agent-bubble-max)] tw:[&.agent_.message-body]:mr-22 tw:[&_>_.thread-line]:[padding:3px_2px_0] agent">
-          <div className="message-body tw:relative tw:flex tw:flex-col tw:gap-1 tw:min-w-0 tw:max-w-full tw:[&:hover_.work-thread-mine-actions]:opacity-100 tw:[&:hover_.work-thread-mine-actions]:pointer-events-auto"><Bubble className="bubble tw:py-2.5 tw:px-4 tw:[border-radius:var(--radius-xl)] tw:max-w-full tw:min-w-0 tw:[&.user]:bg-chat-user tw:[&.user]:text-text tw:[&.user]:[font-size:var(--conversation)] tw:[&.user]:[line-height:1.5] tw:[&.user]:whitespace-pre-wrap tw:[&.user]:wrap-anywhere tw:[&.agent]:px-0 tw:[&.agent]:bg-chat-agent agent selectable" items={copy}><MarkdownText text={message.text} /></Bubble></div>
+        <div className={`${messageStyle} agent`}>
+          <div className={messageBodyStyle}><Bubble className={`${bubbleStyle} agent selectable`} items={copy}><MarkdownText text={message.text} /></Bubble></div>
         </div>
       )
   }

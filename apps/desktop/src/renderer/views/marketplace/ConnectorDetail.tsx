@@ -1,3 +1,4 @@
+import { connectorActionStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, ChoiceList, Reveal, Spinner } from '../../components/Controls'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
@@ -168,7 +169,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
           </VStack>
         </Reveal>
       </CardForm>
-      <HStack justify="center" className="connector-action tw:[padding:12px_20px_20px] tw:[&_.styled-button]:min-w-40 tw:[&_.styled-button]:[min-height:calc(40px_*_var(--scale))]">
+      <HStack justify="center" className={connectorActionStyle}>
         {disconnects ? (
           <Button kind="secondary" disabled={busy !== null} onClick={() => setDisconnecting(true)}>Disconnect</Button>
         ) : (

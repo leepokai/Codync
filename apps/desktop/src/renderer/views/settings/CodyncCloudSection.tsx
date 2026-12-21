@@ -1,3 +1,4 @@
+import { iconButtonStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { BetaTag, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -128,7 +129,7 @@ function MachineRow({ machine, model, ask }: { machine: CloudMachine; model: Clo
         <Spinner />
       ) : (
         <DropdownMenu
-          className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 cloud-machine-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]"
+          className={`${iconButtonStyle} cloud-machine-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]`}
           title={tr('More')}
           disabled={model.busy !== null}
           items={() =>

@@ -1,3 +1,4 @@
+import { computerRosterChevronStyle, computerRosterContentStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import { useRef, type ReactNode } from 'react'
 import { Icon } from '../components/Icon'
@@ -10,6 +11,11 @@ import { useSlide } from '../lib/slide'
 import type { pointerDrag } from '../lib/pointer-drag'
 import { useTr } from '../lib/use-language'
 import './computer-roster.css'
+
+const rosterLabelStyle = [
+  'roster-label tw:w-full tw:mt-2 tw:[padding:5px_8px] tw:text-secondary tw:[border-radius:var(--radius-s)]',
+  'tw:text-left',
+].join(' ')
 
 interface Props {
   name: string
@@ -40,13 +46,13 @@ export function RosterSection({ name, count, dot, folded, toggle, onContext, dra
           onContext?.(e.clientX, e.clientY)
         }}>
         <HStack gap={5}>
-          <span className={`computer-roster-chevron tw:flex-none tw:flex tw:[transition:transform_var(--layout)] tw:[&.collapsed]:[transform:rotate(-90deg)] ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
+          <span className={`${computerRosterChevronStyle} ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
           <Text size="caption" weight="semibold" truncate grow>{name}</Text>
           <Text size="caption" tone="tertiary" tabular>{count}</Text>
           {folded && dot ? <NotificationDot dot={dot} /> : null}
         </HStack>
       </Action>
-      <div className={`computer-roster-content tw:grid tw:[grid-template-rows:1fr] tw:opacity-100 tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout)] tw:[&.collapsed]:[grid-template-rows:0fr] tw:[&.collapsed]:opacity-0 tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden ${folded ? 'collapsed' : ''}`} inert={folded} aria-hidden={folded}>
+      <div className={`${computerRosterContentStyle} ${folded ? 'collapsed' : ''}`} inert={folded} aria-hidden={folded}>
         <div>{children}</div>
       </div>
     </section>
@@ -58,7 +64,7 @@ export function StatusLabel({ group, count }: { group: BotStatusGroup; count: nu
   const tr = useTr()
   const label = useRef<HTMLDivElement>(null)
   useSlide(label)
-  return <div ref={label} className="roster-label tw:w-full tw:mt-2 tw:[padding:5px_8px] tw:text-secondary tw:[border-radius:var(--radius-s)] tw:text-left" role="heading" aria-level={3}>
+  return <div ref={label} className={rosterLabelStyle} role="heading" aria-level={3}>
     <HStack gap={5}>
       <Text as="span" size="caption" weight="semibold" tone="secondary" grow>{tr(statusGroupTitle(group, 'bots'))}</Text>
       <Text as="span" size="caption" tone="tertiary" tabular>{count}</Text>
@@ -71,7 +77,7 @@ export function RosterLabel({ drag, move }: { drag?: ReturnType<typeof pointerDr
   const tr = useTr()
   const label = useRef<HTMLButtonElement>(null)
   useSlide(label)
-  return <Action ref={label} data-section-heading className="roster-label tw:w-full tw:mt-2 tw:[padding:5px_8px] tw:text-secondary tw:[border-radius:var(--radius-s)] tw:text-left" {...drag} aria-label={tr('Bots')}
+  return <Action ref={label} data-section-heading className={rosterLabelStyle} {...drag} aria-label={tr('Bots')}
     onKeyDown={(e) => {
       if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move?.(e.key === 'ArrowUp' ? -1 : 1) }
     }}>

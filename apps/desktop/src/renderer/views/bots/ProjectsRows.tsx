@@ -1,3 +1,4 @@
+import { choicePickerStyle, fieldBoxStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
@@ -91,7 +92,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
           </HStack>
         ))}
         <HStack gap={8}>
-          <TextInput className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
+          <TextInput className={fieldBoxStyle} autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
@@ -114,7 +115,7 @@ export function WorktreeModeRow({ draft, bot, onChange }: { draft: BotDraft; bot
     <ValueRow label="Worktree mode" detail={chosen.detail}>
       <DropdownMenu
         title={tr(chosen.label)}
-        className="choice-picker tw:inline-flex tw:items-center tw:gap-1.5 tw:[font-size:var(--text-callout)] tw:text-text tw:[padding:5px_9px] tw:[border-radius:var(--radius-s)] tw:max-w-full tw:[&.outlined]:[box-shadow:inset_0_0_0_1px_var(--border)] tw:[&.fits]:w-full outlined"
+        className={`${choicePickerStyle} outlined`}
         items={() => WORKTREE_MODES.map((m) => ({
           title: m.label, detail: m.detail, selected: m.id === selection, action: () => onChange((d) => ({ ...d, worktreeMode: m.id })),
         }))}

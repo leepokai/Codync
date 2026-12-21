@@ -1,3 +1,4 @@
+import { iconButtonStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CardForm, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
@@ -11,6 +12,8 @@ import { fill } from '@shared/fill'
 import { useTr } from '../../lib/use-language'
 import type { CloudComputerModel } from '../../store/cloud-computer'
 import { CloudKeyContent } from './CloudKeySheet'
+
+const cloudProviderMenuStyle = 'cloud-provider-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]'
 
 /** Where New cloud computer is: picking the provider, then its key (when it has none that works), then the name; a
  * later step's provider by its id, read from the model so a key saved meanwhile shows. */
@@ -88,10 +91,10 @@ function ProviderRow({ provider, model, pick, openKey }: { provider: CloudProvid
         </VStack>
       </Action>
       {model.busy === `removeKey:${provider.provider}` ? (
-        <span className="cloud-provider-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]"><Spinner /></span>
+        <span className={cloudProviderMenuStyle}><Spinner /></span>
       ) : isReady(provider) ? (
         <DropdownMenu
-          className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 cloud-provider-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]"
+          className={`${iconButtonStyle} ${cloudProviderMenuStyle}`}
           title={tr('More')}
           disabled={model.busy !== null}
           items={() => [

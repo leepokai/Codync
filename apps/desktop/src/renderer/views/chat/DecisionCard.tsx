@@ -1,3 +1,4 @@
+import { decisionOptionStyle, permissionCardStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import type { DecisionStatus, Entry } from '@shared/models'
@@ -34,7 +35,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
   return (
     // The task's row on the bot's Details finds its card by this.
     <div className="agent-inset tw:pr-10">
-      <VStack gap={12} className="permission-card tw:[width:fit-content] tw:[min-width:min(100%,_300px)] tw:[max-width:min(100%,_420px)] tw:p-3.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-xl)] tw:[&.decision-card]:w-full tw:[&.approval-card]:w-full decision-card">
+      <VStack gap={12} className={`${permissionCardStyle} decision-card`}>
         <HStack gap={8} align="flex-start">
           <div className="decision-card-question-box tw:flex-1 tw:min-w-0 tw:overflow-hidden tw:[transition:max-height_var(--layout)]" style={{ maxHeight: height ?? undefined }} onTransitionEnd={settle}>
             <Text ref={question} as="div" size="headline" weight="semibold" tone="text" lines={expanded ? undefined : 4} className="selectable permission-card-title tw:wrap-anywhere decision-card-question tw:whitespace-pre-wrap">
@@ -51,7 +52,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
             {choices.map((choice, i) => (
               <Action
                 key={`${i}-${choice}`}
-                className={answering === null || answering === choice ? 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40' : 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 dimmed'}
+                className={answering === null || answering === choice ? decisionOptionStyle : `${decisionOptionStyle} dimmed`}
                 disabled={answering !== null}
                 onClick={() => respond(choice)}
               >
@@ -99,7 +100,7 @@ function OwnAnswer({ disabled, reply }: { disabled: boolean; reply: (text: strin
   }
   const prompt = trNow('Something else')
   return (
-    <div className={disabled ? 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)] dimmed' : 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)]'}>
+    <div className={disabled ? `${decisionOptionStyle} decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)] dimmed` : `${decisionOptionStyle} decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)]`}>
       <OptionBadge><Icon name="pencil" size={11} /></OptionBadge>
       <TextInput
         value={text}

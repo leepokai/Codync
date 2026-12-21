@@ -1,3 +1,4 @@
+import { settingsCardStyle, settingsCodeStyle } from '../../styles/shared'
 import { SSH_LINGER_COMMAND, isWindowsShell, type SSHProfile, type SSHStatus } from '@shared/ssh'
 import { Button, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -35,7 +36,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
   const problem = status.kind === 'retrying' || status.kind === 'failed' || status.kind === 'notInstalled'
   const active = status.kind === 'connected' || status.kind === 'connecting' || status.kind === 'retrying' || status.kind === 'installing'
   return (
-    <div className="settings-card tw:p-4 tw:w-full tw:bg-surface tw:[border-radius:var(--radius-l)] tw:mb-2 tw:flex tw:flex-col tw:gap-2 settings-appear">
+    <div className={`${settingsCardStyle} settings-appear`}>
       <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
         <IconSlot width={22} tone="secondary">
           <Icon name="terminal" size={13} />
@@ -73,7 +74,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
       <Reveal show={status.kind === 'notInstalled' && !dev && !windows}>
         <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
           {status.kind === 'notInstalled' && status.failure?.output ? (
-            <span className="settings-code tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:p-1.5 tw:flex-1 tw:min-w-0 tw:[background:var(--code-background)] tw:[border-radius:var(--radius-xs)] settings-output tw:whitespace-pre-wrap tw:wrap-anywhere selectable">{status.failure.output}</span>
+            <span className={`${settingsCodeStyle} settings-output tw:whitespace-pre-wrap tw:wrap-anywhere selectable`}>{status.failure.output}</span>
           ) : <Spacer />}
           <Button onClick={() => ssh.install(profile.id)}>Install</Button>
         </HStack>
@@ -82,7 +83,7 @@ export function SSHRow({ profile, status, edit, attached = true }: { profile: SS
         <VStack gap={6}>
           <Text size="caption" tone="secondary">{named('To keep codync-host running on {name} after you log out, run this there:')}</Text>
           <HStack gap={6}>
-            <span className="settings-code tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:p-1.5 tw:flex-1 tw:min-w-0 tw:[background:var(--code-background)] tw:[border-radius:var(--radius-xs)] selectable">{SSH_LINGER_COMMAND}</span>
+            <span className={`${settingsCodeStyle} selectable`}>{SSH_LINGER_COMMAND}</span>
             <IconButton title="Copy command" icon="doc.on.doc" onClick={() => { analytics.track({ event: 'link_opened', link: 'install_command' }); window.codync.app.copy(SSH_LINGER_COMMAND) }} />
           </HStack>
         </VStack>

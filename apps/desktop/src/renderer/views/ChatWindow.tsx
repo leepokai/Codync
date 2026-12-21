@@ -74,6 +74,12 @@ import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
 
+const rosterStyle = [
+  'roster tw:flex-1 tw:overflow-y-auto tw:py-0 tw:px-2.5 tw:flex tw:flex-col tw:gap-0.5 tw:outline-none tw:relative',
+  'tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:-2px] tw:pt-13.5',
+  'tw:[scroll-padding-top:54px] tw:pb-3.5 tw:[scroll-timeline:--roster_block]',
+].join(' ')
+
 
 /** Opens the bot the tray or a notification names (`computerId/botId`). */
 function openRef(app: AppModel, key: string) {
@@ -654,7 +660,7 @@ function ChatSplitView() {
                 {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
               </div>
               {page === 'bots' ? (
-                <div className="roster tw:flex-1 tw:overflow-y-auto tw:py-0 tw:px-2.5 tw:flex tw:flex-col tw:gap-0.5 tw:outline-none tw:relative tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:-2px] tw:pt-13.5 tw:[scroll-padding-top:54px] tw:pb-3.5 tw:[scroll-timeline:--roster_block]" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
+                <div className={rosterStyle} ref={listRef} tabIndex={0} onKeyDown={onListKey}>
                   <BotRoster roster={roster}
                     onContext={(bot, store, x, y) => setContext({ items: botActions(bot, store), x, y })}
                     onSectionContext={(section, store, x, y) => {
@@ -671,11 +677,11 @@ function ChatSplitView() {
                   ) : null}
                 </div>
               ) : page === 'workflows' ? (
-                <div className="roster tw:flex-1 tw:overflow-y-auto tw:py-0 tw:px-2.5 tw:flex tw:flex-col tw:gap-0.5 tw:outline-none tw:relative tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:-2px] tw:pt-13.5 tw:[scroll-padding-top:54px] tw:pb-3.5 tw:[scroll-timeline:--roster_block]">
+                <div className={rosterStyle}>
                   <WorkflowList stores={shownStores} place={shownWorkflow} open={openWorkflows} />
                 </div>
               ) : (
-                <div className="roster tw:flex-1 tw:overflow-y-auto tw:py-0 tw:px-2.5 tw:flex tw:flex-col tw:gap-0.5 tw:outline-none tw:relative tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:-2px] tw:pt-13.5 tw:[scroll-padding-top:54px] tw:pb-3.5 tw:[scroll-timeline:--roster_block]">
+                <div className={rosterStyle}>
                   <ThreadList
                     roster={threadRoster}
                     picked={picked}

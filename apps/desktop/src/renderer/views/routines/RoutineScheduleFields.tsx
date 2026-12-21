@@ -1,3 +1,4 @@
+import { scheduleInputStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import type { ReactNode } from 'react'
 import { CardSection, ChipChoice, ChoicePicker } from '../../components/Controls'
@@ -58,7 +59,7 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
         <LabeledRow key="Cron" label="Cron" top>
           <VStack gap={6} grow>
             <TextInput
-              className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] routine-cron-input tw:w-full tw:[font-size:var(--text-body)] tw:font-normal tw:[font-family:var(--mono)] tw:[word-spacing:0.3em]"
+              className={`${scheduleInputStyle} routine-cron-input tw:w-full tw:[font-size:var(--text-body)] tw:font-normal tw:[font-family:var(--mono)] tw:[word-spacing:0.3em]`}
               aria-label={tr('Cron')}
               value={schedule.expression}
               placeholder="0 9 * * 1-5"
@@ -77,7 +78,7 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
         <LabeledRow key="At" label="At">
           <TextInput
             type="time"
-            className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] schedule-time tw:tabular-nums"
+            className={`${scheduleInputStyle} schedule-time tw:tabular-nums`}
             aria-label={tr('Time')}
             value={`${pad(schedule.hour)}:${pad(schedule.minute)}`}
             onChange={(e) => {

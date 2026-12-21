@@ -1,3 +1,4 @@
+import { outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
@@ -21,6 +22,16 @@ import { ThreadStatusMark } from './ThreadStatusMark'
 import { Timer } from './WorkingIndicator'
 import { WorkWhere } from './WorkWhere'
 import './work.css'
+
+const workRowOpenStyle = [
+  'work-row-open tw:flex-1 tw:min-w-0 tw:min-h-12 tw:flex tw:items-center tw:gap-2.5 tw:[padding:6px_6px_6px_14px]',
+  'tw:[font-size:var(--text-body)] tw:text-left tw:[&_.truncate]:max-w-full',
+].join(' ')
+
+const workRowTitleStyle = [
+  'work-row-title tw:max-w-full tw:min-w-0 tw:[&_.work-row-line]:[flex:0_0_auto] tw:[&_.work-row-line]:min-w-0',
+  'tw:[&_.work-row-line]:[max-width:60%]',
+].join(' ')
 
 /**
  * What a bot works on now and what waits, with their actions: its threads (tasks that need the user, then the
@@ -102,7 +113,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   return (
     <>
       {plain ? (
-        <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]">{threadRows}{outsideRows}{boxRows}</VStack>
+        <VStack className={outlinedCardStyle}>{threadRows}{outsideRows}{boxRows}</VStack>
       ) : (
         <>
           <WorkSection
@@ -133,8 +144,8 @@ export function WorkSection({ title, count, shown, apart, children }: { title: s
         <Text className="details-section-title tw:pl-0.5 tw:[font-size:var(--text-body)] tw:font-semibold tw:text-text">{tr(title)}</Text>
         {count ? <Text size="callout" tone="secondary" tabular className="work-section-count tw:flex-none">{count}</Text> : null}
       </HStack>
-      {children ? <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]">{children}</VStack> : null}
-      {apart ? <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] dashed">{apart}</VStack> : null}
+      {children ? <VStack className={outlinedCardStyle}>{children}</VStack> : null}
+      {apart ? <VStack className={`${outlinedCardStyle} dashed`}>{apart}</VStack> : null}
     </section>
   )
 }
@@ -185,9 +196,9 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
   }
   return (
     <HStack gap={4} className="work-row tw:pr-2 tw:[&.free]:min-h-12 tw:[&.free]:pl-3.5 tw:[&:hover_.work-row-actions]:opacity-100" data-work-status={chat.status}>
-      <Action className="work-row-open tw:flex-1 tw:min-w-0 tw:min-h-12 tw:flex tw:items-center tw:gap-2.5 tw:[padding:6px_6px_6px_14px] tw:[font-size:var(--text-body)] tw:text-left tw:[&_.truncate]:max-w-full" onClick={open}>
+      <Action className={workRowOpenStyle} onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
-        <HStack as="span" gap={8} grow shrink className="work-row-title tw:max-w-full tw:min-w-0 tw:[&_.work-row-line]:[flex:0_0_auto] tw:[&_.work-row-line]:min-w-0 tw:[&_.work-row-line]:[max-width:60%]">
+        <HStack as="span" gap={8} grow shrink className={workRowTitleStyle}>
           <HStack as="span" gap={5} className="work-row-name tw:[flex:0_1_auto] tw:min-w-0">
             <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source tw:flex tw:flex-none" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
@@ -217,11 +228,11 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
   const whole = heldForUsage(task)
   return (
     <HStack gap={4} className="work-row tw:pr-2 tw:[&.free]:min-h-12 tw:[&.free]:pl-3.5 tw:[&:hover_.work-row-actions]:opacity-100" data-work-status={task.status}>
-      <Open className="work-row-open tw:flex-1 tw:min-w-0 tw:min-h-12 tw:flex tw:items-center tw:gap-2.5 tw:[padding:6px_6px_6px_14px] tw:[font-size:var(--text-body)] tw:text-left tw:[&_.truncate]:max-w-full" onClick={open}>
+      <Open className={workRowOpenStyle} onClick={open}>
         <RowMark task={task} number={number} />
         <VStack as="span" gap={2} align="flex-start" grow shrink>
           {/* The title and how it stands share the first line, a gap apart. */}
-          <HStack as="span" gap={8} className="work-row-title tw:max-w-full tw:min-w-0 tw:[&_.work-row-line]:[flex:0_0_auto] tw:[&_.work-row-line]:min-w-0 tw:[&_.work-row-line]:[max-width:60%]">
+          <HStack as="span" gap={8} className={workRowTitleStyle}>
             <HStack as="span" gap={5} className="work-row-name tw:[flex:0_1_auto] tw:min-w-0">
               <SourceMark task={task} />
               <Text tone="text" truncate>{task.title}</Text>

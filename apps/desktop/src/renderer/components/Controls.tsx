@@ -1,3 +1,4 @@
+import { choicePickerStyle, disclosureChevronStyle, styledButtonStyle } from '../styles/shared'
 import { FilterInput } from './FilterList'
 import { Progress } from '@base-ui/react/progress'
 import { Collapsible } from '@base-ui/react/collapsible'
@@ -18,6 +19,13 @@ import { Text } from './Text'
 import { ThinkingOrb } from './ThinkingOrb'
 import './controls.css'
 
+const cardSectionStyle = [
+  'card-section tw:flex tw:flex-col tw:gap-2.5 tw:w-full',
+  'tw:[&.folded_.card-section-chevron]:[transform:rotate(-90deg)]',
+  'tw:[&.folded_.card-section-body]:[grid-template-rows:0fr] tw:[&.folded_.card-section-body]:opacity-0',
+  'tw:[&.folded_.card-section-body]:[margin-top:-10px]',
+].join(' ')
+
 // Codync's own controls (kit Controls.swift): never the stock ones.
 
 export const IconButton = IconButtonBase
@@ -36,7 +44,7 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
 }) {
   const tr = useTr()
   return (
-    <Action className={`styled-button tw:[font-size:var(--text-body)] tw:font-medium tw:[min-height:calc(32px_*_var(--scale))] tw:py-0 tw:px-3.5 tw:rounded-full tw:inline-flex tw:items-center tw:justify-center tw:gap-1.5 tw:[transition:transform_var(--press),_opacity_var(--press)] tw:[&.primary]:bg-accent-fill tw:[&.primary]:text-on-accent tw:[&.secondary]:bg-field tw:[&.secondary]:text-text tw:[&.destructive]:bg-danger-fill tw:[&.destructive]:text-on-danger tw:[&.link]:min-h-0 tw:[&.link]:py-0.5 tw:[&.link]:px-0 tw:[&.link]:[border-radius:0] tw:[&.link]:[font-size:inherit] tw:[&.link]:font-semibold tw:[&.link]:text-accent tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85 tw:disabled:opacity-40 tw:[&.welcome-button]:w-full tw:[&.welcome-button]:min-h-12.5 tw:[&.welcome-button]:[font-size:var(--text-body)] tw:[&.welcome-button]:font-bold tw:[&.work-row-button]:flex-none tw:[&.work-row-button]:[min-height:calc(24px_*_var(--scale))] tw:[&.work-row-button]:py-0 tw:[&.work-row-button]:px-2.5 tw:[&.work-row-button]:[font-size:var(--text-callout)] ${kind} ${className ?? ''}`} onClick={onClick} disabled={disabled} title={title ? tr(title) : title} aria-label={label ? tr(label) : label}>
+    <Action className={`${styledButtonStyle} ${kind} ${className ?? ''}`} onClick={onClick} disabled={disabled} title={title ? tr(title) : title} aria-label={label ? tr(label) : label}>
       {typeof children === 'string' ? tr(children) : children}
     </Action>
   )
@@ -131,7 +139,7 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
   return (
     <DropdownMenu
       title={label}
-      className={`choice-picker tw:inline-flex tw:items-center tw:gap-1.5 tw:[font-size:var(--text-callout)] tw:text-text tw:[padding:5px_9px] tw:[border-radius:var(--radius-s)] tw:max-w-full tw:[&.outlined]:[box-shadow:inset_0_0_0_1px_var(--border)] tw:[&.fits]:w-full ${fill ? '' : ' outlined'}${fits ? ' fits' : ''}`}
+      className={`${choicePickerStyle} ${fill ? '' : ' outlined'}${fits ? ' fits' : ''}`}
       style={{ background: fill }}
       items={() => options.map((o) => ({ title: tr(o.label), detail: o.detail, leading: o.leading, selected: o.id === selection, action: () => onChange(o.id) }))}
     >
@@ -258,7 +266,7 @@ export function CardSection({ title, footer, accessory, fold, children }: { titl
     </>
   )
   return (
-    <Collapsible.Root render={<section />} open={!folded} onOpenChange={toggle} className={folded ? 'card-section tw:flex tw:flex-col tw:gap-2.5 tw:w-full tw:[&.folded_.card-section-chevron]:[transform:rotate(-90deg)] tw:[&.folded_.card-section-body]:[grid-template-rows:0fr] tw:[&.folded_.card-section-body]:opacity-0 tw:[&.folded_.card-section-body]:[margin-top:-10px] folded' : 'card-section tw:flex tw:flex-col tw:gap-2.5 tw:w-full tw:[&.folded_.card-section-chevron]:[transform:rotate(-90deg)] tw:[&.folded_.card-section-body]:[grid-template-rows:0fr] tw:[&.folded_.card-section-body]:opacity-0 tw:[&.folded_.card-section-body]:[margin-top:-10px]'}>
+    <Collapsible.Root render={<section />} open={!folded} onOpenChange={toggle} className={folded ? `${cardSectionStyle} folded` : cardSectionStyle}>
       {heading || accessory ? (
         <div className="card-section-title tw:flex tw:items-center tw:gap-2 tw:pl-0.5">
           {fold ? (
@@ -349,7 +357,7 @@ export function Disclosure({ expanded, onToggle, label, accessory, children }: {
         {label}
         <Spacer min={8} />
         {accessory}
-        <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${expanded ? ' open' : ''}`}>
+        <span className={`${disclosureChevronStyle} ${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
       </Collapsible.Trigger>

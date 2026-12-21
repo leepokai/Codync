@@ -1,3 +1,4 @@
+import { introCardStyle, threadChatStyle } from '../../styles/shared'
 import { useEffect, useRef, useState } from 'react'
 import { AUTO_MODE } from '@shared/agent-mode'
 import { plainLogin } from '@shared/fallbacks'
@@ -202,7 +203,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
 
   const draftKey = bot ? `${bot.id}/thread/new` : `${of.ref.computerId}/thread/new`
   return (
-    <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden thread-chat tw:[&_.task-line]:hidden tw:[&_.work-thread-mine]:max-w-full tw:[&_.work-thread-read-only]:pt-1 new-thread">
+    <div className={`chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden ${threadChatStyle} new-thread`}>
       <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root}>
         <ChatLog
           items={[]}
@@ -211,7 +212,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           loadOlder={async () => false}
           row={() => null}
           intro={
-            <div className="intro-card tw:flex tw:flex-col tw:items-center tw:gap-3.5 tw:max-w-110 tw:my-0 tw:mx-auto tw:py-0 tw:px-6 tw:text-center">
+            <div className={introCardStyle}>
               {bot ? <BotAvatar bot={bot} size={72} /> : <AgentIcon registry={store.agentRegistry(backend)} size={56} />}
               <Text as="h2" size="title2" weight="semibold" tone="text">
                 {heading ?? tr('New thread with {name}').replaceAll('{name}', () => bot ? bot.name : store.backendName(backend))}

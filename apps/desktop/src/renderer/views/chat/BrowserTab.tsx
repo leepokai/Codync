@@ -1,3 +1,4 @@
+import { panelChoiceStyle } from '../../styles/shared'
 import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { devServerAddress } from '@shared/dev-servers'
@@ -62,7 +63,7 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
             <div className="browser-servers tw:flex tw:flex-col tw:gap-1 tw:w-full tw:max-w-75 tw:text-left tw:[&_>_:first-child]:[padding:0_10px_2px]">
               <Text as="div" size="caption" weight="semibold" tone="secondary">{tr('Dev servers')}</Text>
               {servers.map((server) => (
-                <Action key={server.id} className="panel-choice tw:flex tw:items-center tw:gap-2.5 tw:[height:calc(34px_*_var(--scale))] tw:py-0 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.06)] press" onClick={() => open(server.at, 'dev_server')}>
+                <Action key={server.id} className={`${panelChoiceStyle} press`} onClick={() => open(server.at, 'dev_server')}>
                   <Text size="body" tone="text" grow truncate>{server.name}</Text>
                   <Text size="caption" tone="secondary" tabular>{server.at.replace(/^https?:\/\//, '')}</Text>
                 </Action>

@@ -1,3 +1,4 @@
+import { createFooterStyle } from '../../styles/shared'
 import { useState } from 'react'
 import { BotImport, type ImportPlan, type ImportResult } from '../../store/bot-import'
 import type { BotStore } from '../../store/bot-store'
@@ -114,7 +115,7 @@ function Footer({ model }: { model: BotImport }) {
   const dismiss = useDismiss()
   const step = model.step
   return (
-    <HStack gap={8} className="create-footer tw:[padding:12px_20px_20px] tw:[&_.choice-picker]:min-w-0 tw:[&_.styled-button]:shrink-0">
+    <HStack gap={8} className={createFooterStyle}>
       {model.busy ? <Spinner /> : null}
       <Spacer />
       {step.kind === 'done' ? (

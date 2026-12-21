@@ -1,3 +1,4 @@
+import { memoryEmptyStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, Spinner, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -55,7 +56,7 @@ export function MemoryImportSheet({ memory, rememberPerson }: { memory: MemorySt
         </VStack>)}
       </CardSection>
         : !sources ? loadError ? null : <CardSection><p className="memory-muted tw:text-secondary">{tr('Loading…')}</p></CardSection>
-        : !sources.length ? <div className="memory-empty tw:flex tw:flex-col tw:items-center tw:gap-2 tw:py-4.5 tw:px-3 tw:text-center tw:text-secondary tw:[line-height:1.45]">
+        : !sources.length ? <div className={memoryEmptyStyle}>
           <Icon name="brain" size={20} color="var(--tertiary)" />
           <span>{tr("Claude Code has no memory for this bot's folders.")}</span>
         </div>

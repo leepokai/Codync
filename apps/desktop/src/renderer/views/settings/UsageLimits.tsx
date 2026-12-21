@@ -1,3 +1,4 @@
+import { settingsUsageCardStyle } from '../../styles/shared'
 import { useRef, useState, type ReactNode } from 'react'
 import { windowTitle, type Usage, type UsageProvider, type UsageWindow } from '@shared/models'
 import { IconButton, Reveal } from '../../components/Controls'
@@ -58,7 +59,7 @@ function UsageLimits({ usage }: { usage: Usage }) {
   const { seen, atFirst } = useProvidersSeen(usage)
   if (usage.providers.length === 0) return <Text tone="secondary">{tr('No usage information yet.')}</Text>
   return (
-    <div className="settings-usage-card tw:bg-surface tw:[border-radius:var(--radius-l)] tw:[font-size:var(--text-callout)] tw:[&_.progress-track.usage-bar]:flex-none tw:[&_.progress-track.usage-bar]:[height:5px] tw:[&_.progress-track.usage-bar]:[background:rgba(var(--text-rgb),_0.08)] fade-in">
+    <div className={`${settingsUsageCardStyle} fade-in`}>
       {seen.map((provider) => (
         <Reveal key={provider.id} show={usage.providers.some((p) => p.id === provider.id)} animateOnMount={!atFirst.has(provider.id)}>
           <ProviderLimits provider={provider} />

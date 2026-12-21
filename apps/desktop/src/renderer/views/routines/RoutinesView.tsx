@@ -1,3 +1,4 @@
+import { outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton, Switch } from '../../components/Controls'
@@ -123,7 +124,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <Text size="body" weight="semibold" className="routines-title tw:pl-0.5">{tr(`Later`)}</Text>
           <VStack gap={8}>
             {followUps.map((followUp) => (
-              <HStack key={followUp.id} gap={10} align="flex-start" className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] dashed follow-up-card">
+              <HStack key={followUp.id} gap={10} align="flex-start" className={`${outlinedCardStyle} dashed follow-up-card`}>
                 <IconSlot width={14} tone="secondary" className="follow-up-icon tw:pt-0.5"><Icon name="clock" size={13} /></IconSlot>
                 <VStack gap={3} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>
@@ -145,13 +146,13 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
         {loadError ? <Text size="caption" tone="danger">{loadError}</Text> : null}
         {error ? <Text size="caption" tone="danger" className="routines-error tw:select-text">{error}</Text> : null}
         {routines.length === 0 ? (
-          <Text as="div" size="callout" tone="secondary" className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] routines-empty tw:p-3.5 tw:[line-height:1.45]">
+          <Text as="div" size="callout" tone="secondary" className={`${outlinedCardStyle} routines-empty tw:p-3.5 tw:[line-height:1.45]`}>
             {loaded ? tr(`No routines yet. Ask the bot for one, or set it up yourself with +.`) : tr(`Loading routines…`)}
           </Text>
         ) : (
           <VStack gap={8}>
             {routines.map((routine) => (
-              <HStack key={routine.id} gap={12} className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] routines-card tw:py-0 tw:px-3.5">
+              <HStack key={routine.id} gap={12} className={`${outlinedCardStyle} routines-card tw:py-0 tw:px-3.5`}>
                 <Action className="routine-row tw:flex tw:flex-col tw:[gap:3px] tw:py-2.5 tw:px-0 tw:flex-1 tw:min-w-0 tw:text-left" onClick={() => open(routine.id)}>
                   <Text tone="text">{routine.name}</Text>
                   <Text size="caption" tone={routine.lastError || routine.needsSetup ? 'danger' : 'secondary'}>{summary(routine)}</Text>

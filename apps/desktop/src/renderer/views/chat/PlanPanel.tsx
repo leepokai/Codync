@@ -1,3 +1,4 @@
+import { threadOptionStyle } from '../../styles/shared'
 import { useEffect } from 'react'
 import { isNoPlanYet } from '@shared/plans'
 import type { WorkTask } from '@shared/work'
@@ -53,7 +54,7 @@ function PlanBody({ botId, taskId, version, latest, pick }: { botId: string; tas
           <Text size="headline" weight="semibold" tone="text" truncate>{fetched.title || tr('Plan')}</Text>
           <Text size="caption" tone="tertiary">{`${tr('Saved')} ${relativeTime.separator(fetched.savedAt, tr)}`}</Text>
         </VStack>
-        <DropdownMenu items={versions} title={tr('Versions')} className="thread-option tw:[flex:0_1_auto] tw:min-w-0 tw:flex tw:items-center tw:gap-1.5 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover)] tw:[&_>_:not(.truncate)]:flex-none" disabled={fetched.versions.length < 2}>
+        <DropdownMenu items={versions} title={tr('Versions')} className={threadOptionStyle} disabled={fetched.versions.length < 2}>
           <Text size="caption" tone="secondary" tabular>{`v${fetched.version}`}</Text>
           {fetched.versions.length < 2 ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" />}
         </DropdownMenu>

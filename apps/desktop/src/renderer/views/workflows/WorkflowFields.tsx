@@ -1,3 +1,4 @@
+import { workflowInputStyle } from '../../styles/shared'
 import { TextArea, ToggleAction } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
@@ -58,7 +59,7 @@ export function WorkflowFields({ node, readOnly, onChange }: { node: Node; readO
 
 function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { label: string; value: string; placeholder?: string; rows?: number; readOnly: boolean; onChange: (value: string) => void }) {
   const tr = useTr()
-  return <TextArea className="workflow-input tw:w-full tw:min-w-0 tw:m-0 tw:p-2 tw:[border:none] tw:[border-radius:var(--radius-s)] tw:bg-field tw:text-text tw:[font:inherit] tw:[resize:vertical]" aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+  return <TextArea className={workflowInputStyle} aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {

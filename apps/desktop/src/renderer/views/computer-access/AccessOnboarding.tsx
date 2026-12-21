@@ -1,3 +1,4 @@
+import { computerAccessStyle } from '../../styles/shared'
 import { Button, IconButton, SegmentedChoice } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
@@ -11,6 +12,21 @@ import { useAccessPage } from './use-access-page'
 import { useComputerAccess } from './use-computer-access'
 import appIcon from '../../../../resources/icon.png'
 import './access-onboarding.css'
+
+const accessOnboardingStyle = [
+  'access-onboarding tw:h-full tw:[padding:clamp(36px,_6vh,_60px)_24px_24px] tw:[&_.computer-access-row]:flex-col',
+  'tw:[&_.computer-access-row]:items-center tw:[&_.computer-access-row]:text-center',
+  'tw:[&_.computer-access-row]:[padding:0_16px_24px] tw:[&_.computer-access-badge]:w-16',
+  'tw:[&_.computer-access-badge]:h-16 tw:[&_.computer-access-badge]:[border-radius:var(--radius-xl)]',
+  'tw:[&_.computer-access-badge]:[margin:0_auto_8px] tw:[&_.computer-access-row_h2]:[font-size:var(--text-title)]',
+  'tw:[&_.computer-access-row_h2]:[line-height:1.3] tw:[&_.computer-access-row_h2]:[letter-spacing:-.5px]',
+  'tw:[&_.computer-access-row_h2]:[margin:0_0_12px] tw:[&_.computer-access-row_h2]:text-text',
+  'tw:[&_.computer-access-row_p]:max-w-95 tw:[&_.computer-access-row_p]:ml-auto',
+  'tw:[&_.computer-access-row_p]:mr-auto tw:[&_.computer-access-row_p]:text-secondary',
+  'tw:[&_.computer-access-actions]:justify-center tw:[&_.computer-access-actions]:mt-6 tw:[&_.styled-button]:min-h-9',
+  'tw:[&_.styled-button]:py-2 tw:[&_.styled-button]:px-4 tw:[&_.access-onboarding-note]:text-center',
+  'tw:[&_.access-onboarding-note]:[font-size:var(--text-caption)] tw:[&_.access-onboarding-note]:mt-6',
+].join(' ')
 
 /** `onBack`: back to the way of signing in, from the first page. */
 export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: boolean) => void; onBack?: () => void }) {
@@ -33,7 +49,7 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
     onBack()
   })
 
-  return <section className="computer-access tw:overflow-auto tw:w-full tw:[&_.computer-access-lead]:[font-size:var(--text-body)] tw:[&_.computer-access-lead]:[max-width:60ch] tw:[&_.computer-access-lead]:py-0 tw:[&_.computer-access-lead]:px-0.5 tw:[&_.computer-access-lead]:mb-4 tw:[&_p]:text-secondary tw:[&_p]:[font-size:var(--text-callout)] tw:[&_p]:[line-height:1.6] tw:[&_p]:m-0 tw:[&_p]:[text-wrap:pretty] tw:[&_h2]:[font-size:var(--text-body)] tw:[&_h2]:[line-height:28px] tw:[&_h2]:font-semibold tw:[&_h2]:m-0 tw:[&_h2]:[transition:color_var(--fade)] tw:[&_.styled-button]:min-h-7.5 tw:[&_.styled-button]:[font-size:var(--text-caption)] tw:[&_.styled-button]:py-1.5 tw:[&_.styled-button]:px-3 tw:[&_.styled-button:focus-visible]:[outline:2px_solid_var(--text)] tw:[&_.styled-button:focus-visible]:[outline-offset:3px] tw:[&_.computer-access-inline-note]:[flex-basis:100%] tw:[&_.computer-access-inline-note]:[font-size:var(--text-caption)] tw:[&_.computer-access-inline-note]:mb-0.5 tw:[&_.card-section-footer_p]:[font-size:var(--text-caption)] tw:[&_.card-section-footer_p]:[line-height:1.4] access-onboarding tw:h-full tw:[padding:clamp(36px,_6vh,_60px)_24px_24px] tw:[&_.computer-access-row]:flex-col tw:[&_.computer-access-row]:items-center tw:[&_.computer-access-row]:text-center tw:[&_.computer-access-row]:[padding:0_16px_24px] tw:[&_.computer-access-badge]:w-16 tw:[&_.computer-access-badge]:h-16 tw:[&_.computer-access-badge]:[border-radius:var(--radius-xl)] tw:[&_.computer-access-badge]:[margin:0_auto_8px] tw:[&_.computer-access-row_h2]:[font-size:var(--text-title)] tw:[&_.computer-access-row_h2]:[line-height:1.3] tw:[&_.computer-access-row_h2]:[letter-spacing:-.5px] tw:[&_.computer-access-row_h2]:[margin:0_0_12px] tw:[&_.computer-access-row_h2]:text-text tw:[&_.computer-access-row_p]:max-w-95 tw:[&_.computer-access-row_p]:ml-auto tw:[&_.computer-access-row_p]:mr-auto tw:[&_.computer-access-row_p]:text-secondary tw:[&_.computer-access-actions]:justify-center tw:[&_.computer-access-actions]:mt-6 tw:[&_.styled-button]:min-h-9 tw:[&_.styled-button]:py-2 tw:[&_.styled-button]:px-4 tw:[&_.access-onboarding-note]:text-center tw:[&_.access-onboarding-note]:[font-size:var(--text-caption)] tw:[&_.access-onboarding-note]:mt-6" aria-label={tr('Computer access setup')}>
+  return <section className={`${computerAccessStyle} ${accessOnboardingStyle}`} aria-label={tr('Computer access setup')}>
     <div className="access-onboarding-content tw:max-w-140 tw:m-auto">
       <header className="access-onboarding-header tw:flex tw:flex-col tw:items-center tw:gap-2 tw:mb-6 tw:text-center tw:[&_img]:mb-2">
         <img src={appIcon} width={80} height={80} alt="Codync" draggable={false} />

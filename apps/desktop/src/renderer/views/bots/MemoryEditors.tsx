@@ -1,3 +1,4 @@
+import { memoryFileTextStyle } from '../../styles/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
@@ -39,7 +40,7 @@ export function ConflictBox({ content, busy, theirs, mine }: { content: string |
   const tr = useTr()
   return <VStack gap={8}>
     <Text weight="semibold">{tr('Changed meanwhile')}</Text>
-    <pre className="memory-file-text tw:m-0 tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[font:var(--text-callout)/1.6_var(--mono)] tw:[&.editable]:[cursor:text]">{content ?? tr('Deleted.')}</pre>
+    <pre className={memoryFileTextStyle}>{content ?? tr('Deleted.')}</pre>
     <HStack gap={8} justify="flex-end">
       <Button kind="secondary" onClick={theirs}>Use theirs</Button>
       {busy ? <Spinner /> : <Button onClick={mine}>Save mine</Button>}

@@ -1,3 +1,4 @@
+import { choicePickerStyle, marketLogoStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import type { Backend } from '@shared/models'
@@ -124,7 +125,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             fill="var(--field)"
           />
         ) : (
-          <span className="choice-picker tw:inline-flex tw:items-center tw:gap-1.5 tw:[font-size:var(--text-callout)] tw:text-text tw:[padding:5px_9px] tw:[border-radius:var(--radius-s)] tw:max-w-full tw:[&.outlined]:[box-shadow:inset_0_0_0_1px_var(--border)] tw:[&.fits]:w-full market-computer tw:bg-field"><ComputerBadge computer={store.computer} size={16} /><span className="choice-label tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:flex-1 tw:min-w-0">{store.hostName}</span></span>
+          <span className={`${choicePickerStyle} market-computer tw:bg-field`}><ComputerBadge computer={store.computer} size={16} /><span className="choice-label tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:flex-1 tw:min-w-0">{store.hostName}</span></span>
         )}
       </HStack>
       <Spacer />
@@ -136,7 +137,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
               <ServiceLogo key={c.id} name={c.name} registryName={c.registryName} size={26} />
             ))}
             {installedSkillPreview.map((s) => (
-              <div key={s.id} className="market-logo tw:relative tw:flex-none tw:grid tw:[place-items:center] tw:[background:var(--bubble-agent)] market-installed-skill tw:w-6.5 tw:h-6.5 tw:[border-radius:6.76px] tw:[&_.market-tile]:w-full tw:[&_.market-tile]:h-full">
+              <div key={s.id} className={`${marketLogoStyle} market-installed-skill tw:w-6.5 tw:h-6.5 tw:[border-radius:6.76px] tw:[&_.market-tile]:w-full tw:[&_.market-tile]:h-full`}>
                 <SkillGlyph />
               </div>
             ))}

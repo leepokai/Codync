@@ -1,3 +1,4 @@
+import { requestCardStyle } from '../../styles/shared'
 import { useState } from 'react'
 import type { Backend, Entry } from '@shared/models'
 import { Button, Spinner } from '../../components/Controls'
@@ -77,7 +78,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   const pending = request.status === 'pending'
   return (
     // A thread's sign-in card: the task's row on the bot's Details finds it by this.
-    <VStack gap={12} className="request-card tw:w-full tw:max-w-100 tw:box-border tw:self-start tw:py-3.5 tw:px-4 tw:[border:1px_solid_var(--border)] tw:[border-radius:20px] tw:[&_.market-field]:[padding:7px_12px] tw:[&_.market-field]:[border-radius:var(--radius-s)] tw:[&_.market-field]:[background:var(--bubble-agent)] tw:[&_.market-field]:box-border">
+    <VStack gap={12} className={requestCardStyle}>
       <HStack gap={14}>
         <RequestLogo request={request} />
         <VStack gap={2} grow>

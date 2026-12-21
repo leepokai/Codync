@@ -1,3 +1,4 @@
+import { settingsCodeStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, CardSection, ChoiceList, IconButton, Reveal, Spinner } from '../../components/Controls'
@@ -96,7 +97,7 @@ export function RecoveryCodeSheet({ recovery: { code, network: networkName, comp
       <ModalHeader icon="key" title="Save your recovery code" onClose={null} />
       <VStack gap={14} className="network-sheet-body tw:[padding:4px_20px_20px]">
         <HStack gap={8}>
-          <Text as="div" className="settings-code tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:p-1.5 tw:flex-1 tw:min-w-0 tw:[background:var(--code-background)] tw:[border-radius:var(--radius-xs)] network-code tw:[word-break:break-all] tw:[user-select:all]" mono>{code}</Text>
+          <Text as="div" className={`${settingsCodeStyle} network-code tw:[word-break:break-all] tw:[user-select:all]`} mono>{code}</Text>
           <IconButton title="Copy recovery code" icon="doc.on.doc" onClick={() => window.codync.app.copy(code)} />
         </HStack>
         <Text size="callout" tone="secondary">
@@ -135,7 +136,7 @@ export function InviteSheet({ store, net }: { store: BotStore; net: Network }) {
         ) : (
           <>
             <HStack gap={8}>
-              <Text as="div" className="settings-code tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:p-1.5 tw:flex-1 tw:min-w-0 tw:[background:var(--code-background)] tw:[border-radius:var(--radius-xs)] network-code tw:[word-break:break-all] tw:[user-select:all]" mono>{invite.invite}</Text>
+              <Text as="div" className={`${settingsCodeStyle} network-code tw:[word-break:break-all] tw:[user-select:all]`} mono>{invite.invite}</Text>
               <IconButton title="Copy invite" icon="doc.on.doc" onClick={() => window.codync.app.copy(invite.invite)} />
             </HStack>
             <Text size="callout" tone="secondary">

@@ -1,3 +1,4 @@
+import { settingsUsageCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useRef, type KeyboardEvent } from 'react'
 import type { Usage, UsageProvider, UsageService } from '@shared/models'
@@ -31,7 +32,7 @@ export function UsageChooser({ usage, onShown, onOrder }: {
   const ids = shown.map((s) => s.id)
   return (
     <VStack gap={10} align="stretch" className="fade-in">
-      <div className="settings-usage-card tw:bg-surface tw:[border-radius:var(--radius-l)] tw:[font-size:var(--text-callout)] tw:[&_.progress-track.usage-bar]:flex-none tw:[&_.progress-track.usage-bar]:[height:5px] tw:[&_.progress-track.usage-bar]:[background:rgba(var(--text-rgb),_0.08)] settings-usage-chooser tw:p-1">
+      <div className={`${settingsUsageCardStyle} settings-usage-chooser tw:p-1`}>
         {shown.map((service) => (
           <ChooserRow
             key={service.id}

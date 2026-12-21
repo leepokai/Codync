@@ -28,6 +28,19 @@ import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
 import './call.css'
 
+const callRoundStyle = [
+  'call-round tw:w-10 tw:h-10 tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none',
+  'tw:[background:var(--bubble-user)] tw:text-secondary',
+  'tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)]',
+  'tw:[&.on]:bg-accent-fill tw:[&.on]:text-on-accent tw:[&.end]:bg-danger-fill tw:[&.end]:text-on-danger',
+  'tw:active:[transform:scale(0.98)]',
+].join(' ')
+
+const callLineStyle = [
+  'call-line tw:[font-size:var(--text-caption)] tw:text-center tw:py-2 tw:px-3 tw:rounded-full',
+  'tw:[background:var(--bubble-user)] tw:[box-shadow:var(--shadow-s)]',
+].join(' ')
+
 /** What the call bar says for `phase`. */
 function statusText(phase: VoicePhase | null, muted: boolean, working: boolean) {
   switch (phase) {
@@ -267,27 +280,27 @@ export function CallView({ botId, onSpeaking, interrupt, onEnd }: {
             {providerName(session.provider)}
           </Text>
         ) : null}
-        <Action className="call-round tw:w-10 tw:h-10 tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none tw:[background:var(--bubble-user)] tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&.on]:bg-accent-fill tw:[&.on]:text-on-accent tw:[&.end]:bg-danger-fill tw:[&.end]:text-on-danger tw:active:[transform:scale(0.98)]" title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
+        <Action className={callRoundStyle} title={tr('Call settings')} aria-label={tr('Call settings')} onClick={() => (openVoiceSettings ? openVoiceSettings() : setSettings(true))}>
           <Icon name="gearshape" size={16} weight="medium" scaled={false} />
         </Action>
         <Action
-          className={`call-round tw:w-10 tw:h-10 tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none tw:[background:var(--bubble-user)] tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&.on]:bg-accent-fill tw:[&.on]:text-on-accent tw:[&.end]:bg-danger-fill tw:[&.end]:text-on-danger tw:active:[transform:scale(0.98)] ${muted ? 'on' : ''}`}
+          className={`${callRoundStyle} ${muted ? 'on' : ''}`}
           title={tr(muted ? 'Unmute' : 'Mute')}
           aria-label={muted ? 'Unmute' : 'Mute'}
           onClick={() => session && (session.muted = !session.muted)}
         >
           <Icon name={muted ? 'mic.slash' : 'mic'} size={16} weight="medium" scaled={false} />
         </Action>
-        <Action className="call-round tw:w-10 tw:h-10 tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none tw:[background:var(--bubble-user)] tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&.on]:bg-accent-fill tw:[&.on]:text-on-accent tw:[&.end]:bg-danger-fill tw:[&.end]:text-on-danger tw:active:[transform:scale(0.98)] end" title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
+        <Action className={`${callRoundStyle} end`} title={tr('End call')} aria-label={tr('End call')} onClick={onEnd}>
           <Icon name="xmark" size={16} weight="semibold" scaled={false} />
         </Action>
       </div>
       {failure ? (
-        <Text as="div" key="failure" tone="danger" className="call-line tw:[font-size:var(--text-caption)] tw:text-center tw:py-2 tw:px-3 tw:rounded-full tw:[background:var(--bubble-user)] tw:[box-shadow:var(--shadow-s)]">
+        <Text as="div" key="failure" tone="danger" className={callLineStyle}>
           {tr(failure)}
         </Text>
       ) : notice ? (
-        <Text as="div" key={notice} tone="secondary" className="call-line tw:[font-size:var(--text-caption)] tw:text-center tw:py-2 tw:px-3 tw:rounded-full tw:[background:var(--bubble-user)] tw:[box-shadow:var(--shadow-s)]">
+        <Text as="div" key={notice} tone="secondary" className={callLineStyle}>
           {notice}
         </Text>
       ) : null}

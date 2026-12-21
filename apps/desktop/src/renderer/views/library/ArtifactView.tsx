@@ -1,3 +1,4 @@
+import { macChatButtonStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '@shared/artifacts'
@@ -11,6 +12,11 @@ import { useStore } from '../../store/context'
 import { Composer } from '../chat/Composer'
 import { MacChatButton } from '../chat/MacChatButton'
 import { ArtifactFrame, artifactShareItems, renameArtifact, TitleField } from './ArtifactParts'
+
+const artifactLayerStyle = [
+  'artifact-layer tw:absolute tw:inset-0 tw:z-7 tw:flex tw:flex-col tw:bg-background',
+  'tw:[&_>_.composer-dock]:relative',
+].join(' ')
 
 /**
  * An artifact full size over its chat (Grok Bot's artifact view): close, its title (click to rename) and share on top, and a
@@ -34,7 +40,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
   return (
-    <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer tw:absolute tw:inset-0 tw:z-7 tw:flex tw:flex-col tw:bg-background tw:[&_>_.composer-dock]:relative' : 'artifact-layer tw:absolute tw:inset-0 tw:z-7 tw:flex tw:flex-col tw:bg-background tw:[&_>_.composer-dock]:relative fade-in'} onKeyDown={(e) => {
+    <div ref={back} tabIndex={-1} className={cameBack ? artifactLayerStyle : `${artifactLayerStyle} fade-in`} onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
       // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -43,13 +49,13 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
       e.stopPropagation()
       close()
     }}>
-      <div className="top-chrome tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:z-5 tw:[padding:10px_16px_14px] tw:grid tw:[place-items:center] tw:pointer-events-none tw:[&_>_*]:[grid-area:1_/_1] tw:[&_>_.thread-plan-lines]:relative tw:[&_>_.thread-plan-lines]:[grid-area:2_/_1] tw:[&_>_.thread-plan-lines]:[max-width:min(100%,_520px)] tw:[&_>_.thread-plan-lines]:pointer-events-auto">
+      <div className={topChromeStyle}>
         <div className="scroll-edge top top-fade tw:absolute tw:[inset:0_0_-32px]" />
         <div className="top-chrome-row tw:flex tw:w-full tw:items-center tw:gap-2 tw:[&_>_*]:pointer-events-auto">
           <MacChatButton className="ringed" title="Close artifact" icon="xmark" direction={[-1, 0]} onClick={close} />
           <Spacer />
           {artifact ? (
-            <DropdownMenu className="mac-chat-button tw:rounded-full tw:[background:var(--chat-button)] tw:text-secondary tw:grid tw:[place-items:center] tw:flex-none tw:relative tw:overflow-hidden tw:[transition:transform_var(--morph),_color_var(--hover)] tw:[&_>_*]:[transition:translate_var(--morph)] tw:hover:text-text tw:[&:hover_>_*]:[translate:calc(var(--dx)_*_1px)_calc(var(--dy)_*_1px)] tw:active:[transform:scale(0.94)] tw:active:[transition:transform_var(--press)] tw:[&:active_>_*]:[translate:calc(var(--dx)_*_1.5px)_calc(var(--dy)_*_1.5px)] tw:[&.ringed]:bg-background tw:[&.ringed]:text-text tw:[&.ringed]:[box-shadow:0_0_0_1px_var(--chrome-stroke),_0_1px_2px_rgba(0,_0,_0,_0.04)] tw:motion-reduce:[&:hover_>_*]:[translate:none] tw:motion-reduce:[&:active_>_*]:[translate:none] tw:motion-reduce:active:[transform:none] ringed artifact-share tw:w-8 tw:h-8" title={tr('Share artifact')} items={() => artifactShareItems(store, artifact, setError)}>
+            <DropdownMenu className={`${macChatButtonStyle} ringed artifact-share tw:w-8 tw:h-8`} title={tr('Share artifact')} items={() => artifactShareItems(store, artifact, setError)}>
               <Icon name="square.and.arrow.up" size={16} weight="medium" />
             </DropdownMenu>
           ) : null}
@@ -104,7 +110,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
     return (
       <TitleField
         initial={artifact.title}
-        className="title-pill tw:pointer-events-auto tw:relative tw:flex tw:flex-col tw:items-center tw:gap-0.5 tw:[padding:7px_13px_7px_9px] tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:[max-width:60%] tw:[transition:opacity_var(--layout),_transform_var(--layout)] tw:[&:hover_.title-pill-chevron]:[width:calc(10px_*_var(--scale))] tw:[&:hover_.title-pill-chevron]:ml-0 tw:[&:hover_.title-pill-chevron]:opacity-100 tw:[&.hidden-by-call]:opacity-0 tw:[&.hidden-by-call]:[transform:translateY(-8px)] artifact-title-field tw:min-w-60 tw:[font:inherit] tw:[font-size:var(--text-body)] tw:text-center tw:text-text tw:[border:none] tw:outline-none"
+        className={`${titlePillStyle} artifact-title-field tw:min-w-60 tw:[font:inherit] tw:[font-size:var(--text-body)] tw:text-center tw:text-text tw:[border:none] tw:outline-none`}
         done={(title) => {
           setEditing(false)
           renameArtifact(store, artifact, title, onError)
@@ -113,7 +119,7 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
     )
   }
   return (
-    <Action className="title-pill tw:pointer-events-auto tw:relative tw:flex tw:flex-col tw:items-center tw:gap-0.5 tw:[padding:7px_13px_7px_9px] tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:[max-width:60%] tw:[transition:opacity_var(--layout),_transform_var(--layout)] tw:[&:hover_.title-pill-chevron]:[width:calc(10px_*_var(--scale))] tw:[&:hover_.title-pill-chevron]:ml-0 tw:[&:hover_.title-pill-chevron]:opacity-100 tw:[&.hidden-by-call]:opacity-0 tw:[&.hidden-by-call]:[transform:translateY(-8px)]" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
+    <Action className={titlePillStyle} title={tr('Rename artifact')} onClick={() => setEditing(true)}>
       <HStack as="span" gap={7}>
         <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
         <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>

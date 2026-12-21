@@ -1,3 +1,4 @@
+import { islandAgentSubtitleStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import type { IslandBot } from '@shared/island'
@@ -8,6 +9,20 @@ import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import { useArrivals, useFlip } from './island-motion'
 import { avatarColor, palette, withAlpha } from '../../lib/theme'
+
+const islandBadgeStyle = [
+  'island-badge tw:absolute tw:[left:-5px] tw:[top:3px] tw:z-1 tw:w-4.5 tw:h-4.5 tw:rounded-full',
+  'tw:[box-shadow:0_0_0_2.5px_var(--island-shape)] tw:grid tw:[place-items:center] tw:text-on-accent',
+  'tw:[&.orb]:[left:-7px] tw:[&.orb]:[top:1px] tw:[&.orb]:w-5.5 tw:[&.orb]:h-5.5',
+  'tw:[&.orb]:[background:var(--island-shape)] tw:[&.orb]:[box-shadow:0_0_0_1.5px_rgba(var(--text-rgb),_0.14)]',
+  'tw:[&.dots]:[left:-6px] tw:[&.dots]:top-1 tw:[&.dots]:w-auto tw:[&.dots]:h-4 tw:[&.dots]:py-0 tw:[&.dots]:px-1',
+  'tw:[&.dots]:[border-radius:8px] tw:[&.dots]:bg-text tw:[&.dots]:flex tw:[&.dots]:items-center tw:[&.dots]:gap-0.5',
+  'tw:[&.dots_i]:[width:3px] tw:[&.dots_i]:[height:3px] tw:[&.dots_i]:rounded-full tw:[&.dots_i]:bg-on-accent',
+  'tw:[&.small]:[left:-4px] tw:[&.small]:[top:-3px] tw:[&.small]:[width:9px] tw:[&.small]:[height:9px]',
+  'tw:[&.small]:[box-shadow:0_0_0_1.5px_var(--island-shape)] tw:[&.dots.small]:w-auto tw:[&.dots.small]:[height:7px]',
+  'tw:[&.dots.small]:py-0 tw:[&.dots.small]:px-0.5 tw:[&.dots.small]:[gap:1px] tw:[&.dots.small_i]:[width:1.5px]',
+  'tw:[&.dots.small_i]:[height:1.5px]',
+].join(' ')
 
 // Pieces the island's views share: the big character with its glow and
 // badge, the agent row, the column of other bots and the key hint on a button.
@@ -74,14 +89,14 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
   if (!badge) return null
   if (badge === 'working' && !small) {
     return (
-      <span className="island-badge tw:absolute tw:[left:-5px] tw:[top:3px] tw:z-1 tw:w-4.5 tw:h-4.5 tw:rounded-full tw:[box-shadow:0_0_0_2.5px_var(--island-shape)] tw:grid tw:[place-items:center] tw:text-on-accent tw:[&.orb]:[left:-7px] tw:[&.orb]:[top:1px] tw:[&.orb]:w-5.5 tw:[&.orb]:h-5.5 tw:[&.orb]:[background:var(--island-shape)] tw:[&.orb]:[box-shadow:0_0_0_1.5px_rgba(var(--text-rgb),_0.14)] tw:[&.dots]:[left:-6px] tw:[&.dots]:top-1 tw:[&.dots]:w-auto tw:[&.dots]:h-4 tw:[&.dots]:py-0 tw:[&.dots]:px-1 tw:[&.dots]:[border-radius:8px] tw:[&.dots]:bg-text tw:[&.dots]:flex tw:[&.dots]:items-center tw:[&.dots]:gap-0.5 tw:[&.dots_i]:[width:3px] tw:[&.dots_i]:[height:3px] tw:[&.dots_i]:rounded-full tw:[&.dots_i]:bg-on-accent tw:[&.small]:[left:-4px] tw:[&.small]:[top:-3px] tw:[&.small]:[width:9px] tw:[&.small]:[height:9px] tw:[&.small]:[box-shadow:0_0_0_1.5px_var(--island-shape)] tw:[&.dots.small]:w-auto tw:[&.dots.small]:[height:7px] tw:[&.dots.small]:py-0 tw:[&.dots.small]:px-0.5 tw:[&.dots.small]:[gap:1px] tw:[&.dots.small_i]:[width:1.5px] tw:[&.dots.small_i]:[height:1.5px] orb" aria-label={tr('Working')}>
+      <span className={`${islandBadgeStyle} orb`} aria-label={tr('Working')}>
         <ThinkingOrb size={14} color="#F5F6F8" />
       </span>
     )
   }
   if (badge === 'working') {
     return (
-      <span className={`island-badge tw:absolute tw:[left:-5px] tw:[top:3px] tw:z-1 tw:w-4.5 tw:h-4.5 tw:rounded-full tw:[box-shadow:0_0_0_2.5px_var(--island-shape)] tw:grid tw:[place-items:center] tw:text-on-accent tw:[&.orb]:[left:-7px] tw:[&.orb]:[top:1px] tw:[&.orb]:w-5.5 tw:[&.orb]:h-5.5 tw:[&.orb]:[background:var(--island-shape)] tw:[&.orb]:[box-shadow:0_0_0_1.5px_rgba(var(--text-rgb),_0.14)] tw:[&.dots]:[left:-6px] tw:[&.dots]:top-1 tw:[&.dots]:w-auto tw:[&.dots]:h-4 tw:[&.dots]:py-0 tw:[&.dots]:px-1 tw:[&.dots]:[border-radius:8px] tw:[&.dots]:bg-text tw:[&.dots]:flex tw:[&.dots]:items-center tw:[&.dots]:gap-0.5 tw:[&.dots_i]:[width:3px] tw:[&.dots_i]:[height:3px] tw:[&.dots_i]:rounded-full tw:[&.dots_i]:bg-on-accent tw:[&.small]:[left:-4px] tw:[&.small]:[top:-3px] tw:[&.small]:[width:9px] tw:[&.small]:[height:9px] tw:[&.small]:[box-shadow:0_0_0_1.5px_var(--island-shape)] tw:[&.dots.small]:w-auto tw:[&.dots.small]:[height:7px] tw:[&.dots.small]:py-0 tw:[&.dots.small]:px-0.5 tw:[&.dots.small]:[gap:1px] tw:[&.dots.small_i]:[width:1.5px] tw:[&.dots.small_i]:[height:1.5px] dots ${small ? 'small' : ''}`} aria-label={tr('Working')}>
+      <span className={`${islandBadgeStyle} dots ${small ? 'small' : ''}`} aria-label={tr('Working')}>
         <i />
         <i />
         <i />
@@ -91,7 +106,7 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
   const color = badge === 'needsYou' ? AMBER : badge === 'finished' ? GREEN : RED
   const label = badge === 'needsYou' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
   return (
-    <span className={`island-badge tw:absolute tw:[left:-5px] tw:[top:3px] tw:z-1 tw:w-4.5 tw:h-4.5 tw:rounded-full tw:[box-shadow:0_0_0_2.5px_var(--island-shape)] tw:grid tw:[place-items:center] tw:text-on-accent tw:[&.orb]:[left:-7px] tw:[&.orb]:[top:1px] tw:[&.orb]:w-5.5 tw:[&.orb]:h-5.5 tw:[&.orb]:[background:var(--island-shape)] tw:[&.orb]:[box-shadow:0_0_0_1.5px_rgba(var(--text-rgb),_0.14)] tw:[&.dots]:[left:-6px] tw:[&.dots]:top-1 tw:[&.dots]:w-auto tw:[&.dots]:h-4 tw:[&.dots]:py-0 tw:[&.dots]:px-1 tw:[&.dots]:[border-radius:8px] tw:[&.dots]:bg-text tw:[&.dots]:flex tw:[&.dots]:items-center tw:[&.dots]:gap-0.5 tw:[&.dots_i]:[width:3px] tw:[&.dots_i]:[height:3px] tw:[&.dots_i]:rounded-full tw:[&.dots_i]:bg-on-accent tw:[&.small]:[left:-4px] tw:[&.small]:[top:-3px] tw:[&.small]:[width:9px] tw:[&.small]:[height:9px] tw:[&.small]:[box-shadow:0_0_0_1.5px_var(--island-shape)] tw:[&.dots.small]:w-auto tw:[&.dots.small]:[height:7px] tw:[&.dots.small]:py-0 tw:[&.dots.small]:px-0.5 tw:[&.dots.small]:[gap:1px] tw:[&.dots.small_i]:[width:1.5px] tw:[&.dots.small_i]:[height:1.5px] ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
+    <span className={`${islandBadgeStyle} ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
       <Icon name={badge === 'finished' ? 'checkmark' : 'exclamationmark'} size={small ? 5 : 8} weight="black" scaled={false} />
     </span>
   )
@@ -103,7 +118,7 @@ export function AgentRow({ color, name, subtitle }: { color: string; name: strin
     <div className="island-agent tw:flex tw:items-center tw:[gap:7px] tw:min-w-0 tw:h-6.5">
       <span className="island-dot tw:w-2 tw:h-2 tw:rounded-full tw:flex-none tw:[&.needs-you]:[background:var(--warning)]" style={{ background: avatarColor(color) }} />
       <span className="island-agent-name tw:[font-size:14px] tw:font-semibold tw:whitespace-nowrap">{name}</span>
-      <span className="island-agent-subtitle tw:[font-size:13px] tw:text-secondary tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:min-w-0">{subtitle}</span>
+      <span className={islandAgentSubtitleStyle}>{subtitle}</span>
     </div>
   )
 }

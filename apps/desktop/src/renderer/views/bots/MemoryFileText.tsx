@@ -1,3 +1,4 @@
+import { memoryFileTextStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { IconButton } from '../../components/Controls'
@@ -8,6 +9,11 @@ import type { MemoryFileDetail, MemoryStore } from '../../store/memory-store'
 import { ErrorText, Field, useBusyAction } from '../marketplace/pieces'
 import { ConflictBox, SaveButton } from './MemoryEditors'
 import { dropSaved, fileLines, warningTexts } from './memory-edits'
+
+const memoryLinkStyle = [
+  'memory-link tw:inline tw:p-0 tw:[font:inherit] tw:text-start tw:text-secondary tw:underline',
+  'tw:[text-underline-offset:3px]',
+].join(' ')
 
 /** A memory file as it is now, read again whenever the memory is; and how to say what a save just wrote. */
 export function useMemoryFile(memory: MemoryStore, shared: boolean, name: string) {
@@ -117,7 +123,7 @@ export function FileText({ edit, content, editable, empty, hasNote, openNote }: 
         <Field value={edit.draft.content} onChange={edit.type} label={edit.name} lines={[12, 30]} mono readOnly={edit.busy} />
         <Text size="caption" tone="secondary">{tr('Lines you delete are forgotten: neither the bot nor dreaming writes them back.')}</Text>
       </div>
-      : <div className={`memory-file-text tw:m-0 tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[font:var(--text-callout)/1.6_var(--mono)] tw:[&.editable]:[cursor:text] fade-in${editable ? ' editable' : ''}`} onClick={tap} tabIndex={editable ? 0 : undefined}
+      : <div className={`${memoryFileTextStyle} fade-in${editable ? ' editable' : ''}`} onClick={tap} tabIndex={editable ? 0 : undefined}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) tap() }}>
         {content.trim() ? fileLines(content).map((line, i) => <div key={i} className={line.heading ? 'memory-line tw:[min-height:1.6em] tw:[&.heading]:font-bold heading' : 'memory-line tw:[min-height:1.6em] tw:[&.heading]:font-bold'}>
           {line.text}
@@ -129,8 +135,8 @@ export function FileText({ edit, content, editable, empty, hasNote, openNote }: 
 }
 
 function NoteLink({ name, open }: { name: string; open?: (name: string) => void }) {
-  if (!open) return <span className="memory-link tw:inline tw:p-0 tw:[font:inherit] tw:text-start tw:text-secondary tw:underline tw:[text-underline-offset:3px]">→ {name}</span>
-  return <Action className="memory-link tw:inline tw:p-0 tw:[font:inherit] tw:text-start tw:text-secondary tw:underline tw:[text-underline-offset:3px] press" onClick={(e) => {
+  if (!open) return <span className={memoryLinkStyle}>→ {name}</span>
+  return <Action className={`${memoryLinkStyle} press`} onClick={(e) => {
     e.stopPropagation()
     open(name)
   }}>→ {name}</Action>

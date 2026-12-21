@@ -1,3 +1,4 @@
+import { memoryContentStyle, memoryEmptyStyle } from '../../styles/shared'
 import { useEffect, useMemo, useState } from 'react'
 import { CardSection, IconButton, Switch, TabChoice } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -142,20 +143,20 @@ export function MemoryCard({ botId }: { botId: string }) {
           </div>,
           ...(bot ? [<DreamSettings key="settings" bot={bot} />] : []),
           ...(view.dreamFailure ? [<DreamFailureRow key="failure" failure={view.dreamFailure} />] : []),
-          ...(view.dreams.length ? [] : [<div key="empty" className="memory-empty tw:flex tw:flex-col tw:items-center tw:gap-2 tw:py-4.5 tw:px-3 tw:text-center tw:text-secondary tw:[line-height:1.45]"><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
-          ...view.dreams.map((dream) => <div className="memory-content tw:flex tw:flex-col tw:gap-1 tw:flex-1 tw:min-w-0 tw:text-left tw:[&_strong]:flex tw:[&_strong]:items-center tw:[&_strong]:gap-1.5 tw:[&_strong]:font-medium tw:[&_strong]:wrap-anywhere tw:[&_span]:whitespace-pre-wrap tw:[&_span]:wrap-anywhere tw:[&_small]:text-secondary fade-in" key={dream.id}>
+          ...(view.dreams.length ? [] : [<div key="empty" className={memoryEmptyStyle}><Icon name="moon" size={20} color="var(--tertiary)" /><span>{tr('No dreams yet.')}</span></div>]),
+          ...view.dreams.map((dream) => <div className={`${memoryContentStyle} fade-in`} key={dream.id}>
             <strong>{relativeTime.day(dream.at, tr)}{dream.undone ? tr(' · undone') : ''}</strong>
             {dream.added.map((c) => <Text key={`a${c.id}`} tone="added" className="line-clamp memory-clamp" title={c.text}>+ {c.text}</Text>)}
             {dream.archived.map((c) => <Text key={`r${c.id}`} tone="removed" className="line-clamp memory-clamp" title={c.text}>− {c.text}</Text>)}
             {(dream.files ?? []).map((f) => <span key={`f${f.version}`} className="memory-muted tw:text-secondary">{tr('Added to {name}').replaceAll('{name}', () => f.name)}</span>)}
           </div>),
         ]}
-        {view?.projectMemory && section === 'harness' && <div className="memory-content tw:flex tw:flex-col tw:gap-1 tw:flex-1 tw:min-w-0 tw:text-left tw:[&_strong]:flex tw:[&_strong]:items-center tw:[&_strong]:gap-1.5 tw:[&_strong]:font-medium tw:[&_strong]:wrap-anywhere tw:[&_span]:whitespace-pre-wrap tw:[&_span]:wrap-anywhere tw:[&_small]:text-secondary">
+        {view?.projectMemory && section === 'harness' && <div className={memoryContentStyle}>
           <p className="memory-muted tw:text-secondary">{tr("Claude Code's own notes, read-only here.")}</p>
           <small className="memory-muted tw:text-secondary">{view.projectMemory.path}</small>
           {view.projectMemory.text
             ? <pre className="memory-history tw:whitespace-pre-wrap tw:wrap-anywhere tw:[font:inherit] tw:select-text tw:m-0">{view.projectMemory.text}</pre>
-            : <div className="memory-empty tw:flex tw:flex-col tw:items-center tw:gap-2 tw:py-4.5 tw:px-3 tw:text-center tw:text-secondary tw:[line-height:1.45]"><Icon name="brain" size={20} color="var(--tertiary)" /><span>{tr("Nothing yet. Claude Code's notes show up here once it saves some.")}</span></div>}
+            : <div className={memoryEmptyStyle}><Icon name="brain" size={20} color="var(--tertiary)" /><span>{tr("Nothing yet. Claude Code's notes show up here once it saves some.")}</span></div>}
         </div>}
       </CardSection>}
     </div>
@@ -196,7 +197,7 @@ export function MemoryCard({ botId }: { botId: string }) {
 /** The last dream run's failure, until a run succeeds: when, how many in a row, and the agent's error. */
 function DreamFailureRow({ failure }: { failure: DreamFailure }) {
   const tr = useTr()
-  return <div className="memory-content tw:flex tw:flex-col tw:gap-1 tw:flex-1 tw:min-w-0 tw:text-left tw:[&_strong]:flex tw:[&_strong]:items-center tw:[&_strong]:gap-1.5 tw:[&_strong]:font-medium tw:[&_strong]:wrap-anywhere tw:[&_span]:whitespace-pre-wrap tw:[&_span]:wrap-anywhere tw:[&_small]:text-secondary fade-in">
+  return <div className={`${memoryContentStyle} fade-in`}>
     <HStack gap={6}>
       <Icon name="exclamationmark.triangle" size={14} color="var(--attention)" />
       <Text tone="attention" weight="semibold">{tr('Dreaming failed')} · {relativeTime.day(failure.at, tr)}</Text>

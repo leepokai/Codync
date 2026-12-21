@@ -1,3 +1,4 @@
+import { settingsCardStyle } from '../../styles/shared'
 import { useEffect } from 'react'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -19,7 +20,7 @@ export function SSHConfigSuggestions({ add }: { add: (host: string) => void }) {
   if (ssh.config?.access === 'ask') {
     return (
       // The buttons line up under the text, the icon with its first line.
-      <div className="settings-card tw:p-4 tw:w-full tw:bg-surface tw:[border-radius:var(--radius-l)] tw:mb-2 tw:flex tw:flex-col tw:gap-2 settings-appear">
+      <div className={`${settingsCardStyle} settings-appear`}>
         <HStack align="flex-start" gap={10}>
           <IconSlot width={22} tone="secondary" className="ssh-config-icon tw:h-5 tw:items-center">
             <Icon name="magnifyingglass" size={13} />
@@ -43,7 +44,7 @@ export function SSHConfigSuggestions({ add }: { add: (host: string) => void }) {
   return (
     <>
       {ssh.newConfigHosts.map((h) => (
-        <div key={h.alias} className="settings-card tw:p-4 tw:w-full tw:bg-surface tw:[border-radius:var(--radius-l)] tw:mb-2 tw:flex tw:flex-col tw:gap-2 settings-appear">
+        <div key={h.alias} className={`${settingsCardStyle} settings-appear`}>
           <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
             <IconSlot width={22} tone="secondary">
               <Icon name="terminal" size={13} />

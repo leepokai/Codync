@@ -1,3 +1,4 @@
+import { iconButtonStyle } from '../styles/shared'
 import { Action, TextInput } from './Primitives'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
@@ -9,6 +10,39 @@ import { claimEscape, closeRequest, SuspendWindowDrag } from './layer'
 import { VStack } from './Stack'
 import { Text } from './Text'
 import './overlay.css'
+
+const modalContentStyle = [
+  'modal-content tw:relative tw:[max-width:calc(100vw_-_48px)] tw:[max-height:calc(100vh_-_48px)] tw:bg-sheet',
+  'tw:[border-radius:var(--radius-l)] tw:overflow-hidden tw:[box-shadow:var(--shadow-xl)]',
+  'tw:[transition:opacity_var(--layout),_transform_var(--layout)] tw:flex tw:flex-col tw:[&_>_*]:min-h-0',
+  'tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0',
+  'tw:[&[data-starting-style]]:[transform:scale(0.96)] tw:[&[data-ending-style]]:[transform:scale(0.96)]',
+  'tw:[&_.card-form-content]:[padding:8px_20px_20px] tw:focus:outline-none',
+  'tw:[&_>_.details-panel_.details-identity]:pt-5 tw:[&_>_.details-panel_.details-scroll:focus]:outline-none',
+  'tw:[&_>_.computer-access]:flex-1 tw:[&_>_.computer-access]:min-h-0',
+].join(' ')
+
+const dialogCardStyle = [
+  'dialog-card tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0',
+  'tw:[&[data-starting-style]]:[transform:scale(0.98)] tw:[&[data-ending-style]]:[transform:scale(0.98)] tw:relative',
+  'tw:[transition:opacity_var(--fade),_transform_var(--fade)] tw:[width:fit-content]',
+  'tw:[min-width:min(340px,_calc(100vw_-_48px))] tw:[max-width:min(440px,_calc(100vw_-_48px))] tw:p-5 tw:bg-sheet',
+  'tw:[border-radius:var(--radius-l)] tw:[box-shadow:var(--shadow-xl)] tw:flex tw:flex-col tw:gap-4.5',
+  'tw:[&_>_:not(.dialog-buttons)]:[contain:inline-size] tw:focus:outline-none',
+  'tw:[&.workflow-script-dialog]:[width:min(960px,_calc(100vw_-_48px))]',
+  'tw:[&.workflow-script-dialog]:[max-width:none] tw:[&.workflow-script-dialog]:[max-height:calc(100vh_-_48px)]',
+].join(' ')
+
+const dialogButtonStyle = [
+  'dialog-button tw:[font-size:var(--text-body)] tw:font-medium tw:text-center',
+  'tw:[min-height:calc(32px_*_var(--scale))] tw:max-w-full tw:py-0 tw:px-3.5 tw:rounded-full tw:bg-field',
+  'tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis',
+  'tw:[transition:background-color_var(--hover),_transform_var(--press),_opacity_var(--press)]',
+  'tw:[&:not(.prominent):not(.destructive):hover]:[background:rgba(var(--text-rgb),_0.1)]',
+  'tw:[&.prominent]:bg-accent-fill tw:[&.prominent]:text-on-accent tw:[&.destructive]:bg-danger-fill',
+  'tw:[&.destructive]:text-on-danger tw:[&:active:not(:disabled)]:[transform:scale(0.98)]',
+  'tw:[&:active:not(:disabled)]:opacity-85 tw:disabled:opacity-40',
+].join(' ')
 
 /** Keeps a layer mounted while it animates away; `shown` drives the CSS transition. */
 export function usePresence(open: boolean, exitMs = 300, animateOnMount = true) {
@@ -69,7 +103,7 @@ export function Sheet({ open, onClose, width, height, maxHeight, dismissOnDim = 
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="modal-dim tw:fixed tw:inset-0 tw:z-100 tw:[background:var(--scrim)] tw:[transition:opacity_var(--layout)] tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0 tw:[&[data-ending-style]]:pointer-events-none" />
         <BaseDialog.Viewport className="modal-card tw:fixed tw:inset-0 tw:z-100 tw:grid tw:[place-items:center] tw:[&[data-ending-style]]:pointer-events-none" onContextMenu={(e) => e.stopPropagation()}>
-          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className="modal-content tw:relative tw:[max-width:calc(100vw_-_48px)] tw:[max-height:calc(100vh_-_48px)] tw:bg-sheet tw:[border-radius:var(--radius-l)] tw:overflow-hidden tw:[box-shadow:var(--shadow-xl)] tw:[transition:opacity_var(--layout),_transform_var(--layout)] tw:flex tw:flex-col tw:[&_>_*]:min-h-0 tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0 tw:[&[data-starting-style]]:[transform:scale(0.96)] tw:[&[data-ending-style]]:[transform:scale(0.96)] tw:[&_.card-form-content]:[padding:8px_20px_20px] tw:focus:outline-none tw:[&_>_.details-panel_.details-identity]:pt-5 tw:[&_>_.details-panel_.details-scroll:focus]:outline-none tw:[&_>_.computer-access]:flex-1 tw:[&_>_.computer-access]:min-h-0" aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} className={modalContentStyle} aria-labelledby={titleId} initialFocus={autofocusTarget(card)} style={{ width, height, maxHeight }}>
             <DismissContext.Provider value={onClose}>
               <ModalTitleContext.Provider value={titleId}>
                 {open ? children : last.current}
@@ -121,7 +155,7 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="dialog-dim tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0 tw:[&[data-ending-style]]:pointer-events-none tw:fixed tw:inset-0 tw:z-200 tw:[background:var(--scrim)] tw:[transition:opacity_var(--fade)]" />
         <BaseDialog.Viewport className="dialog tw:[&[data-ending-style]]:pointer-events-none tw:fixed tw:inset-0 tw:z-200 tw:grid tw:[place-items:center]">
-          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card tw:[&[data-starting-style]]:opacity-0 tw:[&[data-ending-style]]:opacity-0 tw:[&[data-starting-style]]:[transform:scale(0.98)] tw:[&[data-ending-style]]:[transform:scale(0.98)] tw:relative tw:[transition:opacity_var(--fade),_transform_var(--fade)] tw:[width:fit-content] tw:[min-width:min(340px,_calc(100vw_-_48px))] tw:[max-width:min(440px,_calc(100vw_-_48px))] tw:p-5 tw:bg-sheet tw:[border-radius:var(--radius-l)] tw:[box-shadow:var(--shadow-xl)] tw:flex tw:flex-col tw:gap-4.5 tw:[&_>_:not(.dialog-buttons)]:[contain:inline-size] tw:focus:outline-none tw:[&.workflow-script-dialog]:[width:min(960px,_calc(100vw_-_48px))] tw:[&.workflow-script-dialog]:[max-width:none] tw:[&.workflow-script-dialog]:[max-height:calc(100vh_-_48px)] ${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`${dialogCardStyle} ${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
             aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
             <div className="dialog-text tw:flex tw:flex-col tw:gap-1.5 tw:text-text tw:[line-height:1.45] tw:wrap-anywhere">
               {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}
@@ -165,7 +199,7 @@ export function DialogButton({ kind, autofocus, disabled, onClick, children }: {
   onClick: () => void
   children: ReactNode
 }) {
-  return <Action className={`dialog-button tw:[font-size:var(--text-body)] tw:font-medium tw:text-center tw:[min-height:calc(32px_*_var(--scale))] tw:max-w-full tw:py-0 tw:px-3.5 tw:rounded-full tw:bg-field tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:[transition:background-color_var(--hover),_transform_var(--press),_opacity_var(--press)] tw:[&:not(.prominent):not(.destructive):hover]:[background:rgba(var(--text-rgb),_0.1)] tw:[&.prominent]:bg-accent-fill tw:[&.prominent]:text-on-accent tw:[&.destructive]:bg-danger-fill tw:[&.destructive]:text-on-danger tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85 tw:disabled:opacity-40 ${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</Action>
+  return <Action className={`${dialogButtonStyle} ${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</Action>
 }
 
 /** A `Dialog`'s text box, focused as it opens: Return, once the IME has finished composing, runs `onSubmit`. */
@@ -250,7 +284,7 @@ export function IconButtonBase({ title, icon, onClick, selected = false, size = 
   return (
     <Action
       ref={buttonRef}
-      className={`icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 ${selected ? 'selected' : ''} ${className ?? ''}`}
+      className={`${iconButtonStyle} ${selected ? 'selected' : ''} ${className ?? ''}`}
       style={{ width: size, height: size, borderRadius: size * 0.28 }}
       title={systemTip ? label : undefined}
       aria-label={label}

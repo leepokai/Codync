@@ -1,3 +1,4 @@
+import { skeletonTitleStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Backend } from '@shared/models'
@@ -47,7 +48,7 @@ function Skeleton() {
     <VStack gap={10} className="mcp-skeleton tw:[&_.skeleton-title]:block" aria-label="Loading">
       {[0, 1, 2].map((i) => (
         <VStack key={i} gap={5} className="skeleton">
-          <span className="skeleton-title tw:[background:var(--bubble-agent)] tw:w-30 tw:h-3 tw:[border-radius:var(--radius-xs)]" />
+          <span className={skeletonTitleStyle} />
           <span className="skeleton-subtitle tw:[background:var(--bubble-agent)] tw:w-47.5 tw:h-2.5 tw:[border-radius:5px]" />
         </VStack>
       ))}

@@ -1,3 +1,4 @@
+import { memberNameStyle, memberRowStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { closeView, conversationTab, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type ConversationTab, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
@@ -29,6 +30,18 @@ import '../bots/bots.css'
 import './details-panel.css'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
+
+const detailsTabStyle = [
+  'details-tab tw:flex tw:flex-col tw:gap-7 tw:[padding:12px_16px_0] tw:[&_.card-section-rows]:[background:none]',
+  'tw:[&_.card-section-rows]:[border:1px_solid_var(--border)]',
+  'tw:[&_.card-section-rows]:[border-radius:var(--radius-l)] tw:[&_.field-box]:bg-surface',
+  'tw:[&_.detail-note]:wrap-anywhere tw:[&_.memory-content_>_.memory-muted]:wrap-anywhere',
+  'tw:[&_.detail-note]:[line-height:1.5] tw:[&_.memory-content_>_.memory-muted]:[line-height:1.5]',
+  'tw:[&_.routine-row_>_span]:min-w-0 tw:[&_.routine-row_>_span]:[white-space:normal]',
+  'tw:[&_.routine-row_>_span]:wrap-anywhere tw:min-w-0 tw:[&_.value-row_>_*]:min-w-0 tw:[&_.value-row]:gap-3',
+  'tw:[&_.value-row_>_:first-child]:min-w-0 tw:[&_.value-row-value]:wrap-anywhere tw:[&_.bot-form]:h-auto',
+  'tw:[&_.bot-form]:overflow-visible tw:[&_.bot-form]:[background:none] tw:[&_.bot-form-content]:p-0',
+].join(' ')
 
 /** A tab of the panel: a view, the side chat, the plan, one of the bot's threads, or a conversation with another bot. */
 export type DetailsTab = PanelView | 'chat' | 'plan' | ThreadTab | ConversationTab
@@ -189,7 +202,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                     : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
                     : planOf ? <div key={planTab(planOf.id)} className="fade-in"><PlanPanel botId={bot.id} task={planOf} version={planVersions[planOf.id] ?? null} pick={(v) => pickPlanVersion(planOf.id, v)} /></div>
                     : task ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={task.id} value={NO_BAR_SLOTS}><OpenPanelPlan.Provider value={openPlan}><ThreadChat bot={bot} task={task} openChat={() => openCard(task.id)} /></OpenPanelPlan.Provider></WindowBarSlots.Provider>
-                    : pane.shown ? <div key={pane.shown} className="details-tab tw:flex tw:flex-col tw:gap-7 tw:[padding:12px_16px_0] tw:[&_.card-section-rows]:[background:none] tw:[&_.card-section-rows]:[border:1px_solid_var(--border)] tw:[&_.card-section-rows]:[border-radius:var(--radius-l)] tw:[&_.field-box]:bg-surface tw:[&_.detail-note]:wrap-anywhere tw:[&_.memory-content_>_.memory-muted]:wrap-anywhere tw:[&_.detail-note]:[line-height:1.5] tw:[&_.memory-content_>_.memory-muted]:[line-height:1.5] tw:[&_.routine-row_>_span]:min-w-0 tw:[&_.routine-row_>_span]:[white-space:normal] tw:[&_.routine-row_>_span]:wrap-anywhere tw:min-w-0 tw:[&_.value-row_>_*]:min-w-0 tw:[&_.value-row]:gap-3 tw:[&_.value-row_>_:first-child]:min-w-0 tw:[&_.value-row-value]:wrap-anywhere tw:[&_.bot-form]:h-auto tw:[&_.bot-form]:overflow-visible tw:[&_.bot-form]:[background:none] tw:[&_.bot-form-content]:p-0 fade-in">{view(pane.shown, at)}</div> : null}
+                    : pane.shown ? <div key={pane.shown} className={`${detailsTabStyle} fade-in`}>{view(pane.shown, at)}</div> : null}
                 </PanelPane>
                 )
               })}
@@ -231,23 +244,23 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
   return (
     <div className="details-members tw:py-0 tw:px-5">
       {store.members(group).map((bot) => (
-        <div key={bot.id} className="member-row tw:flex tw:items-center tw:gap-3.5 tw:[width:calc(100%_+_16px)] tw:min-h-12 tw:[margin:0_-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-m)] tw:text-left tw:[transition:background-color_var(--hover),_transform_var(--press)] tw:[&.removable:hover]:[background:var(--bubble-agent)] tw:[&.removable_>_:last-child:not(.member-open)]:opacity-0 tw:[&.removable_>_:last-child:not(.member-open)]:[transition:opacity_var(--hover)] tw:[&.removable:hover_>_:last-child]:opacity-100 tw:[&.removable:focus-within_>_:last-child]:opacity-100 removable">
+        <div key={bot.id} className={`${memberRowStyle} removable`}>
           <Action className="member-open tw:flex tw:items-center tw:gap-3.5 tw:flex-1 tw:min-w-0 tw:min-h-10 tw:text-left press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
             <VStack as="span" gap={1} grow>
-              <span className="member-name tw:flex-1 tw:min-w-0 tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis">{bot.name}</span>
-              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name tw:flex-1 tw:min-w-0 tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis">{tr(bot.activity || 'Working…')}</Text> : null}
+              <span className={memberNameStyle}>{bot.name}</span>
+              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className={memberNameStyle}>{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>
           </Action>
           {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
         </div>
       ))}
       {group.conversation ? null : (
-        <Action className="member-row tw:flex tw:items-center tw:gap-3.5 tw:[width:calc(100%_+_16px)] tw:min-h-12 tw:[margin:0_-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-m)] tw:text-left tw:[transition:background-color_var(--hover),_transform_var(--press)] tw:[&.removable:hover]:[background:var(--bubble-agent)] tw:[&.removable_>_:last-child:not(.member-open)]:opacity-0 tw:[&.removable_>_:last-child:not(.member-open)]:[transition:opacity_var(--hover)] tw:[&.removable:hover_>_:last-child]:opacity-100 tw:[&.removable:focus-within_>_:last-child]:opacity-100 press" onClick={editGroup}>
+        <Action className={`${memberRowStyle} press`} onClick={editGroup}>
           <span className="member-add-icon tw:grid tw:[place-items:center] tw:w-8">
             <Icon name="plus" size={16} color="var(--secondary)" />
           </span>
-          <Text tone="secondary" className="member-name tw:flex-1 tw:min-w-0 tw:text-text tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis">{tr(`Add Member`)}</Text>
+          <Text tone="secondary" className={memberNameStyle}>{tr(`Add Member`)}</Text>
         </Action>
       )}
     </div>

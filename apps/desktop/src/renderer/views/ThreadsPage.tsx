@@ -1,3 +1,4 @@
+import { threadRowStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
@@ -28,6 +29,11 @@ import { PullRowMark } from './chat/PullChip'
 import { ThreadStart, type ThreadWith } from './chat/ThreadStart'
 import './computer-roster.css'
 import './threads-page.css'
+
+const threadMoreStyle = [
+  'thread-more tw:absolute tw:[top:50%] tw:right-1 tw:[translate:0_-50%] tw:opacity-0',
+  'tw:[transition:opacity_var(--hover)] tw:focus-visible:opacity-100',
+].join(' ')
 
 /** The thread the Threads page shows: a task of a bot's. */
 export interface ThreadPick {
@@ -187,7 +193,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           {label('Recent')}
           {shownRecent.map((r) => row(r))}
           {recent.length > shownRecent.length ? (
-            <Action className="thread-row tw:w-full tw:min-h-7.5 tw:flex tw:items-center tw:gap-2 tw:py-1 tw:px-2.5 tw:[font-size:var(--text-body)] tw:text-left tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)] tw:[&:hover:not(:disabled)]:bg-field tw:[&.selected]:[background:var(--roster-selected)] thread-more tw:absolute tw:[top:50%] tw:right-1 tw:[translate:0_-50%] tw:opacity-0 tw:[transition:opacity_var(--hover)] tw:focus-visible:opacity-100" onClick={() => setMore(true)}>
+            <Action className={`${threadRowStyle} ${threadMoreStyle}`} onClick={() => setMore(true)}>
               <Text tone="tertiary">{tr('Show more')}</Text>
             </Action>
           ) : null}
@@ -230,7 +236,7 @@ function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items
   const Open = open ? 'button' : 'div'
   return (
     <div className={`thread-item tw:relative tw:[&:hover_.thread-more]:opacity-100 tw:[&.menu-open_.thread-more]:opacity-100 tw:[&:hover_.thread-mark]:[visibility:hidden] tw:[&.menu-open_.thread-mark]:[visibility:hidden] tw:[&:hover_.thread-row]:pr-8 tw:[&.menu-open_.thread-row]:pr-8 tw:[&.menu-open_.thread-row]:bg-field ${more || context.open ? 'menu-open' : ''}`} data-flip={flip} onContextMenu={context.onContextMenu}>
-      <Open className={`thread-row tw:w-full tw:min-h-7.5 tw:flex tw:items-center tw:gap-2 tw:py-1 tw:px-2.5 tw:[font-size:var(--text-body)] tw:text-left tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)] tw:[&:hover:not(:disabled)]:bg-field tw:[&.selected]:[background:var(--roster-selected)] ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
+      <Open className={`${threadRowStyle} ${selected ? 'selected' : ''}`} data-thread-row={task.title} data-work-status={task.status} onClick={open} title={task.title}>
         <span className="thread-agent tw:flex tw:flex-none tw:w-3.5">{agent ? <AgentIcon registry={store.agentRegistry(agent)} size={14} /> : null}</span>
         {task.fallback ? <span className="thread-fallback tw:flex tw:flex-none fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={tr('On a fallback')} /></span> : null}
         {plan ? <Icon name="list.bullet.clipboard" size={11} color="var(--secondary)" title={tr('Plan')} /> : null}
@@ -239,7 +245,7 @@ function ThreadRow({ flip, task, mark, agent, label, plan, selected, open, items
         <span className="thread-mark tw:flex tw:flex-none"><ThreadStatusMark mark={mark} /></span>
       </Open>
       <IconButton
-        className="thread-more tw:absolute tw:[top:50%] tw:right-1 tw:[translate:0_-50%] tw:opacity-0 tw:[transition:opacity_var(--hover)] tw:focus-visible:opacity-100"
+        className={threadMoreStyle}
         title={tr('More actions for {name}').replaceAll('{name}', () => task.title)}
         icon="ellipsis"
         size={24}

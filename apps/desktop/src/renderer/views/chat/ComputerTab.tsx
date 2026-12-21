@@ -1,3 +1,4 @@
+import { outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import type { Bot } from '@shared/models'
 import { useEffect, useRef, useState } from 'react'
@@ -28,7 +29,7 @@ export function ComputerTab({ bot }: { bot: Bot }) {
   useScreenViewed('bot_computer')
   return (
     <>
-      <div className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] computer-tab-card tw:flex tw:flex-col tw:gap-2.5 tw:p-3">
+      <div className={`${outlinedCardStyle} computer-tab-card tw:flex tw:flex-col tw:gap-2.5 tw:p-3`}>
         <HStack gap={8} className="computer-tab-header tw:py-0 tw:px-0.5 tw:[font-size:var(--text-body)] tw:text-text">
           <ComputerBadge computer={store.computer} size={20} />
           <Text weight="medium" truncate grow>{store.hostName}</Text>
@@ -91,7 +92,7 @@ function ComputerUse({ bot }: { bot: Bot }) {
   const screen = store.screen
   if (!screen) return null
   return (
-    <div className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] details-switch tw:flex tw:items-center tw:gap-3 tw:py-3 tw:px-3.5 tw:[font-size:var(--text-body)] tw:text-text">
+    <div className={`${outlinedCardStyle} details-switch tw:flex tw:items-center tw:gap-3 tw:py-3 tw:px-3.5 tw:[font-size:var(--text-body)] tw:text-text`}>
       <RowLabel grow label="Use the computer" detail={computerUseNote(screen, tr)} />
       <HStack as="span" align="stretch" className="details-switch-control tw:flex-none">
         <Switch label="Use the computer" on={bot.computer} disabled={store.isOffline || (!bot.computer && computerUseImpossible(screen))} onChange={(on) => store.setComputer(bot, on)} />

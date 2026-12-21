@@ -1,3 +1,4 @@
+import { scheduleInputStyle } from '../../styles/shared'
 import { Action, FieldGroup, TextArea, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, CardSection, IconButton, SegmentedChoice, Spinner } from '../../components/Controls'
@@ -15,6 +16,12 @@ import { RoutineWebhookPanel } from './RoutineWebhookPanel'
 import { currentZone } from './time-zones'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
+
+const routineInputStyle = [
+  'routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)]',
+  'tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full',
+  'tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)]',
+].join(' ')
 
 
 const saveShortcut = window.codync.platform === 'darwin' ? '⌘S' : 'Ctrl+S'
@@ -167,15 +174,15 @@ export function RoutineEditorView({ botId, routine, saved }: {
           <VStack gap={24} className="routine-form-body tw:[padding:12px_20px_20px]">
             <VStack gap={16}>
               <Field label="Name">
-                <TextInput className="routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)]" value={name} placeholder={tr('e.g. Morning summary')} onChange={(e) => setName(e.target.value)} />
+                <TextInput className={routineInputStyle} value={name} placeholder={tr('e.g. Morning summary')} onChange={(e) => setName(e.target.value)} />
               </Field>
               <Field label={tr('Instruction')}>
-                <TextArea className="routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)]" value={instruction} placeholder={tr('Describe what this bot should do each time it runs.')} onChange={(e) => setInstruction(e.target.value)} />
+                <TextArea className={routineInputStyle} value={instruction} placeholder={tr('Describe what this bot should do each time it runs.')} onChange={(e) => setInstruction(e.target.value)} />
               </Field>
               {store.routinesHaveFolders ? (
                 <Field label={tr('Folder')} detail={tr('Each run works here in a thread of its own.')}>
                   <HStack gap={8}>
-                    <Action className="press routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] routine-folder tw:flex tw:flex-1 tw:items-center tw:gap-2 tw:min-w-0 tw:text-text tw:text-start" title={folder ?? undefined} onClick={() => setPickingFolder(true)}>
+                    <Action className={`press ${routineInputStyle} routine-folder tw:flex tw:flex-1 tw:items-center tw:gap-2 tw:min-w-0 tw:text-text tw:text-start`} title={folder ?? undefined} onClick={() => setPickingFolder(true)}>
                       <Icon name="folder" size={12} color="var(--secondary)" />
                       <Text size="callout" truncate grow>{folder ? lastPathComponent(folder) : tr("Bot's folder")}</Text>
                       <Icon name="chevron.right" size={10} color="var(--tertiary)" />
@@ -212,7 +219,7 @@ export function RoutineEditorView({ botId, routine, saved }: {
                 <div className="routine-fade">
                   <CardSection footer="A run is stopped after this long. 1 second to 24 hours.">
                     <LabeledRow label="Timeout">
-                      <TextInput className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] routine-timeout tw:w-20 tw:text-right tw:tabular-nums" aria-label={tr('Timeout in seconds')} value={timeout} placeholder="3600" onChange={(e) => setTimeoutText(e.target.value)} />
+                      <TextInput className={`${scheduleInputStyle} routine-timeout tw:w-20 tw:text-right tw:tabular-nums`} aria-label={tr('Timeout in seconds')} value={timeout} placeholder="3600" onChange={(e) => setTimeoutText(e.target.value)} />
                       <Text size="callout" tone="secondary">{tr(`seconds`)}</Text>
                     </LabeledRow>
                   </CardSection>

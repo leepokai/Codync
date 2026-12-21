@@ -1,3 +1,4 @@
+import { outlinedCardStyle } from '../../styles/shared'
 import { useContext, useState } from 'react'
 import type { Bot } from '@shared/models'
 import { fill } from '@shared/fill'
@@ -73,7 +74,7 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   const openNetwork = useContext(OpenNetwork)
   if (model.phase === 'failed') {
     return (
-      <HStack gap={8} className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] other-computers-note tw:py-3 tw:px-3.5">
+      <HStack gap={8} className={`${outlinedCardStyle} other-computers-note tw:py-3 tw:px-3.5`}>
         <Text size="caption" tone="danger" grow role="alert">{model.error ?? ''}</Text>
         <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void model.load()} />
       </HStack>
@@ -83,14 +84,14 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   if (!view) return null
   if (!view.inNetwork) {
     return (
-      <VStack gap={6} className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] other-computers-note tw:py-3 tw:px-3.5">
+      <VStack gap={6} className={`${outlinedCardStyle} other-computers-note tw:py-3 tw:px-3.5`}>
         <Text size="caption" tone="secondary">{tr('Add this computer to a network to let its bots work on other computers.')}</Text>
         {openNetwork ? <Button kind="link" className="other-computers-link tw:self-start" onClick={openNetwork}>Network</Button> : null}
       </VStack>
     )
   }
   if (!view.computers.length) {
-    return <Text as="div" size="caption" tone="secondary" className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] other-computers-note tw:py-3 tw:px-3.5">{tr("No other computers in this computer's networks yet.")}</Text>
+    return <Text as="div" size="caption" tone="secondary" className={`${outlinedCardStyle} other-computers-note tw:py-3 tw:px-3.5`}>{tr("No other computers in this computer's networks yet.")}</Text>
   }
   return <>{view.computers.map((row) => <ComputerCard key={row.computerId || row.computer} model={model} row={row} askFolder={askFolder} />)}</>
 }
@@ -105,7 +106,7 @@ function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row
   const refused = model.refused.get(row.computer)
   const toggle = (value: boolean) => (value ? askFolder(row, true) : void model.change(switchChange(row, false)))
   return (
-    <VStack gap={0} className={`outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] other-computer tw:py-1 tw:px-0 tw:[font-size:var(--text-body)] tw:text-text tw:[&.unavailable]:opacity-60 tw:[&_.switch]:flex-none tw:[&_.switch]:w-auto ${state === 'tooOld' ? ' unavailable' : ''}`}>
+    <VStack gap={0} className={`${outlinedCardStyle} other-computer tw:py-1 tw:px-0 tw:[font-size:var(--text-body)] tw:text-text tw:[&.unavailable]:opacity-60 tw:[&_.switch]:flex-none tw:[&_.switch]:w-auto ${state === 'tooOld' ? ' unavailable' : ''}`}>
       <HStack gap={8} className="other-computer-header tw:py-2 tw:px-3.5">
         <ComputerBadge computer={null} size={20} />
         <Text weight="medium" truncate grow>{row.computer}</Text>

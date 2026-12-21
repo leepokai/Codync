@@ -1,3 +1,4 @@
+import { bubbleStyle, disclosureChevronStyle, messageActionsStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { canRecall } from '@shared/recall'
@@ -19,6 +20,11 @@ import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { textCopyItem } from './use-image-actions'
 import './work.css'
+
+const workThreadMineStyle = [
+  'work-thread-mine tw:self-end tw:[max-width:86%] tw:min-w-0 tw:[&_.bubble]:[transition:opacity_var(--fade)]',
+  'tw:[&.queued_.bubble]:opacity-60',
+].join(' ')
 
 /**
  * A thread's transcript from the computer, read as it opens and kept current while its task works: the task's own
@@ -89,7 +95,7 @@ export function Folded({ label, text }: { label: string; text: string }) {
     <div className="work-thread-told">
       <Action className="work-thread-told-label tw:flex tw:items-center tw:gap-1.5 tw:min-h-7 tw:[margin-inline:-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:bg-field" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Text size="subheadline" tone="secondary">{tr(label)}</Text>
-        <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${open ? ' open' : ''}`}>
+        <span className={`${disclosureChevronStyle} ${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={8} weight="semibold" />
         </span>
       </Action>
@@ -107,16 +113,16 @@ export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread
   // One that didn't go and can go again is deleted from its menu, not from a button under it.
   const deletes = () => (status === 'failed' && resendable(entry) ? [failedDeleteItem(() => store.discardFromThread(entry))] : [])
   return (
-    <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine tw:self-end tw:[max-width:86%] tw:min-w-0 tw:[&_.bubble]:[transition:opacity_var(--fade)] tw:[&.queued_.bubble]:opacity-60 queued' : 'work-thread-mine tw:self-end tw:[max-width:86%] tw:min-w-0 tw:[&_.bubble]:[transition:opacity_var(--fade)] tw:[&.queued_.bubble]:opacity-60'} data-message-status={status}>
+    <VStack align="flex-end" gap={4} className={status === 'queued' ? `${workThreadMineStyle} queued` : workThreadMineStyle} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={{ items: deletes }} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble tw:py-2.5 tw:px-4 tw:[border-radius:var(--radius-xl)] tw:max-w-full tw:min-w-0 tw:[&.user]:bg-chat-user tw:[&.user]:text-text tw:[&.user]:[font-size:var(--conversation)] tw:[&.user]:[line-height:1.5] tw:[&.user]:whitespace-pre-wrap tw:[&.user]:wrap-anywhere tw:[&.agent]:px-0 tw:[&.agent]:bg-chat-agent user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
+        <Bubble className={`${bubbleStyle} user selectable`} items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
           <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}
       <MineStatus entry={entry} thread={thread} draftKey={draftKey} />
       {/* Beside the bubble on hover, as in the chat. */}
-      {rewind ? <div className="message-actions tw:absolute tw:bottom-0 tw:flex tw:items-center tw:gap-0.5 tw:opacity-0 tw:pointer-events-none tw:[transition:opacity_var(--hover)] tw:[&.shown]:opacity-100 tw:[&.shown]:pointer-events-auto tw:[&.leading]:[right:calc(100%_+_6px)] tw:[&.trailing]:[left:calc(100%_+_6px)] leading work-thread-mine-actions tw:focus-within:opacity-100 tw:focus-within:pointer-events-auto"><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
+      {rewind ? <div className={`${messageActionsStyle} leading work-thread-mine-actions tw:focus-within:opacity-100 tw:focus-within:pointer-events-auto`}><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
     </VStack>
   )
 }

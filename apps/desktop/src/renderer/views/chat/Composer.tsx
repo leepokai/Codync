@@ -28,6 +28,14 @@ import { builtInCommand, capsules as capsulesOf, chatCommands, matching, offered
 import { commandInsert, removedCapsule, slashTrigger, type Caret } from './command-capsules'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
+const composerSendStyle = [
+  'composer-send tw:[width:25px] tw:[height:25px] tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none',
+  'tw:bg-accent-fill tw:text-on-accent',
+  'tw:[transition:background-color_var(--morph),_color_var(--morph),_transform_var(--press)]',
+  'tw:[&.interrupt]:bg-danger-fill tw:[&.interrupt]:text-on-danger tw:disabled:[background:var(--accent-dim)]',
+  'tw:disabled:text-tertiary',
+].join(' ')
+
 type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
 
 /** Where the box writes in place of the bot's chat: one of the bot's threads, or the one its first message starts. */
@@ -286,7 +294,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               </HStack>
             ) : null}
             <Action
-              className={trailing === 'interrupt' ? 'press composer-send tw:[width:25px] tw:[height:25px] tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none tw:bg-accent-fill tw:text-on-accent tw:[transition:background-color_var(--morph),_color_var(--morph),_transform_var(--press)] tw:[&.interrupt]:bg-danger-fill tw:[&.interrupt]:text-on-danger tw:disabled:[background:var(--accent-dim)] tw:disabled:text-tertiary interrupt' : 'press composer-send tw:[width:25px] tw:[height:25px] tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none tw:bg-accent-fill tw:text-on-accent tw:[transition:background-color_var(--morph),_color_var(--morph),_transform_var(--press)] tw:[&.interrupt]:bg-danger-fill tw:[&.interrupt]:text-on-danger tw:disabled:[background:var(--accent-dim)] tw:disabled:text-tertiary'}
+              className={trailing === 'interrupt' ? `press ${composerSendStyle} interrupt` : `press ${composerSendStyle}`}
               disabled={!enabled}
               aria-label={label}
               title={label}

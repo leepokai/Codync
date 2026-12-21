@@ -1,3 +1,4 @@
+import { messageBodyStyle, messageStyle, threadChatStyle, threadOptionStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -193,7 +194,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         <VStack align="flex-end" gap={4} className={cls}>
           {/* A plan opened from the chat: the chat's messages it opened with, folded above its topic. */}
           {e.data.planContext ? <div className="work-thread-from-chat tw:self-stretch"><Folded label="From the chat" text={e.data.planContext} /></div> : null}
-          <div className="message tw:flex tw:flex-col tw:w-full tw:[&.user]:items-end tw:[&.user]:pl-14 tw:[&.agent]:items-start tw:[&.user_.message-body]:items-end tw:[&.user_.message-body]:ml-22 tw:[&.user_.message-body]:[max-width:calc(100%_-_88px)] tw:[&.agent_.message-body]:items-start tw:[&.agent_.message-body]:[max-width:var(--agent-bubble-max)] tw:[&.agent_.message-body]:mr-22 tw:[&_>_.thread-line]:[padding:3px_2px_0] user"><div className="message-body tw:relative tw:flex tw:flex-col tw:gap-1 tw:min-w-0 tw:max-w-full tw:[&:hover_.work-thread-mine-actions]:opacity-100 tw:[&:hover_.work-thread-mine-actions]:pointer-events-auto"><Mine entry={e} thread={thread} draftKey={threadDraftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
+          <div className={`${messageStyle} user`}><div className={messageBodyStyle}><Mine entry={e} thread={thread} draftKey={threadDraftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -217,7 +218,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     {pr ? <PullChip pr={pr} /> : null}
     {task.plan ? <UsageRing bot={bot} task={task} plan={task.plan} /> : null}
     {plan && task.planDoc ? (
-      <Action className="thread-option tw:[flex:0_1_auto] tw:min-w-0 tw:flex tw:items-center tw:gap-1.5 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover)] tw:[&_>_:not(.truncate)]:flex-none" title={tr('Plan')} aria-label={tr('Plan')} onClick={() => openPlan(null)}>
+      <Action className={threadOptionStyle} title={tr('Plan')} aria-label={tr('Plan')} onClick={() => openPlan(null)}>
         <Icon name="doc.text" size={11} />
         <Text size="caption" tone="secondary" tabular>{`v${task.planDoc.version}`}</Text>
       </Action>
@@ -226,13 +227,13 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
     <InThread.Provider value>
-    <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden thread-chat tw:[&_.task-line]:hidden tw:[&_.work-thread-mine]:max-w-full tw:[&_.work-thread-read-only]:pt-1" data-work-thread={task.id} ref={view}>
+    <div className={`chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden ${threadChatStyle}`} data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
       <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root} inert={panel.covered}>
-        <div className="top-chrome tw:absolute tw:top-0 tw:left-0 tw:right-0 tw:z-5 tw:[padding:10px_16px_14px] tw:grid tw:[place-items:center] tw:pointer-events-none tw:[&_>_*]:[grid-area:1_/_1] tw:[&_>_.thread-plan-lines]:relative tw:[&_>_.thread-plan-lines]:[grid-area:2_/_1] tw:[&_>_.thread-plan-lines]:[max-width:min(100%,_520px)] tw:[&_>_.thread-plan-lines]:pointer-events-auto">
+        <div className={topChromeStyle}>
           <div className="scroll-edge top top-fade tw:absolute tw:[inset:0_0_-32px]" />
           {bar.title ? createPortal(<>
-            <div className="title-pill tw:pointer-events-auto tw:relative tw:flex tw:flex-col tw:items-center tw:gap-0.5 tw:[padding:7px_13px_7px_9px] tw:[background:var(--chrome-fill)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:[max-width:60%] tw:[transition:opacity_var(--layout),_transform_var(--layout)] tw:[&:hover_.title-pill-chevron]:[width:calc(10px_*_var(--scale))] tw:[&:hover_.title-pill-chevron]:ml-0 tw:[&:hover_.title-pill-chevron]:opacity-100 tw:[&.hidden-by-call]:opacity-0 tw:[&.hidden-by-call]:[transform:translateY(-8px)]" title={task.title}>
+            <div className={titlePillStyle} title={task.title}>
               <HStack as="span" gap={7} className="thread-title tw:min-w-0">
                 {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
                 <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>

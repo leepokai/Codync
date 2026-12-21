@@ -510,9 +510,11 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     thread.then(|| task_of(store, cfg)).flatten().map_or_else(|| cfg.name.clone(), |task| task.title)
 }
 
-/// Whether thread `cfg` still works on a task: its conversation with its bot doesn't settle meanwhile.
-pub fn works(store: &Store, cfg: &BotConfig) -> bool {
-    task_of(store, cfg).is_some_and(|task| !task.status.ended())
+/// A report already in flight belongs to an earlier delegation if the user has reopened the
+/// thread. Waiting for the direct reply would strand that report: no new report will follow.
+pub fn holds_conclusion(store: &Store, cfg: &BotConfig, running: bool, report: bool) -> bool {
+    let Some(task) = task_of(store, cfg) else { return running };
+    (running || !task.status.ended()) && !(report && task.reply_to == tasks::ReplyTo::Thread)
 }
 
 /// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.

@@ -169,7 +169,8 @@ pub fn turn_ended(hub: &Hub, bot: &str, group: &str, ended: &Ended<'_>) {
     }
     for member in &talk.members {
         let side = chats::id(group, member);
-        if !hub.unsettled.locked().contains_key(&side) || !settled(hub, &talk, member) {
+        let Some(report) = hub.unsettled.locked().get(&side).map(|said| said.report) else { continue };
+        if !settled(hub, &talk, member, report) {
             continue;
         }
         // Let go before the conclusion goes home, which may take a box's lock.
@@ -274,7 +275,7 @@ fn lost(hub: &Hub, talk: &BotConfig, why: Lost) {
 
 /// Whether nothing in `talk` will move on without a new message: no request in it open, nothing `bot` started there
 /// running, and no turn of a side session of this computer's running there.
-fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
+fn settled(hub: &Hub, talk: &BotConfig, bot: &str, report: bool) -> bool {
     let open = |member: &str| hub.team.open_for(member).into_iter().any(|r| r.conversation == talk.id);
     let runs = |id: &str| {
         let runtime = hub.runtime(id);
@@ -285,12 +286,9 @@ fn settled(hub: &Hub, talk: &BotConfig, bot: &str) -> bool {
     let own_work = conversation::own_work(hub, talk);
     let thread_works = |member: &str| {
         own_work
-            && hub
-                .store
-                .bot(member)
-                .ok()
-                .flatten()
-                .is_some_and(|row| row.config.in_box() && (runs(member) || work::works(&hub.store, &row.config)))
+            && hub.store.bot(member).ok().flatten().is_some_and(|row| {
+                row.config.in_box() && work::holds_conclusion(&hub.store, &row.config, runs(member), report)
+            })
     };
     !conversation::busy(hub, bot, &talk.id)
         && talk.members.iter().all(|m| !open(m) && !thread_works(m) && !runs(&chats::id(&talk.id, m)))
@@ -736,6 +734,29 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_direct_follow_up_does_not_hold_the_prior_delegations_conclusion() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        let hub = hub();
+        let owner = bot("a", "Ada", "/tmp");
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("b", "Bo", "/tmp") };
+        for cfg in [&owner, &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let talk = conversation::handed(&hub, "a", "b", "task").expect("made");
+        let tasks = json!([{"id": "task", "title": "Check", "brief": "x", "status": "working",
+            "order": 1, "createdAt": 0, "thread": "b", "replyTo": "thread"}]);
+        hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+        hub.set_runtime("b", |rt| {
+            rt.status = crate::hub::BotStatus::Working;
+            rt.started_at = Some(1);
+        });
+        assert!(!settled(&hub, &talk, "a", false), "a question still belongs to the active round");
+        let report = Ended { said: Some("original"), hops: 0, report: true, card_open: false, waiting: &[] };
+        turn_ended(&hub, "a", &talk.id, &report);
+        assert!(take(&hub, "a").expect("the earlier report").prompt.contains("original"));
+    }
+
     /// What a turn came to reaches the other side before the turn's status changes: that side may be done by then, and
     /// nothing looks again later, so its conclusion would never go home.
     #[tokio::test]
@@ -756,11 +777,11 @@ mod tests {
             });
         };
         works(1);
-        assert!(!settled(&hub, &talk, "a"), "b's turn runs");
+        assert!(!settled(&hub, &talk, "a", false), "b's turn runs");
         hub.mark_turn_ended(&side);
-        assert!(settled(&hub, &talk, "a"), "b's turn ended, though its status shows it");
+        assert!(settled(&hub, &talk, "a", false), "b's turn ended, though its status shows it");
         works(2);
-        assert!(!settled(&hub, &talk, "a"), "its next turn runs like any other");
+        assert!(!settled(&hub, &talk, "a", false), "its next turn runs like any other");
 
         // a's turn ends meanwhile, as one the room stopped waiting for does: b's end settles both sides.
         turn_ended(&hub, "a", &talk.id, &said(Some("a is done")));

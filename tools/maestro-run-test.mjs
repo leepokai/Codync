@@ -2,9 +2,26 @@
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, reduceMotionBack, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { androidPair, driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, reduceMotionBack, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 
 const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
+
+// Two named sandboxes divide the selected flows once. No alias may share a host or device.
+const boxes = ['a', 'b'].map((name, i) => ({ name, token: name, serial: `emulator-${5554 + 2 * i}`, port: 19300 + i }))
+const selected = ['a.yaml', 'b.yaml', 'c.yaml'].map((file) => flow({}, false, file))
+const pair = androidPair(boxes, selected)
+assert.deepEqual(pair.map(({ box, ids, flows }) => [box.name, ...ids, ...flows.map((f) => f.file)]),
+  [['a', 'emulator-5554', 'a.yaml', 'c.yaml'], ['b', 'emulator-5556', 'b.yaml']])
+for (const key of Object.keys(boxes[0])) {
+  for (const value of [null, boxes[0][key]]) {
+    assert.throws(() => androidPair([boxes[0], { ...boxes[1], [key]: value }], selected), /Missing or shared/)
+  }
+}
+assert.throws(() => androidPair(boxes.slice(1), selected), /two Android/)
+assert.throws(() => androidPair(boxes, selected.slice(1, 2)), /two flows/)
+for (const special of [{ alone: true }, { setup: 'helper.mjs' }]) {
+  assert.throws(() => androidPair(boxes, [...selected, special]), /separately/)
+}
 
 // A header's tags, the stand-ins it names (paths under the checkout) and the values only a person gives.
 const read = readFlow(`# Runs it:

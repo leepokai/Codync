@@ -4,6 +4,7 @@
 //
 //   node tools/maestro-run.mjs --tags smoke,tasks [--devices "<simulator udid>,<adb serial>"] [--dry-run]
 //   node tools/maestro-run.mjs --flows tasks.yaml,new-session.yaml   (those flows only, set up the same way)
+//   node tools/maestro-run.mjs --android-sandboxes a,b --tags onboarding (split between two local Android hosts)
 //   CI (.github/workflows/android-e2e.yml) adds: --all (every flow), --ci (leave out the flows whose header says
 //   `# maestro-run: not in CI`), --state clearing|keeping (only the flows that do or don't clear the app's state),
 //   --shard 2/6 (every sixth flow, from the second), --retries 1 (run the flows that failed once more),
@@ -25,11 +26,11 @@
 //   line the flow needs, stays up through the run and is stopped (SIGTERM, which cleans up after it) once the run ends.
 // - Flows whose header asks for a value only a person can give (`-e LOGIN_PROFILE=<…>`) run without it
 //   (they sit out, as their header says) unless it is in the environment.
-// - One Maestro process per Mac: the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
+// - One batch per Mac (including --android-sandboxes a,b): the run holds the Maestro lock (/private/tmp/claude-<uid>/maestro.lock).
 //
 // Exits non-zero when a run fails; prints each run's command first.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -128,12 +129,17 @@ export function outcomes(files, report, passed) {
  * Runs `files` with `maestro <args>`, and what failed once more per retry (the JUnit report names it; without one,
  * all of them). Appends each attempt's outcomes to `results` when given. Returns whether everything passed in the end.
  */
-function maestro(args, files, retries, results) {
+async function maestro(args, files, retries, results, lane) {
   const report = join(tmpdir(), `maestro-report-${process.pid}.xml`)
   for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
-    rmSync(report, { force: true })
-    const passed = spawnSync('maestro', [...args, '--format', 'junit', '--output', report, ...files], { stdio: 'inherit' }).status === 0
-    const text = existsSync(report) ? readFileSync(report, 'utf8') : null
+    if (!lane) rmSync(report, { force: true })
+    if (lane && serialOf(avdName(lane.name)) !== lane.serial) throw new Error(`Android device changed for ${lane.name}.`)
+    const attemptDir = lane && mkdtempSync(join(lane.dir, 'attempt-'))
+    const extra = lane ? ['--driver-host-port', String(lane.port), '--debug-output', attemptDir, '--test-output-dir', attemptDir] : []
+    const xml = lane ? join(attemptDir, 'report.xml') : report
+    const command = [...args, ...extra, '--format', 'junit', '--output', xml, ...files]
+    const passed = lane ? await runAndroid(command, attemptDir) : spawnSync('maestro', command, { stdio: 'inherit' }).status === 0
+    const text = existsSync(xml) ? readFileSync(xml, 'utf8') : null
     const reached = outcomes(files, text, passed)
     if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
     if (passed) return true
@@ -228,12 +234,15 @@ function flowsWith(tags, files, all) {
 }
 
 /** This worktree's sandbox: its port and token (`npm run dev` in apps/desktop made it). */
-function sandbox() {
-  const name = basename(root).replace(/[^A-Za-z0-9._-]+/g, '-')
+function sandbox(name = basename(root).replace(/[^A-Za-z0-9._-]+/g, '-'), owned = false) {
+  if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('Invalid sandbox name.')
   const home = join(homedir(), `.codync-dev-${name}`)
   const file = join(home, 'sandbox.json')
   if (!existsSync(file)) throw new Error(`No sandbox at ${home}: start it with \`npm run dev -- --cdp\` in apps/desktop.`)
-  const { port } = JSON.parse(readFileSync(file, 'utf8'))
+  const { port, worktree, headless } = JSON.parse(readFileSync(file, 'utf8'))
+  if (owned && (worktree !== root || !headless || !Number.isInteger(port) || port < 19300 || port > 19399)) {
+    throw new Error(`Start ${name} in this worktree with npm run dev -- --cdp --name ${name}.`)
+  }
   return { name, port, home, token: readFileSync(join(home, 'token'), 'utf8').trim() }
 }
 
@@ -339,10 +348,54 @@ function lock() {
   }
 }
 
+// One JVM home per attempt also isolates Library/Logs/maestro, adb keys and session state.
+function runAndroid(command, dir) {
+  console.log(`Android outputs: ${dir}`)
+  const env = { ...process.env, MAESTRO_OPTS: `${process.env.MAESTRO_OPTS ?? ''} -Duser.home="${dir}"` }
+  return new Promise((done, reject) => {
+    const child = spawn('maestro', command, { env, stdio: 'inherit' })
+    child.once('error', reject)
+    child.once('close', (code) => done(code === 0))
+  })
+}
+
+export function androidPair(boxes, flows) {
+  if (boxes.length !== 2 || flows.length < 2) throw new Error('Choose two Android sandboxes and at least two flows.')
+  if (flows.some((f) => f.alone || f.setup)) throw new Error('Run flows marked alone or setup separately.')
+  for (const key of ['name', 'port', 'token', 'serial']) {
+    if (!boxes.every((box) => box[key]) || boxes[0][key] === boxes[1][key]) throw new Error(`Missing or shared sandbox ${key}.`)
+  }
+  return boxes.map((box, i) => ({ box, ids: [box.serial], flows: narrow(flows, { shard: `${i + 1}/2` }) }))
+}
+
+async function runPair(values, flows) {
+  if (values.devices || values.results || values.ci || process.env.CI || process.platform !== 'darwin' ||
+      process.arch !== 'arm64' || output('maestro', ['--version']).trim().split('\n').at(-1) !== '2.13.0') {
+    throw new Error('--android-sandboxes requires local Apple Silicon Maestro 2.13.0 without --devices or --results.')
+  }
+  const pair = androidPair(values['android-sandboxes'].split(',').map((name) => ({
+    ...sandbox(name, true), serial: serialOf(avdName(name)),
+  })), flows)
+  for (const { box } of pair) {
+    const response = await fetch(`http://127.0.0.1:${box.port}/api/hello`, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+      headers: { Authorization: `Bearer ${box.token}`, 'Content-Type': 'application/json' }, body: '{}',
+    })
+    await response.body?.cancel()
+    if (!response.ok) throw new Error(`${box.name} hello failed (${response.status}).`)
+  }
+  // A rejected setup or failed spawn must not release the lock while its sibling is still running.
+  const settled = await Promise.allSettled(pair.map(({ box, ids, flows }, i) => {
+    const dir = values['dry-run'] ? null : mkdtempSync(join(box.home, 'maestro-'))
+    return runFlows(values, flows, box, ids, { dir, port: 27351 + i, name: box.name, serial: box.serial })
+  }))
+  for (const result of settled) if (result.status === 'rejected') throw result.reason
+}
+
 async function main() {
   const text = { type: 'string' }
   const flag = { type: 'boolean' }
-  const { values } = parseArgs({ options: { tags: text, flows: text, devices: text, state: text, shard: text, retries: text, repeat: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
+  const { values } = parseArgs({ options: { 'android-sandboxes': text, tags: text, flows: text, devices: text, state: text, shard: text, retries: text, repeat: text, results: text, 'not-run': text, all: flag, ci: flag, 'dry-run': flag } })
   const list = (value) => (value ?? '').split(',').map((t) => t.trim()).filter(Boolean)
   const tags = list(values.tags)
   const files = list(values.flows)
@@ -352,7 +405,6 @@ async function main() {
   if (missing.length) throw new Error(`No flow ${missing.join(', ')} in apps/maestro.`)
   if (!named.length) throw new Error(`No flow carries ${tags.join(', ')}.`)
   const flows = narrow(named, values)
-  const retries = retryCount(values.retries)
   if (!flows.length) return console.log('No flow left to run here.')
   // What couldn't run (CI's pairing failed): each flow gets its line in the results, so the summary names it.
   if (values['not-run']) {
@@ -360,50 +412,53 @@ async function main() {
     if (values.results) appendFileSync(values.results, flows.map((f) => `${JSON.stringify({ flow: f.file, ok: false, notRun: values['not-run'], attempt: 0 })}\n`).join(''))
     process.exit(1)
   }
-  const box = sandbox()
-  const ids = values.devices ? values.devices.split(',') : devices(box.name)
-  if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
-  const runs = repeated(planRuns(flows), values.repeat)
   const release = values['dry-run'] ? () => {} : lock()
-  let failed = 0
   try {
-    for (const [i, run] of runs.entries()) {
-      // A setup that fails fails its run only: the runs after it still go.
-      const setup = run.setup && !values['dry-run'] ? await startSetup(run.setup, box).catch((error) => error) : null
-      if (setup instanceof Error) {
-        console.error(`\n== Maestro run ${i + 1}/${runs.length}: ${run.flows.map((f) => f.file).join(', ')} not run: ${setup.message}`)
-        failed += 1
-        continue
-      }
-      const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env, ...setup?.env }
-      for (const flow of run.flows) for (const [k, v] of Object.entries(flow.env)) if (v === null && process.env[k]) env[k] = process.env[k]
-      const files = run.flows.map((f) => join(flowsDir, f.file))
-      const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
-      // A run alone goes to each phone in turn; the others shard across all of them in one Maestro process.
-      const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs])
-        : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
-      const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : run.setup ? ` (after ${run.setup})` : ''
-      console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
-      const motionBack = run.clearsState && !values['dry-run'] ? stillWelcome(ids) : () => {}
-      try {
-        for (const args of commands) {
-          console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
-          if (values['dry-run']) continue
-          if (run.clearsState) resetKeychains(ids)
-          if (!maestro(args, files, retries, values.results)) failed += 1
-        }
-      } finally {
-        motionBack()
-        await setup?.stop()
-      }
-    }
+    if (values['android-sandboxes'] !== undefined) return await runPair(values, flows)
+    const box = sandbox()
+    const ids = values.devices ? values.devices.split(',') : devices(box.name)
+    if (!ids.length) throw new Error(process.platform === 'darwin' ? `No booted simulator "Codync ${box.name}": boot it first (docs/guides/dev-app.md#worktree-sandboxes).` : `No running emulator "${avdName(box.name)}": \`node tools/android-emulator.mjs start ${box.name}\` boots it (docs/guides/dev-app.md#worktree-sandboxes).`)
+    await runFlows(values, flows, box, ids)
   } finally {
     release()
   }
-  if (failed) {
-    console.error(`\n${failed} Maestro run(s) failed.`)
-    process.exit(1)
+}
+
+async function runFlows(values, flows, box, ids, lane) {
+  const retries = retryCount(values.retries)
+  const runs = repeated(planRuns(flows), values.repeat)
+  let failed = 0
+  for (const [i, run] of runs.entries()) {
+    // A setup that fails fails its run only: the runs after it still go.
+    const setup = run.setup && !values['dry-run'] ? await startSetup(run.setup, box).catch((error) => error) : null
+    if (setup instanceof Error) {
+      console.error(`\n== Maestro run ${i + 1}/${runs.length}: ${run.flows.map((f) => f.file).join(', ')} not run: ${setup.message}`)
+      failed += 1
+      continue
+    }
+    const env = { HOST_PORT: String(box.port), HOST_TOKEN: box.token, ...run.env, ...setup?.env }
+    for (const flow of run.flows) for (const [k, v] of Object.entries(flow.env)) if (v === null && process.env[k]) env[k] = process.env[k]
+    const files = run.flows.map((f) => join(flowsDir, f.file))
+    const envArgs = Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`])
+    // A run alone goes to each phone in turn; the others shard across all of them in one Maestro process.
+    const commands = run.alone ? ids.map((id) => ['--device', id, 'test', ...envArgs])
+      : [['--device', ids.join(','), 'test', '--shard-all', String(ids.length), ...envArgs]]
+    const note = run.clearsState ? ' (clears the apps\' state: last)' : run.alone ? ' (alone: one phone at a time)' : run.setup ? ` (after ${run.setup})` : ''
+    console.log(`\n== Maestro run ${i + 1}/${runs.length}${note}: ${run.flows.map((f) => f.file).join(', ')}`)
+    const motionBack = run.clearsState && !values['dry-run'] ? stillWelcome(ids) : () => {}
+    try {
+      for (const args of commands) {
+        console.log(`maestro ${[...args, ...files].map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`)
+        if (values['dry-run']) continue
+        if (run.clearsState) resetKeychains(ids)
+        if (!await maestro(args, files, retries, values.results, lane)) failed += 1
+      }
+    } finally {
+      motionBack()
+      await setup?.stop()
+    }
   }
+  if (failed) throw new Error(`${box.name}: ${failed} Maestro run(s) failed.`)
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {

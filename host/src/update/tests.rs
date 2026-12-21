@@ -256,5 +256,5 @@ fn a_plain_check_and_a_retry_preserve_unreported_outcomes_across_restart() {
     state.finish(None);
     super::write("update-state.json", &state).unwrap();
     assert_eq!(super::take_finished().unwrap(), vec![(Trigger::Device, Some(Stage::Download)), (Trigger::Cli, None)]);
-    assert!(super::take_finished().unwrap().is_empty());
+    assert_eq!(super::take_finished().unwrap(), vec![]);
 }

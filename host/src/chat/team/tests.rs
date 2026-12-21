@@ -979,6 +979,8 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
         level: None,
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
+    // Delivery is scheduled after the task ends. A working thread keeps its conversation open.
+    tasks[0]["status"] = json!("done");
     tasks[0]["report"] = json!(report);
     f.hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
     let kept = || f.hub.store.kv_get("work.a").unwrap().contains("SPEAK_SILENT");

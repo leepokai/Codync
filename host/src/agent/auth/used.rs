@@ -1,6 +1,5 @@
-//! Which agents a bot has run on their registry build (`kv` `agent.used.<backend>`). uv's cache isn't read, so this is
-//! what tells a uvx agent in use from one nobody started; it also keeps the model list of an agent in use readable when
-//! its build has an update.
+//! Which agents a bot has run on their registry build (`kv` `agent.used.<backend>`): it keeps the model list of an agent
+//! in use readable when its build has an update not installed yet.
 
 use crate::store::Store;
 use codync_agent::backends;
@@ -83,7 +82,9 @@ mod tests {
             store.set_session(id, session).unwrap();
         }
         store.kv_set("fallback.on.on-fallback", "claude").unwrap();
-        store.kv_set("turn.inflight.mid-turn", &crate::store::now_ms().to_string()).unwrap();
+        store
+            .update_entries_kv(&[], &[], &[], &[crate::agent::bot::running_row("mid-turn", crate::store::now_ms())])
+            .unwrap();
         assert_eq!(holding_sessions(&store), BTreeSet::from(["ran".to_owned()]));
     }
 }

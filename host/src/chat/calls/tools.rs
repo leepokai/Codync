@@ -1,7 +1,6 @@
 //! The voice's tools (`callTool`): what it may do for the user on the call. They run here, on the bot's chat.
 
 use super::context::{self, RECENT};
-use crate::agent::bot::Cmd;
 use crate::hub::{Hub, Runtime};
 use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::{Result, anyhow};
@@ -136,11 +135,17 @@ fn option_word(o: &Value) -> &str {
     }
 }
 
-fn answer(hub: &Hub, cfg: &BotConfig, option: &str) -> Result<Value> {
+fn answer(hub: &Arc<Hub>, cfg: &BotConfig, option: &str) -> Result<Value> {
     let recent = hub.store.history(&cfg.id, i64::MAX, RECENT).unwrap_or_default();
     let Some(card) = waiting(&recent).map(|w| w.card) else {
         return Ok(json!({"error": "Nothing is waiting for approval."}));
     };
+    // It opens the bot's own sandbox, which only a press in the user's app does.
+    if card.data[crate::agent::bot::NETWORK].is_object() {
+        return Ok(
+            json!({"error": "The user answers this one on its card in the app: it is about the bot's sandbox."}),
+        );
+    }
     let options = card.data["options"].as_array().cloned().unwrap_or_default();
     let Some(pick) = pick(&options, option) else {
         let names: Vec<String> = options.iter().map(option_name).collect();
@@ -173,7 +178,7 @@ fn stop(hub: &Arc<Hub>, cfg: &BotConfig) -> Result<Value> {
     if cfg.is_group() {
         crate::chat::group::stop(hub, &cfg.id);
     } else {
-        hub.send_cmd(&cfg.id, Cmd::Stop)?;
+        hub.stop_bot(&cfg.id)?;
         // Its work in the background too: "stop" on a call means all of it.
         crate::chat::work::stop(hub, &cfg.id, None)?;
     }

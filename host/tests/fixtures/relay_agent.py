@@ -6,9 +6,14 @@ otherwise it answers "<name> answered", after editing `<name>.txt` while `<name>
 replaced). While `<name>.refusal` exists, every prompt answers `refusal` with the file's text as
 `_meta["codebuddy.ai/errorMessage"]`, the way CodeBuddy's CLI reports an error (an empty file: a plain refusal).
 While `<name>.quota` exists, every prompt streams Antigravity's quota notice as text and answers `refusal`.
+While `<name>.agy_quota` exists, every prompt streams `agy acp`'s `\n⚠ Individual quota reached... Resets in 3h50m12s.\n`
+chunk and answers `end_turn`; while `<name>.agy_quota_mid` exists, it edits `a.txt` and streams a progress note first,
+then streams `\n⚠ Individual quota reached... Resets in 3h35m26s.\n` and answers `end_turn`; while `<name>.agy_quota_prose`
+exists, it streams the same chunk in the middle of a reply discussing the bug and answers `end_turn`.
 While `<name>.error.json` exists, prompts return the JSON-RPC error object in that file.
 While `<name>.errored` exists, every prompt ends the way pi-acp (0.0.33, 0.0.34) ends a turn whose model request
 failed: `end_turn` with no reply, with pi's error only in the notification Codync's pi extension sends.
+While `<name>.toolless` exists, every reply is followed by that extension's notification that pi's MCP support is off.
 Sessions load (`<name>-s<n>`) unless `<name>.noload` exists; while `<name>.commands` exists, a new session lists the
 agent's `/review` command. It takes any model but `missing` (`session/set_model`); while `<name>.limit.<model>`
 exists, a prompt on that model reports that model's own weekly limit used up (Claude's adapter's `_claude/rateLimit`,
@@ -59,7 +64,7 @@ for line in sys.stdin:
     with open(f"{NAME}.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        # Both ways to reopen a session, like codex-acp; only `session/load` is answered, as the host should prefer it.
+        # Both ways to reopen a session, like codex-acp; only `session/resume` is answered, as the host should prefer it.
         capabilities = {"loadSession": True, "sessionCapabilities": {"resume": {}}}
         send({"id": message["id"], "result": {"protocolVersion": 1, "agentCapabilities": capabilities}})
     elif method == "session/new":
@@ -68,9 +73,9 @@ for line in sys.stdin:
         if os.path.exists(f"{NAME}.commands"):
             commands = [{"name": "review", "description": "Review the changes"}]
             update(f"{NAME}-s{sessions}", {"sessionUpdate": "available_commands_update", "availableCommands": commands})
-    elif method == "session/load" and os.path.exists(f"{NAME}.noload"):
+    elif method == "session/resume" and os.path.exists(f"{NAME}.noload"):
         send({"id": message["id"], "error": {"code": -32603, "message": "Internal error: session not found"}})
-    elif method == "session/load" or (method == "session/set_model" and params.get("modelId") != "missing"):
+    elif method == "session/resume" or (method == "session/set_model" and params.get("modelId") != "missing"):
         if method == "session/set_model":
             model = params.get("modelId")
         send({"id": message["id"], "result": {}})
@@ -90,6 +95,24 @@ for line in sys.stdin:
             for text in ["Usage Limit Reached", "\nYou have reached your current quota for this period."]:
                 update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
             send({"id": message["id"], "result": {"stopReason": "refusal"}})
+        elif os.path.exists(f"{NAME}.agy_quota"):
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.agy_quota_mid"):
+            diff = {"type": "diff", "path": "a.txt", "oldText": "", "newText": "wip\n"}
+            tool = {"toolCallId": "m1", "title": "Edit a.txt", "kind": "edit", "status": "completed", "content": [diff]}
+            update(sid, {"sessionUpdate": "tool_call", **tool})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "CI checks still running."}})
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h35m26s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.agy_quota_prose"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "The error was:"}})
+            notice = "\n\u26a0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n"
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": notice}})
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "This reply only quotes it."}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif os.path.exists(f"{NAME}.refusal"):
             with open(f"{NAME}.refusal", encoding="utf-8") as f:
                 error = f.read()
@@ -102,6 +125,12 @@ for line in sys.stdin:
             update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": error}, **notify})
             update(sid, {"sessionUpdate": "usage_update", "used": 7611, "size": 128000})
             update(sid, {"sessionUpdate": "session_info_update", "_meta": {"piAcp": {"queueDepth": 0, "running": False}}})
+            send({"id": message["id"], "result": {"stopReason": "end_turn"}})
+        elif os.path.exists(f"{NAME}.toolless"):
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": f"{NAME} answered"}})
+            notify = {"_meta": {"piAcp": {"notify": {"level": "error"}}}}
+            text = {"type": "text", "text": "[codync: tools missing] off"}
+            update(sid, {"sessionUpdate": "agent_message_chunk", "content": text, **notify})
             send({"id": message["id"], "result": {"stopReason": "end_turn"}})
         elif model and os.path.exists(f"{NAME}.limit.{model}"):
             resets = int(time.time()) + WEEK

@@ -1,6 +1,6 @@
 //! A message's level ([trust domains](../../../../docs/plans/trust-domains.md)): how far its sender may go with the
 //! bot it reaches, kept on the message (`data.level`). The turn that handles it is held to it
-//! (`Actor::hold_to_ceiling`), on whatever agent runs that turn and after a restart too, and what that turn sends on
+//! (`Actor::hold_turn`), on whatever agent runs that turn and after a restart too, and what that turn sends on
 //! carries it (`Ceilings::carried`). This computer's own words carry none.
 
 use super::external::StartedBy;
@@ -45,7 +45,7 @@ pub fn stamp_hold(data: &mut Value, hold: Hold) {
 }
 
 /// Keeps what this computer's own row holds the message `data` to on it.
-pub fn stamp_row(data: &mut Value, row: Access) {
+fn stamp_row(data: &mut Value, row: Access) {
     if row.is_ceiling() {
         data[ROW] = Level::of(row).word().into();
     }
@@ -146,8 +146,8 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
 }
 
 /// The level `by`'s rules give it on `target`, another bot than the `owner` of its thread `thread`, as the app's own
-/// `message_bot` is held: not its rule for `owner`, unless the thread, or its running turn, is held below that rule,
-/// which then holds here too, as what the app itself held the thread to always does (`StartedBy::limit`). An app that was disconnected, or isn't let at `target`, reaches nothing.
+/// `message_bot` is held: not its rule for `owner`, but no freer than what the thread keeps ([`kept_limit`]). An app
+/// that was disconnected, or isn't let at `target`, reaches nothing.
 pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &StartedBy, thread: &str) -> Level {
     let Some(who) = by.sender() else { return Level::Deny };
     if let Sender::App(id) = &who
@@ -155,11 +155,21 @@ pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &Start
     {
         return Level::Deny;
     }
-    let rows = access::rows_for(hub, &who);
-    let rule = |bot: &BotConfig| access::on_bot_in(&rows, &who, bot, hub.network.handle_of(&bot.id).as_deref());
-    let limit = by.level.min(Level::of(hub.ceilings.held(thread).said));
-    let level = if limit < rule(owner) { rule(target).min(limit) } else { rule(target) };
-    level.min(by.limit.unwrap_or(Level::Allow))
+    rule_on(hub, &who, target).min(kept_limit(hub, owner, by, thread))
+}
+
+/// What holds the thread `thread` that `by` started on `owner` whatever the user's rules become: what the app itself held
+/// it to (`StartedBy::limit`), and the level it, or its running turn, is held to below the app's rule for `owner`.
+/// Allow for none.
+pub fn kept_limit(hub: &Hub, owner: &BotConfig, by: &StartedBy, thread: &str) -> Level {
+    let held = by.level.min(Level::of(hub.ceilings.held(thread).said));
+    let below = by.sender().is_some_and(|who| held < rule_on(hub, &who, owner));
+    by.limit.unwrap_or(Level::Allow).min(if below { held } else { Level::Allow })
+}
+
+/// The level the user's rules give `who` on `bot` now.
+fn rule_on(hub: &Hub, who: &Sender, bot: &BotConfig) -> Level {
+    access::on_bot_in(&access::rows_for(hub, who), who, bot, hub.network.handle_of(&bot.id).as_deref())
 }
 
 /// How far the user lets messages from `from`'s app go in a thread of `to`'s app, when a row says so
@@ -249,6 +259,7 @@ mod tests {
         for owner in ["allow", "ask"] {
             rule(owner);
             assert_eq!(on_other_bot(&hub, &bot("a"), &bot("b"), &limited, "t"), Level::Ask, "{owner}");
+            assert_eq!(kept_limit(&hub, &bot("a"), &limited, "t"), Level::Ask, "{owner}");
         }
         assert_eq!(
             on_other_bot(&hub, &bot("a"), &bot("b"), &app("x"), "t"),

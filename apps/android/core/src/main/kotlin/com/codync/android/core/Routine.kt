@@ -17,13 +17,25 @@ import java.util.Locale
     val timeoutSeconds: Int? = null, val lastError: String? = null,
     /** The folder its runs work in, each in a thread of its own; null: where the bot works. */
     val folder: String? = null,
+    /** Its agent needs the user (a sign-in, an install): its scheduled runs wait until that agent works. */
+    val needsSetup: RoutineSetupNeed? = null,
 ) {
+    /** A routine waiting for its agent: the line saying so, through `tr`; null when it isn't waiting. */
+    fun waitingLine(tr: (String) -> String = { it }): String? {
+        val need = needsSetup ?: return null
+        val text = if (need.setup == "install") "Waiting for {agent} to be installed" else "Waiting for {agent} sign-in"
+        return tr(text).replace("{agent}", need.name)
+    }
+
     val keepsOriginal: Boolean get() = triggers.size != 1 || triggers.single()["type"]?.jsonPrimitive?.content !in listOf("cron", "webhook")
     val hasWebhook: Boolean get() = triggers.any { it["type"]?.jsonPrimitive?.content in listOf("webhook", "event") }
 
     /** When it runs: each schedule line through `tr`, joined. */
     fun scheduleLine(tr: (String) -> String = { it }): String = triggerDescriptions.joinToString(" · ", transform = tr)
 }
+
+/** What a routine waits for: `agent`'s id, its `name`, and what the user has to do (`sign_in`, `install`). */
+@Serializable data class RoutineSetupNeed(val agent: String, val name: String, val setup: String)
 
 @Serializable data class RoutineRun(
     val id: String, val routineId: String, val botId: String, val status: String,
@@ -65,6 +77,7 @@ import java.util.Locale
     /** The row's second line, in `tr`'s language: what's happening now, else when it runs. */
     fun summary(routine: Routine, tr: (String) -> String = { it }): String {
         runs.firstOrNull { it.routineId == routine.id && it.isActive }?.let { return tr(it.label) }
+        routine.waitingLine(tr)?.let { return it }
         if (routine.lastError != null) return tr("Schedule needs attention")
         runs.firstOrNull { it.routineId == routine.id }?.takeIf { it.status in listOf("failed", "interrupted") }
             ?.let { return tr("Last run {status}").replace("{status}", tr(it.label).lowercase()) }

@@ -20,6 +20,9 @@ use landlock::{
 use crate::policy::{Network, Policy};
 use crate::{Error, Support};
 
+/// Why a tree under Landlock can't be held to some ports: its rules name a port, never an address, and no UDP.
+pub(crate) const LANDLOCK_PORTS: &str = "limiting the network needs bubblewrap (`sudo apt install bubblewrap`)";
+
 /// The newest Landlock ABI this backend knows; older kernels get what they support (best effort).
 const TARGET: ABI = ABI::V6;
 
@@ -113,6 +116,9 @@ pub(crate) fn ruleset(policy: &Policy) -> Result<OwnedFd, Error> {
     let landlock = |e: landlock::RulesetError| Error::Landlock(e.to_string());
     let mut ruleset = Ruleset::default().set_compatibility(CompatLevel::BestEffort);
     ruleset = ruleset.handle_access(AccessFs::from_all(TARGET)).map_err(landlock)?;
+    if matches!(policy.network, Network::Ports(_)) {
+        return Err(Error::Unenforceable(LANDLOCK_PORTS.into()));
+    }
     if policy.network == Network::Off {
         if abi < 4 {
             return Err(Error::Unenforceable("turning the network off needs Linux 6.7".into()));

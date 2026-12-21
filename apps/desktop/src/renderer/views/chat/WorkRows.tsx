@@ -188,7 +188,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
         <HStack as="span" gap={8} grow shrink className="work-row-title">
           <HStack as="span" gap={5} className="work-row-name">
-            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr('Group chat')} className="work-row-source" />
+            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
           <Text size="caption" tone={chat.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">

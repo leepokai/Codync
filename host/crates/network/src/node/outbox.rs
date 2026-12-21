@@ -1,7 +1,7 @@
 //! Letters for computers that are away: kept, and sent once they answer again. The same retry
 //! pass opens a connection to each member this computer has none open to.
 
-use super::{Inner, locked};
+use super::{HEARD_MAX, Inner, locked, remember};
 use crate::wire::{Envelope, Request, Response};
 use anyhow::{Result, bail};
 use iroh::EndpointId;
@@ -22,48 +22,118 @@ pub(super) struct Queued {
     to: EndpointId,
     envelope: Envelope,
     since: Instant,
+    /// Its sender waits its turn to send it, to hear how it went ([`Inner::went`]).
+    awaited: bool,
+}
+
+/// How a waiting letter went, for the sender that waits to hear it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Went {
+    Taken,
+    Refused(String),
 }
 
 impl Inner {
-    pub(super) fn queue(&self, to: EndpointId, envelope: Envelope) -> Result<()> {
+    /// Whether no more letters fit in the outbox.
+    pub(super) fn full(&self) -> bool {
+        locked(&self.outbox).len() >= MAX_WAITING
+    }
+
+    pub(super) fn queue(&self, to: EndpointId, envelope: Envelope, awaited: bool) -> Result<()> {
         let mut outbox = locked(&self.outbox);
         if outbox.len() >= MAX_WAITING {
             bail!("too many letters are waiting for computers that are away");
         }
-        outbox.push(Queued { to, envelope, since: Instant::now() });
+        outbox.push(Queued { to, envelope, since: Instant::now(), awaited });
         Ok(())
+    }
+
+    /// How letter `id` went, which its sender queued awaited; `None` while it still waits (nobody waits to hear it
+    /// any more), or once it was taken back.
+    pub(super) fn went(&self, id: &str) -> Option<Went> {
+        if let Some(q) = locked(&self.outbox).iter_mut().find(|q| q.envelope.id == id) {
+            q.awaited = false;
+            return None;
+        }
+        let mut went = locked(&self.went);
+        let at = went.iter().position(|(letter, _)| letter == id)?;
+        went.remove(at).map(|(_, how)| how)
     }
 
     /// Sends what waited for `id`, in order, now that it answered.
     pub(super) fn flush(self: Arc<Self>, id: EndpointId) {
-        let waiting: Vec<Queued> = {
-            let mut outbox = locked(&self.outbox);
-            let (theirs, rest) = std::mem::take(&mut *outbox).into_iter().partition(|q| q.to == id);
-            *outbox = rest;
-            theirs
-        };
-        if waiting.is_empty() {
+        if !self.waits_for(id) {
             return;
         }
         tokio::spawn(async move {
-            let mut left = waiting.into_iter();
-            while let Some(q) = left.next() {
-                match self.call(id, &Request::Deliver { envelope: q.envelope.clone() }).await {
-                    Ok(Response::Refused { reason }) => {
-                        // ponytail: dropped with a log line; a delivery-report channel when the host needs it.
-                        tracing::warn!(id = %q.envelope.id, reason, "a waiting letter was refused");
-                    }
-                    // Still starting there, or away again: it waits for the next answer.
-                    Ok(Response::Later { .. }) | Err(_) => {
-                        let mut outbox = locked(&self.outbox);
-                        outbox.push(q);
-                        outbox.extend(left);
-                        return;
-                    }
-                    Ok(_) => {}
-                }
-            }
+            let lane = self.lane(id);
+            let _in_order = lane.lock().await;
+            self.drain(id).await;
         });
+    }
+
+    /// The lock held while the letters waiting for `id` go, so two flushes never send them at once.
+    pub(super) fn lane(&self, id: EndpointId) -> Arc<tokio::sync::Mutex<()>> {
+        locked(&self.lanes).entry(id).or_default().clone()
+    }
+
+    /// Whether letters wait for `id`.
+    pub(super) fn waits_for(&self, id: EndpointId) -> bool {
+        locked(&self.outbox).iter().any(|q| q.to == id)
+    }
+
+    /// Whether letters wait for `id` that `envelope` goes after ([`Node::send`](super::Node::send)): those that carry a
+    /// level as it does, or none as it does. A computer from before levels travelled takes none that carries one
+    /// ([`Request::DeliverHeld`]), so such a letter never stands before the others.
+    pub(super) fn waits_before(&self, id: EndpointId, envelope: &Envelope) -> bool {
+        let held = envelope.level.is_ceiling();
+        locked(&self.outbox).iter().any(|q| q.to == id && q.envelope.level.is_ceiling() == held)
+    }
+
+    /// Sends the letters waiting for `id`, oldest first, each kept until it went (a newer one queues behind it);
+    /// called with its [`Inner::lane`] held. Stops at one that can't go yet (that computer is away again, or still
+    /// starting); past one that carries a level, those that carry none still go ([`Inner::waits_before`]).
+    pub(super) async fn drain(self: &Arc<Self>, id: EndpointId) {
+        let mut held_wait = false;
+        loop {
+            let next = locked(&self.outbox)
+                .iter()
+                .find(|q| q.to == id && !(held_wait && q.envelope.level.is_ceiling()))
+                .map(|q| q.envelope.clone());
+            let Some(envelope) = next else { return };
+            let letter = envelope.id.clone();
+            let held = envelope.level.is_ceiling();
+            let how = match self.call(id, &Request::deliver(envelope)).await {
+                Ok(Response::Refused { reason }) => {
+                    tracing::warn!(id = %letter, reason, "a waiting letter was refused");
+                    Went::Refused(reason)
+                }
+                // That computer may only be too old for a letter that carries a level.
+                Err(_) if held => {
+                    held_wait = true;
+                    continue;
+                }
+                // Still starting there, or away again: it waits for the next answer.
+                Ok(Response::Later { .. }) | Err(_) => return,
+                Ok(_) => Went::Taken,
+            };
+            let mut outbox = locked(&self.outbox);
+            let at = outbox.iter().position(|q| q.to == id && q.envelope.id == letter);
+            // Taken back while it went: nobody waits to hear how.
+            if let Some(gone) = at.map(|at| outbox.remove(at))
+                && gone.awaited
+            {
+                remember(&mut locked(&self.went), (letter, how), HEARD_MAX);
+            }
+        }
+    }
+
+    /// Takes letter `id` out of the outbox; false when it isn't there.
+    pub(super) fn unqueue(&self, id: &str) -> bool {
+        let mut outbox = locked(&self.outbox);
+        let before = outbox.len();
+        outbox.retain(|q| q.envelope.id != id);
+        outbox.len() < before
     }
 
     /// Says hello to every computer letters wait for and every one with no open connection: one
@@ -126,11 +196,12 @@ fn slept(before: SystemTime, now: SystemTime) -> bool {
 #[cfg(test)]
 mod tests {
     use super::super::Node;
-    use super::super::testing::until;
+    use super::super::testing::{agent, until};
     use super::*;
-    use crate::types::Connector;
+    use crate::types::{Address, Connector, Letter, Message, Sent};
     use crate::wire;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use tokio::sync::mpsc::Receiver;
 
     #[test]
     fn a_look_that_comes_much_later_than_planned_means_the_computer_slept() {
@@ -138,6 +209,182 @@ mod tests {
         assert!(!slept(before, before + LOOK_EVERY + Duration::from_secs(2)), "a look a little late");
         assert!(slept(before, before + Duration::from_hours(8)));
         assert!(!slept(before, before - Duration::from_hours(1)), "the clock was set back");
+    }
+
+    /// A computer that was starting took nothing; once it takes letters, the next one waits for those before it.
+    #[tokio::test]
+    async fn a_letter_never_overtakes_the_ones_still_waiting_for_its_computer() {
+        let root = std::env::temp_dir().join(format!("codync-network-order-{}", wire::random_hex(8)));
+        let (desk, mut inbox) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
+        laptop.set_agents([agent("lead")]);
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        let to = Address { agent: "reviewer".into(), computer: "desk".into() };
+        // The desk hasn't offered its agents yet: the first letter waits at the laptop.
+        assert_eq!(laptop.send(Letter::new("lead", to.clone(), "first")).await.expect("kept"), Sent::Queued);
+        // It takes letters now, before anything made the laptop send what waited.
+        *locked(&desk.inner.agents) = vec![agent("reviewer")];
+        desk.inner.ready.store(true, Ordering::Release);
+        laptop.send(Letter::new("lead", to, "second")).await.expect("sent or kept");
+        let mut bodies = vec![];
+        for _ in 0..2 {
+            let taken = tokio::time::timeout(Duration::from_secs(10), inbox.recv()).await;
+            bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
+        }
+        assert_eq!(bodies, ["first", "second"]);
+        for node in [&desk, &laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A letter that waited behind others for a computer that answers again is still refused to its sender, not dropped.
+    #[tokio::test]
+    async fn a_letter_behind_waiting_ones_still_hears_its_refusal() {
+        let root = std::env::temp_dir().join(format!("codync-network-refused-{}", wire::random_hex(8)));
+        let (desk, _inbox) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
+        laptop.set_agents([agent("lead")]);
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        let to = |agent: &str| Address { agent: agent.into(), computer: "desk".into() };
+        assert_eq!(laptop.send(Letter::new("lead", to("reviewer"), "first")).await.expect("kept"), Sent::Queued);
+        *locked(&desk.inner.agents) = vec![agent("reviewer")];
+        desk.inner.ready.store(true, Ordering::Release);
+        let refused = laptop.send(Letter::new("lead", to("nobody"), "second")).await;
+        let error = format!("{:#}", refused.expect_err("the desk has no agent called nobody"));
+        assert!(error.contains("refused"), "{error}");
+        assert!(!laptop.inner.waits_for(desk.id()), "the first one went");
+        for node in [&desk, &laptop] {
+            node.shutdown().await;
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A laptop with one letter waiting for a desk that is starting, and a desk that takes letters from then on.
+    async fn a_desk_with_a_letter_waiting(name: &str) -> (std::path::PathBuf, Node, Arc<Node>, Receiver<Message>) {
+        let root = std::env::temp_dir().join(format!("codync-network-{name}-{}", wire::random_hex(8)));
+        let (desk, inbox) = Node::start(&root.join("desk"), &Connector::Private).await.expect("desk starts");
+        desk.create("desk").expect("a network");
+        let (laptop, _) = Node::start(&root.join("laptop"), &Connector::Private).await.expect("laptop starts");
+        laptop.set_agents([agent("lead")]);
+        laptop.join(&desk.invite().expect("an invite"), "laptop").await.expect("joined");
+        let first = Letter::new("lead", reviewer(), "first");
+        assert_eq!(laptop.send(first).await.expect("kept"), Sent::Queued);
+        *locked(&desk.inner.agents) = vec![agent("reviewer")];
+        desk.inner.ready.store(true, Ordering::Release);
+        (root, desk, Arc::new(laptop), inbox)
+    }
+
+    fn reviewer() -> Address {
+        Address { agent: "reviewer".into(), computer: "desk".into() }
+    }
+
+    /// Sends `letter` from the laptop once something else holds the desk's lane, and waits until it waits its turn.
+    async fn send_behind(
+        laptop: &Arc<Node>,
+        lane: &Arc<tokio::sync::Mutex<()>>,
+        letter: Letter,
+    ) -> JoinHandle<Result<Sent>> {
+        let users = Arc::strong_count(lane);
+        let laptop = laptop.clone();
+        let sending = tokio::spawn(async move { laptop.send(letter).await });
+        until("it waits for the lane", || Arc::strong_count(lane) > users).await;
+        sending
+    }
+
+    /// A letter that carries a level can't go to a computer from before levels travelled, for as long as it waits: those
+    /// that carry none still go past it, a new one and one that already waited.
+    #[tokio::test]
+    async fn a_letter_that_carries_a_level_never_holds_up_the_others() {
+        let (root, desk, laptop, mut inbox) = a_desk_with_a_letter_waiting("level").await;
+        // No frame takes it, so it fails each time, as at a computer that can't read it.
+        let body = "x".repeat(2 * wire::MAX_FRAME);
+        let held = Letter::new("lead", reviewer(), body).level(crate::Access::Ask).seal(wire::now_ms());
+        locked(&laptop.inner.outbox)
+            .insert(0, Queued { to: desk.id(), envelope: held, since: Instant::now(), awaited: false });
+        // "first" waits behind it; "second" is sent after both.
+        assert_eq!(laptop.send(Letter::new("lead", reviewer(), "second")).await.expect("sent"), Sent::Delivered);
+        assert_eq!(laptop.send(Letter::new("lead", reviewer(), "third")).await.expect("sent"), Sent::Delivered);
+        let mut bodies = vec![];
+        for _ in 0..3 {
+            let taken = tokio::time::timeout(Duration::from_secs(10), inbox.recv()).await;
+            bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
+        }
+        assert_eq!(bodies, ["first", "second", "third"]);
+        assert!(laptop.inner.waits_for(desk.id()), "the one that carries a level still waits");
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Stop while a letter waits its turn behind older ones takes it back: it never reaches the other computer.
+    #[tokio::test]
+    async fn a_letter_taken_back_while_it_waits_its_turn_never_goes() {
+        let (root, desk, laptop, mut inbox) = a_desk_with_a_letter_waiting("taken-back").await;
+        let lane = laptop.inner.lane(desk.id());
+        let held = lane.clone().lock_owned().await;
+        let stopped = Letter::new("lead", reviewer(), "stopped");
+        let id = stopped.id.clone();
+        let sending = send_behind(&laptop, &lane, stopped).await;
+        assert!(laptop.forget(&id), "it still waits, so it can be taken back");
+        drop(held);
+        assert_eq!(sending.await.expect("the send ends").expect("no error"), Sent::Queued);
+        laptop.send(Letter::new("lead", reviewer(), "later")).await.expect("sent");
+        let mut bodies = vec![];
+        for _ in 0..2 {
+            let taken = tokio::time::timeout(Duration::from_secs(10), inbox.recv()).await;
+            bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
+        }
+        assert_eq!(bodies, ["first", "later"]);
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// A full outbox doesn't refuse a letter for a computer that answers again: the older ones go first, making room.
+    #[tokio::test]
+    async fn a_full_outbox_makes_room_for_a_computer_that_answers_again() {
+        let (root, desk, laptop, _inbox) = a_desk_with_a_letter_waiting("full").await;
+        while locked(&laptop.inner.outbox).len() < MAX_WAITING {
+            let envelope = Letter::new("lead", reviewer(), "older").seal(wire::now_ms());
+            laptop.inner.queue(desk.id(), envelope, false).expect("room");
+        }
+        let sent = laptop.send(Letter::new("lead", reviewer(), "newest")).await;
+        assert_eq!(sent.expect("room was made"), Sent::Delivered);
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    /// Once the older letters went, a newer one still waits for a letter that was waiting its turn before it.
+    #[tokio::test]
+    async fn a_newer_letter_never_overtakes_one_waiting_its_turn() {
+        let (root, desk, laptop, mut inbox) = a_desk_with_a_letter_waiting("turns").await;
+        let lane = laptop.inner.lane(desk.id());
+        let held = lane.clone().lock_owned().await;
+        let second = send_behind(&laptop, &lane, Letter::new("lead", reviewer(), "second")).await;
+        // What held the lane sends the older letter; the second still waits its turn.
+        laptop.inner.drain(desk.id()).await;
+        let third = tokio::spawn({
+            let laptop = laptop.clone();
+            async move { laptop.send(Letter::new("lead", reviewer(), "third")).await }
+        });
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        drop(held);
+        for sending in [second, third] {
+            assert_eq!(sending.await.expect("the send ends").expect("no error"), Sent::Delivered);
+        }
+        let mut bodies = vec![];
+        for _ in 0..3 {
+            let taken = tokio::time::timeout(Duration::from_secs(10), inbox.recv()).await;
+            bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
+        }
+        assert_eq!(bodies, ["first", "second", "third"]);
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[tokio::test]

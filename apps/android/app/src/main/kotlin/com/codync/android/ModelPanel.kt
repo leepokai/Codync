@@ -41,6 +41,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Login
 import com.codync.android.core.LoginSeat
 import com.codync.android.core.ModelOption
+import com.codync.android.core.headings
 import com.codync.android.core.listValue
 import com.codync.android.core.selected
 import com.codync.android.core.settings
@@ -83,14 +84,15 @@ private const val NEWEST = 6
     var showsOlder by remember { mutableStateOf(false) }
     // The model in use as the list has it: "" for Default.
     val value = catalog.listValue(model)
-    val choices = (catalog ?: AgentModels(emptyList())).options(model).map { it.id.orEmpty() to tr(it.name) }
+    val choices = (catalog ?: AgentModels(emptyList())).options(model).map { it.copy(name = tr(it.name)) }
     val typed = query.trim()
-    val found = if (typed.isEmpty()) choices else choices.filter { it.second.contains(typed, ignoreCase = true) }
+    val found = if (typed.isEmpty()) choices else choices.filter { it.matches(typed) }
     // What's typed, offered as a model ID when nothing listed has it.
-    val custom = typed.takeUnless { t -> t.isEmpty() || choices.any { it.first == t || it.second == t } }
+    val custom = typed.takeUnless { t -> t.isEmpty() || choices.any { it.id == t || it.label == t } }
     // The models under "More models"; none while searching.
     val older = if (typed.isEmpty()) found.drop(NEWEST) else emptyList()
     val shown = if (typed.isEmpty() && !showsOlder) found.take(NEWEST) else found
+    val headings = shown.headings()
     val listed = !catalog?.models.isNullOrEmpty()
     // Why reading the list failed (the list kept before stays above it), or why it shows nothing (more).
     val empty = if (models.loading) null else models.failure
@@ -104,7 +106,7 @@ private const val NEWEST = 6
     val keyboard = LocalSoftwareKeyboardController.current
     fun pick(id: String) { keyboard?.hide(); if (id != value) choose(id.ifEmpty { null }, emptyMap()) }
     // The one in use is never folded away.
-    LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.first == value }) showsOlder = true }
+    LaunchedEffect(catalog == null) { if (found.drop(NEWEST).any { it.id == value }) showsOlder = true }
 
     Column(modifier.fillMaxSize()) {
         status?.invoke()
@@ -118,8 +120,12 @@ private const val NEWEST = 6
         PullToRefresh(models::refresh, Modifier.weight(1f)) {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                items(shown, key = { it.first }) { (id, name) ->
-                    ModelRow(name, catalog?.models?.firstOrNull { it.id == id }?.description, on = id == value) { pick(id) }
+                items(shown, key = { it.id.orEmpty() }) { choice ->
+                    val id = choice.id.orEmpty()
+                    Column {
+                        headings[choice.id]?.let { ProviderHeading(it, Modifier.padding(horizontal = 12.dp)) }
+                        ModelRow(choice.name, catalog?.models?.firstOrNull { it.id == id }?.description, on = id == value) { pick(id) }
+                    }
                 }
                 if (older.isNotEmpty()) item {
                     Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).clickable(role = Role.Button) { showsOlder = !showsOlder }
@@ -144,7 +150,7 @@ private const val NEWEST = 6
         // While searching, the list gets the room the keyboard leaves.
         if (!searching) SettingsCard(catalog, models.modeCatalog, model, options, { choose(model, it) }, mode, setMode, if (showsFast) setFast else null,
             fast == true, bot?.fastModeRefusal, compaction, readOnly,
-            locked, ownModes)
+            locked)
         if (!searching && notes.isNotEmpty()) Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((text, tone) in notes) Text(text, style = Type.caption, color = tone)
@@ -202,7 +208,7 @@ private const val NEWEST = 6
  */
 @Composable private fun SettingsCard(catalog: AgentModels?, modeCatalog: AgentModels?, model: String?, options: Map<String, String>, setOptions: (Map<String, String>) -> Unit,
     mode: String?, setMode: ((String) -> Unit)?, setFast: ((Boolean) -> Unit)?, fast: Boolean, refusal: String?,
-    compaction: CompactionControl?, readOnly: Boolean, locked: String?, ownModes: AgentModels?) {
+    compaction: CompactionControl?, readOnly: Boolean, locked: String?) {
     val settings: List<ModelOption> = catalog.settings(model)
     val error = catalog.selected(model)?.optionsError
     if (settings.isEmpty() && error == null && setMode == null && compaction == null && setFast == null && !readOnly) return
@@ -233,6 +239,6 @@ private const val NEWEST = 6
             }
             refusal?.let { Text(tr(it), style = Type.caption, color = Palette.secondary) }
         }
-        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked, ownModes)
+        PanelMenus(compaction, mode, modeCatalog, setMode, readOnly, locked)
     }
 }

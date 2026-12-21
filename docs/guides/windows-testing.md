@@ -1,10 +1,16 @@
 # Windows testing
 
 Codync ships x64 and ARM64 Windows apps (Electron + the matching bundled `codync-host.exe`). Real Windows behavior is
-checked in a UTM virtual machine on the Mac. Everyday end-to-end checks stay on the Mac (minimal
-e2e); use the VM for a full e2e, or when a change or a bug depends on Windows itself (paths,
-`cmd.exe`, `.cmd` shims, the service, timing). The VM slows the whole Mac down: start it for the
-check and stop it as soon as the check is done.
+checked in CI by default: `desktop-e2e.yml` runs the whole desktop Playwright suite, and the app's own host
+replacement, on a `windows-latest` runner on release pull requests, every night and on pull requests into `dev` that
+touch Windows ([Windows in CI](test-stack.md#windows-in-ci)); to run it on a branch before its pull request,
+`gh workflow run desktop-e2e.yml --ref <branch> -f windows_only=true`. Everyday end-to-end checks stay on the Mac
+(minimal e2e).
+
+The UTM virtual machine on the Mac below is optional: use it only for what a runner can't show (the packaged installer
+and its update, a real agent signed in with the user's account, Windows on ARM, the screen of a signed-in session), or
+to dig into a CI failure by hand. The VM slows the whole Mac down: start it for the check and stop it as soon as the
+check is done.
 
 Host CI runs `cargo nextest run --workspace --profile ci` on every OS (`host/.config/nextest.toml`), in an empty
 home of its own ([`tools/temp-home.mjs`](test-stack.md#tests-never-see-the-real-home)):

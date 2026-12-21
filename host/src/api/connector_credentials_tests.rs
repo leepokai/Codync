@@ -29,7 +29,7 @@ fn fixture(dir: &std::path::Path) -> (Arc<Hub>, UnboundedReceiver<Cmd>) {
 fn refreshed(commands: &mut UnboundedReceiver<Cmd>) -> bool {
     let mut any = false;
     while let Ok(cmd) = commands.try_recv() {
-        any |= matches!(cmd, Cmd::RefreshTools);
+        any |= matches!(cmd, Cmd::RefreshTools(_));
     }
     any
 }
@@ -102,6 +102,8 @@ async fn a_refused_key_needs_reconnect_until_a_new_one_is_saved() {
     assert_eq!(item["health"]["status"], 401);
     let phone = Caller::Device { key: "test".into(), scopes: vec![crate::store::Scope::Control] };
     assert!(crate::api::devices::permit(&phone, "connectorHealth").is_err(), "only the bridge on this computer");
+    assert!(crate::api::devices::permit(&phone, "connectorRan").is_err(), "only `codync-host mcp local`");
+    assert_eq!(dispatch(&hub, &Caller::Local, "connectorRan", json!({"id": "remote"})).await.unwrap(), json!({}));
 
     let patch = json!({"id": "remote", "fields": {"X-Key": "second"}});
     let _ = dispatch(&hub, &Caller::Local, "credentialUpdateConnector", patch).await;
@@ -111,6 +113,51 @@ async fn a_refused_key_needs_reconnect_until_a_new_one_is_saved() {
         (json!(false), Value::Null),
         "a new key clears it"
     );
+    hub.shutdown().await;
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A chat that started while its connector was paused went without it: the check in Extensions (or its page) that
+/// lists its tools brings it back to that chat too, not only to new ones.
+#[tokio::test]
+async fn a_check_that_ends_a_pause_refreshes_the_bots_using_it() {
+    let dir = std::env::temp_dir().join(format!("codync-pause-check-{}", uuid::Uuid::new_v4()));
+    let (hub, mut commands) = fixture(&dir);
+    let id = format!("local-{}", uuid::Uuid::new_v4());
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/credential_mcp.py");
+    let local = |key: &str| -> Connector {
+        serde_json::from_value(json!({
+            "id": id, "name": "Local", "command": if cfg!(windows) { "python" } else { "python3" },
+            "args": [script], "env": {"API_KEY": key},
+        }))
+        .unwrap()
+    };
+    save_connectors(&hub.store, &[local("wrong")]).unwrap();
+    let bot = json!({"id":"b", "name":"B", "backend":"claude", "cwd":"/tmp", "connectors":[id]});
+    hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+    let pause = || async {
+        for _ in 0..3 {
+            let failure = json!({"botId":"b", "id": id, "stage":"exited", "error":"it ended"});
+            dispatch(&hub, &Caller::Local, "connectorFailed", failure).await.unwrap();
+        }
+        assert!(market::unavailable::paused_now(&id));
+    };
+    pause().await;
+    let _ = refreshed(&mut commands);
+
+    dispatch(&hub, &Caller::Local, "connectorVerify", json!({"id": id})).await.unwrap_err();
+    assert!(market::unavailable::paused_now(&id) && !refreshed(&mut commands), "a failed check leaves the pause");
+    save_connectors(&hub.store, &[local("test-private-key")]).unwrap();
+    dispatch(&hub, &Caller::Local, "connectorVerify", json!({"id": id})).await.unwrap();
+    assert!(!market::unavailable::paused_now(&id), "the check listed its tools");
+    assert!(refreshed(&mut commands), "the bot's open session takes it again");
+    dispatch(&hub, &Caller::Local, "connectorVerify", json!({"id": id})).await.unwrap();
+    assert!(!refreshed(&mut commands), "a check with no pause to end leaves the bot alone");
+
+    pause().await;
+    let page = dispatch(&hub, &Caller::Local, "connectorDetails", json!({"id": id})).await.unwrap();
+    assert_eq!(page["error"], Value::Null, "{page}");
+    assert!(refreshed(&mut commands), "its page's check ends the pause the same way");
     hub.shutdown().await;
     std::fs::remove_dir_all(dir).unwrap();
 }

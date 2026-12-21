@@ -7,6 +7,7 @@ use super::{
 use crate::LockExt;
 use crate::analytics::Event;
 use crate::hub::Hub;
+use crate::sandbox::Proxy;
 use crate::store::now_ms;
 use anyhow::{Context, Result, bail};
 use codync_agent::process::{self, Process};
@@ -107,10 +108,43 @@ async fn start(hub: Arc<Hub>, saved: Saved) -> Result<()> {
     spawned
 }
 
+/// The line that runs `saved`, what it adds to the environment, and its way out where the bot's network is limited: in
+/// its bot's sandbox where Codync's holds the bot, so a server it starts changes and reaches no more than the bot
+/// itself. Nobody is asked about a domain for it: it runs on between turns.
+async fn held_line(hub: &Arc<Hub>, saved: &Saved) -> Result<(String, Vec<(String, String)>, Option<Proxy>)> {
+    let bot = hub.store.bot(&saved.bot)?.context("the server's bot is gone")?.config;
+    let mut env = Vec::new();
+    let limits = crate::sandbox::limited_servers(&hub.store, &bot);
+    let proxy = crate::sandbox::proxy_for(hub, &bot, limits, &mut env, &Arc::default()).await?;
+    let ports = proxy.as_ref().map(Proxy::ports);
+    let (hub, saved) = (hub.clone(), saved.clone());
+    let (line, env) = tokio::task::spawn_blocking(move || {
+        let Some(mut policy) = crate::sandbox::bots_shell(&hub.store, &bot, std::path::Path::new(&saved.folder))?
+        else {
+            return Ok((saved.command, env));
+        };
+        if let Some(ports) = ports {
+            // There the sandbox has a loopback of its own, so nobody outside would reach the server.
+            if codync_sandbox::backend() == codync_sandbox::Backend::Bubblewrap {
+                bail!(
+                    "this bot's sandbox limits its network, and on Linux a server in it can't be opened from outside"
+                );
+            }
+            policy.network = codync_sandbox::Network::Ports(ports);
+        }
+        let line = crate::sandbox::wrap_shell(&saved.command, &policy, &mut env)?;
+        anyhow::Ok((line, env))
+    })
+    .await??;
+    Ok((line, env, proxy))
+}
+
 async fn spawn(hub: &Arc<Hub>, saved: &Saved) -> Result<()> {
     // Not `shell::exec`: a command line may start with variables or chain several commands. The login shell's
     // environment, never the agent's: that one can hold its API keys.
-    let mut command = codync_agent::shell::line(&saved.command).tokio();
+    let (line, env, proxy) = held_line(hub, saved).await?;
+    let mut command = codync_agent::shell::line(&line).tokio();
+    command.envs(env);
     command
         .current_dir(&saved.folder)
         .stdin(Stdio::null())
@@ -150,7 +184,7 @@ async fn spawn(hub: &Arc<Hub>, saved: &Saved) -> Result<()> {
     if stopped {
         hub.emit_bot(&saved.bot);
     } else {
-        tokio::spawn(supervise(hub.clone(), saved.id.clone(), process, stop_seen, ended_tx));
+        tokio::spawn(supervise(hub.clone(), saved.id.clone(), process, stop_seen, ended_tx, proxy));
     }
     Ok(())
 }
@@ -161,6 +195,8 @@ async fn supervise(
     process: Arc<tokio::sync::Mutex<Process>>,
     mut stop: watch::Receiver<bool>,
     ended: watch::Sender<bool>,
+    // Its way out, for as long as it runs.
+    _proxy: Option<Proxy>,
 ) {
     let asked = loop {
         tokio::select! {
@@ -230,6 +266,44 @@ pub async fn restart(hub: &Arc<Hub>, bot: &str, id: &str) -> Result<()> {
         stop(hub, bot, id, "restart").await?;
     }
     launch(hub, id).await
+}
+
+/// The sandbox `bot`'s servers start in changed: the ones running start again in it. A server the new one can't hold
+/// fails, with the reason in its log, instead of running on in the old one.
+pub async fn reenter_sandbox(hub: &Arc<Hub>, bot: &str) {
+    // One change after another: a restart amid another one would leave the server in what that one read.
+    let _turn = hub.dev_servers.reentering.lock().await;
+    let ids: Vec<String> = {
+        let live = hub.dev_servers.live.locked();
+        live.values().filter(|s| s.saved.bot == bot && s.status.active()).map(|s| s.saved.id.clone()).collect()
+    };
+    let again = ids.iter().map(|id| async move {
+        // One still being started may have read the setting from before.
+        while hub.dev_servers.live.locked().get(id).is_some_and(|s| s.run.is_none() && s.status == Status::Starting) {
+            tokio::time::sleep(EXIT_POLL).await;
+        }
+        // It stays wanted meanwhile, so one the user stops now stays stopped, and a host that stops brings it back.
+        let wanted = || hub.dev_servers.live.locked().get(id).is_some_and(|s| s.saved.wanted);
+        let run = hub
+            .dev_servers
+            .live
+            .locked()
+            .get(id)
+            .filter(|s| s.saved.wanted)
+            .and_then(|s| Some(s.run.as_ref()?.ask_to_stop()));
+        let Some(mut ended) = run else { return };
+        if tokio::time::timeout(STOP_WAIT, ended.wait_for(|done| *done)).await.is_err() {
+            tracing::warn!("a dev server didn't stop in time to start in its bot's new sandbox");
+            return;
+        }
+        if wanted()
+            && !hub.is_stopping()
+            && let Err(error) = launch(hub, id).await
+        {
+            tracing::warn!(error = format!("{error:#}"), "a dev server didn't start in its bot's new sandbox");
+        }
+    });
+    futures::future::join_all(again).await;
 }
 
 pub fn remove(hub: &Hub, bot: &str, id: &str) -> Result<()> {

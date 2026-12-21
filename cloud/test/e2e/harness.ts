@@ -199,7 +199,7 @@ export class LocalCloud {
     ]);
     const now = Math.floor(Date.now() / 1000);
     const part = (v: unknown) => ref.b64url(ref.enc.encode(JSON.stringify(v)));
-    const head = `${part({ alg: "RS256", typ: "JWT" })}.${part({ iss: ISSUER, sub, sid: `sess_${sub}`, iat: now - 5, nbf: now - 5, exp: now + 3600, email: `${sub}@example.com` })}`;
+    const head = `${part(ref.clerkHeader())}.${part({ iss: ISSUER, sub, sid: `sess_${sub}`, iat: now - 5, nbf: now - 5, exp: now + 3600, email: `${sub}@example.com` })}`;
     return `${head}.${ref.b64url(new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, ref.enc.encode(head))))}`;
   }
 

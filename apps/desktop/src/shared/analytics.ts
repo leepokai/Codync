@@ -6,6 +6,7 @@ import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 import type { PlanUnavailableReason } from './plans'
+import type { AppUpdateError, AppUpdateStage } from './update-failure'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -47,6 +48,8 @@ export type ImageFrom = 'viewer' | 'menu'
 export type ImageFailure = 'unavailable' | 'convert' | 'clipboard' | 'transfer'
 /** Why an SSH computer isn't connected: it doesn't answer, a computer that had codync-host no longer runs it, or it never had it. */
 export type SSHProblem = 'unreachable' | 'host_missing' | 'not_installed'
+/** Why a sign-in names no post-quantum key exchange: this computer's ssh has none, or didn't say which it has. */
+export type SSHKexGap = 'unsupported' | 'unanswered'
 /** Where a connector's detail sheet opened: Extensions' catalog, or a chat's connection request. */
 export type ConnectorFrom = 'extensions' | 'chat'
 /** What a Connect tap did: showed where it runs and its keys, installed it, or started its sign-in. */
@@ -58,6 +61,13 @@ export type SignInProvider = 'apple' | 'google' | 'github'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
+/** What a sign-in that ended in `error` ran into, the same on every client (docs/reference/analytics-events.md). */
+export type SignInCause = 'not_configured' | 'not_ready' | 'network' | 'refused' | 'provider' | 'other'
+/** Why a sign-in ended without an account (`sign_in_failed`): `cause` only with `error`. */
+export interface SignInEnd {
+  reason: SignInFailure
+  cause?: SignInCause
+}
 
 /** What carried a voice call: on-device speech, a realtime model, or cloud transcription and speech. */
 export type VoiceCallEngine = 'on_device' | 'openai' | 'gemini' | 'cloud'
@@ -73,9 +83,19 @@ export type ReachOutcome = 'added' | 'own_relay' | 'cancelled' | 'failed'
 /** Why a computer couldn't be added to the account: the cloud couldn't be reached, it refused, or the host failed. */
 export type ClaimFailure = 'unreachable' | 'refused' | 'host'
 
+/** The HRESULTs Windows gives a toast its settings turned off (shared/error-report.ts). */
+export type BlockedHresult = '0x803E0111' | '0x803E0114'
+
+/** Why a setup terminal gave up (the phones send the same reasons, plus `input`). */
+export type SetupTerminalFailure = 'start' | 'refused' | 'outdated_host' | 'reconnect' | 'gone'
+
 export type AnalyticsEvent =
   | { event: 'app_opened'; at_login: boolean }
   | { event: 'window_opened' }
+  /** The full Quit (`FullQuit`): confirmed (sent before the host stops), canceled, or its host wouldn't stop. */
+  | { event: 'app_quit'; outcome: 'quit' | 'canceled' | 'stop_failed' }
+  /** The host's start at login couldn't follow Open at login (`on`: what it was set to). */
+  | { event: 'host_login_start_failed'; on: boolean }
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
@@ -84,11 +104,14 @@ export type AnalyticsEvent =
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
   | { event: 'computer_access_resumed'; page: AccessPage; advanced: boolean }
   | { event: 'sign_in_started'; provider: SignInProvider }
-  | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure }
+  | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
+  /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
+   * failed reattaching while the computer was reachable; `gone`: the computer no longer has it). */
+  | { event: 'setup_terminal_failed'; reason: SetupTerminalFailure }
   | { event: 'dev_server_action'; action: 'open' | 'copy' }
   | { event: 'voice_note_played'; outcome: 'played' }
   | { event: 'voice_note_played'; outcome: 'failed'; error: 'load' | 'playback' }
@@ -127,6 +150,9 @@ export type AnalyticsEvent =
    * ran, so what was said meanwhile was lost (before 2.64.0 always); false, the pill waited for the sound. */
   | { event: 'dictation_sound_late'; delay_ms: number; pill_shown: boolean }
   | { event: 'window_recovery'; outcome: WindowRecoveryOutcome }
+  /** The chat window sat at its minimum with its page below the floor (the composer cut off, #476, #1268): its minimum was
+   * measured again. Once per run. */
+  | { event: 'chat_window_page_short' }
   /** A disconnected SSH computer's connection attempt reached a step it no longer shows. */
   | { event: 'ssh_step_after_disconnect' }
   /** Reconnect on an offline computer's heading in the bot list (iOS and Android send `fold` and the others too). */
@@ -134,6 +160,10 @@ export type AnalyticsEvent =
   | { event: 'memory_both_on_answered'; confirmed: boolean }
   /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
   | { event: 'ssh_connect_problem'; problem: SSHProblem }
+  /** The app's own update failed: where (`stage`), what it ran into (a category), and whether the person had started it. */
+  | { event: 'app_update_failed'; stage: AppUpdateStage; error: AppUpdateError; manual: boolean }
+  /** A sign-in left the key exchange to this computer's ssh, with no post-quantum one put first. Once per run and reason. */
+  | { event: 'ssh_kex_gap'; reason: SSHKexGap }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }
   | { event: 'continued_without_account' }
   | { event: 'join_offer_answered'; outcome: 'added' | 'kept_out' | 'failed' }
@@ -179,10 +209,12 @@ export type AnalyticsEvent =
   /** A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text. */
   | { event: 'command_bubble_unresolved'; where: 'chat' | 'thread' }
   | { event: 'desktop_notification_opened'; kind: AlertAnalyticsKind }
+  /** Windows settings blocked a toast (`0x803E0111` or `0x803E0114`), once per run and HRESULT: Settings says notifications are off. */
+  | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */
-  | { event: 'window_fell_behind'; seconds: number }
+  | { event: 'window_fell_behind'; seconds: number; catch_up: boolean }
 
 /** `track`'s body: the event with its properties, from the desktop app. */
 export const trackBody = (event: AnalyticsEvent) => ({ ...event, app: 'desktop' as const })

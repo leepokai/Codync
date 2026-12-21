@@ -100,7 +100,7 @@ struct RoutinesView: View {
                     Text(routine.name).foregroundStyle(Palette.text).lineLimit(1)
                     Text(summary(routine))
                         .font(.caption)
-                        .foregroundStyle(routine.lastError == nil ? Palette.tertiary : Palette.danger)
+                        .foregroundStyle(routine.lastError == nil && routine.needsSetup == nil ? Palette.tertiary : Palette.danger)
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -139,6 +139,7 @@ struct RoutinesView: View {
     /// The row's second line, translated: what's happening now, else when it runs.
     private func summary(_ routine: Routine) -> String {
         if let active = runs.first(where: { $0.routineId == routine.id && $0.isActive }) { return L10n.tr(runLabel(active)) }
+        if let waiting = routine.waitingLine({ L10n.tr($0) }) { return waiting }
         if routine.lastError != nil { return L10n.tr("Schedule needs attention") }
         if let last = runs.first(where: { $0.routineId == routine.id }), ["failed", "interrupted"].contains(last.status) {
             return L10n.tr("Last run {status}").replacingOccurrences(of: "{status}", with: L10n.tr(runLabel(last)).lowercased())

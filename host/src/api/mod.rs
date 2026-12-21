@@ -75,7 +75,9 @@ pub async fn dispatch(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value) -
         tracing::info!(method, source, backend, bot, "asked for a bot's agent");
     }
     let observed = crate::analytics::observe_call(hub, caller, method, &b);
-    let result = route(hub, caller, method, b).await;
+    // The key the bridge gave a tool call, for an action it asks for (`crate::actions`).
+    let call = b["callId"].as_str().map(str::to_owned);
+    let result = crate::actions::with_call(call, Box::pin(route(hub, caller, method, b))).await;
     let report = observed.and_then(|(event, properties)| match &result {
         Ok(answer) => crate::analytics::answered(event, properties, answer).map(|p| (event, p)),
         Err(error) => crate::analytics::failed(event, properties, error),

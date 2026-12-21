@@ -73,7 +73,19 @@ pub(crate) fn profile(policy: &Policy) -> (String, Vec<(String, PathBuf)>) {
         sections.push("(deny network-outbound (remote unix-socket))".to_string());
         sections.push(DNS.to_string());
     }
-    let sockets = policy.network == Network::On;
+    if let Network::Ports(ports) = &policy.network {
+        sections.push(NETWORK.to_string());
+        sections.push(TLS_TRUST.to_string());
+        sections.push("(allow system-socket (socket-domain AF_UNIX))".to_string());
+        // It may listen for itself; it connects only to the listed ports, over TCP. No resolver: what a name lookup
+        // asks leaves the computer.
+        sections.push(
+            "(allow network-bind (local tcp \"localhost:*\"))\n(allow network-inbound (local tcp \"localhost:*\"))"
+                .to_string(),
+        );
+        sections.extend(ports.iter().map(|port| format!("(allow network-outbound (remote tcp \"localhost:{port}\"))")));
+    }
+    let sockets = policy.network != Network::Off;
 
     let mut rules: Vec<(&Path, Rule)> = policy
         .readable
@@ -227,6 +239,17 @@ mod tests {
     fn network_off_leaves_out_every_network_rule() {
         let (profile, _) = profile(&Policy::default().network(Network::Off));
         assert!(!profile.contains("network-outbound") && !profile.contains("com.apple.SecurityServer"));
+    }
+
+    #[test]
+    fn listed_ports_are_all_that_is_open() {
+        let (profile, _) = profile(&Policy::default().network(Network::Ports(vec![4000, 11434])));
+        assert!(!profile.contains("(allow network-outbound)") && !profile.contains("mDNSResponder"));
+        let out: Vec<_> = profile.lines().filter(|l| l.contains("network-outbound")).collect();
+        assert_eq!(
+            out,
+            [4000, 11434].map(|port| format!("(allow network-outbound (remote tcp \"localhost:{port}\"))"))
+        );
     }
 
     #[test]

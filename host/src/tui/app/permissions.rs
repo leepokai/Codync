@@ -33,7 +33,8 @@ impl ModeChoice {
             Some(AUTO) if loading => tr("Auto").into_owned(),
             None | Some(AUTO | ASK) => tr("Ask me").into_owned(),
             Some(APPROVE) => tr("Approve automatically").into_owned(),
-            Some(id) => id.to_owned(),
+            Some(id) if loading => id.to_owned(),
+            Some(_) => tr("Not available").into_owned(),
         };
         Self { mode: None, label, note: None }
     }
@@ -84,7 +85,10 @@ impl App {
             Some(_) => None,
         };
         let selected = found.unwrap_or_else(|| {
-            choices.push(ModeChoice::unlisted(mode, false));
+            choices.push(ModeChoice::unlisted(
+                mode,
+                mode != Some(AUTO) && choices.iter().all(|c| matches!(c.mode.as_deref(), Some(ASK | APPROVE))),
+            ));
             choices.len() - 1
         });
         (choices, selected)
@@ -104,12 +108,14 @@ impl App {
 
     /// What a bot's mode is called on its agent, as far as the list that came says.
     pub fn mode_name<'a>(&'a self, backend: &str, login_profile: Option<&str>, id: &'a str) -> &'a str {
-        let listed = self
-            .modes
-            .get(&Self::model_key(backend, login_profile))
-            .or_else(|| self.modes.get(&Self::model_key(backend, None)))
-            .and_then(|modes| modes.iter().find(|m| m.id == id));
-        listed.map_or(id, |m| m.name.as_str())
+        let Some(modes) = self.modes.get(&Self::model_key(backend, login_profile)) else { return id };
+        if let Some(mode) = modes.iter().find(|m| m.id == id) {
+            return &mode.name;
+        }
+        if matches!(id, AUTO | ASK | APPROVE) || modes.iter().all(|m| matches!(m.id.as_str(), ASK | APPROVE)) {
+            return id;
+        }
+        "Not available"
     }
 
     pub(super) fn cycle_mode(&mut self, f: &mut Form, scope: Scope, d: isize) {
@@ -161,7 +167,7 @@ mod tests {
         f.chat.mode = None;
         assert_eq!(labels(&app, &f), ["Auto review", "Read-only", "Full access", "Ask me"]);
         f.chat.mode = Some("bypassPermissions".into());
-        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "bypassPermissions");
+        assert_eq!(app.mode_choice(&f, Scope::Chat).label, "Not available");
         app.cycle_mode(&mut f, Scope::Chat, 1);
         assert_eq!(f.chat.mode.as_deref(), Some("auto"));
 

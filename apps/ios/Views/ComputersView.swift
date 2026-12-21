@@ -119,7 +119,7 @@ struct ComputersView: View {
 }
 
 /// A computer this iPhone can use, as the rows of its card: its connection and whether it's in the account,
-/// then Extensions, Voice chat (its keys live on the computer), Screen, Network, MCP access (list and revoke),
+/// then Extensions, Voice chat (its keys live on the computer), Computer use and Remote screen (what it can do, and why not), Network, MCP access (list and revoke),
 /// how long it keeps threads, whether a message out of usage resends when a limit resets, whether it sends push alerts here,
 /// how it's reached, the Codync it runs (and its update) and, for a stale pairing, Remove.
 private struct ComputerRows: View {
@@ -147,9 +147,17 @@ private struct ComputerRows: View {
                 .buttonStyle(.plain)
             Button { voiceSettings = true } label: { RowLabel("Voice chat", systemImage: "waveform", chevron: true) }
                 .buttonStyle(.plain)
-            if store.screen != nil {
-                Button(action: openScreen) { RowLabel("Screen", systemImage: "display", chevron: true) }
-                    .buttonStyle(.plain)
+            if let screen = store.screen {
+                let use = screen.capabilityRow(.computerUse), remote = screen.capabilityRow(.remoteScreen)
+                if let use { CapabilityRow("Computer use", systemImage: "cursorarrow.motionlines", value: use.value, why: use.why) }
+                // Nothing to open where it can't be viewed.
+                let opens = remote.map { $0.value == "Ready" || $0.value == "Partial" } ?? true
+                Button(action: openScreen) {
+                    CapabilityRow("Remote screen", systemImage: "display", value: remote?.value, why: remote?.why, chevron: opens)
+                }
+                .buttonStyle(.plain)
+                .disabled(!opens)
+                .accessibilityIdentifier("computer.remoteScreen")
             }
             if showsNetwork {
                 Button { networkSheet = true } label: { RowLabel("Network", image: .codyncNetwork, chevron: true) }
@@ -212,7 +220,7 @@ private struct ComputerRows: View {
                 items.append(MenuItem("Voice chat", icon: "waveform") { voiceSettings = true })
             }
             if store.screen != nil, store.connection == .online {
-                items.append(MenuItem("Screen", icon: "display", action: openScreen))
+                items.append(MenuItem("Remote screen", icon: "display", action: openScreen))
             }
             if store.connection == .online, showsNetwork {
                 items.append(MenuItem("Network", image: .codyncNetwork) { networkSheet = true })
@@ -382,9 +390,10 @@ private struct ComputerNotificationsRow: View {
 
     var body: some View {
         Group {
-            let level = store.computer.notificationLevel ?? .all
-            // A level the switch can't say keeps its menu while the computer is away and hasn't said it has levels.
-            if allowed == true, store.hello?.notificationLevels == true || !level.fitsSwitch {
+            let level = store.computer.notificationLevel ?? .important
+            // A level the switch can't say keeps its menu while the computer hasn't said whether it has levels;
+            // one that said it has none gets the switch, since it ignores the level.
+            if allowed == true, store.hello?.notificationLevels == true || (store.hello == nil && !level.fitsSwitch) {
                 VStack(alignment: .leading, spacing: 4) {
                     let picker = ChoicePicker(selection: Binding(get: { level }, set: { app.setNotificationLevel(store.computer.id, $0) }),
                                               options: NotificationLevel.allCases.map { ($0, $0.label) }, detail: \.detail)

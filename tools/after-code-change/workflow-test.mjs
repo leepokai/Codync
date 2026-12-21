@@ -78,5 +78,31 @@ check(x.result.pr?.merged === true && x.prompts['gate-fix:1'].includes('in its t
 x = await run({ change: 'ours' }, { ...shipping, 'gate-fix': { ...fixed, resolved: [] } })
 check(!x.result.pr?.merged && x.result.blocked?.includes('nothing there could be fixed'), `a gate nothing changed for stays held: ${x.result.next}`)
 
+// A sensitive path that merges while Greptile is out of credits has the local reviewer read it first, once, and is gated again.
+const unscored = { ...held, status: 'ready', findings: [], claudeSkipped: false, needsReader: true }
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': unscored, 'gate:2': unscored })
+check(x.ran('review') && x.ran('gate:2') && x.result.pr?.merged === true, `the local reviewer reads an unscored sensitive change before it merges: ${x.result.next}`)
+// What it finds and can't fix holds the merge; an ordinary unscored change needs no local review.
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': unscored, 'gate:2': unscored, review: { ...review, needsUser: [{ summary: 's', options: 'o', recommendation: 'r' }] } })
+check(x.ran('review') && !x.result.pr?.merged && !x.ran('merge'), `its open finding holds the merge: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...shipping, 'gate:1': { ...unscored, needsReader: false } })
+check(!x.ran('review') && x.result.pr?.merged === true, `no local review without a sensitive path: ${x.result.next}`)
+
+// Docs alone on a sensitive path have no local reviewer: one agent reads them, its findings are settled before the merge.
+const docsPlan = { ...plan({ walk: false }), code: false }
+const docsOnly = { ...shipping, plan: docsPlan, 'gate:1': unscored, 'gate:2': unscored, 'read-docs': { findings: [] } }
+x = await run({ change: 'ours' }, docsOnly)
+check(x.ran('read-docs') && !x.ran('review') && !x.ran('gate-fix') && x.result.pr?.merged === true, `unscored sensitive docs are read before they merge: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...docsOnly, 'read-docs': { findings: ['REVIEW.md:9 drops a rule'] } })
+check(x.prompts['gate-fix:1']?.includes('REVIEW.md:9 drops a rule') && !x.ran('read-docs (opus)') && x.result.pr?.merged === true, `what the reader finds is settled, then it merges: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...docsOnly, 'read-docs': null })
+check(x.ran('read-docs (opus)') && !x.ran('merge') && x.result.blocked?.includes('read of the docs'), `a read that never finished holds the merge: ${x.result.next}`)
+x = await run({ change: 'ours' }, { ...docsOnly, 'gate:1': { ...unscored, needsReader: false } })
+check(!x.ran('read-docs') && x.result.pr?.merged === true, `other docs go straight to the merge: ${x.result.next}`)
+
+// Someone else's docs get that reader too, and their gate step is asked about any missing score, not only a sensitive one.
+x = await run({ ...outside, ship: true }, docsOnly)
+check(x.ran('read-docs') && x.result.pr?.merged === true, `outside docs without a score are read before they merge: ${x.result.next}`)
+
 if (failures) process.exit(1)
 console.log('ok')

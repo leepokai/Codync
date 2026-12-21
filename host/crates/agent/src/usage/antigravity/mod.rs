@@ -45,8 +45,7 @@ async fn collect_with_default_slot(
             {
                 return Some(windows);
             }
-        } else if cfg!(not(windows))
-            && !explicit_gemini_home
+        } else if !explicit_gemini_home
             && let Some(windows) =
                 guarded_optional_for(app, "antigravity:cli", "antigravity", cli::keychain_login_reading(cli)).await
         {
@@ -162,7 +161,6 @@ fn epoch_ms(v: &Value) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::usage::Stage;
 
     /// A scratch folder, removed when dropped.
@@ -190,20 +188,17 @@ mod tests {
         }
     }
 
-    #[cfg(unix)]
     struct StubApp {
         starts: std::sync::atomic::AtomicUsize,
         reports: crate::Mutex<Vec<(String, Result<(), Stage>)>>,
     }
 
-    #[cfg(unix)]
     impl StubApp {
         fn new() -> Self {
             Self { starts: std::sync::atomic::AtomicUsize::new(0), reports: crate::Mutex::new(Vec::new()) }
         }
     }
 
-    #[cfg(unix)]
     impl App for StubApp {
         fn start<'a>(
             &'a self,
@@ -399,6 +394,28 @@ exit 2
 
         let reports = crate::LockExt::locked(&app.reports);
         assert!(reports.iter().all(|(_, outcome)| outcome.is_ok()));
+    }
+
+    /// `agy` keeps the default login in the Credential Manager on Windows, where no token file shows it.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn windows_default_without_token_files_reads_the_login_in_the_credential_manager() {
+        let bin_dir = TempDir::new("codync-agy-windows-bin");
+        let body = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-5h","remaining_fraction":0.75,"reset_time":"2026-11-05T21:08:00Z"}]}]}}}"#;
+        std::fs::write(bin_dir.join("usage.json"), body).unwrap();
+        let script = "@echo off\r\nif \"%1\"==\"--version\" (echo 1.5.25& exit /b 0)\r\nif not \"%1 %2\"==\"usage --json\" exit /b 2\r\ntype \"%~dp0usage.json\"\r\n";
+        std::fs::write(bin_dir.join("agy.cmd"), script).unwrap();
+
+        let empty_slot = TempDir::new("codync-agy-windows-slot");
+        let app = StubApp::new();
+        let windows = {
+            let _path = crate::backends::TestSearchPath::set(bin_dir.to_path_buf());
+            collect_with_default_slot(&app, Some(&empty_slot), false).await.expect("the default login's limits")
+        };
+
+        assert_eq!(windows[0].id, "five_hour");
+        assert!((windows[0].percent - 25.0).abs() < 1e-9);
+        assert_eq!(app.starts.load(std::sync::atomic::Ordering::SeqCst), 0, "never spawns agy acp");
     }
 
     #[cfg(unix)]

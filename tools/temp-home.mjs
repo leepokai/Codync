@@ -14,8 +14,11 @@ import { tmpdir, userInfo } from 'node:os'
 import { isAbsolute, join, relative, resolve, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** What a Codync bot's shell carries: its host's data folder, which tests would read and write, and the bot it runs for. */
-const BOT_SHELL = ['CODYNC_HOME', 'CODYNC_BOT']
+/**
+ * What a Codync bot's shell carries: its host's data folder, which tests would read and write, the bot it runs for, and
+ * the agent login it runs on (its account and Claude Code's config folder, which hold a real login).
+ */
+const BOT_SHELL = ['CODYNC_HOME', 'CODYNC_BOT', 'CODYNC_AGENT_ACCOUNT', 'CLAUDE_CONFIG_DIR']
 
 export const XDG = ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME']
 

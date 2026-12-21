@@ -111,6 +111,13 @@ impl Rooms {
         (Some(room.begin(None, None)), dropped)
     }
 
+    /// A user's room turn may still have another member to ask. A queued turn also belongs to this exchange.
+    pub(crate) fn more_to_say(&self, group: &str) -> bool {
+        self.rooms.locked().get(group).is_some_and(|room| {
+            (room.running.is_some() && !room.speaks) || room.user || !room.speaking.is_empty() || room.pending.is_some()
+        })
+    }
+
     /// Whether reports of `member`'s tasks wait for their turn in `group`.
     pub fn reports_waiting(&self, group: &str, member: &str) -> bool {
         self.rooms.locked().get(group).is_some_and(|room| {

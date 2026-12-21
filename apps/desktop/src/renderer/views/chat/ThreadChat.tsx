@@ -22,7 +22,7 @@ import { closeView, multiView, PANEL_VIEWS, showView, type PanelPane as Pane } f
 import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
-import { ConversationLinkRow } from './ConversationLinkRow'
+import { ConversationCapsule } from './ConversationCapsule'
 import { DetailsPanel, OpenConversation, OpenPanelPlan, showPanelView } from './DetailsPanel'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
@@ -159,17 +159,23 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (!openPanelPlan) changePanel({ open: true })
   }
 
+  // A failure the bot's settings fix (a fallback to add, its sandbox) opens them in the panel it shows in.
+  const openAgent = bot.plain ? undefined : () => {
+    showPanelView('settings')
+    if (!openPanelPlan) changePanel({ open: true })
+  }
+
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
     if (it.kind === 'conversation') {
-      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationLinkRow botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
     }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
     const cls = start ? 'chat-row group-start' : 'chat-row'
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openArtifact={openArtifact} />
+    if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} openArtifact={openArtifact} />
     if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <ToldQuote entry={e} />
@@ -191,7 +197,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       )
     }
     if (e.kind === 'agent') return <VStack align="flex-start" gap={4} className={cls}><AgentBubble entry={e} plain openArtifact={openArtifact} /></VStack>
-    return <ChatRow entry={e} groupStart={start} chat={bot} />
+    return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} />
   }
 
   const ownFolder = bot.managedWorkspace && !task.worktree && task.folder === bot.cwd

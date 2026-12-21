@@ -12,6 +12,7 @@ import { keepArtifactsInFrame, registerArtifacts, registerContentSchemes } from 
 import { registerPreviews } from './previews'
 import { registerRemoteKeyboard } from './remote-keyboard'
 import { registerHostProxy } from './host-proxy'
+import { watchWakes } from './stream-stamp'
 import { readClipboardFiles, readFiles } from './files'
 import { Tray } from './tray'
 import { applyDockVisibility, setShowInDock, showInDock } from './dock'
@@ -32,9 +33,12 @@ import { Island } from './island'
 import { registerNotifications } from './notifications'
 import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
-import { reportHostSetupFailure, track } from './analytics'
+import { holdPageMinimum } from './chat-minimum'
+import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
+import { FullQuit } from './full-quit'
+import { confirmQuit } from './quit-prompt'
 import { activate, present, webPreferences } from './headless'
 import { resolvedLanguage } from '../shared/l10n'
 import { isWebLink } from '../shared/links'
@@ -64,14 +68,21 @@ if (!app.isPackaged && process.env.CODYNC_REMOTE_DEBUG) {
 }
 
 const host = new HostController()
-const reportError = registerErrorReports(host)
+const quitLifecycle = new QuitLifecycle(app, autoUpdater)
+const reportError = registerErrorReports(host, quitLifecycle)
 registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
+host.on('installSlow', reportHostInstallSlow)
+host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
 const account = new AccountService()
-const updates = new Updates(host)
+const updates = new Updates(host, (event) => track(host, event))
+updates.on('quitCanceled', () => quitLifecycle.cancelQuit())
+/** The menu bar or tray's labels, in the app's language once the tray is up. */
+let menuText = (text: string) => text
+const fullQuit = new FullQuit({ host, confirm: () => confirmQuit(menuText), track: (event) => track(host, event), quit: () => app.quit() })
+const requestQuit = () => void fullQuit.request()
 let chat: BrowserWindow | null = null
 let pairing: BrowserWindow | null = null
-const quitLifecycle = new QuitLifecycle(app, autoUpdater)
 const isMac = process.platform === 'darwin'
 
 function rendererURL(page: string) {
@@ -87,7 +98,7 @@ function snapshot(): HostSnapshot {
 }
 
 /** The chat window: roster on the left, the conversation on the right (Grok Bot's desktop layout). */
-function openChat() {
+function openChat(backgroundLaunch = false) {
   if (chat) {
     // Shown again after being hidden (closed to the background): the launch itself is `app_opened`.
     if (!chat.isVisible() && !chat.webContents.isLoading()) chat.webContents.send('app:command', { kind: 'windowOpened' } satisfies WindowCommand)
@@ -106,16 +117,8 @@ function openChat() {
     webPreferences: webPreferences(join(__dirname, '../preload/index.js')),
   })
   // CODYNC_SHOW_INACTIVE: development and UI checks open the window without taking focus.
-  chat.on('ready-to-show', () => chat && present(chat, Boolean(process.env.CODYNC_SHOW_INACTIVE)))
-  // The minimum is the page's (chat-window.css): on Windows and Linux the frame and menu bar come on
-  // top of it, or they cut the composer off (#476). Their size is known once the window is shown.
-  // Not `useContentSize`: on Windows its minimum leaves the menu bar out.
-  chat.once('show', () => {
-    if (!chat) return
-    const [width, height] = chat.getSize()
-    const [contentWidth, contentHeight] = chat.getContentSize()
-    chat.setMinimumSize(chatWindowMinWidth + width - contentWidth, chatWindowMinHeight + height - contentHeight)
-  })
+  if (!backgroundLaunch) chat.on('ready-to-show', () => chat && present(chat, Boolean(process.env.CODYNC_SHOW_INACTIVE)))
+  holdPageMinimum(chat, (event) => track(host, event))
   // Closing hides: the window keeps the stores (and the menu bar's data) alive.
   chat.on('close', (e) => quitLifecycle.closeToBackground(e, () => chat?.hide()))
   chat.on('closed', () => (chat = null))
@@ -197,7 +200,7 @@ function registerIPC(tray: Tray) {
   ipcMain.handle('app:clipboardFiles', () => readClipboardFiles())
   ipcMain.on('app:traySummary', (_e, summary: TraySummary) => {
     tray.update(summary)
-    applyMenu(summary.language, send)
+    applyMenu(summary.language, send, requestQuit)
   })
   ipcMain.on('app:showWindow', () => {
     openChat()
@@ -210,7 +213,11 @@ function registerIPC(tray: Tray) {
     return visible
   })
   ipcMain.handle('app:launchAtLogin', () => launchAtLogin())
-  ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => setLaunchAtLogin(on))
+  ipcMain.handle('app:setLaunchAtLogin', (_e, on: boolean) => {
+    const set = setLaunchAtLogin(on)
+    void host.syncLoginStart()
+    return set
+  })
   ipcMain.handle('app:resetAllData', async () => {
     // Tell paired devices first: connected ones see "No access" at once, and the account drops
     // this computer instead of keeping an unreachable older copy of it.
@@ -270,12 +277,14 @@ if (yieldsToInstall()) {
     applyDockVisibility()
     updateLoginItem()
     const island = new Island({ url: rendererURL('island'), preload: join(__dirname, '../preload/index.js'), send, openApp: openChat, track: (event) => track(host, event), changed: () => tray.hostChanged() })
-    const tray = new Tray({ openChat, openPairing, send, host, updates, island })
+    const tray = new Tray({ openChat, openPairing, send, host, updates, island, quit: requestQuit })
+    menuText = (text) => tray.tr(text)
     updates.on('change', () => tray.hostChanged())
     updates.on('upToDate', () => send({ kind: 'upToDate' }))
+    watchWakes()
     registerIPC(tray)
     island.register()
-    registerNotifications(send, reportError)
+    registerNotifications(send, { report: reportError, track: (event) => track(host, event) })
     // Voice input goes to the island while it's on, else to the chat window's composer.
     new VoiceShortcutKeys((key) => (island.enabled ? island.voiceKey(key) : send({ kind: 'voiceKey', key }, key === 'double'))).register()
     registerAuthIPC()
@@ -290,7 +299,7 @@ if (yieldsToInstall()) {
     session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'media' || permission === 'clipboard-sanitized-write'))
     account.register(() => BrowserWindow.getAllWindows())
     updates.register(() => BrowserWindow.getAllWindows())
-    applyMenu(resolvedLanguage('system', app.getLocale()), send)
+    applyMenu(resolvedLanguage('system', app.getLocale()), send, requestQuit)
     host.on('change', () => {
       const s = snapshot()
       for (const w of BrowserWindow.getAllWindows()) w.webContents.send('host:change', s)
@@ -301,6 +310,6 @@ if (yieldsToInstall()) {
       for (const w of [chat, pairing]) w?.setBackgroundColor(background())
     })
     host.start()
-    openChat()
+    openChat(openedAtLogin())
   })
 }

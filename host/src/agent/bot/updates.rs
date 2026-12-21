@@ -1,17 +1,22 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
 use super::fast_mode::Listing;
-use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::own_tool::Spelling;
+use super::tool_entry::{
+    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::native::codex::citations;
+use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
-use tokio::sync::oneshot;
 
 /// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
 /// with the agent's own options (`chat::side` posts a side agent's this way too).
@@ -34,14 +39,6 @@ pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -
     })
 }
 
-/// Who waits for an approval card's answer.
-pub(super) enum Answer {
-    /// The agent's `session/request_permission`: dropped unanswered, it tells the agent `cancelled`.
-    Agent(Request),
-    /// A Codync tool (`Cmd::Approve`): true when the user allowed it.
-    Codync(oneshot::Sender<bool>),
-}
-
 impl Actor {
     pub(super) async fn on_incoming(&mut self, inc: Option<Incoming>) {
         match inc {
@@ -51,12 +48,13 @@ impl Actor {
                     _ => String::new(),
                 };
                 self.conn = None;
+                self.forget_row();
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update)
+                if !self.on_session_wide(&update).await
                     && update.session.as_deref() == self.turn_session.as_deref()
                     && self.turn.is_some()
                 {
@@ -72,17 +70,18 @@ impl Actor {
             },
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
+        self.hold_own_turn().await;
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
     /// itself, its commands, or work it runs in the background. Returns whether it was one.
-    pub(super) fn on_session_wide(&mut self, update: &Update) -> bool {
+    pub(super) async fn on_session_wide(&mut self, update: &Update) -> bool {
         let sid = update.session.as_deref();
         match (&update.event, sid) {
             (Event::ConfigOptions(options), Some(sid)) => self.note_options(sid, options, Listing::Update),
             (Event::ModeChanged { mode }, Some(sid)) => self.note_current_mode(sid, mode.as_deref()),
             (Event::Commands(commands), _) => self.note_commands(commands),
-            (Event::Task(task), sid) => self.on_task(task.clone(), sid),
+            (Event::Task(task), sid) => self.on_task(task.clone(), sid).await,
             _ => return false,
         }
         true
@@ -98,6 +97,29 @@ impl Actor {
         }
     }
 
+    /// Pi runs without Codync's tools: said in the chat once per reason, not at every start of its process.
+    fn tell_tools_missing(&mut self, why: ToolsMissing) {
+        if self.tools_missing.replace(why) == Some(why) {
+            return;
+        }
+        crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
+        let (cause, fix) = match why {
+            ToolsMissing::Off => (
+                "its built-in MCP support is turned off, or another Pi extension replaced it",
+                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
+                 then start a new session",
+            ),
+            ToolsMissing::Unsupported => {
+                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+            }
+            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+        };
+        let text = format!(
+            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
+        );
+        self.notice(&text, super::NoticeStyle::Info);
+    }
+
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
         let turn = self.turn.unwrap_or(0);
@@ -109,19 +131,39 @@ impl Actor {
                     self.agent_error = Some(error.to_owned());
                     return;
                 }
-                self.unheard.clear();
-                if self.agent_text.len() < AGENT_TEXT_KEPT {
-                    self.agent_text.push_str(&text);
+                if let Some(why) =
+                    codync_agent::pi::tools_missing(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
+                {
+                    self.tell_tools_missing(why);
+                    return;
                 }
-                self.append(SegKind::Text, &text);
-                self.set_activity("Writing a reply…");
+                if let Some(limit) =
+                    codync_agent::acp::refusal::antigravity_limit_chunk(&self.cfg.backend, self.adapter_name(), &text)
+                {
+                    self.flush_pending_limit_notice();
+                    self.last_chunk_unrecognized_limit = false;
+                    self.pending_limit_notice = Some(limit);
+                    return;
+                }
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = codync_agent::acp::refusal::antigravity_unrecognized_limit_chunk(
+                    &self.cfg.backend,
+                    self.adapter_name(),
+                    &text,
+                );
+                self.record_text(&text);
             }
             Event::Thought { text } => {
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 self.append(SegKind::Thought, &text);
                 self.set_activity("Thinking…");
             }
+            Event::ToolStarted(call) if self.tool_running(&call.id) => self.change_tool(*call),
             Event::ToolStarted(call) => {
                 let call = *call;
+                self.flush_pending_limit_notice();
+                self.last_chunk_unrecognized_limit = false;
                 self.unheard.clear();
                 self.close_seg();
                 let tool_id = call.id;
@@ -140,34 +182,19 @@ impl Actor {
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
-                if let Some(e) = self.add(EntryKind::Tool, turn, data) {
-                    self.tools.insert(tool_id, e.id);
+                if let Some(e) = self.add_said(EntryKind::Tool, turn, data)
+                    && self.tools.insert(tool_id, e.id).is_some()
+                {
+                    let properties = json!({"agent": self.cfg.backend});
+                    crate::analytics::capture(
+                        &self.hub,
+                        crate::analytics::Event::ToolCardRepeated,
+                        properties.as_object().cloned().unwrap_or_default(),
+                    );
                 }
                 self.set_activity(&working);
             }
-            Event::ToolUpdated(call) => {
-                let call = *call;
-                let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
-                let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
-                for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
-                    if let Some(v) = value {
-                        e.data[key] = v.into();
-                    }
-                }
-                if let Some(locations) = call.locations {
-                    e.data["locations"] = locations;
-                }
-                merge_tool_content(&mut e.data, call.content.as_deref());
-                merge_subagent(&mut e.data, call.parent, call.subagent);
-                self.label_tool(&mut e.data, call.input.as_ref(), true);
-                mark_bookkeeping(&self.cfg, &mut e.data);
-                crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
-                let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
-                self.hub.set_entry(&entry_id, &e.data);
-                if let Some(working) = working {
-                    self.set_activity(&working);
-                }
-            }
+            Event::ToolUpdated(call) => self.change_tool(*call),
             Event::Compaction(compaction) => {
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
@@ -181,6 +208,7 @@ impl Actor {
                 if let Some(info) = &usage.claude_rate_limit {
                     let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
                     crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_overage(info);
                 }
                 if let Some(used) = usage.used {
                     self.track_usage(used, usage.size.unwrap_or(0));
@@ -193,7 +221,7 @@ impl Actor {
                         self.hub.set_entry(id, &data);
                     }
                     None => {
-                        if let Some(e) = self.add(EntryKind::Plan, turn, data) {
+                        if let Some(e) = self.add_said(EntryKind::Plan, turn, data) {
                             self.plan_entry = Some(e.id);
                         }
                     }
@@ -203,7 +231,45 @@ impl Actor {
         }
     }
 
+    /// Whether the turn has a call `id` on screen that hasn't ended: a `tool_call` of that id is the same call sent
+    /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
+    fn tool_running(&self, id: &str) -> bool {
+        let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
+        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+    }
+
+    /// Writes what an update changed about a tool call on the call's entry.
+    fn change_tool(&mut self, call: ToolCall) {
+        self.flush_pending_limit_notice();
+        self.last_chunk_unrecognized_limit = false;
+        if let Some(conn) = self.conn.as_mut() {
+            conn.sources.extend(call.sources);
+        }
+        let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
+        let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
+        for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
+            if let Some(v) = value {
+                e.data[key] = v.into();
+            }
+        }
+        if let Some(locations) = call.locations {
+            e.data["locations"] = locations;
+        }
+        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.label_tool(&mut e.data, call.input.as_ref(), true);
+        mark_bookkeeping(&self.cfg, &mut e.data);
+        crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
+        let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
+        self.hub.set_entry(&entry_id, &e.data);
+        if let Some(working) = working {
+            self.set_activity(&working);
+        }
+    }
+
     pub(super) async fn on_permission(&mut self, request: Request, permission: Permission) {
+        // Before the mode or a ceiling: a request sent again after a host restart waits on the card it had.
+        let Some(request) = self.bind_kept_permission(request, &permission).await else { return };
         if self.hub.ceilings.approves_agent_requests(&self.cfg)
             && let Some(option) = permission.allow()
         {
@@ -229,7 +295,10 @@ impl Actor {
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
-        self.show_card(&shown, data, Answer::Agent(request));
+        if let Some(card) = self.show_card(&shown, data) {
+            // Dropped unanswered, the request tells the agent `cancelled`.
+            self.perms.insert(card, request);
+        }
     }
 
     /// A permission request from work the agent goes on with after its turn ended (a background subagent): no turn
@@ -252,12 +321,81 @@ impl Actor {
         let _ = request.choose(pick).await;
     }
 
-    /// `Cmd::Approve`: Allow or Deny on a card, with what the tool will do in its details.
-    pub(super) fn ask_approval(&mut self, title: &str, detail: &str, reply: oneshot::Sender<bool>) {
-        if self.turn.is_none() {
-            return; // dropping `reply` refuses: no turn waits on it
+    /// `Cmd::ShowAction`: Allow or Deny on a card, with what the action will do in its details. Its card's id.
+    pub(super) fn show_action(
+        &mut self,
+        kind: &str,
+        title: &str,
+        detail: &str,
+        action: &str,
+    ) -> anyhow::Result<String> {
+        // Another computer's grant request belongs to no turn here: its card waits on its own.
+        let loose = crate::remote_work::requests::is_request(kind);
+        anyhow::ensure!(loose || self.turn.is_some(), "no turn is running, so nobody would wait on its approval card");
+        let mut data = approval_card(title, detail);
+        data["action"] = action.into();
+        data["actionKind"] = kind.into();
+        if loose {
+            return self.show_loose_card(title, data, action);
         }
-        self.show_card(title, approval_card(title, detail), Answer::Codync(reply));
+        let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
+        // Before the call hears of it: an expiry from then on closes the card too.
+        if let Err(e) = crate::actions::link_card(&self.hub, action, &card) {
+            self.continue_when_answered();
+            return Err(e);
+        }
+        self.action_cards.insert(card.clone());
+        Ok(card)
+    }
+
+    /// A card that waits on no turn (another computer's grant request): it alerts the user, and makes an idle bot
+    /// read Needs you until it is answered; a running turn goes on as it was.
+    fn show_loose_card(&mut self, title: &str, data: Value, action: &str) -> anyhow::Result<String> {
+        let idle = self.turn.is_none();
+        let status = self.hub.runtime(&self.cfg.id);
+        let card = self.show_card(title, data).ok_or_else(|| anyhow::anyhow!("couldn't post its approval card"))?;
+        if !idle {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = status.status;
+                r.activity = status.activity;
+            });
+        }
+        crate::actions::link_card(&self.hub, action, &card)?;
+        self.loose_cards.insert(card.clone());
+        Ok(card)
+    }
+
+    /// `Cmd::CardSettled`: an action's card no longer waits.
+    pub(super) fn card_settled(&mut self, entry_id: &str) {
+        if self.action_cards.remove(entry_id) {
+            self.continue_when_answered();
+        }
+        if self.loose_cards.remove(entry_id)
+            && self.turn.is_none()
+            && self.loose_cards.is_empty()
+            && self.perms.is_empty()
+            && self.hub.runtime(&self.cfg.id).status == BotStatus::NeedsYou
+        {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = BotStatus::Idle;
+                r.activity.clear();
+            });
+        }
+    }
+
+    /// Back to work once no card of this turn waits.
+    pub(super) fn continue_when_answered(&self) {
+        if self.perms.is_empty()
+            && self.asked.is_empty()
+            && self.action_cards.is_empty()
+            && self.network_cards.is_empty()
+            && self.turn.is_some()
+        {
+            self.hub.set_runtime(&self.cfg.id, |r| {
+                r.status = BotStatus::Working;
+                r.activity = "Continuing…".into();
+            });
+        }
     }
 
     /// An entry the user must see or act on, in the running turn: in its lane, or, from a thread, where the user is,
@@ -285,8 +423,8 @@ impl Actor {
     /// own name.
     fn label_tool(&self, data: &mut Value, input: Option<&Value>, report: bool) {
         let names = HubNames { hub: &self.hub, bot: self.cfg.owner() };
-        let codex = self.adapter() == Adapter::Codex;
-        let fallback = merge_label(data, input, codex, self.renamed(), &names);
+        let titles = Titles { dotted: self.adapter() == Adapter::Codex, spelling: Spelling::of(&self.cfg.backend) };
+        let fallback = merge_label(data, input, titles, self.renamed(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
         crate::analytics::capture(
@@ -296,15 +434,12 @@ impl Actor {
         );
     }
 
-    /// Posts an approval card where the user is and tells them it needs them.
-    fn show_card(&mut self, title: &str, data: Value, answer: Answer) {
+    /// Posts an approval card where the user is and tells them it needs them. Its id.
+    pub(super) fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
         let target = self.alert_target(chat);
-        if let Some(e) = card {
-            self.perms.insert(e.id, answer);
-        }
         self.hub.set_runtime(&self.cfg.id, |r| {
             r.status = BotStatus::NeedsYou;
             // The apps translate the whole line, the tool's sentence in it too (its `{tool}` slot).
@@ -321,59 +456,40 @@ impl Actor {
             AlertSource::Card,
             None,
         );
+        card.map(|card| card.id)
     }
 
-    /// A Codync card whose tool stopped waiting (it timed out, or its call was dropped) expires, buttons and all.
-    pub(super) async fn expire_abandoned(&mut self) {
-        self.expire_abandoned_decisions();
-        let gone: Vec<String> = self
-            .perms
-            .iter()
-            .filter(|(_, answer)| matches!(answer, Answer::Codync(reply) if reply.is_closed()))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in gone {
-            self.answer_permission(&id, None).await;
-        }
-    }
-
+    /// The agent's permission request on card `entry_id` gets the user's press (none: cancelled).
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
-        let Some(answer) = self.perms.remove(entry_id) else { return };
+        if self.answer_network(entry_id, option_id.as_deref()).await {
+            return;
+        }
+        let Some(request) = self.perms.remove(entry_id) else {
+            // Its request, sent again after a host restart, takes it as it comes back (`kept_cards`).
+            self.hold_kept_permission(entry_id, option_id);
+            return;
+        };
         // Defense-in-depth: refuse any option id not offered on the stored card (e.g., stripped `allow_always`).
         let option_id = option_id.filter(|id| {
             self.hub.store.entry(entry_id).is_some_and(|e| {
                 e.data["options"].as_array().is_some_and(|opts| opts.iter().any(|o| o["optionId"] == id.as_str()))
             })
         });
-        let mut status = if option_id.is_some() { "answered" } else { "cancelled" };
-        match answer {
-            Answer::Agent(request) => {
-                let _ = request.choose(option_id.as_deref()).await;
-            }
-            Answer::Codync(reply) => {
-                // The tool stopped waiting (see `expire_abandoned`): nothing acts on the answer.
-                if reply.send(option_id.as_deref() == Some("allow")).is_err() {
-                    status = "expired";
-                }
-            }
-        }
+        let status = if option_id.is_some() { "answered" } else { "cancelled" };
+        let _ = request.choose(option_id.as_deref()).await;
         if let Some(mut e) = self.hub.store.entry(entry_id) {
             e.data["status"] = status.into();
             e.data["selected"] = option_id.into();
             self.hub.set_entry(entry_id, &e.data);
         }
-        if self.perms.is_empty() && self.asked.is_empty() && self.turn.is_some() {
-            self.hub.set_runtime(&self.cfg.id, |r| {
-                r.status = BotStatus::Working;
-                r.activity = "Continuing…".into();
-            });
-        }
+        self.continue_when_answered();
     }
 
     /// A `send_message`: the user's next bubble, in the turn's lane, right away. In a chat of the bot's, its own or a
     /// group's (where the room reads it as the bot's message); a routine reads the turn's reply.
     /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
+        let text = self.cited(text);
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
         // A background result can't be told from this turn's own send (no session in the call): it may try again later.
@@ -385,6 +501,25 @@ impl Actor {
         self.record_sent(saved, text)?;
         self.set_activity("Working…");
         Ok(())
+    }
+
+    /// `text` the agent sent through a tool of Codync's, with the web citations in it as links: it comes straight from
+    /// the model, past the adapter that does this for what the agent writes.
+    pub(super) fn cited(&self, text: String) -> String {
+        if !citations::raw(&text) {
+            return text;
+        }
+        let unknown = citations::Sources::default();
+        let cited = self.conn.as_ref().map_or(&unknown, |conn| &conn.sources).cite(&text);
+        let outcome = if citations::raw(&cited.text) {
+            Citations::Raw
+        } else if cited.dropped > 0 {
+            Citations::Dropped
+        } else {
+            Citations::Linked
+        };
+        crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Sent, outcome);
+        cited.text
     }
 
     /// Saves a message the agent sent the user this turn (`send_message`, a voice note) and counts it as the turn's
@@ -413,12 +548,12 @@ impl Actor {
             anyhow::bail!("no turn is running");
         }
         let target = match (&self.active_group, self.turn_entries.last()) {
-            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.cfg.owner(), to, g.shown)?,
+            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.side(), to, g.shown)?,
             (None, Some(id)) => id.clone(),
             (None, None) => anyhow::bail!("react works only on a message you're answering in a chat or a group chat"),
         };
         let in_chat = self.active_group.is_none();
-        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.cfg.owner(), &target)? {
+        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.side(), &target)? {
             if in_chat {
                 self.reacted = Reacted::Refused;
                 self.last_text = None;
@@ -449,7 +584,7 @@ impl Actor {
                 SegKind::Text => (EntryKind::Agent, json!({"text": text, "final": false})),
                 SegKind::Thought => (EntryKind::Thought, json!({"text": text})),
             };
-            if let Some(e) = self.add(k, self.turn.unwrap_or(0), data) {
+            if let Some(e) = self.add_said(k, self.turn.unwrap_or(0), data) {
                 if kind == SegKind::Text {
                     self.last_text = Some(e.id.clone());
                     self.turn_notes.push(e.id.clone());
@@ -465,43 +600,52 @@ impl Actor {
         }
     }
 
+    /// Appends ordinary reply text to the turn's buffer and visible segment.
+    pub(super) fn record_text(&mut self, text: &str) {
+        self.unheard.clear();
+        if self.agent_text.len() < AGENT_TEXT_KEPT {
+            self.agent_text.push_str(text);
+        }
+        self.append(SegKind::Text, text);
+        self.set_activity("Writing a reply…");
+    }
+
+    /// A held Antigravity `"\n⚠ <limit>\n"` chunk wasn't the turn's end after all: emit its raw text before the next
+    /// content event so ordinary prose is never dropped.
+    fn flush_pending_limit_notice(&mut self) {
+        if let Some(notice) = self.pending_limit_notice.take() {
+            self.record_text(&notice.raw);
+        }
+    }
+
     /// Persists streamed text at most every 300 ms (or immediately with `force`).
     pub(super) fn flush(&mut self, force: bool) {
-        let author = self.author().to_owned();
-        if let Seg::Open { kind, entry_id, buf, flushed, dirty } = &mut self.seg
+        if let Seg::Open { entry_id, buf, flushed, dirty, .. } = &mut self.seg
             && *dirty
             && (force || flushed.elapsed() >= Duration::from_millis(300))
         {
-            let data = match kind {
-                SegKind::Text => json!({"text": buf, "final": false, "author": author}),
-                SegKind::Thought => json!({"text": buf, "author": author}),
-            };
-            self.hub.set_entry(entry_id, &data);
+            // Only its text: what `Actor::add` marked it with (a held turn's level, its call) stays.
+            let saved = self.hub.edit_entry(entry_id, |e| {
+                e.data["text"] = buf.as_str().into();
+                Ok(true)
+            });
+            if let Err(error) = saved {
+                tracing::warn!(entry = %entry_id, error = format!("{error:#}"), "couldn't save streamed text");
+            }
             *flushed = Instant::now();
             *dirty = false;
         }
     }
 
     pub(super) fn close_seg(&mut self) {
-        self.end_seg(true);
-    }
-
-    /// Closes the open segment. `mid_turn`: more of the turn may follow, so a message that answers the bot's question
-    /// isn't the turn's report; at the turn's end (`close_attempt`) it stands as that too, the turn's last text.
-    pub(super) fn end_seg(&mut self, mid_turn: bool) {
         self.flush(true);
-        let text = match std::mem::replace(&mut self.seg, Seg::None) {
-            Seg::Open { kind: SegKind::Text, entry_id, buf, .. } if !buf.trim().is_empty() => Some((entry_id, buf)),
-            _ => None,
-        };
-        // A thread's message that answers its bot's question (`tell_thread`'s `reply`) goes to the bot, not into its report.
-        if let Some((entry_id, text)) = text
-            && crate::chat::work::reply::answered(&self.hub, &self.cfg, &text)
-            && mid_turn
-            && self.last_text.as_deref() == Some(entry_id.as_str())
+        if let Seg::Open { kind: SegKind::Text, buf, .. } = &self.seg
+            && citations::raw(buf)
         {
-            self.last_text = None;
+            tracing::warn!(bot = %self.id(), agent = %self.cfg.backend, "a reply holds the agent's own citation markers");
+            crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Written, Citations::Raw);
         }
+        self.seg = Seg::None;
     }
 }
 
@@ -559,5 +703,33 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of
+    /// the session found, or goes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sent_messages_citations_are_links_to_the_pages_its_searches_found() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::events::Event;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-cited-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("cited", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let marked = "One.\u{e200}cite\u{e202}turn0search0\u{e201} Two.";
+        let search = json!({"sessionUpdate": "tool_call_update", "toolCallId": "s", "status": "completed",
+            "_meta": {"codync": {"sources": {"turn0search0": "https://example.com/a"}}}});
+
+        actor.send_to_user(marked.into(), None).expect("sent");
+        actor.on_update(Event::parse(&search));
+        actor.send_to_user(marked.into(), None).expect("sent");
+        let shown = ["One. Two.", "One. ([example.com](https://example.com/a)) Two."];
+        assert_eq!(actor.sent, shown);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

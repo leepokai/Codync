@@ -1,12 +1,17 @@
-//! What a thread's agent reports running apart from its turn ([`Event::Task`], `Background::Reported`): a command
+//! What an agent does between the host's prompts. A bot's own chat hears only of the turns its agent begins by itself
+//! (`Background::OwnTurns`), each a turn of the chat's, whose last message is the reply. The rest is a thread's:
+//! what its agent reports running apart from its turn ([`Event::Task`], `Background::Reported`): a command
 //! or a workflow it started in the background, a monitor. Its task waits on that work between turns, the list shows
 //! in the thread, and the turn the agent begins by itself once such work ends is a turn of the thread's, whose last
 //! message is the task's report when nothing else still runs.
 
-use super::{Actor, Done};
+use super::cmd::HostTurn;
+use super::{Actor, Done, inflight};
 use crate::analytics::{self, Event as Analytics};
+use crate::chat::team::Hold;
 use crate::chat::work::{self, SettleWhy};
 use crate::hub::{BackgroundKind, BackgroundTask, BotStatus};
+use crate::store::Lane;
 use codync_agent::acp::RpcError;
 use codync_agent::events::{Task, TaskChange, TaskEnd, TaskKind};
 use serde_json::json;
@@ -42,7 +47,7 @@ impl AgentTurn {
 
 impl Actor {
     /// A report about the agent's background work, from session `session`.
-    pub(super) fn on_task(&mut self, task: Task, session: Option<&str>) {
+    pub(super) async fn on_task(&mut self, task: Task, session: Option<&str>) {
         let failure = task.failure();
         let Task { id, change, .. } = task;
         match change {
@@ -62,7 +67,7 @@ impl Actor {
             TaskChange::Ended(end) if self.agent_turn.as_ref().is_some_and(|t| t.id() == id) => {
                 self.agent_turn_ended(end, failure);
             }
-            TaskChange::Ended(end) => self.background_ended(&id, end),
+            TaskChange::Ended(end) => self.background_ended(&id, end).await,
             _ => {}
         }
     }
@@ -72,20 +77,41 @@ impl Actor {
         self.agent_turn.is_some() || !self.hub.runtime(&self.cfg.id).background.is_empty()
     }
 
-    /// Whether a turn that ends now leaves its task waiting on what the agent reports running: on anything but a
-    /// command, or on commands while nothing it runs listens. A server left listening is meant to stay, as one left
-    /// detached is ([`left_detached`](super::background_work)).
-    // ponytail: a command can't be told from the server it may be, so with any server under the agent no command holds
-    // the task; map each command to its processes if a build beside a dev server must hold it.
-    pub(super) async fn waits_on_background(&self) -> bool {
-        let background = self.hub.runtime(&self.cfg.id).background;
-        if background.iter().any(|t| t.kind != BackgroundKind::Shell) {
-            return true;
-        }
-        !background.is_empty() && !self.hub.dev_servers.agent_serves(&self.cfg.id).await
+    /// Whether the thread's task waits on what the agent still runs: a turn it began by itself, or reported work
+    /// ([`waits_on_background`](Self::waits_on_background)).
+    pub(super) async fn awaits_background(&self) -> bool {
+        self.agent_turn.is_some() || self.waits_on_background().await
     }
 
-    fn background_ended(&mut self, id: &str, end: TaskEnd) {
+    /// Whether the thread's task waits on what the agent reports running ([`awaited`]), beside the commands that left
+    /// a server listening, read now: a server starts and stops while its command runs, so no count stays true.
+    pub(super) async fn waits_on_background(&self) -> bool {
+        let background = self.hub.runtime(&self.cfg.id).background;
+        // Nothing, or something besides commands, settles it without reading what listens.
+        if background.is_empty() || awaited(&background, usize::MAX) {
+            return !background.is_empty();
+        }
+        awaited(&background, self.hub.dev_servers.agent_serving_commands(&self.cfg.id).await)
+    }
+
+    /// A thread's turn ends: while its agent still runs something, or is about to begin a turn about what that said,
+    /// what held this turn holds that one too ([`inflight::background_hold`]).
+    pub(super) fn keep_background_hold(&self) {
+        if !self.cfg.is_thread() {
+            return;
+        }
+        let (store, id) = (&self.hub.store, &self.cfg.id);
+        let hold = if self.runs_in_background() || self.own_turn_due.is_some() {
+            inflight::background_hold(store, id).joined(self.hub.ceilings.held(id))
+        } else {
+            Hold::FREE
+        };
+        if let Err(error) = inflight::keep_background_hold(store, id, hold) {
+            tracing::warn!(bot = %id, error = format!("{error:#}"), "couldn't keep what holds background work");
+        }
+    }
+
+    async fn background_ended(&mut self, id: &str, end: TaskEnd) {
         let mut ended = None;
         self.hub.set_runtime(&self.cfg.id, |r| {
             if let Some(at) = r.background.iter().position(|t| t.id == id) {
@@ -96,8 +122,12 @@ impl Actor {
         let Some(task) = ended else { return };
         self.capture(task.kind, end.as_str());
         self.idle_from_now();
-        if self.turn.is_some() || self.runs_in_background() {
+        if self.turn.is_some() || self.awaits_background().await {
             return;
+        }
+        // The bot's own chat may be free for the rebase now (queued here, started on the actor's next tick).
+        if !self.cfg.is_thread() {
+            self.check_rebase(analytics::RebaseCause::BackgroundEnd).await;
         }
         // The agent hears nothing of a stop, or of work it lost track of, so no turn of its own follows: the thread is
         // asked for its report now. Otherwise the agent begins a turn by itself about what the work said, whose end is
@@ -111,13 +141,17 @@ impl Actor {
 
     /// On the actor's tick, for a thread between turns: the agent never began its own turn after its background work
     /// ended, so nothing runs any more and the thread is asked for its report (`work::settle`), once it waits on no one.
-    pub(super) fn tend_own_turn(&mut self) {
+    /// While it still seems to (a server's command read as a command it waits on, when what listens couldn't be read),
+    /// the wait starts again rather than leaving the task working with no one left to settle it.
+    pub(super) async fn tend_own_turn(&mut self) {
         if !self.cfg.is_thread() || self.turn.is_some() || self.held() {
             return;
         }
         if self.own_turn_due.is_some_and(|due| Instant::now() >= due) {
-            self.own_turn_due = None;
-            if !self.runs_in_background() {
+            if self.awaits_background().await {
+                self.own_turn_due = Some(Instant::now() + own_turn_wait());
+            } else {
+                self.own_turn_due = None;
                 work::settle(&self.hub, &self.cfg, SettleWhy::BackgroundEnded);
             }
         }
@@ -126,16 +160,36 @@ impl Actor {
     /// The agent began a turn by itself (to answer what its background work said as it ended): while no turn of the
     /// thread runs, it is one, so what it does shows and asks as a turn's does, and its end ends it as one.
     fn agent_turn_began(&mut self, id: String, session: Option<&str>) {
-        if self.conn.is_none() || !self.cfg.is_thread() {
+        if self.conn.is_none() {
             return;
+        }
+        // A bot's process also runs its routines' and groups' sessions: only its chat's own turns are the chat's.
+        let in_chat = !self.cfg.is_thread();
+        if in_chat && (session.is_none() || session != self.session_id.as_deref()) {
+            return self.own_turn_unshown("other_session");
+        }
+        if in_chat && self.turn.is_some() && session != self.turn_session.as_deref() {
+            return self.own_turn_unshown("busy");
         }
         self.own_turn_due = None;
         if self.turn.is_some() {
             self.agent_turn = Some(AgentTurn::Joined(id));
             return;
         }
+        // It goes on with what the turns before it read and left running, so it is held as they were, and to the rules
+        // as they are now.
+        let left = inflight::background_hold(&self.hub.store, &self.cfg.id);
+        self.turn_carried = Some(left.joined(self.hub.ceilings.held(&self.cfg.id)));
+        self.hold_turn();
+        self.own_turn_unheld = self.hub.ceilings.holds(&self.cfg.id);
+        self.side_turn_began("self");
+        if in_chat {
+            self.lane = Lane::main(&self.cfg.id);
+            self.host_turn = Some(HostTurn::Own);
+        }
         let turn = self.hub.store.max_turn(&self.lane.chat) + 1;
         self.turn = Some(turn);
+        self.network.turn_began();
         self.agent_turn = Some(AgentTurn::Own(id));
         if let Some(session) = session {
             self.turn_session = Some(session.to_owned());
@@ -156,11 +210,24 @@ impl Actor {
             r.session = session;
         });
         // A turn of the agent's own after its task ended: the task took a progress line as its report (the bug this
-        // property tracks).
-        let after_end =
-            self.cfg.thread_of.as_deref().is_some_and(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id));
-        let properties = json!({"agent": self.cfg.backend, "afterEnd": after_end});
+        // property tracks), and how it ended (`endedBy`) says which way it was let go.
+        let ended_by = self
+            .cfg
+            .thread_of
+            .as_deref()
+            .filter(|bot| !work::thread_works(&self.hub.store, bot, &self.cfg.id))
+            .map(|bot| work::thread_ended_by(&self.hub.store, bot, &self.cfg.id).unwrap_or_default());
+        let chat = if in_chat { "bot" } else { "thread" };
+        let properties =
+            json!({"agent": self.cfg.backend, "chat": chat, "afterEnd": ended_by.is_some(), "endedBy": ended_by});
         analytics::capture(&self.hub, Analytics::ThreadAgentTurn, properties.as_object().cloned().unwrap_or_default());
+    }
+
+    /// A turn the agent began by itself that the chat doesn't show: nothing of it reaches the user.
+    fn own_turn_unshown(&self, why: &str) {
+        tracing::warn!(bot = %self.cfg.id, why, "a turn the agent began by itself isn't shown");
+        let properties = json!({"agent": self.cfg.backend, "why": why});
+        analytics::capture(&self.hub, Analytics::OwnTurnUnshown, properties.as_object().cloned().unwrap_or_default());
     }
 
     /// The turn the agent began by itself ended: the thread's turn ends as a prompt's does (`turn_ended`), with how
@@ -214,10 +281,39 @@ impl Actor {
         }
     }
 
+    /// The agent's own turn on a held side session: its live session takes the hold now, as a queued turn's does before
+    /// it starts, since the mode it was left in may approve tools by itself. A Turbo process can't be lowered: it is
+    /// retired, which ends the turn; a session that doesn't switch in time is stopped.
+    pub(super) async fn hold_own_turn(&mut self) {
+        if !std::mem::take(&mut self.own_turn_unheld) || !matches!(self.agent_turn, Some(AgentTurn::Own(_))) {
+            return;
+        }
+        self.enforce_turn_turbo_boundary().await;
+        let Some(sid) = self.turn_session.clone().filter(|_| self.conn.is_some()) else { return };
+        let switched = tokio::time::timeout(super::modes::MID_TURN_SWITCH, self.sync_mode(&sid)).await;
+        let switched = switched.unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in time")));
+        if let Err(error) = switched {
+            tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "stopping an own turn that couldn't be held");
+            analytics::approvals_sync_failed(&self.hub, analytics::ApprovalsStage::OwnTurn);
+            if let Some(conn) = &self.conn {
+                let _ = conn.acp.session(&sid).cancel().await;
+            }
+        }
+    }
+
     pub(super) fn capture(&self, kind: BackgroundKind, outcome: &str) {
         let properties = json!({"agent": self.cfg.backend, "kind": kind, "outcome": outcome});
         analytics::capture(&self.hub, Analytics::ThreadBackground, properties.as_object().cloned().unwrap_or_default());
     }
+}
+
+/// Whether reported work holds a thread's task: anything but a command, or more commands than `serving`, those of its
+/// agent's commands that left a server listening. A server left listening is meant to stay, as one left detached is
+/// ([`left_detached`](super::background_work)); any command beyond those is still at work (a build, a test run beside
+/// a dev server).
+fn awaited(background: &[BackgroundTask], serving: usize) -> bool {
+    background.iter().any(|t| t.kind != BackgroundKind::Shell)
+        || background.iter().filter(|t| t.kind == BackgroundKind::Shell).count() > serving
 }
 
 /// How a prompt that a turn of the agent's own joined ended: failed when either did.
@@ -240,6 +336,55 @@ fn kind_of(kind: TaskKind) -> BackgroundKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn shell(id: &str) -> BackgroundTask {
+        BackgroundTask { id: id.into(), kind: BackgroundKind::Shell, name: id.into(), activity: None, started_at: 0 }
+    }
+
+    #[test]
+    fn a_command_beside_a_listening_server_still_holds_the_task() {
+        assert!(awaited(&[shell("npm run dev"), shell("npm test")], 1), "the test run is still at work");
+        assert!(!awaited(&[shell("npm run dev")], 1), "the server alone is meant to stay");
+        assert!(awaited(&[shell("npm test")], 0));
+        assert!(!awaited(&[], 0));
+        let workflow = BackgroundTask { kind: BackgroundKind::Workflow, ..shell("review") };
+        assert!(awaited(&[shell("npm run dev"), workflow], 1));
+    }
+
+    /// A held turn leaves work running; a free turn comes and goes before the agent begins one of its own about that
+    /// work, also on the next host: the agent's is held as the one that started the work was.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_turn_the_agent_begins_itself_is_held_as_the_turn_that_left_its_work() {
+        use super::super::test_support::{turbo_cfg, turbo_test_actor};
+        use codync_network::Access;
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-own-turn-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("thread-own", &dir, Some("owner"), false);
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        let id = actor.cfg.id.clone();
+        let own_turn_at = |actor: &mut Actor| {
+            actor.turn = None;
+            actor.turn_carried = None;
+            actor.hold_turn();
+            assert!(!hub.ceilings.holds(&id), "the turn between is free");
+            actor.agent_turn_began("own".into(), None);
+            hub.ceilings.held(&id).carried
+        };
+        hub.set_runtime(&id, |r| r.background = vec![shell("build")]);
+        actor.turn_carried = Some(Hold::message(Access::Ask));
+        actor.hold_turn();
+        actor.keep_background_hold();
+        assert_eq!(own_turn_at(actor), Access::Ask);
+        // Nothing runs any more as it ends: the next one starts from nothing.
+        hub.set_runtime(&id, |r| r.background.clear());
+        actor.agent_turn = None;
+        actor.keep_background_hold();
+        assert_eq!(own_turn_at(actor), Access::Allow);
+        assert!(actor.network.asks(), "a card can ask about a domain in the agent's own turn too");
+    }
 
     #[test]
     fn a_joined_turn_that_failed_fails_the_prompt_it_joined() {

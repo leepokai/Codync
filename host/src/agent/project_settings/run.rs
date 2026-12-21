@@ -52,7 +52,10 @@ pub async fn serve(args: Args) -> Result<()> {
         }
     };
     let answered = Arc::new(AtomicBool::new(false));
-    let out = tokio::spawn(pump_stdout(child.stdout.take().context("piped stdout")?, answered.clone()));
+    let token = crate::mcp::local_token();
+    let listed = crate::mcp::listed::Listed::Project { bot: args.bot.clone(), name: args.name.clone() };
+    let listing = crate::mcp::listed::Recorder::new(listed, args.port, token.trim());
+    let out = tokio::spawn(pump_stdout(child.stdout.take().context("piped stdout")?, answered.clone(), listing));
     let err = tokio::spawn(stderr::tail(child.stderr.take().context("piped stderr")?, true));
     let status = child.wait().await?;
     let _ = out.await;
@@ -93,14 +96,20 @@ fn command_with_env(args: &Args, server_env: Option<&str>) -> Result<(String, to
     Ok((program, child))
 }
 
-/// Passes the server's stdout on to the agent; `answered` once it wrote anything.
-async fn pump_stdout(mut from: impl AsyncRead + Unpin, answered: Arc<AtomicBool>) {
+/// Passes the server's stdout on to the agent; `answered` once it wrote anything. `listing` records what it lists,
+/// for a session in Codync's sandbox (`mcp::listed`).
+async fn pump_stdout(
+    mut from: impl AsyncRead + Unpin,
+    answered: Arc<AtomicBool>,
+    mut listing: crate::mcp::listed::Recorder,
+) {
     let mut to = tokio::io::stdout();
     let mut buf = vec![0; 64 * 1024];
     while let Ok(n) = from.read(&mut buf).await {
         if n == 0 || to.write_all(&buf[..n]).await.is_err() || to.flush().await.is_err() {
             break;
         }
+        listing.bytes(&buf[..n]);
         answered.store(true, Ordering::Relaxed);
     }
 }

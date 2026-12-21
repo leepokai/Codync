@@ -3,7 +3,8 @@
 //! find the project's `CLAUDE.md`, `.mcp.json`, skills or `.codex/config.toml` by itself. With the user's yes
 //! (`BotConfig::project_settings`), Codync links them into the bot's folder (`links`), trusts it for Codex as the
 //! project is (`trust`), and hands the project's `.mcp.json` servers to the session, run in the project (`mcp`, `run`).
-//! Live, not copied: an edit in the project is what the next session reads.
+//! Live, not copied: an edit in the project is what the next session reads (on Windows without Developer Mode, a
+//! file is a copy that every sync, before each agent start, brings up to date: `links`).
 
 mod cache;
 mod links;
@@ -13,6 +14,7 @@ mod notice;
 mod offer;
 pub mod run;
 mod trust;
+pub(crate) use trust::codex_provider;
 
 pub use cache::Cache;
 pub(crate) use cache::snapshot;
@@ -222,10 +224,14 @@ fn file_wire(
     v
 }
 
+/// Logs a link that couldn't be made, and counts it once per bot and reason a host run.
 fn link_failed(hub: &Hub, cfg: &BotConfig, error: &anyhow::Error) {
     tracing::warn!(bot = %cfg.id, error = format!("{error:#}"), "couldn't link the project's agent settings");
-    let properties = Map::from_iter([("reason".to_owned(), json!(analytics::LinkFailure::of(error)))]);
-    analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
+    let reason = analytics::LinkFailure::of(error);
+    if hub.project_settings.first_failure(&cfg.id, reason) {
+        let properties = Map::from_iter([("reason".to_owned(), json!(reason))]);
+        analytics::capture(hub, Event::ProjectSettingsLinkFailed, properties);
+    }
 }
 
 /// Makes the bot's folder match its saved answer: the project's links when it uses them, none when it doesn't, and

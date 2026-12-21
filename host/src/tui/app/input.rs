@@ -53,6 +53,7 @@ impl App {
             Overlay::Help(e) => Some(e),
             Overlay::NewBot(n) => (n.field == NewBotField::Name).then_some(&mut n.name),
             Overlay::Folder(p) => Some(&mut p.query),
+            Overlay::Computer(p) => p.add.as_mut().filter(|a| a.cursor.is_none()).map(|a| &mut a.path),
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
@@ -62,6 +63,7 @@ impl App {
                 Field::Name => Some(&mut f.name),
                 Field::Instructions => Some(&mut f.instructions),
                 Field::Model => Some(&mut f.model),
+                Field::SandboxDomains | Field::SandboxPorts => Some(&mut f.sandbox_item),
                 _ => None,
             },
             Overlay::Market(m) => Some(&mut m.query),
@@ -273,6 +275,16 @@ impl App {
             {
                 self.answer_kind(c);
             }
+            // A grant request's card declines with `d`, as it reads (`a` allows, above).
+            KeyCode::Char('d')
+                if !roster_page && self.pending_of(Kind::Permission).is_some_and(super::Entry::is_grant_request) =>
+            {
+                self.answer_kind('n');
+            }
+            // A folder trust card, while it's open: before pin and new bot.
+            KeyCode::Char(c @ ('y' | 'n')) if !roster_page && self.open_folder_trust().is_some() => {
+                self.answer_folder_trust(c == 'y');
+            }
             // The chat's offer to use the project's agent settings, while it's open: before pin and new bot.
             KeyCode::Char(c @ ('p' | 'n')) if !roster_page && self.open_project_offer().is_some() => {
                 self.answer_project_offer(c == 'p');
@@ -402,8 +414,9 @@ impl App {
             KeyCode::Char('D') => self.unqueue_last(),
             KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
-            // A conversation of two bots can't be deleted, pinned or made the lead from here.
-            KeyCode::Char('*' | 'x' | 'p') if self.bot().is_some_and(|b| b.conversation) => {}
+            KeyCode::Char('p') if self.bot().is_some_and(|b| b.conversation) => self.leave_to_chat(),
+            // A conversation of two bots can't be deleted or made the lead from here.
+            KeyCode::Char('*' | 'x') if self.bot().is_some_and(|b| b.conversation) => {}
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.
@@ -516,7 +529,7 @@ impl App {
 
 /// Paths a terminal pastes for dropped files (shell-escaped, quoted or `file://`), when every one is a file.
 fn dropped_files(s: &str) -> Option<Vec<std::path::PathBuf>> {
-    let words = if cfg!(windows) { windows_words(s.trim())? } else { shlex::split(s.trim())? };
+    let words = crate::command_words::split(s.trim())?;
     let paths: Vec<std::path::PathBuf> = words
         .into_iter()
         .map(|p| match p.strip_prefix("file://") {
@@ -526,37 +539,6 @@ fn dropped_files(s: &str) -> Option<Vec<std::path::PathBuf>> {
         .map(std::path::PathBuf::from)
         .collect();
     (!paths.is_empty() && paths.iter().all(|p| p.is_absolute() && p.is_file())).then_some(paths)
-}
-
-/// How Windows terminals paste paths: as they are, one with spaces in double quotes. A backslash is part of the path,
-/// not an escape as in a Unix shell. `None` for an unclosed quote.
-fn windows_words(s: &str) -> Option<Vec<String>> {
-    let (mut words, mut word, mut quoted) = (vec![], String::new(), false);
-    for c in s.chars() {
-        match c {
-            '"' => quoted = !quoted,
-            c if c.is_whitespace() && !quoted => {
-                if !word.is_empty() {
-                    words.push(std::mem::take(&mut word));
-                }
-            }
-            c => word.push(c),
-        }
-    }
-    if !word.is_empty() {
-        words.push(word);
-    }
-    (!quoted).then_some(words)
-}
-
-#[cfg(test)]
-mod windows_paste_tests {
-    #[test]
-    fn windows_paths_keep_their_backslashes_and_quoted_spaces() {
-        let words = super::windows_words(r#"C:\Users\me\a.png "C:\My Files\b c.txt""#);
-        assert_eq!(words, Some(vec![r"C:\Users\me\a.png".to_owned(), r"C:\My Files\b c.txt".to_owned()]));
-        assert_eq!(super::windows_words(r#""C:\open"#), None);
-    }
 }
 
 #[cfg(all(test, unix))]

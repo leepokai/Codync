@@ -1,5 +1,6 @@
 use super::*;
 use crate::prompt::{Element, NoteKind, Tag};
+use codync_network::Access;
 use serde_json::json;
 
 /// `text` as the fake agents log a prompt holding it (a JSON string), for looking it up in `prompts.jsonl`.
@@ -287,6 +288,34 @@ async fn a_skill_command_reaches_the_members_that_have_the_skill_on() {
         "a member without it reads what was typed: {}",
         prompts("b")
     );
+    room.shutdown().await;
+}
+
+/// The user's reply to a message held further than the turn that reads it quotes that it is there, not its words.
+#[tokio::test]
+async fn a_reply_to_a_held_message_quotes_no_words_of_it_to_a_freer_turn() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    let held = json!({"text": "HELD words", "final": true, "author": "b", "level": "ask"});
+    let held = room.hub.add_entry(&main, EntryKind::Agent, 1, &held).expect("added");
+    room.send("@a about that", Some(&held.id)).await;
+    room.settle().await;
+    let prompts = std::fs::read_to_string(room.dir.join("a").join("prompts.jsonl")).unwrap();
+    assert!(prompts.contains("about that") && !prompts.contains("HELD words"), "{prompts}");
+    room.shutdown().await;
+}
+
+/// A room turn reads a held turn's words only as strictly held; a conversation's side session reads them all, since its
+/// conversation holds it.
+#[tokio::test]
+async fn a_rooms_held_words_wait_for_a_turn_held_as_strictly() {
+    let room = Room::new();
+    let main = Lane::main(&room.group);
+    let add = |data: serde_json::Value| room.hub.add_entry(&main, EntryKind::Agent, 1, &data).expect("added");
+    let held = add(json!({"text": "held here", "final": true, "author": "b", "level": "ask"}));
+    assert!(!covers(Some(Hold::FREE), &held));
+    assert!(covers(Some(Hold::message(Access::Ask)), &held));
+    assert!(covers(None, &held), "a side session");
     room.shutdown().await;
 }
 
@@ -830,4 +859,57 @@ fn a_members_task_line_asks_nobody_into_the_room() {
     assert_eq!(asked, ["a"], "a task's title names nobody");
     let cited_ids = ids(cited(&members, &[said("hi"), line("Finished: @Bob check @all", 2)], &HashMap::new()));
     assert_eq!(cited_ids, Vec::<String>::new(), "nor does its result");
+}
+
+/// A side session is a fork of the bot's own chat at every level: it may answer from it, held or not.
+#[tokio::test]
+async fn a_side_session_may_answer_from_the_users_chat_at_every_level() {
+    let room = Room::new();
+    let bot = |id: &str| room.hub.store.bot(id).unwrap().unwrap().config;
+    let (a, b) = (bot("a"), bot("b"));
+    let side = crate::chat::team::conversation::Side::Bot(&b);
+    let talk = crate::chat::team::conversation::between(&room.hub, &a, side, Access::Allow).unwrap();
+    let members = members(&room.hub, &talk);
+    let prompt = |hold| member_prompt(&room.hub, &talk, &members, &a, (&[], hold), None);
+    assert!(prompt(Hold::FREE).contains("You may answer from what you know of your own chat"));
+    assert!(prompt(Hold::message(Access::Ask)).contains("You may answer from what you know of your own chat"));
+    room.shutdown().await;
+}
+
+/// Where the user closed the way from one app's threads to another's, the side session that way reads none of the other
+/// side's lines in the conversation, only the user's.
+#[tokio::test]
+async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
+    use crate::chat::team::{control::clients, conversation};
+    let hub = crate::chat::calls::context::tests::hub();
+    clients::let_in(&hub.store, &["x", "y"], &[]);
+    hub.store.save_bot(&bot("a", "Ada")).expect("saved");
+    let threads = ["x", "y"].map(|id| BotConfig { thread_of: Some("a".into()), ..bot(id, id) });
+    for thread in &threads {
+        hub.store.save_bot(thread).expect("saved");
+    }
+    let tasks = ["x", "y"].map(|id| {
+        json!({"id": id, "title": id, "brief": "b", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
+            "thread": id, "source": {"kind": "user"},
+            "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
+    });
+    hub.store.kv_set("work.a", &json!(tasks).to_string()).expect("saved");
+    let talk =
+        conversation::between(&hub, &threads[0], conversation::Side::Bot(&threads[1]), Access::Allow).expect("made");
+    let lane = Lane::main(&talk.id);
+    for (author, text) in [("x", "words of x"), ("y", "words of y")] {
+        hub.add_entry(&lane, EntryKind::Agent, 1, &json!({"text": text, "final": true, "author": author}));
+    }
+    hub.add_entry(&lane, EntryKind::User, 1, &json!({"text": "words of the user"}));
+    let reads = |me: &BotConfig| ask(&hub, &talk, &threads, me, &lane, (true, Hold::FREE), None).expect("asked").0;
+    let rule = |access: &str| {
+        let rows = json!([{"from": "app:y", "to": "app:x", "access": access}, {"from": "app:*", "to": "*", "access": "allow"}]);
+        hub.store.kv_set(crate::access::KV, &rows.to_string()).expect("saved");
+    };
+    rule("allow");
+    assert!(reads(&threads[0]).contains("words of y"));
+    rule("deny");
+    let read = reads(&threads[0]);
+    assert!(!read.contains("words of y") && read.contains("words of the user"), "{read}");
+    assert!(reads(&threads[1]).contains("words of x"), "the other way stays open");
 }

@@ -1,7 +1,8 @@
 # Weekly version updates, every dependency to its latest stable release (majors included), into dev:
 # docs/guides/dependency-updates.md says what each folder gets and how a bot of ours finishes and merges each pull
 # request (after-code-change). One entry per folder, so each folder's minor and patch updates are one pull request
-# (group `minor`) and each major is its own. GitHub reads this file from the default branch (main) only.
+# (group `minor`) and each major is its own; the Gradle wrapper has a group of its own (`gradle-wrapper`).
+# GitHub reads this file from the default branch (main) only.
 # The cooldown offers a release only once it is 7 days old, so a hijacked or broken version is usually pulled before it
 # reaches us (zizmor's dependabot-cooldown audit asks for 7 days at least).
 # gradle/actions/setup-gradle stays on cache-provider: basic; its proprietary Enhanced cache is never turned on
@@ -26,7 +27,7 @@ updates:
       prefix: build
       include: scope
   - package-ecosystem: npm
-    directory: /web
+    directories: [/web, /web/lint]
     target-branch: dev
     schedule:
       interval: weekly
@@ -189,6 +190,10 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # Listed first: a dependency joins the first group it matches, so the wrapper is its own pull request and never
+      # waits behind the library updates of the minor group.
+      gradle-wrapper:
+        patterns: [gradle-wrapper]
       minor:
         update-types: [minor, patch]
     open-pull-requests-limit: 5

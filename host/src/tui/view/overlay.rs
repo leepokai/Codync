@@ -4,10 +4,11 @@ use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Modifier, Style};
+use ratatui::text::Span;
 
 use super::super::app::{App, Editor, Overlay, tilde};
-use super::super::md::{truncate, width as w};
-use super::buffer::{centered, dim_all, frame_box, put, restyle, rput, u, window};
+use super::super::md::{truncate, width as w, wrap};
+use super::buffer::{centered, dim_all, frame_box, put, put_line, restyle, rput, u, window};
 use super::forms::{form_view, group_view};
 use super::goto::goto;
 use super::help::help;
@@ -43,24 +44,32 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::LeadAgent(scroll) => super::lead_agent::lead_agent(buf, area, *scroll),
         Overlay::Confirm(c) => {
             let t = theme();
-            let r = centered(area, 62, 8);
-            let inner = frame_box(buf, r, t.red, t.panel, None);
             // The title already includes a bot or device name. Translating it
             // here would also translate a name that is itself a phrase.
             let detail = super::super::l10n::tr(&c.detail);
             let note = super::super::l10n::tr(&c.note);
             let button = super::super::l10n::tr(c.button);
             let cancel = super::super::l10n::tr("Cancel");
+            // A detail of several lines (what may happen) wraps, and the box grows with it.
+            let lines: Vec<_> = detail
+                .lines()
+                .flat_map(|line| wrap(&[Span::styled(line.to_owned(), t.text.patch(t.panel))], 58, &[], &[]))
+                .collect();
+            let r = centered(area, 62, u(lines.len().max(1) + 7));
+            let inner = frame_box(buf, r, t.red, t.panel, None);
             put(buf, inner.x, inner.y, inner.width, &c.title, t.red.patch(t.panel).add_modifier(Modifier::BOLD));
-            put(buf, inner.x, inner.y + 1, inner.width, detail.as_ref(), t.text.patch(t.panel));
-            put(buf, inner.x, inner.y + 2, inner.width, note.as_ref(), t.secondary.patch(t.panel));
+            for (y, line) in (inner.y + 1..inner.bottom()).zip(&lines) {
+                put_line(buf, inner.x, y, inner.width, line);
+            }
+            let after = inner.y + u(lines.len().max(1));
+            put(buf, inner.x, after + 1, inner.width, note.as_ref(), t.secondary.patch(t.panel));
             let danger = if t.color {
                 Style::default().fg(t.on_color).bg(rgb(0xF0A7A7)).add_modifier(Modifier::BOLD)
             } else {
                 t.sel
             };
-            let x = put(buf, inner.x, inner.y + 4, 30, &format!(" ↵ {button} "), danger) + 1;
-            put(buf, x, inner.y + 4, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
+            let x = put(buf, inner.x, after + 3, 30, &format!(" ↵ {button} "), danger) + 1;
+            put(buf, x, after + 3, 14, &format!(" esc {cancel} "), t.text.patch(t.btn).add_modifier(Modifier::BOLD));
         }
         Overlay::NewBot(n) => new_bot_view(buf, area, n),
         Overlay::Folder(p) => {
@@ -150,7 +159,7 @@ pub(super) fn overlay(buf: &mut Buffer, area: Rect, app: &mut App, top: &Overlay
         Overlay::DevServers(sheet) => super::dev_servers::dev_servers(buf, area, app, sheet),
         Overlay::Details(l) => super::super::sheets::details(buf, area, app, l),
         Overlay::Routine(f) => super::super::sheets::routine(buf, area, f),
-        Overlay::Computer(bot) => super::super::sheets::computer(buf, area, app, bot),
+        Overlay::Computer(page) => super::super::sheets::computer(buf, area, app, page),
         Overlay::Library(l) => super::super::sheets::library(buf, area, app, l),
         Overlay::Gear(g) => super::super::sheets::gear(buf, area, app, g),
         Overlay::Market(m) => super::super::sheets::market(buf, area, app, m),

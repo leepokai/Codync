@@ -72,7 +72,7 @@ import java.io.IOException
     val ready = readySeats(state, draft.login)
     val seats = if (state.switchesThreadAgents) ready else ready.filter { it.login == draft.login }
     // Switching needs the computer, as a bot's model chip does.
-    ModelChipLabel(agentRegistry(state, agent), saved.model.id, Modifier.testTag("thread-model"), enabled = online, fallback = task.fallback != null,
+    ModelChipLabel(agentRegistry(state, agent), modelChipName(state, store, saved.login, saved.model.id), Modifier.testTag("thread-model"), enabled = online, fallback = task.fallback != null,
         back = task.fallback?.headBack == true) { open = true }
     val owner = state.bots.firstOrNull { it.id == botId }
     val report: (String) -> Unit = { error -> if (open) saveError = error else store.showError(IOException(error)) }
@@ -102,6 +102,6 @@ import java.io.IOException
             // Its permissions as it works in them (on another agent, that agent's stand-in).
             mode = mode.value, setMode = mode.set.takeIf { edits && task.permissions != null }, botId = (task.thread ?: botId).takeIf { !readOnly && edits && task.permissions != null },
             // The sizes are the bot's chat's agent's.
-            compaction = compaction.value?.takeIf { edits }?.let { CompactionControl(it, owner, compaction.set) })
+            compaction = compaction.value?.takeIf { edits }?.let { CompactionControl(it, owner, select = compaction.set) })
     }
 }

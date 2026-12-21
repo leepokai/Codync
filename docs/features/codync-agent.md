@@ -27,7 +27,7 @@ that already cover one part in depth are linked instead of repeated:
 before any agent does. The first call wins: a process has one data directory.
 
 - `data_dir` (Codync: `~/.codync`, `~/.codync-dev` for the Dev app) holds `registry.json` (the ACP registry's cached
-  copy), `agents/<id>/<version>/` (downloaded registry builds) and `node/` (Codync's Node.js and the npm CLIs
+  copy), `agents/<id>/<version>/` (installed registry builds: an archive unpacked or an npm package) and `node/` (Codync's Node.js and the npm CLIs
   installed with it).
 - `exe` is the app's own binary, whose `npm` subcommand installs npm agents (`codync-host npm`); without it npm
   agents can't be installed.
@@ -46,7 +46,8 @@ to the app) and `test-support` (what an app's own tests use: `backends::TestSear
 
 ## Supported agents
 
-Two lists make up what a bot can run on (`backends::list`, which every agent picker shows):
+Two lists make up what a bot can run on (`backends::list`, which Extensions shows; an agent picker
+lists those with a [login](login-profiles.md) to run on):
 
 1. **The catalog** (`backends/catalog.rs` `HARNESSES`): 30 agents Codync knows by name, each with its CLI names, its
    own ACP mode, its ACP registry entry, an install command, a sign-in command and, for some, a sign-in check.
@@ -77,7 +78,7 @@ memory can be turned off ([own memory](#the-agents-own-memory)).
 | Qwen Code (`qwen`) | `qwen` | `--acp` | `qwen-code` | script | | | | off in a folder the app owns |
 | Hermes Agent (`hermes`) | `hermes` | `acp` | none | script | | | yes | one shared, stays on |
 | goose (`goose`) | `goose` | `acp` | `goose` | script (Unix) | | | | stays on |
-| Kimi Code (`kimi`) | `kimi` | `acp` | `kimi` | script | | | yes | stays on |
+| Kimi Code (`kimi`) | `kimi` | `acp` | `kimi-code` | script | | | yes | stays on |
 | Factory Droid (`droid`) | `droid` | `exec --output-format acp-daemon` | `factory-droid` | script | | | | stays on |
 | Amp (`amp`) | `amp` | build | `amp-acp` | script | | | yes | stays on |
 | Kilo (`kilo`) | `kilo` | `acp` | `kilo` | npm | `profile --json` | | yes | stays on |
@@ -112,7 +113,7 @@ app-server` is also used for [what Codex is asked without a model turn](#codexs-
 ## Finding what is installed
 
 `backends/search_path.rs`. An app started by launchd or from the Dock has a bare `PATH`, so `hydrate_path` builds
-the search path from three places and exports it as the process's `PATH` (every agent it starts, and the `npx` and
+the search path from three places and exports it as the process's `PATH` (every agent it starts, and the `npm` and
 `node` they need, then resolve the same way):
 
 1. the `PATH` a fresh login would get, first and in its order, so launchd's `/usr/bin:/bin:…` can't put Apple's
@@ -123,8 +124,8 @@ the search path from three places and exports it as the process's `PATH` (every 
    sandbox's stand-in agent CLIs (`npm run dev -- --cdp`);
 2. the process's own `PATH`;
 3. the usual install folders: Homebrew, `~/.local/bin`, bun, cargo, volta, asdf, mise, fnm, pnpm, `~/.npm-global`,
-   `~/.opencode/bin`, deno, go, every nvm Node (newest first), and on Windows npm's, Node's, oh-my-pi's and
-   Hermes's folders.
+   `~/.opencode/bin`, `~/.minimax-code/bin` (MiniMax Code's installer), deno, go, every nvm Node (newest first), and
+   on Windows npm's, Node's, oh-my-pi's and Hermes's folders.
 
 Codync's own Node comes last, so the computer's own wins. Only `PATH` is taken from the login shell: its other
 variables reach an agent only when the user imports them into a [login profile](login-profiles.md)
@@ -140,16 +141,16 @@ Windows, Doubao off macOS arm64, Windows x64 and Linux x64.
 `backends::install_info` (the agent's sheet, `api/marketplace.rs`) says where one agent comes from: the CLI found
 (path, `--version`, whether Codync added it) and the registry build it runs through (version, whether it is
 downloaded). It runs for one agent on demand: `--version` is never run for the whole list. An archive counts as
-downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npx package once npm's
-cache has it whole. `registry::Candidate::on_computer` says whether one way to start an agent downloads nothing first: the
-host reads an agent's models only in those ways. A uvx build never counts as here, as its cache isn't read: the host
-reads the models of one only when a bot has run on it ([model selection](marketplace.md#model-selection)).
+downloaded once its installer marked it finished (`.installed`; a download cut short doesn't), an npm or Python package once
+its `.installed` names the package the registry lists now. `registry::Candidate::on_computer` says whether one way to
+start an agent downloads nothing first: the host reads an agent's models only in those ways, or when a bot has run on
+its build ([model selection](marketplace.md#model-selection)).
 
 ## Installing
 
 - **A CLI** (`Harness::install`, `Install::command`): the vendor's script or `codync-host npm install -g <package>`,
   run in a setup terminal by the host ([background installs](marketplace.md#background-installs)).
-- **Node.js** (`node.rs`): npm agents and npx adapters need one. A computer with its own uses it. Otherwise
+- **Node.js** (`node.rs`): npm agents and npm adapters need one. A computer with its own uses it. Otherwise
   `node::state()` says `missing` and the user adds Codync's (`codync-host node` → `node::add`): the official build of
   one pinned version, its archive checked against a SHA-256 kept in the source, unpacked into
   `<data dir>/node/<version>`. `node::npm` (`codync-host npm …`) runs npm on the computer's Node, else on Codync's,
@@ -163,14 +164,28 @@ reads the models of one only when a bot has run on it ([model selection](marketp
   | Kind | When | What happens |
   |---|---|---|
   | `Download` | the entry has an archive for this platform | fetched over HTTPS only (10 minutes at most), checked against the entry's `sha256` when it gives one, unpacked into `<data dir>/agents/<id>/<version>`, then marked `.installed` |
-  | `Npx` | it has an npm package and `npx` is found | `npx -y <package>`, installed first without the handshake's timeout |
-  | `Uvx` | it has a Python package and `uvx` is found | `uvx <package>` |
+  | `Npx` | it has an npm package (the registry's `npx` distribution) and `npm` is found | `npm install --prefix <data dir>/agents/<id>/<version> -- <package>` (20 minutes at most), then marked `.installed` with the package; started as its launcher in `node_modules/.bin` (a `.cmd` on Windows), the command npx would pick: the package's only one, else the one named after it |
+  | `Uvx` | it has a Python package (the registry's `uvx` distribution) and `uv` is found | `uv tool install --compile-bytecode -- <name>==<version>` (compiled now, not on the first start) with `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` in `<data dir>/agents/<id>/<version>` (`tool`, `bin`; 20 minutes at most, on the Python uv picks, downloading one if needed, as uvx did), then marked `.installed` with the package; started as `bin/<name>` (`.exe` on Windows), the command uvx runs. [fast-agent 0.10.66](../upstream-agents/fast-agent.md) uses the installed environment's Python directly because two packages supply conflicting launchers |
 
-  Windows on ARM takes the x64 archive when the entry has no ARM one (Windows 11 runs it). One npx install and one
-  archive download run at a time (a lock each); uvx doesn't wait. An npx install that was cut
-  short (the first Codex download takes minutes) is started over, as npx otherwise fails with "command not found" on
-  every later run. After an install, older versions of that build are removed, except the ones this process started
-  an agent from.
+  Windows on ARM takes the x64 archive when the entry has no ARM one (Windows 11 runs it). One npm install, one uv
+  install and one archive download run at a time (a lock each). A build is installed once, the first time it is
+  tried, and every later start runs it from its folder without asking npm, uv or the network: `npx -y` asked the npm
+  registry about the package on every start (and `uvx` resolved its package again), about 2 s of a Pi bot's 4.6 s start, and couldn't start one offline
+  ([#762](https://github.com/leepokai/Codync/issues/762)). An install cut short has no `.installed` and is made again,
+  as is one whose registry entry names another package under the same version. A new registry version installs into a
+  new folder on the next start. After an install, older versions of that build are removed, except the ones this
+  process started an agent from.
+
+  An npm package is a name and a version only (`npm::Spec`: no flag, URL, git, file or alias spec), and its command a
+  plain path component; a Python one likewise (`uv::Spec`: `name`, `name==version` or `name@version`, no flag, URL,
+  path, extra, range or marker). The registry's Python agents on 2026-12-20: fast-agent (`fast-agent-acp`) and
+  [minion-code](../upstream-agents/minion-code.md). A Python wheel has no install script. Source builds run as under
+  uvx. npm runs install scripts as under `npx` because 12 of the registry's 22 npm agents need them
+  (checked 2026-12-20: a postinstall that fetches the agent's own binary for Cline, Droid, Grok, Kilo, Kimi Code and
+  Qoder; `node-pty`, `keytar`, `sharp`, `koffi` or `protobufjs` for Auggie, Bob, Dirac, Gemini, Nova and Qwen), and
+  they run as the user, as the agent itself then does. The install runs outside an agent's sandbox, and a sandboxed
+  agent can only read `agents/` (`host/src/sandbox/policy.rs`). `agent_build_installed` reports each install
+  ([analytics events](../reference/analytics-events.md)).
 
 ## Starting an agent
 
@@ -188,19 +203,26 @@ once started, `backends::check_start` (the official server's `initialize`, and a
 (`Custom`/`Cli`/`Registry`) says which kind a candidate is, and `LaunchTrail` reports which one started and why
 not the CLI. Sign-in checks and model lists keep its registry build behind `agy` (`backends::checks_fall_back`).
 
+Kimi Code runs on its own `kimi`, else on the registry's `kimi-code` (npm's `@moonshot-ai/kimi-code`, run with `acp`). The registry's
+`kimi` is Moonshot's archived Kimi CLI, which also installed a `kimi`: one on the search path whose launcher names the
+`kimi_cli` package (`backends/kimi.rs`, the test Kimi Code's installer uses before renaming it `kimi-legacy`) counts
+as no Kimi Code, so the agent shows its install hint, a bot runs the `kimi-code` build, and `LaunchTrail` reports
+the launch with `fallback: archived`. Kimi Code signs in apart from it (`~/.kimi-code`).
+
 `Acp::spawn(command, cwd, env)` then starts it:
 
-- **Through the shell** (`shell.rs`), so a command with `npx` or leading `KEY=value` words just works: `sh -c` on
+- **Through the shell** (`shell.rs`), so a command with `npx` (a bot's own command) or leading `KEY=value` words just works: `sh -c` on
   Unix, `cmd /c` on Windows. Windows hands the line to `cmd` in a variable (`CODYNC_COMMAND_LINE`), so its quotes
   survive whatever quoting the spawner applies, and lifts leading assignments into the environment, as `cmd` has no
   such syntax.
 - **Keys stay off the command line**: `env` is set on the process. An empty value takes a variable away instead of
   setting it.
 - **Proxy variables** (`proxy.rs`): the agent's connections to this computer go direct and the rest go through the
-  user's proxy. With a proxy in the environment, loopback is added to `no_proxy`. With none, on macOS, the system
-  proxy (HTTP and HTTPS, its bypass list plus loopback) is passed on as variables: Python's `urllib` would otherwise
-  read the system proxy by itself and send even `localhost` to it, and a system SOCKS proxy then broke every
-  Antigravity session. The SOCKS proxy itself isn't passed on. It is read when the agent starts, so an agent keeps
+  user's proxy. With a proxy in the environment, loopback is added to `no_proxy`. With none, the system proxy
+  of macOS or Windows (HTTP and HTTPS, its bypass list plus loopback) is passed on as variables. On macOS Python's
+  `urllib` would otherwise read it by itself and send even `localhost` to it, and a system SOCKS proxy then broke every
+  Antigravity session; on Windows agents on Node.js, Rust or Go would miss it and have no way out (#1093). Windows' comes
+  from the user's Internet Settings (`proxy/windows.rs`), its address wildcards (`192.168.*`) as ranges. The SOCKS proxy itself isn't passed on. It is read when the agent starts, so an agent keeps
   the proxy it started with until its process starts again.
 - **Its own process tree** (`process.rs`): see [stopping](#stopping-and-the-process-tree).
 - **Refused once the host is stopping**: after `acp::stop_all` no agent starts ("the host is stopping"), as
@@ -247,7 +269,7 @@ a channel of `Incoming`:
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
   `delete`, `system_prompt`, `additional_directories`, `steering`, `tasks` (it reports its background work), its
   name and version, and which `Adapter` it is where the host treats one apart (`Claude`, `Codex`, `Other`).
-  `reopen()` says how a session it isn't holding opens again (`load` first, else `resume`). Three quirks are
+  `reopen()` says how a session it isn't holding opens again (`resume` first, else `load`). Three quirks are
   facts here too: `never_ends_refused_turns` (OpenCode before 2), `drops_servers` (OpenCode 2.x) and
   `answers_early_stops_late` (Kilo).
 - **Failures by kind**: `FailureKind` (`NotSetUp`, `Timeout`, `Exited`, `NoModel`, `ModeMissing`, `StartRace`) is a
@@ -278,8 +300,10 @@ during an OAuth refresh loses the new refresh token, and the login with it. Its 
 What is left is ended by `process.rs`, which owns everything the agent started:
 
 - **Unix**: the agent leads a session of its own (`own_tree`), which what it starts stays in even from a process
-  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's Codex
-  adapter starts `codex app-server` as a tree of its own too; it exits when the adapter's pipe to it closes.
+  group of its own (Codex starts each MCP server in one). Stopping ends every group in the session. Codync's adapters
+  start `claude` and `codex app-server` as trees of their own too: an adapter stops its CLI when its input closes, and one
+  that is still at it when its time runs out is killed with everything under it, whatever session that runs in. What an
+  adapter that died left is ended by [the shim's record](../architecture/agent-shim.md#no-agent-left-behind).
 - **Windows**: a job object. The agent starts suspended and is resumed only once the job holds it, so nothing it
   starts escapes.
 - The tree ends **from its leaves up**: a process whose children have ended gets 3 s to finish by itself (a
@@ -288,8 +312,10 @@ What is left is ended by `process.rs`, which owns everything the agent started:
 
 `acp::stopped()` waits for every agent being stopped; `acp::stop_all()` stops every agent left and refuses new ones,
 which the host calls before it exits (`main.rs`). The same `Process` runs the host's
-[dev servers](dev-servers.md), and `process::list_processes` / `Acp::job_processes` list a tree for
-[background work](work.md#background-work-left-running).
+[dev servers](dev-servers.md), and `process::list_processes` (every process on the computer, on Unix and Windows) /
+`Acp::job_processes` list a tree for [background work](work.md#background-work-left-running); the host's
+[versions](bot-workspaces.md#versions) also use `list_processes` to see whether any git runs before removing an old
+`index.lock`.
 
 ## Events
 
@@ -465,8 +491,9 @@ module with its own `collect`:
 - A reader returns `None` when it has no reading this time (not installed, signed out). The ones that start the
   agent's ACP server take the app as `usage::App` (it starts the agent its way and keeps the one session an agent's
   readings share, as each new session leaves a conversation behind) and tell where a failing check stopped
-  (`Stage`: `Start`, `Session`, `NoCommand`, `Prompt`, `Timeout`, `Parse`), so a changed report format shows as
-  `Parse`.
+  (`Stage`: `Start`, `Session`, `NoCommand`, `SignedOut`, `Prompt`, `Timeout`, `Parse`), so a changed report format
+  shows as `Parse`. `Stage::skipped` marks `NoCommand` and `SignedOut` (the agent's sign-in error: signed out, or on
+  an API key with no plan) as expected stops with nothing to read, which the host reports as skipped, not failed.
 - A slash command is sent only once the session advertised it (`usage/acp_read.rs`): sent to an agent that doesn't
   know it, it would reach the model and spend the plan it was meant to read.
 - One reading of an agent at a time (`usage::busy`).
@@ -500,7 +527,7 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 | Command lines | `sh -c` | `sh -c` | `cmd /c`, the line in a variable |
 | Process tree | its own session | its own session | job object, started suspended |
 | Shim | yes | yes; under systemd in a scope of its own | none: agents end with the app (`acp/unshimmed.rs`) |
-| System proxy passed on | yes | no (Python reads only the environment) | no (its bypass list covers loopback) |
+| System proxy passed on | yes | no (programs read only the environment) | yes; not a setup script (`AutoConfigURL`) |
 | Login `PATH` | login shell | login shell | registry |
 | Account folders | symlinks | symlinks | junctions; a file is copied once |
 | WorkBuddy | yes | not offered | yes |
@@ -513,12 +540,13 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   Build, and Gemini CLI's accounts, were written from the agent's source or binary; no signed-in computer has run
   them yet (each says so in its file).
 - **One install of a kind at a time**: a large archive download holds up another archive agent's first start, and a
-  long npx install another npx agent's (`registry.rs`).
+  long npm install another npm agent's (`registry.rs`).
 - **Codex profiles' MCP servers aren't read**: a server under `[profiles.<name>.mcp_servers]` that clashes isn't
   renamed (`mcp_names.rs`).
 - **Registry-only agents** have no install command, sign-in command, sign-in check, accounts or usage reader: Codync
   installs their build and the user signs in.
-- **uvx's cache isn't read**, so `install_info` can't say whether a uvx build is downloaded.
+- **A package changed under the same version** (the registry's entry names another package, its version unchanged) is
+  installed again into the same folder, which an agent started from it may still be running from.
 - **Own memory** can be turned off for five agents only; Gemini CLI and Hermes Agent share one that can't be.
 - **A Python agent and a CIDR bypass**: a system bypass entry that is a range is passed on in `no_proxy`, which
   Python matches by name only, so such an agent sends that address to the proxy.
@@ -538,5 +566,5 @@ The protocol, what the host leaves running and how the next host takes a turn ov
   --edition 2024 --test crates/agent/README.md` with `-L dependency=target/debug/deps` and an `--extern` for the
   crate and each crate an example uses).
   `tests/stop_all.rs` is its own binary, as `stop_all` closes the process-wide list for good.
-- The real agents are checked by the scheduled `agent-upstream` workflow ([test stack](../guides/test-stack.md#upstream-agents)),
+- The real agents are checked by the `agent-upstream` workflow, daily, on agent-code PRs and on every release branch ([test stack](../guides/test-stack.md#upstream-agents)),
   and each one's bugs are on its page under [upstream agent bugs](../upstream-agents/README.md).

@@ -28,8 +28,31 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "networkRemove" => network::remove(hub, which, str_arg(&b, "computer")?, b["cascade"] == true)?,
         "networkPromote" => network::promote(hub, which, str_arg(&b, "computer")?)?,
         "networkRecover" => network::recover(hub, which, str_arg(&b, "code")?)?,
-        "setNetworkRules" => network::set_rules(hub, which, &b["rules"], &b["defaultAccess"]).await?,
-        "setAccessRules" => crate::access::api::set(hub, &b["rows"], &b["local"]).await?,
+        "setNetworkRules" => {
+            let set = network::set_rules(hub, which, &b["rules"], &b["defaultAccess"]).await?;
+            crate::chat::team::conversation::relevel(hub);
+            set
+        }
+        "setAccessRules" => {
+            let set = crate::access::api::set(hub, &b["rows"], &b["local"]).await?;
+            crate::chat::team::conversation::relevel(hub);
+            set
+        }
+        // What other computers' bots may do here: set by any device that reaches this computer (a paired phone too).
+        "remoteGrants" => crate::remote_work::list(hub),
+        // Its folders are checked on disk.
+        "setRemoteGrants" => {
+            let (hub, b) = (hub.clone(), b.clone());
+            tokio::task::spawn_blocking(move || crate::remote_work::set(&hub, &b)).await??
+        }
+        "remoteActivity" => crate::remote_work::activity(hub, &b)?,
+        "botComputers" => crate::remote_work::bot_computers::list(hub, &b).await?,
+        "setBotComputer" => crate::remote_work::bot_computers::set(hub, &b).await?,
+        "stopRemoteWork" => crate::remote_work::bot_computers::stop(hub, &b).await?,
+        "remoteBrowse" => crate::remote_work::bot_computers::browse(hub, &b).await?,
+        "remoteGrantsThere" => {
+            crate::remote_work::grants_there(hub, which, str_arg(&b, "computer")?, str_arg(&b, "bot")?).await?
+        }
         // A brake, not access: phones set it too.
         "setSessionWakes" => {
             let limit = serde_json::from_value(b.clone()).context("on and at are required")?;

@@ -1,4 +1,4 @@
-use super::detected::{Detected, agent_programs, changes, servers_in, still_in_tree};
+use super::detected::{Detected, agent_programs, changes, commands_serving, servers_in, still_in_tree};
 use super::logs::{last_lines, read_end};
 use super::platform::same_boot;
 use super::ports::{Listening, Port, sockets_of, urls_with};
@@ -121,6 +121,33 @@ fn processes_sharing_a_socket_are_one_server() {
     let servers = servers_in(&tree, "codync-host", &[], &listening);
     assert_eq!(pids(&servers), [vec![30, 31], vec![40]]);
     assert_eq!(servers[0].view().id, "detected:30");
+}
+
+#[test]
+fn servers_count_once_per_command_that_started_them() {
+    // `npm run dev` starting a web and an API server apart, and `npm test` beside it listening on nothing.
+    let tree = [
+        process(10, 1, "claude"),
+        process(11, 10, "zsh"),
+        process(12, 11, "npm"),
+        process(13, 12, "node"),
+        process(14, 12, "node"),
+        process(15, 10, "zsh"),
+        process(16, 15, "npm"),
+    ];
+    let listening = [row(13, "127.0.0.1:5173"), row(14, "127.0.0.1:3000")];
+    let programs = vec!["claude".to_owned()];
+    let servers = servers_in(&tree, "codync-host", &programs, &listening);
+    assert_eq!(pids(&servers), [[13], [14]], "two servers");
+    assert_eq!(commands_serving(&tree, &programs, &servers), 1, "from one command");
+    let apart = [row(13, "127.0.0.1:5173"), row(16, "127.0.0.1:3000")];
+    let servers = servers_in(&tree, "codync-host", &programs, &apart);
+    assert_eq!(commands_serving(&tree, &programs, &servers), 2, "each command's own server");
+    // The agent's leader isn't in its tree: a command right under it is its own.
+    let under_leader =
+        [process(11, 10, "zsh"), process(13, 11, "node"), process(15, 10, "zsh"), process(16, 15, "node")];
+    let servers = servers_in(&under_leader, "codync-host", &[], &apart);
+    assert_eq!(commands_serving(&under_leader, &[], &servers), 2);
 }
 
 #[test]

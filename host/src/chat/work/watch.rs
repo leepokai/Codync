@@ -267,7 +267,7 @@ fn hold_to_phase(
                 memory.reporting.remove(thread);
                 drop(memory);
                 if let Err(error) = hub.send_cmd(thread, Cmd::StopHung { step }) {
-                    host_error!(hub, "couldn't stop a hung thread", thread, error = format!("{error:#}"));
+                    host_error!(hub, "couldn't stop a hung thread", error: &error, thread);
                 }
                 return false;
             }

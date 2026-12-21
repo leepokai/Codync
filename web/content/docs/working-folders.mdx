@@ -9,13 +9,15 @@ Every bot has two kinds of folder, under **Workspace** in the bot's **Settings**
 
 How to add, order and remove projects is in [Workspace: its own folder and its projects](/docs/bots#workspace-its-own-folder-and-its-projects).
 
+To keep a bot from changing files anywhere else, turn on its [sandbox](/docs/bots#sandbox).
+
 ## Versions of a bot's own folder
 
 When Git is installed, a bot's own folder is a Git repository that Codync keeps for it:
 
 - **Before each turn** that works there, Codync saves the folder as it is, named `Before:` and the first line of what the bot was asked.
 - **After the turn**, it saves what the turn did, under that first line.
-- Nothing is saved when nothing changed. A file over 50 MB stays out of the versions, and so do the files you send the bot (its `uploads` folder). So do folders that tools fill again by themselves, such as `node_modules` and build output: they are listed in the folder's `.gitignore`, where you can add your own. A file Git can't read (locked by another program, not readable, or with a name Windows reserves such as `nul`) stays out too, until it can be read.
+- Nothing is saved when nothing changed. A file over 50 MB stays out of the versions, and so do the files you send the bot (its `uploads` folder). So do folders that tools fill again by themselves, such as `node_modules` and build output: they are listed in the folder's `.gitignore`, where you can add your own. A file Git can't read (locked by another program, not readable, or with a name Windows reserves such as `nul`) stays out too, until it can be read. So does a Git repository of its own inside the folder, such as a project you cloned there: its history is its own.
 
 The bot knows this. Ask it what a turn changed, or to bring back a file as it was before, and it looks through the versions with Git.
 The versions stay on your computer. A project folder never gets them: its history is yours. Neither does an own folder that was already a Git repository (one you or the bot made in it before).
@@ -47,6 +49,8 @@ The copy is a Git worktree: a separate checkout under `~/.codync/worktrees`, on 
 A copy holds what is committed. Changes in your folder that aren't committed aren't in it, and neither is what Git ignores there, such as installed packages and `.env` files, unless you [fill it](#filling-a-new-copy).
 
 **Worktree mode** is under **Workspace** in the bot's **Settings**. It shows only once one of the bot's projects is in a Git repository.
+
+A thread can also work in a folder on [another of your computers](/docs/other-computers#threads-in-a-folder-there) that lets the bot in; a worktree for it is made on that computer.
 
 ## Filling a new copy
 

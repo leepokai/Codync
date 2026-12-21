@@ -4,12 +4,11 @@
 //! nothing else would start the host again. `CODYNC_WATCHDOG_STALL_SECS` sets the stall, and turns it on outside the
 //! service too (the end-to-end test).
 
-use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::now_ms;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, TryLockError, Weak};
 use std::time::Duration;
 use tokio::time::{Instant, MissedTickBehavior};
 
@@ -24,6 +23,8 @@ const AGAIN: Duration = Duration::from_mins(30);
 /// A beat that came this late is the host falling behind its bots (`host_fell_behind`): every app and every agent's
 /// tool call waits as long, and `send_message` gives up soon after (#1117).
 const BEHIND: Duration = Duration::from_secs(5);
+/// How often a beat that found the emit lock held tries it again.
+const RETRY: Duration = Duration::from_millis(50);
 /// Written, with the time, just before the abort. The next start reports it (`host_restarted_stuck`) and keeps the
 /// time as [`LAST`].
 const MARK: &str = "watchdog.restart";
@@ -101,17 +102,25 @@ async fn beat(hub: Weak<Hub>, stall: Duration) {
         let due = if cfg!(windows) { Instant::now() } else { due };
         let Some(hub) = hub.upgrade() else { return };
         // The lock every event leaves under: one that never comes free stops the beat too.
-        let lock = hub.clone();
-        let emitted = tokio::task::spawn_blocking(move || drop(lock.emit_lock.locked())).await;
+        free(&hub.emit_lock).await;
         if !told && let Some(seconds) = fell_behind(due.elapsed(), stall) {
             told = true;
             tracing::warn!(seconds, "the host fell behind its bots");
             let properties = serde_json::Map::from_iter([("seconds".into(), seconds.into())]);
             crate::analytics::capture(&hub, crate::analytics::Event::HostFellBehind, properties);
         }
-        if emitted.is_ok() && !hangs_for_test() {
+        if !hangs_for_test() {
             BEATEN.store(now_ms(), Ordering::Relaxed);
         }
+    }
+}
+
+/// Waits until `lock` is free, trying it rather than blocking on it: a beat that needed a blocking thread panicked
+/// when the OS couldn't start one (Windows out of threads), and the stopped beat then had the watchdog restart a
+/// host that was still answering. A poisoned lock is free.
+async fn free(lock: &Mutex<()>) {
+    while matches!(lock.try_lock(), Err(TryLockError::WouldBlock)) {
+        tokio::time::sleep(RETRY).await;
     }
 }
 
@@ -158,14 +167,21 @@ fn restart(data: &Path, now: i64, stalled_ms: i64) -> ! {
     std::process::abort();
 }
 
-/// A debug build told to act hung (`CODYNC_WATCHDOG_TEST_HANG`), for the end-to-end test.
+/// A debug build told to act hung (`CODYNC_WATCHDOG_TEST_HANG`), for the end-to-end tests: `1` from the start, or the
+/// path of a file, once it exists.
 fn hangs_for_test() -> bool {
-    cfg!(debug_assertions) && std::env::var_os("CODYNC_WATCHDOG_TEST_HANG").is_some()
+    if !cfg!(debug_assertions) {
+        return false;
+    }
+    std::env::var_os("CODYNC_WATCHDOG_TEST_HANG").is_some_and(|hang| hang == "1" || Path::new(&hang).exists())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests that run a beat take turns: they share [`BEATEN`].
+    static BEATING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     #[test]
     fn a_stalled_host_restarts_once_and_a_quick_second_stall_only_logs() {
@@ -186,6 +202,7 @@ mod tests {
         let store = crate::store::Store::open(Path::new(":memory:")).expect("a store");
         let identity = crate::remote::identity::Identity::load_or_create(&data).expect("an identity");
         let hub = Hub::new(store, "watchdog-unit".into(), identity, "test".into(), 0);
+        let _turn = BEATING.lock().await;
         tokio::time::pause();
         let beats = tokio::spawn(beat(Arc::downgrade(&hub), STALL));
         // Three beats on time, a hang, then two late ones: the clock jumps as it does under blocked workers.
@@ -201,6 +218,37 @@ mod tests {
         // Due 9 s into the 25 s jump (10 s after the last beat, one of them slept).
         assert_eq!(late[0]["properties"]["seconds"], 16, "{sent:?}");
         let _ = std::fs::remove_dir_all(data);
+    }
+
+    /// A beat starts no thread: when the OS couldn't start one (Windows out of threads) the beat panicked, and the
+    /// watchdog then restarted a host that still answered.
+    #[test]
+    fn a_beat_needs_no_blocking_thread() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .expect("a runtime");
+        let data = std::env::temp_dir().join(format!("codync-watchdog-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&data).expect("a folder");
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let beaten = runtime.block_on(async {
+            // The one blocking thread stays busy, as none can start.
+            let busy = tokio::task::spawn_blocking(move || held.recv());
+            let store = crate::store::Store::open(Path::new(":memory:")).expect("a store");
+            let identity = crate::remote::identity::Identity::load_or_create(&data).expect("an identity");
+            let hub = Hub::new(store, "watchdog-unit".into(), identity, "test".into(), 0);
+            let _turn = BEATING.lock().await;
+            let before = now_ms();
+            let beats = tokio::spawn(beat(Arc::downgrade(&hub), Duration::from_millis(200)));
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            beats.abort();
+            let _ = release.send(());
+            let _ = busy.await;
+            BEATEN.load(Ordering::Relaxed) >= before
+        });
+        let _ = std::fs::remove_dir_all(data);
+        assert!(beaten, "the beat waited for a blocking thread");
     }
 
     #[test]

@@ -67,30 +67,36 @@ impl Actor {
         let why =
             if weekly { "reached its weekly limit" } else { reason.map_or("can't answer right now", Reason::phrase) };
         let resets = rested.filter(|r| r.reason == Reason::UsageLimit).map(|r| r.until);
-        let when = resets.map(|t| format!(" (resets in {})", carry::in_words(t - now))).unwrap_or_default();
+        let when = resets.map(|t| format!(" (resets {})", carry::in_words(t - now))).unwrap_or_default();
         let text = format!("{from_name} {why}; {to_name} carries on{when}.");
-        // The apps word `modelFallback` as a weekly limit: any other reason goes as the text alone.
-        self.notice_data(if weekly {
-            json!({
-                "text": text,
-                "style": NoticeStyle::Info,
-                "modelFallback": {"agent": backend, "from": from_name, "to": to_name, "resetsAt": resets},
-            })
-        } else {
-            json!({"text": text, "style": NoticeStyle::Info})
+        let agent = self.named(backend, self.cfg.login_profile.as_deref());
+        let label = if weekly { "Weekly limit" } else { reason.map_or("Can't answer", Reason::switch_label) };
+        let mut data = json!({
+            "text": text,
+            "style": NoticeStyle::Info,
+            "agentSwitch": {
+                "from": backend, "to": backend, "back": false, "reason": reason, "resetsAt": resets,
+                "fromName": format!("{agent} · {from_name}"), "toName": format!("{agent} · {to_name}"),
+                "label": label, "carried": null,
+            },
         });
+        if weekly {
+            data["modelFallback"] = json!({"agent": backend, "from": from_name, "to": to_name, "resetsAt": resets});
+        }
+        self.notice_data(data);
         crate::analytics::model_fell_back(&self.hub, backend, &from_key, &rest::model_key(backend, to));
     }
 
     /// Whether the turn's failure for `reason` is the model's alone, so the login goes on with another of its models
-    /// rather than resting as a whole. A sign-in, credits, a start or a mode are the login's; a model the agent lacks,
-    /// the model's. A limit is the model's when the login's usage says so (Claude Code: that model's own window used
-    /// up, the login's not), the login's when the login's own window is used up. When its usage doesn't say (most
-    /// agents count no window per model), the model's while the chain has another model on this login to try, as some
-    /// providers count usage per model: a limit of the whole login then fails there too and rests the login.
+    /// rather than resting as a whole. A sign-in, credits, a start or a mode are the login's; a model the agent lacks
+    /// or whose provider refused it, the model's. A limit is the model's when the login's usage says so (Claude Code:
+    /// that model's own window used up, the login's not), the login's when the login's own window is used up. When its
+    /// usage doesn't say (most agents count no window per model), the model's while the chain has another model on this
+    /// login to try, as some providers count usage per model: a limit of the whole login then fails there too and
+    /// rests the login.
     pub(super) fn model_scoped(&self, reason: Reason, now: i64) -> bool {
         match reason {
-            Reason::ModelMissing => return true,
+            Reason::ModelMissing | Reason::ProviderAuth => return true,
             Reason::UsageLimit | Reason::RateLimited | Reason::Overloaded => {}
             Reason::OutOfCredits | Reason::SignedOut | Reason::NotStarting | Reason::ModeMissing => return false,
         }
@@ -132,10 +138,12 @@ impl Actor {
         })
     }
 
-    /// The model the turn just failed on rests on its login for `reason` (a usage limit until that model's own window
-    /// resets, when the agent reports one); every bot on that login shows it. Its rest, unless the reason doesn't rest it.
-    pub(super) fn rest_model(&self, reason: Reason, now: i64) -> Option<rest::Rest> {
-        self.record_model_rest(reason, now, self.model_window_reset())
+    /// The model the turn just failed on rests on its login for `reason` (a usage limit until the error's own
+    /// `Resets in …` wait or that model's own window resets, when reported); every bot on that login shows it. Its
+    /// rest, unless the reason doesn't rest it.
+    pub(super) fn rest_model(&self, reason: Reason, error: &anyhow::Error, now: i64) -> Option<rest::Rest> {
+        let resets = fallback::reason::resets_at(error, now).or_else(|| self.model_window_reset());
+        self.record_model_rest(reason, now, resets)
     }
 
     /// When the window of the model the bot runs (Claude Code's weekly Opus one) is used up: when it resets.

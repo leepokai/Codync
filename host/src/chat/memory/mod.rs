@@ -7,6 +7,8 @@ mod api;
 mod claude_import;
 mod dates;
 mod dream;
+mod dream_rest;
+pub use dream::NoPlan;
 mod edit_api;
 mod file_api;
 mod file_tools;
@@ -25,8 +27,9 @@ pub use tools::{INSTRUCTIONS, MEMORY_OFF, call as tool_call, tools};
 use rusqlite::OptionalExtension;
 
 use crate::hub::Hub;
-use crate::prompt::{Element, Tag};
+use crate::prompt::PatchKind;
 use crate::store::{BotConfig, Store};
+use codync_mem::check::Warning;
 
 /// Whether a bot uses the memory all bots share: unless the user turned it off, it does.
 pub fn shared(cfg: &BotConfig) -> bool {
@@ -220,6 +223,16 @@ pub fn put_back(store: &Store, bot: &str, session: &str, file: &str, why: &str) 
     add_note(store, bot, session, format!("Your change to {file} was put back: {why}"));
 }
 
+/// A bot's change to a memory file, made in `session` with its own file tools, was saved but past what memory should
+/// keep to (a size, a note's description): that session hears it on its next message, as `edit_memory` would have
+/// answered.
+pub fn saved_with_warnings(store: &Store, bot: &str, session: &str, file: &str, warnings: &[Warning]) {
+    if warnings.is_empty() {
+        return;
+    }
+    add_note(store, bot, session, format!("Your change to {file}: {}", Warning::said(warnings)));
+}
+
 /// The switches a session was told of since it opened.
 fn switched_key(bot: &str, session: &str) -> String {
     format!("memory.switched.{bot}.{session}")
@@ -276,8 +289,11 @@ pub enum Notice {
 /// What a session's next message carries of memory (`change_notice`).
 #[derive(Debug, PartialEq, Eq)]
 pub struct Due {
-    /// The `<memory_update>` block, when there is something to say.
+    /// The `<warm_patch>` blocks, when there is something to say: `memory` (files changed, a change put back) and
+    /// `memory_switch` (a switch turned), each when it has a line.
     pub text: Option<String>,
+    /// The kinds of those blocks, in order.
+    pub patches: Vec<PatchKind>,
     /// The revision to acknowledge once the message reached the agent.
     pub revision: String,
     /// When the revision moved: whether memory had news for the session.
@@ -302,10 +318,19 @@ pub fn change_notice(store: &Store, cfg: &BotConfig, session: &str) -> Option<Du
     if !changed.is_empty() {
         parts.push(hint(&changed));
     }
+    let (switches, notes): (Vec<String>, Vec<String>) = parts.into_iter().partition(|part| is_switch(part));
+    let blocks: Vec<(PatchKind, Vec<String>)> = [(PatchKind::Memory, notes), (PatchKind::MemorySwitch, switches)]
+        .into_iter()
+        .filter(|(_, l)| !l.is_empty())
+        .collect();
     // The notes carry error text and the hint file names: outside words.
-    let text = (!parts.is_empty())
-        .then(|| parts.iter().fold(Element::new(Tag::MemoryUpdate), |el, part| el.data(part)).to_string());
-    Some(Due { text, revision, notice })
+    let rendered: Vec<String> = blocks
+        .iter()
+        .map(|(kind, lines)| lines.iter().fold(kind.element(), |el, line| el.data(line)).to_string())
+        .collect();
+    let text = (!rendered.is_empty()).then(|| rendered.join("\n\n"));
+    let patches = blocks.into_iter().map(|(kind, _)| kind).collect();
+    Some(Due { text, patches, revision, notice })
 }
 
 /// The files of the layers `cfg` sees that changed after revision `heard`, as the notice names them:
@@ -351,6 +376,34 @@ pub fn mark_announced(store: &Store, bot: &str, session: &str, revision: &str) -
 pub fn opened(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<()> {
     store.kv_set(&opening_key(bot, session), revision)?;
     mark_announced(store, bot, session, revision)
+}
+
+/// `session` began as a fork of `source`: it holds the memory `source`'s opening holds, and every notice `source`
+/// heard since.
+pub fn forked(store: &Store, bot: &str, source: &str, session: &str) -> anyhow::Result<()> {
+    for key in [opening_key, announced_key] {
+        if let Some(revision) = store.kv_get(&key(bot, source)) {
+            store.kv_set(&key(bot, session), &revision)?;
+        }
+    }
+    Ok(())
+}
+
+/// Whether a switch of memory waits for `session`'s next message: a warm patch other than memory's own, which the
+/// rebase folds in. Read only: the notes stay for the message.
+pub fn switch_waits(store: &Store, bot: &str, session: &str) -> bool {
+    let notes: Vec<String> =
+        store.kv_get(&note_key(bot, session)).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+    notes.iter().any(|note| is_switch(note))
+}
+
+/// The session was rebased: its new opening holds memory at `revision` and every switch, so nothing waits for it.
+pub fn rebased(store: &Store, bot: &str, session: &str, revision: &str) -> anyhow::Result<()> {
+    edit_notes(store, bot, session, |waiting, switched| {
+        waiting.clear();
+        switched.clear();
+    });
+    opened(store, bot, session, revision)
 }
 
 /// A session the agent took up again (after it was stopped while idle) holds memory at `revision` in its
@@ -473,10 +526,12 @@ mod tests {
         assert_eq!(due.notice, Some(Notice::Sent));
         assert_eq!(
             text,
-            Element::new(Tag::MemoryUpdate)
+            PatchKind::Memory
+                .element()
                 .ours("Memory updated: your MEMORY.md. Read the file if it matters now.")
                 .to_string()
         );
+        assert_eq!(due.patches, [PatchKind::Memory]);
         assert!(!text.contains("piano"), "a hint, not the content");
         assert!(change_notice(&store, &cfg, "s1").is_none(), "told once");
         compacted(&store, &cfg.id, "s1").unwrap();
@@ -558,8 +613,12 @@ mod tests {
         cfg.shared_memory = Some(true);
         shared_switched(&hub, &cfg);
         for session in ["s1", "s2"] {
-            let text = deliver(&hub.store, &cfg, session).and_then(|d| d.text).expect("news");
+            let due = deliver(&hub.store, &cfg, session).expect("news");
+            let text = due.text.expect("a line");
             assert!(text.contains(SHARED_ON), "{text}");
+            let switch = PatchKind::MemorySwitch.element().data(SHARED_ON).to_string();
+            assert!(text.starts_with(&switch), "a warm patch of its own: {text}");
+            assert!(due.patches.contains(&PatchKind::MemorySwitch), "{:?}", due.patches);
             assert!(change_notice(&hub.store, &cfg, session).is_none(), "told once");
         }
         // A compaction may drop it, and the instructions still say otherwise.

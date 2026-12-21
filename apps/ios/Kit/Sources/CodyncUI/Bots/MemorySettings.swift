@@ -89,10 +89,10 @@ struct DreamSettings: View {
     private var pickers: some View {
         VStack(spacing: 8) {
             row("Agent", ChoicePicker(selection: Binding(get: { bot.dreamAgent != nil }, set: { pick in
-                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here.
+                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here with a login.
                 let own = backends.first { $0.id == bot.backend }
                 let start = own.map { AgentLogin(backend: $0.id, loginProfile: bot.loginProfile) }
-                    ?? backends.first { $0.available }.map { AgentLogin(backend: $0.id, loginProfile: nil) }
+                    ?? backends.first { $0.available && !$0.stepLogins.isEmpty }.map { AgentLogin(backend: $0.id, loginProfile: $0.stepLogins[0]) }
                 fix(pick ? start.map(picked) : nil)
             }), options: [(false, L10n.tr("Same as this bot")), (true, L10n.tr("Pick one"))]))
             if let fixed = bot.dreamAgent {
@@ -139,7 +139,7 @@ struct DreamSettings: View {
 /// The Cheapest choice for agent `backend`: the model it runs on, by its name where the agent's list has it.
 func cheapestLabel(_ backend: Backend?, _ catalog: AgentModels?) -> String {
     guard let id = backend?.cheapest else { return L10n.tr("Cheapest · uses the bot's model") }
-    let name = catalog?.models.first { $0.id == id }?.name ?? id
+    let name = catalog?.models.first { $0.id == id }?.label ?? id
     return L10n.tr("Cheapest · {name}").replacingOccurrences(of: "{name}", with: name)
 }
 
@@ -169,7 +169,7 @@ private struct PerAgentModelRow: View {
     private var options: [(id: String, label: String)] {
         let catalog = models.catalog
         let listed = (catalog?.models ?? []).filter { $0.id != catalog?.agentDefault?.id }
-        var options = [(id: "", label: cheapestLabel(backend, catalog))] + listed.map { (id: $0.id, label: $0.name) }
+        var options = [(id: "", label: cheapestLabel(backend, catalog))] + listed.map { (id: $0.id, label: $0.label) }
         if let chosen = bot.dreamModels?[backend.id], !options.contains(where: { $0.id == chosen }) { options.append((chosen, chosen)) }
         return options
     }

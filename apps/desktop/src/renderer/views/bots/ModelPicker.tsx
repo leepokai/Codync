@@ -1,4 +1,4 @@
-import { useContext, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Fragment, useContext, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -8,10 +8,10 @@ import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { OpenExtensions } from '../NavRail'
 import { EffortTrack } from './EffortTrack'
-import { effortLevel, effortSelection, type ModelOption } from '@shared/agent-models'
+import { effortLevel, effortSelection, findChoices, modelChoices, type ModelOption } from '@shared/agent-models'
 import type { ModelPick } from '@shared/models'
 import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } from './CompactionMenu'
-import { modelChoices, type AgentModelsState } from './agent-models'
+import type { AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
 
@@ -105,7 +105,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
     setQuery('')
   }
   const typed = query.trim()
-  const found = options.filter((o) => o.label.toLowerCase().includes(typed.toLowerCase()))
+  const found = findChoices(options, typed)
   // An agent that lists no models of its own runs one named by its ID: what is typed is offered as one.
   const listed = (models.catalog?.models.length ?? 0) > 0
   const custom = typed && !isTaken(typed) && !options.some((o) => o.id === typed || o.label === typed) ? typed : null
@@ -196,13 +196,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             </label>
             <div className="model-picker-list" role="listbox" aria-label={tr('Model')}>
               {found.map((o, i) => (
-                <button key={o.id} role="option" aria-selected={o.id === value} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined} onClick={() => choose(o.id)}>
-                  <AgentIcon registry={store.agentRegistry(backend)} size={14} />
-                  <Text size="callout" tone="text" truncate>{o.label}</Text>
-                  {o.id === value ? check : null}
-                  <span className="model-picker-space" />
-                  {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
-                </button>
+                <Fragment key={o.id}>
+                  {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
+                  <button role="option" aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} aria-selected={o.id === value} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined} onClick={() => choose(o.id)}>
+                    <AgentIcon registry={store.agentRegistry(backend)} size={14} />
+                    <Text size="callout" tone="text" truncate>{o.name}</Text>
+                    {o.id === value ? check : null}
+                    <span className="model-picker-space" />
+                    {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
+                  </button>
+                </Fragment>
               ))}
               {custom ? (
                 <button role="option" aria-selected={false} className="model-picker-row" onClick={() => { choose(custom); setQuery('') }}>

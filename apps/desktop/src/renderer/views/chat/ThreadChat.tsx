@@ -309,6 +309,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         {bot.plain ? <div className="details-panel tw:relative tw:h-full tw:bg-background tw:[container:details_/_size]"><div className="details-page tw:absolute tw:inset-0"><div className="details-panes tw:absolute tw:inset-0 tw:flex tw:flex-col">
           <PanelPane
             pane={pane}
+            reorder={setPane}
             views={[...(plan ? PLAN_THREAD_VIEWS : THREAD_VIEWS), ...multiTabViews(pane.tabs, THREAD_VIEWS, tr)]}
             first
             flush={pane.shown !== null && pane.shown !== PLAN_VIEW.id}

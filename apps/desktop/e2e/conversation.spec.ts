@@ -55,6 +55,12 @@ test("a request between bots is a row in the sender's chat that opens their conv
     await link.click()
     const panel = page.locator('.details-panel .side-chat')
     await expect(panel.locator('.transcript')).toContainText('review the login branch')
+    // The header stays clickable above the side chat's scrolling transcript.
+    await panel.getByRole('button', { name: 'Full conversation', exact: true }).click({ timeout: 5000 })
+    const trace = page.locator('.trace-content')
+    await expect(trace).toContainText('review the login branch')
+    await page.keyboard.press('Escape')
+    await expect(trace).toHaveCount(0)
     const box = panel.locator('.composer-input')
     await box.fill('also check the session expiry')
     await box.press('Enter')

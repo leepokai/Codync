@@ -301,7 +301,10 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
   return (
     <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden side-chat">
       <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root}>
-        <div className="conversation-title tw:flex tw:justify-center tw:py-2 tw:px-3.5">{talk ? <ConversationHeader conversation={talk} /> : null}<IconButton title="Full conversation" icon="list.bullet" onClick={() => setTrace(true)} /></div>
+        <div className="conversation-title tw:relative tw:z-4 tw:flex tw:items-center tw:justify-center tw:gap-2 tw:bg-background tw:py-2 tw:px-3.5">
+          {talk ? <ConversationHeader conversation={talk} /> : null}
+          <IconButton title="Full conversation" icon="list.bullet" onClick={() => setTrace(true)} />
+        </div>
         <Transcript botId={botId} reveal={null} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
         <div className="composer-dock tw:absolute tw:left-0 tw:right-0 tw:bottom-0 tw:z-4 tw:flex-none" ref={dock}>
           <div className="scroll-edge bottom composer-fade tw:absolute tw:[z-index:-1] tw:left-0 tw:right-0 tw:[top:-32px] tw:bottom-0" />

@@ -33,7 +33,7 @@ for raw in sys.stdin:
         continue
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
-    if method == "thread/start":
+    if method in ("thread/start", "thread/fork"):
         write({"id": rid, "result": {"thread": {"id": "t1", "turns": []}, "model": "gpt", "approvalPolicy": "on-request"}})
     elif method == "skills/list":
         listed = skills()

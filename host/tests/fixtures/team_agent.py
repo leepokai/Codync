@@ -368,12 +368,15 @@ for line in sys.stdin:
     if method == "initialize":
         caps = {"loadSession": True}
         # `--no-claude`: an agent that isn't Claude Code, whose sessions keep their own tools.
-        if "--no-claude" not in sys.argv:
+        if "--no-claude" not in sys.argv and "--codex" not in sys.argv:
             caps["_meta"] = {"claudeCode": {}}
         # `--fork`: it can copy a session (`session/fork`).
         if "--fork" in sys.argv:
             caps["sessionCapabilities"] = {"fork": {}}
-        send({"id": request["id"], "result": {"agentCapabilities": caps}})
+        result = {"agentCapabilities": caps}
+        if "--codex" in sys.argv:
+            result["agentInfo"] = {"name": "codync-codex", "version": "0"}
+        send({"id": request["id"], "result": result})
     elif method in ("session/new", "session/load", "session/fork"):
         servers = request["params"]["mcpServers"]
         session_params = request["params"]

@@ -95,8 +95,7 @@ less-trusted party never got the home's context; the owner reversed that on 2026
 - the owner's call: keeping the private chat's context from a held party isn't worth a second kind of side session;
 - the bitter lesson: a held side session still runs at its level, and what it shares of the chat is the agent's
   judgement, guided by its prompt, not a fence the host builds;
-- the prompt cache: a fork shares the home session's prefix, so its first turn reads it from the cache instead of
-  paying for a cold session.
+- the prompt cache: a fork shares the home session's prefix, which may let the provider reuse cached input.
 
 **Accepted trade-off**: a side session held to Ask may tell the other party what is in the private chat (or the
 thread). A user who wants a computer or an app kept from it lowers or denies that party's rule. Two cases have no fork
@@ -137,10 +136,55 @@ jobs.
   over in a new (bot, thread) conversation whose first message is the new brief), `stop` (the task stops, the
   conversation settles and its conclusion goes home). It writes nothing into the conversation itself.
 
-Cost: a side session is an actor and an agent process while it works. Side sessions stop when idle like every chat
-([idle stop](../plans/idle-and-prompt-cache.md)), aren't counted against the bot's seats (as today's group chats at work), and
-roll over after 60 turns (`chats::MAX_TURNS`). A fork starts from the home session's context, so its first turn reads
-the shared prefix from the prompt cache.
+### One history, a new fork after settlement
+
+A Conversation records what happened between the same two participants over time. Its timeline keeps the questions,
+replies and corrections in order. A conclusion records what one side took away from one exchange. The two sides
+work asynchronously and can reach different conclusions. Each local side that has something to hand back sends it
+to its own home, where the next exchange can build on it. Keeping the same Conversation lets the user trace a
+decision back to the messages that led to it, even after a later decision supersedes it.
+
+A fork is a snapshot. Suppose Ada and Bo agree to ship on Friday. After they finish, the user tells Bo in his
+private chat that the deadline moved to Wednesday. Bo's old fork still knows Friday. When Ada asks again, a new
+fork of Bo's chat can use Wednesday. Ada learns about the change through Bo's answer. She never forks Bo's chat.
+
+```text
+                 One Conversation, in time order
+First exchange   Ada side  <---- Friday ---->  Bo side
+Settled          Ada home <- conclusion        conclusion -> Bo home
+Between          no side starts                user tells Bo "Wednesday"
+Next exchange    latest Ada home -> Ada side   latest Bo home -> Bo side
+                 Ada side  <-- Wednesday ---   Bo side
+```
+
+- Within an exchange, keep the side session across questions, replies and work. A pending request, a running
+  turn, outstanding work or a card waiting for the user keeps the exchange open. Writing a conclusion tag can
+  suggest the summary's words. Only [settlement](#conclusions) with a saved conclusion advances the boundary.
+- The host saves the covered sequence with the pending conclusion. Each side remembers separately which boundary
+  it has crossed. Reading a conclusion, restarting the host or receiving a duplicate completion cannot consume
+  the other side's next fork. Several exchanges while a side is silent require just one refresh when it returns.
+- When a side next takes a turn, it reads recent permitted lines after the boundary and opens from its own
+  latest available home. The normal [fork and fallback rules](../architecture/prompt-format.md#append-only)
+  apply. Earlier lines remain on the timeline. Replaying them could carry an old restriction into the new exchange.
+  The host checks current rules and the levels of messages it shows, including earlier words explicitly quoted. The home, the task itself
+  and unrelated rooms continue independently. Only ordinary rooms use the 60-turn rollover.
+
+Side sessions take no thread seat and [stop when idle](../plans/idle-and-prompt-cache.md). Preserving the exact
+home prefix can reduce the cost of reading it again. New messages still need processing, and a provider's cache
+can expire or miss. A new fork has no guaranteed cache hit or price.
+
+### Proposal for one messaging tool
+
+This is a routing proposal. The current tools above remain in use.
+
+- The sender would choose an explicit `to`. A single `send_message` would cover the messaging parts of
+  `message_bot`, `tell_thread` and `ask_chat`. The host would resolve the recipient from the origin of the turn
+  and enforce permissions. `to: "user"` would mean the user's window for the sender, including a thread's own window.
+- When the user writes directly in a thread, that turn would answer there only. The thread already has the full
+  task context. Asking, notifying or reporting back to the coordinator, including via an automatic conclusion,
+  would add an unnecessary exchange. This choice follows the origin of that turn. A task the coordinator assigned
+  would still report its outcome normally under the [work model](work.md).
+- The split between sending words and controlling work (scheduling, replacing or stopping a task) remains open.
 
 ## Permission rules
 
@@ -286,7 +330,7 @@ in Limits, adjustable (the project's rule for brakes). Every limit that bounds r
 | Session wake-ups | `network/sessions.rs:33` | Network page, off | keep: protects someone's coding agent session |
 | Burst 5, refill 2 min, repeat window | `guard.rs` | hard-coded | keep: a security boundary between computers (flooding from outside), not a rule on the user's own agents |
 | `MAX_LATE_TURNS`, `MEMBER_TIMEOUT` | rooms | hard-coded | keep: room mechanics |
-| `chats::MAX_TURNS` = 60 | `group/chats.rs:19` | hard-coded | keep: session rollover, never a refusal |
+| `chats::MAX_TURNS` = 60 | `group/chats.rs:19` | hard-coded | ordinary rooms only, between turns |
 | `assistant::MAX_RUNNING` 16, `MAX_LIVE` 8 | | hard-coded | keep: capacity |
 
 The side-session prompt (`host/src/prompt`) carries the guidance: ask only what you can't go on without, answer in
@@ -357,6 +401,8 @@ level}`, `conversation` null when none took the report. The conversation's own b
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 
 ## Analytics
+
+`conversation_turn.fresh` marks a turn prepared with recent history for a fresh session. `session_started` records how it actually opened, including a refused or unsupported fork.
 
 Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops

@@ -56,7 +56,7 @@ sessions, so a turn anywhere is keyed by a bot id:
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its session
   [begins as a fork of the chat's](../features/bot-collaboration.md#how-a-conversations-session-begins), a room's too,
-  so it knows that chat and nothing of it is pasted into its turns. Its work tools act on the bot's one box; a task
+  so it knows that chat and nothing of it is pasted into its turns. After a [settled exchange](../features/conversations.md#one-history-a-new-fork-after-settlement), each conversation side forks again on demand. Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an

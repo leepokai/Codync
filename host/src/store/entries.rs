@@ -547,7 +547,7 @@ impl Store {
         self.messages_through(lane, after_seq, i64::MAX, limit)
     }
 
-    /// Like messages_after, bounded at the last entry of a particular round.
+    /// Like `messages_after`, bounded at the last entry of a particular round.
     pub fn messages_through(&self, lane: &Lane, after_seq: i64, through: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(

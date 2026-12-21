@@ -981,9 +981,6 @@ impl Actor {
     /// Signs an entry of this bot's in the current lane.
     fn sign(&self, kind: EntryKind, data: &mut Value) {
         data["author"] = self.author().into();
-        if kind == EntryKind::Agent && self.cfg.is_group_chat() && self.side_hold().is_some() {
-            data["sideReply"] = true.into();
-        }
         if self.cfg.is_thread_side() && matches!(kind, EntryKind::Agent | EntryKind::Permission) {
             crate::chat::work::thread_reply::sign(&self.hub, self.side(), data);
         }
@@ -993,7 +990,11 @@ impl Actor {
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
         // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        let conversation = self.side_hold().is_some();
+        if kind == EntryKind::Agent && conversation {
+            data["sideReply"] = true.into();
+        }
+        let held = if conversation { held.without_row() } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }

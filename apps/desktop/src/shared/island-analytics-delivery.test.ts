@@ -33,8 +33,8 @@ function fixture(enabled?: boolean) {
   const controller = loadMainModule<typeof import('../main/host-controller.ts')>('host-controller', {
     'node:child_process': {}, 'node:crypto': {}, 'node:events': { EventEmitter }, 'node:fs': {},
     'node:os': { homedir: () => '/test', platform: () => 'linux' }, 'node:path': path,
-    electron, './screen': {}, './environment': environment, '../shared/environment': {},
-    '../shared/host-setup': hostSetup,
+    electron, './screen': {}, './environment': environment, './login-item': { launchAtLogin: () => false },
+    '../shared/environment': {}, '../shared/host-setup': hostSetup,
   }, { process: { env: {} }, fetch })
   const saved = new Map<string, unknown>([['analyticsEnabled', enabled]])
   const preferences = {

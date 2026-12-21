@@ -21,7 +21,7 @@
     "svix": "^2.11.2"
   },
   "devDependencies": {
-    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^5.20261210.1",
     "@noble/ciphers": "^2.5.0",
     "@noble/curves": "^2.5.0",

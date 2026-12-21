@@ -90,7 +90,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
           className="panel-tabs-row tw:[flex:1000_1_0] tw:min-w-0 tw:[max-width:calc(var(--tabs)_*_(var(--tab-max)_+_2px))] tw:flex tw:gap-0.5 tw:overflow-x-auto" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
           {tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
             <span key={v.id} {...drag(v.id)} className={v.id === pane.shown ? `${panelTabStyle} on` : panelTabStyle}>
-              <Tab value={v.id} className="panel-tab-pick tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:5px] tw:[padding:0_0_0_9px] tw:[font-size:var(--text-body)] tw:whitespace-nowrap" title={name(v)}>
+              <Tab value={v.id} className="panel-tab-pick tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:5px] tw:[padding:0_0_0_9px] tw:[font-size:var(--text-body)] tw:whitespace-nowrap" title={v.verbatim ? v.label : undefined}>
                 {v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
                 <span className="panel-tab-name tw:min-w-0 tw:overflow-hidden tw:text-ellipsis">{name(v)}</span>
               </Tab>

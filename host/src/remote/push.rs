@@ -372,6 +372,14 @@ pub fn notify(
         return;
     }
     let Some(relay) = relay_url(hub) else { return };
+    let tickets = hub.store.push_tickets();
+    let recipient_level = |device| {
+        let effective = level.or(device).unwrap_or(NotificationLevel::All);
+        allows_alert(effective, kind, source).then_some(effective)
+    };
+    if !tickets.iter().any(|ticket| recipient_level(ticket.level).is_some()) {
+        return;
+    }
     // The relay and APNs only see a generic line; the real one is sealed to each device (§6.7).
     let generic = match kind {
         AlertKind::NeedsInput => "A bot needs your response. Open Codync to review.",
@@ -390,17 +398,14 @@ pub fn notify(
     let computer_id = hub.identity.computer_id();
     let mut notifications = Vec::new();
     let mut sent = Vec::new();
-    for t in hub.store.push_tickets() {
-        let level = level.or(t.level).unwrap_or(NotificationLevel::All);
-        if !allows_alert(level, kind, source) {
-            // Only the relay can tell if a newer registration supersedes an earlier recipient on
-            // the same phone. Send just the ticket for deduplication, never a filtered alert.
-            if !notifications.is_empty() {
-                notifications.push(json!({"ticket": t.ticket, "deduplicateOnly": true}));
-                sent.push(None);
-            }
+    for t in tickets {
+        let Some(level) = recipient_level(t.level) else {
+            // Only the relay can identify multiple registrations of one phone. Preserve their
+            // order so the latest wins and the host can retire older tickets at any level.
+            notifications.push(json!({"ticket": t.ticket, "deduplicateOnly": true}));
+            sent.push(None);
             continue;
-        }
+        };
         let mut data = json!({"botId": bot.owner(), "computerId": computer_id, "ctx": t.ctx});
         if bot.is_thread() {
             data["threadId"] = bot.id.clone().into();
@@ -434,9 +439,7 @@ pub fn notify(
             "data": data,
         }));
     }
-    if !notifications.is_empty() {
-        post(format!("{relay}/push-batch"), json!({"notifications": notifications}), sent);
-    }
+    post(format!("{relay}/push-batch"), json!({"notifications": notifications}), sent);
 }
 
 /// Live Activities carry only status and dates. Task text stays in the encrypted channel.
@@ -677,7 +680,7 @@ mod tests {
         use NotificationLevel::{All, Important, Needed};
         let hub = hub();
         let mut pushes = relay(&hub).await;
-        for (ticket, level) in [("old-app", None), ("important", Some(Important)), ("needed", Some(Needed))] {
+        for (ticket, level) in [("important", Some(Important)), ("old-app", None), ("needed", Some(Needed))] {
             hub.store.add_push_ticket(ticket, ticket, None, None, "Phone", level).expect("registered");
         }
         let tickets = |batch: Value| {
@@ -695,17 +698,18 @@ mod tests {
         let mut b = bot("level-1", "Bot", "/tmp");
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
         let batch = next(&mut pushes).await;
+        assert_eq!(batch["notifications"][0], json!({"ticket": "important", "deduplicateOnly": true}));
         assert_eq!(batch["notifications"][2], json!({"ticket": "needed", "deduplicateOnly": true}));
         assert_eq!(tickets(batch), ["old-app"]);
 
         b.id = "level-2".into();
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);
-        assert_eq!(tickets(next(&mut pushes).await), ["old-app", "important"]);
+        assert_eq!(tickets(next(&mut pushes).await), ["important", "old-app"]);
 
         b.id = "level-3".into();
         b.notification_level = Some(All);
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
-        assert_eq!(tickets(next(&mut pushes).await), ["old-app", "important", "needed"]);
+        assert_eq!(tickets(next(&mut pushes).await), ["important", "old-app", "needed"]);
 
         b.id = "level-4".into();
         b.notification_level = Some(Needed);

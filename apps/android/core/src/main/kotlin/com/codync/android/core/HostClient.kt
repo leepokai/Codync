@@ -132,6 +132,7 @@ data class Bot(
     val threadMode: String? = null,
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
+    val runningMode: String? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */

@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.switchNote
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -183,8 +184,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
-            // A switch the user made is a divider of its own.
-            if (change["manual"]?.jsonPrimitive?.booleanOrNull == true) UserSwitchRow(change, state)
+            val note = change.switchNote(translator(), RelativeTime::clock)
+            if (change["manual"]?.jsonPrimitive?.booleanOrNull == true || note != null) SwitchDivider(change, state, note)
             else AgentSwitchLine(tr(entry.text), change.text("carried"))
         } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             // A fresh conversation starts at the left, as on the iPhone.

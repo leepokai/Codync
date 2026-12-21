@@ -639,6 +639,9 @@ def answer(text, session):
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)
+    if has(text, "bot_reply") and "AWAIT:sideanswer" in text:
+        hold(text, "AWAIT")
+        return "Heard bot: sideanswer"
     if has(text, "bot_reply") and note(text, "bot_replies") is None:
         # `AWAIT:<name>` in the answer: the turn on it works until released.
         hold(text, "AWAIT")

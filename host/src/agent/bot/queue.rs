@@ -1007,6 +1007,7 @@ mod turbo_tests {
         let epoch = fixture.actor.hub.groups.start_test_epoch(&lane);
         let (tx, _rx) = tokio::sync::oneshot::channel();
         GroupTurn {
+            local_conversation: false,
             lane,
             asked: Asked {
                 kind: TurnKind::Request,

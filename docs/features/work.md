@@ -295,14 +295,17 @@ chat's own queue: nothing here is a second copy of it.
   the session holds the work; else a new session that is told the task first (`prompts::picked_up`: title, brief,
   the user's words and notes, what it reported; not when a fallback's recap of the conversation already told it,
   [agent fallback](agent-fallback.md)). A worktree that was kept is its folder again; one that was
-  removed or is gone leaves the thread in its folder (`Task::folder`). When that turn ends the task ends again and reports again. A
+  removed or is gone leaves the thread in its folder (`Task::folder`). The answer stays in the thread. The task keeps its result and notes for
+  recall. Its saved `replyTo` is `thread` for this round, so it creates no report, even on failure or restart.
+  A new delegation from the bot (`tell_thread`) restores `source`. An answer to a decision or a thread's
+  question keeps the existing destination. A message during pending work leaves its one report due. A
   restart or the hourly look that cuts a reopened task's turn off, where the session can't be picked up, ends it
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's
-  thread and that the turn's last message is again the report (`prompts::in_thread`), also when Send now hands them
+  thread and to answer there (`prompts::in_thread`), also when Send now hands them
   into the running turn. What a thread may not call it
   still may not (`add_task`, the `routines`, `team` and `manage` tools), and it still only adds to memory.
-- **The bot hears of it.** A report ends with what the user wrote to the thread since the task's last report
+- **While a delegated task is running.** Its one report ends with what the user wrote to the thread since the task's last report
   (`Report.told`): the newest five messages, each cut at 280 characters, in a line that says they are the user's own
   words and not the thread's. Only what reached the thread counts: a message taken back, dropped by Stop or failed by
   a restart isn't there. Nothing is added when the user wrote nothing. The same words join the task's `notes`, so
@@ -316,8 +319,8 @@ chat's own queue: nothing here is a second copy of it.
   (`prompts::run_result`, as a task's report carries `told`; an outside app's messages aren't the user's and stay
   out, and the run's own words come last, so a `(pass)` run stays silent); what the chat passed on before it started follows the
   routine's prompt (`prompts::run_prompt`). Another bot's answer to its `message_bot` comes back to it too ([runs and other
-  bots](routines.md#runs-and-other-bots)). Once its result is posted, a message reopens it as any task, and what it
-  comes to then is reported to the bot's chat as the bot's own work is (`sources::run_over`: asked for a report
+  bots](routines.md#runs-and-other-bots)). Once its result is posted, a direct follow-up stays in its thread.
+  When the bot reopens the run, it gets a report (`sources::run_over`: asked for a report
   when it says nothing, and never silent). A run whose result its routine couldn't save yet (the next host start
   tries again) stays ended until then (`"<title>"'s result isn't saved yet: write to it once Codync has restarted`). The host says so in `hello.routineRunsTalk`; clients show `Read only: a
   routine's run` only for a host without it (whose runs say `talk` false), never for a current host's run that has
@@ -479,7 +482,7 @@ the session it has.
 When a thread's turn ends, its last message is its task's `result`, the thread's last message in its (bot, thread)
 conversation (`work::deliver`): the bot's side session there reads it, and once that conversation settles its
 conclusion is a turn of the chat (`Cmd::Conclusions`; conclusions that wait together are one turn,
-[conversations](conversations.md#conclusions)). A routine's run reopened by a message reports the same way.
+[conversations](conversations.md#conclusions)). A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
 ([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
 couldn't be opened, the bot left the group, or its side session's turn there failed, said nothing or

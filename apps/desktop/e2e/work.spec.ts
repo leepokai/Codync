@@ -384,6 +384,14 @@ test('a message to a working thread waits with Send now and Remove, and one to a
     await expect(row(details, 'Threads', 'Quick look')).toHaveAttribute('data-work-status', 'working')
     await expect(row(details, 'Recent', 'Quick look')).toHaveCount(0)
     await expect(section(details, 'Threads')).toContainText('2 / ∞')
+
+    // The two direct follow-ups stayed in the thread. Wait for the independent task's report
+    // before counting the reports so an asynchronous round trip can't make the check pass early.
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-e2e'), '')
+    const chat = page.locator('.transcript:not(.thread-chat .transcript)')
+    await expect(chat).toContainText('Relayed: Report Quick look')
+    await expect(chat).toContainText('Relayed: Report Audit the repo')
+    await expect(chat).not.toContainText('Relayed: Thread')
   } finally {
     await cleanUp(page, botId)
     await browser.close()

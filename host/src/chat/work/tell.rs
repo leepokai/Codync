@@ -93,6 +93,10 @@ pub(super) fn tell_closing(
         close()?;
         let id = goes_to(tasks, &id, ended)?;
         let task = tasks::find(tasks, &id)?;
+        // A fresh delegation expects a report, unlike a reply to ask_chat or message_bot.
+        if ended == Ended::Reopen && passed == Passed::Told {
+            task.reply_to = tasks::ReplyTo::Source;
+        }
         match task.status {
             // It would keep the words without their level, and read them freely when it starts.
             Status::Waiting if hold.access().is_ceiling() => {

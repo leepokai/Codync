@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "npm ci --prefix lint --ignore-scripts && node lint/node_modules/eslint/bin/eslint.js",
     "check:docs": "node scripts/check-docs.mjs"
   },
   "dependencies": {
@@ -28,25 +28,7 @@
     "@types/node": "^26",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "eslint": "^10.17.0",
     "tailwindcss": "^4",
     "typescript": "^7"
-  },
-  "overrides": {
-    "eslint-plugin-react": {
-      "eslint": "$eslint"
-    },
-    "eslint-plugin-import": {
-      "eslint": "$eslint"
-    },
-    "eslint-plugin-jsx-a11y": {
-      "eslint": "$eslint"
-    },
-    "ts-api-utils": {
-      "typescript": "^6.0.3"
-    }
-  },
-  "workspaces": [
-    "lint"
-  ]
+  }
 }

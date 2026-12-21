@@ -8,7 +8,7 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 
 | Ecosystem | Folders | Commit and title prefix |
 |---|---|---|
-| npm | `/apps/desktop`, `/web`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
+| npm | `/apps/desktop`, `/web`, `/web/lint`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
 | bun | `/marketing/app-store-screenshots` | `build(deps)`, `build(deps-dev)` |
 | cargo | `/host` (the whole workspace), `/apps/screen-linux` | `build(deps)` |
 | gradle | `/apps/android` (`gradle/libs.versions.toml`, the build scripts and the Gradle wrapper) | `build(deps)` |
@@ -162,14 +162,14 @@ a change of our own from a worktree of `origin/dev`: the version in every place 
 ## Peer ranges held open
 
 - **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and
-  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/package.json`'s `overrides` point those
+  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/lint/package.json`'s `overrides` point those
   three plugins' `eslint` at ours (`$eslint`), so `npm ci` resolves. Every rule the site's config turns on runs on 10;
   a few it leaves off (`react/jsx-equals-spacing`, `react/jsx-tag-spacing`, `react/jsx-curly-spacing`,
   `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
-  (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
+  (`web/lint/config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
   the overrides and that comment in the same pull request.
 - **TypeScript 7 in `web/`.** Next builds with the TypeScript 7 CLI. Its ESLint config still
-  loads the TypeScript 6 compiler API through typescript-eslint. Keep eslint-config-next in the
-  `web/lint` workspace with that peer and keep ts-api-utils there via the root override. When
-  all three support the new API, move the ESLint config dependency and imports back to the
-  website and remove the workspace and override together.
+  loads the TypeScript 6 compiler API through typescript-eslint. `npm run lint` installs
+  the locked tools in `web/lint` so they resolve that API. When eslint-config-next,
+  typescript-eslint and ts-api-utils support the new API, move lint back into the website
+  package and remove its separate Dependabot directory.

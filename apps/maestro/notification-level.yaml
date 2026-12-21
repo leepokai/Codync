@@ -39,6 +39,14 @@ onFlowComplete:
 # The computer's level, from the bot list's filter button.
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Manage computers"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - scrollUntilVisible:
+          element: ".*Push notifications.*"
+          centerElement: true
+          timeout: 30000
 # The level picker shows only once notifications are allowed: launchApp's grant doesn't reach a fresh iOS 27 simulator,
 # so the row's own button asks and the system prompt is answered.
 - runFlow:
@@ -49,6 +57,13 @@ onFlowComplete:
       - tapOn:
           text: "Allow"
           optional: true
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Results you're waiting for, and what needs you"
+          timeout: 20000
 # A computer this phone hasn't picked a level for is at Important (on a build that can push).
 - runFlow:
     when:

@@ -143,7 +143,7 @@ export function AuthorLabel({ botId, name, from }: { botId?: string | null; name
 export function QuoteRow({ quote, className, jumps = false }: { quote: ReplyQuote; className?: string; jumps?: boolean }) {
   const tr = useTr()
   const jump = (from: HTMLElement) => analytics.track({ event: 'quote_opened', found: showMessage(from, quote.id) })
-  const style = className ?? 'bubble-quote tw:max-w-80 tw:mb-1 tw:select-none'
+  const style = className ?? 'bubble-quote tw:max-w-[min(100%,320px)] tw:mb-1 tw:select-none'
   const content = (
     <>
       <Icon name="text.bubble" size={12} color="var(--secondary)" />
@@ -274,7 +274,7 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false }: { ent
   return (
     <div className={`${messageStyle} agent`} title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
-      {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} className="bubble-quote tw:max-w-80 tw:mb-1 tw:select-none agent-quote tw:py-0 tw:px-2.5" jumps /> : null}
+      {entry.data.replyTo ? <QuoteRow quote={entry.data.replyTo} className="bubble-quote tw:max-w-[min(100%,320px)] tw:mb-1 tw:select-none agent-quote tw:py-0 tw:px-2.5" jumps /> : null}
       <div className={messageBodyStyle}>
         <Bubble
           className={!voiceNote && (entry.data.files?.length || entry.data.artifact) ? 'file-message' : `${bubbleStyle} agent`}

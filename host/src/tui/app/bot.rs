@@ -47,6 +47,7 @@ pub struct Bot {
     pub login_profile: Option<String>,
     pub cwd: String,
     pub managed_workspace: bool,
+    pub running_mode: Option<String>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -360,6 +361,7 @@ impl Bot {
             login_profile: v["loginProfile"].as_str().map(str::to_owned),
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
+            running_mode: v["runningMode"].as_str().map(str::to_owned),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]

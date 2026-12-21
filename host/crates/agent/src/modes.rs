@@ -191,6 +191,13 @@ impl Modes {
         rank(&mode.id).into_iter().chain(rank(&mode.name)).max().unwrap_or(UNKNOWN)
     }
 
+    /// The session's reported selection under the same id as the client's menu, including Auto.
+    pub fn current_catalog_id(&self) -> Option<String> {
+        let mode = self.by_id(self.current.as_deref()?)?;
+        (mode.id != CODEX_CUSTOM && (mode.id != AUTO || self.auto.as_deref() == Some(AUTO)))
+            .then(|| self.catalog_id(mode))
+    }
+
     /// The id clients list `mode` under: [`AUTO`] for the agent's Auto mode, its own id otherwise.
     fn catalog_id(&self, mode: &Mode) -> String {
         if self.auto.as_deref() == Some(mode.id.as_str()) { AUTO.to_owned() } else { mode.id.clone() }

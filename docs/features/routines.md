@@ -53,7 +53,7 @@ They reach only the bot's own routines, so every bot test-runs its own with
 `run_routine`, also when another bot asks it to (such as a
 [team manager](bot-collaboration.md#team-management)). A bot never
 runs another bot's routine: `run_routine` with an id that isn't its own fails
-with a hint to ask that bot with `message_bot` instead.
+with a hint to ask that bot with `send_message` to `bot:<id>` instead.
 The same setup guidance is in the `routines` server's instructions, which keep what
 holds across its tools; how each trigger, run and retry works is in the `save_routine`,
 `run_routine` and `routine_webhook` descriptions.
@@ -221,7 +221,7 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
 
 ### Runs and other bots
 
-A run may ask another bot with `message_bot` (it acts as its bot), as [every thread may](work.md#asking-another-bot), and the answer comes back to the run's thread,
+A run may ask another bot with `send_message` to `bot:<id>` (it acts as its bot), as [every thread may](work.md#asking-another-bot), and the answer comes back to the run's thread,
 not the bot's chat (`work::thread_reply`, analytics `run_replied`). While the run works, the answer reaches its next
 step; a run that ended without waiting for it (its last message was its result) is reopened in the same session by
 the answer, as a message to it reopens it, and what it comes to then is reported to the bot's chat

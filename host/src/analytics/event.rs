@@ -484,6 +484,7 @@ pub enum Event {
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
+    MessageRouted,
     WorkTold,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
@@ -990,6 +991,7 @@ impl Event {
             Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
+            Self::MessageRouted => "message_routed",
             Self::WorkTold => "work_told",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",

@@ -20,7 +20,9 @@ test("a thread's panel puts its buttons in the window's bar as a bot's chat does
     await page.locator('.roster-row', { hasText: name }).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     await expect(sidePanel(page)).toBeVisible()
-    const botBar = await barButtons(page)
+    // Full conversation covers bot history. Threads show their own steps in the transcript.
+    const panelButtons = ['Create template', 'Maximize panel', 'Split panel', 'Conversation details']
+    await expect.poll(() => barButtons(page)).toEqual(['Full conversation', ...panelButtons])
     await page.screenshot({ path: info.outputPath('bot-panel.png') })
 
     await openPage(page, 'Threads')
@@ -31,8 +33,7 @@ test("a thread's panel puts its buttons in the window's bar as a bot's chat does
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     const panel = sidePanel(page)
     await expect(panel).toBeVisible()
-    await expect.poll(() => barButtons(page)).toEqual(botBar)
-    expect(botBar).toEqual(['Create template', 'Maximize panel', 'Split panel', 'Conversation details'])
+    await expect.poll(() => barButtons(page)).toEqual(panelButtons)
     // The tabs row has the tabs and + only.
     const tabs = panel.locator('.panel-tabs').first()
     await expect(tabs.getByRole('button', { name: 'Open a view', exact: true })).toBeVisible()

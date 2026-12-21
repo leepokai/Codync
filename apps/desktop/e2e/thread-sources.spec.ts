@@ -8,7 +8,7 @@ useEnglish()
 
 // Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): an outside
 // app's message is a quote naming the app, with the level its turn was lowered to only when it was, and a question from a
-// thread the user started leaves a row in the bot's chat. host/tests/fixtures/work_agent.py with `modes` lists Claude's
+// delegated thread leaves a row in the bot's chat. host/tests/fixtures/work_agent.py with `modes` lists Claude's
 // modes, so the host can hold a Bypass thread's turn to Ask.
 
 const call = (mcpToken: string, name: string, args: unknown) => ({
@@ -70,7 +70,7 @@ test("an outside app's message is a quote that names the app, and says when its 
   }
 })
 
-test("a question from a thread the user started leaves a row in the bot's chat that opens their conversation", async () => {
+test("a question from a delegated thread leaves a row in the bot's chat that opens their conversation", async () => {
   test.setTimeout(90_000)
   const { browser, page } = await attach()
   const stamp = Date.now()
@@ -78,19 +78,22 @@ test("a question from a thread the user started leaves a row in the bot's chat t
   let botId: string | undefined
   try {
     botId = await bypassBot(page, name)
-    await openThread(page, botId, `CHATQ:Keep redirect ${stamp}?; Fix login`)
-    await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
-
+    await openThread(page, botId, `CHATQ:Private ${stamp}?; LOCAL_BUBBLE`)
+    await expect(page.getByText('Only here', { exact: true })).toBeVisible()
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: name }).click()
-    const row = page.locator('.transcript .conversation-capsule', { hasText: 'Asked by' })
-    await expect(row).toContainText(`CHATQ:Keep redirect ${stamp}?`)
+    const row = page.locator('.transcript .conversation-capsule')
+    await expect(row).toHaveCount(0)
+    await expect(page.locator('.transcript')).not.toContainText('Only here')
+    await api(page, 'send', { botId, text: `ADD Keep redirect ${stamp}|CHATQ:Keep redirect?;` })
+    await expect(row).toContainText('Handed out')
+    await expect(row).toContainText(`Keep redirect ${stamp}`)
     await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
     // There the question is the thread's, named by its bot and itself; that leads on to the thread.
-    const asker = page.locator('.details-panel .side-chat .author-label', { hasText: name }).locator('button.asking-thread')
-    await expect(asker).toContainText('From thread CHATQ:Keep redirect')
+    const asker = page.locator('.details-panel .side-chat button.asking-thread', { hasText: `Keep redirect ${stamp}` }).first()
+    await expect(asker).toContainText('From thread Keep redirect')
     await asker.click()
     await expect(page.locator('.work-thread-source', { hasText: 'From the chat' })).toBeVisible()
   } finally {

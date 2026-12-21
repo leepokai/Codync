@@ -1,3 +1,5 @@
+import { rosterRowStyle } from '../../styles/shared'
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
@@ -26,10 +28,10 @@ export function WorkflowPins({ store, onOpen }: {
   return (
     <>
       {rows.map(({ id, summary }) => (
-        <button
+        <Action
           key={id}
           type="button"
-          className="roster-row workflow-pin"
+          className={`${rosterRowStyle} workflow-pin tw:w-full`}
           onClick={() => onOpen(id)}
           onContextMenu={(event) => {
             event.preventDefault()
@@ -44,7 +46,7 @@ export function WorkflowPins({ store, onOpen }: {
               {summaryLine(summary) ? <Text size="callout" tone="secondary" truncate>{summaryLine(summary)}</Text> : null}
             </VStack>
           </HStack>
-        </button>
+        </Action>
       ))}
       <AnchoredMenu open={menu !== null} point={menu} items={items} onClose={() => setMenu(null)} />
     </>

@@ -1,55 +1,13 @@
-/* The reference uses lightly outlined circular actions, not bare toolbar glyphs. */
-.sidebar-header {
-  position: absolute;
-  z-index: 3;
-  inset: 0 0 auto;
-}
-.roster {
-  padding-top: 54px;
-  scroll-padding-top: 54px;
-  padding-bottom: 14px;
-  scroll-timeline: --roster block;
-}
 /* The list's top edge (`.scroll-edge`): one box from the window's top to 42px below the header (54px tall, as .roster's
    padding), so nothing changes where the header ends. It sits beside the header, not in it, so it isn't a window drag
    area over the list's first row; it comes in as the roster scrolls under the header and at rest stays off the first row. */
 .sidebar-edge {
-  position: absolute;
-  z-index: 2;
-  inset: 0 0 auto;
-  height: 96px;
   --edge-fill: var(--surface);
   --edge-solid: 38px;
-  opacity: 0;
   animation: edge-shown linear both;
   animation-timeline: --roster;
   animation-range: 0 24px;
 }
 .sidebar-header .sidebar-header-action {
   border-radius: 50% !important;
-  border: 1px solid var(--chrome-stroke);
-  color: var(--text);
-}
-.sidebar-header .sidebar-header-action:hover {
-  background: rgba(var(--text-rgb), 0.05);
-}
-
-/* The roster's computer summary and filter (ComputerFilterHeader). */
-.computer-filter {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid var(--chrome-stroke);
-  border-radius: 50%;
-  color: var(--text);
-  transition: background-color var(--hover);
-}
-.computer-filter:hover {
-  background: rgba(var(--text-rgb), 0.05);
-}
-/* Some computer is filtered out. */
-.computer-filter.on {
-  background: rgba(var(--text-rgb), 0.12);
 }

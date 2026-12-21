@@ -95,11 +95,10 @@ private let big = CGSize(width: 2000, height: 1600)
     let entry = Entry(id: "e", seq: 1, botId: "b", rev: 1, kind: "agent", turn: 1, data: EntryData(text: "Hi"), createdAt: 0, updatedAt: 0)
     let menu = MessageMenu(entry: entry, reactions: ReactionPick(emoji: [], chosen: [], toggle: { _ in }), actions: [
         MenuItem("Reply") { log.append("reply") },
-        MenuItem("Show what it did") { log.append("trace") },
     ])
     let copy = [MenuItem("Copy image") {}, MenuItem("Copy name") {}]
-    #expect(menu.items(copy: copy).map(\.title) == ["Copy image", "Copy name", "Reply", "Show what it did"])
-    #expect(menu.items(copy: menu.textCopy).map(\.title) == ["Copy", "Reply", "Show what it did"])
+    #expect(menu.items(copy: copy).map(\.title) == ["Copy image", "Copy name", "Reply"])
+    #expect(menu.items(copy: menu.textCopy).map(\.title) == ["Copy", "Reply"])
 
     let chosen = ReactionPick(emoji: ["👍"], chosen: ["👍"], toggle: { _ in })
     let inViewer = menu.inViewer(reactions: chosen) { log.append("close") }

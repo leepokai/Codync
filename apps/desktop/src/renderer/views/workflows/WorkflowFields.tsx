@@ -1,3 +1,5 @@
+import { workflowInputStyle } from '../../styles/shared'
+import { TextArea, ToggleAction } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
@@ -57,14 +59,14 @@ export function WorkflowFields({ node, readOnly, onChange }: { node: Node; readO
 
 function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { label: string; value: string; placeholder?: string; rows?: number; readOnly: boolean; onChange: (value: string) => void }) {
   const tr = useTr()
-  return <textarea className="workflow-input" aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+  return <TextArea className={workflowInputStyle} aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {
   return (
     <HStack gap={6}>
       {NOTE_TONES.map((tone) => (
-        <button key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} aria-pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
+        <ToggleAction key={tone} type="button" className={`workflow-swatch tw:w-4.5 tw:h-4.5 tw:rounded-full tw:[&.on]:[box-shadow:0_0_0_2px_var(--text)] tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
       ))}
     </HStack>
   )
@@ -230,13 +232,13 @@ function AgentFields({ node, readOnly, patch }: { node: Node; readOnly: boolean;
   return (
     <VStack gap={8}>
       <Area label="Task" rows={2} placeholder="Tell the assistant what to do" value={fieldString(node.fields, 'task')} readOnly={readOnly} onChange={(task) => patch({ task })} />
-      <HStack className="workflow-agent-row" gap={6} shrink>
+      <HStack className="workflow-agent-row tw:w-full tw:min-w-0 tw:[&_.choice-picker]:[flex:1_1_auto] tw:[&_.choice-picker]:w-auto tw:[&_.choice-picker]:min-w-0 tw:[&_.choice-picker]:min-h-8 tw:[&_.choice-picker]:max-w-full tw:[&_.choice-picker]:overflow-hidden tw:[&_.choice-picker_>_:not(.choice-label)]:flex-none" gap={6} shrink>
         <ChoicePicker
           selection={botId}
           options={bots.map((item) => ({ id: item.id, label: item.name, leading: <BotAvatar bot={item} size={16} animated={false} /> }))}
           onChange={(id) => patch({ botId: id })}
         />
-        {model ? <Text className="workflow-model" size="caption" truncate title={model}>{model}</Text> : null}
+        {model ? <Text className="workflow-model tw:[flex:0_1_auto] tw:[max-width:42%] tw:min-w-0 tw:h-8 tw:m-0 tw:py-0 tw:px-2.5 tw:rounded-full tw:bg-surface tw:[line-height:32px]" size="caption" truncate title={model}>{model}</Text> : null}
       </HStack>
       {!bot ? <Text size="caption" tone="secondary">{tr('Choose a bot')}</Text> : null}
     </VStack>

@@ -303,7 +303,6 @@ pub(crate) fn chat_tools() -> Value {
         list.push(crate::chat::skills::tool());
         list.extend(crate::dev_servers::tools());
         list.extend(crate::chat::work::tools());
-        list.push(crate::chat::work::ask_chat::tool());
         list.extend(crate::chat::work::plan::tools::tools());
     }
     tools
@@ -394,7 +393,7 @@ fn read_cursor(result: &Value) -> Option<String> {
 /// The network server's answer to an agent the host runs for a bot (`BOT_ENV` set): nothing.
 fn refuse_bot(bot: Option<std::ffi::OsString>) -> Option<Value> {
     bot.map(|_| {
-        let text = "You are a Codync bot: message others with your team tools (list_bots, message_bot).";
+        let text = "You are a Codync bot: message others with your team tools (list_bots, chat.send_message).";
         json!({"content": [{"type": "text", "text": text}], "isError": true})
     })
 }
@@ -663,22 +662,26 @@ pub(crate) mod tests {
             .filter_map(|t| t["name"].as_str().map(str::to_owned))
             .collect();
         // One list for every chat, a plan thread's too, so a session forked from another lists what that one does.
-        for kept in ["request_decision", "send_file", "publish_artifact", "start_dev_server", "ask_chat", "save_plan"] {
+        for kept in
+            ["request_decision", "send_file", "publish_artifact", "start_dev_server", "send_message", "save_plan"]
+        {
             assert!(names.iter().any(|n| n == kept), "{kept} missing from {names:?}");
         }
-        for gone in ["send_message", "react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
+        for gone in ["react", "save_skill", "add_task", "set_name", "set_fallbacks"] {
             assert!(thread_may(ChatOf::Bot, gone), "the chat calls {gone}");
             assert!(!thread_may(ChatOf::Thread, gone), "a thread calls {gone}");
             assert!(!thread_may(ChatOf::Plan, gone), "a plan thread calls {gone}");
         }
-        assert!(thread_may(ChatOf::Thread, "ask_chat"));
+        assert!(thread_may(ChatOf::Thread, "send_message"));
+        assert!(!thread_may(ChatOf::Plan, "send_message"));
+        assert!(!names.iter().any(|n| matches!(n.as_str(), "ask_chat" | "tell_thread")));
         assert!(!thread_may(ChatOf::Bot, "save_plan"), "a plan thread's tool, refused elsewhere");
         assert!(thread_may(ChatOf::Plan, "save_plan"));
         assert_eq!(ChatOf::of("groupchat-g.b"), ChatOf::Group);
         // A thread's side session acts for no box and doesn't talk as the thread itself (its reply there is its
         // answer).
         assert_eq!(ChatOf::of("groupchat-g.thread-1"), ChatOf::ThreadSide);
-        for gone in ["add_task", "steer_task", "tell_thread", "send_message", "ask_chat", "work_status"] {
+        for gone in ["add_task", "steer_task", "tell_thread", "work_status"] {
             assert!(!thread_may(ChatOf::ThreadSide, gone), "a thread's side session calls {gone}");
         }
         assert!(!thread_may(ChatOf::Group, crate::chat::work::plan::tools::OPEN));

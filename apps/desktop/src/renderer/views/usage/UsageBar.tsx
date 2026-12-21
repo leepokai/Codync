@@ -1,5 +1,4 @@
 import { ProgressBar } from '../../components/Controls'
-import './usage.css'
 
 /** A capsule filled to `percent`: the provider's tint below 70%, then amber, red from 90%. */
 export function UsageBar({ percent, tint }: { percent: number; tint: string }) {

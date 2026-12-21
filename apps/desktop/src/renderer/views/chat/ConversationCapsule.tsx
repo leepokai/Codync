@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, type ReactNode } from 'react'
 import { levelOf } from '@shared/agent-mode'
 import { fill } from '@shared/fill'
@@ -13,6 +14,12 @@ import { useStore } from '../../store/context'
 import { OpenConversation } from './DetailsPanel'
 import { capsule } from './conversation-state'
 
+const conversationCapsuleStyle = [
+  'conversation-capsule tw:flex tw:items-center tw:gap-1.5 tw:max-w-full tw:h-7 tw:py-0 tw:px-2.5 tw:rounded-full',
+  'tw:bg-field tw:text-secondary tw:whitespace-nowrap tw:[&:hover:enabled]:[background:rgba(var(--text-rgb),_0.08)]',
+  'tw:[&.failed]:text-danger',
+].join(' ')
+
 /** A conversation in a chat or a thread that is one of its sides (`botId`), from the run of its notices there: who it
  * is with, the level held there and how it stands, never what was said. Opens it. What it settled on goes under it. */
 export function ConversationCapsule({ botId, entries }: { botId: string; entries: Entry[] }) {
@@ -25,9 +32,9 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   const other = conversation?.members.find((member) => member !== botId)
   const { label, place } = conversation?.conversation?.peer ?? {}
   return (
-    <VStack align="center" gap={6} className="conversation-settled">
-      <button
-        className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
+    <VStack align="center" gap={6} className="conversation-settled tw:max-w-full tw:my-0 tw:mx-auto tw:py-1.5 tw:px-0">
+      <Action
+        className={failed ? `press ${conversationCapsuleStyle} failed` : `press ${conversationCapsuleStyle}`}
         title={tr('Open conversation')}
         disabled={!conversation}
         onClick={() => {
@@ -42,13 +49,13 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
         {place ? <Text size="footnote" tone="secondary">{fill(tr('on {computer}'), { computer: place })}</Text> : null}
         {app ? <Text size="footnote" tone="secondary">· {app}</Text> : null}
         {working ? (
-          <span className="conversation-orb" role="img" aria-label={tr('Working')} title={tr('Working')}><ThinkingOrb size={13} color="var(--secondary)" /></span>
+          <span className="conversation-orb tw:flex tw:flex-none" role="img" aria-label={tr('Working')} title={tr('Working')}><ThinkingOrb size={13} color="var(--secondary)" /></span>
         ) : state ? <Text size="footnote" tone={attention ? 'attention' : failed ? 'danger' : 'secondary'}>· {tr(state)}</Text> : null}
-        {attention ? <span className="conversation-orb"><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
+        {attention ? <span className="conversation-orb tw:flex tw:flex-none"><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
         <LevelMark level={level} />
         {conversation ? <Icon name="chevron.right" size={10} color="var(--tertiary)" /> : null}
-      </button>
-      {conclusion ? <Text size="footnote" tone="secondary" className="conversation-conclusion">{conclusion.text}</Text> : null}
+      </Action>
+      {conclusion ? <Text size="footnote" tone="secondary" className="conversation-conclusion tw:max-w-130 tw:text-center tw:whitespace-pre-wrap tw:wrap-anywhere">{conclusion.text}</Text> : null}
       {conclusion && heldLevel(conclusion.level) ? <Text size="caption" tone="tertiary">{fill(tr('From {name}, at {level}'), { name: conclusion.from, level: tr(heldLevel(conclusion.level)!.label) })}</Text> : null}
     </VStack>
   )
@@ -58,8 +65,8 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const { name, members, conversation: talk } = conversation
   return (
-    <HStack as="span" gap={7} className="conversation-header">
-      <HStack as="span" gap={0} className="conversation-pair">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
+    <HStack as="span" gap={7} className="conversation-header tw:min-w-0">
+      <HStack as="span" gap={0} className="conversation-pair tw:flex-none">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
       <Text size="body" weight="medium" tone="text" truncate>{name}</Text>
       <LevelMark level={talk?.level ?? null} />
     </HStack>
@@ -79,9 +86,9 @@ export function HeldCaption({ conversation, home }: { conversation: Bot; home?: 
   const level = heldLevel(conversation.conversation?.level)
   if (!level) return null
   return (
-    <HStack justify="center" gap={4} className="conversation-held">
+    <HStack justify="center" gap={4} className="conversation-held tw:[padding:4px_0_6px]">
       <Text size="caption" tone="tertiary">{fill(tr('You type at {level} here too'), { level: tr(level.label) })}</Text>
-      {home ? <button className="press" onClick={home}><Text size="caption" tone="secondary">· {tr('Private chat')} ›</Text></button> : null}
+      {home ? <Action className="press" onClick={home}><Text size="caption" tone="secondary">· {tr('Private chat')} ›</Text></Action> : null}
     </HStack>
   )
 }
@@ -101,9 +108,26 @@ function LevelMark({ level }: { level: string | null }) {
   const shown = levelOf(level)
   if (!shown) return null
   return (
-    <HStack as="span" gap={3} className="conversation-level">
+    <HStack as="span" gap={3} className="conversation-level tw:flex-none">
       <Icon name={shown.icon} size={11} color="var(--secondary)" />
       <Text size="footnote" weight="medium" tone="secondary">{tr(shown.label)}</Text>
     </HStack>
   )
+}
+
+/** Both sides' reports stay at the end of the exchange they cover. */
+export function RoundReports({ entry }: { entry: Entry }) {
+  const tr = useTr()
+  return entry.data.reports?.map(report => (
+    <VStack key={report.home + report.through} gap={8} className="round-report tw:w-full tw:py-3.5 tw:px-4 tw:my-2 tw:[border-radius:var(--radius-l)] tw:bg-field tw:wrap-anywhere">
+      <HStack gap={8}>
+        <Icon name="checkmark.circle" size={16} />
+        <Text size="subheadline" weight="semibold">{tr('Conclusion')} → {report.to}</Text>
+        <LevelMark level={report.level ?? null} />
+      </HStack>
+      {report.text.trim() === entry.data.text?.trim()
+        ? <Text size="footnote" tone="secondary">↑ {tr('Same as the message above')}</Text>
+        : <Text size="body" className="report-text tw:whitespace-pre-wrap">{report.text}</Text>}
+    </VStack>
+  ))
 }

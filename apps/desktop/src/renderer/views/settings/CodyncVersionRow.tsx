@@ -20,9 +20,9 @@ export function CodyncVersionRow({ store }: { store: BotStore }) {
   const line = store.hostVersionLine(Math.max(now, Date.now()))
   if (!line) return null
   return (
-    <div className="settings-row settings-appear">
+    <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
       <Icon name="arrow.down.circle" size={13} color="var(--secondary)" />
-      <VStack grow className="settings-stack">
+      <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
         <Text>Codync <Text tone="secondary" tabular>{line.version}</Text></Text>
         {line.detail.length > 0 ? (
           <Text size="caption" tone={line.warns ? 'attention' : 'secondary'}>{line.detail.map((sentence) => tr(sentence)).join(' ')}</Text>

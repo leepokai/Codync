@@ -177,7 +177,7 @@ def verify_routine_tools():
         assert len(listed) == 1 and listed[0]["name"] == "Edited through MCP"
         # A routine that isn't this bot's doesn't run: the error says to ask its bot.
         foreign = rpc("tools/call", {"name": "run_routine", "arguments": {"id": "another-bots-routine"}})
-        assert foreign.get("isError") and "message_bot" in foreign["content"][0]["text"], foreign
+        assert foreign.get("isError") and "send_message" in foreign["content"][0]["text"], foreign
         # A progress note is replaced whole; one with planted text is refused and the saved one stays.
         assert call("read_progress", {"id": identifier_value})["progress"] is None
         call("save_progress", {"id": identifier_value, "content": "Handled up to #40"})

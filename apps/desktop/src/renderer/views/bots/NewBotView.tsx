@@ -1,3 +1,5 @@
+import { createFooterStyle, fieldBoxStyle, swatchStyle } from '../../styles/shared'
+import { TextInput, ToggleAction } from '../../components/Primitives'
 import { useState, type ReactNode } from 'react'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
@@ -74,16 +76,16 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
       create={create}
     >
       {bots.length ? (
-        <HStack wrap justify="center" align="flex-start" gap={4} className="create-members">
+        <HStack wrap justify="center" align="flex-start" gap={4} className="create-members tw:w-full">
           {bots.map((bot) => {
             const on = members.includes(bot.id)
             return (
-              <button key={bot.id} className="press create-member" aria-pressed={on} onClick={() => toggle(bot.id)}>
-                <span className={`swatch ${on ? 'on' : ''}`}>
+              <ToggleAction key={bot.id} className="press create-member tw:flex tw:flex-col tw:items-center tw:gap-1 tw:w-17 tw:py-0.5 tw:px-0 tw:[transition:transform_var(--press)]" pressed={on} onClick={() => toggle(bot.id)}>
+                <span className={`${swatchStyle} ${on ? 'on' : ''}`}>
                   <BotAvatar bot={bot} size={44} animated={false} />
                 </span>
-                <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
-              </button>
+                <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name tw:max-w-full">{bot.name}</Text>
+              </ToggleAction>
             )
           })}
         </HStack>
@@ -125,12 +127,12 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
   }
 
   return (
-    <VStack className="create-sheet">
+    <VStack className="create-sheet tw:w-100">
       <ModalHeader title={tr(title)} />
-      <VStack align="center" gap={20} className="create-body scroll-edges">
+      <VStack align="center" gap={20} className="create-body tw:[flex:1_1_auto] tw:min-h-0 tw:overflow-y-auto tw:[padding:4px_24px_20px] scroll-edges">
         {preview}
-        <input
-          className="field-box create-name"
+        <TextInput
+          className={`${fieldBoxStyle} create-name tw:[&.field-box]:bg-field tw:[&.field-box]:text-center tw:[&.field-box]:[font-size:var(--text-title3)] tw:[&.field-box]:py-2.5 tw:[&.field-box]:px-3`}
           autoFocus
           value={name}
           placeholder={tr(placeholder)}
@@ -143,7 +145,7 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
         {children}
         {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
       </VStack>
-      <HStack gap={8} className="create-footer">
+      <HStack gap={8} className={createFooterStyle}>
         {computer ? (
           <HStack gap={8} shrink>
             <Text tone="secondary">{tr(`On`)}</Text>

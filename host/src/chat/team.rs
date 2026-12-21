@@ -48,11 +48,11 @@ const STOPPED: &str = "Stopped by the user before finishing. Partial work may ha
 pub const INSTRUCTIONS: &str = "Use list_bots to find the user's other Codync bots: on this computer and, when it is \
 in a network, on the user's other computers (their ids are name@computer). When you don't know who can help, search \
 with list_bots' query before listing everyone. \
-Use message_bot when the user requests another bot's help or its specialty is useful. It returns as soon as \
+Use chat.send_message to bot:<id> when the user requests another bot's help or its specialty is useful. It returns as soon as \
 the request is queued, in your conversation with that bot (the user can read it and write there), and its reply \
 comes back to you later as a new turn where you asked: don't wait or poll for it. Finish your turn (tell the user \
 what you asked for) or go on with other work. Message several bots to have them work in parallel. To answer a \
-request sent to you, call message_bot with replyTo its id. In a group chat the user made, @-mention the room's \
+request sent to you, call chat.send_message with replyTo its id. In a group chat the user made, @-mention the room's \
 members instead. Provide a self-contained request: the recipient has its own \
 conversation, working directory, tools and permissions, not your context. Coordinate file ownership before \
 asking for edits in a shared project. Native subagents are managed by your own harness; these tools are for \
@@ -79,21 +79,6 @@ pub fn tools() -> Value {
             // these without their schema ("botId is required").
             "_meta": {"anthropic/alwaysLoad": true},
         },
-        {
-            "name": "message_bot",
-            "description": "Send a self-contained request to another Codync bot and return as soon as it is queued, or answer one it sent you (replyTo). A request appears in your two bots' conversation, which the user can read and write in. The recipient works with its own tools, folder and permissions; its reply (or why it couldn't finish) comes back to you later as a new turn where you asked, with replies that arrive while you are busy taken together. Don't wait or poll for it. In a conversation, anything you send its other side counts as your reply to its open request. Each message starts a turn on the other side: ask only what you can't go on without, in one message, and send no thanks, acknowledgements or progress notes. A brake the user turned on (requests waiting to start, rounds of a chain) can refuse one: then tell the user where things stand. Stopping you does not cancel accepted requests; stopping the conversation does, and you hear so. After a host restart a request that hadn't started is sent again, and one that was running comes back as failed unless its threads still run (check its partial work before asking again); a request to a coding agent's session (it reads its mail itself) isn't sent again: it ends, the letter stays in that session's inbox, and an answer after the restart reaches you as a new request.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "botId": {"type": "string", "description": "Recipient ID from list_bots (name@computer for a bot on another computer)."},
-                    "message": {"type": "string", "description": "The request, relevant context, file paths and expected result."},
-                    "replyTo": {"type": "string", "description": "The id of the request you are answering."},
-                },
-                "required": ["botId", "message"],
-            },
-            "annotations": {"readOnlyHint": false, "idempotentHint": false},
-            "_meta": {"anthropic/alwaysLoad": true},
-        }
     ])
 }
 
@@ -149,7 +134,8 @@ impl BotRequest {
     /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
     /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
     pub fn complete(mut self, text: &str, shown: bool, held: Access) {
-        self.lifetime.end(&End::Replied { text, shown, held }, "reply");
+        let answer = conclusion::outward(text);
+        self.lifetime.end(&End::Replied { text: &answer, shown, held }, "reply");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {
@@ -234,10 +220,10 @@ impl BotReply {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
         match (self.via, &self.outcome) {
             (Via::MessageBot, Ok(text)) => {
-                format!("{name} replied to your message_bot request {id} (\"{quote}\"):\n\n{text}")
+                format!("{name} replied to your send_message request {id} (\"{quote}\"):\n\n{text}")
             }
             (Via::MessageBot, Err(detail)) => {
-                format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}")
+                format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")
             }
             (Via::TellThread, Ok(text)) => format!("{name} answered your message (\"{quote}\"):\n\n{text}"),
             (Via::TellThread, Err(detail)) => format!("{name} couldn't answer your message (\"{quote}\"): {detail}"),
@@ -251,11 +237,11 @@ impl BotReply {
         match &self.outcome {
             Ok(text) => reply
                 .attr("outcome", Outcome::Replied)
-                .data(&format!("{name} replied to your message_bot request {id} (\"{quote}\"):"))
+                .data(&format!("{name} replied to your send_message request {id} (\"{quote}\"):"))
                 .data(text),
             Err(detail) => reply
                 .attr("outcome", Outcome::Failed)
-                .data(&format!("{name} couldn't finish your message_bot request {id} (\"{quote}\"): {detail}")),
+                .data(&format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")),
         }
         .to_string()
     }
@@ -283,7 +269,7 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
         return;
     }
     // A sibling's answer is the thread's alone: one it can't take any more (stopped) goes nowhere else.
-    if reply.via == Via::TellThread {
+    if reply.via == Via::TellThread && asker.is_some() {
         relayed(hub, &[reply], &[]);
         return;
     }
@@ -442,11 +428,17 @@ impl MessageLifetime {
         }
     }
 
+    // Only the coordinator can address its own ended thread. Unlike a peer request
+    // this belongs to the conversation, independently of any subsequent task.
+    fn query(&self) -> bool {
+        self.via == Via::TellThread && matches!(self.back, Back::Local { asker: None, .. })
+    }
+
     /// Keeps the request open for `target`, which takes it up in `conversation`.
     fn deliver(mut self, target: &str, conversation: &str, lead: String) -> Result<()> {
         let hub = self.hub.clone();
         // Its conversation chat is a side of the bot: one whose own actor has gone takes nothing on.
-        if hub.offer_cmd(target, Cmd::DreamRecount).is_err() {
+        if !self.query() && hub.offer_cmd(target, Cmd::DreamRecount).is_err() {
             bail!("{target} isn't running");
         }
         self.admitted = true;
@@ -632,7 +624,7 @@ fn request_prompt(who: &str, to: &str, handle: &str, id: &str, access: Access, m
     // Under a ceiling no task can be added (`Ceilings::check_tool`).
     let longer = if access.is_ceiling() { "" } else { " For longer work, add_task: its report comes back here." };
     let answer = format!(
-        "Answer with message_bot (botId \"{handle}\", replyTo \"{id}\", your answer in message): only that reaches \
+        "Answer with send_message (to \"bot:{handle}\", replyTo \"{id}\", your answer in text): only that reaches \
          {to} while you work on it, so ask what you need that way too. Other things you say here stay in this \
          conversation, which the user reads.{longer} If you end your turn without answering and nothing you started is \
          still running, your final message is sent as the reply."
@@ -696,6 +688,9 @@ pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args
         if let Some(id) = conversation::answers(hub, from, turn, to, args["replyTo"].as_str())? {
             return reply(hub, &id, turn, message);
         }
+    }
+    if crate::store::is_thread_side_id(turn) && name == "message_bot" {
+        bail!("only answer the open request in this conversation");
     }
     match name {
         "list_bots" => {
@@ -880,7 +875,11 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
     // From a thread, the reply goes back to it, and it waits for it.
     let asker = thread_reply::asking(hub, turn);
     if source.id == to {
-        bail!(if asker.is_some() { "that is your own bot: use ask_chat" } else { "a bot cannot message itself" });
+        bail!(if asker.is_some() {
+            "that is your own bot: only delegated work can ask its coordinator"
+        } else {
+            "a bot cannot message itself"
+        });
     }
     let by = app_of(hub, turn);
     let target = recipient_bot(hub, to)?;
@@ -936,6 +935,42 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",
     }))
+}
+
+fn query_prompt(text: &str) -> String {
+    Element::new(Tag::ThreadMessage)
+        .data("Your coordinator asks about your finished work. Answer from the context here. Do not perform new work or contact the original thread. Your conclusion stays in conversation history only. If more work is necessary, tell the coordinator to resume it explicitly.")
+        .data(text).to_string()
+}
+
+/// A question is a local conversation request. Only the side actor runs. Its
+/// answer goes through the asking side, whose conclusion is the one home turn.
+pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, text: &str) -> Result<String> {
+    let owner = visible_bot(hub, target.owner())?;
+    anyhow::ensure!(
+        target.in_box() && !target.plan && !owner.plain && crate::chat::work::chat_owner(hub, caller) == owner.id,
+        "not an owned work thread"
+    );
+    let talk = conversation::between(hub, &owner, Side::Bot(target), Access::Allow)?;
+    let origin = crate::chat::group::chats::answering(hub, caller).map_or(talk.id.clone(), |g| g.id);
+    let hops = reserve(hub, &owner, caller, None)?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let back = Back::Local { sender: owner.id.clone(), origin: Some(origin.clone()), asker: None };
+    let mut lifetime =
+        MessageLifetime::new(hub, &id, text, back, &crate::chat::work::side_name(&hub.store, target), hops);
+    lifetime.via = Via::TellThread;
+    let new = conversation::New {
+        id: &id,
+        from: Side::Bot(&owner),
+        to: Side::Bot(target),
+        text,
+        hops,
+        origin: Some(&origin),
+        asker: None,
+    };
+    lifetime.entry = Some(conversation::open(hub, &talk.id, &new)?);
+    lifetime.deliver(&target.id, &talk.id, query_prompt(text))?;
+    Ok(id)
 }
 
 /// What a thread tells a sibling (`tell_thread`), once `work::peer` checked the rules.

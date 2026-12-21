@@ -27,6 +27,10 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*ANSWER ${output.answer}.*"
     timeout: 15000
+- extendedWaitUntil:
+    visible: ".*Conclusion → .*"
+    timeout: 20000
+- takeScreenshot: conversation-report
 - tapOn: "Ask everyone.*"
 - inputText: "anything else?"
 # Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is

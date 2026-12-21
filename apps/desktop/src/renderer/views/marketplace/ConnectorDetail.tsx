@@ -1,3 +1,4 @@
+import { connectorActionStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, ChoiceList, Reveal, Spinner } from '../../components/Controls'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
@@ -135,7 +136,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
   const [head, detail] = statusLines({ status, busy, option, title: item.title, host: store.hostName, tr })
   const blocked = connectBlocked(status, option, values, settingUp, installed)
   return (
-    <SheetPage className="connector-detail">
+    <SheetPage className="connector-detail tw:[&_.card-form]:flex-1 tw:[&_.card-form]:min-h-0">
       <ModalHeader title="" />
       <CardForm>
         <ConnectorHero item={item} />
@@ -168,7 +169,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
           </VStack>
         </Reveal>
       </CardForm>
-      <HStack justify="center" className="connector-action">
+      <HStack justify="center" className={connectorActionStyle}>
         {disconnects ? (
           <Button kind="secondary" disabled={busy !== null} onClick={() => setDisconnecting(true)}>Disconnect</Button>
         ) : (
@@ -188,10 +189,10 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
 
 function ConnectorHero({ item }: { item: MarketConnector }) {
   return (
-    <VStack align="center" gap={8} className="connector-hero">
+    <VStack align="center" gap={8} className="connector-hero tw:[padding:4px_16px_0] tw:text-center">
       <ServiceLogo website={item.website} name={item.title} registryName={item.name} size={72} />
       <Text as="h2" size="title2" weight="semibold" tone="text">{item.title}</Text>
-      {item.description ? <Text tone="secondary" lines={4} className="connector-hero-text">{item.description}</Text> : null}
+      {item.description ? <Text tone="secondary" lines={4} className="connector-hero-text tw:max-w-100">{item.description}</Text> : null}
       {item.website && URL.canParse(item.website) ? <WebLink title={item.website} url={item.website} className="small truncate" /> : null}
     </VStack>
   )

@@ -1,3 +1,5 @@
+import { SeekBar } from '../../components/Choices'
+import { Action, CardAction } from '../../components/Primitives'
 import { useState } from 'react'
 import { showsAsImage, type Entry, type SharedFile } from '@shared/models'
 import { useStore } from '../../store/context'
@@ -35,13 +37,13 @@ export function VoiceNotePlayer({ entry, file, menu }: { entry: Entry; file: Sha
   const { snapshot, toggle, seek } = useSharedAudio(file, entry.id)
   const stop = useFileStop(entry, file, menu, snapshot, toggle, seek)
   return <>
-    <div className="voice-note" {...stop.props} aria-label={`${tr('Voice note')}, ${stop.detail}`}>
+    <CardAction className="voice-note tw:min-w-55 tw:mb-2 tw:[border-radius:var(--radius-m)] tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:2px] tw:[&_.file-card-play]:[width:21px] tw:[&_.file-card-play]:h-6 tw:[&_.file-card-play_>_button]:[margin:-6px_-7.5px] tw:[&_.file-card-progress]:flex-1 tw:[&_.file-card-progress]:min-w-0 tw:[&_.file-card-progress]:m-0 tw:[&_.file-card-detail]:tabular-nums" {...stop.props} aria-label={`${tr('Voice note')}, ${stop.detail}`}>
       <HStack gap={10} aria-hidden>
         <AudioIcon snapshot={snapshot} toggle={toggle} />
         <AudioProgress snapshot={snapshot} seek={seek} />
-        <Text as="div" size="caption2" tone={stop.failed ? 'danger' : 'secondary'} className="file-card-detail">{stop.detail}</Text>
+        <Text as="div" size="caption2" tone={stop.failed ? 'danger' : 'secondary'} className="file-card-detail tw:wrap-anywhere">{stop.detail}</Text>
       </HStack>
-    </div>
+    </CardAction>
     {stop.overlays}
   </>
 }
@@ -57,24 +59,24 @@ function FileCard({ entry, file, menu, audio, toggle, seek, icon }: {
 }) {
   const stop = useFileStop(entry, file, menu, audio, toggle, seek)
   return <>
-    <div className="file-card" {...stop.props} aria-label={`${file.name}, ${stop.detail}`}>
+    <CardAction className="file-card tw:p-3.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-l)] tw:max-w-95 tw:focus-visible:[outline:2px_solid_var(--secondary)] tw:focus-visible:[outline-offset:2px]" {...stop.props} aria-label={`${file.name}, ${stop.detail}`}>
       <VStack gap={12} aria-hidden>
-        {showsAsImage(file) ? <ImageContextMenu source={stop.image} menu={menu} className="file-card-image-menu">
-          <button className="file-card-image" tabIndex={-1} onClick={stop.view}>
+        {showsAsImage(file) ? <ImageContextMenu source={stop.image} menu={menu} className="file-card-image-menu tw:flex tw:self-start">
+          <Action className="file-card-image tw:flex tw:self-start tw:[border-radius:var(--radius-m)] tw:overflow-hidden" tabIndex={-1} onClick={stop.view}>
             <AttachmentImage source={stop.image} fit="thumbnail" />
-          </button>
+          </Action>
         </ImageContextMenu> : null}
         <HStack gap={12}>
           {icon ?? <Icon name={attachmentSymbol(file.name)} size={24} color="var(--secondary)" />}
           <VStack grow>
             <Text as="div" size="subheadline" weight="semibold" truncate title={file.name}>{file.name}</Text>
-            <Text as="div" size="caption2" tone={stop.failed ? 'danger' : 'secondary'} className="file-card-detail">{stop.detail}</Text>
+            <Text as="div" size="caption2" tone={stop.failed ? 'danger' : 'secondary'} className="file-card-detail tw:wrap-anywhere">{stop.detail}</Text>
             {audio && seek ? <AudioProgress snapshot={audio} seek={seek} /> : null}
           </VStack>
           <IconButtonBase title={downloadAction(stop.state)} icon={stop.busy ? 'xmark' : 'arrow.down.to.line'} size={36} tabIndex={-1} onClick={stop.download} />
         </HStack>
       </VStack>
-    </div>
+    </CardAction>
     {stop.overlays}
   </>
 }
@@ -93,13 +95,12 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
   const preview = file.preview ? () => setPreviewing(true) : undefined
   const download = () => store.fileDownloads.toggle(store.client, entry.id, file)
   const actions = () => cardActions({ state, audio, toggle, view: showsAsImage(file) ? view : undefined, preview, download })
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.target !== e.currentTarget) return
     const action = cardKeyAction(e, menu.open, seek ? audio : undefined)
     if (!action) return
     e.preventDefault()
     if (action.kind === 'seek') seek?.(action.seconds)
-    else if (action.kind === 'first') actions()[0].action?.()
     else {
       const { left, bottom } = e.currentTarget.getBoundingClientRect()
       menu.openAt({ x: left, y: bottom })
@@ -114,9 +115,7 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
     view,
     download,
     props: {
-      role: 'button',
-      tabIndex: 0,
-      onClick: (e: React.MouseEvent) => clickRunsFirstAction(e.target as Element) && actions()[0].action?.(),
+      onClick: (e: React.MouseEvent) => !menu.open && clickRunsFirstAction(e.target as Element) && actions()[0].action?.(),
       onKeyDown,
       onContextMenu: menu.onContextMenu,
     },
@@ -129,7 +128,7 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
         close={() => setViewing(false)}
         menu={message}
         actions={<ViewerDownloadButton entry={entry} file={file} />}
-        note={state ? <Text as="div" size="caption2" tone={state.kind === 'failed' ? 'danger' : 'secondary'} role={state.kind === 'failed' ? 'alert' : 'status'} className="attachment-viewer-note">{downloadDetail(state, file)}</Text> : undefined}
+        note={state ? <Text as="div" size="caption2" tone={state.kind === 'failed' ? 'danger' : 'secondary'} role={state.kind === 'failed' ? 'alert' : 'status'} className="attachment-viewer-note tw:py-0 tw:px-4 tw:wrap-anywhere">{downloadDetail(state, file)}</Text> : undefined}
       />
     </>,
   }
@@ -155,7 +154,7 @@ function ViewerDownloadButton({ entry, file }: { entry: Entry; file: SharedFile 
 
 /** The play/pause button, or the spinner while the sound comes over, in the file icon's 24 px slot. */
 function AudioIcon({ snapshot, toggle }: { snapshot: AudioSnapshot; toggle: () => void }) {
-  return <div className="file-card-play">
+  return <div className="file-card-play tw:w-6 tw:h-9 tw:grid tw:[place-items:center] tw:[&_>_button]:[margin:0_-6px]">
     {snapshot.phase === 'loading'
       ? <Spinner size={18} />
       : <IconButtonBase title={snapshot.phase === 'playing' ? 'Pause' : 'Play'} icon={snapshot.phase === 'playing' ? 'pause.circle' : 'play.circle'} size={36} tabIndex={-1} onClick={toggle} />}
@@ -164,8 +163,7 @@ function AudioIcon({ snapshot, toggle }: { snapshot: AudioSnapshot; toggle: () =
 
 /** The bar beside or under the caption: how much of a loaded voice note has played; click or drag it to move there. */
 function AudioProgress({ snapshot, seek }: { snapshot: AudioSnapshot; seek: (seconds: number) => void }) {
+  const tr = useTr()
   if (snapshot.duration <= 0) return null
-  return <input type="range" className="file-card-progress" tabIndex={-1} min={0} max={snapshot.duration} step="any"
-    value={snapshot.elapsed} style={{ '--played': snapshot.elapsed / snapshot.duration } as React.CSSProperties}
-    onChange={(e) => seek(Number(e.target.value))} />
+  return <SeekBar value={snapshot.elapsed} max={snapshot.duration} label={tr('Voice note')} onChange={seek} />
 }

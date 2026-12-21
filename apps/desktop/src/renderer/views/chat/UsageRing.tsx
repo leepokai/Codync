@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot } from '@shared/models'
 import { contextLine, planLine, type PlanRing, type WorkTask } from '@shared/work'
@@ -21,8 +22,8 @@ export function UsageRing({ bot, task, plan }: { bot: Bot; task: WorkTask; plan:
   const title = lines.filter((l) => l !== null).join('\n')
   return (
     <>
-      <button
-        className="usage-ring"
+      <Action
+        className="usage-ring tw:flex-none tw:inline-flex tw:items-center tw:gap-1 tw:[padding:2px_6px_2px_4px] tw:[border-radius:var(--radius-s)] tw:text-text tw:[transition:background-color_var(--hover)] tw:hover:[background:var(--bubble-agent)] tw:[&_svg]:[transform:rotate(-90deg)]"
         data-level={plan.level}
         data-out-of-date={plan.outOfDate}
         title={title}
@@ -32,11 +33,11 @@ export function UsageRing({ bot, task, plan }: { bot: Bot; task: WorkTask; plan:
         onClick={() => setOpen(true)}
       >
         <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden>
-          <circle className="usage-ring-track" cx={9} cy={9} r={RADIUS} />
-          <circle className="usage-ring-fill" cx={9} cy={9} r={RADIUS} strokeDasharray={`${(CIRCUMFERENCE * plan.percent) / 100} ${CIRCUMFERENCE}`} />
+          <circle className="usage-ring-track tw:[fill:none] tw:[stroke-width:2] tw:[stroke:var(--accent-dim)]" cx={9} cy={9} r={RADIUS} />
+          <circle className="usage-ring-fill tw:[fill:none] tw:[stroke-width:2] tw:[stroke:currentColor] tw:[stroke-linecap:round] tw:[transition:stroke-dasharray_var(--hover)]" cx={9} cy={9} r={RADIUS} strokeDasharray={`${(CIRCUMFERENCE * plan.percent) / 100} ${CIRCUMFERENCE}`} />
         </svg>
-        <span className="usage-ring-percent">{plan.percent}</span>
-      </button>
+        <span className="usage-ring-percent tw:[font-size:11px] tw:font-semibold tw:tabular-nums">{plan.percent}</span>
+      </Action>
       <Sheet open={open} onClose={() => setOpen(false)} width={460} maxHeight={560} dismissOnDim>
         {open ? <ThreadUsage bot={bot} task={task} /> : null}
       </Sheet>

@@ -171,9 +171,21 @@ impl Store {
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
+        let updated = Self::write_entries_kv(&tx, entries, delete, set, put)?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    pub(super) fn write_entries_kv(
+        tx: &rusqlite::Transaction<'_>,
+        entries: &[(String, Value)],
+        delete: &[String],
+        set: &[(String, String)],
+        put: &[super::Put],
+    ) -> Result<Vec<Entry>> {
         let mut updated = Vec::with_capacity(entries.len());
         for (id, data) in entries {
-            let rev = next_rev(&tx)?;
+            let rev = next_rev(tx)?;
             tx.execute(
                 "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4 WHERE id = ?1",
                 params![id, rev, data.to_string(), now_ms()],
@@ -189,9 +201,8 @@ impl Store {
             tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         }
         for row in put {
-            row.apply(&tx)?;
+            row.apply(tx)?;
         }
-        tx.commit()?;
         Ok(updated)
     }
 
@@ -544,14 +555,19 @@ impl Store {
 
     /// Chat-visible messages (the user's, final replies) in `lane` after `after_seq`, oldest first.
     pub fn messages_after(&self, lane: &Lane, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
+        self.messages_through(lane, after_seq, i64::MAX, limit)
+    }
+
+    /// Like `messages_after`, bounded at the last entry of a particular round.
+    pub fn messages_through(&self, lane: &Lane, after_seq: i64, through: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq <= ?4 AND {NOT_REMOVED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
              ORDER BY seq DESC LIMIT ?3"
         ))?;
         let mut rows: Vec<Entry> =
-            st.query_map(params![lane.chat, after_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
+            st.query_map(params![lane.chat, after_seq, limit, through], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
     }

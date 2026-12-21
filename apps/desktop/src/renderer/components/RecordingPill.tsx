@@ -1,3 +1,4 @@
+import { Action } from './Primitives'
 import { useEffect, useState } from 'react'
 import { Spinner } from './Controls'
 import { Icon } from './Icon'
@@ -6,6 +7,11 @@ import { HStack } from './Stack'
 import { Text } from './Text'
 import './recording-pill.css'
 import { useTr } from '../lib/use-language'
+
+const recordingPillStyle = [
+  'recording-pill tw:flex-none tw:h-7 tw:box-border tw:[padding:0_10px_0_4px] tw:[border-radius:14px]',
+  'tw:[background:rgba(var(--text-rgb),_0.08)] tw:[font-size:var(--text-body)] tw:[&.transcribing]:pl-2.5',
+].join(' ')
 
 
 /** m:ss since `startedAt`, updated every second. */
@@ -36,17 +42,17 @@ export function RecordingPill({ startedAt, sample, onStop, transcribing = false,
   const elapsed = useElapsed(startedAt)
   if (transcribing) {
     return (
-      <HStack as="span" gap={6} className={`recording-pill transcribing ${className}`}>
+      <HStack as="span" gap={6} className={`${recordingPillStyle} transcribing ${className}`}>
         <Spinner size={12} />
         <Text tone="secondary">{tr(`Transcribing…`)}</Text>
       </HStack>
     )
   }
   return (
-    <HStack as="span" gap={6} className={`recording-pill ${className}`}>
-      <button type="button" className="recording-stop" aria-label={tr('Stop dictating')} title={tr('Stop dictating')} onClick={onStop}>
+    <HStack as="span" gap={6} className={`${recordingPillStyle} ${className}`}>
+      <Action type="button" className="recording-stop tw:w-5.5 tw:h-5.5 tw:rounded-full tw:grid tw:[place-items:center] tw:text-text tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.1)]" aria-label={tr('Stop dictating')} title={tr('Stop dictating')} onClick={onStop}>
         <Icon name="stop.fill" size={11} scaled={false} />
-      </button>
+      </Action>
       <Text tabular tone="text">{elapsed}</Text>
       <LevelDots sample={sample} color={color} width={32} height={12} label={tr('Listening')} />
     </HStack>

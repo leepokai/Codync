@@ -24,7 +24,7 @@ export function AccessSteps({ access, selection }: { access: ComputerAccess; sel
       </> : !mac ? <LinuxSteps access={access} selection={selection} /> : <>
         {(!selection || selection === 'helper') ? <AccessRow large={selection !== undefined} title="Codync Screen" icon="desktopcomputer" detail="Runs in the background to share your screen and connect your controls." done={helperReady} active={['enable', 'helper', 'background'].includes(step)} status={step === 'background' ? 'Needs approval' : undefined}>
           {['enable', 'helper'].includes(step) ? <EnableButton access={access} /> : null}
-          {step === 'background' ? <><p className="computer-access-inline-note">{tr('Allow Codync to run in the background in Login Items.')}</p><Button onClick={() => access.openSettings('background')}>{tr('Open Login Items')} <Icon name="arrow.up.right.square" size={10} /></Button></> : null}
+          {step === 'background' ? <><p className="computer-access-inline-note tw:[&_strong]:font-medium tw:[&_strong]:text-text">{tr('Allow Codync to run in the background in Login Items.')}</p><Button onClick={() => access.openSettings('background')}>{tr('Open Login Items')} <Icon name="arrow.up.right.square" size={10} /></Button></> : null}
         </AccessRow> : null}
           {(!selection || selection === 'capture') ? <AccessRow large={selection !== undefined} title="Screen recording" icon="record.circle" detail="Lets Codync see your screen, including anything visible in your apps." done={screen?.capture === true} active={step === 'capture'}>
             {step === 'capture' ? <SettingsHint app={access.helperName} /> : null}
@@ -88,21 +88,21 @@ function AccessRow({ title, icon, detail, done, active = false, status, children
 }) {
   const tr = useTr()
   const label = tr(done ? 'Ready' : status ?? (active ? 'Needs access' : 'Waiting'))
-  return <div className={`computer-access-row ${done ? 'granted' : active ? 'current' : 'waiting'}`}>
-    <span className="computer-access-badge" role="img" aria-label={label} title={label}>
+  return <div className={`computer-access-row tw:flex tw:items-start tw:gap-3.5 tw:[&.current_.computer-access-badge]:[background:rgba(var(--text-rgb),_.12)] tw:[&.current_.computer-access-badge]:text-text tw:[&.granted_.computer-access-badge]:bg-accent-fill tw:[&.granted_.computer-access-badge]:text-on-accent ${done ? 'granted' : active ? 'current' : 'waiting'}`}>
+    <span className="computer-access-badge tw:flex tw:items-center tw:justify-center tw:w-7 tw:h-7 tw:flex-none tw:rounded-full tw:[background:rgba(var(--text-rgb),_.06)] tw:text-tertiary tw:[transition:background_var(--fade),_color_var(--fade)]" role="img" aria-label={label} title={label}>
       {done ? <Icon name="checkmark" size={large ? 26 : 12} weight="bold" /> : <Icon name={icon} size={large ? 26 : 15} />}
     </span>
-    <div className="computer-access-row-body">
+    <div className="computer-access-row-body tw:flex-1 tw:min-w-0">
       <h2>{tr(title)}</h2>
       <p>{tr(detail)}</p>
-      {!done ? <div className="computer-access-actions">{children}</div> : null}
+      {!done ? <div className="computer-access-actions tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:[&:not(:empty)]:mt-3">{children}</div> : null}
     </div>
   </div>
 }
 
 function SettingsHint({ app, control = false }: { app: string; control?: boolean }) {
   const tr = useTr()
-  return <p className="computer-access-inline-note">
+  return <p className="computer-access-inline-note tw:[&_strong]:font-medium tw:[&_strong]:text-text">
     {tr('In System Settings, look for')} <strong>{app}</strong>.{control ? <> {tr('It may be listed under Device Control and Data Access or Accessibility.')}</> : null} {tr('Return here after granting access; if asked, allow the helper to restart.')}
   </p>
 }

@@ -48,6 +48,9 @@ pub(super) struct RequestState {
 pub(super) struct Open {
     pub id: String,
     pub conversation: String,
+    /// A routine or work thread asks another bot using its owner's public address.
+    /// The reply still follows the original request back to that thread.
+    pub thread_sender: Option<String>,
     /// The bot has taken it up.
     pub started: bool,
 }
@@ -107,6 +110,14 @@ impl Requests {
             .map(|(r, started)| Open {
                 id: r.lifetime.request_id.clone(),
                 conversation: r.conversation.clone(),
+                thread_sender: match &r.lifetime.back {
+                    Back::Local { sender, asker: Some(asker), .. }
+                        if r.lifetime.via == super::Via::MessageBot && asker.app.is_none() =>
+                    {
+                        Some(sender.clone())
+                    }
+                    _ => None,
+                },
                 started: *started,
             })
             .collect()

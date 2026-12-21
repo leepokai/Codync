@@ -96,7 +96,7 @@ fn calls(data: &Value, server: &str, tool: Option<&str>) -> bool {
 
 /// Composing the bot's message: the `chat` MCP server's `send_message`.
 fn sends_message(data: &Value) -> bool {
-    calls(data, "chat", Some("send_message"))
+    calls(data, "chat", Some("send_message")) && data["tool"]["icon"] == "message"
 }
 
 /// Keeping the bot's memory: a call of the `memory` MCP server, or one that names a file in a memory folder the

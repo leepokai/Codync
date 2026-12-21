@@ -61,6 +61,7 @@ export interface Bot {
   threadMode: string | null
   threadFastMode: boolean | null
   threadCompaction: CompactionThreshold | null
+  runningMode?: string | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -238,6 +239,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadMode: raw.threadMode ?? null,
     threadFastMode: raw.threadFastMode ?? null,
     threadCompaction: raw.threadCompaction ?? null,
+    runningMode: raw.runningMode ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     sideUnavailable: raw.sideUnavailable ?? null,
@@ -644,6 +646,8 @@ export interface HandoffCard {
 
 /** notice: another agent of the bot's chain carried on, or (`back`) the bot's own is back. */
 export interface AgentSwitch {
+  /** The host's short reason or return translation key for automatic moves. */
+  label?: string
   from: string
   to: string
   back: boolean
@@ -700,6 +704,7 @@ export interface ToolLabel {
 export interface EntryData {
   conversation?: ConversationLink
   conclusion?: Conclusion
+  reports?: { home: string; to: string; text: string; level?: string | null; through: number }[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */

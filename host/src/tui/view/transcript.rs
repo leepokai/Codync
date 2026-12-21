@@ -73,6 +73,19 @@ fn folder_trust_line(e: &Entry) -> Option<String> {
     Some(format!("{} · {state}", e.notice_text()))
 }
 
+fn switch_line(change: &serde_json::Value) -> Option<String> {
+    let from = change["fromName"].as_str()?;
+    let to = change["toName"].as_str()?;
+    let label = tr(change["label"].as_str()?);
+    let reset = change["resetsAt"]
+        .as_i64()
+        .filter(|_| change["back"] != true && change["reason"] == "usageLimit")
+        .map(|ms| fill(&tr("Resets {time}"), &[("time", &when_future(ms))]))
+        .map(|time| format!(" · {time}"))
+        .unwrap_or_default();
+    Some(format!("{from} → {to} ({label}{reset})"))
+}
+
 pub(super) fn gap(out: &mut Built) {
     if !out.lines.is_empty() {
         out.lines.push(Line::default());
@@ -362,7 +375,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 let hint = if unfoldable(e).is_some() { " · o shows what it carried" } else { "" };
                 // One the user made (another agent or login profile) says whether its handoff is still pending.
                 let mark = if e.data["agentSwitch"]["manual"] == true { "⇄" } else { "↪" };
-                format!("{mark} {}{hint}", e.notice_text())
+                let line = switch_line(&e.data["agentSwitch"]).unwrap_or_else(|| e.notice_text());
+                format!("{mark} {line}{hint}")
             } else if e.call().is_some() {
                 // A voice call's line: its title and length; `o` shows the conversation.
                 format!("{} · o shows the call", e.notice_text())
@@ -426,6 +440,27 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             }
         }
         _ => {}
+    }
+    if let Some(cards) = e.data["reports"].as_array() {
+        for card in cards {
+            let Some((to, body)) = card["to"].as_str().zip(card["text"].as_str()) else { continue };
+            let level =
+                card["level"].as_str().and_then(level_word).map_or_else(String::new, |level| format!(" · {level}"));
+            let title = format!(" ✓ {} → {to}{level}", tr("Conclusion"));
+            gap(out);
+            let mut lines = md::wrap(&[Span::styled(title, t.text)], width, &[], &[]);
+            if body.trim() == e.text().trim() {
+                lines.extend(md::wrap(
+                    &[Span::styled(tr("Same as the message above"), t.dim)],
+                    width,
+                    &[Span::raw(" ↑ ")],
+                    &[],
+                ));
+            } else {
+                lines.extend(md::render(body, width, 1));
+            }
+            out.lines.extend(with_bg(lines, width, t.band));
+        }
     }
 }
 

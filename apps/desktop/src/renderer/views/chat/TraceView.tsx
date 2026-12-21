@@ -16,7 +16,6 @@ import { ComputerTag } from './ComputerTag'
 import { toolComputer, toolParams, toolTitle } from './tool-labels'
 import { useFollowEnd } from './follow-end'
 import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turns'
-import './trace.css'
 import { useTr } from '../../lib/use-language'
 
 
@@ -41,12 +40,12 @@ export function TracePage({ entries: all, working }: { entries: Entry[]; working
   return (
     <SheetPage>
       <ModalHeader title={tr(`Full conversation`)} />
-      <div ref={follow.ref} className="chat-scroll" onScroll={follow.onScroll}>
-        <VStack gap={14} className="trace-content">
+      <div ref={follow.ref} className="chat-scroll tw:flex-1 tw:overflow-y-auto" onScroll={follow.onScroll}>
+        <VStack gap={14} className="trace-content tw:p-3.5 tw:[font-size:var(--text-callout)]">
           {sorted.length === 0 ? <Text tone="tertiary">{tr(`Nothing yet.`)}</Text> : null}
           {sorted.map(([turn, entries]) => (
             <VStack key={turn} gap={8}>
-              <Text as="div" size="compactSecondary" weight="semibold" tone="text" truncate className="trace-turn-title">
+              <Text as="div" size="compactSecondary" weight="semibold" tone="text" truncate className="trace-turn-title tw:pl-1">
                 {entries.find((e) => e.kind === 'user')?.data.text ?? tr('Turn {turn}').replaceAll('{turn}', () => String(turn))}
               </Text>
               <CardSection>
@@ -67,15 +66,15 @@ export function TracePage({ entries: all, working }: { entries: Entry[]; working
 /** A step a subagent took, indented under the call that launched it. ponytail: one indent for any depth; Claude's
  * subagents launch none of their own. */
 export function Nested({ depth, children }: { depth: number; children: React.ReactNode }) {
-  return depth > 0 ? <div className="trace-nested">{children}</div> : children
+  return depth > 0 ? <div className="trace-nested tw:ml-6">{children}</div> : children
 }
 
 /** An icon centered on the first line of caption text beside it. */
 function Label({ icon, weight, tone, children }: { icon: React.ReactNode; weight?: Weight; tone?: Tone; children: React.ReactNode }) {
   return (
     <HStack as="span" align="flex-start" gap={6}>
-      <HStack as="span" className="trace-label-icon">{icon}</HStack>
-      <Text size="caption" weight={weight} tone={tone} className="trace-label-text">{children}</Text>
+      <HStack as="span" className="trace-label-icon tw:[min-height:calc(var(--text-caption)_*_1.25)]">{icon}</HStack>
+      <Text size="caption" weight={weight} tone={tone} className="trace-label-text tw:min-w-0">{children}</Text>
     </HStack>
   )
 }
@@ -111,7 +110,7 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
             </HStack>
           }
         >
-          <Text as="div" size="footnote" tone="secondary" className="selectable trace-thought">{d.text ?? ''}</Text>
+          <Text as="div" size="footnote" tone="secondary" className="selectable trace-thought tw:whitespace-pre-wrap">{d.text ?? ''}</Text>
         </Disclosure>
       )
     case 'tool':
@@ -134,7 +133,7 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
                 />
               }
             >
-              <span className={item.status === 'completed' ? 'trace-plan-done' : undefined}>{item.content}</span>
+              <span className={item.status === 'completed' ? 'trace-plan-done tw:[text-decoration:line-through]' : undefined}>{item.content}</span>
             </Label>
           ))}
         </VStack>

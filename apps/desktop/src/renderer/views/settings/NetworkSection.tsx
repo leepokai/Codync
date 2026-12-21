@@ -19,7 +19,6 @@ import { AccessRuleSheet } from './AccessRuleSheet'
 import { InviteSheet, NetworkSetupSheet, RecoverSheet, RecoveryCodeSheet } from './NetworkSheets'
 import { errorText } from './parts'
 import { RuleSheet } from './RuleSheet'
-import './network.css'
 
 /** A sheet or dialog open for one network. */
 type Open =
@@ -91,7 +90,7 @@ export function NetworkSection({ store, heading }: { store: BotStore; /** The co
 
   return (
     <VStack gap={14}>
-      <div className="settings-section-header">
+      <div className="settings-section-header tw:flex tw:items-center tw:min-h-6 tw:[padding:0_0_10px_2px]">
         <Text as="h3" size="body" weight="semibold" tone="text">{heading ?? tr('Network')}</Text>
       </div>
       {nets.map((net) => (

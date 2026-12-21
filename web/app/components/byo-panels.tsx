@@ -1,4 +1,4 @@
-import { ArrowBendDownRight, Cloud, HardDrives, Laptop } from "@phosphor-icons/react/ssr";
+import { ArrowRight, Cloud, HardDrives, Laptop } from "@phosphor-icons/react/ssr";
 import AgentMark, { agentName, agents, type Agent } from "./agent-mark";
 import Halftone from "./halftone";
 import { BotRow, ComputerLabel } from "./sidebar-rows";
@@ -81,9 +81,10 @@ export function AgentPanel() {
           </li>
         ))}
       </ol>
-      <p className="mt-6 flex items-start gap-2 text-sm leading-relaxed text-neutral-400">
-        <ArrowBendDownRight size={16} className="mt-0.5 shrink-0" />
-        Claude Code reached its usage limit (resets in 2 h). Codex carried on.
+      <p className="mt-6 flex flex-wrap items-center justify-center gap-1.5 text-xs text-neutral-400 before:h-px before:flex-1 before:bg-neutral-800 after:h-px after:flex-1 after:bg-neutral-800">
+        <span className="flex items-center gap-1 text-neutral-100"><AgentMark agent="claude" className="size-3" />Claude Code</span>
+        <span className="flex items-center gap-1 text-neutral-100"><ArrowRight size={10} /><AgentMark agent="codex" className="size-3" />Codex</span>
+        <span>(Usage limit · Resets 3:00 PM)</span>
       </p>
       <p className="mt-3 max-w-[85%] rounded-2xl bg-neutral-900 px-4 py-3 text-sm leading-relaxed text-neutral-200">
         Done: the date guard is in, and all 5 tests pass.

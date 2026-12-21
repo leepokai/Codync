@@ -1,3 +1,4 @@
+import { memoryFileTextStyle } from '../../styles/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
@@ -39,7 +40,7 @@ export function ConflictBox({ content, busy, theirs, mine }: { content: string |
   const tr = useTr()
   return <VStack gap={8}>
     <Text weight="semibold">{tr('Changed meanwhile')}</Text>
-    <pre className="memory-file-text">{content ?? tr('Deleted.')}</pre>
+    <pre className={memoryFileTextStyle}>{content ?? tr('Deleted.')}</pre>
     <HStack gap={8} justify="flex-end">
       <Button kind="secondary" onClick={theirs}>Use theirs</Button>
       {busy ? <Spinner /> : <Button onClick={mine}>Save mine</Button>}
@@ -111,7 +112,7 @@ export function NoteHistory({ memory, shared, name, onDone }: { memory: MemorySt
               ? <IconButton title="Bring back this version" icon="arrow.uturn.backward" disabled={busy !== null} onClick={() => void restore(version.id)} />
               : null}
         </HStack>)}
-      </CardSection> : <CardSection><p className="memory-muted">{tr('Loading…')}</p></CardSection>}
+      </CardSection> : <CardSection><p className="memory-muted tw:text-secondary">{tr('Loading…')}</p></CardSection>}
     </CardForm>
   </SheetPage>
 }

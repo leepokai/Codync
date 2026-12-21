@@ -393,6 +393,12 @@ pub fn notify(
     for t in hub.store.push_tickets() {
         let level = level.or(t.level).unwrap_or(NotificationLevel::All);
         if !allows_alert(level, kind, source) {
+            // Only the relay can tell if a newer registration supersedes an earlier recipient on
+            // the same phone. Send just the ticket for deduplication, never a filtered alert.
+            if !notifications.is_empty() {
+                notifications.push(json!({"ticket": t.ticket, "deduplicateOnly": true}));
+                sent.push(None);
+            }
             continue;
         }
         let mut data = json!({"botId": bot.owner(), "computerId": computer_id, "ctx": t.ctx});
@@ -679,6 +685,7 @@ mod tests {
                 .as_array()
                 .expect("a batch")
                 .iter()
+                .filter(|n| n["deduplicateOnly"] != true)
                 .map(|n| {
                     assert!(n.get("silent").is_none());
                     n["ticket"].as_str().expect("ticket").to_owned()
@@ -687,7 +694,9 @@ mod tests {
         };
         let mut b = bot("level-1", "Bot", "/tmp");
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Routine, None);
-        assert_eq!(tickets(next(&mut pushes).await), ["old-app"]);
+        let batch = next(&mut pushes).await;
+        assert_eq!(batch["notifications"][2], json!({"ticket": "needed", "deduplicateOnly": true}));
+        assert_eq!(tickets(batch), ["old-app"]);
 
         b.id = "level-2".into();
         notify(&hub, &b, None, "Bot", "Done.", AlertKind::Done, AlertSource::Reply, None);

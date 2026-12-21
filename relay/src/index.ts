@@ -140,6 +140,7 @@ export interface PushBody {
   data?: Record<string, unknown>;
   mutableContent?: boolean;
   silent?: boolean;
+  deduplicateOnly?: boolean;
   liveActivity?: { event?: "update" | "end"; timestamp?: number; staleDate?: number; contentState?: Record<string, unknown> };
 }
 
@@ -290,6 +291,8 @@ export async function pushBatch(req: Request, env: Env, deliver = push): Promise
   const results = await Promise.all(notifications.map(async (notification, index) => {
     if (!tickets[index]) return { index, status: 403 };
     if (!latest.has(index)) return { index, status: 200, superseded: true };
+    // A newer ticket can supersede an older recipient even when its level excludes this alert.
+    if (notification.deduplicateOnly === true) return { index, status: 200 };
     const response = await deliver(new Request(req.url, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(notification),
     }), env);

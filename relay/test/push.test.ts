@@ -69,4 +69,13 @@ assert.deepEqual(await batch.json(), { results: [
   { index: 0, status: 200, superseded: true }, { index: 1, status: 200 }, { index: 2, status: 403 },
 ] });
 assert.equal((await request("/push-batch", { notifications: [] })).status, 400);
+const filtered = await pushBatch(new Request("https://relay.test/push-batch", {
+  method: "POST", body: JSON.stringify({ notifications: [
+    { ticket, alert: { body: "old-key" } },
+    { ticket: newerTicket, deduplicateOnly: true },
+  ] }),
+}), env, async () => assert.fail("the latest registration filtered this alert"));
+assert.deepEqual(await filtered.json(), { results: [
+  { index: 0, status: 200, superseded: true }, { index: 1, status: 200 },
+] });
 console.log("physical device deduplication tests ok");

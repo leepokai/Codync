@@ -171,9 +171,21 @@ impl Store {
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
+        let updated = Self::write_entries_kv(&tx, entries, delete, set, put)?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    pub(super) fn write_entries_kv(
+        tx: &rusqlite::Transaction<'_>,
+        entries: &[(String, Value)],
+        delete: &[String],
+        set: &[(String, String)],
+        put: &[super::Put],
+    ) -> Result<Vec<Entry>> {
         let mut updated = Vec::with_capacity(entries.len());
         for (id, data) in entries {
-            let rev = next_rev(&tx)?;
+            let rev = next_rev(tx)?;
             tx.execute(
                 "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4 WHERE id = ?1",
                 params![id, rev, data.to_string(), now_ms()],
@@ -189,9 +201,8 @@ impl Store {
             tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         }
         for row in put {
-            row.apply(&tx)?;
+            row.apply(tx)?;
         }
-        tx.commit()?;
         Ok(updated)
     }
 

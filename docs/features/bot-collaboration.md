@@ -64,10 +64,9 @@ The team tools add no task scheduler or isolated worktrees. Give bots explicit f
 
 Each bot's session in a two-bot conversation opens as a fork of its own chat's (`session/fork`,
 `host/src/agent/bot/fork.rs`), so it answers knowing what the bot has been doing. The fork keeps the chat's tools,
-instructions and settings to the byte, so its first turn reads the copied history from the prompt cache; its role
+instructions and settings to the byte, so its first turn may reuse the cached prefix; its role
 there comes as the first message after that history ([append-only](../architecture/prompt-format.md#append-only)). That is every time such a session
-opens: the first request, the other bot's first turn there, and again after the rollover at 60 turns or a session that
-was lost. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
+opens: the first request, the other bot's first turn there, and again on the first turn after a [settled exchange](conversations.md#one-history-a-new-fork-after-settlement) or a lost session. The first message says it is a copy and that anything unfinished in it stays the chat's. In a conversation (not a
 group) the bot may answer from its chat with you, sharing what a request needs of it, whatever the other side's level:
 you decided the shared prefix (and the prompt cache it keeps warm) is worth that a less-trusted side may hear of your
 chat ([conversations](conversations.md#who-talks-from-where)). To keep a computer or an app from it, lower or

@@ -17,10 +17,9 @@ fn destination(store: &Store, id: &str) -> Option<String> {
 
 /// Commit the delivery, watermark and card together. Updating the same entry for both sides
 /// leaves the high-water mark alone. Reactions use this same lock.
-pub(super) fn keep(hub: &Hub, side: &str, home: &str, newest: i64, conclusion: &Conclusion) -> anyhow::Result<()> {
+pub(super) fn keep(hub: &Hub, side: &str, home: &str, newest: i64, conclusion: &Conclusion) -> anyhow::Result<bool> {
     let _guard = hub.emit_lock.locked();
-    let mut set =
-        vec![(pending_key(side, newest), serde_json::to_string(conclusion)?), (settled_key(side), newest.to_string())];
+    let mut set = vec![(pending_key(side, newest), serde_json::to_string(conclusion)?)];
     let mut changes = Vec::new();
     if let Some(mut anchor) = hub.store.messages_through(&Lane::main(&conclusion.conversation), 0, newest, 1)?.pop()
         && let Some(name) = destination(&hub.store, home)
@@ -36,10 +35,20 @@ pub(super) fn keep(hub: &Hub, side: &str, home: &str, newest: i64, conclusion: &
         anchor.data["hasReports"] = true.into();
         changes.push((anchor.id, anchor.data));
     }
-    for e in hub.store.update_entries_kv(&changes, &[], &set, &[])? {
+    let Some(updated) = hub.store.save_conclusion(
+        &settled_key(side),
+        newest,
+        &super::boundary_key(&conclusion.conversation),
+        &changes,
+        &set,
+    )?
+    else {
+        return Ok(false);
+    };
+    for e in updated {
         let _ = hub.events.send(crate::hub::entry_event(&hub.store, &e));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The same projection for history, reconnect and live updates. Old transcripts have no
@@ -146,6 +155,17 @@ mod tests {
                 assert!(pending.prompt.contains(&format!("report {id} {round}")));
                 read(&hub, id, &pending.keys);
                 assert!(take(&hub, id).is_none());
+                let duplicate = Conclusion {
+                    conversation: talk.id.clone(),
+                    from: "other".into(),
+                    text: "duplicate".into(),
+                    level: crate::access::Level::Allow,
+                    work: false,
+                    hops: 0,
+                };
+                assert!(!keep(&hub, &chats::id(&talk.id, id), id, newest, &duplicate).unwrap());
+                assert!(take(&hub, id).is_none());
+                assert_eq!(super::super::covered(&hub.store, &talk.id).unwrap(), newest);
                 assert_eq!(hub.store.kv_get(&settled_key(&chats::id(&talk.id, id))), Some(newest.to_string()));
             }
             assert_eq!(hub.store.last_seq(&talk.id), newest);

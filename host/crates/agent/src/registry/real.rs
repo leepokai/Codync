@@ -30,6 +30,29 @@ fn exit_category(tail: &str) -> &'static str {
         ("RuntimeError", "runtime"),
         ("Traceback (most recent call last)", "other traceback"),
     ];
+    // A package, its console shim and its dependencies each point at a different installation failure.
+    // Do not echo the missing name: a diagnostic may contain arbitrary agent-controlled text.
+    if let Some((_, missing)) = tail.rsplit_once("ModuleNotFoundError: No module named '") {
+        return match missing.split(['.', '\'']).next() {
+            Some("fast_agent_acp") => "missing ACP entry point",
+            Some("fast_agent") => "missing fast-agent implementation",
+            Some("acp") => "missing ACP SDK",
+            Some("mcp" | "fastmcp" | "mcp_types") => "missing MCP SDK",
+            Some("opentelemetry") => "missing OpenTelemetry dependency",
+            Some("google") => "missing Google dependency",
+            Some("win32api" | "win32com" | "pywintypes" | "win32ctypes" | "win32con" | "win32cred") => {
+                "missing Windows bindings"
+            }
+            Some("setuptools" | "pkg_resources" | "distutils") => "missing packaging tools",
+            Some("pydantic" | "pydantic_core" | "pydantic_monty") => "missing Pydantic dependency",
+            Some("openai" | "anthropic" | "huggingface_hub") => "missing model SDK",
+            Some("yaml" | "ruamel") => "missing YAML dependency",
+            Some("rich" | "typer" | "click" | "prompt_toolkit" | "textual") => "missing terminal dependency",
+            Some("httpx" | "aiohttp" | "anyio" | "websockets" | "requests") => "missing HTTP dependency",
+            Some(name) if name.starts_with('_') => "missing internal module",
+            _ => "missing other module",
+        };
+    }
     if tail.trim().is_empty() {
         return "empty stderr";
     }
@@ -123,6 +146,10 @@ async fn registry_exit_diagnostics_never_echo_child_output() {
     );
     let error = initialize(&cmd, Path::new(env!("CARGO_MANIFEST_DIR")), &[]).await.unwrap_err();
     assert_eq!(error, "sharing violation");
+    let missing = |name| exit_category(&format!("ModuleNotFoundError: No module named '{name}'"));
+    assert_eq!(missing("fast_agent.cli"), "missing fast-agent implementation");
+    assert_eq!(missing("fast_agent_acp"), "missing ACP entry point");
+    assert_eq!(missing("fast_agent_private"), "missing other module");
     assert_eq!(exit_category("private"), "other stderr");
     assert_eq!(exit_category(""), "empty stderr");
 }

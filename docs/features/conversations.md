@@ -277,8 +277,9 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
 
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
-  and hands on a new conclusion. A thread's task ending (its last message, today's report) settles the (bot, thread)
-  conversation.
+  and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation. When the user writes directly
+  to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
+  `tell_thread` from the bot delegates again.
 - **Who writes it.** Each side session, for its own home, in its settling turn: the side-session prompt asks it to end
   with what its home needs to know (results, decisions, what's still open), in its own words. No schema; how long and
   what goes in is the agent's call. If the turn ends without one, the host uses its last message.

@@ -695,7 +695,7 @@ impl Actor {
             }
             let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
             let typed =
-                |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::users_words(&e.data));
+                |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::direct_input(&e.data));
             let first_typed = typed(entry_id);
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();

@@ -501,10 +501,18 @@ pub fn card_actor(card: &Entry) -> String {
 
 /// A direct follow-up stays local through retries, a host restart and replies
 /// to a request it sent. External apps retain their original permissions.
+pub fn direct_input(data: &Value) -> bool {
+    users_words(data) && data["decisionId"].is_null()
+}
+
 pub fn direct(hub: &Hub, cfg: &BotConfig) -> bool {
     task_of(&hub.store, cfg).is_none_or(|task| {
         task.reply_to == tasks::ReplyTo::Thread || task.source.is_user() && task.started_by.is_none()
-    }) || hub.runtime(&cfg.id).message.and_then(|id| hub.store.entry(&id)).is_some_and(|entry| users_words(&entry.data))
+    }) || hub
+        .runtime(&cfg.id)
+        .message
+        .and_then(|id| hub.store.entry(&id))
+        .is_some_and(|entry| direct_input(&entry.data))
 }
 
 fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
@@ -666,7 +674,7 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
             goes_on = true;
             // An explicit steer joins the delegation. A separate typed turn has its own
             // destination. Save the preceding report before it can see any of those words.
-            if users_words(&first.data) && !matches!(outcome, Outcome::Stopped | Outcome::Waiting { .. }) {
+            if direct_input(&first.data) && !matches!(outcome, Outcome::Stopped | Outcome::Waiting { .. }) {
                 prior = before_direct(hub, tasks, &cfg.id, outcome);
             }
             return Ok(None);

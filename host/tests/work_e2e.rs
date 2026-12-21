@@ -2733,9 +2733,10 @@ async fn stopping_a_task_drops_what_waited_in_its_thread_and_a_host_restart_keep
     let long = task(&host, &bot, "Long", "working").await;
     let waited = tell(&host, &bot, &long, "after the restart?").await;
     host.restart(|_| {}).await;
-    // The task reports the turn that took it, with the user's words.
+    // Only the interrupted delegation reports. The queued question gets a local answer.
     let relayed = reply(&host, &bot, "Relayed:").await;
-    assert!(relayed.contains("Thread after the restart?"), "{relayed}");
+    assert!(!relayed.contains("after the restart?"), "{relayed}");
+    result(&host, &bot, "Long", "Thread after the restart?").await;
     let message = thread_entry(&host, &bot, &long, &waited["entry"]["id"]).await.expect("the message is there");
     assert_ne!(message["data"]["status"], "failed", "{message}");
     let done = task(&host, &bot, "Long", "done").await;

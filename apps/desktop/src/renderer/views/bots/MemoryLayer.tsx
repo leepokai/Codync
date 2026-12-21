@@ -42,10 +42,10 @@ export function MemoryLayerView({ memory, shared, layer, notes, editable, openNo
         ? <FileText edit={edit} content={detail.content ?? ''} editable={editable}
             empty={shared ? 'Nothing shared yet.' : 'Nothing yet. What this bot learns about the work shows up here.'}
             hasNote={(name) => !!notes?.some((n) => n.name === name)} openNote={openNote} />
-        : <p className="memory-muted tw:text-secondary">{tr('Loading memory…')}</p>}
+        : <p className="memory-muted">{tr('Loading memory…')}</p>}
     </CardSection>
     {notes && <>
-      <HStack gap={6} className="memory-notes-header tw:[&_h3]:m-0">
+      <HStack gap={6} className="memory-notes-header">
         <Text as="h3" size="body" weight="semibold" tone="text">{tr('Notes')}</Text>
         <Text size="caption" tone="tertiary" tabular grow>{notes.length}</Text>
         {editable && <IconButton title="New note" icon="plus" size={24} onClick={newNote} />}

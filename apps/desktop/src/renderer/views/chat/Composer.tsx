@@ -28,14 +28,6 @@ import { builtInCommand, capsules as capsulesOf, chatCommands, matching, offered
 import { commandInsert, removedCapsule, slashTrigger, type Caret } from './command-capsules'
 import { useSubmitAfterRender, useVoiceShortcut } from './voice-shortcut-keys'
 
-const composerSendStyle = [
-  'composer-send tw:[width:25px] tw:[height:25px] tw:rounded-full tw:grid tw:[place-items:center] tw:flex-none',
-  'tw:bg-accent-fill tw:text-on-accent',
-  'tw:[transition:background-color_var(--morph),_color_var(--morph),_transform_var(--press)]',
-  'tw:[&.interrupt]:bg-danger-fill tw:[&.interrupt]:text-on-danger tw:disabled:[background:var(--accent-dim)]',
-  'tw:disabled:text-tertiary',
-].join(' ')
-
 type Trailing = 'interrupt' | 'stop' | 'call' | 'send'
 
 /** Where the box writes in place of the bot's chat: one of the bot's threads, or the one its first message starts. */
@@ -219,21 +211,21 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
 
   return (
     <VStack>
-      <div className="composer tw:flex tw:items-end tw:gap-2 tw:[padding:8px_14px_14px] tw:[max-width:var(--column)] tw:my-0 tw:mx-auto tw:w-full" {...attach.drop}>
-        <div className="composer-surface tw:relative tw:flex-1 tw:min-w-0 tw:[background:var(--composer-fill)] tw:[border-radius:var(--radius-xl)] tw:[box-shadow:inset_0_0_0_1px_var(--outline),_var(--shadow-s)] tw:flex tw:flex-col">
+      <div className="composer" {...attach.drop}>
+        <div className="composer-surface">
           <CommandMenu menu={commandMenu} agentName={(id) => store.backendName(id)} />
           <MentionMenu menu={mentionMenu} />
           <ComposerReveal open={!!reply}>
             {reply ? (
-              <HStack gap={4} className="composer-reply tw:[padding:8px_8px_0_14px]">
-                <QuoteRow quote={reply} className="composer-reply-quote tw:flex-1 tw:min-w-0" />
+              <HStack gap={4} className="composer-reply">
+                <QuoteRow quote={reply} className="composer-reply-quote" />
                 <IconButton title="Cancel reply" icon="xmark" size={24} onClick={cancelReply} />
               </HStack>
             ) : null}
           </ComposerReveal>
           <RecallFlash draftKey={draftKey} />
           <ComposerFiles files={files} remove={attach.remove} />
-          <div className="composer-box tw:flex tw:flex-col tw:gap-2.5 tw:[padding:12px_10px_8px] tw:[&_>_.composer-field]:py-0 tw:[&_>_.composer-field]:px-1">
+          <div className="composer-box">
             {/* The field on top; under it a row of what it sends with: files, what the bot runs on, the mic and send /
                 stop / call. */}
             <ComposerField
@@ -273,9 +265,9 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
                 attach.paste(e)
               }}
             />
-            <div className="composer-toolbar tw:flex tw:items-center tw:gap-1 tw:min-w-0 tw:[&_.thread-option]:[flex:0_1_auto] tw:[&_.work-where-copy]:m-0 tw:[&_.work-where-copy]:py-1 tw:[&_.work-where-copy]:px-2">
+            <div className="composer-toolbar">
             {canAttach ? <AddFilesButton pick={attach.pick} /> : null}
-            <span className="composer-toolbar-space tw:flex-1" />
+            <span className="composer-toolbar-space" />
             {thread ? thread.controls : bot && !isGroup(bot) ? <BotRunOptions bot={bot} /> : null}
             {dictation.listening || dictation.transcribing ? (
               <RecordingPill
@@ -283,18 +275,18 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
                 sample={() => dictation}
                 onStop={() => dictation.finish()}
                 transcribing={dictation.transcribing}
-                className="composer-recording tw:[height:25px]"
+                className="composer-recording"
               />
             ) : dictation.available ? (
-              <HStack as="span" gap={0} className="composer-mic-group tw:flex-none tw:[height:25px] tw:rounded-full tw:[background:color-mix(in_srgb,_var(--text)_7%,_var(--composer-fill))]">
-                <Action className="press composer-mic tw:[width:25px] tw:[height:25px] tw:grid tw:[place-items:center] tw:flex-none tw:text-secondary tw:[transition:color_var(--morph),_transform_var(--press)] tw:hover:text-text" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
+              <HStack as="span" gap={0} className="composer-mic-group">
+                <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
                   <Icon name="mic" size={13} weight="medium" />
                 </Action>
                 <DictationEngineMenu />
               </HStack>
             ) : null}
             <Action
-              className={trailing === 'interrupt' ? `press ${composerSendStyle} interrupt` : `press ${composerSendStyle}`}
+              className={trailing === 'interrupt' ? 'press composer-send interrupt' : 'press composer-send'}
               disabled={!enabled}
               aria-label={label}
               title={label}
@@ -307,7 +299,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               }}
             >
               {(['stop.fill', 'waveform', 'arrow.up'] as const).map((name) => (
-                <span key={name} aria-hidden="true" className={`composer-symbol tw:[grid-area:1_/_1] tw:grid tw:[place-items:center] tw:opacity-0 tw:[transform:scale(0.55)_rotate(-35deg)] tw:[transition:opacity_var(--morph),_transform_var(--morph)] tw:[&.active]:opacity-100 tw:[&.active]:[transform:scale(1)_rotate(0)] ${name === symbol ? 'active' : ''}`}>
+                <span key={name} aria-hidden="true" className={`composer-symbol ${name === symbol ? 'active' : ''}`}>
                   <Icon name={name} size={name === 'stop.fill' ? 12 : name === 'waveform' ? 15 : 14} weight="bold" />
                 </span>
               ))}
@@ -331,7 +323,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
 export function ComposerFiles({ files, remove }: { files: OutgoingFile[]; remove: (id: string) => void }) {
   return (
     <ComposerReveal open={files.length > 0}>
-      <div className="file-chips tw:flex tw:gap-1.5 tw:[padding:8px_10px_0] tw:overflow-x-auto">
+      <div className="file-chips">
         {files.map((f) => <ComposerAttachment key={f.id} file={f} remove={() => remove(f.id)} />)}
       </div>
     </ComposerReveal>
@@ -342,7 +334,7 @@ export function ComposerFiles({ files, remove }: { files: OutgoingFile[]; remove
 export function AddFilesButton({ pick }: { pick: () => void }) {
   const tr = useTr()
   return (
-    <Action className="press composer-add tw:[width:25px] tw:[height:25px] tw:rounded-full tw:[background:color-mix(in_srgb,_var(--text)_9%,_var(--composer-fill))] tw:[box-shadow:var(--shadow-s)] tw:grid tw:[place-items:center] tw:flex-none" aria-label={tr('Add files')} title={tr('Add files')} onClick={pick}>
+    <Action className="press composer-add" aria-label={tr('Add files')} title={tr('Add files')} onClick={pick}>
       <Icon name="plus" size={13} weight="medium" color="var(--text)" />
     </Action>
   )
@@ -353,7 +345,7 @@ export function ComposerReveal({ open, children }: { open: boolean; children: Re
   const { mounted, shown } = usePresence(open)
   const last = useRef(children)
   if (open) last.current = children
-  return <div className={`composer-reveal tw:grid tw:[grid-template-rows:0fr] tw:opacity-0 tw:[transition:grid-template-rows_var(--layout),_opacity_var(--morph)] tw:[&.shown]:[grid-template-rows:1fr] tw:[&.shown]:opacity-100 tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden ${shown ? 'shown' : ''}`} inert={!open}>
+  return <div className={`composer-reveal ${shown ? 'shown' : ''}`} inert={!open}>
     <div>{mounted ? (open ? children : last.current) : null}</div>
   </div>
 }
@@ -364,5 +356,5 @@ function RecallFlash({ draftKey }: { draftKey: string }) {
   const recall = store.lastRecall
   // Only a fresh one: a box that mounts later doesn't flash for an old recall.
   if (recall?.draftKey !== draftKey || Date.now() - recall.at > 1000) return null
-  return <span key={recall.at} className="composer-recall-flash tw:absolute tw:inset-0 tw:[border-radius:inherit] tw:pointer-events-none tw:[box-shadow:inset_0_0_0_2px_var(--text)] tw:opacity-0" aria-hidden />
+  return <span key={recall.at} className="composer-recall-flash" aria-hidden />
 }

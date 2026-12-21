@@ -1,4 +1,3 @@
-import { outlinedCardStyle } from '../../styles/shared'
 import { useContext, useState } from 'react'
 import type { Bot } from '@shared/models'
 import { fill } from '@shared/fill'
@@ -17,6 +16,7 @@ import { useStore } from '../../store/context'
 import { useBotComputers } from '../../store/use-bot-computers'
 import { ComputerBadge } from '../ComputerBadge'
 import { OpenNetwork } from '../NavRail'
+import './other-computers.css'
 
 /** A folder being typed for a computer: added to its list, or the first one as its switch turns on. */
 interface Adding {
@@ -50,7 +50,7 @@ export function OtherComputers({ bot }: { bot: Bot }) {
   }
   return (
     <VStack gap={8} className="other-computers">
-      <HStack gap={8} className="other-computers-title tw:[padding:6px_2px_0]">
+      <HStack gap={8} className="other-computers-title">
         <Text as="h3" size="body" weight="semibold" tone="text" grow>{tr('Other computers')}</Text>
         {model.phase === 'loading' ? <Spinner size={12} /> : null}
       </HStack>
@@ -74,7 +74,7 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   const openNetwork = useContext(OpenNetwork)
   if (model.phase === 'failed') {
     return (
-      <HStack gap={8} className={`${outlinedCardStyle} other-computers-note tw:py-3 tw:px-3.5`}>
+      <HStack gap={8} className="outlined-card other-computers-note">
         <Text size="caption" tone="danger" grow role="alert">{model.error ?? ''}</Text>
         <IconButton title="Try again" icon="arrow.clockwise" onClick={() => void model.load()} />
       </HStack>
@@ -84,14 +84,14 @@ function Body({ model, askFolder }: { model: BotComputersModel; askFolder: (row:
   if (!view) return null
   if (!view.inNetwork) {
     return (
-      <VStack gap={6} className={`${outlinedCardStyle} other-computers-note tw:py-3 tw:px-3.5`}>
+      <VStack gap={6} className="outlined-card other-computers-note">
         <Text size="caption" tone="secondary">{tr('Add this computer to a network to let its bots work on other computers.')}</Text>
-        {openNetwork ? <Button kind="link" className="other-computers-link tw:self-start" onClick={openNetwork}>Network</Button> : null}
+        {openNetwork ? <Button kind="link" className="other-computers-link" onClick={openNetwork}>Network</Button> : null}
       </VStack>
     )
   }
   if (!view.computers.length) {
-    return <Text as="div" size="caption" tone="secondary" className={`${outlinedCardStyle} other-computers-note tw:py-3 tw:px-3.5`}>{tr("No other computers in this computer's networks yet.")}</Text>
+    return <Text as="div" size="caption" tone="secondary" className="outlined-card other-computers-note">{tr("No other computers in this computer's networks yet.")}</Text>
   }
   return <>{view.computers.map((row) => <ComputerCard key={row.computerId || row.computer} model={model} row={row} askFolder={askFolder} />)}</>
 }
@@ -106,8 +106,8 @@ function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row
   const refused = model.refused.get(row.computer)
   const toggle = (value: boolean) => (value ? askFolder(row, true) : void model.change(switchChange(row, false)))
   return (
-    <VStack gap={0} className={`${outlinedCardStyle} other-computer tw:py-1 tw:px-0 tw:[font-size:var(--text-body)] tw:text-text tw:[&.unavailable]:opacity-60 tw:[&_.switch]:flex-none tw:[&_.switch]:w-auto ${state === 'tooOld' ? ' unavailable' : ''}`}>
-      <HStack gap={8} className="other-computer-header tw:py-2 tw:px-3.5">
+    <VStack gap={0} className={`outlined-card other-computer${state === 'tooOld' ? ' unavailable' : ''}`}>
+      <HStack gap={8} className="other-computer-header">
         <ComputerBadge computer={null} size={20} />
         <Text weight="medium" truncate grow>{row.computer}</Text>
         {busy ? <Spinner size={12} /> : null}
@@ -118,10 +118,10 @@ function ComputerCard({ model, row, askFolder }: { model: BotComputersModel; row
         <Grants model={model} row={row} ready={ready} askFolder={askFolder} />
       </Reveal>
       <Reveal show={state === 'waiting'}>
-        <Text as="div" size="caption" tone="attention" className="other-computer-line tw:[padding:0_14px_8px]">{fill(tr('Waiting for Allow on {computer}'), { computer: row.computer })}</Text>
+        <Text as="div" size="caption" tone="attention" className="other-computer-line">{fill(tr('Waiting for Allow on {computer}'), { computer: row.computer })}</Text>
       </Reveal>
       <Reveal show={!!refused}>
-        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line tw:[padding:0_14px_8px]">{refused ?? ''}</Text>
+        <Text as="div" size="caption" tone="danger" role="alert" className="other-computer-line">{refused ?? ''}</Text>
       </Reveal>
     </VStack>
   )
@@ -147,13 +147,13 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
         disabled={!ready || (!row.computerUse && !grant?.screen)}
         set={(on) => set('screen', on)}
       />
-      <VStack gap={2} className="other-computer-list tw:[padding:6px_14px_8px]">
+      <VStack gap={2} className="other-computer-list">
         <HStack gap={8}>
           <Text size="caption" weight="medium" tone="secondary" grow>{tr('Folders')}</Text>
           <IconButton title="Add folder" icon="plus" size={22} disabled={!ready} onClick={() => askFolder(row, false)} />
         </HStack>
         {(grant?.folders ?? []).map((folder) => (
-          <HStack key={folder} gap={6} className="other-computer-item tw:min-h-6">
+          <HStack key={folder} gap={6} className="other-computer-item">
             <Icon name="folder" size={11} color="var(--tertiary)" />
             <Text size="caption" mono tone="text" truncate grow title={folder}>{folder}</Text>
             <IconButton title="Remove folder" icon="minus.circle" size={22} disabled={!ready} onClick={() => void model.change(foldersChange(row, folder, false))} />
@@ -161,10 +161,10 @@ function Grants({ model, row, ready, askFolder }: { model: BotComputersModel; ro
         ))}
       </VStack>
       <Reveal show={running.length > 0}>
-        <VStack gap={2} className="other-computer-list tw:[padding:6px_14px_8px]">
+        <VStack gap={2} className="other-computer-list">
           <Text size="caption" weight="medium" tone="secondary">{tr('Now')}</Text>
           {running.map((job) => (
-            <HStack key={job.job} gap={6} className="other-computer-item tw:min-h-6">
+            <HStack key={job.job} gap={6} className="other-computer-item">
               <Icon name="terminal" size={11} color="var(--tertiary)" />
               <Text size="caption" mono tone="text" truncate grow title={job.cwd}>{job.command}</Text>
               <IconButton title="Stop" icon="stop.fill" size={22} disabled={!ready} onClick={() => void model.stop(row.computer, job.job)} />
@@ -194,12 +194,12 @@ function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: Comp
         <VStack gap={0}>
           <GrantRow label="Sandbox" detail={fill(detail, name)} on={on} disabled={!ready} set={(value) => void model.change(sandboxChange(row, value))} />
           <Reveal show={gaps !== ''}>
-            <Text as="div" size="caption" tone="secondary" className="other-computer-line tw:[padding:0_14px_8px]">{gaps}</Text>
+            <Text as="div" size="caption" tone="secondary" className="other-computer-line">{gaps}</Text>
           </Reveal>
         </VStack>
       </Reveal>
       <Reveal show={unsupported}>
-        <Text as="div" size="caption" tone="attention" className="other-computer-line tw:[padding:0_14px_8px]">{fill(tr("{computer} can't run the sandbox: its commands run as its user, without one."), name)}</Text>
+        <Text as="div" size="caption" tone="attention" className="other-computer-line">{fill(tr("{computer} can't run the sandbox: its commands run as its user, without one."), name)}</Text>
       </Reveal>
     </>
   )
@@ -208,7 +208,7 @@ function SandboxRow({ model, row, ready }: { model: BotComputersModel; row: Comp
 /** One grant's switch, with what it gives in a line under it. */
 function GrantRow({ label, detail, on, disabled, set }: { label: string; detail: string; on: boolean; disabled: boolean; set: (on: boolean) => void }) {
   return (
-    <HStack gap={12} className="other-computer-grant tw:py-2 tw:px-3.5">
+    <HStack gap={12} className="other-computer-grant">
       <RowLabel grow label={label} detail={detail} />
       <Switch label={label} on={on} disabled={disabled} onChange={set} />
     </HStack>

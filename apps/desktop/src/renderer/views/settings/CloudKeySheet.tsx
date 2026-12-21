@@ -19,7 +19,7 @@ export function CloudKeySheet({ model, provider, done }: { model: CloudComputerM
   const p = model.providers.find((x) => x.provider === provider)
   if (!p) return null
   return (
-    <SheetPage className="cloud-key-sheet tw:w-130">
+    <SheetPage className="cloud-key-sheet">
       <ModalHeader icon="key.fill" title={fill(tr('{provider} API key'), { provider: p.name })} />
       <CardForm>
         <CloudKeyContent model={model} provider={p} saved={done} />
@@ -67,14 +67,14 @@ function SetupSteps({ provider }: { provider: CloudProvider }) {
         <VStack gap={10}>
           {steps.map((step, i) => (
             <HStack key={step} gap={8} align="baseline">
-              <Text tone="tertiary" tabular className="cloud-step-number tw:flex-none tw:min-w-3.5">{`${i + 1}.`}</Text>
+              <Text tone="tertiary" tabular className="cloud-step-number">{`${i + 1}.`}</Text>
               <Text tone="text" grow>{tr(step)}</Text>
             </HStack>
           ))}
         </VStack>
       ) : null}
       <HStack>
-        <Action className="settings-link tw:text-text tw:underline" onClick={() => window.codync.app.openExternal(provider.setup.page)}>
+        <Action className="settings-link" onClick={() => window.codync.app.openExternal(provider.setup.page)}>
           <Text size="footnote">{fill(tr('Open {provider}'), { provider: provider.name })}</Text>
         </Action>
         <Spacer />
@@ -103,9 +103,9 @@ function SavedKey({ provider, credential, model, replace }: { provider: CloudPro
   const tr = useTr()
   return (
     <VStack gap={6}>
-      <HStack gap={10} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+      <HStack gap={10} className="settings-row">
         <Icon name="key.fill" size={13} color={credential.problem ? 'var(--danger)' : 'var(--secondary)'} />
-        <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+        <VStack grow className="settings-stack">
           <Text tone="text" truncate>{tr('API key')}</Text>
           <Text size="caption" tone="tertiary" mono truncate>{credential.hint}</Text>
         </VStack>
@@ -135,7 +135,7 @@ function KeyEntry({ provider, model, cancel, saved }: { provider: CloudProvider;
     }
   }
   return (
-    <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+    <HStack gap={8} className="settings-row">
       <TextInput
         type="password"
         autoFocus
@@ -144,12 +144,12 @@ function KeyEntry({ provider, model, cancel, saved }: { provider: CloudProvider;
         value={key}
         spellCheck={false}
         autoComplete="off"
-        className="settings-key-input tw:flex-1 tw:min-w-0"
+        className="settings-key-input"
         onChange={(e) => setKey(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && void save()}
       />
       {cancel ? (
-        <Action className="settings-quiet-button tw:text-secondary" onClick={() => { setKey(''); cancel() }}>
+        <Action className="settings-quiet-button" onClick={() => { setKey(''); cancel() }}>
           {tr('Cancel')}
         </Action>
       ) : null}
@@ -162,9 +162,9 @@ function KeyEntry({ provider, model, cancel, saved }: { provider: CloudProvider;
 function OfferRow({ provider, offer, model }: { provider: string; offer: CloudProviderOffer; model: CloudComputerModel }) {
   const tr = useTr()
   return (
-    <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+    <HStack gap={8} className="settings-row">
       <Text size="footnote" tone="secondary" grow>{tr(offer.detail)}</Text>
-      <Action className="settings-link tw:text-text tw:underline" onClick={() => model.openOffer(provider, offer.url)}>
+      <Action className="settings-link" onClick={() => model.openOffer(provider, offer.url)}>
         <Text size="footnote">{tr(offer.label)}</Text>
       </Action>
     </HStack>
@@ -178,9 +178,9 @@ function CommandsRow({ provider }: { provider: CloudProvider }) {
   const [copied, setCopied] = useState(false)
   return (
     <Disclosure expanded={open} onToggle={() => setOpen((o) => !o)} label={<Text tone="text">{tr('Use the command line instead')}</Text>}>
-      <HStack gap={8} align="start" className="settings-commands tw:[padding:8px_6px_8px_12px] tw:[border-radius:12px] tw:[background:var(--bubble-user)] fade-in">
+      <HStack gap={8} align="start" className="settings-commands fade-in">
         {/* Scrolled sideways rather than wrapped: wrapping breaks them into commands that don't exist. */}
-        <Text size="caption" mono grow className="settings-commands-text tw:select-text tw:whitespace-pre tw:overflow-x-auto">{provider.setup.commands}</Text>
+        <Text size="caption" mono grow className="settings-commands-text">{provider.setup.commands}</Text>
         <IconButton
           title={copied ? 'Copied' : 'Copy'}
           icon={copied ? 'checkmark' : 'doc.on.doc'}

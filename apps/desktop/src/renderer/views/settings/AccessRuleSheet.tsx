@@ -65,14 +65,14 @@ export function AccessRuleSheet({ store }: { store: BotStore }) {
   }
 
   return (
-    <VStack className="network-sheet tw:w-110">
+    <VStack className="network-sheet">
       <ModalHeader
         icon="list.bullet"
         title="Add rule"
         subtitle="Who may do what here"
         trailing={busy ? <Spinner /> : <IconButton title="Add rule" icon="checkmark" onClick={() => void save()} />}
       />
-      <VStack gap={16} className="network-sheet-body tw:[padding:4px_20px_20px]">
+      <VStack gap={16} className="network-sheet-body">
         <CardSection>
           <ChoiceList selection={access} options={levelChoices(kind, levels)} onChange={setAccess} />
         </CardSection>

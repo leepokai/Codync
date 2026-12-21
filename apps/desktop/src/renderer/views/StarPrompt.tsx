@@ -41,7 +41,7 @@ export function StarPrompt() {
   return (
     <InviteSheet
       open={open}
-      icon={<Icon name="star.fill" size={22} className="invite-sheet-star tw:[color:var(--star)] tw:[fill:currentColor] tw:flex-none" />}
+      icon={<Icon name="star.fill" size={22} className="invite-sheet-star" />}
       title={text.title}
       message={text.message}
       url={STAR_REPO}

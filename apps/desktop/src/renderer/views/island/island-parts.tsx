@@ -1,4 +1,3 @@
-import { islandAgentSubtitleStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import type { IslandBot } from '@shared/island'
@@ -9,20 +8,6 @@ import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 import { useArrivals, useFlip } from './island-motion'
 import { avatarColor, palette, withAlpha } from '../../lib/theme'
-
-const islandBadgeStyle = [
-  'island-badge tw:absolute tw:[left:-5px] tw:[top:3px] tw:z-1 tw:w-4.5 tw:h-4.5 tw:rounded-full',
-  'tw:[box-shadow:0_0_0_2.5px_var(--island-shape)] tw:grid tw:[place-items:center] tw:text-on-accent',
-  'tw:[&.orb]:[left:-7px] tw:[&.orb]:[top:1px] tw:[&.orb]:w-5.5 tw:[&.orb]:h-5.5',
-  'tw:[&.orb]:[background:var(--island-shape)] tw:[&.orb]:[box-shadow:0_0_0_1.5px_rgba(var(--text-rgb),_0.14)]',
-  'tw:[&.dots]:[left:-6px] tw:[&.dots]:top-1 tw:[&.dots]:w-auto tw:[&.dots]:h-4 tw:[&.dots]:py-0 tw:[&.dots]:px-1',
-  'tw:[&.dots]:[border-radius:8px] tw:[&.dots]:bg-text tw:[&.dots]:flex tw:[&.dots]:items-center tw:[&.dots]:gap-0.5',
-  'tw:[&.dots_i]:[width:3px] tw:[&.dots_i]:[height:3px] tw:[&.dots_i]:rounded-full tw:[&.dots_i]:bg-on-accent',
-  'tw:[&.small]:[left:-4px] tw:[&.small]:[top:-3px] tw:[&.small]:[width:9px] tw:[&.small]:[height:9px]',
-  'tw:[&.small]:[box-shadow:0_0_0_1.5px_var(--island-shape)] tw:[&.dots.small]:w-auto tw:[&.dots.small]:[height:7px]',
-  'tw:[&.dots.small]:py-0 tw:[&.dots.small]:px-0.5 tw:[&.dots.small]:[gap:1px] tw:[&.dots.small_i]:[width:1.5px]',
-  'tw:[&.dots.small_i]:[height:1.5px]',
-].join(' ')
 
 // Pieces the island's views share: the big character with its glow and
 // badge, the agent row, the column of other bots and the key hint on a button.
@@ -67,18 +52,18 @@ export function BigCharacter({ bot, size, mood, badge, onOpen }: {
   const glow = glowOf(badge, bot.color)
   const inner = (
     <>
-      {glow ? <span aria-hidden className="island-glow tw:absolute tw:[inset:-18px] tw:rounded-full" style={{ background: `radial-gradient(circle, ${withAlpha(glow, 0.36)}, ${withAlpha(glow, 0)} 68%)` }} /> : null}
+      {glow ? <span aria-hidden className="island-glow" style={{ background: `radial-gradient(circle, ${withAlpha(glow, 0.36)}, ${withAlpha(glow, 0)} 68%)` }} /> : null}
       <CharacterAvatar customIcon={bot.customIcon} shape={bot.shape} color={bot.color} size={size} mood={mood} dark />
       <StateBadge badge={badge} />
     </>
   )
   const style = { width: size, height: size }
   return onOpen ? (
-    <Action className="island-big tw:relative tw:flex-none tw:[background:none] tw:[&_canvas]:relative" style={style} onClick={onOpen} title={tr('Open conversation')} aria-label={tr('Open conversation')}>
+    <Action className="island-big" style={style} onClick={onOpen} title={tr('Open conversation')} aria-label={tr('Open conversation')}>
       {inner}
     </Action>
   ) : (
-    <span className="island-big tw:relative tw:flex-none tw:[background:none] tw:[&_canvas]:relative" style={style}>
+    <span className="island-big" style={style}>
       {inner}
     </span>
   )
@@ -89,14 +74,14 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
   if (!badge) return null
   if (badge === 'working' && !small) {
     return (
-      <span className={`${islandBadgeStyle} orb`} aria-label={tr('Working')}>
+      <span className="island-badge orb" aria-label={tr('Working')}>
         <ThinkingOrb size={14} color="#F5F6F8" />
       </span>
     )
   }
   if (badge === 'working') {
     return (
-      <span className={`${islandBadgeStyle} dots ${small ? 'small' : ''}`} aria-label={tr('Working')}>
+      <span className={`island-badge dots ${small ? 'small' : ''}`} aria-label={tr('Working')}>
         <i />
         <i />
         <i />
@@ -106,7 +91,7 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
   const color = badge === 'needsYou' ? AMBER : badge === 'finished' ? GREEN : RED
   const label = badge === 'needsYou' ? 'Needs you' : badge === 'finished' ? 'Done' : 'Failed'
   return (
-    <span className={`${islandBadgeStyle} ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
+    <span className={`island-badge ${small ? 'small' : ''}`} style={{ background: color }} aria-label={label}>
       <Icon name={badge === 'finished' ? 'checkmark' : 'exclamationmark'} size={small ? 5 : 8} weight="black" scaled={false} />
     </span>
   )
@@ -115,10 +100,10 @@ export function StateBadge({ badge, small = false }: { badge: Badge; small?: boo
 /** The bot's color dot, its name and what it's doing. */
 export function AgentRow({ color, name, subtitle }: { color: string; name: string; subtitle: string }) {
   return (
-    <div className="island-agent tw:flex tw:items-center tw:[gap:7px] tw:min-w-0 tw:h-6.5">
-      <span className="island-dot tw:w-2 tw:h-2 tw:rounded-full tw:flex-none tw:[&.needs-you]:[background:var(--warning)]" style={{ background: avatarColor(color) }} />
-      <span className="island-agent-name tw:[font-size:14px] tw:font-semibold tw:whitespace-nowrap">{name}</span>
-      <span className={islandAgentSubtitleStyle}>{subtitle}</span>
+    <div className="island-agent">
+      <span className="island-dot" style={{ background: avatarColor(color) }} />
+      <span className="island-agent-name">{name}</span>
+      <span className="island-agent-subtitle">{subtitle}</span>
     </div>
   )
 }
@@ -130,9 +115,9 @@ export function MiniColumn({ bots, onOpen }: { bots: IslandBot[]; onOpen: (ref: 
   const column = useRef<HTMLDivElement>(null)
   useFlip(column)
   return (
-    <div ref={column} className="island-minis tw:w-10.5 tw:flex tw:flex-col tw:items-center tw:gap-1.5 tw:pt-1">
+    <div ref={column} className="island-minis">
       {bots.map((b) => (
-        <Action key={b.ref} data-flip={b.ref} className={`island-mini tw:relative tw:flex-none tw:[background:none] ${arrivals.has(b.ref) ? 'island-swap' : ''}`} title={b.name} aria-label={fill(tr('Open {name}'), { name: b.name })} onClick={() => onOpen(b.ref)}>
+        <Action key={b.ref} data-flip={b.ref} className={`island-mini ${arrivals.has(b.ref) ? 'island-swap' : ''}`} title={b.name} aria-label={fill(tr('Open {name}'), { name: b.name })} onClick={() => onOpen(b.ref)}>
           <CharacterAvatar customIcon={b.customIcon} shape={b.shape} color={b.color} size={18} mood={moodOf(b)} dark />
           <StatusDot bot={b} />
         </Action>
@@ -144,11 +129,11 @@ export function MiniColumn({ bots, onOpen }: { bots: IslandBot[]; onOpen: (ref: 
 /** A small dot on a mini character: amber needs you, white working, red failed. */
 export function StatusDot({ bot }: { bot: Pick<IslandBot, 'status'> }) {
   const color = bot.status === 'needsYou' ? AMBER : bot.status === 'working' ? '#F5F6F8' : bot.status === 'failed' ? RED : null
-  return color ? <span className="island-status-dot tw:absolute tw:[left:-1px] tw:[top:-1px] tw:w-1.5 tw:h-1.5 tw:rounded-full tw:[box-shadow:0_0_0_1.5px_var(--island-shape)]" style={{ background: color }} /> : null
+  return color ? <span className="island-status-dot" style={{ background: color }} /> : null
 }
 
 /** The shortcut on an approval button. */
-export const KeyHint = ({ keys }: { keys: string }) => <span aria-hidden className="island-key tw:min-w-4 tw:h-4 tw:box-border tw:[padding:0_3px] tw:[border-radius:5px] tw:[border:1.5px_solid] tw:[opacity:0.55] tw:grid tw:[place-items:center] tw:[font-size:10px]">{keys}</span>
+export const KeyHint = ({ keys }: { keys: string }) => <span aria-hidden className="island-key">{keys}</span>
 
 /** A ticker row's icon for the tool's kind. */
 export function stepIcon(kind: string) {

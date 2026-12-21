@@ -35,7 +35,7 @@ export function UpdateBadge({ size }: { size: number }) {
   const action = updateAction(updates)
   return (
     <Action
-      className="update-badge tw:flex-none tw:grid tw:[place-items:center] tw:rounded-full tw:text-on-accent tw:bg-accent-fill tw:[transition:opacity_var(--hover),_transform_var(--hover)] tw:[&:hover:not(:disabled)]:opacity-85 tw:[&:active:not(:disabled)]:[transform:scale(.94)] tw:motion-reduce:[&:active:not(:disabled)]:[transform:none]"
+      className="update-badge"
       style={{ width: size, height: size }}
       title={action.label}
       aria-label={action.label}

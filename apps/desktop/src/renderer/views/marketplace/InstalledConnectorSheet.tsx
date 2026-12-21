@@ -1,4 +1,3 @@
-import { connectorActionStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, Spinner, ValueRow } from '../../components/Controls'
 import { Dialog, ModalHeader, SheetPage } from '../../components/Overlay'
@@ -40,13 +39,13 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
   const [head, detail] = statusLines(status, tr)
   const errorLine = page.lastError
   return (
-    <SheetPage className="connector-detail tw:[&_.card-form]:flex-1 tw:[&_.card-form]:min-h-0">
+    <SheetPage className="connector-detail">
       <ModalHeader title="" />
       <CardForm>
-        <VStack align="center" gap={8} className="connector-hero tw:[padding:4px_16px_0] tw:text-center">
+        <VStack align="center" gap={8} className="connector-hero">
           {current.kind === 'composio' ? <AppLogo url={current.logo} name={current.name} size={72} /> : <ServiceLogo name={current.name} registryName={current.registryName} size={72} />}
           <Text as="h2" size="title2" weight="semibold" tone="text">{current.name}</Text>
-          {current.description ? <Text tone="secondary" lines={4} className="connector-hero-text tw:max-w-100">{current.description}</Text> : null}
+          {current.description ? <Text tone="secondary" lines={4} className="connector-hero-text">{current.description}</Text> : null}
         </VStack>
         <CardSection title="Connection">
           <HStack gap={12}>
@@ -62,11 +61,11 @@ export function InstalledConnectorSheet({ connector, onRemove, startReconnect = 
         <ToolsSection details={details} loading={page.loading} />
         {errorLine ? (
           <CardSection title="Last error">
-            <Text size="callout" tone="secondary" className="connector-error tw:whitespace-pre-wrap tw:wrap-anywhere">{errorLine}</Text>
+            <Text size="callout" tone="secondary" className="connector-error">{errorLine}</Text>
           </CardSection>
         ) : null}
       </CardForm>
-      <HStack justify="center" className={connectorActionStyle}>
+      <HStack justify="center" className="connector-action">
         <Button kind="secondary" disabled={busy} onClick={() => setRemoving(true)}>Remove</Button>
       </HStack>
       <Dialog

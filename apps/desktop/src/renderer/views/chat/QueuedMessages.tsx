@@ -31,9 +31,9 @@ export function QueuedMessages({ botId, restoreReply }: { botId: string; restore
   const edits = canRecall(store.hostVersion?.version)
   if (!tray.mounted) return null
   return (
-    <div className={`queued-tray tw:grid tw:[grid-template-rows:0fr] tw:opacity-0 tw:w-full tw:[max-width:var(--column)] tw:my-0 tw:mx-auto tw:py-0 tw:px-7 tw:[transition:grid-template-rows_var(--layout),_opacity_var(--morph),_margin-bottom_var(--layout)] tw:[&.shown]:[grid-template-rows:1fr] tw:[&.shown]:opacity-100 tw:[&.shown]:[margin-bottom:calc(-1_*_var(--queued-tuck))] tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden ${tray.shown ? 'shown' : ''}`} inert={waiting.length === 0}>
+    <div className={`queued-tray ${tray.shown ? 'shown' : ''}`} inert={waiting.length === 0}>
       <div>
-        <div ref={list} className="queued-list tw:bg-surface tw:[border-radius:var(--radius-l)_var(--radius-l)_0_0] tw:[padding:4px_6px_calc(var(--queued-tuck)_+_2px)_14px] tw:[max-height:calc(4.5_*_32px_+_var(--queued-tuck)_+_6px)] tw:overflow-y-auto" role="list" aria-label="Queued messages">
+        <div ref={list} className="queued-list" role="list" aria-label="Queued messages">
           {rows.map(({ entry, leaving }) => (
             <QueuedRow key={entry.id} entry={entry} leaving={leaving} actions={actions}
               edit={edits ? () => store.recallQueued(entry, { draftKey: botId, restoreReply }) : null} />
@@ -51,7 +51,7 @@ function QueuedRow({ entry, leaving, actions, edit }: { entry: Entry; leaving: b
   return (
     <div className="queued-row" role="listitem">
       <ComposerReveal open={!leaving}>
-        <HStack gap={2} className="queued-row-body tw:min-h-8">
+        <HStack gap={2} className="queued-row-body">
           <Text size="callout" tone="secondary" truncate grow>{messagePreview(quoteOf(entry).text)}</Text>
           {actions ? (
             <>

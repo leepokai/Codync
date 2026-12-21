@@ -20,10 +20,10 @@ export function AskingThread({ from }: { from: NonNullable<Entry['data']['fromTh
     <Icon name="arrow.turn.down.right" size={10} />
     <Text size="caption" tone="tertiary" truncate>{threadSource(from, tr)}</Text>
   </>
-  if (!openThread || !botId || from.titleHidden || !store.bots.has(botId)) return <span className="asking-thread tw:[flex:1_1_0] tw:flex tw:items-center tw:gap-1 tw:min-w-0 tw:text-tertiary">{line}</span>
+  if (!openThread || !botId || from.titleHidden || !store.bots.has(botId)) return <span className="asking-thread">{line}</span>
   return (
     <Action
-      className="press asking-thread tw:[flex:1_1_0] tw:flex tw:items-center tw:gap-1 tw:min-w-0 tw:text-tertiary"
+      className="press asking-thread"
       title={tr('Open thread')}
       onClick={() => {
         void openThread({ computerId: store.computer.id, botId }, taskId).then((found) => {

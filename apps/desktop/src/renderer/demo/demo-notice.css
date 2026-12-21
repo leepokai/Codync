@@ -1,0 +1,20 @@
+/* The web demo's notice: a frosted pill over the bottom of the window, above every sheet. */
+.demo-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  z-index: 10000;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--sheet);
+  box-shadow: var(--shadow-l);
+  cursor: default;
+  opacity: 0;
+  transform: translate(-50%, 12px) scale(0.97);
+  transition: opacity 0.22s var(--ease-out), transform 0.22s var(--ease-out);
+}
+
+.demo-notice.shown {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}

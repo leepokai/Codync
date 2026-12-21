@@ -29,10 +29,10 @@ export function TerminalTab({ bot, thread, tab }: { bot: Bot; thread?: string | 
     closeOnLeave: false,
   })
   return (
-    <div className="terminal-tab tw:relative tw:h-full tw:flex tw:flex-col tw:[padding:8px_4px_0_10px] tw:[&_.xterm]:h-full">
-      <div ref={surface} className="terminal-tab-surface tw:flex-1 tw:min-h-0" />
+    <div className="terminal-tab">
+      <div ref={surface} className="terminal-tab-surface" />
       {error || exitCode !== null ? (
-        <div className="terminal-tab-ended tw:flex tw:items-center tw:gap-2 tw:[padding:8px_6px_10px_0]">
+        <div className="terminal-tab-ended">
           <Text size="caption" tone={error ? 'danger' : 'tertiary'} grow lines={2}>{error ?? (exitCode === 0 ? tr('Finished.') : tr('Ended with an error ({code}).').replaceAll('{code}', () => String(exitCode)))}</Text>
           <IconButton title="New terminal" icon="arrow.clockwise" size={24} onClick={() => setRun((n) => n + 1)} />
         </div>

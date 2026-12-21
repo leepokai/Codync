@@ -12,9 +12,9 @@ import { openPlanThread } from './plan-notice-open'
 /** A plan's line in a conversation, which opens what it names (a plan thread, a version of the plan, a working
  * thread); plain text where nothing can open it. */
 export function PlanNotice({ icon, text, open }: { icon: string; text: string; open?: () => void }) {
-  if (!open) return <Text as="div" size="footnote" tone="secondary" className="chat-notice tw:text-center">{text}</Text>
+  if (!open) return <Text as="div" size="footnote" tone="secondary" className="chat-notice">{text}</Text>
   return (
-    <Action className="chat-plan-notice tw:flex tw:items-center tw:gap-1.5 tw:max-w-full tw:my-0 tw:mx-auto tw:[padding:3px_8px] tw:[border-radius:var(--radius-xs)] tw:text-secondary tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.06)]" onClick={open}>
+    <Action className="chat-plan-notice" onClick={open}>
       <Icon name={icon} size={10} />
       <Text size="footnote" tone="secondary" truncate>{text}</Text>
     </Action>

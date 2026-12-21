@@ -1,4 +1,3 @@
-import { skeletonTitleStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Backend } from '@shared/models'
@@ -34,22 +33,22 @@ function McpRow({ server }: { server: AgentMcpServer }) {
     </HStack>
   )
   // Only a server with a reason opens: its why shows on click.
-  if (!server.reason) return <div className="mcp-row tw:flex tw:flex-col tw:gap-1">{body}</div>
+  if (!server.reason) return <div className="mcp-row">{body}</div>
   return (
-    <div className="mcp-row tw:flex tw:flex-col tw:gap-1">
-      <Action className="mcp-row-button tw:text-start tw:cursor-pointer tw:w-full" aria-expanded={open} onClick={() => setOpen(!open)}>{body}</Action>
-      {open ? <Text size="caption" tone="secondary" className="mcp-reason tw:whitespace-pre-wrap fade-in">{server.reason}</Text> : null}
+    <div className="mcp-row">
+      <Action className="mcp-row-button" aria-expanded={open} onClick={() => setOpen(!open)}>{body}</Action>
+      {open ? <Text size="caption" tone="secondary" className="mcp-reason fade-in">{server.reason}</Text> : null}
     </div>
   )
 }
 
 function Skeleton() {
   return (
-    <VStack gap={10} className="mcp-skeleton tw:[&_.skeleton-title]:block" aria-label="Loading">
+    <VStack gap={10} className="mcp-skeleton" aria-label="Loading">
       {[0, 1, 2].map((i) => (
         <VStack key={i} gap={5} className="skeleton">
-          <span className={skeletonTitleStyle} />
-          <span className="skeleton-subtitle tw:[background:var(--bubble-agent)] tw:w-47.5 tw:h-2.5 tw:[border-radius:5px]" />
+          <span className="skeleton-title" />
+          <span className="skeleton-subtitle" />
         </VStack>
       ))}
     </VStack>
@@ -60,7 +59,7 @@ function Skeleton() {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   const tr = useTr()
   return (
-    <VStack gap={8} className="mcp-group tw:py-0.5">
+    <VStack gap={8} className="mcp-group">
       <Text size="caption" weight="semibold" tone="secondary">{tr(title)}</Text>
       {children}
     </VStack>
@@ -84,7 +83,7 @@ function AccountServers({ title, servers, signedIn, all, onToggleAll }: {
           <>
             {servers.slice(0, all ? servers.length : FIRST).map((s, i) => <McpRow key={`${s.group}/${s.name}/${i}`} server={s} />)}
             {servers.length > FIRST ? (
-              <Action className="mcp-more tw:text-start tw:cursor-pointer" aria-expanded={all} onClick={onToggleAll}>
+              <Action className="mcp-more" aria-expanded={all} onClick={onToggleAll}>
                 <Text size="footnote" tone="accent">{all ? tr('Show less') : fill(tr('+ {count} more'), { count: String(hidden) })}</Text>
               </Action>
             ) : null}
@@ -117,7 +116,7 @@ export function McpCard({ backend, profile, onProfile, signedIn, mcp, loading, f
   const accountTitle = backend.id === 'codex' ? "This login's account · ChatGPT apps" : "This login's account"
 
   const refreshButton = (
-    <Action className="mcp-refresh tw:text-start tw:cursor-pointer" onClick={refresh} disabled={loading}>
+    <Action className="mcp-refresh" onClick={refresh} disabled={loading}>
       <Text size="caption" tone="accent">{tr('Refresh')}</Text>
     </Action>
   )
@@ -136,7 +135,7 @@ export function McpCard({ backend, profile, onProfile, signedIn, mcp, loading, f
       <VStack gap={12}>
         <AccountServers title={accountTitle} servers={account} signedIn={signedIn} all={all} onToggleAll={() => setAll(!all)} />
         {shared.length > 0 ? <Group title="From shared setup">{shared.map((s, i) => <McpRow key={`${s.group}/${s.name}/${i}`} server={s} />)}</Group> : null}
-        <HStack gap={6} align="center" className={loading ? 'mcp-footer tw:[&.loading]:opacity-60 loading' : 'mcp-footer tw:[&.loading]:opacity-60'}>
+        <HStack gap={6} align="center" className={loading ? 'mcp-footer loading' : 'mcp-footer'}>
           {mcp.checkedAt > 0 ? <Text size="caption" tone="tertiary">{fill(tr('Checked {time}'), { time: checkedAgo(mcp.checkedAt, locale) })} ·</Text> : null}
           {refreshButton}
           {failed ? <Text size="caption" tone="danger">{tr("Couldn't load this login's connectors.")}</Text> : null}

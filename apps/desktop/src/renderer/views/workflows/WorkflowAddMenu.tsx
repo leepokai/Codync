@@ -43,5 +43,5 @@ export function WorkflowAddMenu({ open, point, side, anchor, at, link, onAdd, on
     heading: i === 0 ? group.label : undefined,
     action: () => onAdd(item.kind, link?.at ?? at ?? { x: 80, y: 80 }, link ?? undefined),
   })))
-  return <AnchoredMenu open={open ?? point != null} point={point} side={side} anchor={anchor} onClose={onClose} width={260} search="Search nodes" items={items} className="workflow-add-menu tw:[&_.menu-panel]:[max-height:min(400px,_var(--available-height))]" />
+  return <AnchoredMenu open={open ?? point != null} point={point} side={side} anchor={anchor} onClose={onClose} width={260} search="Search nodes" items={items} className="workflow-add-menu" />
 }

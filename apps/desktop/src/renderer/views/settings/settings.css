@@ -1,9 +1,231 @@
+/* Settings (ChatGPT's desktop settings): a sidebar of pages and B&W cards. */
+.settings {
+  display: flex;
+  height: 100%;
+  background: var(--background);
+  position: relative;
+}
+/* The Settings entry's pages, in the list column beside the rail. */
+.settings-sidebar {
+  width: 200px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 30px 10px 10px;
+  background: var(--surface);
+}
+.settings-group {
+  font-size: var(--text-callout);
+  font-weight: 500;
+  color: var(--tertiary);
+  padding: 0 10px 4px;
+}
+.settings-group:not(:first-child) {
+  padding-top: 16px;
+}
+.settings-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-body);
+  color: var(--text);
+  transition: background-color var(--hover);
+}
+.settings-item.selected {
+  background: rgba(var(--text-rgb), 0.08);
+}
+/* A row's leading icon, centered in a fixed column so the labels line up. */
+/* A page takes the whole width beside the rail. */
+.settings-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.settings-title {
+  padding: 30px 56px 12px 32px;
+}
 .settings-page {
+  flex: 1;
+  min-height: 0;
+  padding: 0 18px;
   animation: fade-in var(--fade) both;
+}
+/* One filled group, like a CardSection's. */
+.settings-card {
+  padding: 16px;
+  width: 100%;
+  background: var(--surface);
+  border-radius: var(--radius-l);
+  margin-bottom: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.settings-section-header {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 0 10px 2px;
+}
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.settings-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.settings-field {
+  flex: 1;
+  min-width: 0;
+  text-align: right;
+}
+.settings-code {
+  font-family: var(--mono);
+  font-size: var(--text-caption);
+  padding: 6px;
+  flex: 1;
+  min-width: 0;
+  background: var(--code-background);
+  border-radius: var(--radius-xs);
+}
+/* Several lines a command printed, kept as it wrapped them. */
+.settings-output {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.settings-mono {
+  font-family: var(--mono);
+}
+.settings-centered {
+  text-align: center;
+}
+/* Underlined text buttons (links out) and the quieter Cancel beside them. */
+.settings-link {
+  color: var(--text);
+  text-decoration: underline;
+}
+.settings-quiet-button {
+  color: var(--secondary);
+}
+.settings-off {
+  opacity: 0.4;
+}
+
+/* General: the analytics switch sits at the row's end, after its label and info button. */
+.switch.settings-privacy-switch {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+/* Usage: a computer's name and button over its card. */
+.settings-usage-computer {
+  font-size: var(--text-body);
+  font-weight: 600;
+  min-height: 28px;
+}
+/* One card a computer: its agents' limits, or which agents show and in what order. */
+.settings-usage-card {
+  background: var(--surface);
+  border-radius: var(--radius-l);
+  font-size: var(--text-callout);
+}
+/* Padding, not a gap: it folds away with an agent turned off, and leaves room for a mascot's alert. */
+.settings-usage-provider {
+  padding: 14px 16px;
+}
+.settings-usage-note {
+  text-align: right;
+}
+.settings-usage-card .progress-track.usage-bar {
+  flex: none;
+  height: 5px;
+  background: rgba(var(--text-rgb), 0.08);
+}
+.settings-usage-chooser {
+  padding: 4px;
+}
+.settings-usage-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding-right: 10px;
+  border-radius: var(--radius-m);
+  transition: background-color var(--hover);
+}
+.settings-usage-choice.held {
+  position: relative;
+  z-index: 1;
+  background: var(--sheet);
+  box-shadow: var(--shadow-m);
+}
+.settings-usage-switch {
+  flex: 1;
+  min-width: 0;
+}
+.settings-usage-grip {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius-xs);
+  cursor: grab;
+  touch-action: none;
+}
+
+/* Computers & devices. */
+.settings-computers {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--background);
+}
+.settings-computers-content {
+  padding: 14px 14px 20px;
 }
 /* Over SSH: room between its note and the SSH config card or hosts under it. */
 .settings-ssh > .reveal + .settings-card {
   margin-top: 12px;
+}
+/* The SSH config question's icon sits on its title's line. */
+.ssh-config-icon {
+  height: 20px;
+  align-items: center;
+}
+.settings-ssh-editor {
+  width: 460px;
+}
+.settings-ssh-editor-body {
+  padding: 4px 20px 20px;
+}
+.settings-approval {
+  width: 420px;
+}
+.settings-approval-body {
+  padding: 0 24px 24px;
+}
+.settings-analytics-icon {
+  padding-top: 2px;
+}
+
+/* Voice chat: its own sheet outside Settings; rows that need a key dim until there is one. */
+.sheet-page.settings-voice-sheet {
+  width: 440px;
+  height: 600px;
+}
+.settings-voice-body {
+  flex: 1;
+  min-height: 0;
 }
 .settings-dimmable {
   transition: opacity var(--layout);
@@ -12,13 +234,91 @@
   opacity: 0.55;
   pointer-events: none;
 }
+.settings-key-input {
+  flex: 1;
+  min-width: 0;
+}
+.settings-key-result {
+  font-size: var(--text-caption);
+  font-weight: 400;
+  color: var(--secondary);
+}
+.settings-key-result.failed {
+  color: var(--danger);
+}
 
 /* A row that appears fades in. */
 .settings-appear {
   animation: fade-in var(--layout) both;
 }
+
+/* Codync Cloud: the commands that make a provider's key, selectable and scrolled sideways, with their copy button. */
+.settings-commands {
+  padding: 8px 6px 8px 12px;
+  border-radius: 12px;
+  background: var(--bubble-user);
+}
+.settings-commands-text {
+  user-select: text;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+/* One provider's key sheet. */
+.cloud-key-sheet {
+  width: 520px;
+}
+/* A cloud computer's `⋯` menu, and a provider's in New cloud computer. */
+.cloud-machine-menu, .cloud-provider-menu {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-s);
+}
+/* New cloud computer: the providers on their logo tiles, a key, then a name, one step at a time. */
+.cloud-new-sheet {
+  width: 440px;
+}
+/* The whole row picks its provider, the chevron too; its `⋯` stays its own. */
+.cloud-provider-row {
+  position: relative;
+}
+.cloud-provider-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .cloud-provider-pick::after {
   content: '';
   position: absolute;
   inset: 0;
+}
+.cloud-provider-row > .cloud-provider-menu {
+  position: relative;
+  z-index: 1;
+}
+.cloud-provider-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--field);
+}
+/* A setup step's number, in a column so the sentences line up. */
+.cloud-step-number {
+  flex: none;
+  min-width: 14px;
+}
+
+/* An MCP app's token, shown once: selectable, wrapped anywhere. */
+.settings-token {
+  user-select: text;
+  word-break: break-all;
+  margin: 0 20px 12px;
 }

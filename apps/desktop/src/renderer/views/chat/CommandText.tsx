@@ -52,8 +52,8 @@ export function CommandText({ botId, text, written }: { botId: string; text: str
         if (piece.kind === 'text') return piece.text
         const shown = capsuleShows(piece.name, capsules.get(piece.name))
         return (
-          <span key={i} className="command-capsule tw:inline tw:[padding:2px_5px] tw:[margin:0_1px] tw:[border-radius:var(--radius-xs)] tw:bg-field tw:text-text tw:font-medium tw:whitespace-nowrap tw:cursor-default tw:[user-select:all]" data-command={piece.name} data-icon={shown.icon} title={shown.tooltip}>
-            <span className="command-capsule-icon tw:inline-flex tw:items-center tw:[height:1em] tw:[vertical-align:-0.12em] tw:[margin-right:3px] tw:text-secondary"><CommandIcon icon={shown.icon} size={12} /></span>
+          <span key={i} className="command-capsule" data-command={piece.name} data-icon={shown.icon} title={shown.tooltip}>
+            <span className="command-capsule-icon"><CommandIcon icon={shown.icon} size={12} /></span>
             <span>{shown.name}</span>
           </span>
         )

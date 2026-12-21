@@ -1,4 +1,3 @@
-import { choicePickerStyle, marketLogoStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import type { Backend } from '@shared/models'
@@ -112,9 +111,9 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   }
 
   const header = (
-    <div className="market-heading tw:flex tw:items-center tw:gap-3 tw:pr-2.5 tw:flex-wrap">
+    <div className="market-heading">
       {/* Everything here lives on one computer: which, in a capsule beside the title, its menu the others. */}
-      <HStack gap={10} shrink className="market-heading-titles tw:items-center tw:whitespace-nowrap">
+      <HStack gap={10} shrink className="market-heading-titles">
         <Icon name={pageIcon('extensions')} size={26} weight="medium" />
         <Text size="title" weight="semibold" tone="text">{tr(`Extensions`)}</Text>
         {computer ? (
@@ -125,24 +124,24 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
             fill="var(--field)"
           />
         ) : (
-          <span className={`${choicePickerStyle} market-computer tw:bg-field`}><ComputerBadge computer={store.computer} size={16} /><span className="choice-label tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:flex-1 tw:min-w-0">{store.hostName}</span></span>
+          <span className="choice-picker market-computer"><ComputerBadge computer={store.computer} size={16} /><span className="choice-label">{store.hostName}</span></span>
         )}
       </HStack>
       <Spacer />
       <Button kind="secondary" onClick={() => setShowCredentials(true)}><Icon name="lock.shield" size={12} />{tr('Credentials')}</Button>
       {installedCount > 0 ? (
-        <Action className="press market-installed tw:flex tw:items-center tw:gap-2.5 tw:flex-none tw:max-w-full" onClick={() => setShowInstalled(true)}>
-          <HStack as="span" align="center" className="market-installed-logos tw:flex tw:items-center tw:flex-none">
+        <Action className="press market-installed" onClick={() => setShowInstalled(true)}>
+          <HStack as="span" align="center" className="market-installed-logos">
             {installedConnectorPreview.map((c) => (
               <ServiceLogo key={c.id} name={c.name} registryName={c.registryName} size={26} />
             ))}
             {installedSkillPreview.map((s) => (
-              <div key={s.id} className={`${marketLogoStyle} market-installed-skill tw:w-6.5 tw:h-6.5 tw:[border-radius:6.76px] tw:[&_.market-tile]:w-full tw:[&_.market-tile]:h-full`}>
+              <div key={s.id} className="market-logo market-installed-skill">
                 <SkillGlyph />
               </div>
             ))}
           </HStack>
-          <VStack as="span" align="flex-start" className="market-installed-text tw:whitespace-nowrap tw:min-w-0 tw:text-start">
+          <VStack as="span" align="flex-start" className="market-installed-text">
             <Text tone="secondary">{tr('{count} installed').replaceAll('{count}', String(installedCount))}</Text>
             <Text size="caption" tone="secondary">{tr(`Connectors & skills`)}</Text>
           </VStack>
@@ -153,7 +152,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   )
 
   const searchField = (
-    <div className="market-search tw:flex tw:items-center tw:gap-2.5 tw:py-0 tw:px-3.5 tw:h-9.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-m)] tw:[&_input]:flex-1 tw:[&_input]:min-w-0">
+    <div className="market-search">
       <Icon name="magnifyingglass" size={13} color="var(--secondary)" />
       <TextInput
         value={search}
@@ -169,7 +168,7 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
         <Action
           aria-label={tr('Clear search')}
           title={tr('Clear search')}
-          className="market-search-clear tw:flex tw:text-tertiary"
+          className="market-search-clear"
           onClick={() => {
             setSearch('')
             submit('')
@@ -182,8 +181,8 @@ export function MarketplaceView({ computer, focus = null }: { computer: Computer
   )
 
   const page = (
-    <div className="market-page tw:relative tw:h-full tw:bg-background">
-      <div className="market-frame tw:h-full tw:min-h-0 tw:flex tw:flex-col tw:gap-5 tw:[padding:30px_36px_20px]">
+    <div className="market-page">
+      <div className="market-frame">
         {header}
         {searchField}
         <ExtensionTabs selection={section} onChange={setSection} />
@@ -285,9 +284,9 @@ function InstalledView({ back }: { back: () => void }) {
   return (
     <SheetPage>
       <ScreenHeader title="Connectors & skills" onBack={back} />
-      <div className="market-installed-body tw:flex-1 tw:min-h-0">
-        <div className="market-scroll tw:h-full tw:overflow-y-auto scroll-edges">
-          <div className="market-page-content tw:flex tw:flex-col tw:gap-6 tw:py-7.5 tw:px-9">
+      <div className="market-installed-body">
+        <div className="market-scroll scroll-edges">
+          <div className="market-page-content">
             {empty ? <EmptyState icon="shippingbox" title="Nothing installed" detail="Connectors and skills you add show up here." /> : null}
             {plugins.installedConnectors.length ? (
               <MarketSection title="Connectors">
@@ -363,7 +362,7 @@ function InstalledView({ back }: { back: () => void }) {
 function EmptyState({ icon, title, detail }: { icon: string; title: string; detail: string }) {
   const tr = useTr()
   return (
-    <VStack align="center" gap={8} className="market-empty tw:py-10 tw:px-0 tw:text-center">
+    <VStack align="center" gap={8} className="market-empty">
       <Icon name={icon} size={28} color="var(--tertiary)" />
       <Text size="compactBody" weight="semibold" tone="text">{tr(title)}</Text>
       <Text size="compactSecondary" tone="secondary">{tr(detail)}</Text>
@@ -377,7 +376,7 @@ function RemoveButton({ title, onClick }: { title: string; onClick: () => void }
     <Action
       title={tr('Remove')}
       aria-label={fill(tr('Remove {name}'), { name: title })}
-      className="market-remove tw:grid tw:[place-items:center] tw:flex-none tw:min-w-11 tw:min-h-11 tw:text-secondary"
+      className="market-remove"
       onClick={(e) => {
         e.stopPropagation()
         onClick()

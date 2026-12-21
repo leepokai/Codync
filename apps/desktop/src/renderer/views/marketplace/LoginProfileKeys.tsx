@@ -53,7 +53,7 @@ export function LoginProfileKeys({ backend, loginProfile, back }: { backend: Bac
         />
         <CardForm>
           <VStack gap={6}>
-            <Text className="agent-keys-notes tw:py-0 tw:px-1 tw:[font-size:var(--text-caption)] tw:font-normal tw:text-tertiary">{fill(tr('Pick the variables this login profile should use. Their values are copied now and kept on {name}.'), { name: store.hostName })}</Text>
+            <Text className="agent-keys-notes">{fill(tr('Pick the variables this login profile should use. Their values are copied now and kept on {name}.'), { name: store.hostName })}</Text>
             {shell.length ? (
               <CardSection>
                 {shell.map((name) => (
@@ -94,7 +94,7 @@ export function LoginProfileKeys({ backend, loginProfile, back }: { backend: Bac
             <OptionRow icon="plus" title={tr('Add variable')} disabled={busy} onClick={() => setRows((old) => [...old, newKeyRow(Math.max(-1, ...old.map((r) => r.id)) + 1)])} />
             <OptionRow icon="square.and.arrow.down" title={tr('Import from login shell')} disabled={busy} onClick={() => void pick()} />
           </CardSection>
-          <Text className="agent-keys-notes tw:py-0 tw:px-1 tw:[font-size:var(--text-caption)] tw:font-normal tw:text-tertiary">{fill(tr('Values are kept on {name} only and never shown again.'), { name: store.hostName })}</Text>
+          <Text className="agent-keys-notes">{fill(tr('Values are kept on {name} only and never shown again.'), { name: store.hostName })}</Text>
         </VStack>
         {failed}
       </CardForm>

@@ -7,9 +7,10 @@ test('the chat window fits a 1080 × 1920 portrait display scaled to 720 points 
   assert.ok(chatWindowMinWidth <= 720)
 })
 
-test('the Tailwind window floor matches the native minimum at four pixels per step', async () => {
-  const view = await readFile(new URL('../renderer/views/ChatWindow.tsx', import.meta.url), 'utf8')
-  assert.ok(view.includes(`chat-window tw:h-full tw:min-w-${chatWindowMinWidth / 4} tw:min-h-${chatWindowMinHeight / 4}`))
+test('chat-window.css repeats the window minimum, so keep the two equal', async () => {
+  const css = await readFile(new URL('../renderer/views/chat-window.css', import.meta.url), 'utf8')
+  assert.match(css, new RegExp(`min-width:\\s*${chatWindowMinWidth}px`))
+  assert.match(css, new RegExp(`min-height:\\s*${chatWindowMinHeight}px`))
 })
 
 test('the window minimum adds the frame and menu bar around the page to its floor (#1268)', () => {

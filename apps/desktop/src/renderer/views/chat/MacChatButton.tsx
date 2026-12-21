@@ -1,4 +1,3 @@
-import { macChatButtonStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { Icon } from '../../components/Icon'
 import { useTr } from '../../lib/use-language'
@@ -19,7 +18,7 @@ export function MacChatButton({ title, icon, onClick, direction = [0, 0], size =
   const label = useTr()(title)
   return (
     <Action
-      className={`${macChatButtonStyle} ${className ?? ''}`}
+      className={`mac-chat-button ${className ?? ''}`}
       title={label}
       aria-label={label}
       onClick={onClick}

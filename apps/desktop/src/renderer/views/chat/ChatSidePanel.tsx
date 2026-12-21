@@ -38,11 +38,11 @@ export function ChatSidePanel({ open, filled, width, max, onResize, children }: 
   const panelWidth = content.width + 1
   return (
     <>
-      <div className="side-panel-slot tw:flex-none" style={{ width: open ? panelWidth : 0 }} />
+      <div className="side-panel-slot" style={{ width: open ? panelWidth : 0 }} />
       {mounted ? (
-        <div ref={panel} className="side-panel tw:absolute tw:top-0 tw:bottom-0 tw:z-7 tw:flex tw:justify-end tw:bg-background tw:[transition:right_var(--layout),_width_var(--layout)] tw:overflow-clip tw:[overflow-clip-margin:4px]" inert={!open} style={{ width: filled ? '100%' : panelWidth, right: shown ? 0 : -panelWidth }}>
+        <div ref={panel} className="side-panel" inert={!open} style={{ width: filled ? '100%' : panelWidth, right: shown ? 0 : -panelWidth }}>
           {filled ? null : <ResizeHandle label={tr('Resize panel')} width={content.width} min={PANEL_MIN} max={max} edge="leading" onResize={onResize} />}
-          <div className="side-panel-content tw:h-full tw:flex-none" style={{ width: filled ? '100%' : content.width }}>{content.children}</div>
+          <div className="side-panel-content" style={{ width: filled ? '100%' : content.width }}>{content.children}</div>
         </div>
       ) : null}
     </>

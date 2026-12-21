@@ -31,15 +31,5 @@
     "typescript": "^5.9.3",
     "vitest": "~5.1.2",
     "wrangler": "^4.140.0"
-  },
-  "overrides": {
-    "@cloudflare/vitest-plugin": {
-      "zod": "^4.6.6",
-      "miniflare": {
-        "undici": "^7.30.5",
-        "ws": "^8.23.2",
-        "sharp": "^0.35.6"
-      }
-    }
   }
 }

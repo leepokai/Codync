@@ -9,7 +9,7 @@
 
 pub mod agent;
 pub mod citations;
-mod config;
+pub(crate) mod config;
 mod input;
 mod question;
 mod session;

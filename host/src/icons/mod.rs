@@ -3,6 +3,7 @@ mod cleanup;
 mod image;
 pub(crate) use cleanup::run as cleanup_loop;
 mod source;
+pub(crate) use source::public_ip;
 mod storage;
 #[cfg(test)]
 mod tests;

@@ -58,7 +58,7 @@ doesn't quit: the app keeps running, and closing a window sends it to the backgr
 (`quitCanceled`, `QuitLifecycle.cancelQuit`). A
 persistent restart marker makes the next app launch reinstall the host service from
 the new bundle; remote screen registration is restored when the host reports that
-it is enabled. Ordinary Quit keeps the host running when no update is staged.
+it is enabled.
 
 The desktop window's close-to-background handler also listens to Electron's native
 `before-quit-for-update` event. On macOS, `quitAndInstall()` closes windows before
@@ -70,6 +70,35 @@ Installation requests are single-flight while the host stops and the installer
 starts. An updater error during shutdown cancels that pending installation and
 restores the host after the stop finishes; an installer exception also restores
 the host and leaves the staged release available to retry.
+
+### Quit
+
+On macOS and Windows the app's Quit (the tray or menu bar menu's **Quit Codync**, the app menu's, ⌘Q / Ctrl+Q)
+stops all of Codync (`FullQuit`, `apps/desktop/src/main/full-quit.ts`): a system alert says, in plain words, that
+bots stop, routines don't run and the phone can't reach the computer until Codync opens again, and that closing the
+window keeps them going (`quit-prompt.ts`). Confirmed, the app runs `codync-host quit`, which stops the host and its
+agents (the agent shims too) and removes the service (the launchd plist, the Windows Run value), so nothing starts at
+login; then the app quits, installing a staged update on the way out as before. The next launch finds no service and
+installs it again (`HostController.refresh`). Only a host the app runs as its service stops (`ownsService`): Linux's
+installed host, a host started by hand and a development host are left alone, without the prompt. Closing the window,
+logging out and shutting down are not a Quit: the host keeps running until then, and the next login starts it only
+with Open at login (below). `app_quit` reports
+the outcome (`quit`, sent before the host stops; `canceled`; `stop_failed`, after which the app still quits).
+
+### At login
+
+A host inside the app updates only through the app, and the app doesn't open at login by default, so a host that
+started at login on its own ran old code for good. On macOS and Windows the host's service now starts at login only
+when the app does: **Open at login** (Settings, and the menu bar or tray's Settings) decides both. At login the chat window loads hidden. On launch the app probes an installed service and runs install if nothing answers, including after a login with the setting off. The app runs
+`codync-host login on|off` (`HostController.syncLoginStart`) at each launch, after each install and whenever the
+switch changes; `host_login_start_failed {on}` reports a failure. The service stays installed either way, so a host
+already running keeps running (and launchd or the runner still restarts it after a crash):
+
+- macOS: `launchctl enable|disable gui/<uid>/<label>`, kept by launchd across restarts. launchd refuses to load a
+  disabled job, so `start` and `install` enable it for the load and disable it again (`service::unix::bootstrap`).
+- Windows: the Run entry's on/off under `HKCU\…\Explorer\StartupApproved\Run` (first byte 2 on, 3 off), the switch
+  Task Manager's Startup apps shows; the Run value stays, so the app still finds the service.
+- Linux is unchanged: the app doesn't run the host there, and `systemctl --user enable|disable` decides.
 
 ### Recovering from a failed update
 
@@ -218,6 +247,19 @@ The host bundled in the Mac desktop app is updated with the app. Homebrew hosts 
 Development builds must be rebuilt. The independent updater refuses to overwrite
 those installations. The Linux desktop app uses the installed host, which updates
 with the commands above, independently of the app.
+
+## Update telemetry
+
+What the updaters run into goes to PostHog as categories, never messages
+([analytics events](../reference/analytics-events.md)): `host_started` says how the host was installed
+(`install`) and whether it updates itself (`auto_update`); `host_update_finished` how a standalone host's update
+ended, what started it and the stage a failure stopped at (`update::Stage`, an `anyhow` context on each step's
+error). Pending results survive later checks and retries in `update-state.json` until the running host
+queues them for analytics. Cloud computers follow cloud orders and report `auto_update: false`.
+`app_update_failed` records where the desktop app's
+own update failed and a category of why (`apps/desktop/src/shared/update-failure.ts`). A host the desktop app
+bundles updates only while the app runs: one whose app stays closed reports nothing about updates and keeps its
+version.
 
 ## Release configuration
 

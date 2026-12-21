@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { CharacterAvatar } from '../../components/Avatar'
 import { RowLabel, Switch } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
+import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import './bots.css'
@@ -24,6 +25,12 @@ export function SwitchRow({ title, detail, on, disabled = false, onChange }: { t
       <RowLabel label={title} detail={detail} />
     </Switch>
   )
+}
+
+/** Names a group of rows inside a card. */
+export function GroupLabel({ title }: { title: string }) {
+  const tr = useTr()
+  return <Text as="div" size="footnote" weight="semibold" tone="secondary">{tr(title)}</Text>
 }
 
 /** A multi-line field that grows with its text between `minRows` and `maxRows` (`axis: .vertical`). */

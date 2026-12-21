@@ -10,7 +10,7 @@ Every app works at a level you choose:
 - **Auto:** its threads run in the agent's own auto mode. Anything the agent asks for still comes to you.
 - **Allow:** its threads approve their own requests, and it can run routines and workflows.
 
-Threads an app starts below Allow run in Codync's sandbox: they can change only the folder they work in and can't see Codync's own data or your saved credentials, and they don't get your connectors. Where the sandbox can't run (Windows without the needed update, some Linux setups, an agent it can't hold), an Auto app's threads work as at Ask for every request instead. The sandbox needs Codync 2.64.0 on the computer.
+Threads an app starts below Allow run in Codync's sandbox: they can change only the folder they work in and can't see Codync's own data or your saved credentials, and they don't get your connectors. Where the sandbox can't run (Windows without the needed update, some Linux setups, an agent it can't hold), an Auto app's threads work as at Ask for every request instead. The sandbox needs Codync 2.64.0 on the computer. From 2.65.0 you can turn it off for one bot, after Codync names the risk, in that bot's [Sandbox settings](/docs/bots#sandbox); no app can.
 
 **Approvals are never answered through MCP.** An app can see that a thread is waiting on you and tell you, but only you can answer the approval, in Codync. It can answer a question a thread asks with a choice.
 

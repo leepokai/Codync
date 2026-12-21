@@ -65,14 +65,14 @@ extension BotStore {
     /// `perform` for a caller that waits: whether the computer took it. A refusal runs `undo`, taking
     /// back what the action already showed, before it reaches the dialog.
     @discardableResult
-    private func attempt(replay: Bool = false, undo: @MainActor () -> Void = {},
+    private func attempt(replay: Bool = false, undo: @MainActor () -> Void = {}, refused: ((String) -> Void)? = nil,
                          _ op: @MainActor (HostClient) async throws -> Void) async -> Bool {
         do {
             try await withLink(replay: replay, op)
             return true
         } catch {
             undo()
-            lastError = error.localizedDescription
+            if let refused { refused(error.localizedDescription) } else { lastError = error.localizedDescription }
             return false
         }
     }
@@ -352,6 +352,26 @@ extension BotStore {
                 self.putHostBot(try await $0.setProjectSettings(bot.id, on: on))
             }
         }
+    }
+
+    /// Saves a change to the bot's Sandbox setting at once; a refusal puts it back and says why.
+    /// One change at a time: each list goes out whole, so a second one made of a list still being saved would undo or
+    /// repeat the first. `onRefused` shows the reason itself, in place of the app's notice.
+    public func setBotSandbox(_ bot: Bot, _ change: SandboxChange, onRefused: ((String) -> Void)? = nil) {
+        guard sandboxSaving.insert(bot.id).inserted else { return }
+        let before = bots[bot.id]?.sandbox
+        if let before { bots[bot.id]?.sandbox = before.whileSaving(change) }
+        Task {
+            defer { sandboxSaving.remove(bot.id) }
+            await attempt(replay: true, undo: { self.bots[bot.id]?.sandbox = before }, refused: onRefused) {
+                self.putHostBot(try await $0.setBotSandbox(bot.id, change))
+            }
+        }
+    }
+
+    /// Reads the bot's sandbox again: the agent's own settings change without the host knowing.
+    func refreshBotSandbox(_ bot: Bot) async {
+        await attempt(replay: true) { self.bots[bot.id]?.sandbox = try await $0.botSandbox(bot.id) }
     }
 
     /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.

@@ -205,6 +205,7 @@ impl App {
                         || e.retries()
                         || e.continues()
                         || e.adds_fallback()
+                        || e.opens_sandbox()
                         || e.plan_thread().is_some() =>
                 {
                     Some((e.id.clone(), e.is_message()))
@@ -241,6 +242,11 @@ impl App {
             KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.fallback_owner(&id, e).is_some()) => {
                 if let Some(e) = picked {
                     self.add_fallback(&id, &e);
+                }
+            }
+            KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.sandbox_owner(&id, e).is_some()) => {
+                if let Some(e) = picked {
+                    self.open_sandbox(&id, &e);
                 }
             }
             KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {

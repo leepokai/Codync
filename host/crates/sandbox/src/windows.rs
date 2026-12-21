@@ -103,6 +103,7 @@ fn request(policy: &Policy, argv: &[OsString]) -> Result<v1::ContainerRequest, E
     let action = match policy.network {
         Network::On => v1::NetworkAction::Allow,
         Network::Off => v1::NetworkAction::Deny,
+        Network::Ports(_) => return Err(Error::Unenforceable(crate::WINDOWS_PORTS.into())),
     };
     let network = v1::NetworkPolicy {
         egress: Some(v1::NetworkEgressPolicy { default: Some(action), ..Default::default() }),

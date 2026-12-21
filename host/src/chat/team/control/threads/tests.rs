@@ -133,6 +133,23 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     );
     let held = |t: &str| work::ceiling_of(&hub, &hub.store.bot(t).unwrap().unwrap().config).1;
     assert!(held("thread-b") && !held("thread-a") && !held("thread-c"), "only Auto is held, and said so");
+    // Its user let apps' threads run outside the sandbox: each at the level it was given, still as an app's thread.
+    let isolate =
+        |on: bool| crate::sandbox::set(&hub, "b1", serde_json::from_value(json!({"isolateApps": on})).unwrap());
+    isolate(false).unwrap();
+    assert_eq!(
+        (access("thread-a"), access("thread-b"), access("thread-c")),
+        (Access::Ask, Access::Auto, Access::Allow)
+    );
+    assert!(!held("thread-b"));
+    let runs = |t: &str| crate::sandbox::app_thread(&hub.store, &hub.store.bot(t).unwrap().unwrap().config);
+    for thread in ["thread-a", "thread-b"] {
+        let app = runs(thread).expect("an app's thread below Allow");
+        assert_eq!((app.profile, app.own_servers), (crate::sandbox::Profile::Off, true), "{thread}");
+    }
+    assert!(runs("thread-c").is_none() && runs("thread-d").is_none(), "at Allow, and the user's own");
+    isolate(true).unwrap();
+    assert_eq!(access("thread-b"), Access::Ask, "on again: as before");
     let row = &work::wire(&hub, &bot_cfg("b1"))[0];
     assert_eq!(row["startedBy"]["label"], "App a");
     assert!(row.get("source").is_none(), "to an older app it is the user's thread");

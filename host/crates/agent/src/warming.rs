@@ -71,7 +71,7 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool>
                 .chain([cwd.join(".omp").join("config.yml"), cwd.join(".omp").join("config.yaml")]);
             files.filter_map(|f| yaml_file(&f)).find_map(|c| omp_pings(&c))
         }
-        "opencode" => opencode_configs(env, cwd).find_map(|c| opencode_pings(&c)),
+        "opencode" => opencode_configs(env, Some(cwd)).find_map(|c| opencode_pings(&c)),
         "droid" => {
             let user = home.map(|h| h.join(".factory"));
             let dirs = [cwd.join(".factory")].into_iter().chain(user);

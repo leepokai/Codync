@@ -18,6 +18,8 @@ pub(crate) enum Kind {
     Plan,
     /// An outside app's thread below Allow (`Profile::AppThread`).
     App,
+    /// A bot's whose user turned Codync's sandbox on (`Profile::Bot`), and its threads'.
+    Bot,
 }
 
 impl Kind {
@@ -25,11 +27,12 @@ impl Kind {
         match self {
             Self::Plan => "plan",
             Self::App => "app",
+            Self::Bot => "bot",
         }
     }
 
     fn of_word(word: &str) -> Option<Self> {
-        [Self::Plan, Self::App].into_iter().find(|kind| kind.word() == word)
+        [Self::Plan, Self::App, Self::Bot].into_iter().find(|kind| kind.word() == word)
     }
 }
 
@@ -58,7 +61,35 @@ impl Grant {
             // as its bot's chat does, reaches none of them.
             Kind::Plan => servers || method == "remoteCall",
             Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),
+            // Every server a bot's session may get, and what their processes report. Never `updateBot` or
+            // `setBotSandbox`: its Sandbox setting is the user's, and what `manageCall` may change is checked there.
+            Kind::Bot => {
+                servers
+                    || Self::names_connector(method)
+                    || matches!(
+                        method,
+                        "remoteCall"
+                            | "mcpListed"
+                            | "workflowCall"
+                            | "teamCall"
+                            | "routineCall"
+                            | "manageCall"
+                            | "connectorCall"
+                            | "composioCall"
+                            | "projectMcpFailed"
+                            | "track"
+                    )
+            }
         }
+    }
+
+    /// Whether `method` acts on the connector its `id` names, reading its credentials among them: for one of the bot's
+    /// own only (`api::http::scoped`).
+    pub(crate) fn names_connector(method: &str) -> bool {
+        matches!(
+            method,
+            "connectorRuntime" | "connectorTarget" | "connectorHealth" | "connectorFailed" | "connectorRan"
+        )
     }
 }
 
@@ -99,6 +130,7 @@ mod tests {
         assert_eq!(check("secret", &token), Some(plan.clone()));
         assert_eq!(check("other", &token), None, "another host's");
         assert_eq!(check("secret", &token.replace("plan", "bot")), None, "another kind");
+        assert_eq!(check("secret", &token.replace("plan", "root")), None, "no such kind");
         assert_eq!(check("secret", &token.replace("thread-1", "b1")), None, "nor its bot changed");
         assert_eq!(check("secret", "secret"), None);
         assert!(plan.allows("chatCall") && plan.allows("memoryCall"));
@@ -130,10 +162,12 @@ mod tests {
 
     /// What another computer's bots may do here, its sandbox included, is the user's: no session's token sets it.
     #[test]
-    fn no_sandboxed_token_changes_a_remote_grant() {
-        for kind in [Kind::Plan, Kind::App] {
+    fn no_sandboxed_token_changes_a_remote_grant_or_a_bots_settings() {
+        for kind in [Kind::Plan, Kind::App, Kind::Bot] {
             let grant = Grant { bot: "b1".into(), kind };
-            for method in ["setRemoteGrants", "setBotComputer", "remoteGrants"] {
+            for method in
+                ["setRemoteGrants", "setBotComputer", "remoteGrants", "setBotSandbox", "updateBot", "createBot"]
+            {
                 assert!(!grant.allows(method), "{method}");
             }
         }

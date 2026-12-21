@@ -1,5 +1,4 @@
 {
-  "side": {"delivery": {"Request": "ask"}, "group": "talk", "hops": 2, "shown": 7, "read": "allow", "carried": "auto", "row": "ask", "started": 12},
   "socket": "/tmp/codync-shims/b.sock",
   "ack": 41,
   "running": true,
@@ -9,6 +8,7 @@
   "backend": "claude",
   "profile": "work",
   "command": "claude-agent-acp",
+  "under": "bot false [\"/home/me/app\"]",
   "init": {"protocolVersion": 1, "agentCapabilities": {"loadSession": true}},
   "tools": {"call-1": "entry-tool-1"},
   "plan_entry": "entry-plan",

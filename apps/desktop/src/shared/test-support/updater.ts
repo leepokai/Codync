@@ -9,6 +9,7 @@ interface UpdatesInstance extends EventEmitter {
   state: UpdateState
   register(windows: () => unknown[]): void
   check(): void
+  installNow(): void
   setAutoCheck(on: boolean): void
   setAutoDownload(on: boolean): void
 }

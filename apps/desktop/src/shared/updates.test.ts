@@ -431,3 +431,12 @@ test('manual installation crosses the native quit boundary after stopping the ho
   assert.equal(closed, true)
   assert.equal(f.calls.install, 1)
 })
+
+test('choosing Update during a scheduled download makes its failure manual', async () => {
+  const f = updaterFixture()
+  await f.tick(30_000)
+  await f.emit('update-available', release)
+  f.updates.installNow()
+  await f.emit('error', Object.assign(new Error('offline'), { code: 'ENOTFOUND' }))
+  assert.deepEqual(f.tracked, [{ event: 'app_update_failed', stage: 'download', error: 'network', manual: true }])
+})

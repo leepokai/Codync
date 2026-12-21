@@ -168,7 +168,6 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
 
   private failed(error: unknown) {
     this.updateGeneration++
-    this.installWhenDownloaded = false
     this.requestedUntil = 0
     prefs.set('updateRelaunchInFront', false)
     prefs.set('updateInstalling', undefined)
@@ -179,6 +178,7 @@ export class Updates extends EventEmitter<{ change: []; upToDate: []; quitCancel
     }
     const stage: AppUpdateStage = this.state.installing ? 'install' : this.state.downloadPercent !== null ? 'download' : 'check'
     this.reportFailure(stage, error)
+    this.installWhenDownloaded = false
     const message = error instanceof Error ? error.message : String(error)
     this.checked({ downloadPercent: null, installing: false, error: this.userInitiated || this.state.staged ? message : null })
     this.userInitiated = false

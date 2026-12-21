@@ -10,12 +10,12 @@ Design decision (2026-12): how threads of one bot avoid breaking each other's wo
 |---|---|---|
 | The chat knows two tasks will change the same code | the chat | queues the later one with `after`; if they must run side by side, says in each brief what the other one is doing (prompt only) |
 | Two working threads' changes would conflict now | the host, in the watchdog's look | merges the two checkouts in memory (`git merge-tree`), every working thread of the bot whoever started it, one in the project's own folder too; tells the later thread once per file (without leaking unseen titles to an app thread), no reply wanted |
-| The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `tell_thread` once: what it does and why. The other may answer once (agree, or its own way and why) or not at all; that answer gets none, and whatever is left the one that merges second resolves (prompt only; one round at most) |
+| The told thread's change goes the opposite way to the other's (not only the same lines) | the told thread | `tell_thread` once: what it does and why. The other answers from a copy of its session (agree, or its own way and why), and what they settle on reaches it as a note; whatever is left the one that merges second resolves (prompt only) |
 | A thread changed something others must follow (a function signature, a data format, a name, a repo-wide convention) | that thread | `tell_thread` to each working thread it concerns, once: what changed, from what to what, what they must do |
 | Anything else (progress, which files I touch, "FYI") | nobody | not said |
 
 Not built, on purpose: file locks, periodic syncs, broadcasting progress, a model judging overlap, a new limit switch
-(`limits.threadMessages` stays as it is, off). The notice is on by default: it is a feature, not a brake.
+(the old `limits.threadMessages` is gone since 2.65.0: the bot's **Limit conversation rounds** covers a chain between threads, off by default). The notice is on by default: it is a feature, not a brake.
 
 ## Why
 
@@ -95,17 +95,21 @@ Checked against the official docs and the installed builds (Claude Code 2.1.345,
 - **Claude Code** can message other sessions on the same computer by itself since 2.1.224 (`SendMessage` and
   `ListAgents`), on by default, also in `-p` sessions like the ones Codync starts. Delivery is over a socket on the
   computer, so it works behind Codync's back: the user sees nothing in Codync, and it can't reach a Codex thread.
-  Official: <https://code.claude.com/docs/en/cross-session-messaging>. Threads close it: `crossSessionInbound:
-  "refuse"` (a thread drops what other sessions send it, so the chat and other threads can't reach it that way) and a
-  `ListAgents` deny rule (it can't list them). `SendMessage` itself stays allowed, since denying it also stops
-  resuming the thread's own subagents (the page above says so). `acp/claude.rs: refuse_peer_sessions`. Agent teams are
+  Official: <https://code.claude.com/docs/en/cross-session-messaging>. Every bot session closes it (threads first,
+  since 2026-12-19 the bot's chat, group chats and conversations too, unless the user allows it in the bot's Limits):
+  `crossSessionInbound: "refuse"` (a session drops what other sessions send it, so the chat and other threads can't
+  reach it that way) and a `ListAgents` deny rule (it can't list them). `SendMessage` itself stays allowed, since
+  denying it also stops resuming the thread's own subagents (the page above says so). `acp/claude.rs:
+  refuse_peer_sessions`; the switch and the other agents: [bot
+  collaboration](../features/bot-collaboration.md#the-agents-own-session-messaging). Agent teams are
   off by default and don't run in `-p` sessions (<https://code.claude.com/docs/en/agent-teams>).
 - **Codex**: every Codync session is a Codex thread on an `app-server` process of its own, so another thread isn't
   in its reach. Its subagents (`multi_agent`, on) talk within one session's tree only, and are left alone.
   From its source (not tried): `send_input` takes any thread id inside one app-server process; with one process per
   thread that doesn't arise.
-- Other agents: Gemini CLI, OpenCode and Copilot CLI's docs show subagents or session trees, no messaging between
-  independent sessions; Cursor CLI not checked.
+- Other agents: Qwen Code has the same kind of channel, closed the same way; the rest, checked in their official
+  docs on 2026-12-19, have none Codync can close ([bot
+  collaboration](../features/bot-collaboration.md#the-agents-own-session-messaging)).
 
 So between threads there is one way to talk: `tell_thread`, which the user can read in each thread, which works the
 same for every agent, and which Codync counts and limits.
@@ -122,9 +126,12 @@ itself and not use those workarounds. The sending side can stay a tool (`tell_th
 delivery goes over ACP.* Checked against the code and the ACP spec, this is **right**, with three details to keep
 straight:
 
-- **Right: the host delivers directly.** A message to a thread is saved in the thread's transcript (`post_to`) and
-  handed to its actor, which gives it to the agent over ACP: `_session/steering` into the running turn, or as the next
-  prompt (`agent/bot/steer.rs`). Nothing goes over a network, a mailbox or a hook. codync-network exists for the
+- **Right: the host delivers directly.** A message from one thread to another is a request of their conversation
+  ([work](../features/work.md#threads-talking-to-each-other)): the host forks the receiver's session into a side
+  session (`groupchat-<conv>.<thread>`) and prompts it over ACP, and that side session's reply goes back to the
+  sender, whose task waits for it; the receiving thread's own turn is never interrupted, and what the conversation
+  settles on reaches it as words at its next step (`_session/steering` into a running turn, or its next prompt,
+  `agent/bot/steer.rs`). Nothing goes over a network, a mailbox or a hook. codync-network exists for the
   agents the host does *not* run: bots on other computers (a letter over iroh, turned into a bot request there) and
   coding agents the user started themselves (Claude Code, Codex and the rest, which get a mailbox they read with
   `check_inbox`, told of new mail by an inbox socket, a hook or on their next call:
@@ -133,7 +140,8 @@ straight:
 - **Detail: the sending side is a tool, as the scope above allows.** An agent says something to the host only by calling a tool; ACP has no
   channel for "send this to another session". So `tell_thread` is a tool on Codync's `chat` MCP server (and
   `work_status` the same). What the host skips is the receiving side's workaround, not MCP altogether.
-- **Detail: ACP doesn't insert a message mid-turn.** In ACP v1, which Codync speaks, the client can only cancel a turn
+- **Detail: ACP doesn't insert a message mid-turn** (this is how the chat's words and a conversation's conclusion reach
+  a thread). In ACP v1, which Codync speaks, the client can only cancel a turn
   (`session/cancel`) and send the next prompt after it ends
   (<https://agentclientprotocol.com/protocol/v1/prompt-turn>). Joining a running turn is Codync's own extension,
   `_session/steering` (`Capabilities::steering`), which its Claude and Codex adapters and omp offer. ACP v2, a preview,

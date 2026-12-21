@@ -1,4 +1,5 @@
-import type { Entry, PermissionOption } from '@shared/models'
+import { fill } from '../../../shared/fill.ts'
+import type { Entry, EntryData, NetworkRequest, PermissionOption } from '@shared/models'
 
 const nativeName = (name?: string | null) => (typeof name === 'string' ? name.trim() : '')
 
@@ -7,6 +8,8 @@ const nativeName = (name?: string | null) => (typeof name === 'string' ? name.tr
  * `create_issue`"); Codync's standard label for its kind only when the agent sent no name.
  */
 export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => string): string {
+  // Codync's own kind (a network card's): its name is there for apps that don't know it.
+  if (o.kind === 'allow_conversation') return tr('Allow for this conversation')
   const name = nativeName(o.name)
   if (name) return name
   switch (o.kind) {
@@ -23,6 +26,20 @@ export function permissionOptionLabel(o: PermissionOption, tr: (s: string) => st
   }
 }
 
+/** Whether an approval card is the bot's sandbox asking about a domain that isn't on its allowlist. */
+export const isNetworkRequest = (data: EntryData): data is EntryData & { network: NetworkRequest } => typeof data.network?.host === 'string'
+
+/** How a network card reads in a line; null for any other request. */
+export const networkTitle = (data: EntryData, tr: (s: string) => string): string | null =>
+  isNetworkRequest(data) ? fill(tr('Connect to {host}'), { host: data.network.host }) : null
+
+/** Whether an approval card asks to let another computer's bot use this computer (a `remoteGrant` stored action). */
+export const isGrantRequest = (data: { actionKind?: string }) => data.actionKind === 'remoteGrant'
+
+/** Label for an answer on a grant request's card: Allow or Decline (it is a grant, not a call to allow once). */
+export const grantOptionLabel = (o: PermissionOption, tr: (s: string) => string): string =>
+  tr(o.kind.startsWith('allow') ? 'Allow' : 'Decline')
+
 /** Label for a settled permission card: the chosen option's own name, or Codync's words for its kind when it has none. */
 export function permissionOutcomeLabel(
   status: string | undefined,
@@ -34,6 +51,7 @@ export function permissionOutcomeLabel(
   switch (status) {
     case 'answered': {
       const chosen = options?.find((o) => o.optionId === selected)
+      if (chosen?.kind === 'allow_conversation') return tr('Allowed for this conversation')
       const name = nativeName(chosen?.name)
       if (name) return name
       switch (chosen?.kind) {

@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 use super::{
-    After, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay, Runs, SHAPES,
-    Scope, Threads, Toggle, cycle, merge_toggles, pressed,
+    After, AgentSwitch, App, Brake, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, MAX_THREADS, Overlay,
+    Runs, SHAPES, Scope, Threads, Toggle, cycle, merge_toggles, pressed,
 };
 use crate::tui::manage::Page;
 
@@ -40,6 +40,7 @@ impl App {
             }));
             return;
         }
+        self.refresh_sandbox(&b.id);
         let mut f = Form {
             bot_id: b.id.clone(),
             name: Editor::with(&b.name),
@@ -62,6 +63,7 @@ impl App {
             thread_worktrees: b.thread_worktrees.filter(|_| b.git_repo && !b.managed_workspace && !self.projects),
             slow_near_limit: b.slow_near_limit,
             pause_near_limit: b.pause_near_limit,
+            agent_messaging: b.agent_messaging,
             limits: b
                 .limits
                 .iter()
@@ -73,6 +75,7 @@ impl App {
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
+            sandbox_item: Editor::default(),
             notify: b.notify,
             notification_level: b.notification_level,
             computer: b.computer,
@@ -81,6 +84,9 @@ impl App {
             reachable_by_assistants: b.reachable_by_assistants,
             compaction_sizes: b.compaction_sizes.clone(),
             agent_compact_size: b.agent_compact_size,
+            idle_compaction: b.idle_compaction,
+            idle_compaction_via: b.idle_compaction_via.clone(),
+            cache_warming: b.cache_warming,
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
             connectors: b.connectors.iter().map(|id| Toggle { id: id.clone(), name: id.clone(), on: true }).collect(),
@@ -135,6 +141,15 @@ impl App {
         {
             return Some(Overlay::Form(f));
         }
+        if let Some(asks) = self.sandbox_key(&mut f, k) {
+            if !asks {
+                return Some(Overlay::Form(f));
+            }
+            let id = f.bot_id.clone();
+            self.overlays.push(Overlay::Form(f));
+            self.confirm_apps_bare(&id);
+            return None;
+        }
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Char('s') if ctrl => {
@@ -162,8 +177,8 @@ impl App {
                 }
             }
             KeyCode::Backspace | KeyCode::Delete if field == Field::Folder && f.projects.is_none() => f.cwd.clear(),
-            // A project is added with the folder picker (recent, browse, or ^L a path).
-            KeyCode::Enter if field == Field::Projects => {
+            // A project or a folder is added with the folder picker (recent, browse, or ^L a path).
+            KeyCode::Enter if matches!(field, Field::Projects | Field::SandboxFolders) => {
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder("");
                 return None;
@@ -236,11 +251,14 @@ impl App {
                         | Field::SlowNearLimit
                         | Field::PauseNearLimit
                         | Field::Limit(_)
+                        | Field::AgentMessaging
                         | Field::ThreadWorktrees
                         | Field::WorktreeMode
                         | Field::ProjectSettings
                         | Field::Permissions(_)
                         | Field::Compaction(_)
+                        | Field::IdleCompaction
+                        | Field::CacheWarming
                         | Field::Notify
                         | Field::NotifyLevel
                         | Field::Computer
@@ -258,15 +276,19 @@ impl App {
                 let space = k.code == KeyCode::Char(' ');
                 match field {
                     Field::Agent if !space => {
-                        let ids = self.agent_choices();
+                        let ids = self.agent_choices(&f.backend);
                         if !ids.is_empty() {
                             let i = ids.iter().position(|x| *x == f.backend).unwrap_or(0);
                             f.backend.clone_from(&ids[cycle(i, d, ids.len())]);
                             // Another agent's model ids mean nothing here, and a step is in the chain once.
                             f.model.clear();
                             f.model_options = Default::default();
-                            f.login_profile = None;
-                            let own = crate::store::Fallback { backend: f.backend.clone(), ..Default::default() };
+                            f.login_profile = self.first_login(&f.backend);
+                            let own = crate::store::Fallback {
+                                backend: f.backend.clone(),
+                                login_profile: f.login_profile.clone(),
+                                ..Default::default()
+                            };
                             f.fallbacks =
                                 crate::agent::fallback::chain::behind_step(std::mem::take(&mut f.fallbacks), &own);
                             self.want_models(&f.backend, f.login_profile.as_deref());
@@ -313,10 +335,16 @@ impl App {
                     Field::MaxThreads if self.unlimited_threads => f.max_threads = f.max_threads.map(Threads::toggled),
                     Field::Permissions(scope) => self.cycle_mode(&mut f, scope, d),
                     Field::Compaction(scope) => f.cycle_compaction(scope, d),
+                    Field::IdleCompaction => f.idle_compaction = f.idle_compaction.map(AgentSwitch::toggled),
+                    Field::CacheWarming => f.cache_warming = f.cache_warming.map(AgentSwitch::toggled),
                     Field::Notify => f.notify = !f.notify,
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
-                    Field::Computer => f.computer = !f.computer,
+                    // One this computer can't do at all only turns off.
+                    Field::Computer => {
+                        f.computer = !f.computer && !crate::tui::view::computer_access::impossible(&self.screen);
+                    }
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
+                    Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
                     Field::Assistants => f.reachable_by_assistants = f.reachable_by_assistants.map(|on| !on),
                     Field::Color if !space => f.color = cycle(f.color, d, COLORS.len()),
@@ -395,12 +423,14 @@ impl App {
         self.bots.get(id).is_some_and(super::Bot::on_fallback)
     }
 
-    /// Agents a bot can switch to: runnable ones on this computer first.
-    pub(super) fn agent_choices(&self) -> Vec<String> {
+    /// Agents a bot on agent `on` can switch to, the ones installed on this computer first: those with a login to run on,
+    /// and its own.
+    pub(super) fn agent_choices(&self, on: &str) -> Vec<String> {
         let mut v: Vec<&Value> = self
             .backends
             .iter()
             .filter(|b| b["available"].as_bool().unwrap_or(false) || b["registry"].is_string())
+            .filter(|b| b["id"].as_str().is_some_and(|id| id == on || !self.logins(id).is_empty()))
             .collect();
         v.sort_by_key(|b| !b["installed"].as_bool().unwrap_or(false));
         v.iter().filter_map(|b| b["id"].as_str().map(str::to_owned)).collect()
@@ -423,6 +453,7 @@ impl Form {
             "slowNearLimitPercent": self.slow_near_limit.and_then(|b| b.percent),
             "pauseNearLimit": self.pause_near_limit.map(|b| b.on),
             "pauseNearLimitPercent": self.pause_near_limit.and_then(|b| b.percent),
+            "agentMessaging": self.agent_messaging,
             "limits": self.limits,
             "mode": self.chat.mode,
             "model": if model.is_empty() { Value::Null } else { model.into() },
@@ -437,6 +468,8 @@ impl Form {
             "offeredToNetwork": self.offered_to_network.unwrap_or(true),
             "reachableByAssistants": self.reachable_by_assistants.unwrap_or(true),
             "compaction": self.compaction_saved(Scope::Chat),
+            "idleCompaction": self.idle_compaction.and_then(AgentSwitch::own),
+            "cacheWarming": self.cache_warming.and_then(AgentSwitch::own),
             "avatarColor": COLORS[self.color],
             "avatarShape": SHAPES[self.shape],
             "connectors": self.connectors.iter().filter(|t| t.on).map(|t| t.id.clone()).collect::<Vec<_>>(),
@@ -471,6 +504,15 @@ impl Form {
     /// The limit a limit field edits; `None` for other fields or a host without it.
     pub fn limit(&self, field: Field) -> Option<crate::store::Limit> {
         if let Field::Limit(key) = field { self.limits.get(&key).copied() } else { None }
+    }
+
+    /// The switch Compact while idle or Keep the cache warm edits; `None` for other fields or where the bot has none.
+    pub fn agent_switch(&self, field: Field) -> Option<AgentSwitch> {
+        match field {
+            Field::IdleCompaction => self.idle_compaction,
+            Field::CacheWarming => self.cache_warming,
+            _ => None,
+        }
     }
 
     /// The usage brake a brake field edits; `None` for other fields or a host without it.
@@ -534,6 +576,107 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn use_the_computer_only_turns_off_where_the_computer_cant_do_it() {
+        let mut app = test_app();
+        app.screen =
+            json!({"capabilities": [{"feature": "computerUse", "level": "unsupported", "reason": "noDisplay"}]});
+        for (on, after) in [(false, false), (true, false)] {
+            let bot = json!({"id": "b", "backend": "claude", "computer": on});
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.selected = Some("b".into());
+            app.edit_bot();
+            let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+            f.field = FIELDS.iter().position(|x| *x == Field::Computer).expect("the field");
+            let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+            assert_eq!(f.computer, after);
+        }
+    }
+
+    #[tokio::test]
+    async fn the_agents_own_session_messaging_shows_only_where_the_host_offers_it_and_turns_on_with_space() {
+        let mut app = test_app();
+        for (id, bot) in [
+            ("b", json!({"id": "b", "backend": "claude", "agentMessaging": false})),
+            ("c", json!({"id": "c", "backend": "codex", "agentMessaging": null})),
+        ] {
+            app.bots.insert(id.into(), Bot::parse(&bot).expect("a bot"));
+        }
+        app.selected = Some("c".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::AgentMessaging), "an agent with none Codync can close");
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(app.field_shown(&f, Field::AgentMessaging));
+        f.field = FIELDS.iter().position(|x| *x == Field::AgentMessaging).expect("the field");
+        let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+        assert_eq!(f.changes(), json!({"agentMessaging": true}));
+    }
+
+    #[tokio::test]
+    async fn compact_while_idle_and_keep_the_cache_warm_show_only_where_the_host_offers_them_and_turn_over_with_space()
+    {
+        let mut app = test_app();
+        for (id, bot) in [
+            (
+                "b",
+                json!({"id": "b", "backend": "claude", "compaction": "off", "idleCompaction": true,
+                "cacheWarming": false}),
+            ),
+            (
+                "c",
+                json!({"id": "c", "backend": "codex", "compaction": null, "idleCompaction": null,
+                "cacheWarming": null}),
+            ),
+        ] {
+            app.bots.insert(id.into(), Bot::parse(&bot).expect("a bot"));
+        }
+        app.selected = Some("c".into());
+        app.edit_bot();
+        let Some(Overlay::Form(f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert!(!app.field_shown(&f, Field::IdleCompaction), "Codync doesn't summarize this agent's chats");
+        assert!(!app.field_shown(&f, Field::CacheWarming), "an agent without keep-warm pings");
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        for (field, sent) in [
+            (Field::IdleCompaction, json!({"idleCompaction": false})),
+            (Field::CacheWarming, json!({"idleCompaction": false, "cacheWarming": true})),
+        ] {
+            assert!(app.field_shown(&f, field));
+            f.field = FIELDS.iter().position(|x| *x == field).expect("the field");
+            let Some(Overlay::Form(next)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else {
+                panic!("stays")
+            };
+            f = next;
+            assert_eq!(f.changes(), sent);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_switch_set_in_the_agents_own_settings_shows_read_only_and_space_leaves_it() {
+        let mut app = test_app();
+        let bot = json!({"id": "b", "backend": "claude", "compaction": "off", "idleCompaction": false,
+            "idleCompactionFrom": "agent", "cacheWarming": null, "cacheWarmingFrom": "agent"});
+        app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+        app.selected = Some("b".into());
+        app.edit_bot();
+        let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+        assert_eq!(f.idle_compaction, Some(AgentSwitch::Agent(Some(false))));
+        assert_eq!(f.cache_warming, Some(AgentSwitch::Agent(None)), "unknown, still shown");
+        for field in [Field::IdleCompaction, Field::CacheWarming] {
+            assert!(app.field_shown(&f, field));
+            f.field = FIELDS.iter().position(|x| *x == field).expect("the field");
+            let Some(Overlay::Form(next)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else {
+                panic!("stays")
+            };
+            f = next;
+            assert_eq!(f.changes(), json!({}), "Codync doesn't change the agent's settings");
+        }
+    }
+
+    #[tokio::test]
     async fn a_limit_turns_on_with_space_sends_only_itself_and_steps_within_its_scale() {
         use crate::store::{Limit, LimitKey};
         let mut app = test_app();
@@ -561,6 +704,16 @@ mod tests {
             Some(Limit { on: true, at: 100 }),
             "stops at the top"
         );
+    }
+
+    /// Every limit the apps show is set here too: a bot's in its form, a group's in its own.
+    #[test]
+    fn every_limit_has_a_field() {
+        let missing: Vec<_> = crate::store::LimitKey::ALL
+            .into_iter()
+            .filter(|key| !FIELDS.contains(&Field::Limit(*key)) && !crate::tui::app::ui::GROUP_LIMITS.contains(key))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[tokio::test]
@@ -771,8 +924,9 @@ mod tests {
         let f = press(&mut app, f, [KeyCode::Tab]);
         assert_eq!(
             f.field,
-            at + 13,
-            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes and the ten limits"
+            at + 14,
+            "past the fields it doesn't have: Worktree per thread, this one, the two usage brakes, the ten limits and \
+             the agent's own session messaging"
         );
         let f = press(&mut app, f, [KeyCode::BackTab]);
         assert_eq!((f.field, f.changes()), (folder, json!({})));

@@ -6,8 +6,10 @@ import { settle } from './test-support/main-module.ts'
 for (const platform of ['darwin', 'win32']) {
   test(`${platform}: updating stops the bundled host after unregistering screen and persists restart`, async () => {
     const f = hostUpdateFixture({ platform })
+    ;(f.host as unknown as { local: object | null }).local = { url: 'http://127.0.0.1:7777' }
     await f.host.prepareForUpdate()
     await settle()
+    assert.equal(f.host.local, null, 'a stopped host is no longer attached, so events wait for it to answer again')
     assert.deepEqual(f.order, ['unregisterScreen', 'stop'])
     assert.equal(f.persisted.hostRestartAfterAppUpdate, true)
     await f.host.refresh()
@@ -164,5 +166,150 @@ test('development service installs on its own port', async () => {
   assert.deepEqual(f.calls, [['install', '--port', '19223']])
   await f.tick(1000)
   await installing
+  assert.equal(f.host.state.kind, 'running')
+})
+
+type Behavior = ReturnType<typeof hostUpdateFixture>['behavior']
+
+/** A host that starts with the given behavior, checked `checks` times five seconds apart, and the failures it reported. */
+async function checked(set: (b: Behavior) => void, checks = 7) {
+  const f = hostUpdateFixture()
+  const failures: unknown[] = []
+  f.host.on('setupFailed', (failure) => failures.push(failure))
+  set(f.behavior)
+  await f.host.refresh()
+  await settle()
+  for (let i = 0; i < checks; i++) {
+    await f.tick(1000)
+    await f.tick(5000)
+  }
+  // Every check past the fifth says so again; analytics sends each once.
+  return { f, failures: [...new Set(failures.map((failure) => JSON.stringify(failure)))].map((failure) => JSON.parse(failure) as unknown) }
+}
+
+for (const [reason, set] of [
+  ['no_answer', (b) => { b.reachable = false }],
+  ['port_taken', (b) => { b.portTaken = true }],
+  ['token_unreadable', (b) => { b.tokenReadable = false }],
+  ['hash_unreadable', (b) => { b.binaryReadable = false }],
+] as const satisfies readonly (readonly [string, (b: Behavior) => void])[]) {
+  test(`a host that can't be used reports why after six checks: ${reason}`, async () => {
+    const { f, failures } = await checked(set)
+    assert.deepEqual(failures, [{ stage: 'not_responding', reason }])
+    assert.equal(f.host.state.kind, 'failed')
+    assert.deepEqual(f.calls, [], 'only another build is replaced')
+  })
+}
+
+test('another build of the host is replaced right away, without waiting for Try again', async () => {
+  const { f, failures } = await checked((b) => { b.wrongBinary = true }, 1)
+  assert.deepEqual(f.calls, [['install', '--port', '19222']])
+  f.behavior.wrongBinary = false
+  await f.tick(1000)
+  await f.tick(5000)
+  assert.equal(f.host.state.kind, 'running')
+  assert.deepEqual(failures, [])
+})
+
+test('another build that comes back after the host worked is replaced again', async () => {
+  const { f } = await checked((b) => { b.wrongBinary = true }, 1)
+  f.behavior.wrongBinary = false
+  await f.tick(1000)
+  await f.tick(5000)
+  assert.equal(f.host.state.kind, 'running')
+  f.behavior.wrongBinary = true
+  await f.tick(5000)
+  await settle()
+  assert.deepEqual(f.calls, [['install', '--port', '19222'], ['install', '--port', '19222']])
+})
+
+test('another build that survives its replacement is reported as other_build, once replaced', async () => {
+  const { f, failures } = await checked((b) => { b.wrongBinary = true }, 8)
+  assert.deepEqual(f.calls, [['install', '--port', '19222']], 'one install per build, not one every check')
+  assert.deepEqual(failures, [{ stage: 'not_responding', reason: 'other_build', mismatch: 'hash' }])
+  if (f.host.state.kind === 'failed') assert.match(f.host.state.message, /\/bundle\/codync-host/)
+})
+
+test("another build is still replaced once this app's host, unreadable at first, can be read", async () => {
+  const { f } = await checked((b) => { b.wrongBinary = true; b.binaryReadable = false }, 1)
+  assert.deepEqual(f.calls, [])
+  f.behavior.binaryReadable = true
+  await f.tick(5000)
+  await settle()
+  assert.deepEqual(f.calls, [['install', '--port', '19222']])
+})
+
+test("another build is replaced even when this app's host can't be read again just then", async () => {
+  const { f } = await checked(() => {}, 1)
+  assert.equal(f.host.state.kind, 'running')
+  f.behavior.wrongBinary = true
+  f.behavior.binaryReadable = false
+  await f.tick(5000)
+  await settle()
+  assert.deepEqual(f.calls, [['install', '--port', '19222']])
+})
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: the host starts at login only when the app opens at login`, async () => {
+    const f = hostUpdateFixture({ platform })
+    await f.host.refresh()
+    await settle()
+    assert.deepEqual(f.logins, ['off'], 'Open at login is off by default: nothing starts at login')
+    f.behavior.launchAtLogin = true
+    await f.host.syncLoginStart()
+    assert.deepEqual(f.logins, ['off', 'on'])
+  })
+}
+
+test('a host the app does not own keeps its own start at login', async () => {
+  for (const options of [{ platform: 'linux' }, { devPort: '19333' }, { installed: false }]) {
+    const f = hostUpdateFixture(options)
+    await f.host.syncLoginStart()
+    assert.deepEqual(f.logins, [], JSON.stringify(options))
+  }
+})
+
+test('a start at login that cannot be set is reported', async () => {
+  const f = hostUpdateFixture()
+  f.behavior.loginStatus = 1
+  const failed: boolean[] = []
+  f.host.on('loginStartFailed', (on) => failed.push(on))
+  await f.host.syncLoginStart()
+  assert.deepEqual(failed, [false])
+})
+
+test('after a full Quit stops the host, nothing starts it again before the app quits', async () => {
+  const f = hostUpdateFixture()
+  assert.equal(await f.host.quit(), true)
+  f.behavior.installed = false
+  await f.host.refresh()
+  await f.host.install()
+  assert.deepEqual(f.calls, [['quit']])
+})
+
+for (const platform of ['darwin', 'win32']) {
+  test(`${platform}: opening the app after login starts an installed but inactive host`, async () => {
+    const f = hostUpdateFixture({ platform })
+    f.behavior.reachable = false
+    f.host.start()
+    await settle()
+    assert.deepEqual(f.calls, [['install', '--port', '19222']])
+    f.behavior.reachable = true
+    await f.tick(1000)
+    await settle()
+    assert.equal(f.host.state.kind, 'running')
+    assert.deepEqual(f.logins, ['off'])
+  })
+}
+
+test('a staged update that cancels Quit can reinstall the removed service', async () => {
+  const f = hostUpdateFixture()
+  await f.host.quit()
+  f.behavior.installed = false
+  await f.host.prepareForUpdate()
+  f.host.resumeAfterCancelledUpdate()
+  await settle()
+  assert.deepEqual(f.calls.at(-1), ['install', '--port', '19222'])
+  await f.tick(1000)
   assert.equal(f.host.state.kind, 'running')
 })

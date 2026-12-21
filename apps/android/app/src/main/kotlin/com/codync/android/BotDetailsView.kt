@@ -49,8 +49,8 @@ enum class DetailsTab(val title: String) {
 internal data class DetailsRequest(val tab: DetailsTab = DetailsTab.Details, val routineId: String? = null, val botId: String? = null,
     val thread: String? = null) {
     companion object {
-        /** [botId]'s fallbacks, from a failure they could have carried: the Agent section of its Settings page. */
-        fun fallbacks(botId: String) = DetailsRequest(DetailsTab.Settings, botId = botId)
+        /** [botId]'s settings, from a failure they fix: its fallbacks, or its sandbox. */
+        fun settings(botId: String) = DetailsRequest(DetailsTab.Settings, botId = botId)
     }
 }
 

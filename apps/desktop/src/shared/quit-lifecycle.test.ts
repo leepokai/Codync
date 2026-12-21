@@ -53,3 +53,11 @@ test('explicit shutdown allows a previously hidden window to close', () => {
   lifecycle.beginQuit()
   assert.deepEqual(close(), { prevented: false, hidden: false })
 })
+
+test('a canceled Quit keeps closed windows in the background again', () => {
+  const { app, lifecycle, close } = fixture()
+  app.emit('before-quit')
+  lifecycle.cancelQuit()
+  assert.equal(lifecycle.isQuitting, false)
+  assert.deepEqual(close(), { prevented: true, hidden: true })
+})

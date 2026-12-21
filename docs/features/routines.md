@@ -198,6 +198,26 @@ host checks the run's turn (its thread's) for a tool call whose ACP kind isn't `
   so failed webhook payloads can't pile up; deleting the routine (or its bot) drops the
   event and the button. A retry while a run of the routine is under way queues behind
   it; while 16 wait it is refused (busy); a paused routine is refused until it's resumed.
+- **Its agent needs the user** (`routines/setup.rs`): the run's turn failed because the agent isn't signed in (the same
+  test that puts a sign-in card in the chat, `fallback::reason::needs_setup`, and only where that card would come:
+  online, an agent with a harness) or isn't installed (`FailureKind::NotSetUp`). Running it again can't help (PostHog,
+  2026-12: about 1 in 1,000 such failures came through within the 1/5/15 ladder), so the actor marks the run
+  (`Run::setup`, `note_routine_setup`) and `complete` gives it no retry: its routine waits for that login
+  (`Routine::setup_wait`: agent, login profile, `since`), and its queued scheduled fires are cancelled (only
+  scheduled ones: a queued delivery, `mcp` request or test run is still tried). The run's notice says once "Routine
+  paused: <Agent> needs you to sign in. It runs again once <Agent> works." (error style, `NeedsInput` push); a failed
+  run of a routine already waiting for that login puts up no second sign-in card and tells nothing new: a scheduled
+  fire posts nothing, a delivery (which takes the retry off the earlier one) a quiet "Routine could not finish:
+  <Agent> needs you to sign in." info notice carrying its own retry button. While it waits, `schedule_due` skips its fires (`setup::lets_fire`, counted in `skipped`) except one
+  every 24 hours, which looks again (a sign-in done outside Codync); webhook and `mcp` deliveries still run their own
+  events (a failed one keeps its event and retry button). The wait ends (`Via`) when `agent_sign_in::signed_in`
+  reports that login signed in, `agent_sign_in::answered` sees a turn of it go through, the agent is installed
+  (`check_agents`, once a minute, off the async threads), the bot runs neither that agent nor a fallback on it any
+  more on that login profile (its own step, its threads' agent or a fallback of either), or the user runs the routine (`runRoutine`) or switches it back on; an edit (`saveRoutine`, the bot's
+  `save_routine`, the host's own saves) keeps it. The wire has it as the routine's `needsSetup` (`agent`, `name`,
+  `setup`: `sign_in`, `install`, `since`), with `nextRunAt` null meanwhile; every client's routine row says "Waiting
+  for <Agent> sign-in" / "Waiting for <Agent> to be installed" in the danger tone, after an active run's status and
+  before *Schedule needs attention*. Analytics: `routine_waiting_for_setup`, `routine_setup_resumed`.
 
 ### Runs and other bots
 
@@ -208,7 +228,7 @@ the answer, as a message to it reopens it, and what it comes to then is reported
 (`sources::run_over`). A run waiting on its answer counts as asking: it isn't nudged as finished meanwhile. The wait
 counts toward the run's time limit, from its start: a run past it ends timed out, and an answer that comes after
 reopens it as above. The answer is quoted in the thread as words passed on by Codync, framed as another bot's answer,
-never the user's. Its round counts toward **Limit bot-to-bot rounds** as a chat's reply turn does: a request the run
+never the user's. Its round counts toward **Limit conversation rounds** as a chat's reply turn does: a request the run
 sends after it is one more round. An answer from another computer under `auto` or
 `ask` comes to the run too, whose turn on it is held to that ceiling. A run that was
 stopped, or whose thread is gone, leaves the answer to the chat. A request to a session, an agent on another

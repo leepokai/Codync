@@ -85,6 +85,14 @@ const SHELL_RC: &[&str] = &[
     "Documents/WindowsPowerShell/Microsoft.PowerShell_profile.ps1",
 ];
 
+/// What no sandboxed agent, and no other computer's bot (`remote_work::paths`), may read under `home`: the
+/// credentials and the shell startup files.
+pub(crate) fn private_paths(home: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<PathBuf> = CREDENTIALS.iter().map(|p| home.join(p)).collect();
+    paths.extend(shell_rc(home, dirs::document_dir(), std::env::var_os("ZDOTDIR")));
+    paths
+}
+
 /// Where `SHELL_RC` is: under `home`, PowerShell's profiles also under the real Documents folder `documents` (`OneDrive`
 /// can move it out of the home), zsh's files also under `zdotdir` (`ZDOTDIR`) when set.
 fn shell_rc(home: &Path, documents: Option<PathBuf>, zdotdir: Option<std::ffi::OsString>) -> Vec<PathBuf> {
@@ -136,8 +144,15 @@ const DATA_READABLE: &[&str] = &["agents", "node", "opencode", "shims", "skills"
 /// sets for it, which are kept even when they look like secrets: they are its sign-in). Read only but for the agent's
 /// own state, and for an outside app's thread its folder (with what runs later locked in it).
 /// `original`: the user's folder a throwaway copy was made from, hidden: the agent works on the copy, and the
-/// original is in a temporary folder the sandbox leaves writable.
-pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)], original: Option<&Path>) -> Policy {
+/// original is in a temporary folder the sandbox leaves writable. `folders`: what a bot's Sandbox setting lets it
+/// change ([`Profile::Bot`]).
+pub(crate) fn build(
+    profile: Profile,
+    cfg: &BotConfig,
+    env: &[(String, String)],
+    original: Option<&Path>,
+    folders: &[PathBuf],
+) -> Policy {
     let data = crate::service::data_dir();
     let home = dirs::home_dir().unwrap_or_default();
     let agent = footprint::footprint(&cfg.backend, env);
@@ -173,23 +188,82 @@ pub(crate) fn build(profile: Profile, cfg: &BotConfig, env: &[(String, String)],
     policy.readable.push(data.join("bots").join(cfg.owner()));
     policy.readable.push(crate::chat::memory::files::folder(None));
     let cwd = PathBuf::from(&cfg.cwd);
-    let git = git_dir(&cwd);
-    policy.readable.extend(git.clone());
-    if profile == Profile::AppThread {
-        // Its folder, and the `.git` its commits go to (a worktree's is a file, its common one elsewhere); what git,
-        // editors and agents run from them stays locked, each submodule's hooks and config (`modules`) too.
-        // A `.git` file (or none) names where its commits go: locked, so the next start reads the one git wrote.
-        let dot_git = cwd.join(".git");
-        policy.locked.extend(footprint::project_locked(&cwd).into_iter().filter(|p| !p.starts_with(&dot_git)));
-        if !dot_git.is_dir() {
-            policy.locked.push(dot_git);
+    policy.readable.extend(git_dir(&cwd));
+    match profile {
+        Profile::AppThread => open_folder(&mut policy, cwd),
+        Profile::Bot => {
+            policy.readable.extend(folders.iter().cloned());
+            for folder in folders {
+                open_folder(&mut policy, folder.clone());
+            }
+            lock_missing(&mut policy);
         }
-        if let Some(git) = git {
+        Profile::Off | Profile::PlanReadOnly | Profile::SideReadOnly => {}
+    }
+    policy
+}
+
+/// Opens `folder` for writing in `policy`, and the `.git` its commits go to (a worktree's is a file, its common one
+/// elsewhere); what git, editors and agents run from them stays locked, each submodule's hooks and config (`modules`)
+/// too. A `.git` file (or none) names where its commits go: locked, so the next start reads the one git wrote.
+fn open_folder(policy: &mut Policy, folder: PathBuf) {
+    let dot_git = folder.join(".git");
+    policy.locked.extend(footprint::project_locked(&folder).into_iter().filter(|p| !p.starts_with(&dot_git)));
+    if !dot_git.is_dir() {
+        policy.locked.push(dot_git);
+    }
+    if let Some(git) = git_dir(&folder) {
+        policy.locked.extend(footprint::project_locked(&git));
+        policy.locked.push(git.join("modules"));
+        policy.writable.push(git);
+    }
+    policy.writable.push(folder);
+}
+
+/// A hidden path that doesn't exist, inside a folder the user opened (`PowerShell`'s profile in Documents), is locked
+/// instead: nothing is there to read, the agent mustn't make it, and the Linux and Windows sandboxes would close the
+/// folder above it.
+pub(crate) fn lock_missing(policy: &mut Policy) {
+    let open: Vec<PathBuf> = policy.writable.iter().map(|root| real(root)).collect();
+    let missing = |path: &PathBuf| !path.exists() && open.iter().any(|root| real(path).starts_with(root));
+    let locked: Vec<PathBuf> = policy.hidden.extract_if(.., |path| missing(path)).collect();
+    policy.locked.extend(locked);
+}
+
+/// The policy a command of another computer's bot runs under here (`remote_work::shell`): the granted `folders` (and
+/// the `.git` their commits go to) writable beside the temp folders, what git and editors run from them later locked,
+/// Codync's data folder, the credentials, the shell startup files and the container sockets hidden; network on.
+pub(crate) fn remote_shell(folders: &[PathBuf]) -> Policy {
+    let data = crate::service::data_dir();
+    let home = dirs::home_dir().unwrap_or_default();
+    let mut policy = Policy::read_only();
+    policy.network = Network::On;
+    policy.env = EnvFilter::secrets();
+    policy.hidden.push(data);
+    policy.hidden.extend(private_paths(&home));
+    #[cfg(unix)]
+    policy.hidden.extend(DAEMON_SOCKETS.iter().map(PathBuf::from));
+    policy.hidden.extend(HOME_DAEMON_SOCKETS.iter().map(|p| home.join(p)));
+    policy.hidden.extend(runtime_dirs());
+    policy.readable.extend(SSH_READABLE.iter().map(|p| home.join(p)));
+    if let Ok(exe) = std::env::current_exe() {
+        policy.readable.push(exe);
+    }
+    for folder in folders {
+        let dot_git = folder.join(".git");
+        policy.locked.extend(footprint::project_locked(folder).into_iter().filter(|p| !p.starts_with(&dot_git)));
+        if let Some(git) = git_dir(folder) {
             policy.locked.extend(footprint::project_locked(&git));
             policy.locked.push(git.join("modules"));
             policy.writable.push(git);
         }
-        policy.writable.push(cwd);
+        policy.writable.push(folder.clone());
+    }
+    for folder in folders {
+        // A config git can't read leaves its hooks and config locked whole.
+        if lock_git(&mut policy, folder).is_err() {
+            policy.locked.extend(["hooks", "config"].map(|p| folder.join(".git").join(p)));
+        }
     }
     policy
 }
@@ -241,7 +315,7 @@ fn hook_files(hook: &str) -> impl Iterator<Item = String> {
 }
 
 /// `path` with links resolved as far as it exists, the rest appended as named.
-fn real(path: &Path) -> PathBuf {
+pub(crate) fn real(path: &Path) -> PathBuf {
     for above in path.ancestors() {
         if let (Ok(found), Ok(rest)) = (above.canonicalize(), path.strip_prefix(above)) {
             return if rest.as_os_str().is_empty() { found } else { found.join(rest) };
@@ -258,8 +332,9 @@ pub(crate) fn writable_roots(backend: &str, env: &[(String, String)]) -> Vec<Pat
     roots
 }
 
-/// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an agent or an MCP server inside: never
-/// the user's `~/.npm`, where a package planted from inside would run outside later.
+/// The npm cache sandboxed agents use (`npm_config_cache`), so `npx` can start an MCP server or a bot's own command
+/// inside (a registry agent's npm build is installed outside, and only read inside): never the user's `~/.npm`, where a
+/// package planted from inside would run outside later.
 pub(crate) fn npm_cache() -> PathBuf {
     dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join("codync-sandbox-npm")
 }
@@ -314,9 +389,12 @@ mod tests {
     fn an_agent_signed_in_through_the_keyring_keeps_it_in_reach() {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", "/Users/me/project");
         cfg.backend = "codex".into();
-        assert!(build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "its login may be in the keyring");
+        assert!(build(Profile::PlanReadOnly, &cfg, &[], None, &[]).keyring, "its login may be in the keyring");
         cfg.backend = "claude".into();
-        assert!(!build(Profile::PlanReadOnly, &cfg, &[], None).keyring, "a file on Linux: the bus stays out of reach");
+        assert!(
+            !build(Profile::PlanReadOnly, &cfg, &[], None, &[]).keyring,
+            "a file on Linux: the bus stays out of reach"
+        );
     }
 
     #[test]
@@ -325,7 +403,8 @@ mod tests {
         cfg.backend = "claude".into();
         cfg.plan = true;
         let original = std::env::temp_dir().join("original");
-        let policy = build(Profile::PlanReadOnly, &cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(&original));
+        let policy =
+            build(Profile::PlanReadOnly, &cfg, &[("ANTHROPIC_API_KEY".into(), "sk".into())], Some(&original), &[]);
         assert!(policy.hidden.contains(&original), "a copy's original stays out of reach");
         let npm = npm_cache();
         assert!(policy.writable.contains(&npm), "npx starts inside, on a cache of its own");
@@ -368,7 +447,7 @@ mod tests {
         std::fs::write(common.join("worktrees/t1/gitdir"), format!("{}\n", worktree.join(".git").display())).unwrap();
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &worktree.to_string_lossy());
         cfg.backend = "claude".into();
-        let policy = build(Profile::AppThread, &cfg, &[], None);
+        let policy = build(Profile::AppThread, &cfg, &[], None, &[]);
         assert!(policy.writable.contains(&worktree), "its folder");
         assert!(policy.writable.contains(&common), "where its commits go");
         assert!(locks(&policy, &worktree.join(".claude")));
@@ -380,8 +459,35 @@ mod tests {
         let project: Vec<_> = policy.locked.iter().filter(|l| l.starts_with(&root)).cloned().collect();
         codync_sandbox::Snapshot::take(&project, &policy.writable).expect("its locks can be copied");
         assert!(policy.hidden.contains(&crate::service::data_dir()), "the host's token stays out of reach");
-        let plan = build(Profile::PlanReadOnly, &cfg, &[], None);
+        let plan = build(Profile::PlanReadOnly, &cfg, &[], None, &[]);
         assert!(!plan.writable.contains(&worktree), "a plan thread's stays read only");
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_bots_folders_are_open_their_locks_hold_and_nothing_hidden_can_be_made_in_them() {
+        let root = scratch("bot-folders");
+        let (own, project) = (root.join("own"), root.join("project"));
+        std::fs::create_dir_all(project.join(".git/hooks")).unwrap();
+        std::fs::create_dir_all(&own).unwrap();
+        let mut cfg = crate::chat::calls::context::tests::bot("b1", "Mika", &own.to_string_lossy());
+        cfg.backend = "claude".into();
+        let folders = [own.clone(), project.clone()];
+        let mut policy = build(Profile::Bot, &cfg, &[], None, &folders);
+        assert!(folders.iter().all(|folder| policy.writable.contains(folder)));
+        for locked in
+            [project.join(".git/hooks"), project.join(".git/config"), project.join(".claude"), own.join(".git")]
+        {
+            assert!(locks(&policy, &locked), "{}", locked.display());
+        }
+        // Tests' empty home is in a writable temporary folder: there a missing one is locked, so it can't be made.
+        for private in [crate::service::data_dir(), dirs::home_dir().unwrap().join(".ssh")] {
+            assert!(policy.hidden.contains(&private) || policy.locked.contains(&private), "{}", private.display());
+        }
+        let profile = project.join("PowerShell/profile.ps1");
+        policy.hidden.push(profile.clone());
+        lock_missing(&mut policy);
+        assert!(!policy.hidden.contains(&profile) && policy.locked.contains(&profile), "not there: locked instead");
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -398,7 +504,7 @@ mod tests {
     fn app_thread(dir: &Path) -> Policy {
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &dir.to_string_lossy());
         cfg.backend = "claude".into();
-        let mut policy = build(Profile::AppThread, &cfg, &[], None);
+        let mut policy = build(Profile::AppThread, &cfg, &[], None, &[]);
         lock_git(&mut policy, dir).expect("its git config reads");
         policy
     }
@@ -514,7 +620,7 @@ mod tests {
         assert_eq!(git_dir(&tree), Some(module.clone()), "not the parent's `.git`, whose `modules` is locked");
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &tree.to_string_lossy());
         cfg.backend = "claude".into();
-        let policy = build(Profile::AppThread, &cfg, &[], None);
+        let policy = build(Profile::AppThread, &cfg, &[], None, &[]);
         assert!(policy.writable.contains(&module));
         assert!(policy.locked.contains(&module.join("hooks")) && policy.locked.contains(&module.join("config")));
         std::fs::remove_dir_all(&root).unwrap();
@@ -536,7 +642,7 @@ mod tests {
         assert_eq!(git_dir(&folder), None, "a git folder inside the thread's own");
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &folder.to_string_lossy());
         cfg.backend = "claude".into();
-        let policy = build(Profile::AppThread, &cfg, &[], None);
+        let policy = build(Profile::AppThread, &cfg, &[], None, &[]);
         assert!(!policy.writable.contains(&outside) && !policy.readable.contains(&outside));
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -551,7 +657,7 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let mut cfg = crate::chat::calls::context::tests::bot("thread-1", "Mika", &folder.to_string_lossy());
         cfg.backend = "claude".into();
-        let policy = build(Profile::AppThread, &cfg, &[], None);
+        let policy = build(Profile::AppThread, &cfg, &[], None, &[]);
         assert!(policy.writable.contains(&git), "the repository's `.git`, above its folder");
         assert!(policy.locked.contains(&git.join("hooks")) && policy.locked.contains(&git.join("config")));
         assert!(!policy.writable.contains(&root), "nothing else of the repository");

@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, dropLoginProfile, sandbox, signedInAccount, standInAgent, typeMessage } from './sandbox.ts'
+import { api, attach, dropLoginProfile, NO_STAND_INS, sandbox, signedInAccount, standInAgent, typeMessage } from './sandbox.ts'
 
-test.skip(process.platform === 'win32', 'The stand-in agent is a script: not on Windows.')
+test.skip(process.platform === 'win32', NO_STAND_INS)
 
 const COUNT = 1200
 

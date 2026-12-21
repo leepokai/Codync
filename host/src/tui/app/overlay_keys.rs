@@ -7,8 +7,8 @@ use crate::analytics::reported::{Reported, UnhideSource};
 
 use super::super::manage::{AnalyticsSheet, Reply};
 use super::{
-    ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, FolderMode, FolderPicker, Goto, GotoItem,
-    Overlay, PairCode, contains, fuzzy,
+    ACTIONS, Action, After, App, Bot, ConfirmAct, Dir, Editor, FILTERS, Field, FolderMode, FolderPicker, Goto,
+    GotoItem, Overlay, PairCode, contains, fuzzy,
 };
 
 impl App {
@@ -153,6 +153,7 @@ impl App {
                                 After::Sheet(Reply::Workflow(super::super::manage::WorkflowReply::Deleted)),
                             );
                         }
+                        ConfirmAct::AppsBare(id) => self.set_sandbox(id, &json!({"isolateApps": false})),
                         ConfirmAct::RejectWorkflowStep(id) => {
                             self.call("decideWorkflowStep", json!({"stepId": id, "approved": false}), changed);
                         }
@@ -187,7 +188,7 @@ impl App {
             Overlay::DevServers(sheet) => self.dev_servers_key(sheet, k),
             Overlay::Details(l) => self.details_key(l, k),
             Overlay::Routine(f) => self.routine_key(f, k),
-            Overlay::Computer(bot) => self.computer_key(bot, k),
+            Overlay::Computer(page) => self.computer_key(page, k),
             Overlay::Library(l) => self.library_key(l, k),
             Overlay::Gear(g) => self.gear_key(g, k),
             Overlay::Market(m) => self.market_key(m, k),
@@ -401,6 +402,13 @@ impl App {
     pub(super) fn folder_chosen(&mut self, path: String) {
         // The drive list (Windows) has no path of its own to use.
         if path.is_empty() {
+            return;
+        }
+        if let Some(Overlay::Form(f)) = self.overlays.last()
+            && f.current() == Field::SandboxFolders
+        {
+            let id = f.bot_id.clone();
+            self.sandbox_folder_chosen(&id, &path);
             return;
         }
         if let Some(Overlay::Form(f)) = self.overlays.last_mut() {

@@ -1,13 +1,16 @@
 import { test, expect, type Page } from '@playwright/test'
-import { addAccount, api, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, loginProfilesOf, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
+import { addAccount, api, attach, dropLoginProfile, finishStandInSignIn, loginProfileRow, loginProfilesOf, NO_STAND_INS, openDetails, openLoginProfiles, openPage, standInAgent, typeMessage } from './sandbox.ts'
 
 // Both tests run on the stand-in Devin CLI of an e2e sandbox (`npm run dev -- --cdp`,
 // docs/guides/test-stack.md#stand-in-agents): its sign-in and its agent are that script, so nothing here starts a
 // real agent or touches a real account (login-profiles-real.spec.ts opens a real agent's sign-in, only when asked).
-test.skip(process.platform === 'win32', 'The stand-in agent is a script: not on Windows.')
+test.skip(process.platform === 'win32', NO_STAND_INS)
 
 const WORK = 'E2E work'
 const OWN = 'E2E default'
+
+// A closing picker can still contain a pressed login while the next picker opens.
+const openPicker = (page: Page) => page.locator('.model-picker[data-open]')
 
 /**
  * The open bot's only fallback, opened in place (#377): it shows the step on `loginProfile`, the agent's default model
@@ -18,7 +21,7 @@ async function editFallbackModel(page: Page, botId: string, loginProfile: string
   // The panel stays open by its place (a step + just added still is), so it is opened only when it's closed.
   const field = step.locator('.model-picker-field')
   if ((await field.getAttribute('aria-expanded')) === 'false') await field.click()
-  const panel = page.locator('.model-picker')
+  const panel = openPicker(page)
   await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', new RegExp(` · ${loginProfile}$`))
   await panel.locator('.model-picker-row').first().click()
   await page.keyboard.press('Escape')
@@ -87,7 +90,7 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
 
     // The chat box's model panel moves the bot to another login in its rail, saved as its settings would.
     const loginOf = async () => (await api<{ bot: { loginProfile?: string | null } }>(page, 'updateBot', { id: botId })).bot.loginProfile ?? null
-    const railSeat = (login: string) => page.locator(`.model-picker .model-picker-agent[aria-label="${agent.name} · ${login}"]`)
+    const railSeat = (login: string) => openPicker(page).locator(`.model-picker-agent[aria-label="${agent.name} · ${login}"]`)
     await page.locator('.thread-option[title="Model"]').first().click()
     await railSeat(OWN).click()
     await expect.poll(loginOf).toBe(null)
@@ -111,7 +114,7 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     }
     await expect(start).toContainText(`New thread with ${name}`)
     await start.locator('.thread-option[title="Model"]').click()
-    await expect(page.locator('.model-picker .model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', `${agent.name} · ${WORK}`)
+    await expect(openPicker(page).locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', `${agent.name} · ${WORK}`)
     await railSeat(OWN).click()
     await page.keyboard.press('Escape')
     await start.getByRole('textbox').fill('Which login')
@@ -124,7 +127,6 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     // Its agent's login, shown without opening the panel. The bot's own comes before any fallback's.
     const chosen = page.locator('.details-panel .model-picker-field').first()
     await expect(chosen).toContainText(`${agent.name} · ${WORK}`)
-    const seat = (login: string) => page.locator(`.model-picker .model-picker-agent[aria-label="${agent.name} · ${login}"]`)
 
     // A step can be the bot's own agent again, on a login the chain doesn't have: with the bot on the new login
     // profile, that is the default one. (The stand-in's default login reads signed out by now, which the editor's +
@@ -135,9 +137,11 @@ test('an agent gets another login profile, it signs in, a bot runs on it, and it
     const saved = async () => (await api<{ bot: { fallbacks: { backend: string; loginProfile?: string | null }[] } }>(page, 'updateBot', { id: botId })).bot.fallbacks
     await expect.poll(async () => (await saved()).map((f) => [f.backend, f.loginProfile ?? null])).toEqual([[agent.id, null]])
 
-    // Back on the default login profile, that step is the bot's own login, so it goes.
+    // The bot back on the default login profile, that step is the bot's own login, so it goes. The rail lists the login in
+    // use, whether the stand-in's default login reads signed in (a check went through) or not, so the host moves the bot.
+    await api(page, 'updateBot', { id: botId, loginProfile: null })
     await chosen.click()
-    await seat(OWN).click()
+    await expect(railSeat(OWN)).toHaveAttribute('aria-pressed', 'true')
     await page.keyboard.press('Escape')
     await expect(chosen).toContainText(`${agent.name} · ${OWN}`)
     await expect.poll(saved).toHaveLength(0)

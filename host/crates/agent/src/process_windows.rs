@@ -1,4 +1,5 @@
-//! Resume the suspended ACP shell only after its job owns future descendants; list what the job holds and end one of it.
+//! Resume the suspended ACP shell only after its job owns future descendants; list what the job holds (or every process
+//! on the computer) and end one of it.
 
 use super::process::JobProcess;
 use anyhow::{Context, Result, bail};
@@ -62,6 +63,16 @@ pub(super) fn job_members(job: &OwnedHandle) -> Result<Vec<u32>> {
 
 /// `members` with their parents and program names; one that exited since is left out.
 pub(super) fn named(members: &[u32]) -> Result<Vec<JobProcess>> {
+    listed(|pid| members.contains(&pid))
+}
+
+/// Every process on this computer.
+pub async fn list_processes() -> Result<Vec<JobProcess>> {
+    tokio::task::spawn_blocking(|| listed(|_| true)).await?
+}
+
+/// The processes on this computer whose id `keep` takes, with their parents and program names.
+fn listed(keep: impl Fn(u32) -> bool) -> Result<Vec<JobProcess>> {
     let snapshot = snapshot(TH32CS_SNAPPROCESS).context("listing processes")?;
     let mut entry = PROCESSENTRY32W::default();
     entry.dwSize = u32::try_from(size_of_val(&entry))?;
@@ -69,7 +80,7 @@ pub(super) fn named(members: &[u32]) -> Result<Vec<JobProcess>> {
     // SAFETY: the snapshot is valid and entry has the required initialized size.
     let mut present = unsafe { Process32FirstW(snapshot.as_raw_handle(), &raw mut entry) };
     while present != 0 {
-        if members.contains(&entry.th32ProcessID) {
+        if keep(entry.th32ProcessID) {
             let end = entry.szExeFile.iter().position(|c| *c == 0).unwrap_or(entry.szExeFile.len());
             processes.push(JobProcess {
                 pid: entry.th32ProcessID,

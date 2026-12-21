@@ -1,9 +1,7 @@
 import { test, expect } from '@playwright/test'
-import { resolve } from 'node:path'
-import { attach } from './sandbox.ts'
+import { attach, e2eModule } from './sandbox.ts'
 
-const fixturePath = resolve(__dirname, 'agent-models-fixture.tsx').replace(/\\/g, '/')
-const fixture = fixturePath.startsWith('/') ? `/@fs${fixturePath}` : `/@fs/${fixturePath}`
+const fixture = e2eModule('agent-models-fixture.tsx')
 
 test('main and fallback model dropdowns refresh with the selected loginProfile and keep it on manual refresh', async () => {
   const { browser, page } = await attach()

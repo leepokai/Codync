@@ -1,17 +1,18 @@
 //! Team management, for a bot the user lets manage the team (its settings' "Manage the team"): the `manage` MCP
 //! server's `list_team` shows every bot's setup and routines, `create_bot` adds a bot that manages the team too, and
 //! `update_bot` changes a bot, the manager itself included. Each change waits on an approval card that shows all
-//! of it, unless the bot's mode asks nothing (`own_action::approve`), where it just happens. Either way a notice in
+//! of it, unless the bot's mode asks nothing (`crate::actions::ask`), where it just happens. Either way a notice in
 //! the bot's chat records it. Deleting a bot stays the user's. A bot's threads manage the team as it does; the team
 //! lock (`writes.rs`) writes one change at a time and refuses one whose card has gone stale.
 
+use crate::actions::{Ask, Gate, Kind};
 use crate::chat::naming::MAX_NAME_CHARS;
-use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction, approve};
+use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL, OwnAction};
 use crate::chat::profile::{MAX_INSTRUCTIONS_CHARS, checked_instructions, checked_name};
 use crate::hub::Hub;
 use crate::routines::{Folder, Trigger};
 use crate::store::{AVATAR_COLORS, AVATAR_SHAPES, BotConfig, EntryKind, Lane, LimitKey};
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::sync::{Arc, LazyLock};
@@ -60,7 +61,11 @@ pub fn arguments() -> &'static BTreeSet<String> {
 }
 
 /// A team change that was refused, with why for analytics (`category`): `options` (a model setting the agent doesn't
-/// list), `catalog` (its model list didn't load) or `denied` (the approval card wasn't allowed in time).
+/// list), `catalog` (its model list didn't load), `denied` (the approval card wasn't allowed in time), `too_long` (its
+/// card couldn't show it all), `not_allowed` (Manage the team is off), `input` (an argument it can't take),
+/// `unknown_bot`, `sandbox` (it would reach past the sandbox the manager runs in), `mode` (a new bot on an agent that
+/// may lack the manager's mode), `self_fallbacks` (the user keeps the manager's own fallbacks), `limit` and `stale`
+/// (`writes`).
 pub use crate::analytics::Refused;
 
 pub fn tools() -> Value {
@@ -113,7 +118,10 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
     let caller = hub.store.bot(caller)?.filter(|r| !r.deleted && !r.config.is_group()).context("unknown bot")?.config;
     let bot = if caller.is_thread() { agent_bot(hub, caller.owner())? } else { caller.clone() };
     if !(caller.manage_team && bot.manage_team) {
-        bail!("this bot may not manage the team: the user turns that on in its settings");
+        return Err(Refused::error(
+            "not_allowed",
+            "this bot may not manage the team: the user turns that on in its settings",
+        ));
     }
     let manager = Manager { caller, bot };
     match name {
@@ -133,7 +141,7 @@ pub async fn call(hub: &Arc<Hub>, caller: &str, name: &str, args: &Value) -> Res
         }
         "create_bot" => create(hub, &manager, args).await,
         "update_bot" => update(hub, &manager, args).await,
-        _ => bail!("unknown manage tool: {name}"),
+        _ => Err(Refused::error("input", format!("unknown manage tool: {name}"))),
     }
 }
 
@@ -179,7 +187,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     check_created(&hub.store, &manager.bot)?;
     let mut fields = setup_patch(args, &[])?;
     if !fields.contains_key("name") {
-        bail!("name is required");
+        return Err(Refused::error("input", "name is required"));
     }
     // A random look, as a client's new bot gets, for what the manager didn't pick.
     for (key, all) in [("avatarColor", &AVATAR_COLORS[..]), ("avatarShape", &AVATAR_SHAPES[..])] {
@@ -192,7 +200,7 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     }
     if let Some(folder) = text(args, "folder")? {
         if !folder.is_empty() && !std::path::Path::new(&folder).is_absolute() {
-            bail!("folder must be an absolute path");
+            return Err(Refused::error("input", "folder must be an absolute path"));
         }
         fields.insert("cwd".into(), folder.into());
     }
@@ -205,75 +213,169 @@ async fn create(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
     body["connectors"] = json!(source.connectors);
     body["skills"] = json!(source.skills);
     body["createdBy"] = source.id.clone().into();
-    let cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
+    let mut cfg = crate::agent::new_bot::with_defaults(hub, body).await?;
+    // Its id before its card: a host cut off while making it finds the bot by it (`check_create`).
+    cfg.id = uuid::Uuid::new_v4().to_string();
     // A mode is its agent's: on another agent, the new bot would work in that one's default, which may ask less.
     // Codync's own (Auto, Ask me, Approve automatically) carry over to every agent.
     if cfg.backend != source.backend
         && let Some(mode) = source.mode.as_deref().filter(|m| !codync_agent::modes::carries_over(m))
     {
-        bail!(
-            "you work in your agent's {mode} mode, which {} may not have: create this bot on {}, or ask the user to",
-            crate::agent::fallback::name(&cfg.backend),
-            source.backend
-        );
+        return Err(Refused::error(
+            "mode",
+            format!(
+                "you work in your agent's {mode} mode, which {} may not have: create this bot on {}, or ask the user to",
+                crate::agent::fallback::name(&cfg.backend),
+                source.backend
+            ),
+        ));
     }
     crate::hub::validate(&cfg)?;
+    cfg = boxed(hub, &manager.bot, cfg).await?;
     check_model_options(hub, &cfg.backend, cfg.login_profile.as_deref(), cfg.model.as_deref(), &fields, deadline)
         .await?;
     fields.insert("backend".into(), cfg.backend.clone().into());
     let name = cfg.name.clone();
     let seen = writes::roster(&hub.store)?;
     let detail = describe(&hub.store, &fields, &lines);
-    approve(hub, &manager.caller, OwnAction::Team, format!("Create bot {name}"), detail, deadline).await?;
-    let who = crate::chat::work::session_name(&hub.store, &manager.caller);
+    let payload = json!({
+        "cfg": cfg, "seen": seen, "routines": routines, "bot": source.id, "caller": manager.caller.id,
+    });
+    let ask = Ask {
+        kind: Kind::CreateBot,
+        payload,
+        title: format!("Create bot {name}"),
+        detail,
+        gate: Gate::Own(OwnAction::Team, &manager.caller),
+        deadline,
+    };
+    crate::actions::ask(hub, &manager.caller.id, ask).await
+}
+
+/// `new`, as boxed in as bot `maker`, which Codync's sandbox may hold (`sandbox::box_in`).
+async fn boxed(hub: &Arc<Hub>, maker: &BotConfig, mut new: BotConfig) -> Result<BotConfig> {
+    let (hub, maker) = (hub.clone(), maker.clone());
+    tokio::task::spawn_blocking(move || {
+        crate::sandbox::box_in(&hub.store, &maker, &mut new)
+            .map_err(|why| Refused::error("sandbox", format!("{why:#}")))?;
+        Ok(new)
+    })
+    .await?
+}
+
+/// Refuses bot `manager`, where Codync's sandbox holds it, a change to a bot it doesn't hold: that one's agent could
+/// then do for it what it can't.
+fn check_boxed(hub: &Hub, manager: &BotConfig, target: &BotConfig, fields: &Map<String, Value>) -> Result<()> {
+    use crate::sandbox::{Held, Hold};
+    if crate::sandbox::setting_of(&hub.store, manager).hold != Hold::Codync {
+        return Ok(());
+    }
+    if crate::sandbox::held(&hub.store, target) != Held::Codync {
+        let why = format!("you run in the Codync sandbox and {} doesn't: ask the user to change it", target.name);
+        return Err(Refused::error("sandbox", why));
+    }
+    let steps: Vec<crate::store::Fallback> =
+        fields.get("fallbacks").map(|list| serde_json::from_value(list.clone())).transpose()?.unwrap_or_default();
+    crate::sandbox::keeps_fallbacks(&hub.store, target, &steps)
+        .map_err(|why| Refused::error("sandbox", format!("{why:#}")))
+}
+
+/// The new bot [`create`] asked for, once allowed, from its payload: refused when the team changed since its card.
+pub(crate) async fn execute_create(hub: &Arc<Hub>, payload: &Value) -> Result<Value> {
+    let cfg: BotConfig = serde_json::from_value(payload["cfg"].clone())?;
+    let seen: writes::Roster = serde_json::from_value(payload["seen"].clone())?;
+    let routines: Vec<Value> = serde_json::from_value(payload["routines"].clone())?;
+    let (bot, caller) = (member_of(payload, "bot", hub)?, member_of(payload, "caller", hub)?);
+    // Again as it is now: the user may have turned the maker's sandbox on since the card.
+    let cfg = boxed(hub, &bot, cfg).await?;
+    let (name, who) = (cfg.name.clone(), crate::chat::work::session_name(&hub.store, &caller));
     let (created, saved) = {
-        let (hub, bot, manager) = (hub.clone(), source.id.clone(), manager.bot.clone());
+        let hub = hub.clone();
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let created = hub.create_bot_if(cfg, || {
-                writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot)?;
-                check_created(&hub.store, &manager)
+                writing.check_roster(&writes::roster(&hub.store)?, &seen, &bot.id)?;
+                check_created(&hub.store, &bot)
             })?;
             let id = created["id"].as_str().context("the new bot has no id")?.to_owned();
             let saved = save_routines(&hub, &id, &routines);
-            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot, None);
+            writing.wrote(&hub, &agent_bot(&hub, &id)?, &who, &bot.id, None);
             Ok((id, saved))
         })
         .await??
     };
-    notice(hub, &manager.caller.id, &format!("Created bot {name}"));
+    notice(hub, &caller.id, &format!("Created bot {name}"));
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &created)?), "routines": saved}))
+}
+
+/// A host that found [`execute_create`] cut off: the bot it made, if it got that far (its id came before the card).
+pub(crate) fn check_create(hub: &Hub, payload: &Value) -> Option<Result<Value>> {
+    let id = payload["cfg"]["id"].as_str()?;
+    let made = agent_bot(hub, id).ok()?;
+    let note =
+        "created before a host restart cut this call off: its routines may not all be saved, check with list_team";
+    Some(Ok(json!({"bot": setup(hub, &made), "note": note})))
+}
+
+/// The bot (or thread) a payload names at `key`, as it is now.
+fn member_of(payload: &Value, key: &str, hub: &Hub) -> Result<BotConfig> {
+    let id = payload[key].as_str().with_context(|| format!("this change has no {key}"))?;
+    hub.store.bot(id)?.filter(|row| !row.deleted).map(|row| row.config).context("the bot that asked is gone")
 }
 
 async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value> {
     let deadline = Instant::now() + APPROVAL_TIMEOUT;
-    let id = text(args, "botId")?.context("botId is required")?;
+    let id = text(args, "botId")?.ok_or_else(|| Refused::error("input", "botId is required"))?;
     let target = agent_bot(hub, &id)?;
     let mut fields = setup_patch(args, &target.fallbacks)?;
     if id == manager.bot.id && fields.contains_key("fallbacks") && !manager.bot.self_fallbacks {
-        bail!(crate::chat::fallbacks::SELF_OFF);
+        return Err(Refused::error("self_fallbacks", crate::chat::fallbacks::SELF_OFF));
     }
     if !args["hidden"].is_null() {
-        fields.insert("hidden".into(), args["hidden"].as_bool().context("hidden must be true or false")?.into());
+        let hidden = args["hidden"].as_bool().ok_or_else(|| Refused::error("input", "hidden must be true or false"))?;
+        fields.insert("hidden".into(), hidden.into());
     }
     let (routines, lines) = routines(hub, &id, args, &manager.bot)?;
     if fields.is_empty() && routines.is_empty() {
-        bail!("nothing to change");
+        return Err(Refused::error("input", "nothing to change"));
     }
+    check_boxed(hub, &manager.bot, &target, &fields)?;
     let model = model_after(&fields, target.model.as_deref());
     check_model_options(hub, &target.backend, target.login_profile.as_deref(), model, &fields, deadline).await?;
     let seen = writes::Seen::of(hub, &target);
     let detail = describe(&hub.store, &fields, &lines);
-    let title = format!("Change bot {}", target.name);
-    approve(hub, &manager.caller, OwnAction::Team, title, detail, deadline).await?;
+    let payload = json!({
+        "id": id, "name": target.name, "fields": fields, "routines": routines, "seen": seen,
+        "bot": manager.bot.id, "caller": manager.caller.id,
+    });
+    let ask = Ask {
+        kind: Kind::UpdateBot,
+        payload,
+        title: format!("Change bot {}", target.name),
+        detail,
+        gate: Gate::Own(OwnAction::Team, &manager.caller),
+        deadline,
+    };
+    crate::actions::ask(hub, &manager.caller.id, ask).await
+}
+
+/// The change [`update`] asked for, once allowed, from its payload: refused when the bot changed since its card.
+pub(crate) async fn execute_update(hub: &Arc<Hub>, payload: &Value) -> Result<Value> {
+    let id = payload["id"].as_str().context("this change has no bot")?.to_owned();
+    let name = payload["name"].as_str().unwrap_or(&id).to_owned();
+    let fields: Map<String, Value> = serde_json::from_value(payload["fields"].clone())?;
+    let routines: Vec<Value> = serde_json::from_value(payload["routines"].clone())?;
+    let seen: writes::Seen = serde_json::from_value(payload["seen"].clone())?;
+    let (bot, caller) = (member_of(payload, "bot", hub)?, member_of(payload, "caller", hub)?);
     let mut changed: Vec<String> =
         FIELDS.iter().filter(|(key, _)| fields.contains_key(*key)).map(|(_, label)| label.to_lowercase()).collect();
-    let who = crate::chat::work::session_name(&hub.store, &manager.caller);
+    let who = crate::chat::work::session_name(&hub.store, &caller);
     let saved = {
-        let (hub, id, name, bot) = (hub.clone(), id.clone(), target.name.clone(), manager.bot.id.clone());
+        let (hub, id, name, bot) = (hub.clone(), id.clone(), name.clone(), bot.id);
         tokio::task::spawn_blocking(move || -> Result<_> {
             let mut writing = hub.team_writes.lock();
             let from = writing.check(&hub, &agent_bot(&hub, &id)?, &name, &seen, &bot)?;
+            check_boxed(&hub, &agent_bot(&hub, &bot)?, &agent_bot(&hub, &id)?, &fields)?;
             if !fields.is_empty() {
                 let mut patch = Value::Object(fields);
                 patch["id"] = id.clone().into();
@@ -292,7 +394,7 @@ async fn update(hub: &Arc<Hub>, manager: &Manager, args: &Value) -> Result<Value
         changed.push("routines".into());
     }
     if !changed.is_empty() {
-        notice(hub, &manager.caller.id, &format!("Updated {}: {}", target.name, changed.join(", ")));
+        notice(hub, &caller.id, &format!("Updated {name}: {}", changed.join(", ")));
     }
     Ok(json!({"bot": setup(hub, &agent_bot(hub, &id)?), "routines": saved}))
 }
@@ -304,7 +406,7 @@ fn is_member(row: &crate::store::BotRow) -> bool {
 
 /// A bot of the team.
 fn agent_bot(hub: &Hub, id: &str) -> Result<BotConfig> {
-    hub.store.bot(id)?.filter(is_member).map(|r| r.config).ok_or_else(|| anyhow!("unknown bot"))
+    hub.store.bot(id)?.filter(is_member).map(|r| r.config).ok_or_else(|| Refused::error("unknown_bot", "unknown bot"))
 }
 
 /// A bot's setup and routines, as `list_team` and the changes return it.
@@ -328,7 +430,7 @@ fn text(args: &Value, key: &str) -> Result<Option<String>> {
     match &args[key] {
         Value::Null => Ok(None),
         Value::String(s) => Ok(Some(s.trim().to_owned())),
-        _ => bail!("{key} must be text"),
+        _ => Err(Refused::error("input", format!("{key} must be text"))),
     }
 }
 
@@ -346,7 +448,8 @@ fn setup_patch(args: &Value, fallbacks: &[crate::store::Fallback]) -> Result<Map
     }
     if !args["modelOptions"].is_null() {
         let options = args["modelOptions"].as_object().filter(|o| o.values().all(Value::is_string));
-        let options = options.context("modelOptions must map each setting's id to its value")?;
+        let options =
+            options.ok_or_else(|| Refused::error("input", "modelOptions must map each setting's id to its value"))?;
         patch.insert("modelOptions".into(), options.clone().into());
     }
     if !args["fallbacks"].is_null() {
@@ -358,7 +461,7 @@ fn setup_patch(args: &Value, fallbacks: &[crate::store::Fallback]) -> Result<Map
     for (key, allowed) in [("avatarColor", &AVATAR_COLORS[..]), ("avatarShape", &AVATAR_SHAPES[..])] {
         if let Some(value) = text(args, key)? {
             if !allowed.contains(&value.as_str()) {
-                bail!("{key} must be one of: {}", allowed.join(", "));
+                return Err(Refused::error("input", format!("{key} must be one of: {}", allowed.join(", "))));
             }
             patch.insert(key.into(), value.into());
         }
@@ -410,7 +513,7 @@ fn routines(hub: &Hub, bot: &str, args: &Value, manager: &BotConfig) -> Result<(
     let list = match &args["routines"] {
         Value::Null => return Ok((vec![], vec![])),
         Value::Array(list) => list.clone(),
-        _ => bail!("routines must be a list"),
+        _ => return Err(Refused::error("input", "routines must be a list")),
     };
     if let Some(max) = manager.limits.count(LimitKey::CreatedRoutines).filter(|max| list.len() > *max) {
         return Err(Refused::error(

@@ -7,10 +7,11 @@
 
 use super::{state, wire};
 use crate::LockExt;
+use crate::analytics::LinkFailure;
 use crate::hub::Hub;
 use crate::store::BotConfig;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// The bots' `projectSettings` cache and per-bot locks that serialize settings changes, link syncs, and cleanup.
@@ -18,6 +19,8 @@ use std::sync::{Arc, Mutex};
 pub struct Cache {
     bots: Mutex<HashMap<String, Cached>>,
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// The bots whose links failed for a reason this host run, reported once: every agent start syncs again.
+    reported: Mutex<HashSet<(String, LinkFailure)>>,
 }
 
 struct Cached {
@@ -64,6 +67,12 @@ impl Cache {
     /// The bot is gone: its value with it.
     pub(super) fn forget(&self, id: &str) {
         self.bots.locked().remove(id);
+        self.reported.locked().retain(|(bot, _)| bot != id);
+    }
+
+    /// Whether `id`'s links failing for `reason` is news this host run, noting it.
+    pub(super) fn first_failure(&self, id: &str, reason: LinkFailure) -> bool {
+        self.reported.locked().insert((id.to_owned(), reason))
     }
 }
 

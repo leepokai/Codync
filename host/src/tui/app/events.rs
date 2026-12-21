@@ -156,6 +156,8 @@ impl App {
                 self.memory_moved(&v["bot"]);
             }
             Some("artifact") => self.artifact_changed(&v["artifact"]),
+            // Not a rev event: a bot's other computers changed, which its open Computer page lists again.
+            Some("botComputers") => self.bot_computers_changed(v["botId"].as_str().unwrap_or_default()),
             Some("threadEntry") => self.thread_entries.keep(v["thread"].as_str(), &v["entry"]),
             Some("entry") => {
                 if let Some((bot, e)) = Entry::parse(&v["entry"])
@@ -287,6 +289,9 @@ impl App {
             self.pair_reply(&after, r);
             return;
         }
+        if matches!(after, After::SandboxSaved | After::SandboxItem(..)) {
+            self.sandbox_saving = false;
+        }
         let v = match r {
             Ok(v) => v,
             Err(e) => {
@@ -327,6 +332,10 @@ impl App {
                             p.busy = false;
                         }
                     }
+                    After::SandboxItem(field, typed) => {
+                        self.sandbox_item_refused(field, &typed);
+                        self.flash(&e);
+                    }
                     _ => self.flash(&e),
                 }
                 return;
@@ -336,6 +345,7 @@ impl App {
             After::ThreadPr { thread, asked } => self.thread_pr_answered(&thread, asked, &v),
             After::Rewound(bot) => self.rewound(&bot, &v),
             After::Recalled(to) => self.recalled(&to, &v),
+            After::BotSandbox | After::SandboxSaved | After::SandboxItem(..) => self.sandbox_answered(&v),
             After::Nothing
             | After::Read(_)
             | After::Tracked
@@ -358,6 +368,7 @@ impl App {
             }
             After::Hello => {
                 self.custom_icons = v["icons"].is_object();
+                self.sandbox_gaps = serde_json::from_value(v["sandbox"]["gaps"].clone()).unwrap_or_default();
                 self.mismatch = crate::compat::check(env!("CARGO_PKG_VERSION"), crate::compat::MIN_HOST, &v);
                 v["name"].as_str().unwrap_or("computer").clone_into(&mut self.host);
                 v["version"].as_str().unwrap_or_default().clone_into(&mut self.host_version);
@@ -617,6 +628,19 @@ mod tests {
         assert!(!app.has_fast_mode("codex", None), "Fast mode goes with the list that dropped it");
         app.on_event(&json!({"type": "models", "loginProfile": null, "models": {"models": []}}));
         assert!(app.models_for("codex", None).is_some(), "an event without its agent is passed over");
+    }
+
+    #[test]
+    fn a_model_of_an_agent_with_several_providers_is_named_with_its_own() {
+        let mut app = test_app();
+        app.keep_models(
+            App::model_key("opencode", None),
+            &json!({"models": [{"id": "plain", "name": "Plain"}, {"id": "or/gpt", "name": "OpenRouter / GPT-5.4",
+                "group": {"name": "OpenRouter", "model": "GPT-5.4", "label": "GPT-5.4"}}]}),
+        );
+        let names: Vec<_> =
+            app.models_for("opencode", None).and_then(Option::as_ref).into_iter().flatten().map(|m| &m.name).collect();
+        assert_eq!(names, ["Plain", "GPT-5.4 · OpenRouter"]);
     }
 
     #[test]

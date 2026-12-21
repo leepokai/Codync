@@ -172,11 +172,32 @@ pub async fn scan(hub: &Hub, agents: &[RunningAgent], listening: &[Listening], m
     }
 }
 
-/// Whether `agent` runs a server it left listening through its own shell, read now. Unsure counts as not.
-pub(super) async fn serves(agent: &RunningAgent) -> bool {
-    let (Some(own_program), Ok(tree)) = (own_program(), agent_tree(agent).await) else { return false };
-    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return false };
-    !servers_in(&tree, &own_program, &agent.programs, &listening).is_empty()
+/// How many of `agent`'s commands left a server listening, read now ([`commands_serving`]). Unsure counts as none.
+pub(super) async fn serving_commands(agent: &RunningAgent) -> usize {
+    let (Some(own_program), Ok(tree)) = (own_program(), agent_tree(agent).await) else { return 0 };
+    let Ok(Ok(listening)) = tokio::task::spawn_blocking(ports::listening).await else { return 0 };
+    let servers = servers_in(&tree, &own_program, &agent.programs, &listening);
+    commands_serving(&tree, &agent.programs, &servers)
+}
+
+/// How many commands the agent ran hold `servers`: each server counts once under the outermost process above it that
+/// the agent didn't start itself (its command's shell), so one command whose servers listen apart (a web and an API
+/// server from one `npm run dev`) counts once.
+pub(super) fn commands_serving(tree: &[JobProcess], programs: &[String], servers: &[Detected]) -> usize {
+    let by_pid: HashMap<u32, &JobProcess> = tree.iter().map(|p| (p.pid, p)).collect();
+    let is_agent = |p: &JobProcess| programs.iter().any(|own| plain_name(&p.name).eq_ignore_ascii_case(own));
+    let command_of = |pid: u32| {
+        let start = by_pid.get(&pid).copied()?;
+        std::iter::successors(Some(start), |c| by_pid.get(&c.parent).copied().filter(|p| !is_agent(p)))
+            .take(tree.len())
+            .last()
+            .map(|c| c.pid)
+    };
+    let mut commands: Vec<u32> =
+        servers.iter().filter_map(|s| s.pids.first().and_then(|pid| command_of(*pid))).collect();
+    commands.sort_unstable();
+    commands.dedup();
+    commands.len()
 }
 
 fn own_program() -> Option<String> {

@@ -50,7 +50,7 @@ function NoteRow({ file, depth, open, items }: { file: MemoryFile; depth: number
       <Text truncate>{baseName(file.name)}</Text>
       {file.description ? <Text size="caption" tone="secondary" lines={2}>{file.description}</Text> : null}
       {file.tokens > NOTE_CAP
-        ? <Text size="caption" tone="attention">{tr('{tokens} tokens, over the {cap} cap').replace('{tokens}', String(file.tokens)).replace('{cap}', String(NOTE_CAP))}</Text>
+        ? <Text size="caption" tone="attention">{tr('{tokens} tokens, over the recommended {cap}').replace('{tokens}', String(file.tokens)).replace('{cap}', String(NOTE_CAP))}</Text>
         : null}
     </button>
     {items && <>

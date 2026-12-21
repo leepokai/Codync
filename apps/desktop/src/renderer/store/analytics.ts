@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Link, Screen } from '@shared/analytics'
+import type { Link, Screen, SetupTerminalFailure } from '@shared/analytics'
 import { AnalyticsQueue } from '../lib/analytics-queue'
 
 /** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
@@ -39,4 +39,9 @@ export function reportMarkdownMarker() {
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })
   window.codync.app.openExternal(url)
+}
+
+/** An agent's install or sign-in terminal gave up, and why. */
+export function trackSetupTerminalFailure(reason: SetupTerminalFailure) {
+  analytics.track({ event: 'setup_terminal_failed', reason })
 }

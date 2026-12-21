@@ -1,4 +1,4 @@
-import { outlinedCardStyle } from '../../styles/shared'
+import { dashedCardStyle, outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton, Switch } from '../../components/Controls'
@@ -124,7 +124,7 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <Text size="body" weight="semibold" className="routines-title tw:pl-0.5">{tr(`Later`)}</Text>
           <VStack gap={8}>
             {followUps.map((followUp) => (
-              <HStack key={followUp.id} gap={10} align="flex-start" className={`${outlinedCardStyle} dashed follow-up-card`}>
+              <HStack key={followUp.id} gap={10} align="flex-start" className={`${dashedCardStyle} follow-up-card`}>
                 <IconSlot width={14} tone="secondary" className="follow-up-icon tw:pt-0.5"><Icon name="clock" size={13} /></IconSlot>
                 <VStack gap={3} grow>
                   <Text tone="text" lines={2}>{followUp.note}</Text>

@@ -241,7 +241,7 @@ function FallbackRow({ id, fallback, number, bot, inUse, now, backends, taken, e
     <div
       ref={row}
       data-fallback-row={id}
-      className={`fallback-row tw:[border-radius:var(--radius-m)] tw:[outline-offset:2px] tw:[&.movable]:cursor-grab tw:[&.movable]:touch-none tw:[&.held]:relative tw:[&.held]:z-1 tw:[&.held]:bg-sheet tw:[&.held]:[box-shadow:var(--shadow-m)] tw:[&.held]:[scale:1.02] fade-in${drag ? ' movable' : ''}${held ? ' held' : ''}`}
+      className={`fallback-row tw:[border-radius:var(--radius-m)] tw:[outline-offset:2px] tw:[&.movable]:cursor-grab tw:[&.movable]:touch-none fade-in${drag ? ' movable' : ''}${held ? ' held tw:relative tw:z-1 tw:bg-sheet tw:[box-shadow:var(--shadow-m)] tw:[scale:1.02]' : ''}`}
       tabIndex={drag ? 0 : undefined}
       title={drag ? tr('Drag to reorder.') : undefined}
       aria-keyshortcuts={drag ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}

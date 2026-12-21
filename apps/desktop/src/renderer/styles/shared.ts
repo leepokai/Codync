@@ -41,8 +41,8 @@ export const computerRosterChevronStyle = [
 
 export const computerRosterContentStyle = [
   'computer-roster-content tw:grid tw:[grid-template-rows:1fr] tw:opacity-100',
-  'tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout)] tw:[&.collapsed]:[grid-template-rows:0fr]',
-  'tw:[&.collapsed]:opacity-0 tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden',
+  'tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout)] tw:aria-hidden:[grid-template-rows:0fr]',
+  'tw:aria-hidden:opacity-0 tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden',
 ].join(' ')
 
 export const computerRosterSectionStyle = 'computer-roster-section tw:flex-none tw:min-w-0 tw:[transition:opacity_var(--layout)] tw:[&.lifted]:opacity-0'
@@ -181,10 +181,12 @@ export const nodeNoticeStyle = [
   'tw:[background:var(--bubble-agent)]',
 ].join(' ')
 
-export const outlinedCardStyle = [
-  'outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)]',
-  'tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]',
+const cardSurface = [
+  'tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)]',
+  'tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]',
 ].join(' ')
+export const outlinedCardStyle = `outlined-card ${cardSurface}`
+export const dashedCardStyle = `outlined-card dashed ${cardSurface} tw:border-dashed!`
 
 export const panelChoiceStyle = [
   'panel-choice tw:flex tw:items-center tw:gap-2.5 tw:[height:calc(34px_*_var(--scale))] tw:py-0 tw:px-2.5',
@@ -219,7 +221,7 @@ export const rosterGhostStyle = [
 export const rosterRowStyle = [
   'roster-row tw:w-full tw:py-0 tw:px-2 tw:[border-radius:var(--radius-m)] tw:flex',
   'tw:[transition:background-color_var(--hover)] tw:flex-none tw:[&.hovered]:[background:var(--bubble-agent)]',
-  'tw:[&.selected]:[background:var(--roster-selected)] tw:[&.dimmed_>_*]:opacity-50 tw:[&.lifted]:opacity-0',
+  'tw:[&.selected]:[background:var(--roster-selected)] tw:[&.lifted]:opacity-0',
 ].join(' ')
 
 export const scheduleInputStyle = [
@@ -362,3 +364,7 @@ export const workspaceRowStyle = [
   'tw:text-left tw:text-text tw:[transition:background-color_var(--hover)] tw:hover:bg-field',
   'tw:[&.selected]:bg-field tw:[&.directory]:[padding-block:7px] tw:motion-reduce:[transition:none]',
 ].join(' ')
+
+export const chatRowStyle = 'chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5'
+
+export const computerToggleStyle = 'computer-roster-toggle tw:flex tw:items-center tw:[gap:5px] tw:flex-1 tw:min-w-0 tw:[padding:5px_4px] tw:text-secondary tw:[border-radius:var(--radius-s)] tw:cursor-grab tw:hover:[background:var(--bubble-agent)]'

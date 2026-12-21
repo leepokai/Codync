@@ -256,7 +256,7 @@ function useAnchoredPlacement({ open, anchor, point, side }: Anchoring) {
  * into the window where it would leave it. */
 function positionerProps(placed: NonNullable<ReturnType<typeof useAnchoredPlacement>['placed']>, actions: boolean) {
   return {
-    className: 'anchored',
+    className: 'anchored tw:z-300',
     anchor: placed.anchor,
     side: placed.below || actions ? 'bottom' as const : 'top' as const,
     align: placed.leading || actions ? 'start' as const : 'end' as const,
@@ -266,7 +266,7 @@ function positionerProps(placed: NonNullable<ReturnType<typeof useAnchoredPlacem
   }
 }
 
-const panelClass = (className?: string, actions = false) => `anchored-panel${actions ? ' action-menu' : ''}${className ? ` ${className}` : ''}`
+const panelClass = (className?: string, actions = false) => `${anchoredPanelStyle}${actions ? ' action-menu' : ''}${className ? ` ${className}` : ''}`
 
 /**
  * Presents menu rows (Base UI `Menu`) next to `anchor` (or at `point`, for right-clicks), kept on screen; a click

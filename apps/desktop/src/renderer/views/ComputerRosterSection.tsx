@@ -1,4 +1,4 @@
-import { computerRosterChevronStyle, computerRosterContentStyle, computerRosterSectionStyle } from '../styles/shared'
+import { computerToggleStyle, computerRosterChevronStyle, computerRosterContentStyle, computerRosterSectionStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { IconButton, Spinner } from '../components/Controls'
@@ -46,7 +46,7 @@ export function ComputerRosterSection({ store, collapsed, dot, previous, next, l
   return (
     <section ref={section} className={`${computerRosterSectionStyle} ${lifted ? 'lifted' : ''}`} aria-label={store.hostName} data-computer-section={id}>
       <div className="computer-roster-heading tw:flex tw:items-center tw:gap-0.5 tw:[padding:12px_2px_4px]">
-        <Action className="computer-roster-toggle tw:flex tw:items-center tw:[gap:5px] tw:flex-1 tw:min-w-0 tw:[padding:5px_4px] tw:text-secondary tw:[border-radius:var(--radius-s)] tw:cursor-grab tw:hover:[background:var(--bubble-agent)]" aria-expanded={!collapsed} data-computer-heading={id}
+        <Action className={computerToggleStyle} aria-expanded={!collapsed} data-computer-heading={id}
           aria-label={`${store.hostName}, ${store.connectionLabel}`} title={fill(tr('{name} · {other}. Drag to reorder.'), { name: store.hostName, other: store.connectionLabel })}
           onClick={toggle}
           {...drag}

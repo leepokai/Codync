@@ -1,4 +1,4 @@
-import { outlinedCardStyle } from '../../styles/shared'
+import { dashedCardStyle, outlinedCardStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
@@ -145,7 +145,7 @@ export function WorkSection({ title, count, shown, apart, children }: { title: s
         {count ? <Text size="callout" tone="secondary" tabular className="work-section-count tw:flex-none">{count}</Text> : null}
       </HStack>
       {children ? <VStack className={outlinedCardStyle}>{children}</VStack> : null}
-      {apart ? <VStack className={`${outlinedCardStyle} dashed`}>{apart}</VStack> : null}
+      {apart ? <VStack className={dashedCardStyle}>{apart}</VStack> : null}
     </section>
   )
 }

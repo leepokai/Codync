@@ -287,10 +287,10 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     }, body)
     expect(refused).toContain('unknown backend')
     expect((await audit()).model).toEqual(before)
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-model')
     await panel.getByRole('option', { name: /e2e-thread-model/ }).click()
     // A quick second pick is saved after the first, and the chip shows it all along.
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-model-2')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-model-2')
     await panel.getByRole('option', { name: /e2e-thread-model-2/ }).click()
     await expect(chip).toContainText('e2e-thread-model-2')
     await expect.poll(async () => (await botState(page, botId!)).work.find((t) => t.title === 'Audit the repo')?.model?.id).toBe('e2e-thread-model-2')
@@ -822,7 +822,7 @@ test("the Threads page groups every bot's work as chosen, shows a thread beside 
 
     // Search in the header finds a thread by its bot's name (one waiting has none yet) and picks it in the list.
     await page.locator('.sidebar-header').getByRole('button', { name: 'Search', exact: true }).click()
-    await page.getByRole('dialog').getByRole('textbox', { name: 'Search', exact: true }).fill(name)
+    await page.getByRole('dialog').getByRole('combobox', { name: 'Search', exact: true }).fill(name)
     await expect(page.getByRole('dialog').getByRole('option')).toHaveText([/^Long job/])
     await page.keyboard.press('Enter')
     await expect(page.getByRole('dialog')).toHaveCount(0)

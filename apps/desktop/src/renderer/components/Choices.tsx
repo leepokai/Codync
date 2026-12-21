@@ -7,13 +7,15 @@ import type { CSSProperties, ReactNode } from 'react'
 
 type Group = { className: string; label: string; children: ReactNode; style?: CSSProperties }
 
-export function TabStrip<T extends string>({ value, onChange, children, label, ...props }: Group & {
+export function TabStrip<T extends string>({ value, onChange, children, label, trailing, ...props }: Group & {
+  trailing?: ReactNode
   value: T | null
   onChange: (value: T) => void
 }) {
   return (
     <Tabs.Root className="tw:contents" value={value} onValueChange={(id: T) => onChange(id)}>
       <Tabs.List {...props} aria-label={label}>{children}</Tabs.List>
+      {trailing}
     </Tabs.Root>
   )
 }

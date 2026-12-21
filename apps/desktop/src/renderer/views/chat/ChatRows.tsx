@@ -1,4 +1,4 @@
-import { bubbleStyle, messageActionsStyle, messageBodyStyle, messageStyle } from '../../styles/shared'
+import { chatRowStyle, bubbleStyle, messageActionsStyle, messageBodyStyle, messageStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
@@ -64,14 +64,14 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
   switch (entry.kind) {
     case 'user':
       return (
-        <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start' : 'chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+        <VStack align="flex-end" gap={4} className={groupStart ? `${chatRowStyle} group-start` : chatRowStyle} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
         </VStack>
       )
     case 'agent':
       return (
-        <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start' : 'chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+        <VStack align="flex-start" gap={4} className={groupStart ? `${chatRowStyle} group-start` : chatRowStyle} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent tw:pl-8.5' : undefined}>
@@ -81,23 +81,23 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
       )
     case 'permission':
       return (
-        <VStack gap={4} className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start">
+        <VStack gap={4} className={`${chatRowStyle} group-start`}>
           {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
     default:
-      if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start"><LiveDecision entry={entry} /></div>
-      if (entry.data.connectionRequest) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start"><ConnectionRequestCard entry={entry} /></div>
-      if (entry.data.newSession) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
-      if (entry.data.handoff) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
+      if (entry.kind === 'notice' && entry.data.decision) return <div className={`${chatRowStyle} group-start`}><LiveDecision entry={entry} /></div>
+      if (entry.data.connectionRequest) return <div className={`${chatRowStyle} group-start`}><ConnectionRequestCard entry={entry} /></div>
+      if (entry.data.newSession) return <div className={`${chatRowStyle} notice`}><SessionDivider text={entry.data.text ?? 'New session'} /></div>
+      if (entry.data.handoff) return <div className={`${chatRowStyle} notice`}><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {
         const change = entry.data.agentSwitch
-        return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice">{change.manual || (change.label && change.fromName && change.toName) ? <SwitchDivider change={change} /> : <AgentSwitchNotice entry={entry} carried={change.carried} />}</div>
+        return <div className={`${chatRowStyle} notice`}>{change.manual || (change.label && change.fromName && change.toName) ? <SwitchDivider change={change} /> : <AgentSwitchNotice entry={entry} carried={change.carried} />}</div>
       }
-      if (entry.data.resend) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><ResendNotice entry={entry} resend={entry.data.resend} /></div>
-      if (entry.data.modelFallback) return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><ModelFallbackNotice change={entry.data.modelFallback} /></div>
-      return <div className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 notice"><NoticeRow entry={entry} openSettings={openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
+      if (entry.data.resend) return <div className={`${chatRowStyle} notice`}><ResendNotice entry={entry} resend={entry.data.resend} /></div>
+      if (entry.data.modelFallback) return <div className={`${chatRowStyle} notice`}><ModelFallbackNotice change={entry.data.modelFallback} /></div>
+      return <div className={`${chatRowStyle} notice`}><NoticeRow entry={entry} openSettings={openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
   }
 })
 

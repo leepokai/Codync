@@ -97,21 +97,28 @@ export function ItemRow({ title, subtitle, icon, trailing, onOpen }: {
   title: string
   subtitle: string
   icon: ReactNode
-  /** Buttons here stop the click so it doesn't also open the row. */
+  /** Independent actions sit beside the main button. */
   trailing?: ReactNode
   onOpen?: () => void
 }) {
+  const content = (
+    <>
+      <span className="market-row-icon tw:w-11.5 tw:h-11.5 tw:flex-none tw:grid">{icon}</span>
+      <VStack as="span" gap={2} grow>
+        <Text size="body" weight="medium" tone="text" truncate title={title}>{title}</Text>
+        <Text size="subheadline" tone="secondary" truncate title={subtitle}>{subtitle}</Text>
+      </VStack>
+    </>
+  )
+  const row = 'tw:flex tw:min-w-0 tw:flex-1 tw:items-center tw:gap-3.5 tw:text-left'
   return (
     <div
       className={`market-row tw:relative tw:flex tw:items-center tw:gap-3.5 tw:py-2.5 tw:px-3 tw:[border-radius:var(--radius-l)] tw:min-w-0 tw:[transition:background-color_var(--hover)] tw:[&.openable:hover]:[background:color-mix(in_srgb,_var(--bubble-agent)_60%,_transparent)] ${onOpen ? 'openable' : ''}`}
     >
-      {onOpen ? <Action className="tw:absolute tw:inset-0 tw:rounded-[inherit]" aria-label={title} onClick={onOpen} /> : null}
-      <div className="market-row-icon tw:w-11.5 tw:h-11.5 tw:flex-none tw:grid">{icon}</div>
-      <VStack gap={2} grow>
-        <Text size="body" weight="medium" tone="text" truncate title={title}>{title}</Text>
-        <Text size="subheadline" tone="secondary" truncate title={subtitle}>{subtitle}</Text>
-      </VStack>
-      {trailing ? <div className="tw:relative">{trailing}</div> : null}
+      {onOpen ? (
+        <Action className={row} aria-label={title} onClick={onOpen}>{content}</Action>
+      ) : <div className={row}>{content}</div>}
+      {trailing}
     </div>
   )
 }

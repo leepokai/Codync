@@ -80,7 +80,11 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
     <section className="panel-pane tw:[flex:1_1_0] tw:min-h-0 tw:flex tw:flex-col tw:[&_>_.details-scroll]:flex-1 tw:[&_>_.details-scroll]:min-h-0 tw:[&_>_.details-scroll]:h-auto tw:[&_>_.details-scroll.flush]:pb-0 tw:[&_>_.details-scroll.flush]:overflow-hidden tw:[&_>_.details-scroll:focus]:outline-none" onKeyDown={onKey}>
       <div className="panel-tabs tw:flex-none tw:flex tw:items-center tw:gap-1 tw:[padding:10px_12px_8px]">
         {/* Its tabs share its width (`--tabs` caps it at each one's widest), down to each one's narrowest, then scroll. */}
-        <TabStrip value={pane.shown} onChange={show} className="panel-tabs-row tw:[flex:1000_1_0] tw:min-w-0 tw:[max-width:calc(var(--tabs)_*_(var(--tab-max)_+_2px))] tw:flex tw:gap-0.5 tw:overflow-x-auto" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
+        <TabStrip
+          value={pane.shown}
+          onChange={show}
+          trailing={<IconButton title="Open a view" icon="plus" size={26} onClick={choose} />}
+          className="panel-tabs-row tw:[flex:1000_1_0] tw:min-w-0 tw:[max-width:calc(var(--tabs)_*_(var(--tab-max)_+_2px))] tw:flex tw:gap-0.5 tw:overflow-x-auto" label={tr('Conversation details')} style={{ '--tabs': pane.tabs.length } as CSSProperties}>
           {pane.tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
             <span key={v.id} className={v.id === pane.shown ? `${panelTabStyle} on` : panelTabStyle}>
               <Tab value={v.id} className="panel-tab-pick tw:flex-1 tw:min-w-0 tw:h-full tw:flex tw:items-center tw:[gap:5px] tw:[padding:0_0_0_9px] tw:[font-size:var(--text-body)] tw:whitespace-nowrap" title={v.verbatim ? v.label : undefined}>
@@ -93,7 +97,6 @@ export function PanelPane({ pane, views, show, close, choose, flush, first, acti
             </span>
           ))}
         </TabStrip>
-        <IconButton title="Open a view" icon="plus" size={26} onClick={choose} />
         <span className="panel-tabs-space tw:[flex:1_1_0]" />
         {actions}
       </div>

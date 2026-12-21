@@ -1,4 +1,4 @@
-import { rosterGhostCardStyle, rosterGhostStyle, rosterRowStyle } from '../styles/shared'
+import { computerToggleStyle, rosterGhostCardStyle, rosterGhostStyle, rosterRowStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -316,7 +316,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
 
 /** The lifted row or heading under the pointer (iOS's lifted cell): a smaller, translucent copy that follows it. */
 function RosterGhost({ lift, ghost, logos, portrait }: { lift: Lift; ghost: RefObject<HTMLDivElement | null>; logos: boolean; portrait: AgentPortrait }) {
-  const card = 'item' in lift.held ? 'roster-row' : 'computer-roster-toggle'
+  const card = 'item' in lift.held ? rosterRowStyle : computerToggleStyle
   return createPortal(
     <div ref={ghost} className={rosterGhostStyle} style={{ width: lift.width, translate: ghostTranslate(lift.at, lift.grab) }}>
       <div className={`${card} ${rosterGhostCardStyle}`} style={{ transformOrigin: `${lift.grab.x}px ${lift.grab.y}px` }}>
@@ -364,7 +364,7 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
   return (
     <Action
       ref={ref}
-      className={`${rosterRowStyle} ${hovered ? 'hovered' : ''} ${selected ? 'selected' : ''} ${lifted ? 'lifted' : ''} ${dimmed ? 'dimmed' : ''}`}
+      className={`${rosterRowStyle} ${hovered ? 'hovered' : ''} ${selected ? 'selected' : ''} ${lifted ? 'lifted' : ''} ${dimmed ? 'dimmed tw:[&_>_*]:opacity-50' : ''}`}
       aria-label={label}
       aria-current={selected || undefined}
       data-flip={flipKey}

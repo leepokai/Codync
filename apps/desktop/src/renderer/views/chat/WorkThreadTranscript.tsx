@@ -1,4 +1,4 @@
-import { bubbleStyle, disclosureChevronStyle, messageActionsStyle } from '../../styles/shared'
+import { chatRowStyle, bubbleStyle, disclosureChevronStyle, messageActionsStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { canRecall } from '@shared/recall'
@@ -73,7 +73,7 @@ export function Told({ entry }: { entry: Entry }) {
 export function ToldQuote({ entry }: { entry: Entry }) {
   const line = toldLine(entry, useTr())
   return (
-    <VStack align="stretch" gap={4} className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start">
+    <VStack align="stretch" gap={4} className={`${chatRowStyle} group-start`}>
       {line.length ? (
         <div className="work-thread-source tw:flex tw:items-baseline tw:gap-1 tw:text-tertiary">
           <Icon name="arrow.turn.down.right" size={11} />

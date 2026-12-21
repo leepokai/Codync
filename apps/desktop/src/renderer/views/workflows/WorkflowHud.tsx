@@ -85,7 +85,7 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
             />
           </span>
         ) : null}
-        {title ? <Switch className="workflow-enabled tw:w-auto tw:flex-none tw:ml-2" on={enabled} label="Enabled" onChange={onEnabled} /> : null}
+        {title ? <Switch className="workflow-enabled tw:w-auto! tw:flex-none tw:ml-2" on={enabled} label="Enabled" onChange={onEnabled} /> : null}
         {title ? (
           <WorkflowTip label="Script" below>
             <IconButton className="workflow-script-button" title="Script" systemTip={false} icon="chevron.left.forwardslash.chevron.right" size={34} iconSize={22} onClick={onScript} />
@@ -112,7 +112,8 @@ export function WorkflowHud({ title, enabled, graph, steps, live, runs, hasMore,
             </Action>
           </WorkflowTip>
         ) : null}
-        <AnchoredMenu open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={historyButton} items={history} />        {title && !previewLabel ? (
+        <AnchoredMenu open={historyOpen} onClose={() => setHistoryOpen(false)} anchor={historyButton} items={history} />
+        {title && !previewLabel ? (
           <WorkflowTip label={live ? 'Stop' : 'Run workflow'} below>
             <Button className="workflow-run-now tw:flex-none tw:whitespace-nowrap" label={live ? 'Stop' : 'Run workflow'} onClick={live ? onStop : onRun}>
               {live ? tr('Stop') : <><Icon name="play.fill" size={12} /><span className="workflow-hud-label">{tr('Run workflow')}</span></>}

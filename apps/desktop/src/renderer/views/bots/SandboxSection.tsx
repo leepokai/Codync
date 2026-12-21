@@ -1,0 +1,126 @@
+import { useEffect, useState } from 'react'
+import { fill } from '@shared/fill'
+import type { Bot, BotSandbox, SandboxFolder } from '@shared/models'
+import { BetaTag, CardSection, ChoiceList, IconButton, Switch } from '../../components/Controls'
+import { Icon } from '../../components/Icon'
+import { Dialog, Sheet } from '../../components/Overlay'
+import { HStack, IconSlot, VStack } from '../../components/Stack'
+import { Text } from '../../components/Text'
+import { useTr } from '../../lib/use-language'
+import { useStore } from '../../store/context'
+import { lastPathComponent } from './drafts'
+import { FolderPicker } from './FolderPicker'
+import { GroupLabel } from './parts'
+import { appIsolation, holdChoices, withFolder, withoutFolder, type Phrase } from './sandbox'
+
+/** Sandbox: what holds the bot and the folders it may change, and whether outside apps' threads on it stay isolated.
+ * Each change is saved at once, not with the form. */
+export function SandboxSection({ bot, sandbox }: { bot: Bot; sandbox: BotSandbox }) {
+  const tr = useTr()
+  const store = useStore()
+  const online = store.connection.kind === 'online'
+  // The agent's own settings change without the host: read again as the section opens, and for a new mode or agent.
+  useEffect(() => {
+    if (online) store.refreshBotSandbox(bot)
+    // Not for each new `bot`, which every answer is.
+  }, [store, online, bot.id, bot.backend, bot.mode, bot.loginProfile])
+  const phrase = ({ text, values }: Phrase) => (values ? fill(tr(text), values) : tr(text))
+  return (
+    <CardSection title={<HStack gap={6}>{tr('Sandbox')}<BetaTag /></HStack>} fold="bot.sandbox">
+      <VStack gap={10}>
+        <GroupLabel title="This bot" />
+        <ChoiceList
+          label="Sandbox"
+          selection={sandbox.inEffect}
+          options={holdChoices(sandbox, store.backendName(bot.backend)).map((c) => ({ id: c.id, label: phrase(c.label), detail: phrase(c.caption), disabled: c.disabled }))}
+          onChange={(id) => { if (id !== 'agent') store.setBotSandbox(bot, { hold: id }) }}
+        />
+      </VStack>
+      {sandbox.inEffect === 'codync' ? <FolderRows bot={bot} sandbox={sandbox} /> : null}
+      <AppThreadsRow bot={bot} sandbox={sandbox} phrase={phrase} />
+    </CardSection>
+  )
+}
+
+/** The folders a bot in Codync's sandbox may change: its own and its projects always, and the ones added here. */
+function FolderRows({ bot, sandbox }: { bot: Bot; sandbox: BotSandbox }) {
+  const tr = useTr()
+  const store = useStore()
+  const [picking, setPicking] = useState(false)
+  const gaps = store.hello?.sandbox?.gaps ?? []
+  return (
+    <VStack gap={10}>
+      <HStack gap={8}>
+        <Text grow>{tr('Folders it can change')}</Text>
+        <IconButton title="Add folder" icon="plus" size={24} onClick={() => setPicking(true)} />
+      </HStack>
+      {sandbox.folders.map((folder) => (
+        <FolderRow key={folder.path} folder={folder} onRemove={() => store.setBotSandbox(bot, { writable: withoutFolder(sandbox, folder.path) })} />
+      ))}
+      <Text size="caption" tone="secondary">{tr("The network isn't limited yet.")}</Text>
+      {gaps.length ? (
+        <Text size="caption" tone="secondary"><Text size="caption" tone="attention">{tr('Partly supported')}</Text>{`: ${gaps.map((gap) => tr(gap)).join('; ')}`}</Text>
+      ) : null}
+      <Sheet open={picking} onClose={() => setPicking(false)} width={460} height={520}>
+        <FolderPicker
+          start={bot.projects[0] ?? store.hello?.home ?? null}
+          onPick={(path) => {
+            const writable = withFolder(sandbox, path)
+            if (writable) store.setBotSandbox(bot, { writable })
+            setPicking(false)
+          }}
+        />
+      </Sheet>
+    </VStack>
+  )
+}
+
+function FolderRow({ folder, onRemove }: { folder: SandboxFolder; onRemove: () => void }) {
+  const tr = useTr()
+  return (
+    <HStack gap={8} className="fade-in">
+      <IconSlot width={18} tone="secondary"><Icon name="folder" size={14} /></IconSlot>
+      <VStack gap={2} align="flex-start" grow shrink>
+        <Text truncate>{folder.kind === 'own' ? tr("Bot's folder") : lastPathComponent(folder.path)}</Text>
+        <Text size="caption" tone="secondary" truncate title={folder.path}>{folder.path}</Text>
+        {folder.refused ? <Text size="caption" tone="attention">{tr(folder.refused)}</Text> : null}
+      </VStack>
+      {folder.kind === 'added'
+        ? <IconButton title="Remove folder" icon="minus.circle" size={24} onClick={onRemove} />
+        : <Text size="caption" tone="secondary">{tr(folder.kind === 'own' ? 'Always included' : 'Project')}</Text>}
+    </HStack>
+  )
+}
+
+/** Whether threads outside apps start on the bot stay isolated: turning it off names the risk and asks once more. */
+function AppThreadsRow({ bot, sandbox, phrase }: { bot: Bot; sandbox: BotSandbox; phrase: (p: Phrase) => string }) {
+  const tr = useTr()
+  const store = useStore()
+  const [confirming, setConfirming] = useState(false)
+  const { on, locked, caption } = appIsolation(sandbox)
+  return (
+    <VStack gap={10}>
+      <GroupLabel title="Threads outside apps start here" />
+      <Switch on={on} disabled={locked} onChange={(next) => (next ? store.setBotSandbox(bot, { isolateApps: true }) : setConfirming(true))}>
+        <VStack gap={2}>
+          <Text>{tr('Run in a sandbox')}{on ? null : <Text tone="attention">{` · ${tr('Not isolated')}`}</Text>}</Text>
+          <Text size="compactSecondary" tone="secondary">{phrase(caption)}</Text>
+        </VStack>
+      </Switch>
+      <Dialog
+        open={confirming}
+        title={tr("Run outside apps' threads without a sandbox?")}
+        message={
+          <VStack gap={8}>
+            <Text>{tr('Levels below Allow then act on your computer directly too. For example:')}</Text>
+            <Text>{`• ${tr('A thread Cursor started reads a harmful web page, and follows it to your SSH keys.')}`}</Text>
+            <Text>{`• ${tr("It can also read Codync's sign-in files, and could use them to change your bots.")}`}</Text>
+            <Text>{tr('Turn this off only if you trust every app you connect.')}</Text>
+          </VStack>
+        }
+        actions={[{ title: "Don't isolate", destructive: true, action: () => store.setBotSandbox(bot, { isolateApps: false }) }]}
+        onClose={() => setConfirming(false)}
+      />
+    </VStack>
+  )
+}

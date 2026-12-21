@@ -179,6 +179,8 @@ export interface Bot {
   /** The default project's own agent settings and whether the chat uses them; null without a default project, one
    * with no agent config the chat doesn't use, or from a host before them. Only `setProjectSettings` changes it. */
   projectSettings: ProjectSettings | null
+  /** What its Sandbox section shows (`setBotSandbox` changes it); null for a group and from a host before it. */
+  sandbox: BotSandbox | null
   /** When its threads get a worktree; null from a host before projects (it has `threadWorktrees`). */
   worktreeMode: WorktreeMode | null
   /** Per project (its path), the folders of its main checkout linked into each new worktree of it (`node_modules`);
@@ -213,7 +215,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null } : null,
+    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -298,6 +300,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     projects: raw.projects ?? [],
     projectGitRepos: raw.projectGitRepos ?? [],
     projectSettings: raw.projectSettings ?? null,
+    sandbox: raw.sandbox ?? null,
     worktreeMode: raw.worktreeMode ?? null,
     sharedFolders: raw.sharedFolders ?? null,
     gitInstalled: raw.gitInstalled ?? true,
@@ -386,6 +389,48 @@ export const folderName = (b: Bot, tr: (text: string) => string) => {
 
 /** When a bot's threads get a git worktree of their own, in a project that is a git repository. */
 export type WorktreeMode = 'off' | 'sideBySide' | 'always'
+
+/** A bot's sandbox (`docs/features/codync-sandbox.md`): what the user chose, what holds it now, and what it may change. */
+export interface BotSandbox {
+  /** The user's choice, kept while the agent's own sandbox takes its place. */
+  hold: 'off' | 'codync'
+  /** Threads outside apps start on it, at a level below Allow, run isolated. */
+  isolateApps: boolean
+  /** `agent`: the agent's own is on, whatever the choice. */
+  inEffect: 'off' | 'codync' | 'agent'
+  /** The agent's own sandbox, `by` what turned it on; null for an agent without one. */
+  own: { state: 'on' | 'off' | 'unknown'; by?: 'mode' | 'settings' } | null
+  /** Why Codync's can't be chosen for it here. */
+  unavailable: { reason: string; text: string } | null
+  /** Why it can't hold an outside app's thread on it. */
+  appsUnavailable: string | null
+  folders: SandboxFolder[]
+}
+
+/** A folder a sandboxed bot may change; `refused` says why the sandbox keeps it read only all the same. */
+export interface SandboxFolder {
+  path: string
+  kind: 'own' | 'project' | 'added'
+  refused?: string
+}
+
+/** What a client changes of it (`setBotSandbox`); a field left out stays. */
+export interface SandboxChange {
+  hold?: BotSandbox['hold']
+  writable?: string[]
+  isolateApps?: boolean
+}
+
+/** `sandbox` as it shows while `change` is being saved. A folder taken out goes at once, so a second change made before
+ * the host answers doesn't send it back; one added shows once the host has checked it. */
+export function sandboxWhileSaving(sandbox: BotSandbox, { writable, ...shown }: SandboxChange): BotSandbox {
+  return {
+    ...sandbox,
+    ...shown,
+    inEffect: sandbox.inEffect === 'agent' ? 'agent' : shown.hold ?? sandbox.inEffect,
+    folders: writable ? sandbox.folders.filter((f) => f.kind !== 'added' || writable.includes(f.path)) : sandbox.folders,
+  }
+}
 
 /** The default project's agent settings (`docs/features/project-agent-settings.md`): `ask` until the user answers. */
 export interface ProjectSettings {
@@ -512,33 +557,37 @@ export interface ConnectionRequest {
   [key: string]: unknown
 }
 
-/** A group that is the conversation between two bots: not in any list, reached from a row in a bot's chat. `peer` is
- * the other side when it isn't one of this computer's bots. */
+/** A group that is the conversation between two sides (bots or threads): not in any list, reached from its capsule.
+ * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
-  peer: { id: string; name: string } | null
+  peer: { id: string; name: string; label?: string; place?: string } | null
+  /** The level its side session here runs at now: allow | auto | ask. */
+  level: string | null
+  /** The members that are threads, which no list shows. */
+  threads: { id: string; taskId: string; title: string; botId: string }[]
 }
 
-/** notice: a request between bots, in a bot's own chat; it opens their conversation. */
+/** notice: a message of a conversation, in a chat or thread that is one of its sides; its capsule opens it. */
 export interface ConversationLink {
   id: string
-  /** The other bot's name. */
+  /** The other side's name. */
   name: string
   /** queued | sent | completed | failed | cancelled */
   status: string
-  /** The other bot asked; this chat's bot got the request. */
+  /** The other side began it. */
   incoming?: boolean
+  /** What it was when not just a message: a thread's question to its bot, or a task the bot handed out. */
+  lead?: 'asked' | 'handedOut'
+  /** The outside app whose thread the other side is. */
+  app?: { label: string }
 }
 
-/** notice in a bot's chat: a thread the user or an outside app started asked the chat something; it opens that thread. */
-export interface ThreadAsk {
-  taskId: string
-  title: string
-  /** The outside app whose thread it is. */
-  app?: { label: string }
-  /** queued | working | done | failed */
-  status: string
-  /** The level the chat's turn was lowered to for it (`ask`, `auto`); none when it wasn't. */
-  held?: string
+/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+export interface Conclusion {
+  conversation: string
+  from: string
+  text: string
+  level: string
 }
 
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
@@ -628,7 +677,7 @@ export interface ToolLabel {
 
 export interface EntryData {
   conversation?: ConversationLink
-  threadAsk?: ThreadAsk
+  conclusion?: Conclusion
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -642,6 +691,8 @@ export interface EntryData {
   modelFallback?: ModelFallback
   /** notice (error): the bot has no fallbacks and its agent ran out; offers to add one. */
   addFallback?: boolean
+  /** notice: its bot's sandbox kept the turn from starting, which its Sandbox settings fix. */
+  sandboxSettings?: boolean
   /** notice: the user started a new session here (the bot's menu or `/new`); drawn as a divider, and nothing above it reaches the agent. */
   newSession?: boolean
   /** notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once. */
@@ -1035,6 +1086,8 @@ export interface Hello {
   /** The Threads lists show bot-started threads' status marks (`setBotThreadStatus`, off by default). Absent from
    * older hosts, which hide nothing. */
   botThreadStatus?: boolean
+  /** What this computer's sandbox can enforce; a bot's Sandbox section shows its `gaps`. Absent from older hosts. */
+  sandbox?: { support: 'full' | 'partial' | 'unsupported'; gaps?: string[]; reason?: string }
   /** Days after a thread last ended that the computer deletes it, 0 never (`setThreadKeepDays`); it lists older threads
    * (`olderThreads`). Absent from older hosts. */
   threadKeepDays?: number

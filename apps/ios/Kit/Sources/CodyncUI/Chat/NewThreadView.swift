@@ -253,13 +253,15 @@ public struct NewThreadView: View {
     /// Thread settings the threads' agent).
     private func botModelChip(_ bot: Bot, on box: BotStore) -> some View {
         let agent = bot.threadsAgent
+        let shown = ThreadPick(login: agent.login, model: botShown)
         return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: box.agentRegistry(agent.backend), size: 16)
-                Text(botShown.id ?? L10n.tr("Default"))
+                Text(box.chipName(shown))
             }
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: shown, from: box)
         .accessibilityLabel(L10n.tr("Model"))
         .codyncSheet(isPresented: $choosingModel) {
             ModelPanel(backend: agent.backend, loginProfile: agent.loginProfile, model: Binding(get: { botShown.id }, set: { botPick = ThreadSetup.Model(id: $0) }),
@@ -295,13 +297,15 @@ public struct NewThreadView: View {
 
     /// The agent and model a thread without a bot runs on; it opens the model panel.
     private func modelChip(_ plain: BotStore) -> some View {
-        Button { choosingModel = true } label: {
+        let shown = ThreadPick(login: login, model: ThreadSetup.Model(id: model))
+        return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: plain.agentRegistry(login.backend), size: 16)
-                Text(model ?? L10n.tr("Default"))
+                Text(plain.chipName(shown))
             }
         }
         .buttonStyle(PressScale())
+        .readsModelName(of: shown, from: plain)
         .accessibilityLabel(L10n.tr("Model"))
         .codyncSheet(isPresented: $choosingModel) {
             ModelPanel(backend: login.backend, loginProfile: login.loginProfile, model: $model, options: $options,

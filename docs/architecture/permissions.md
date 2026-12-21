@@ -20,7 +20,7 @@ data folder, credentials and shell rc files hidden) and outside apps' threads be
 [below](#a-threads-level)). Inside it the agent's Codync MCP servers call the host with a token of their own
 (`sandbox::token_for`), bound to that thread and allowed only `chatCall`, `memoryCall`, `computerCall`,
 `computerTools` and `awaitAction` as that thread (`api::http::scoped`), so the agent can't change a bot or act as another one through
-them. A per-bot sandbox comes with its setting, off by default ([plan](../plans/codync-sandbox.md)).
+them. A bot runs in it where its user turned that on ([a bot's Sandbox setting](../features/codync-sandbox.md#a-bots-sandbox-setting), off by default).
 
 **A level is how far the user trusts one source (an app, a session, a cloud assistant, another computer, or this
 computer itself) on one bot; it belongs to who asked, not to the agent.** It does two jobs:
@@ -80,7 +80,7 @@ so a host restart doesn't widen it.
 
 | The thread was started by | Its level | Its turns run under |
 |---|---|---|
-| An outside app (`thread_launch`) | the level the call acted at (`StartedBy::level`) | that level's ceiling: Ask, Auto (Ask where the OS sandbox can't hold its agent) or none at Allow |
+| An outside app (`thread_launch`) | the level the call acted at (`StartedBy::level`) | that level's ceiling: Ask, Auto (Ask where the OS sandbox can't hold its agent, unless the user turned the bot's isolation off) or none at Allow |
 | The user, in a mode they picked or in the agent's default mode | Allow | no ceiling; its agent's mode decides what it asks |
 | The bot's chat (`add_task`) | Allow | no ceiling; the bot's thread mode |
 | A routine's run | Allow | no ceiling; it acts as the bot (`routines`, `team`) |
@@ -90,7 +90,9 @@ An outside app's thread below Allow runs in the OS sandbox (`sandbox::Profile::A
 servers reach the host with a token bound to it (`sandbox::Grant`, kind `app`) that the host takes only for those
 servers' methods and always as that thread. So whatever its agent runs, it reaches the host only as that thread, under
 its ceiling. Where the sandbox can't hold it, an Auto thread's turns run at Ask (`work::ceiling_of`), where every
-command waits for the user.
+command waits for the user. The user can turn this isolation off for a bot (on by default,
+[a bot's Sandbox setting](../features/codync-sandbox.md#a-bots-sandbox-setting)): its app threads then run outside the
+sandbox at their level, Auto included, still with their own token and servers.
 
 A thread that isn't an outside app's has no own ceiling, whatever its agent's mode, so its own turns run at Allow; a
 message from an outside app or a held thread into it holds only the turn that handles that message (`Hold`,
@@ -119,7 +121,7 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   a reason that may quote the recipient's agent is left out then, and stays in the conversation (`team::under_row`).
 - In a group the user made, a turn reads the room's words only as far as its hold covers them: what a held turn says
   there carries its hold (`data.level`, `Actor::add`), and a freer turn reads that such a message is there, never its
-  words (`group::covers`), which wait for a turn held as strictly. A [conversation](../plans/conversations.md)'s side
+  words (`group::covers`), which wait for a turn held as strictly. A [conversation](../features/conversations.md)'s side
   session reads all of its conversation, every word: each turn of it is held to the level the rules give the other side,
   read again at each turn (`conversation::level`, `Actor::side_hold`), and to the strictest level on the messages that
   turn reads or quotes there (`group::raised`), the user's own turn too. This computer's own row holds each
@@ -203,7 +205,7 @@ A thread and its bot's chat:
   (`cant_hold`).
 - **The answer** is the side session's reply, which goes to the thread at the question's level. An app gets what the
   side session says, which may come from the user's private chat with that bot (it is a fork of it,
-  [conversations](../plans/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
+  [conversations](../features/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
   answer or tell a thread the user or an app started anything else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
   the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
@@ -240,7 +242,7 @@ Bots and other bots (`message_bot`, [bot collaboration](../features/bot-collabor
 | An app at Ask | `thread_send` to the bot's own thread | Ask for that turn (`min`); next turn runs free | held to Ask, framed as outside app, cards offer no Always allow |
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
-| An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run | its agent changes only its folder |
+| An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run; Auto outside it on a bot whose user turned isolation off | its agent changes only its folder |
 | An app's thread at Ask | `ask_chat` to the Bypass bot's chat | Ask for that turn; the chat's next one runs free | the chat answers, its every request a card |
 | A thread the user opened | `ask_chat` | the chat answers at its own mode | both run at Allow |
 | An app's thread at Ask | `tell_thread` to the chat's own thread | sent; recipient's turn runs at Ask (`min`) | next turn on that thread runs free again |

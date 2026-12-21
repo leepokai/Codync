@@ -20,7 +20,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Understand how a bot's chat, threads, event box, seats, locks and reports fit together | [Bots, threads and work](architecture/conversation-runtime.md#bots-threads-and-work), then [work](features/work.md) |
 | Work on the macOS, Linux and Windows desktop app (Electron) | [Desktop app](architecture/desktop-app.md), [desktop styles](guides/desktop-styles.md) |
 | Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
-| Make, review, test and land a code change | [After code change](guides/after-code-change.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
+| Make, review, test and land a code change | [After code change](guides/after-code-change.md), [pull request loops](guides/pr-loops.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
 | Add or change interface text in any language | [Interface languages](guides/localization.md) |
 | Write or refactor code in any module | [Clean code](guides/clean-code.md), [host logging levels](guides/logging.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
@@ -54,6 +54,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Chat messages](features/chat-messages.md)
 - [Folder trust](features/folder-trust.md) (an agent that refuses an untrusted folder, Cursor: the card that asks, and what is remembered)
 - [Group chats and replies](features/groups-and-replies.md)
+- [Conversations](features/conversations.md): every exchange between two sessions (two bots, a bot and its thread, two threads, an outside party): side sessions held to one level, conclusions handed home, round limits as guidance, one capsule on every client
 - [Bot-to-bot collaboration](features/bot-collaboration.md)
 - [codync-network](features/codync-network.md) (your computers' network: bots message bots on the user's other computers)
 - [Remote computers](features/remote-computers.md) (a bot works in a folder, a shell and on the screen of another of the user's computers; calls between hosts, grants)
@@ -112,7 +113,6 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
 - [Working on other computers, and groups across computers](plans/remote-computers-and-groups.md) (a bot works in folders, a shell and on the screen of the user's other computers through one `remote` MCP server over codync-network, granted per bot on the remote; groups whose members are on several computers; proposed)
-- [Conversations](plans/conversations.md) (every exchange between two sessions, a bot handing a thread its task included, as one kind of conversation talked from side sessions held to one level, conclusions handed home, round limits as guidance, one capsule on every client; decided, not built)
 - [Trust domains](plans/trust-domains.md) (no checks on this computer; a message from an outside app is handled in a turn held to the lower of its level and the recipient's mode; app-to-app rules; planned)
 - [Sandbox for outside sources](plans/external-sandbox.md) (the outside-source part of the sandbox plan: how an outside app's, session's, assistant's or computer's turn runs where the sandbox is on; its decisions are in the plan's list; planned)
 - [Require sign-in](plans/require-sign-in.md) (built; [optional sign-in](plans/optional-sign-in.md) changed it)

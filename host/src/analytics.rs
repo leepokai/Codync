@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod citations;
 mod dream;
 mod dream_failure;
 pub mod errors;
@@ -30,6 +31,7 @@ mod side;
 mod skills;
 mod turns;
 
+pub use citations::{Citations, CitedVia, message_citations};
 pub use dream::{dream_failed, dream_ran, memory_edited, memory_imported, memory_tool, refusal as memory_refusal};
 pub use dream_failure::why_failed as dream_why_failed;
 pub use event::Event;
@@ -51,7 +53,10 @@ pub use remote_work::{
     remote_sandbox_changed,
 };
 pub use reported::track;
-pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
+pub use sandbox::{
+    app_thread_held_to_ask, sandbox_failed, sandbox_held_changed, sandbox_lock_restored, sandbox_setting_changed,
+    sandbox_started,
+};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
 pub use skills::agent_skill_unlisted;
 pub use turns::{

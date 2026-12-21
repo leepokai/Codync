@@ -65,26 +65,46 @@ fn named(store: &crate::store::Store, body: &Value) -> Result<Listed> {
     })
 }
 
+/// The owner bot of the sandboxed session that sent `body` (`botId`, which its token sets), whose own server `listed`
+/// has to be; none for a call from outside the sandbox.
+fn session_owner(store: &crate::store::Store, body: &Value, listed: &Listed) -> Result<Option<String>> {
+    let Some(session) = body["botId"].as_str() else { return Ok(None) };
+    let owner = crate::chat::work::owner(store, session);
+    let its_own = match listed {
+        Listed::Connector { id } => store.bot(&owner)?.is_some_and(|row| row.config.connectors.contains(id)),
+        Listed::Project { bot, .. } => *bot == owner,
+    };
+    anyhow::ensure!(its_own, "this bot has no such server");
+    Ok(Some(owner))
+}
+
+/// The kv key of what bot `owner`'s relays in the sandbox recorded of `listed`: kept for that bot alone, since a
+/// connector's shared listing is read by every bot's chats.
+fn own_key(listed: &Listed, owner: &str, part: Part) -> String {
+    format!("{}.{owner}", key(listed, part))
+}
+
 /// The host's `mcpListed`: keeps the `part` of the listing `body` names.
 pub fn record(store: &crate::store::Store, body: &Value) -> Result<()> {
     let part: Part =
         serde_json::from_value(body["part"].clone()).map_err(|_| anyhow::anyhow!("`part` is initialize or tools"))?;
-    store.kv_set(&key(&named(store, body)?, part), &body["result"].to_string())
+    let listed = named(store, body)?;
+    let key = match session_owner(store, body, &listed)? {
+        Some(owner) => own_key(&listed, &owner, part),
+        None => key(&listed, part),
+    };
+    store.kv_set(&key, &body["result"].to_string())
 }
 
 /// The host's `mcpListing`: the listing `body` names, `{initialize, tools}` (null where none was kept). A sandboxed
 /// session's call says whose it is (`botId`, which its token sets): it reads only what its own bot's chat has.
 pub fn listing(store: &crate::store::Store, body: &Value) -> Result<Value> {
     let listed = named(store, body)?;
-    if let Some(session) = body["botId"].as_str() {
-        let owner = crate::chat::work::owner(store, session);
-        let its_own = match &listed {
-            Listed::Connector { id } => store.bot(&owner)?.is_some_and(|row| row.config.connectors.contains(id)),
-            Listed::Project { bot, .. } => *bot == owner,
-        };
-        anyhow::ensure!(its_own, "this bot has no such server");
-    }
-    let read = |part| store.kv_get(&key(&listed, part)).and_then(|v| serde_json::from_str::<Value>(&v).ok());
+    let owner = session_owner(store, body, &listed)?;
+    let read = |part| {
+        let own = owner.as_ref().and_then(|owner| store.kv_get(&own_key(&listed, owner, part)));
+        own.or_else(|| store.kv_get(&key(&listed, part))).and_then(|v| serde_json::from_str::<Value>(&v).ok())
+    };
     Ok(json!({"initialize": read(Part::Initialize), "tools": read(Part::Tools)}))
 }
 
@@ -279,6 +299,16 @@ mod tests {
         }
         for other in [project("b"), connector("other")] {
             assert!(read(other.clone()).is_err(), "{other}");
+        }
+        // A bot in the sandbox records its own servers' listings, for itself: Bo's chats still read the connector's.
+        let hers = json!({"botId": "a", "listed": connector("gh"), "part": "tools", "result": {"tools": [2]}});
+        record(&hub.store, &hers).expect("kept");
+        assert_eq!(read(connector("gh")).expect("its own")["tools"], json!({"tools": [2]}));
+        let shared = listing(&hub.store, &json!({"listed": connector("gh")})).expect("the shared one");
+        assert_eq!(shared["tools"], json!({"tools": [1]}));
+        for other in [project("b"), connector("other")] {
+            let forged = json!({"botId": "a", "listed": other, "part": "tools", "result": {"tools": [3]}});
+            assert!(record(&hub.store, &forged).is_err(), "{other}");
         }
     }
 

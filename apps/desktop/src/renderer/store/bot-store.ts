@@ -13,7 +13,9 @@ import {
   type LoginProfile,
   type ModelPick,
   type ReplyQuote,
+  type SandboxChange,
   normalizeScreen,
+  sandboxWhileSaving,
   type ScreenState,
   type SharedFile,
   type Usage,
@@ -825,6 +827,31 @@ export class BotStore extends BotSync {
     const before = bot.projectSettings
     if (before) show({ ...before, state: on ? 'on' : 'off' })
     void this.perform(op, true, () => show(before))
+  }
+
+  private showSandbox(botId: string, sandbox: Bot['sandbox']) {
+    const current = this.bots.get(botId)
+    if (current) this.bots.set(botId, { ...current, sandbox })
+    this.changed()
+  }
+
+  /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. */
+  setBotSandbox(bot: Bot, change: SandboxChange) {
+    const before = bot.sandbox
+    if (before) this.showSandbox(bot.id, sandboxWhileSaving(before, change))
+    void this.perform(async (c) => {
+      const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
+      this.putHostBot(normalizeBot(res.bot))
+      this.changed()
+    }, true, () => this.showSandbox(bot.id, before))
+  }
+
+  /** The bot's sandbox as it is now: the agent's own settings change without the host knowing. */
+  refreshBotSandbox(bot: Bot) {
+    void this.perform(async (c) => {
+      const res = await c.call<{ bot: Bot }>('botSandbox', { botId: bot.id })
+      this.showSandbox(bot.id, normalizeBot(res.bot).sandbox)
+    })
   }
 
   setHidden(bot: Bot, hidden: boolean) {

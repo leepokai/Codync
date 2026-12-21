@@ -55,7 +55,9 @@ try {
   git('init', '-q', '-b', 'dev')
   execFileSync('git', ['init', '-q', '--bare', join(scratch, 'origin.git')])
   git('remote', 'add', 'origin', join(scratch, 'origin.git'))
-  for (const path of ['tools/media-check.mjs', 'tools/media-policy.json', '.githooks/pre-push']) {
+  // The hook's other check, the push guard (and the scripts it loads), lets a push to a local remote through.
+  const hook = ['.githooks/pre-push', 'tools/push-guard.py', 'tools/pr-gate.py', 'tools/host-tests.py']
+  for (const path of ['tools/media-check.mjs', 'tools/media-policy.json', ...hook]) {
     mkdirSync(dirname(join(repo, path)), { recursive: true })
     copyFileSync(join(ROOT, path), join(repo, path))
   }

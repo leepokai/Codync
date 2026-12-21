@@ -354,6 +354,22 @@ extension BotStore {
         }
     }
 
+    /// Saves a change to the bot's Sandbox setting at once; a refusal puts it back and says why.
+    public func setBotSandbox(_ bot: Bot, _ change: SandboxChange) {
+        let before = bots[bot.id]?.sandbox
+        if let before { bots[bot.id]?.sandbox = before.whileSaving(change) }
+        Task {
+            await attempt(replay: true, undo: { self.bots[bot.id]?.sandbox = before }) {
+                self.putHostBot(try await $0.setBotSandbox(bot.id, change))
+            }
+        }
+    }
+
+    /// Reads the bot's sandbox again: the agent's own settings change without the host knowing.
+    func refreshBotSandbox(_ bot: Bot) async {
+        await attempt(replay: true) { self.bots[bot.id]?.sandbox = try await $0.botSandbox(bot.id) }
+    }
+
     /// Answers the chat's project settings offer `entry`, which shows its spinner meanwhile.
     public func answerProjectSettings(_ entry: Entry, on: Bool) {
         answer(entry, on ? "on" : "off") {

@@ -57,6 +57,20 @@ default browser. The phones open it with the system (`openURL`, `UriHandler`). O
 reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
 mail link labels only; it has no pointer tooltip or link-opening action.
 
+## Web citations from Codex
+
+Codex's models cite a web page with a marker of their own: U+E200 `cite`, each source's id (`turn0search1`) after
+U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/codex/citations.rs`):
+
+- A citation becomes a Markdown link to its page in brackets, ` ([example.com](https://example.com/a))`, when a search
+  of the session named that page (`results` of a `webSearch` item, which only Codex's own search tool fills in), and is
+  left out when none did. An address is never guessed from an id.
+- The Codex adapter does this for what the agent writes, holding a marker that is still streaming back until it is
+  whole. `send_message` and a voice note's text come straight from the model over MCP, so the host does it there
+  (`Actor::cited`), for any agent, with the pages the adapter passes on each finished search
+  (`_meta.codync.sources`).
+- `message_citations` reports what became of them; `outcome: raw` is a message that still shows one.
+
 ## Messages are sent, not streamed
 
 - Every bot gets the built-in `chat` MCP server (`codync-host mcp chat`,

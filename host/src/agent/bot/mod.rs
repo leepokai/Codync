@@ -319,6 +319,9 @@ pub(crate) struct Conn {
     /// The agent reports compactions (`compaction_update`); until it does, a fall in usage stands in for them.
     #[handoff(derived = "learned again from its next `compaction_update`")]
     reports_compaction: bool,
+    /// The pages its web searches found, which a message it sends cites by id.
+    #[handoff(derived = "not handed over: a page found before it leaves its citation out, a later one is linked")]
+    sources: codync_agent::native::codex::citations::Sources,
     /// Each session's context use and window size at its last `usage_update` that reported use (a stream's
     /// provisional zero is skipped, see `record_usage`).
     #[handoff(derived = "its next `usage_update`")]
@@ -334,14 +337,30 @@ pub(crate) struct Conn {
     codex_home: Option<String>,
     /// The locked paths its sandbox can't block writes to (Linux), put back after each turn and when it ends. Some
     /// exactly when the process started in the OS sandbox (empty where the kernel blocks them).
-    #[handoff(live = "a plan thread's agent in the OS sandbox is never handed over (`Tie::Sandbox`)")]
+    #[handoff(live = "an agent with paths to put back is never handed over (`Tie::Sandbox`)")]
     locks: Option<Arc<codync_sandbox::Snapshot>>,
+    /// The sandbox, its folders and the servers' token the process started with (`sandbox::started_under`): its next
+    /// turn needs the same, or starts it again.
+    #[handoff(durable)]
+    under: Option<String>,
 }
 
 impl Conn {
     /// Whether the process started in the OS sandbox: an agent a shim kept from before may not have.
     pub(crate) fn sandboxed(&self) -> bool {
         self.locks.is_some()
+    }
+
+    /// Whether its sandbox has locked paths it can't block writes to, which this process puts back.
+    fn puts_back(&self) -> bool {
+        self.locks.as_ref().is_some_and(|locks| !locks.is_empty())
+    }
+
+    /// Notes what an agent taken over from the last host started under. One in the sandbox has nothing to put back: an
+    /// agent with paths to put back is never handed over.
+    fn took_over(&mut self, under: Option<String>) {
+        self.locks = under.as_deref().is_some_and(crate::sandbox::is_sandboxed).then(Arc::default);
+        self.under = under;
     }
 
     pub(crate) fn adapter(&self) -> Adapter {
@@ -785,6 +804,7 @@ impl Actor {
             Some(sid) if failed => self.close_reopenable(&sid).await,
             _ => {}
         }
+        self.retire_locked().await;
         self.stop_spent().await;
         self.keep_row().await;
         if self.queue.is_empty() {

@@ -132,7 +132,7 @@ async fn start_candidates(
     let mut last = None;
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
-        // A first `uvx` run downloads the package as it starts: give the last candidate time.
+        // Allow a slow handshake on the last candidate after trying alternatives briefly.
         let budget = Duration::from_secs(if i + 1 < count { 20 } else { 180 });
         let server = Server::of(&candidate, false);
         let failed = |e: anyhow::Error, trail: &mut LaunchTrail| {

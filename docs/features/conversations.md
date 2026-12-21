@@ -1,13 +1,12 @@
 # Conversations
 
-**Status: being built** (2026-12-18): the owner answered every question of the drafts the same day. PRs 1 to 5
-(side sessions and the conversation's level, conclusions, threads as sides, limits as guidance, append-only
-sessions) are built; PR 6 (the clients' capsule) follows.
-Points the owner decided are marked **decided**; the rest is **proposed**, this plan's own, open to change while it
-is built. Once built, this page supersedes [trust domains § only the turn](trust-domains.md#conversations-with-other-computers) and
-the per-turn rules of that page, the round limits in [bot messaging limits](bot-messaging-limits.md), the task and
-question plumbing of [work](../features/work.md) (`add_task`'s brief, reports, `steer_task`, `tell_thread`,
-`ask_chat` / `answer_thread`), and the unmerged branch `feat/turn-background-held`.
+Every exchange between two sessions is a **conversation**: two bots, a bot and its thread, two threads, or an outside
+party and a bot or thread. **Built** in 2.65.0. Points the owner decided are marked **decided**; the tables that set
+*today* beside a *proposal* keep what each rule replaced. The details live in [permissions](../architecture/permissions.md)
+(who may tell whom what), [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
+[work](work.md), [groups and replies](groups-and-replies.md#two-bots-conversations),
+[codync-network](codync-network.md), [usage limits](usage-limits.md#usage-brakes) and
+[prompt format](../architecture/prompt-format.md#append-only).
 
 The owner's words (2026-12-18):
 
@@ -19,20 +18,6 @@ The owner's words (2026-12-18):
 - 「我的 bot 主動自己開的 thread 還有 thread 回覆 bot 部分應該也可以這樣使用這個模式達成架構的統一性吧」
 - 「非必要不要做 backward capability」
 - 「我不要給 agent 施加過強的限制……要遵守 a bitter lesson 的教條，隨著 model 能力的提升，過份的人類規則反而形成阻礙」
-
-Sources of truth this changes (read them first; this page says only what changes):
-[trust domains](trust-domains.md), [permissions](../architecture/permissions.md) (§ Message levels, § Who talks to
-whom), [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
-[bot collaboration](../features/bot-collaboration.md), [work](../features/work.md) (§ Tools, § Threads talking to each
-other, § Asking another bot, § Asking and sharing from a thread), [groups and replies](../features/groups-and-replies.md#two-bots-conversations),
-[codync-network](../features/codync-network.md) (§ Access rules, § Ceilings), [usage limits](../features/usage-limits.md#usage-brakes),
-[host handoff state](host-handoff-state.md), [visual language](../design/visual-language.md),
-[UI conventions](../design/ui-conventions.md) (the conversation line), [compatibility](../reference/compatibility.md),
-[analytics](../features/analytics.md), and the manual's `web/content/docs/teamwork.mdx`. Code, as read on `dev` at
-`e6a17cc64`: `host/src/chat/team/{conversation,ceilings,remote,assistant,restart,limit}.rs`, `host/src/chat/team.rs`,
-`host/src/chat/group/chats.rs`, `host/src/chat/work/{tools,ask_chat,peer,thread_reply,tell,level,reply,dispatch}.rs`,
-`host/src/agent/bot/{queue,turn,steer,fork,inflight}.rs`, `host/src/store/{model,limits}.rs`,
-`host/crates/network/src/guard.rs`.
 
 ## Summary
 
@@ -153,7 +138,7 @@ jobs.
   conversation settles and its conclusion goes home). It writes nothing into the conversation itself.
 
 Cost: a side session is an actor and an agent process while it works. Side sessions stop when idle like every chat
-([idle stop](idle-and-prompt-cache.md)), aren't counted against the bot's seats (as today's group chats at work), and
+([idle stop](../plans/idle-and-prompt-cache.md)), aren't counted against the bot's seats (as today's group chats at work), and
 roll over after 60 turns (`chats::MAX_TURNS`). A fork starts from the home session's context, so its first turn reads
 the shared prefix from the prompt cache.
 
@@ -197,7 +182,7 @@ lower a rule rather than raise it when unsure of a computer.
 
 ### Sending on from a held side session
 
-**Built** (bitter lesson; on other computers since PR 4): a held side session may `message_bot` and message threads like any session; the block on
+**Built** (bitter lesson): a held side session may `message_bot` and message threads like any session; the block on
 `message_bot` / `ask_chat` / `answer_thread` for words from elsewhere (`MESSAGING_UNDER_CEILING`) goes. The safety comes
 from the level travelling with the words instead: the conversation it opens stores the sender's held level as its
 `floor`, and every turn of the receiving side is held to `stricter(rule now, floor)`. Example: Reviewer's side
@@ -209,7 +194,7 @@ bots' own (Reviewer ⇄ Scout opened from Reviewer's chat has none), so the floo
 A host before 2.65.0 kept the level on each request instead; the first start after the update makes the strictest one
 its conversation's floor (`store::schema`, schema 19), and the two bots' next direct message opens a new one.
 
-To another computer the level travels in the letter (built in PR 4; the wire was this plan's own pick, the owner
+To another computer the level travels in the letter (the wire was this plan's own pick, the owner
 decided only that it travels): `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
 (`Ceilings::carried`, what floors a conversation here). The receiving computer opens its conversation at that floor
 (`Message::level`, `remote::requested`), so its side session is held to `stricter(its rule for the sender now,
@@ -324,7 +309,7 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 ## Restart and the handoff
 
 - The level is read from the rules at each turn, so a restarted host needs nothing kept about it.
-- Until [host handoff](host-handoff-state.md) phase 3 lands, a request whose turn was running at the restart still ends
+- Until [host handoff](../plans/host-handoff-state.md) phase 3 lands, a request whose turn was running at the restart still ends
   failed (decided 2026-12-18, option A), and a side session's turn is not resumed (`resumes()` is false for group
   turns, `queue.rs:793`).
 - **Phase 3 (task afe912dd)**: a side session's hold is *derived* (the rules, read again), never durable turn state, so
@@ -342,154 +327,67 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
-One element on every client replaces the conversation line (`ConversationLinkRow`), the thread's question row
-(`ThreadAskRow`) and the told line in a thread. Mock-up: `conversation-capsule.html`, published with this plan.
+One row on every client for each stretch of a conversation in a chat or thread that is one of its sides. It replaced
+the conversation line, the thread's question row and the quoted line a thread showed when another thread wrote to it.
 
-- **Shape**: a pill, 28 pt tall, `field` fill, no line, centred in the transcript where the line is today; a larger
-  one in the conversation's header. The command capsule's shape (`.command-capsule`), grown to a row.
-- **Contents, in order**: the other side's mark (the bot's avatar, a thread's checklist symbol), a lead word
-  (**Messaged**, **From**, **Asked**, **Handed out**, **N messages with**), the other side's name in `text` semibold,
-  where it is when elsewhere (`on laptop`, the app's name) in `tertiary`, the held level, the state, a chevron.
-- **Held level, always drawn** (decided 「都要」): a symbol and a word in `secondary`: Allow `lock.open`, Auto
-  `checkmark.shield`, Ask `hand.raised` (the last two are the mode menu's, `agent-mode.ts`).
-- **State**: the thinking orb while a side works, the amber orb and **Waiting for you** in `attention` when a card
-  waits, `danger` with `exclamationmark.triangle.fill` when it failed; once settled, **Settled** and the conclusion under
-  the capsule in `secondary`, with who said it and at what level for one from below Allow.
+- **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
+  after it starts the next one.
+- **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
+- **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
+  thread's `ask_chat`), **From** / **Messaged**.
+- **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
+  working (the thinking orb, no word; the terminal writes **Working**),
+  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
+  stands as its task does: a message that failed on the way doesn't make it failed.
+- **Level, always drawn** (decided 「都要」): a symbol and a word in `secondary`: Allow `lock.open`, Auto
+  `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
+- **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
+  whose words they are and their level ("From Lead on laptop, at Ask").
 - **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ in the terminal.
-  Conversations stay out of the bot lists. A bot's threads keep their own pages; the capsule for a thread's (bot,
-  thread) conversation is the line in the chat where the task was handed out.
-- **Inside a conversation**: the header capsule, and under the composer: "You type at Ask here · Private chat ›".
-- **Terminal**: no symbols; the level in the chip style (`Allow`, `Auto`, `Ask`), the state in words, `p` opens the
-  private chat from a conversation.
-- **Website**: the desktop demo's story (`demo/story.ts`) gains a handed-out thread, a thread ⇄ thread conversation
-  and one from another computer; `web/app/components/network.tsx` and `live-phone/screens.tsx` are redrawn.
+  Conversations stay out of the bot lists.
+- **In the conversation**: a larger capsule in the header (both sides, the name, the level), and under the message box
+  "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
+  that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
+
+**Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
+`queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
+(`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, text,
+level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
+(read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
+sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 
 ## Analytics
 
-Feature use only, never content (`docs/features/analytics.md`):
+Feature use only, never content; the fields are in [analytics events](../reference/analytics-events.md):
+`conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops
+them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`, `conversation_opened`, `chat_asked` and
+`chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn of a bot's chat started held) and
+`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home).
 
-- `conversation_started`: `kind` (`bot_bot`, `bot_thread`, `thread_thread`), `other` (`local`, `computer`, `app`,
-  `session`, `cloud`), `level`, `via` (`message_bot`, `add_task`, `ask`, `tell`).
-- `conversation_turn`: `kind`, `level`, `round` (1, 2, 3, 4–9, 10+), `by` (`message`, `user`, `self`): whether the
-  guidance keeps conversations short now that nothing stops them.
-- `conversation_settled`: `kind`, `level`, `conclusion` (`written`, `last_message`), `rounds` bucket.
-- `conclusion_read`: `home` (`chat`, `thread`), `level`.
-- `capsule_opened`: `kind`, `client`.
-- `conversation_rounds_limited` replaces `bot_rounds_limited`; removed: the `threadMessages` refusal, `held_level_lost`,
-  `chat_asked` / `chat_answered` / `thread_answered` (now `conversation_turn`), `conversation_session_started`.
-- Failure events for the Bug fixes dashboard: `main_chat_held` (a turn of a bot's chat started under a hold below its
-  mode; must stay zero) and `conclusion_lost` (a settled conversation handed nothing home).
+## Compatibility
 
-## Migration and compatibility
+No compatibility layer (「非必要不要做 backward capability」). `MIN_APP` is 2.65.0: the limits' keys and the rows above
+changed. Peers on other computers need nothing: an older one keeps its own check of 8 handoffs until it updates, and can't
+read a letter that carries a level, which waits for it ([sending on](#sending-on-from-a-held-side-session)). Stored
+values of the limits that went (`botRounds`, `threadMessages`) are dropped by their readers.
 
-No compatibility layer (「非必要不要做 backward capability」):
+## How it is built
 
-- Existing conversation rows get `sides` from `members` + `peer`. Open tasks finish under the old plumbing only if the
-  release can't avoid it; otherwise a running task's thread gets its (bot, thread) conversation on the new host's
-  first start, and its brief becomes the first message.
-- Deleted in the PR that replaces them: `Hold::away`, `conversation::limited` (a side session always forks), `Record.away` / `level` / `answer`,
-  `Inflight`'s hold for group turns, `Steer::Held` for side sessions, `MESSAGING_UNDER_CEILING`, `answer_thread`,
-  `tell_thread`'s `reply`, `Work::questions`, the `threadAsk` notice, `Cmd::TaskReport`, `Cmd::TaskAnswer`,
-  `limits.botRounds` (renamed), `limits.threadMessages`, `guard::MAX_HOPS`, and their events. Stored values of the
-  removed limits are dropped, not migrated.
-- The wire changes where that is simpler: the conversation link becomes the capsule's data (`sides`, `level`, `state`,
-  `conclusion`), the `threadAsk` and told notices go. `MIN_APP` rises in the release that ships PR 4, and the release
-  gate holds it until the App Store and Google Play have the apps (as [compatibility](../reference/compatibility.md)
-  says). Peers on other computers need nothing: an older peer keeps its own 8-handoff check until it updates.
-- `feat/turn-background-held` is deleted on the remote.
-
-## Pull requests
-
-Each PR goes through [after-code-change](../guides/after-code-change.md) into `dev` with its docs; the plan is built
-whole (AGENTS.md). Stacked PRs, merged in order.
-
-1. **Host: side sessions and the conversation's level** (built). Bot side sessions (always a fork of the chat), the
-   conversation's `floor`, the peer's rule kept on the conversation (`Peer::rule`) so the level is read again; the level read from the rules at each side-session turn;
-   delete `Hold::away`, `conversation::limited`, the record level fields, the per-turn steer and batch rules and the
-   messaging block; bot ⇄ bot here and elsewhere, apps, sessions, cloud assistants. Host e2e (`network_e2e`,
-   `team_e2e`, `mcp_access_e2e`): a held side's self-woken turn stays held, the chat is never held, a rule raised or
-   lowered mid-conversation applies at the next turn, a held side session messaging a Bypass bot holds that bot's
-   side session. Deletes the background branch.
-2. **Host: conclusions** (built). Settling, the conclusion turn and its fallback, delivery home at Allow, the below-Allow rules
-   (it wakes its home, framed and shown, never held), `settled` across restarts. Host e2e with the
-   force-push example.
-3. **Host: threads are sides** (built). `Conversation { sides, origin }` and its migration (moved here from PR 1: a side is
-   only ever a bot until threads are sides); thread side sessions; `add_task` opens the (bot, thread) conversation; report,
-   `tell_thread` (with `now`), `ask_chat` and thread ⇄ thread `tell_thread` become its messages; `steer_task`'s
-   `replace` opens a new conversation and `stop` settles one; delete `answer_thread`, `tell_thread`'s `reply`,
-   `Work::questions`, `TaskReport`, `TaskAnswer`, `threadAsk`. Host e2e in
-   `work_e2e`. Docs: work, conversation runtime, permissions. Settled while building it (2026-12-18):
-   - **The wire waits for PR 6.** PR 3 changes the host's flow only: the rows the clients draw today (the `threadAsk`
-     notice, a thread's told and relay rows) are still sent, with the same data, and the clients and their Playwright
-     and Maestro checks are untouched. PR 6 deletes them with the capsule, every old row and check with them.
-   - **Sides are read, not stored.** A thread is already a bot row, so a conversation's `members` hold this computer's
-     sides (bots and threads) and `peer` is the side elsewhere: `sides` is read from `members` + `peer`, so no
-     migration and no wire change; only `origin` is added.
-   - **One conversation for a thread's life.** A thread that takes several tasks (`after`) has one (bot, thread)
-     conversation; each later task's brief is a new message in it, and `origin` names the first task.
-   - **`steer_task`'s `now` is like `replace`.** The task that gives way starts later in a new thread, in a new (bot,
-     thread) conversation; the old one ends there.
-   - **A thread's `message_bot` opens (thread, other)**, not (its bot, other): the link rows are in the thread and in
-     the other bot's chat.
-   - **`Cmd::TaskReport` is gone.** Every report of the bot's own work, a reopened routine run's too, is its (bot,
-     thread) conversation's. One that no conversation takes (it couldn't be opened, the bot left the group, its side
-     session's turn there failed, said nothing or never ran) is a conclusion of its own (`conclusion::report_home`: the pending row,
-     the `Settled with …` notice and `Cmd::Conclusions`), at the level the report's turn was held to. A chat's turn
-     on conclusions that carry a report of its own work alerts as a report (`AlertSource::Report`, which sounds at
-     Important), others as a continuation; a Stop keeps queued conclusions. The unanswered-report notice goes: the
-     conclusion stays in the store until a turn read it.
-   - **`main_chat_held` is built** (`Actor::check_main_chat_unheld`, at every turn start of a bot's own chat). A
-     reply a conversation couldn't take goes to the bot's own chat only when nothing holds it (`speak::reply_home`, as
-     `team::send_reply` already did): a held one stays in the conversation, which shows it.
-   - **Thread ⇄ thread is built.** `tell_thread` from a thread is a request of the two threads' conversation: the
-     receiver answers from a side session `groupchat-<conv>.<thread>` forked from its own session (its mode, held to
-     the conversation's level), the teller's task waits for the answer, and the conclusion goes home to the receiver
-     as words read at its next step (`work::conclude`; the pending row stays until they are posted, and a restart
-     posts them then). A conclusion
-     whose thread has ended is dropped and counted (`conclusion_lost`, `why: home_ended`): handing it to the bot's
-     chat instead could start a new turn there that answers into a conversation already settled. Only (bot, thread)
-     conversations count a thread's work for settling. The boundary checks (`check_target`, the refusal texts,
-     `threadMessages`) and the `fromThread` row stay; a restart ends a waiting thread's message as interrupted.
-4. **Host: limits as guidance** (built). `conversationRounds` (rename and widen `botRounds`), delete `threadMessages` and
-   `MAX_HOPS`; the floor travels with a letter to another computer (decided 2026-12-18: the receiving computer holds the
-   side session to the stricter of its rule for the sender and the level the letter carries, which can only make it
-   stricter), so a held side session may message other computers too, `minHost` raised if needed; the guidance paragraph, the rewritten tool descriptions. Docs: usage limits, bot messaging limits. Settled while building it (2026-12-19):
-   - **One check, on the receiving bot** (`team::limit::rounds`): `message_bot` to a bot here (`team::reserve`), a
-     thread's `tell_thread` to a sibling (`team::tell_thread`), `add_task` and an ended thread told to go on
-     (`work::next_hop`, outcome/error `rounds`), and a letter from another computer, checked there
-     (`remote::requested`, answered failed with the reason). A thread's limits are its bot's. Stored `botRounds` and
-     `threadMessages` (and a task's `messaged` count) are dropped by the readers, not migrated.
-   - **The wire**: the level as above (`deliverHeld`). `minHost` is unchanged: it is the clients' floor for a host, and
-     nothing a client reads changed for it. `MIN_APP` rises to 2.65.0 here, with the limit keys (the wire shape
-     snapshot counts a removed key as breaking), in the release that ships PRs 4 to 6 together; PR 6 keeps it. The
-     clients' Limits rows are renamed in PR 4 itself (iOS, Android, desktop, the terminal UI), so its CI passes.
-     Older apps only lose the two rows (they show the limits a host sends).
-   - `codync-network` goes to 0.6.0 (a new request and letter field, `guard::MAX_HOPS` and `check_hops` removed).
-   - The guidance is `chat::group::GUIDANCE`, in every side session's prompt (threads' too); `message_bot`'s tool text
-     says the same instead of naming limits. The group's own room limits and their notice stay (rooms, not
-     conversations).
-5. **Host: append-only sessions** (built; added 2026-12-19, the owner's "strictly append-only"). A fork copies its
-   source's tools, instructions and snapshot to the byte, and where it now is comes as a message after the copied
-   history; the bot's chat, its threads and its group chats list one set of tools (`Actor::home`,
-   `mcp::chat_tools`), the host refusing at the call what one may not do. Group chats the user made fork the bot's
-   chat too, and the three "private: never repeat it here" rules and the six-line snapshot of the chat go (the owner:
-   don't hide the chat); threads and routine runs fork the bot's chat, reversing
-   [bots, projects and threads](bots-projects-threads.md) decision 7 (2026-11-24), plan threads and outside apps'
-   threads too (the owner, 2026-12-19): in the sandbox a connector or a project's server answers with the listing the
-   chat got and never runs there, so its keys stay outside (`sandbox::listed_only`, `mcp::listed`). A thread on
-   another agent, model or login, and a workflow's steps start new; so does the chat's own rollover. Measured with Claude Code 2.1.349: `--resume`/`--fork-session` keep the
-   system prompt the session recorded (a new `--append-system-prompt` is ignored), a fork from another folder reads
-   its source's history from the cache, and one tool more or less reads none of it. Claude Code's own session
-   messaging (`ListAgents`) is the same in every session of a bot through the separate *agent session limits* change.
-   [Prompt format § append-only](../architecture/prompt-format.md#append-only).
-6. **Clients: the capsule.** iOS, Android, desktop and the terminal UI in one PR (cross-platform rule): the capsule, the
-   header capsule, the conclusion under it, the composer caption, the Limits rows; the website's demo and mock-ups;
-   `MIN_APP` already raised in PR 4. Playwright (`conversation.spec.ts`, `thread-sources.spec.ts`, `work.spec.ts`), Maestro
-   (`bot-conversation`, `thread-asker`, `thread-sources`, `tasks`), terminal snapshot tests. Docs: UI conventions,
-   visual language (the capsule section), the manual's teamwork and threads pages.
-
-A minor version bump rides on PR 1, with the `codync-network` crate's version for PR 4. This plan moves to
-`docs/features/conversations.md` when PR 6 merges.
+- **Sides are read, not stored.** A thread is a bot row, so a conversation's `members` are this computer's sides and
+  `peer` the one elsewhere. `origin` names the task the conversation handed out.
+- **One conversation for a thread's life.** Each later task of a thread is a new message in it. A task that starts over
+  (`steer_task`'s `replace`, or one that gave way to `now`) gets a new thread and so a new conversation.
+- **A thread's `message_bot` opens (thread, other)**, not (its bot, other).
+- **A report no conversation takes** (it couldn't be opened, the bot left the group, its side session failed or said
+  nothing) is a
+  conclusion of its own (`conclusion::report_home`), at the level the report's turn was held to.
+- **A reply a conversation couldn't take** goes to the bot's own chat only when nothing holds it (`speak::reply_home`).
+- **A conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's
+  chat it could start a turn that answers into a conversation already settled.
+- **One check for the rounds**, on the receiving bot (`team::limit::rounds`).
+- **A thread's question is a message of the conversation** (`ask_chat::say`), at the level its turn carried. A task
+  started in two bots' conversation asks there, and the message names the thread (`data.fromThread`).
 
 ## Decided (2026-12-18)
 
@@ -511,7 +409,3 @@ The first draft's questions and the owner's answers:
    its own job.
 10. The 8 handoffs between computers become an adjustable setting: `conversationRounds`, off by default, in Limits
     (「改成一個可以調整的設定」).
-
-## Open questions
-
-None. The owner settled the last ones on 2026-12-18 (8 to 10 above).

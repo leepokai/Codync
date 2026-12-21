@@ -115,16 +115,15 @@ internal fun chatItems(entries: List<Entry>, pending: List<PendingSend>, busy: B
             continue
         }
         if ((slot as? Entry)?.routineRun != null) beforeLine = last
-        val conversation = (slot as? Entry)?.conversationLink?.id
         val run = out.lastOrNull() as? ChatItem.Conversation
-        if (conversation != null && run != null && run.entries.first().conversationLink?.id == conversation) {
+        if (slot is Entry && run != null && run.entries.joinedBy(slot)) {
             out[out.lastIndex] = run.copy(entries = run.entries + slot)
             last = at
             continue
         }
         if (last == null || at - last > HOUR_MS) { out += ChatItem.Separator("sep-$id", at); author = null }
         last = at
-        if (conversation != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
+        if (slot is Entry && slot.conversationId != null) { out += ChatItem.Conversation(id, listOf(slot)); author = null; continue }
         when (slot) {
             is Entry -> {
                 val who = when (slot.kind) { "user" -> "user"; "agent" -> "agent:" + slot.data.text("author").orEmpty() + ":" + slot.askingThread?.taskId.orEmpty(); else -> slot.kind }
@@ -148,9 +147,9 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 }
 
 /** One chat-visible entry, with what can be done to it. `openTrace` shows its turn's steps (null: none, in a thread's chat). `reply` quotes it in the composer, and `selectText` opens its text
- *  to reply to a part of it (null where the computer's host takes no part); `addFallback` opens a bot's fallbacks; `openArtifact` opens an artifact card's artifact. */
+ *  to reply to a part of it (null where the computer's host takes no part); `openSettings` opens a bot's settings; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
-    openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?,
+    openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
     openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
     openGroupTask: ((GroupTask) -> Unit)? = null, openAsker: ((String, String) -> Unit)? = null) {
     val group = chat?.kind == "group"
@@ -198,12 +197,16 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             }
         } else Box(Modifier.padding(top = 10.dp)) {
             // In a group, the member whose agent failed.
-            val owner = state.bots.firstOrNull { it.id == (entry.data.text("author") ?: entry.botId) && it.kind != "group" }
-            NoticeRow(entry, addFallback?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
+            val owner = noticeOwner(state.bots, entry.data.text("author") ?: entry.botId, chat)
+            NoticeRow(entry, openSettings?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
                 resendCancel = ResendCancel(cancelResendKey(entry.botId) in state.busy) { store.cancelResend(entry.botId) }) { store.continueChain(entry) }
         }
     }
 }
+
+/** A thread's own id isn't in the bot list. Its settings belong to the parent chat. */
+internal fun noticeOwner(bots: List<Bot>, author: String, chat: Bot?): Bot? =
+    bots.firstOrNull { it.id == author && it.kind != "group" } ?: chat?.takeUnless { it.kind == "group" }
 
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)
@@ -211,40 +214,6 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 /** A bot's name; [fallback] for one that isn't this computer's (a bot on another computer). */
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
-
-/** The compact line requests between [botId] and another bot leave in its chat, or in the thread of its that asked (iOS
- *  `ConversationLinkRow`): who, never what. A tap opens their conversation. [entries] is a run of the notices in one conversation, oldest first. */
-@Composable internal fun ConversationLinkRow(botId: String, entries: List<Entry>, state: AppState, store: AppStore) {
-    val links = entries.mapNotNull { it.conversationLink }
-    val link = links.lastOrNull() ?: return
-    val conversation = state.bots.firstOrNull { it.id == link.id }
-    val peerId = conversation?.members?.firstOrNull { it != botId }
-    val peer = state.bots.firstOrNull { it.id == peerId }
-    val waiting = (conversation?.waiting ?: 0) > 0
-    val status = links.state(waiting)
-    val failed = links.failed
-    val lead = fill(tr(links.lead), "count" to links.size.toString())
-    // One label for the whole line (iOS `.combine`): a merged node otherwise reports only its first text.
-    val label = listOfNotNull(lead, link.name, status?.let { tr(it) }).joinToString(" ")
-    // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
-    val closeSheet = LocalDismissModal.current
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp).plainButton {
-        Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
-        if (conversation != null) { closeSheet(); store.openBot(link.id) }
-    }.clearAndSetSemantics { contentDescription = label }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)) {
-        if (failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-        Text(lead, style = Type.footnote,
-            color = if (failed) Palette.danger else Palette.secondary, maxLines = 1)
-        if (peer != null) BotAvatar(peer, state.bots, 18.dp)
-        // The name gives way to the state, never the other way round.
-        Text(link.name, Modifier.weight(1f, fill = false), style = Type.footnote.semibold,
-            color = if (failed) Palette.danger else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (status != null) Text("· ${tr(status)}", style = Type.footnote,
-            color = if (waiting) Palette.attention else Palette.secondary, maxLines = 1)
-        Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
-    }
-}
 
 /** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer; then, in a
  *  conversation, the thread of theirs that wrote it ([from]), which isn't a bot of its own. */
@@ -560,10 +529,10 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 /** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
 private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
-/** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
+/** A line from the computer. `openSettings`, on a failure its bot's settings fix (a fallback to add, its sandbox), opens them; `continueChain`, on a
  *  chain paused near its usage limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
  *  with Cancel ([resendCancel]), and after that whether it did. */
-@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
+@Composable private fun NoticeRow(entry: Entry, openSettings: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
     val resend = entry.resend
     val modelFallback = entry.modelFallback
     val text = tr(entry.text)
@@ -581,7 +550,8 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
                 SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
                 resend?.let { ResendLine(it, resendCancel) }
-                if (addFallback != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = addFallback)
+                if (openSettings != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = openSettings)
+                if (openSettings != null && entry.data["sandboxSettings"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Open Sandbox settings", action = openSettings)
             }
         }
         modelFallback != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

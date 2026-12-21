@@ -63,11 +63,11 @@ pub struct Conversation {
     /// The level a held side session carried when it opened this conversation: every turn of its other side is held
     /// at least this strictly. Written once at the open (or by `store::schema`, for one an older host opened), never
     /// raised; a conversation with a floor is its own row
-    /// (docs/plans/conversations.md#sending-on-from-a-held-side-session).
+    /// (docs/features/conversations.md#sending-on-from-a-held-side-session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub floor: Option<crate::access::Level>,
     /// The task a bot handed its thread with `add_task`, which opened this conversation between them; later tasks of
-    /// that thread are messages in it (docs/plans/conversations.md#data-model).
+    /// that thread are messages in it (docs/features/conversations.md#data-model).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<String>,
 }
@@ -218,6 +218,14 @@ pub struct BotConfig {
     /// actor-side check (its `chat` tools, its mode, the OS sandbox) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// What holds the bot's agent and outside apps' threads on it (`sandbox::setting`). Only the user's clients change
+    /// it, with `setBotSandbox`; a thread runs under its bot's, not this copy.
+    #[serde(
+        default,
+        deserialize_with = "crate::sandbox::saved",
+        skip_serializing_if = "crate::sandbox::Sandbox::is_default"
+    )]
+    pub sandbox: crate::sandbox::Sandbox,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,

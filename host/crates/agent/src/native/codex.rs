@@ -8,7 +8,8 @@
 //! own is a subagent's: its tool calls are still read, its words aren't the session's reply.
 
 pub mod agent;
-mod config;
+pub mod citations;
+pub(crate) mod config;
 mod input;
 mod question;
 mod session;
@@ -16,8 +17,9 @@ mod skills;
 
 use super::{Record, status_update, text};
 use crate::events::{Compaction, Event, ToolCall, ToolContent, TurnEnd, TurnOutcome, Usage};
+use citations::{Sources, Streamed};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The environment variable Codync's Codex adapter reads its config from (a JSON object), as `config` overrides.
 pub const CODEX_CONFIG: &str = "CODEX_CONFIG";
@@ -29,6 +31,10 @@ pub struct Reader {
     root: Option<String>,
     /// Items whose text arrived as deltas, so their completed item adds none again.
     streamed: HashSet<String>,
+    /// The pages its searches found, which its text cites by id.
+    sources: Sources,
+    /// Reply text of running items, up to where a citation is still being written.
+    replies: HashMap<String, Streamed>,
 }
 
 impl Reader {
@@ -82,7 +88,7 @@ impl Reader {
                 None
             }
             "thread/settings/updated" => text(&params["model"]).map(|model| Event::Model { model }),
-            "item/agentMessage/delta" if root => self.delta(params).map(|text| Event::Text { text, notice: None }),
+            "item/agentMessage/delta" if root => self.reply_delta(params),
             "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" if root => {
                 self.delta(params).map(|text| Event::Thought { text })
             }
@@ -107,15 +113,31 @@ impl Reader {
         text(&params["delta"])
     }
 
+    /// A piece of reply text, with the citations in it as links.
+    fn reply_delta(&mut self, params: &Value) -> Option<Event> {
+        let delta = self.delta(params)?;
+        let item = text(&params["itemId"]).unwrap_or_default();
+        let text = self.replies.entry(item).or_default().push(&delta, &self.sources)?;
+        Some(Event::Text { text, notice: None })
+    }
+
     fn completed(&mut self, item: &Value, root: bool) -> Option<Event> {
         let id = text(&item["id"])?;
         let streamed = self.streamed.remove(&id);
+        // A citation the message ended in the middle of goes with it.
+        self.replies.remove(&id);
         match item["type"].as_str()? {
-            "agentMessage" if root && !streamed => text(&item["text"]).map(|text| Event::Text { text, notice: None }),
+            "agentMessage" if root && !streamed => {
+                text(&item["text"]).map(|text| Event::Text { text: self.sources.cite(&text).text, notice: None })
+            }
             "reasoning" if root && !streamed => reasoning_text(item).map(|text| Event::Thought { text }),
             "userMessage" if root => user_text(item).map(|text| Event::UserText { text }),
             "contextCompaction" => Some(Event::Compaction(Compaction { id, done: true, summary: None })),
-            kind if tool_kind(kind).is_some() => Some(Event::ToolUpdated(Box::new(ended(&id, item)))),
+            kind if tool_kind(kind).is_some() => {
+                let call = ended(&id, item);
+                self.sources.extend(call.sources.clone());
+                Some(Event::ToolUpdated(Box::new(call)))
+            }
             _ => None,
         }
     }
@@ -159,6 +181,7 @@ fn ended(id: &str, item: &Value) -> ToolCall {
         call.locations = file_locations(item);
         return call;
     }
+    call.sources = Sources::of_item(item);
     let output = match item["type"].as_str() {
         Some("commandExecution") => text(&item["aggregatedOutput"]),
         _ => text(&item["result"]["content"][0]["text"]).or_else(|| text(&item["error"]["message"])),
@@ -315,6 +338,30 @@ mod tests {
             Some(Event::ToolStarted(call)) => *call,
             other => panic!("not a tool call: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_reply_cites_the_pages_its_search_found_streamed_or_whole() {
+        const CITED: &str = "One.\u{e200}cite\u{e202}turn0search0\u{e202}turn8view0\u{e201}";
+        let mut reader = Reader::new();
+        let mut read = |method: &str, params: Value| reader.read(json!({"method": method, "params": params})).events;
+        let found = read(
+            "item/completed",
+            json!({"item": {"id": "s", "type": "webSearch", "query": "q", "action": null,
+                "results": [{"type": "text_result", "ref_id": "turn0search0", "url": "https://example.com/a"}]}}),
+        );
+        assert!(matches!(&found[..], [Event::ToolUpdated(call)] if !call.sources.is_empty()), "{found:?}");
+        let shown = |events: Vec<Event>| -> String {
+            events.into_iter().map(|e| if let Event::Text { text, .. } = e { text } else { panic!("{e:?}") }).collect()
+        };
+        let mut streamed = String::new();
+        for piece in [&CITED[..9], &CITED[9..]] {
+            streamed += &shown(read("item/agentMessage/delta", json!({"itemId": "m", "delta": piece})));
+        }
+        let message = |id: &str| json!({"item": {"id": id, "type": "agentMessage", "text": CITED}});
+        assert_eq!(read("item/completed", message("m")), [] as [Event; 0]);
+        assert_eq!(streamed, "One. ([example.com](https://example.com/a))");
+        assert_eq!(shown(read("item/completed", message("whole"))), streamed);
     }
 
     #[test]

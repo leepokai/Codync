@@ -1,8 +1,9 @@
 # Codync sandbox
 
-**Built** (2026-12-13 to 2026-12-15): the `codync-sandbox` crate on macOS, Linux and Windows, and the host's use of it
-for plan threads, `/side` questions and outside apps' threads below Allow. What isn't built yet (the per-bot Sandbox
-setting, its network allowlist, outside sources at every level) and every decision about it, decided or open, is in
+**Built** (2026-12-13 to 2026-12-20): the `codync-sandbox` crate on macOS, Linux and Windows, and the host's use of it
+for plan threads, `/side` questions, outside apps' threads below Allow and, since 2026-12-20, any bot whose user turned
+it on ([a bot's Sandbox setting](#a-bots-sandbox-setting), Beta). What isn't built yet (the network allowlist, outside
+sources at every level) and every decision about it, decided or open, is in
 the [plan](../plans/codync-sandbox.md); how Codex, Gemini CLI and Antigravity sandbox their agents is in
 [the study](../plans/codync-sandbox-upstream.md).
 
@@ -90,8 +91,8 @@ that carries it, 0.1.0 first. Only the host depends on it; `codync-agent` stays 
 
 ## Host integration
 
-Built for plan threads (macOS and Linux 2026-12-13, Windows 2026-12-14), side questions and outside apps' threads (2026-12-15); the `Bot` profile, its setting and its
-limits ship with the Bot Sandbox field ([plan](../plans/codync-sandbox.md#3a-the-field-and-writable-folders)), so no API field ships without its UI.
+Built for plan threads (macOS and Linux 2026-12-13, Windows 2026-12-14), side questions and outside apps' threads (2026-12-15), and bots
+(2026-12-20, [below](#a-bots-sandbox-setting)).
 
 **How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
 `codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
@@ -239,8 +240,8 @@ plan policy with its folder and its repository's `.git` writable (a worktree's c
 `.git/config`, `.git/config.worktree`, `.husky`, `.pre-commit-config.yaml`, lefthook's config under every name and
 extension it loads, `lefthook.yml` to `.config/lefthook-local.toml`, and its `.lefthook` and `.lefthook-local` script
 folders, editors' and agents' project settings; in the git folder: `hooks`, `config`, `config.worktree` and lefthook's
-`info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). It is host
-policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
+`info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). The user can turn that
+off for a bot ([below](#a-bots-sandbox-setting)). Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
 also takes `workflowCall`, and `teamCall` as its app. It lists its chat's servers (it is a fork of that chat), but a
 connector or a project's server answers there with the listing the chat got (`sandbox::listed_only`, `mcp::listed`),
 so neither runs in the sandbox nor gets its keys there, and the token refuses `composio`, `manage` and `routines`
@@ -370,6 +371,67 @@ sandbox could stop the write:
   Sandbox section says so on Windows, from the probe's gaps ([plan](../plans/codync-sandbox.md)).
 - Docker on Windows listens on a named pipe, which MXC doesn't limit by path: the daemon sockets hidden on macOS and
   Linux have no Windows counterpart.
+
+## A bot's Sandbox setting
+
+Built 2026-12-20, marked **Beta**, in each bot's settings on iPhone, Android, desktop and the terminal. Two separate
+choices ([decided 9, 13, 14 and 15](../plans/codync-sandbox.md#decided)), saved as `BotConfig::sandbox`
+(`{hold, writable, isolateApps}`, `host/src/sandbox/setting.rs`):
+
+**This bot** (`hold`, off by default):
+
+| In effect | What holds the bot |
+| --- | --- |
+| Off | Nothing of Codync's. The agent can change every file the account can, as its mode allows |
+| Codync sandbox | The whole agent: its edit tools, its commands and its MCP servers. It changes only the folders listed; Codync's data folder and the credentials above are hidden |
+| The agent's own | The agent's own sandbox is on (its settings, or the bot's mode), so it holds instead, usually only the commands the agent runs. Shown for Claude Code, Codex, Gemini CLI and Antigravity, never picked here: Codync reads it and doesn't change it |
+
+- The agent's own is read before each turn (`codync_agent::own_sandbox`, the value that takes effect: the bot's mode,
+  managed, project, local and user settings, the launch environment). On: Codync's can't be chosen, with what to turn off
+  first; a bot already in Codync's moves to the agent's own, its chat says so, and it moves back once the agent's own
+  is off. Settings that can't be read count as not known, and the bot stays in Codync's.
+- **Folders** (`Profile::Bot`): the bot's own folder, its projects, a thread's worktree and up to 32 the user adds. A
+  folder is saved as its real path. Refused, when added and again at each start: a relative path or one with `..`, a
+  drive's root, the home folder, system folders, Codync's data folder, credentials, agents' own folders, or any folder
+  that holds one of these. The [locked files](#host-integration) stay read only inside them. A project that fails
+  the check stays in the list, read only, with the reason.
+- **Threads, routines and groups** run as their bot does; plan threads and `/side` keep their read-only profiles. A
+  fallback follows the setting too: an agent the sandbox can't hold doesn't run.
+- **It never runs outside instead.** A sandbox that can't start or can't hold the agent, or a folder outside the list, ends
+  the turn with an error whose button opens the Sandbox settings (`sandboxSettings`).
+- **A change** applies before the next turn: each agent records what it started under (`Conn::under`) and starts
+  again when that differs, after a host restart or a takeover from the shim too.
+- **Only the user's clients change it** (`setBotSandbox`). Calls by a bot, an outside app or a thread's token are
+  refused, and `updateBot` leaves the setting as it is. A managing bot in the sandbox gets a token of its own,
+  creates only bots with its own setting, on folders it may change and agents Codync's sandbox holds, and can't set a
+  fallback that would take it out.
+
+**Threads outside apps start here** (`isolateApps`, on by default) is the #1036 isolation [above](#host-integration).
+Off, an app's thread below Allow runs at the app's level outside the sandbox, so it can read what the account can,
+Codync's sign-in files included; it keeps its own thread-bound token, and the connectors its chat lists
+still answer it with their listing alone. Turning it off names that
+and asks again, and the settings then show *Not isolated*. While Codync's sandbox holds the bot, the switch is locked
+on; while the agent's own does, it isn't, since that one doesn't hold apps' threads.
+
+**On the wire**: `sandbox` on a bot is the computed view (`inEffect`, `own`, `unavailable`, `appsUnavailable`, `folders`
+with their `kind` and `refused`), null for a group and for the box of threads without a bot, absent from older hosts
+(the section isn't shown). `botSandbox` reads it fresh when the section opens, since the agent's settings change without
+the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
+
+**Per platform**:
+
+| Computer | A bot in Codync's sandbox |
+| --- | --- |
+| macOS | Yes |
+| Linux with bubblewrap | Yes, where bubblewrap lists no gap |
+| Linux with Landlock only | Yes, marked *Partly supported*, with its gaps listed: locked files are put back after the turn rather than refused, the agent starts again each turn, and `start_dev_server` is refused, since a server has no turn to put them back after |
+| Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
+
+**Known limits**: the network isn't limited (3b). The sandbox holds the bot's own processes, so what it asks others to
+do happens outside: the computer's screen tools, tools on another computer, connectors, and messages to a bot that
+isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
+Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
+settings page, and keep the default.
 
 ## Windows
 

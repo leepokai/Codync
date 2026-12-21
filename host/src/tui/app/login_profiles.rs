@@ -47,6 +47,8 @@ impl App {
             Field::ProjectSettings => {
                 f.projects.is_some() && self.bots.get(&f.bot_id).is_some_and(|b| b.project_settings.is_some())
             }
+            Field::Sandbox | Field::AppThreads => self.bots.get(&f.bot_id).is_some_and(|b| b.sandbox.is_some()),
+            Field::SandboxFolders => self.bots.get(&f.bot_id).is_some_and(|b| b.held_by_codync().is_some()),
             Field::SharedFolders => self.shared_project(f).is_some(),
             Field::WorktreeMode => {
                 let bot = self.bots.get(&f.bot_id);

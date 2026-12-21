@@ -11,6 +11,7 @@ use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
 use super::project_settings::ProjectSettings;
+use super::sandbox::BotSandbox;
 use super::tilde;
 use super::work::{self, WorkTask};
 
@@ -156,6 +157,8 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
+    pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
@@ -195,6 +198,8 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// What its Sandbox fields show; `None` for a group, and from an older host.
+    pub sandbox: Option<BotSandbox>,
     /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
     pub plan_unavailable: Option<PlanUnavailable>,
 }
@@ -292,6 +297,12 @@ impl AgentModel {
                 || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
             Some(ModelOption { id, name, values, default, reasoning })
         });
+        // An agent with several providers: the field shows one model at a time, so its name says whose it is.
+        let group = &v["group"];
+        let name = match (group["model"].as_str(), group["name"].as_str()) {
+            (Some(model), Some(provider)) => format!("{model} · {provider}"),
+            _ => name,
+        };
         Some(Self {
             id,
             name,
@@ -442,6 +453,7 @@ impl Bot {
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
+            level: v["conversation"]["level"].as_str().map(str::to_owned),
             peer: v["conversation"]["peer"]["id"]
                 .as_str()
                 .zip(v["conversation"]["peer"]["name"].as_str())
@@ -463,6 +475,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            sandbox: BotSandbox::parse(&v["sandbox"]),
             plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }

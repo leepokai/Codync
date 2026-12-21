@@ -13,7 +13,7 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task or an open plan.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 94] = [
+const HELP: [(&str, &str, &str); 95] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -57,6 +57,7 @@ const HELP: [(&str, &str, &str); 94] = [
     ("CHAT", "e K", "picking a handoff: edit / keep the chat"),
     ("CHAT", "A", "picking a failure: add a fallback agent"),
     ("CHAT", "↵", "picking a bot message: open its conversation"),
+    ("CHAT", "p", "in a conversation: the bot's private chat"),
     ("CHAT", "↵", "picking a plan's notice: open the plan thread"),
     ("CHAT", "/  ^f", "find in the chat: ↵ ↓ next · ↑ previous · esc closes"),
     ("CHAT", "esc", "cancel the reply"),
@@ -117,8 +118,8 @@ const HELP: [(&str, &str, &str); 94] = [
 /// The keys; `work`: some bot has a live or waiting task or an open plan, so `E` has a page to open.
 pub(super) fn help(buf: &mut Buffer, area: Rect, filter: &Editor, work: bool) {
     let t = theme();
-    // Two columns fit everything from 42 rows up; shorter windows get a third.
-    let r = centered(area, if area.height >= 42 { 80 } else { 120 }, 40);
+    // Two columns fit everything from 43 rows up; shorter windows get a third.
+    let r = centered(area, if area.height >= 43 { 80 } else { 120 }, 41);
     let inner = frame_box(buf, r, t.text, t.panel, Some((tr("Keys").as_ref(), t.text)));
     field_line(buf, inner, inner.y, filter, "filter actions and keys", true);
     let q = filter.text.to_lowercase();

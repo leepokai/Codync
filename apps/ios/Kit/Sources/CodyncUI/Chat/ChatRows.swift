@@ -17,8 +17,8 @@ struct ChatRow: View {
     var selectText: (() -> Void)?
     /// Asks to rewind the chat to this message of the user's; nil where it can't be (a group, an older computer).
     var rewind: (() -> Void)?
-    /// A failure notice's "Add a fallback": the bot's details.
-    var addFallback: (() -> Void)?
+    /// A failure notice's "Add a fallback" or "Open Sandbox settings": the bot's settings.
+    var openSettings: (() -> Void)?
     /// An artifact card's artifact, full size.
     var openArtifact: ((ArtifactRef) -> Void)?
     /// A voice call's line: the call's conversation.
@@ -96,8 +96,6 @@ struct ChatRow: View {
                 ContinueChainRow(entry: entry).padding(.top, 10)
             } else if entry.data.projectSettings != nil {
                 ProjectSettingsOfferRow(entry: entry).padding(.top, 10)
-            } else if let ask = entry.data.threadAsk {
-                ThreadAskRow(ask: ask, open: openPlanThread.map { open in { open(ask.taskId, .outsideThreadOpened(.question)) } })
             } else if let link = entry.data.planThread, !link.id.isEmpty, let openPlanThread {
                 PlanNoticeRow(text: L10n.tr(entry.data.text ?? ""), icon: SlashCommands.plan.icon) { openPlanThread(link.id, nil) }
                     .padding(.top, 10)
@@ -107,7 +105,7 @@ struct ChatRow: View {
             } else if entry.data.call != nil, let openCall {
                 CallLineRow(entry: entry, open: openCall).padding(.top, 6)
             } else {
-                NoticeRow(entry: entry, addFallback: addFallback).padding(.top, 10)
+                NoticeRow(entry: entry, openSettings: openSettings).padding(.top, 10)
             }
         }
     }
@@ -374,7 +372,7 @@ struct GroupTaskBubble: View {
 
 struct NoticeRow: View {
     let entry: Entry
-    var addFallback: (() -> Void)?
+    var openSettings: (() -> Void)?
 
     var body: some View {
         let text = entry.data.text ?? ""
@@ -399,8 +397,11 @@ struct NoticeRow: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger)
                 }
                 WorkThreadLine(data: entry.data)
-                if entry.data.addFallback == true, let addFallback {
-                    Button(L10n.tr("Add a fallback"), action: addFallback).buttonStyle(.secondary)
+                if entry.data.addFallback == true, let openSettings {
+                    Button(L10n.tr("Add a fallback"), action: openSettings).buttonStyle(.secondary)
+                }
+                if entry.data.sandboxSettings == true, let openSettings {
+                    Button(L10n.tr("Open Sandbox settings"), action: openSettings).buttonStyle(.secondary)
                 }
             }
             .padding(12)

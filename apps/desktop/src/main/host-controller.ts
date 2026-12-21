@@ -10,6 +10,7 @@ import { unregisterScreenAgent } from './screen'
 import { identity } from './environment'
 import { hostEnvironmentError } from '../shared/environment'
 import { buildKey, healthProbe, hostProblem, slowInstallSeconds, type Health, type HealthProbe, type HostSetupStage, type SetupProblem } from '../shared/host-setup'
+import { launchAtLogin } from './login-item'
 
 /** `CODYNC_PORT` / `CODYNC_HOME` point the app at a dev host started with `codync-host serve`. */
 export const devPort = process.env.CODYNC_PORT ? Number(process.env.CODYNC_PORT) : null
@@ -100,7 +101,7 @@ export type SetupFailure = Omit<SetupProblem, 'message'>
  * worked took a minute or more;
  * `updateRequested`: another device asked this computer to update.
  */
-export class HostController extends EventEmitter<{ change: []; setupFailed: [failure: SetupFailure]; installSlow: [seconds: number]; updateRequested: [] }> {
+export class HostController extends EventEmitter<{ change: []; setupFailed: [failure: SetupFailure]; installSlow: [seconds: number]; updateRequested: []; loginStartFailed: [on: boolean] }> {
   state: HostState = { kind: 'starting' }
   local: LocalHost | null = null
   private loop: NodeJS.Timeout | null = null
@@ -111,6 +112,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   private expectedHash: string | null = null
   private failures = 0
   private preparingForUpdate = false
+  /** A full Quit stopping the host: nothing starts it again until the app opens anew. */
+  private quitting: Promise<boolean> | null = null
   /** The update request already passed on to the app's updater. */
   private updateRequest: number | null = null
 
@@ -154,15 +157,15 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   }
 
   start() {
-    void this.refresh()
+    void this.refresh(true)
   }
 
   private uninstalled() {
     return prefs.get('hostUninstalled') === true
   }
 
-  async refresh() {
-    if (this.preparingForUpdate) return
+  async refresh(launch = false) {
+    if (this.preparingForUpdate || this.quitting !== null) return
     if (!this.binary && devPort === null) return this.setupFailed({ stage: 'missing_binary' }, { kind: 'missingBinary' })
     if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true && serviceInstalled()) return this.install()
     if (devPort === null && !serviceInstalled()) {
@@ -177,6 +180,11 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     // A service left by another copy of the app (moved, deleted or replaced) can't start this
     // app's host; the health check only catches that once something answers.
     if (devPort === null && this.binary && !serviceRuns(this.binary) && !this.uninstalled()) return this.install()
+    // A disabled service still has its definition after reboot. Start it on the first manual launch.
+    if (launch && this.ownsService && !this.uninstalled() && (await probeHealth(baseURL, 15_000)).kind === 'none') {
+      return this.install()
+    }
+    void this.syncLoginStart()
     this.connect()
   }
 
@@ -191,7 +199,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   /** A service operation must never invoke the other environment's binary. */
   async install() {
     const bin = this.binary
-    if (this.preparingForUpdate || this.installing || !bin || devPort !== null) return
+    if (this.preparingForUpdate || this.quitting !== null || this.installing || !bin || devPort !== null) return
     this.installing = true
     this.stopLoop()
     prefs.set('hostUninstalled', false)
@@ -206,6 +214,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
         const slow = slowInstallSeconds(Date.now() - started)
         if (slow !== null) this.emit('installSlow', slow)
         await sleep(1000)
+        void this.syncLoginStart()
         this.connect()
       }
     } catch (error) {
@@ -258,6 +267,50 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   }
 
   /**
+   * Whether the app owns this host's service: the host it runs from inside it (macOS and Windows). A full Quit stops
+   * it, and it starts at login only with the app's Open at login. A host started by hand, or Linux's installed one,
+   * is left alone.
+   */
+  get ownsService() {
+    return devPort === null && bundlesHost && this.binary !== null && serviceInstalled()
+  }
+
+  /**
+   * Starts the host at login only when the app opens at login (`codync-host login`), so no host runs at login
+   * without the app that updates it (docs/guides/updates.md#at-login). Run at each launch, after an install and
+   * when Open at login changes; `loginStartFailed` reports a failure.
+   */
+  async syncLoginStart() {
+    const bin = this.binary
+    if (!bin || !this.ownsService) return
+    const on = launchAtLogin()
+    const result = await run(bin, ['login', on ? 'on' : 'off'])
+    if (result.status === 0) return
+    console.error('login: could not set whether the host starts at login', result.output)
+    this.emit('loginStartFailed', on)
+  }
+
+  /**
+   * The app's full Quit: stops the host and its agents and removes its service, so it doesn't start at login
+   * (`codync-host quit`). The next launch installs it again (`refresh`). Whether it stopped.
+   */
+  quit(): Promise<boolean> {
+    this.quitting ??= (async () => {
+      const bin = this.binary
+      if (!bin) return false
+      this.stopLoop()
+      const result = await run(bin, ['quit'])
+      if (result.status !== 0) {
+        console.error('quit: the host could not be stopped', result.output)
+        return false
+      }
+      this.setLocal(null)
+      return true
+    })()
+    return this.quitting
+  }
+
+  /**
    * Stops the service before the app replaces itself; `resumeAfterCancelledUpdate` undoes it.
    * macOS and Windows: there the host runs from inside the app (and Windows can't replace a
    * running program). Linux uses the installed host, which an app update leaves alone.
@@ -279,6 +332,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   resumeAfterCancelledUpdate() {
     if (!this.preparingForUpdate) return
     this.preparingForUpdate = false
+    this.quitting = null
     if (serviceInstalled()) void this.install()
     else void this.refresh()
   }
@@ -298,7 +352,7 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
 
   /** Watches the host's health; the renderer's store handles the event stream itself. */
   private connect() {
-    if (this.preparingForUpdate) return
+    if (this.preparingForUpdate || this.quitting !== null) return
     this.stopLoop()
     const generation = this.generation
     this.failures = 0

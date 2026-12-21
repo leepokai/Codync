@@ -40,7 +40,7 @@ You can also ask a bot in its chat to rename itself or change its own instructio
 ## Agent and model
 
 - **Agent and login profile:** the coding agent this bot runs and which of its logins, picked together: each agent with a login on the computer is listed once per login, its default one (the login the computer already has) first, then each account or API key you added as a [login profile](/docs/agents#login-profiles). On the desktop they are the icons down the left of the model panel, a login profile's with its initials; on the phones, the agent list. Choose **Custom command** to run any agent that speaks the Agent Client Protocol (ACP) by its command line. See [Agents](/docs/agents). Changing either on a bot with a conversation carries a summary of it with your next message ([what the chat shows](/docs/agent-fallbacks#what-the-chat-shows)).
-- **Model:** **Default** or one of the models the agent lists. Some models have their own options, such as reasoning effort, each with its own row.
+- **Model:** **Default** or one of the models the agent lists. An agent with models of several providers, such as OpenCode, lists them under each provider's name, and a search finds a provider's models by its name too. Some models have their own options, such as reasoning effort, each with its own row.
 - **Fast mode:** shown when the agent offers it for the model (Claude Code and Codex do). Faster replies for more usage.
 - **Fallbacks:** other agents that carry on when this one runs out of usage or can't answer. See [Agent fallbacks](/docs/agent-fallbacks).
 - **Thread settings:** the bot's [threads](/docs/conversations#work) run on an agent of their own, set under **Threads' agent** with its model and login profile, and carry on along **Threads' fallbacks**, while the chat stays on the agent above. The **Threads' agent** card has its own **Permissions**, **Standard / Fast** and **Summarize long chats**, as the chat's agent card does. Turning it on starts the threads on the bot's own agent, model, fallbacks and those settings. Changing them inside a thread, or picking a model there, updates Thread settings too (the model becomes the threads' agent, as a pick in the chat becomes the bot's); the chat's settings never change.
@@ -100,7 +100,7 @@ The chat works in the bot's own folder, so by itself its agent wouldn't see what
 
 The agent's own memory for the project folder isn't brought in. Threads in the project load all of the project's files themselves, as before.
 
-A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow. Several bots working in the same project can get in each other's way: Codync makes worktrees only between one bot's own threads.
+A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow, unless you turn its [sandbox](#sandbox) on. Several bots working in the same project can get in each other's way: Codync makes worktrees only between one bot's own threads.
 
 ### Bots that worked in a project
 
@@ -143,9 +143,42 @@ The same setting covers what Codync itself does for the bot: changes it makes to
 
 How approval cards work: [Conversations](/docs/conversations#approval-cards).
 
+## Sandbox
+
+**Sandbox** (Beta), after **Workspace** in the bot's **Settings**, limits which files the bot can change, however freely its permissions let it work. The operating system enforces it, so it holds in **Bypass permissions** too. It's off unless you turn it on, and each change is saved at once and applies from the bot's next reply. It needs Codync 2.65.0 or later on the computer and on the device.
+
+**This bot** has these choices:
+
+| Choice | What it means |
+| --- | --- |
+| **Off** | The bot can change every file your account can, as its permissions allow. |
+| **Codync sandbox** | Holds the whole agent, its edit tools and MCP servers included. The bot can change only the folders listed below the choices. It can read other files, but not Codync's own data or your saved credentials (SSH keys, cloud and GitHub sign-ins, browser profiles). |
+| **The agent's own sandbox** | Shown for Claude Code, Codex, Gemini CLI and Google Antigravity. You turn it on in the agent, not here. It usually holds only the commands the agent runs, not its edit tools. |
+
+**Folders it can change.** The bot's own folder and its projects are always in the list. Press **+** to add another, up to 32. Your home folder, a whole disk, system folders, agents' settings folders and Codync's data can't be added, nor any folder that holds one of them. In the folders listed, some files stay read only, since other programs run them later: Git hooks and Git's config, agents' and editors' project settings. The bot's threads, routines and group chats follow the same list, and so does a [fallback](/docs/agent-fallbacks) agent.
+
+**When the agent's own sandbox is on,** the two can't run together, so Codync's can't be chosen; the section says what to turn off first. Codex has its own on in every mode but **Full access**. If you turn the agent's own on later, the bot moves to it and the chat says so; turn it off again and the bot is back in Codync's.
+
+**It never works outside instead.** When the sandbox can't start, can't hold the agent, or the work is in a folder that isn't listed, the bot doesn't start and the chat says why, with a button that opens these settings.
+
+**Threads outside apps start here: Run in a sandbox.** This one is on from the start. Threads that [another app](/docs/mcp-access) starts on the bot, at a level below Allow, can change only their own folder. If you turn it off, those threads run at the app's level straight on your computer: they can read every file your account can, Codync's sign-in files included. A thread that reads a harmful web page could be led to your SSH keys, for example. So Codync asks you once more, and the settings show **Not isolated** for as long as it's off. Turn it off only if you trust every app you connect. While the bot itself is in the Codync sandbox, its app threads always are too.
+
+Only you change these settings, in Codync's apps: the bot, its threads and outside apps can't.
+
+**Where it works:**
+
+- **macOS**, and **Linux** with `bubblewrap`.
+- **Linux without `bubblewrap`:** **Partly supported**, with what's missing listed in the section. Protected files are put back after each reply instead of being refused, and the agent starts again for each reply. The bot can't start a dev server there.
+- **Windows:** **Codync sandbox** can't hold a bot yet, and the section says why. Threads outside apps start in a project are still isolated (Windows 11 with the [needed update](/docs/conversations#plan-threads)).
+- Some agents hand their work to a program outside their own process, such as Hermes, Cline and Devin. The sandbox can't hold them.
+
+**What it doesn't limit:** the network isn't limited yet, so the bot can still send what it can read. What the bot asks others to do happens outside its sandbox: **Use the computer**, work on your other computers, connectors, and messages to a bot that isn't in one.
+
+In the terminal UI these are the **Sandbox**, **Folders it can change** and **Outside apps' threads** fields of the bot's form.
+
 ## Limits
 
-**Limits**, after **Workspace** in the bot's **Settings**, holds the bot's brakes: things Codync can do on its own to keep your usage or the bot's work from running away. Every one is off unless you turn it on, so the bot never stops or slows down for a reason you didn't choose. Once one is on, a stepper under it sets where it acts. When a limit stops something, the bot tells you (it gets a refusal that names your limit) or the chat shows a note.
+**Limits**, after **Sandbox** in the bot's **Settings**, holds the bot's brakes: things Codync can do on its own to keep your usage or the bot's work from running away. Every one is off unless you turn it on, so the bot never stops or slows down for a reason you didn't choose. Once one is on, a stepper under it sets where it acts. When a limit stops something, the bot tells you (it gets a refusal that names your limit) or the chat shows a note.
 
 **Near usage limit** (percent of a usage limit, 50% to 95% in steps of 5):
 

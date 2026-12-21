@@ -59,7 +59,8 @@ struct BotComputerRow: View {
     // MARK: header
 
     private var header: some View {
-        Toggle(isOn: Binding(get: { row.isOn }, set: switchTo)) {
+        // A closure, not `set: switchTo`: Xcode 26.6 crashes on the thunk it makes of the method.
+        Toggle(isOn: Binding(get: { row.isOn }, set: { switchTo($0) })) {
             HStack(spacing: 8) {
                 ComputerBadge(os: row.os, size: 20)
                 Text(verbatim: row.computer)

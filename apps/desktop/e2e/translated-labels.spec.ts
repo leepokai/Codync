@@ -14,7 +14,10 @@ test('tooltips and accessible names read in the app language', async () => {
     await page.locator('.roster-row', { hasText: name }).click()
 
     await expect(page.locator('.computer-filter').first()).toHaveAttribute('title', /台已连接$/)
-    await expect(page.locator('.window-bar-end .icon-button')).toHaveAttribute('title', '对话详情')
+    const bar = page.locator('.window-bar-end')
+    for (const name of ['完整对话', '对话详情']) {
+      await expect(bar.getByRole('button', { name, exact: true })).toHaveAttribute('title', name)
+    }
 
     await typeMessage(page, 'hello')
     await page.locator('.bubble.user', { hasText: 'hello' }).click({ button: 'right' })

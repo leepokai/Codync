@@ -19,6 +19,11 @@ export const rendererControls = {
     const factories = new Set(['createElement'])
     const imports = new Map()
     const report = (node, message) => context.report({ node, message })
+    function checkRole(node, role) {
+      // ComposerMenu's list is driven by an IME-aware contenteditable, which must keep focus.
+      if (/^(option|listbox)$/.test(role) && !filename.endsWith('/views/chat/ComposerMenu.tsx')) report(node, controls)
+      if (/^(menu|menuitem|progressbar|button|switch|radio|radiogroup|toolbar|tab|tablist|tooltip|checkbox|slider|combobox)$/.test(role)) report(node, controls)
+    }
     function allowedSlot(node) {
       const attribute = node.parent.parent.parent
       if (!shared || !node.selfClosing || attribute.type !== 'JSXAttribute' || attribute.name.name !== 'render') return false
@@ -55,9 +60,10 @@ export const rendererControls = {
       },
       JSXAttribute(node) {
         const value = node.value?.expression ?? node.value
-        // ComposerMenu's list is driven by an IME-aware contenteditable, which must keep focus.
-        if (node.name.name === 'role' && /^(option|listbox)$/.test(value?.value) && !filename.endsWith('/views/chat/ComposerMenu.tsx')) report(node, controls)
-        if (node.name.name === 'role' && /^(menu|menuitem|progressbar|button|switch|radio|radiogroup|toolbar|tab|tablist|tooltip|checkbox|slider|combobox)$/.test(value?.value)) report(node, controls)
+        if (node.name.name === 'role') checkRole(node, value?.value)
+      },
+      Property(node) {
+        if ((node.key.name ?? node.key.value) === 'role') checkRole(node, node.value.value)
       },
       TemplateLiteral(node) {
         if (node.quasis.slice(0, -1).some(q => /\btw:\S*$/.test(q.value.raw))) report(node, styles)

@@ -18,6 +18,11 @@ export function Action(props: ComponentPropsWithRef<'button'>) {
   return <Control {...props} />
 }
 
+// A single keyboard stop with pointer-only controls inside needs a non-native button root.
+export function CardAction(props: Omit<Button.Props, 'render' | 'nativeButton'>) {
+  return <Button nativeButton={false} render={<div />} {...props} />
+}
+
 export function ToggleAction({ pressed, ...props }: Omit<ComponentPropsWithRef<'button'>, 'value'> & { pressed: boolean }) {
   if (useContext(InToolbar)) return <Toolbar.Button render={<Toggle pressed={pressed} />} {...props} />
   return <Toggle pressed={pressed} {...props} />

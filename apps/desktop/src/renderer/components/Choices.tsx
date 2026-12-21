@@ -35,7 +35,7 @@ export function SeekBar({ value, max, label, onChange }: { value: number; max: n
     <Slider.Root className="file-card-progress tw:appearance-none tw:h-3 tw:[margin:2px_0_-4px] tw:bg-transparent tw:cursor-pointer tw:[transition:--played_0.2s_linear] tw:active:[transition:none] tw:[&_.seek-thumb]:appearance-none tw:[&_.seek-thumb]:w-3 tw:[&_.seek-thumb]:h-3 tw:[&_.seek-thumb]:rounded-full tw:[&_.seek-thumb]:bg-text tw:[&_.seek-thumb]:opacity-0 tw:[&_.seek-thumb]:[transition:opacity_0.15s] tw:[&:hover_.seek-thumb]:opacity-100 tw:[&:active_.seek-thumb]:opacity-100 tw:motion-reduce:[transition:none] tw:motion-reduce:[&_.seek-thumb]:[transition:none]" max={max} step={0.001} value={value} onValueChange={onChange} style={{ '--played': value / max } as CSSProperties}>
       <Slider.Control className="tw:flex tw:h-full tw:items-center tw:touch-none">
         <Slider.Track className="seek-track tw:h-1 tw:[border-radius:2px] tw:[background:linear-gradient(to_right,_var(--text)_calc(var(--played)_*_100%),_color-mix(in_srgb,_var(--tertiary)_30%,_transparent)_0)] tw:w-full">
-          <Slider.Thumb className="seek-thumb tw:top-1/2" aria-label={label} />
+          <Slider.Thumb tabIndex={-1} className="seek-thumb tw:top-1/2" aria-label={label} />
         </Slider.Track>
       </Slider.Control>
     </Slider.Root>

@@ -143,25 +143,16 @@ export function AuthorLabel({ botId, name, from }: { botId?: string | null; name
 export function QuoteRow({ quote, className, jumps = false }: { quote: ReplyQuote; className?: string; jumps?: boolean }) {
   const tr = useTr()
   const jump = (from: HTMLElement) => analytics.track({ event: 'quote_opened', found: showMessage(from, quote.id) })
-  const press = jumps
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        title: tr('Show the quoted message'),
-        onClick: (e: React.MouseEvent<HTMLDivElement>) => jump(e.currentTarget),
-        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return
-          e.preventDefault()
-          jump(e.currentTarget)
-        },
-      }
-    : {}
-  return (
-    <HStack gap={6} className={className ?? 'bubble-quote tw:max-w-80 tw:mb-1 tw:select-none'} {...press}>
+  const style = className ?? 'bubble-quote tw:max-w-80 tw:mb-1 tw:select-none'
+  const content = (
+    <>
       <Icon name="text.bubble" size={12} color="var(--secondary)" />
       <Text size="footnote" tone="secondary" truncate grow>{`“${messagePreview(quote.text)}”`}</Text>
-    </HStack>
+    </>
   )
+  return jumps
+    ? <Action className={`${style} tw:flex tw:items-center tw:gap-1.5`} title={tr('Show the quoted message')} onClick={(e) => jump(e.currentTarget)}>{content}</Action>
+    : <HStack gap={6} className={style}>{content}</HStack>
 }
 
 /**

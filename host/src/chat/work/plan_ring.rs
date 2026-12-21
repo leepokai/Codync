@@ -176,7 +176,7 @@ mod tests {
                 .kv_set(&format!("fallback.on.{}", thread.id), &crate::agent::fallback::key(&thread, step))
                 .expect("kept");
         }
-        super::super::tasks::runs(&hub.store, &thread).plan
+        super::super::tasks::runs(hub, &thread).plan
     }
 
     #[test]

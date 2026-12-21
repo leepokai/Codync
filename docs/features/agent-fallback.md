@@ -430,8 +430,9 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   On a fallback the bot's chat panel shows its Permissions, Fast mode and Summarize long chats as they are, not as
   choices, with "The bot's own settings, which its fallbacks follow. Change them in Settings." under them: they are
   the bot's, which every step follows (the mode as each step's closest, Fast mode where the step's agent has it), so
-  the panel names the bot's mode as its own agent lists it. The terminal UI's chat header already names the mode and
-  Fast mode on any step.
+  the panel and terminal header name the mode on the running agent. The host reports it as `runningMode`
+  (a thread's `permissions.mode`), separate from the saved `mode`. A matching session takes precedence over
+  a cached list. An unrecognized id selects no preset and shows Unknown.
 - **Threads list**: ↪ on a row whose thread runs on a fallback, and **Switch back** in its menu.
 - **Resend when the limit resets**: a switch per computer (Settings → Computers on the desktop, Manage computers on
   the phones, the command palette in the terminal), on by default.

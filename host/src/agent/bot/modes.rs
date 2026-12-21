@@ -22,6 +22,19 @@ use codync_agent::modes::{Ceiling, Mode, Modes, Switch, switch};
 use serde_json::{Value, json};
 use std::time::Duration;
 
+/// Display only. Never write this projection into the user's choice. The session takes
+/// precedence over the last model probe, which may predate a switch or resume.
+pub(crate) fn running_mode(hub: &Hub, on: &BotConfig) -> Option<String> {
+    hub.ceilings.current_mode(on).or_else(|| on.mode.clone())
+}
+
+/// The stand-in a pending turn would request from this agent.
+pub(crate) fn configured_mode(store: &crate::store::Store, on: &BotConfig) -> Option<String> {
+    let wanted = on.mode.as_deref()?;
+    let list = crate::agent::auth::kept_models(store, &on.backend, on.login_profile.as_deref()).unwrap_or_default();
+    codync_agent::modes::in_effect(&list["modes"], &on.backend, Some(wanted))
+}
+
 /// Whether the bot's own setup still permits a Turbo process. A ceiling set by the next queued turn is as much a
 /// boundary as the bot's mode: the flag can only run while this computer allows automatic approval for this bot.
 pub(super) fn turbo_process_allowed(cfg: &BotConfig, hub: &Hub) -> bool {
@@ -90,8 +103,12 @@ impl Actor {
             if conn.turbo && turbo_process_allowed(&self.cfg, &self.hub) {
                 modes.current = Some(codync_agent::modes::BYPASS.into());
             }
+            let changed = conn.modes.get(sid).is_none_or(|known| known.current != modes.current);
             self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
             conn.modes.insert(sid.to_owned(), modes);
+            if changed {
+                self.hub.emit_bot(&self.cfg.id);
+            }
         } else if listing == Listing::Session && !conn.modes.contains_key(sid) {
             self.hub.ceilings.note_modes(&self.cfg, None);
         }
@@ -100,7 +117,12 @@ impl Actor {
     /// The session is in mode `id` now: a `current_mode_update`, or a switch the agent answered without its modes.
     pub(super) fn note_current_mode(&mut self, sid: &str, id: Option<&str>) {
         if let Some(modes) = self.conn.as_mut().and_then(|c| c.modes.get_mut(sid)) {
+            let changed = modes.current.as_deref() != id;
             modes.current = id.map(str::to_owned);
+            self.hub.ceilings.note_modes(&self.cfg, Some(modes.clone()));
+            if changed {
+                self.hub.emit_bot(&self.cfg.id);
+            }
         }
     }
 
@@ -186,6 +208,9 @@ impl Actor {
             return Err(e.context(format!("{message}, so this turn didn't start")));
         }
         if let Some((notice, kept)) = stand_in {
+            if self.hub.ceilings.current_mode(&self.cfg).is_none() {
+                crate::analytics::approvals_sync_failed(&self.hub, crate::analytics::ApprovalsStage::Display);
+            }
             self.notice(&notice, super::NoticeStyle::Info);
             // A thread's mode is its bot's (or its task's own), which `chat::work` gives it back at every host start:
             // storing the stand-in on it made each start "put it right" again (`approvals_sync_failed` `stale`).

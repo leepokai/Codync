@@ -48,10 +48,10 @@ class ModeChoiceTest {
         assertEquals(listOf("Auto review", "Read-only", "Full access", "Ask me"), labels(null, codex))
         // An older host lists no modes for such an agent.
         assertEquals(listOf("Ask me"), labels("auto", AgentModels(emptyList(), modes = emptyList())))
-        // A mode the list lacks shows as itself.
+        // An unsupported id adds no row.
         val bypass = selected("bypassPermissions", codex)
-        assertEquals("bypassPermissions" to false, bypass.label to bypass.listed)
-        assertEquals("exclamationmark.shield", bypass.icon)
+        assertEquals("Unknown" to false, bypass.label to bypass.listed)
+        assertEquals(listOf("Auto review", "Read-only", "Full access"), labels("bypassPermissions", codex))
         // Codync's own the list lacks: by its name, to translate.
         val own = selected("approveAll", codex)
         assertEquals(Triple("Approve automatically", false, true), Triple(own.label, own.listed, own.codync))

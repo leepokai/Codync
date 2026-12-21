@@ -19,13 +19,14 @@ private func updateBody(_ draft: BotDraft) throws -> [String: Any] {
     let soon = Int64(Date.now.addingTimeInterval(3600).timeIntervalSince1970 * 1000)
     let b = try bot("""
     {"id":"b","backend":"claude","fallbacks":[{"backend":"codex","model":"gpt-5.5","modelOptions":{"effort":"high"}},{"backend":"gemini","model":null}],
-     "selfFallbacks":false,"agentStep":{"step":1,"agent":"codex","model":"gpt-5.5","since":1,"reason":"usageLimit"},
+     "mode":"bypassPermissions","runningMode":"workspace","selfFallbacks":false,"agentStep":{"step":1,"agent":"codex","model":"gpt-5.5","since":1,"reason":"usageLimit"},
      "resting":[{"agent":"claude","until":\(soon),"reason":"usageLimit"},{"agent":"gemini","until":1,"reason":"signedOut"}]}
     """)
     #expect(b.fallbacks?.map(\.backend) == ["codex", "gemini"])
     #expect(b.fallbacks?.first?.modelOptions == ["effort": "high"])
     #expect(b.fallbacks?.last?.model == nil && b.fallbacks?.last?.modelOptions == [:])
     #expect(b.selfFallbacks == false)
+    #expect(b.runningMode == "workspace" && b.mode == "bypassPermissions")
     #expect(b.agentStep?.agent == "codex" && b.agentStep?.reason == "usageLimit")
     #expect(b.rest(of: AgentLogin(backend: "claude"))?.line.hasPrefix("Usage resets ") == true)
     // A rest whose time has passed is over, whatever the host last said.

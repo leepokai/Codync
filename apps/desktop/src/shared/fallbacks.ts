@@ -1,6 +1,6 @@
 import { listedModels, type AgentModels } from './agent-models.ts'
 import { clockTime } from './clock-time.ts'
-import { isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
+import { hasDefaultLogin, isGroup, type Backend, type Bot, type BotDraft, type CompactionThreshold, type Fallback, type FallbackReason, type ModelFallback, type ModelPick, type Resend, type Resting } from './models.ts'
 
 /** A login of the chain: an agent on one of its login profiles, or (none) on the login the computer already has. */
 export type Login = { backend: string; loginProfile?: string | null }
@@ -35,10 +35,34 @@ export function seatRest(resting: Resting[], login: Login, now: number): (Fallba
 /** A model family as the user reads it: "fable" → "Fable". */
 export const familyName = (family: string) => family.charAt(0).toUpperCase() + family.slice(1)
 
-/** The logins of agent `backend` a step can run on: its login profiles that are signed in and, first as `null`, the computer's own. */
+/** The logins of agent `backend` a step can run on: its login profiles that are signed in and, first as `null`, the
+ *  computer's own while it's there (`hasDefaultLogin`). Empty: nothing to run the agent on, so no picker lists it. */
 export function agentLogins(backend: Backend): (string | null)[] {
-  const own: (string | null)[] = [null]
+  const own: (string | null)[] = hasDefaultLogin(backend) ? [null] : []
   return own.concat((backend.loginProfiles ?? []).filter((p) => p.signedIn).map((p) => p.id))
+}
+
+/** The first agent that can run here with a login, on its first one (none: no agent has a login). */
+export function firstLogin(backends: Backend[]): Login | undefined {
+  const first = backends.find((b) => b.available && agentLogins(b).length)
+  return first && { backend: first.id, loginProfile: agentLogins(first)[0] }
+}
+
+/** Where dreaming starts when the user picks its agent: the bot's own agent and login, else (a custom command, which the
+ *  apps can't pick) the first login here. None: no agent to pick, so dreaming stays on the bot's. */
+export function dreamLogin(bot: Login, backends: Backend[]): Login | undefined {
+  if (backends.some((b) => b.id === bot.backend)) return { backend: bot.backend, loginProfile: bot.loginProfile ?? null }
+  return firstLogin(backends)
+}
+
+/** What a thread without a bot starts on until the user picks: Claude Code's default login where it's there, else the
+ *  first login here (the phones' `defaultLogin`). With no login at all still an agent, so the thread says what's missing;
+ *  `profiles` is false for a host that starts threads on default logins only. */
+export function plainLogin(backends: Backend[], profiles: boolean): Login {
+  const able = profiles ? backends : backends.filter(hasDefaultLogin)
+  const claude = able.find((b) => b.id === 'claude' && b.available && hasDefaultLogin(b))
+  const start = claude ? { backend: claude.id, loginProfile: null } : firstLogin(able)
+  return start ?? { backend: backends.find((b) => b.available)?.id ?? '', loginProfile: null }
 }
 
 /** The logins of agent `backend` the chain (`taken`) doesn't have yet. A login it has comes again only on another model. */
@@ -88,8 +112,7 @@ export interface AddChoice { step: Fallback; suggested: boolean; unknown?: boole
  *  have first. A login that runs all its models already isn't offered; one whose list hasn't come comes last. */
 export function addChoices(backends: Backend[], head: Step & { modelOptions?: Record<string, string> }, taken: Step[], models: ModelsOf): AddChoice[] {
   const own = backends.find((b) => b.id === head.backend && b.id !== 'custom')
-  // The computer's own login of the agent is offered only while it's signed in.
-  const logins = own ? freeLogins(own, taken).filter((p) => p !== null || own.signedIn !== false) : []
+  const logins = own ? freeLogins(own, taken) : []
   const suggested = logins.map((loginProfile) => ({ step: { backend: head.backend, loginProfile, model: head.model ?? null, modelOptions: head.modelOptions ?? {} }, suggested: true }))
   const onLogin = (backend: string, loginProfile: string | null): AddChoice[] => {
     const step = freeStep({ backend, loginProfile }, taken, models({ backend, loginProfile }))
@@ -249,7 +272,7 @@ export function withThreadSettings(d: BotDraft, on: boolean, backends: Backend[]
     const own = { backend: d.backend, loginProfile: d.loginProfile ?? null, model: d.model ?? null, modelOptions: d.modelOptions ?? {} }
     return { ...d, threadAgent: own, threadFallbacks: d.fallbacks ?? [], ...options(own) }
   }
-  const first = backends.find((b) => b.available) ?? backends[0]
+  const first = backends.find((b) => b.available && agentLogins(b).length) ?? backends[0]
   if (!first) return d
   const threadAgent = stepOn(first, [])
   return { ...d, threadAgent, threadFallbacks: [], ...options(threadAgent) }

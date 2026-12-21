@@ -1,4 +1,5 @@
-use super::{APP_POLL_TTL_MS, APP_REQUEST_TTL_MS, install, recent, release};
+use super::{APP_POLL_TTL_MS, APP_REQUEST_TTL_MS, Stage, install, recent, release};
+use anyhow::Context as _;
 use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signer as _, SigningKey};
 use std::{
@@ -140,7 +141,7 @@ async fn a_failed_health_check_restores_the_previous_binary_and_service() {
         },
     )
     .await;
-    assert!(result.is_err());
+    assert_eq!(Stage::of(&result.unwrap_err()), Stage::Start, "reported as a new host that didn't start");
     assert!(restored.load(Ordering::SeqCst));
     assert_eq!(std::fs::read(&target).unwrap(), b"old");
     assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 1);
@@ -161,8 +162,35 @@ async fn failure_to_stop_the_old_host_never_replaces_its_executable() {
         || async { panic!("old binary was never replaced") },
     )
     .await;
-    assert!(result.is_err());
+    assert_eq!(Stage::of(&result.unwrap_err()), Stage::Stop);
     assert_eq!(std::fs::read(target).unwrap(), b"old");
+}
+
+#[tokio::test]
+async fn a_restore_that_fails_too_is_reported_as_the_rollback() {
+    let dir = Directory::new();
+    let target = dir.0.join("host");
+    let candidate = dir.0.join("candidate");
+    std::fs::write(&target, b"old").unwrap();
+    std::fs::write(&candidate, b"new").unwrap();
+    let result = install::replace(
+        &target,
+        &candidate,
+        || async { Ok(()) },
+        || async { anyhow::bail!("new host never answered") },
+        || async { anyhow::bail!("old host never answered either") },
+    )
+    .await;
+    assert_eq!(Stage::of(&result.unwrap_err()), Stage::Rollback);
+}
+
+#[test]
+fn a_failure_keeps_its_stage_under_later_context_and_only_its_category_is_reported() {
+    let failed: anyhow::Result<()> = Err(anyhow::anyhow!("connection reset by 10.0.0.1"));
+    let error = failed.context(Stage::Download).context("installing 2.65.0").unwrap_err();
+    assert_eq!(Stage::of(&error), Stage::Download);
+    assert_eq!(Stage::of(&anyhow::anyhow!("no stage")), Stage::Other);
+    assert_eq!(serde_json::to_value(Stage::NotAllowed).unwrap(), "not_allowed");
 }
 
 #[tokio::test]
@@ -205,4 +233,28 @@ fn app_requests_and_polls_count_only_while_recent() {
         assert_eq!(recent(at, at + ttl, ttl), None, "an app opened later doesn't act on an old request");
         assert_eq!(recent(0, at, ttl), None, "never asked, never polled");
     }
+}
+
+#[test]
+fn an_inaccessible_update_lock_does_not_keep_a_cloud_computer_awake() {
+    let blocked = anyhow::Error::from(fs2::lock_contended_error()).context("busy");
+    assert!(super::lock_contended(&Err(blocked)));
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!super::lock_contended(&Err(denied.into())));
+}
+
+#[test]
+fn a_plain_check_and_a_retry_preserve_unreported_outcomes_across_restart() {
+    use super::{State, Trigger};
+    let mut state = State { trigger: Some(Trigger::Device), ..State::default() };
+    state.finish(Some(Stage::Download));
+    // A subsequent plain check has no trigger and contributes no update outcome.
+    state.trigger = None;
+    state.phase = "upToDate".into();
+    state.finish(None);
+    state.trigger = Some(Trigger::Cli);
+    state.finish(None);
+    super::write("update-state.json", &state).unwrap();
+    assert_eq!(super::take_finished().unwrap(), vec![(Trigger::Device, Some(Stage::Download)), (Trigger::Cli, None)]);
+    assert_eq!(super::take_finished().unwrap(), vec![]);
 }

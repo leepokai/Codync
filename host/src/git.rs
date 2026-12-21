@@ -2,7 +2,7 @@
 //! another repository, and never through a shell.
 
 use crate::LockExt as _;
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -60,9 +60,13 @@ pub fn command(git: &Path, dir: &Path) -> tokio::process::Command {
         cmd.env_remove(key);
     }
     // Never a prompt: nobody is there to answer one.
-    cmd.current_dir(dir).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null()).kill_on_drop(true);
+    cmd.current_dir(dir).envs(QUIET).stdin(std::process::Stdio::null()).kill_on_drop(true);
     cmd
 }
+
+/// What every git the host runs gets in its environment: no prompt (nobody is there to answer one), and its messages
+/// in English, whatever the computer's language, so the host can tell its failures apart.
+const QUIET: [(&str, &str); 2] = [("GIT_TERMINAL_PROMPT", "0"), ("LC_ALL", "C")];
 
 /// [`command`] for blocking work (off the async workers, `spawn_blocking`): `git` from `PATH` in `dir`.
 pub fn blocking_command(dir: &Path) -> std::process::Command {
@@ -79,7 +83,7 @@ pub fn blocking_reader(dir: &Path) -> std::process::Command {
     for key in inherited() {
         cmd.env_remove(key);
     }
-    cmd.current_dir(dir).env("GIT_TERMINAL_PROMPT", "0").stdin(std::process::Stdio::null());
+    cmd.current_dir(dir).envs(QUIET).stdin(std::process::Stdio::null());
     cmd
 }
 
@@ -120,11 +124,45 @@ async fn raw(dir: &Path, args: &[&str], stoppable: bool) -> Result<String> {
     let git = program().await.ok_or_else(|| anyhow!("git isn't installed"))?;
     let out = command(&git, dir).kill_on_drop(stoppable).args(args).output().await.context("starting git")?;
     if !out.status.success() {
-        bail!(
-            "git {} failed: {}",
-            args.first().copied().unwrap_or_default(),
-            String::from_utf8_lossy(&out.stderr).trim()
-        );
+        return Err(Failed {
+            command: args.first().copied().unwrap_or_default().to_owned(),
+            code: out.status.code(),
+            said: String::from_utf8_lossy(&out.stderr).trim().to_owned(),
+        }
+        .into());
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// A git that ran and failed: its exit code tells a command that went on past some files (1) from one that gave up
+/// (128).
+#[derive(Debug)]
+pub struct Failed {
+    pub command: String,
+    /// None when a signal ended it.
+    pub code: Option<i32>,
+    /// What it printed on stderr.
+    pub said: String,
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "git {} failed: {}", self.command, self.said)
+    }
+}
+
+impl std::error::Error for Failed {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_speaks_english_and_never_prompts() {
+        let cmd = command(Path::new("git"), Path::new("."));
+        let envs: Vec<_> = cmd.as_std().get_envs().filter_map(|(k, v)| Some((k.to_str()?, v?.to_str()?))).collect();
+        assert!(envs.contains(&("LC_ALL", "C")) && envs.contains(&("GIT_TERMINAL_PROMPT", "0")), "{envs:?}");
+        let reader = blocking_reader(Path::new("."));
+        assert!(reader.get_envs().any(|(k, v)| k == "LC_ALL" && v.is_some_and(|v| v == "C")));
+    }
 }

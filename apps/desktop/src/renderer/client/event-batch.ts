@@ -5,7 +5,9 @@
  * already waiting; unlike a timer or a frame, a hidden window doesn't hold it back.
  */
 export function inBatches<T>(handle: (item: T) => void) {
-  const waiting: T[] = []
+  // Read from `next` on instead of shifting each one off, which moves all the rest: a catch-up of thousands took seconds.
+  let waiting: T[] = []
+  let next = 0
   const { port1, port2 } = new MessageChannel()
   let posted = false
   const post = () => {
@@ -14,10 +16,14 @@ export function inBatches<T>(handle: (item: T) => void) {
   }
   const flush = () => {
     try {
-      while (waiting.length) handle(waiting.shift()!)
+      while (next < waiting.length) handle(waiting[next++]!)
     } finally {
       // One that failed leaves the rest to a task of their own, as it would have on its own.
-      if (waiting.length) post()
+      if (next < waiting.length) post()
+      else {
+        waiting = []
+        next = 0
+      }
     }
   }
   port1.onmessage = () => {
@@ -33,7 +39,8 @@ export function inBatches<T>(handle: (item: T) => void) {
     flush,
     /** Drops what is waiting: nothing more comes. */
     close() {
-      waiting.length = 0
+      waiting = []
+      next = 0
       port1.close()
     },
   }

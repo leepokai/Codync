@@ -9,15 +9,49 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- Bot 設定新增「沙盒」（Beta，預設關閉）：Bot 只能改你選的資料夾，看不到憑證，網路也能限制成允許清單；外部 App 開的 thread 的隔離也能在這裡關掉。
+- Bot 的「電腦」分頁新增「其他電腦」：讓 Bot 使用你網路裡的另一台電腦（檔案、Shell、操作畫面），選擇資料夾、看它在那邊跑什麼並停止；新 thread 也能選那台電腦上的資料夾。
+- 「Shell」下方新增「沙盒」開關，預設開啟；關掉要先在那台電腦上按「允許」，之後 Bot 的指令碰得到那台電腦上的一切。
+- 推播預設改成「Important」，thread 回覆改為安靜送達；原本「All」的會變成「Important」，要全部響請重選「All」。
+- Cursor 不肯在沒信任過的資料夾啟動時，聊天會跳卡片問你；按「信任」才用 --trust 重啟並重送，之後不再問。
 - 「網路」頁也列出預設規則，改過的會寫出原本的預設。
 - 「+」→「相機」直接在訊息框拍照並附加到訊息。
-- 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
+- 沒送出的訊息點「再試一次」就重送；要刪除請長按。
 - 開過很多長對話後，App 佔用的記憶體大幅減少。
+- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
+- Gemini 回答較慢或語音服務忙線時也不再失敗。
+- 在另一台裝置改了備用 agent 後刪除或排序不再閃退；兩個 Bot 的對話互相打開時不再閃退。
+- 安裝或登入 agent 的終端機斷線後會持續重連，不再幾秒就放棄。
+- 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
+- agent 清單只列出有登入的 agent。
+- Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度、權限和結論，點了打開對話。
+- 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
+- 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
+- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
+- 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
+- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
+- A bot's settings have a Sandbox (Beta, off by default): it can change only the folders you pick, can't see your credentials, and its network can be limited to an allowlist. Outside apps' threads stay isolated unless you turn that off there.
+- A bot's Computer tab lists Other computers: let it use another computer in your network (files, shell, its screen) in the folders you pick, and see and stop what it runs there. A new thread can work in a folder on one.
+- Under Shell, a Sandbox switch, on by default; turning it off waits for Allow on that computer and lets the bot's commands reach everything there.
+- Notifications default to Important and thread replies arrive silently; All moves to Important, so pick All again to hear everything.
+- Cursor asks on a card before trusting a new folder.
 - Network lists the default rules.
 - + → Camera takes a photo in the message box.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - The app uses far less memory after you open many long chats.
+- Very long model lists load instead of timing out.
+- Slow or busy voice providers work.
+- Removing or reordering fallbacks changed on another device, or opening two bots' conversations from each other, no longer crashes.
+- Agent setup terminals reconnect instead of giving up.
+- Memory saves sentences that mention passwords, and past its size it saves with a reminder.
+- Agent lists show only agents with a login.
+- Talk between bots and threads shows as one capsule with its level and conclusion.
+- One conversation rounds limit replaces two.
+- Manage computers shows Computer use and Remote screen, and why one isn't ready.
+- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
+- Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
+- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 
 ## 2.64.3
 ### zh-Hant
@@ -27,17 +61,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會消失。
 - 同一個 routine 連續的執行不論相隔多久都合併成一行並顯示次數。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應。
-- 模型非常多的 agent（例如 Devin）也能載入模型清單，不再逾時。
-- Gemini 回答較慢或語音服務忙線時也不再失敗。
+- 圖片還在載入時點一下，也會打開全螢幕檢視。
 ### en-US
-- No limit of 3 fallbacks; reuse a login with another model.
-- Messages from other threads or apps name the sender; a thread that asks the chat leaves a "Message from" line.
+- No limit of 3 fallbacks; add a login again with a model not yet in the list.
+- Messages from other threads or apps show as quotes naming the sender.
 - Any thread but a plan thread can ask your other bots on this computer.
-- A bot moved to another agent drops its old sign-in card.
+- Moving a bot to another agent clears its old sign-in card and "Needs you" badge.
 - A routine's runs in a row share one counted line.
 - Stays responsive with many bots on long chats.
-- Very long model lists load instead of timing out.
-- Slow or busy voice providers work.
+- Tapping a picture while it loads opens it.
 
 ## 2.64.0
 ### zh-Hant

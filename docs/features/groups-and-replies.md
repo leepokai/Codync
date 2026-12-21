@@ -135,7 +135,8 @@ quotes itself.
 ## Two bots' conversations
 
 When one bot messages another ([bot collaboration](bot-collaboration.md)), the host opens a group of just the two: bot
-record `kind: "group"` with `conversation: {peer?: {id, name}}`, a field no other bot has. `members` is both bots, or
+record `kind: "group"` with `conversation` (`peer`, `level`, `threads`: [the wire](conversations.md#capsule)), a field no
+other bot has. A bot and its thread, and two threads, have one the same way. `members` is both sides, or
 only this computer's one when the other side is elsewhere (then `peer`, which authors its entries with `peer.id`).
 `name` is "A ⇄ B" with their current names; clients show it as is, and the user can't rename it or change its members.
 It isn't `hidden`; its unread doesn't count toward badge totals, its waiting cards do. It is never returned for
@@ -156,7 +157,7 @@ Deleting either bot deletes the conversation.
 ## Starting work from a group
 
 A member can hand what the room decided to its own work: its chat in the group has the box's tools of its own chat
-(`add_task` with `after`, `steer_task`, `tell_thread`, `recall_task`, `work_status`, `answer_thread`), the same path
+(`add_task` with `after`, `steer_task`, `tell_thread`, `recall_task`, `work_status`), the same path
 (`work::tools::admit`), all working on the bot's one box (`work::chat_owner`). Any of its chats may steer, write to or
 recall any task of the box.
 

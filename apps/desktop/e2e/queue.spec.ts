@@ -222,3 +222,36 @@ test('↑ right after a Stop brings the stopped message back with the one it dro
     await browser.close()
   }
 })
+
+test('a Stop right behind a message stops it, and one sent after the Stop is answered', async () => {
+  const { browser, page } = await attach()
+  const name = `Stop crossing e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const bot = await steerBot(page, name, 2)
+    botId = bot.id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const transcript = page.locator('.transcript')
+    const answers = transcript.locator('.message.agent', { hasText: 'Done' })
+    const userStatus = async (text: string) =>
+      (await api<History>(page, 'history', { botId })).entries.find((e) => e.kind === 'user' && e.data.text === text)?.data.status
+
+    // The Stop goes out the moment the computer has the message: mostly before its agent does.
+    await typeMessage(page, 'stop this one')
+    await expect.poll(() => userStatus('stop this one'), { intervals: [1] }).toBeDefined()
+    await api(page, 'stop', { botId })
+    await typeMessage(page, 'answer this one')
+
+    // The first answer is to the second message: the stopped one, run to its end, would still hold that one in the queue.
+    await expect(answers).toHaveCount(1)
+    expect(await userStatus('answer this one')).toBe('sent')
+    // Never handed to the agent, or its turn cut short.
+    await expect(transcript).toContainText(/Not sent — stopped|Stopped\./)
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await browser.close()
+  }
+})

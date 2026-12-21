@@ -14,9 +14,10 @@ mod tests;
 mod tools;
 
 pub(crate) use platform::process_start;
-pub use run::{remove, restart, stop};
+pub use run::{reenter_sandbox, remove, restart, stop};
 pub use scan::scan_loop;
 pub use tools::{BRIEF, START, TOOLS, call, tools};
+pub(crate) use tools::{check as check_start, execute as execute_start};
 
 use crate::LockExt;
 use crate::analytics::{self, Event};
@@ -211,8 +212,12 @@ pub struct DevServers {
     detected: Mutex<HashMap<String, Vec<Detected>>>,
     /// By the bot or thread whose agent it is; in one order from scan to scan, so a list several agents share is too.
     agents: Mutex<BTreeMap<String, Agent>>,
+    /// Held while a bot's servers start again in its changed sandbox.
+    reentering: tokio::sync::Mutex<()>,
     /// Wakes the port scan for a server that just started.
     wake: Notify,
+    /// Set once the saved servers are read back at start (`scan::resume`): what an action checks waits for it.
+    restored: watch::Sender<bool>,
 }
 
 impl DevServers {
@@ -298,6 +303,11 @@ impl DevServers {
         if tokio::time::timeout(STOP_WAIT, futures::future::join_all(waits)).await.is_err() {
             tracing::warn!("some dev servers didn't stop in time");
         }
+    }
+
+    /// Once the saved servers are read back at start: before, [`Self::same`] would miss one still saved.
+    pub(crate) async fn restored(&self) {
+        let _ = self.restored.subscribe().wait_for(|done| *done).await;
     }
 
     fn same(&self, bot: &str, folder: &str, command: &str) -> Option<String> {

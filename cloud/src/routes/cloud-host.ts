@@ -13,8 +13,9 @@ import { ApiError, body, host, type Ctx } from "./common";
 /**
  * `POST /v1/host/sleep {wakeAt, analytics}` (Sig(host)): an idle cloud computer asks to be stopped. Answers
  * `{update}` without stopping it when a newer release suits every device of the account (installed now, so a
- * wake never lands on a restart); refused with `conflict` while a device is connected to its relay; otherwise
- * the relay wakes it at `wakeAt` or when needed. `analytics`: whether its owner shares usage analytics (`analytics.ts`).
+ * wake never lands on a restart), unless it is the release `declineUpdate` names; refused with `conflict` while a
+ * device is connected to its relay; otherwise the relay wakes it at `wakeAt` or when needed. `analytics`: whether
+ * its owner shares usage analytics (`analytics.ts`).
  */
 export async function hostSleep(c: Ctx) {
   const comp = await host(c);
@@ -25,8 +26,11 @@ export async function hostSleep(c: Ctx) {
   if (wakeAt !== null && (typeof wakeAt !== "number" || !Number.isSafeInteger(wakeAt))) throw new ApiError("badRequest", "Invalid wakeAt");
   const row = await machineFor(c.env, comp.id);
   if (!row) throw new ApiError("notFound");
+  // `declineUpdate`: the release the host failed to install after the last answer named it; it sleeps instead
+  // of going back to the same failing install every few minutes, and tries it again after its next wake.
+  const declined = typeof b.declineUpdate === "string" ? b.declineUpdate : null;
   const update = await softUpdate(c.env, comp, c.now);
-  if (update) return { update };
+  if (update && update.version !== declined) return { update };
   const relay = (path: string, payload: unknown) =>
     c.env.RELAY.get(c.env.RELAY.idFromName(comp.id)).fetch(`https://do/internal/${path}`, {
       method: "POST",

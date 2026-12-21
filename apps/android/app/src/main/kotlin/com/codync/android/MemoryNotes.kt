@@ -89,7 +89,7 @@ private fun noteMenu(file: MemoryFile, ask: (NoteAction) -> Unit) = listOf(
     Column(modifier.fillMaxWidth().padding(start = (note.depth * 18 + 18).dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(note.name, style = Type.body, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         note.file.description?.let { Text(it, style = Type.footnote, color = Palette.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        if (note.file.tokens > cap) Text(tr("{tokens} tokens, over the {cap} cap").replace("{tokens}", "${note.file.tokens}").replace("{cap}", "$cap"),
+        if (note.file.tokens > cap) Text(tr("{tokens} tokens, over the recommended {cap}").replace("{tokens}", "${note.file.tokens}").replace("{cap}", "$cap"),
             style = Type.caption, color = Palette.attention)
     }
 }

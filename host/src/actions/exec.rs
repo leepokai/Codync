@@ -1,0 +1,83 @@
+//! What each kind of action does once allowed, from its payload alone: the handler that asked may be gone with its
+//! host.
+
+use crate::hub::Hub;
+use anyhow::Result;
+use serde_json::Value;
+use std::sync::Arc;
+
+/// A kind of action (the row's `kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    DevServer,
+    CreateBot,
+    UpdateBot,
+    SaveWorkflow,
+    CreateWorkflow,
+    RunWorkflow,
+    /// Another computer's bot asked for a grant here (`remote_work::requests`).
+    RemoteGrant,
+}
+
+const ALL: [Kind; 7] = [
+    Kind::DevServer,
+    Kind::CreateBot,
+    Kind::UpdateBot,
+    Kind::SaveWorkflow,
+    Kind::CreateWorkflow,
+    Kind::RunWorkflow,
+    Kind::RemoteGrant,
+];
+
+impl Kind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DevServer => "devServer",
+            Self::CreateBot => "createBot",
+            Self::UpdateBot => "updateBot",
+            Self::SaveWorkflow => "saveWorkflow",
+            Self::CreateWorkflow => "createWorkflow",
+            Self::RunWorkflow => "runWorkflow",
+            Self::RemoteGrant => "remoteGrant",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        ALL.into_iter().find(|kind| kind.as_str() == text)
+    }
+}
+
+/// Waits, at host start, for what `kind` reads to be loaded: an approved start mustn't miss a server the last host
+/// saved, which the dev servers read back in the background (`dev_servers::scan_loop`).
+pub(super) async fn loaded(hub: &Hub, kind: Kind) {
+    if kind == Kind::DevServer {
+        hub.dev_servers.restored().await;
+    }
+}
+
+/// Does `kind` with `payload` (`carded`: the user allowed it on a card).
+pub(super) async fn run(hub: &Arc<Hub>, kind: Kind, payload: &Value, carded: bool) -> Result<Value> {
+    match kind {
+        Kind::DevServer => crate::dev_servers::execute_start(hub, payload, carded).await,
+        Kind::CreateBot => crate::chat::manage::execute_create(hub, payload).await,
+        Kind::UpdateBot => crate::chat::manage::execute_update(hub, payload).await,
+        Kind::SaveWorkflow | Kind::CreateWorkflow | Kind::RunWorkflow => {
+            crate::workflows::execute_action(hub, kind, payload)
+        }
+        Kind::RemoteGrant => crate::remote_work::requests::execute(hub, payload),
+    }
+}
+
+/// A host found `kind` executing when the last one stopped: what it did, where that can be told by its key; none
+/// where it can't (decision 3: it fails, never runs again by itself).
+pub(super) async fn check(hub: &Arc<Hub>, kind: Kind, payload: &Value) -> Option<Result<Value>> {
+    match kind {
+        Kind::DevServer => crate::dev_servers::check_start(hub, payload).await,
+        Kind::CreateBot => crate::chat::manage::check_create(hub, payload),
+        // A run's request key makes starting it again the same run.
+        Kind::RunWorkflow => Some(crate::workflows::execute_action(hub, kind, payload)),
+        // Setting a grant again sets the same grant.
+        Kind::RemoteGrant => Some(crate::remote_work::requests::execute(hub, payload)),
+        Kind::UpdateBot | Kind::SaveWorkflow | Kind::CreateWorkflow => None,
+    }
+}

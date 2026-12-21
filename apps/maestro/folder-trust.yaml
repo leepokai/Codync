@@ -1,0 +1,50 @@
+# Cursor refuses a folder it never trusted; the chat asks on a card holding the message (docs/features/folder-trust.md):
+# Not now says Not trusted and the bot stops with a notice, the next message asks again, and Trust answers the held
+# message. The Cursor bots and the stand-in cursor-agent come from `folder-trust-setup.mjs`, which tools/maestro-run.mjs
+# starts on the computer before the run (one bot for each phone) and stops after it. The desktop's half is
+# apps/desktop/e2e/folder-trust.spec.ts. The phone must already be signed in or paired with the host (a worktree's
+# sandbox run with `--cdp`, docs/guides/dev-app.md#worktree-sandboxes), with the app in English; run it apart from
+# `welcome`, whose clearState undoes the pairing:
+#   node tools/maestro-run.mjs --flows folder-trust.yaml
+# maestro-run: setup folder-trust-setup.mjs
+appId: com.pokai.Codync.ios.dev
+tags:
+  - folder-trust
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
+      - tapOn: "Trust ios"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.pokai.Codync.android.dev
+      - tapOn: "Trust android"
+- extendedWaitUntil:
+    visible: "Not now"
+    timeout: 30000
+- tapOn: "Not now"
+- extendedWaitUntil:
+    visible: "Not trusted"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*didn't trust this folder.*"
+    timeout: 15000
+- tapOn: "Ask .*"
+- inputText: "Again"
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Trust"
+    timeout: 30000
+- tapOn: "Trust"
+- extendedWaitUntil:
+    visible: "cursor answered"
+    timeout: 30000
+- assertVisible: "Trusted"

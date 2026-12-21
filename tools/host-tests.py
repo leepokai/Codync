@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Run the host tests of what a branch changed, before each push (docs/guides/pr-loops.md#host-tests-before-each-push).
+
+python3 tools/host-tests.py [--dir WORKTREE] [--base REF] [--print]
+python3 tools/host-tests.py [--dir WORKTREE] --check SHA [--base REF]
+
+The full host suite (`codync-host / test`, about 24 minutes on each OS) runs in CI only on a pull request's final run,
+so during its review rounds this is what checks the host: `cargo nextest` on the crates and modules the branch changed
+since `git merge-base <base> HEAD` (committed and uncommitted), as CI runs it (`--profile ci`, in a home of its own).
+A crate under host/crates runs whole; a top-level module of the host (`host/src/chat/...`, `host/src/hub.rs`) runs its
+unit tests (`chat::`, `hub::`); a test file under host/tests runs that binary; anything else under host/ (Cargo.toml,
+main.rs, the shared test code, vendor/) runs the whole workspace. A pass on a clean host/ is recorded in the git folder by
+its host/ tree, and the pre-push hook (tools/push-guard.py) refuses to push a commit that changes host/ whose host/
+tree has no record: --check SHA exits 0 when it has one or SHA changes nothing under host/, 1 when it needs a run.
+"""
+
+import argparse
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+# The checkout whose branch is tested: the working directory's (or --dir's), never this script's own, which may be the
+# main checkout's copy run against another worktree.
+ROOT = pathlib.Path.cwd()
+HOST = "codync-host"
+# Changes that reach every test: the manifests, the entry point, the shared test code, vendored crates, nextest's config.
+EVERYTHING = re.compile(r"^host/(Cargo\.(toml|lock)|build\.rs|rust-toolchain\.toml|src/main\.rs|tests/common/|vendor/|\.config/)")
+
+
+def git(*args):
+    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+
+
+# A line a version bump changes in a manifest or the lockfile (tools/bump-version.py): nothing to test.
+VERSION_LINE = re.compile(r'^[+-]version = "[^"]*"$')
+
+
+def changed(base, head=None):
+    """The host/ paths changed since the fork point: up to `head`, or HEAD with the uncommitted and untracked files. A
+    Cargo.toml or Cargo.lock whose diff only bumps versions isn't one."""
+    fork = git("merge-base", base, head or "HEAD").strip()
+    span = [fork, head] if head else [fork]
+    paths = git("diff", "--name-only", *span, "--", "host").splitlines()
+    if not head:
+        paths += git("ls-files", "--others", "--exclude-standard", "--", "host").splitlines()
+    return sorted({p for p in paths if p and not version_only(p, span)})
+
+
+def version_only(path, span):
+    """Whether the diff of a manifest or the lockfile changes only `version = "…"` lines."""
+    if pathlib.PurePosixPath(path).name not in ("Cargo.toml", "Cargo.lock"):
+        return False
+    lines = [l for l in git("diff", "-U0", *span, "--", path).splitlines()
+             if l[:1] in "+-" and not l.startswith(("+++", "---"))]
+    return bool(lines) and all(VERSION_LINE.match(l) for l in lines)
+
+
+def crate(directory):
+    """The package name of host/crates/<directory>."""
+    manifest = ROOT / "host" / "crates" / directory / "Cargo.toml"
+    found = re.search(r'^name\s*=\s*"([^"]+)"', manifest.read_text(), re.M) if manifest.exists() else None
+    return found[1] if found else None
+
+
+def filterset(paths):
+    """A nextest filterset for the tests of `paths` (all under host/), None for the whole workspace."""
+    parts = set()
+    for path in paths:
+        if EVERYTHING.match(path):
+            return None
+        if m := re.match(r"^host/crates/([^/]+)/", path):
+            name = crate(m[1])
+            if name is None:
+                return None
+            parts.add(f"package({name})")
+        elif m := re.match(r"^host/src/([^/.]+)(/|\.rs$)", path):
+            parts.add(f"(package({HOST}) & test(/^{m[1]}::/))")
+        elif m := re.match(r"^host/tests/([^/]+)\.rs$", path):
+            parts.add(f"binary_id({HOST}::{m[1]})")
+        elif path.startswith("host/"):
+            return None
+    return " | ".join(sorted(parts))
+
+
+def command(paths):
+    """The command that runs `paths`' tests, or None when nothing under host/ changed."""
+    if not paths:
+        return None
+    expr = filterset(paths)
+    run = ["node", "../tools/temp-home.mjs", "cargo", "nextest", "run", "--workspace", "--profile", "ci"]
+    # A changed module with no test of its own (host/src/local_api.rs) matches nothing, which nextest fails by default
+    # (exit 4): it still builds, and passes.
+    return run if expr is None else [*run, "-E", expr, "--no-tests=pass"]
+
+
+def stamp_file():
+    return pathlib.Path(git("rev-parse", "--path-format=absolute", "--git-dir").strip()) / "codync-host-tests"
+
+
+def tree(sha):
+    """The hash of `sha`'s host/ tree: a pass holds for every commit with the same host/, whatever else changed."""
+    return git("rev-parse", f"{sha}:host").strip()
+
+
+def passed(sha):
+    path = stamp_file()
+    return path.exists() and tree(sha) in path.read_text().split()
+
+
+def record(sha):
+    path = stamp_file()
+    trees = path.read_text().split() if path.exists() else []
+    path.write_text("\n".join([*trees[-19:], tree(sha)]) + "\n")
+
+
+def check(sha, base):
+    """0 when `sha` may be pushed: it changes nothing under host/, or its host tests passed here."""
+    return 0 if not changed(base, sha) or passed(sha) else 1
+
+
+def toplevel(path):
+    """The top of the git checkout holding path; exits when there is none."""
+    r = subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=path, capture_output=True, text=True)
+    if r.returncode != 0:
+        sys.exit(f"host-tests: {path} is not inside a git checkout")
+    return pathlib.Path(r.stdout.strip())
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--dir", type=pathlib.Path, default=pathlib.Path.cwd(), help="the worktree (default: here)")
+    p.add_argument("--base", default="origin/dev")
+    p.add_argument("--print", action="store_true", help="print the command, run nothing")
+    p.add_argument("--check", metavar="SHA")
+    a = p.parse_args()
+    global ROOT
+    ROOT = toplevel(a.dir)
+    if a.check:
+        sys.exit(check(a.check, a.base))
+    cmd = command(changed(a.base))
+    if cmd is None:
+        print("host-tests: nothing under host/ changed")
+        return
+    print("host-tests: " + " ".join(cmd), flush=True)
+    if a.print:
+        return
+    if not shutil.which("cargo-nextest") and subprocess.run(["cargo", "nextest", "--version"], capture_output=True).returncode:
+        sys.exit("host-tests: cargo-nextest is missing: cargo install cargo-nextest --locked")
+    code = subprocess.run(cmd, cwd=ROOT / "host").returncode
+    if code:
+        sys.exit(code)
+    head = git("rev-parse", "HEAD").strip()
+    if git("status", "--porcelain", "--", "host"):
+        print("host-tests: passed, but host/ has uncommitted changes: commit them and run this again to record it")
+        return
+    record(head)
+    print(f"host-tests: passed on {head[:7]}; recorded for the pre-push hook")
+
+
+if __name__ == "__main__":
+    main()

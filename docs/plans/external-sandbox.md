@@ -2,7 +2,7 @@
 
 **Status: planned**, not built: the outside-source part of the [Codync sandbox plan](codync-sandbox.md), and the
 boundary [trust domains](trust-domains.md) stand on. Its decisions, decided and open, are in that plan's
-[decided](codync-sandbox.md#decided) list and [open decisions](codync-sandbox.md#open-decisions) (D9, D10, D12 to
+[decided](codync-sandbox.md#decided) list and [open decisions](codync-sandbox.md#open-decisions) (D10, D12 to
 D34); what is built is in [Codync sandbox](../features/codync-sandbox.md).
 
 **Changed 2026-12-17 (the maintainer): the Codync sandbox is off by default for every bot and every thread, outside
@@ -10,7 +10,8 @@ apps' and other outside sources' threads included** ("統一我的 sandbox 不�
 [decided 10](codync-sandbox.md#decided)). It reverses the owner's first direction (2026-12-15), that a thread an
 outside app opens almost certainly runs in the sandbox, on by default. The setting is one field per bot, Off / Codync
 sandbox / the agent's own sandbox ([decided 9](codync-sandbox.md#decided)). This page describes how an outside
-source's turn runs where the user turned the Codync sandbox on. Still open: whether shipped #1036 stays (D9), how
+source's turn runs where the user turned the Codync sandbox on. Decided on 2026-12-20: #1036 stays, as
+a per-bot setting that is on by default and can be turned off ([decided 13](codync-sandbox.md#decided)). Still open: how
 this page's Sandboxed / Not isolated / Off choices fit the one field (D12), and the rule that an outside source may
 ask nothing (Allow) only on a bot with some sandbox on (D10).
 
@@ -40,7 +41,7 @@ Example: app X is at Allow on bot A. Its thread runs in Bypass and asks nothing.
 
 | Setting | Default | Example |
 |---|---|---|
-| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Was Sandboxed. Since 2026-12-17 the Codync sandbox is off by default ([decided 10](codync-sandbox.md#decided)); that isn't this row's **Off**, the gate that refuses outside sources. Which of the three choices the new default maps to is open (D12, with D9) | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
+| **Outside sources** (one choice of three): **Sandboxed**, **Not isolated**, **Off** | Was Sandboxed. Since 2026-12-17 the Codync sandbox is off by default ([decided 10](codync-sandbox.md#decided)); that isn't this row's **Off**, the gate that refuses outside sources. Which of the three choices the new default maps to is open (D12) | Off: app X can no longer make this bot act, only list and read. Not isolated: app X's threads run as today, outside the sandbox |
 | **Also on this computer** (outside only / everything) | outside only | everything: your own chat and threads may change only the listed folders too |
 | **Writable folders** | the bot's project and its own folder (listed, not removable); more can be added | add `~/notes` so the bot can keep notes |
 | Locked (not settable) | git hooks and config, agent settings, editor tasks, login items; for an outside turn also the bot's memory and instruction files | an app's thread can't change `.git/hooks/pre-commit` or the bot's `MEMORY.md` |
@@ -67,7 +68,7 @@ Cases:
 - **Unsupported computer, or an agent with gaps** (Hermes, Cline, Devin, Amp, Junie, Cortex): the switch is locked
   with its reason and the bot takes no outside work. The caller gets the reason ("bot A's agent (Hermes) can't run in
   the sandbox"). A fallback chain skips such an agent for an outside turn. Cursor and custom-command agents are
-  unverified, not gaps: allowed, listed under "partial". This would replace #1036's "Auto falls back to Ask" (D9).
+  unverified, not gaps: allowed, listed under "partial". This would replace #1036's "Auto falls back to Ask", which stays for now ([decided 13](codync-sandbox.md#decided)).
 - **A turn from `message_bot`**: the conversation has its own actor, process and session, so it can run sandboxed
   while the bot's own chat doesn't. `Profile::of_in` knows only threads today and needs the conversation case.
   Because the domain decides, a ceiling that moves from Ask to Allow mid-conversation needs no restart. Your own
@@ -318,5 +319,5 @@ and the probe's state in `hello`. Never paths.
 
 ## Open decisions
 
-In the plan's one list: [open decisions](codync-sandbox.md#open-decisions), "Outside sources" (D12 to D34), with D9
-(#1036) and D10 (no-ask needs a sandbox).
+In the plan's one list: [open decisions](codync-sandbox.md#open-decisions), "Outside sources" (D12 to D34), with
+D10 (no-ask needs a sandbox).

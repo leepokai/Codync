@@ -189,7 +189,8 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
   region, `plan`, key prompt, how to make the key: `setup.steps` on its page, the last one "Copy the key and paste it
   below.", and `setup.commands`; its free plan (`offer`) if any; every `plan`, step, `label` and `detail` sentence added
   to every language catalog) and its base URL override for tests in `sendWith`. No migration: no CHECK
-  names providers. `cloud/machines/test/` holds each driver's request and answer tests.
+  names providers. `cloud/machines/test/` holds each driver's request and answer tests. A provider that asks to be added
+  is asked whether it can provide a test key ([cloud computer providers](../guides/issue-pr-review.md#cloud-computer-providers)).
 
 ### What Codync can still do
 
@@ -367,7 +368,10 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
   was back online on the new version **4.6 s** later. A sleeping computer wakes for the app's connection first.
 - When (the regular soft update): when the host is idle and asks to sleep, `POST /v1/host/sleep` answers
   `{update}` instead of stopping it; the host installs, restarts, and sleeps after its next idle period, so a wake
-  never lands on a restart. Cloud hosts have their own automatic updater turned off (the `cloud_managed` mark
+  never lands on a restart. A host still on its old version when the cloud names the same release again (that
+  install failed) sends `declineUpdate` with it and sleeps instead, trying again after its next wake: before
+  2.65.0 one computer asked every 10 minutes for 17 days and never slept (`cloud_sleep_asked` `outcome: declined`).
+  Cloud hosts have their own automatic updater turned off (the `cloud_managed` mark
   from the claim ticket).
 - Rollout: internal accounts first, then batches; a host that isn't `relay ready` within a few minutes of updating
   stops the rollout. (Not built yet: every cloud computer takes its target when it next sleeps.)

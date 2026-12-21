@@ -4,6 +4,7 @@
 use rusqlite::Connection;
 
 use super::{Layer, Merge, Message, MoveOut, Plan, Snapshot, message, notes, organize};
+use crate::check::{Refusal, Warning};
 use crate::files::{self, Fact, MAIN};
 use crate::store::{self, fingerprint};
 
@@ -131,7 +132,7 @@ fn main_edit(
             added.push(line(text, fact.message.clone(), Some(fact.clone())));
         }
     }
-    let passes = |lines: &[String]| files::check_change(bot, MAIN, before, &joined(lines), false, true).is_ok();
+    let passes = |lines: &[String]| held(files::check_change(bot, MAIN, before, &joined(lines), true)).is_ok();
     for merge in plan.merge.iter().filter(|m| m.shared == layer.shared) {
         if store::forgotten(conn, bot, &merge.text)? {
             rejected.push(format!("merge into \"{}\": the user had it forgotten", merge.text));
@@ -180,8 +181,8 @@ fn main_edit(
             continue;
         }
         if !add_line(&mut lines, layer.shared, &add.topic, text, passes) {
-            let refusal = files::check_change(bot, MAIN, before, &joined(&with(&lines, text)), false, true).err();
-            rejected.push(format!("add \"{text}\": {}", refusal.map_or("no room", crate::check::Refusal::message)));
+            let why = held(files::check_change(bot, MAIN, before, &joined(&with(&lines, text)), true)).err();
+            rejected.push(format!("add \"{text}\": {}", why.unwrap_or("no room")));
             continue;
         }
         added.push(line(text, source.map(|m| m.id.clone()), None));
@@ -190,8 +191,8 @@ fn main_edit(
         return Ok(None);
     }
     let after = joined(&lines);
-    if let Err(refusal) = files::check_change(bot, MAIN, before, &after, false, true) {
-        rejected.push(format!("{MAIN}: {refusal}"));
+    if let Err(why) = held(files::check_change(bot, MAIN, before, &after, true)) {
+        rejected.push(format!("{MAIN}: {why}"));
         return Ok(None);
     }
     Ok(Some(Edits {
@@ -306,4 +307,19 @@ pub(super) fn joined(lines: &[String]) -> String {
 /// A mark on a line a time review wrote, which the review leaves alone afterwards.
 fn reviewed_mark(line: &str) -> String {
     format!("reviewed:{}", fingerprint(line))
+}
+
+/// A dreaming change as the checks take it: dreaming keeps memory within the sizes a bot is only warned about, as it
+/// is what tidies it, so a warning holds its change back like a refusal.
+pub(super) fn held(checked: Result<Vec<Warning>, Refusal>) -> Result<(), &'static str> {
+    match checked {
+        Err(refusal) => Err(refusal.message()),
+        Ok(warnings) => match warnings.first() {
+            None => Ok(()),
+            Some(Warning::Full) => Err("no room"),
+            Some(Warning::LongLine) => Err("a line too long for MEMORY.md"),
+            Some(Warning::LongNote) => Err("the note is full: start another in its folder"),
+            Some(Warning::NoDescription) => Err("the note has no description"),
+        },
+    }
 }

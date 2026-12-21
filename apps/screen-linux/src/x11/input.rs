@@ -3,9 +3,11 @@
 
 use super::X11;
 use super::keymap::{Bound, Keymap, Stroke};
-use crate::backend::Display;
-use crate::input::{Button, DRAG_STEP, Event, Point, Press, ScrollUnit, char_keysym, drag_path};
+use crate::control::Display;
 use anyhow::{Context, Result};
+use codync_computer::input::{
+    Button, DRAG_STEP, Event, Point, Press, ScrollUnit, char_keysym, drag_path,
+};
 use std::sync::PoisonError;
 use std::time::Instant;
 use x11rb::connection::Connection;

@@ -5,7 +5,7 @@ import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { Text } from '../../components/Text'
 import { fill } from '@shared/fill'
 import { useModel } from '../../lib/observable'
-import { screenAvailable, screenNotice } from '../../lib/screen-state'
+import { screenAvailable, screenHolder, screenNotice } from '../../lib/screen-state'
 import { useTr } from '../../lib/use-language'
 import { useScreenViewed } from '../../store/analytics'
 import type { BotStore } from '../../store/bot-store'
@@ -73,8 +73,8 @@ export function ScreenViewer({ store, watching }: { store: BotStore; watching: s
   useVideo(video, session)
   useViewSize(stage, session)
 
-  const agent = screen?.agentBot ? store.bots.get(screen.agentBot) : null
-  const subtitle = agent && !interactive ? fill(tr('{name} is using the computer'), { name: agent.name }) : undefined
+  const holder = screenHolder(screen ?? null, (id) => store.bots.get(id)?.name)
+  const subtitle = holder && !interactive ? fill(tr('{name} is using the computer'), { name: holder }) : undefined
   const displays = screen?.displays ?? []
   const trailing = session ? (
     <>

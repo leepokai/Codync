@@ -97,7 +97,7 @@ The routine scheduler's one-second tick (`routines/runner.rs`) hands each due fo
 - **Restart mid-turn:** on macOS and Linux, a host that stops normally leaves the turn running in its agent, and the
   next host carries it on in the same agent ([agents that outlive a host restart](../architecture/agent-shim.md)).
   After a crash, or when it can't be carried on, it is resumed, since the follow-up is already gone, and as the follow-up it is: the running
-  turn's mark (`turn.inflight`, `agent/bot/inflight.rs`) says so and keeps its place in the chain, the resume
+  turn's row (`Inflight`, `Durable` kind `turn`, `agent/bot/inflight.rs`) says so and keeps its place in the chain, the resume
   prompt allows `(pass)` again, a pass still alerts no one, `turn_finished` still reports `follow_up`, and a
   follow-up set after the restart continues the chain, so a restart never resets the limit on a watch.
 - **The state can't be saved** (the disk is full, SQLite is busy) when its turn begins or Stop drops it: the

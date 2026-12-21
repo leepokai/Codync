@@ -25,7 +25,6 @@ import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
-import { ThreadAskRow } from './ThreadAskRow'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
@@ -52,7 +51,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
   onReply?: (quote: ReplyQuote) => void
   /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
   onRewind?: (entry: Entry) => void
-  /** Opens a bot's Agent settings (a failure notice's "Add a fallback"). */
+  /** Opens a bot's Agent settings (a failure notice's "Add a fallback" or "Open Sandbox settings"). */
   openAgent?: (botId: string) => void
   /** Opens an artifact card's artifact over the chat. */
   openArtifact?: (artifactId: string) => void
@@ -81,14 +80,13 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'permission':
       return (
         <VStack gap={4} className="chat-row group-start">
-          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} /> : null}
+          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
-      if (entry.kind === 'notice' && entry.data.threadAsk) return <div className="chat-row notice"><ThreadAskRow entry={entry} /></div>
       if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {
@@ -97,7 +95,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
       }
       if (entry.data.resend) return <div className="chat-row notice"><ResendNotice entry={entry} resend={entry.data.resend} /></div>
       if (entry.data.modelFallback) return <div className="chat-row notice"><ModelFallbackNotice change={entry.data.modelFallback} /></div>
-      return <div className="chat-row notice"><NoticeRow entry={entry} addFallback={entry.data.addFallback && openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
+      return <div className="chat-row notice"><NoticeRow entry={entry} openSettings={openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
   }
 })
 
@@ -123,14 +121,14 @@ function LiveDecision({ entry }: { entry: Entry }) {
 }
 
 /** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
- * conversation between bots, the thread of theirs that asked (`from`). */
+ * conversation, the thread of theirs that wrote it (`from`), which isn't a bot of its own. */
 export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
   const store = useStore()
-  const bot = botId ? store.bots.get(botId) : undefined
+  const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
   return (
     <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
+      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(bot?.id ?? botId, name)}</Text>
       {from ? <AskingThread from={from} /> : null}
     </HStack>
   )
@@ -313,7 +311,7 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
   )
 }
 
-export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: () => void }) {
+export function NoticeRow({ entry, openSettings }: { entry: Entry; openSettings?: () => void }) {
   const tr = useTr()
   const text = tr(entry.data.text ?? '')
   if (entry.data.callSeconds !== undefined) {
@@ -332,7 +330,8 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
           <VStack gap={10} align="flex-start">
             <Text size="footnote" tone="text" className="selectable">{text}</Text>
             <ThreadLine entry={entry} />
-            {addFallback ? <Button kind="secondary" onClick={addFallback}>{tr('Add a fallback')}</Button> : null}
+            {openSettings && entry.data.addFallback ? <Button kind="secondary" onClick={openSettings}>{tr('Add a fallback')}</Button> : null}
+            {openSettings && entry.data.sandboxSettings ? <Button kind="secondary" onClick={openSettings}>{tr('Open Sandbox settings')}</Button> : null}
           </VStack>
         </HStack>
       )

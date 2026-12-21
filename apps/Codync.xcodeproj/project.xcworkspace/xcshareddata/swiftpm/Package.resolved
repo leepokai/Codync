@@ -1,5 +1,5 @@
 {
-  "originHash" : "8ea1e27376e4e82f4ad0f6fad3f83463d611a209beee7a260b8164bff3257702",
+  "originHash" : "da80dea0c8de4a3c61a709d14c36eb0dbec88c8c33a4fe78162322cb76524ab7",
   "pins" : [
     {
       "identity" : "clerk-ios",
@@ -51,8 +51,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/stasel/WebRTC.git",
       "state" : {
-        "revision" : "4266157cd08f92115de885ab12d87196a8db87e1",
-        "version" : "153.0.0"
+        "revision" : "bd2581ba9b7303ce058fc29bf8b387736991a930",
+        "version" : "159.0.0"
       }
     }
   ],

@@ -50,6 +50,8 @@ mod rebase;
 mod recall;
 mod rewind;
 mod session;
+mod side_turn;
+pub(crate) use side_turn::{Delivery, SideTurn};
 mod sign_in;
 mod start_failure;
 mod steer;
@@ -450,12 +452,13 @@ struct Actor {
     #[handoff(derived = "their kv rows, read on first use")]
     run_sessions: HashMap<String, String>,
     /// Where the current (or last) turn talks; entries go there.
-    #[handoff(derived = "the bot's own chat, the only one a turn resumes in")]
+    #[handoff(derived = "the kept side's conversation, otherwise the bot's own chat")]
     lane: Lane,
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    #[handoff(live = "a room turn ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
+    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
+    #[handoff(durable)]
     active_group: Option<GroupTurn>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
@@ -835,7 +838,10 @@ impl Actor {
         // A side session is held from the start, between its turns too (what its agent asks outside a turn).
         self.hold_turn();
         self.reopen_card();
-        if let Some(lane) = interrupted {
+        if let Some(record) = kept.as_ref().filter(|k| k.side.is_some()) {
+            self.hub.adoptions.wait_for_requests().await;
+            self.take_side(record, &done_tx).await;
+        } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
             self.take_idle(kept).await;

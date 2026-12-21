@@ -308,14 +308,13 @@ The bitter lesson pass over what the host enforces on agents today, beyond level
 
 ## Restart and the handoff
 
-- The level is read from the rules at each turn, so a restarted host needs nothing kept about it.
-- Until [host handoff](../plans/host-handoff-state.md) phase 3 lands, a request whose turn was running at the restart still ends
-  failed (decided 2026-12-18, option A), and a side session's turn is not resumed (`resumes()` is false for group
-  turns, `queue.rs:793`).
-- **Phase 3 (task afe912dd)**: a side session's hold is *derived* (the rules, read again), never durable turn state, so
-  its turn row (`turn: {started, follow_up, origin}`) needs no level slot and `Inflight`'s `hold` / `own_row` / `away`
-  go for side sessions. It only has to let `resumes()` take side-session turns. No per-turn hold is left for
-  conversations, so ceilings' persistence (phase 4) keeps only threads' and apps' own levels.
+- A local `message_bot` request or reply running in a [shim](../architecture/agent-shim.md) can stay in the same
+  session across a host crash or restart. The new host rebuilds the sender's wait before it reads the agent's answer.
+  It checks the current rule and conversation floor against the running turn's hold. A mismatch stops the old
+  agent. Each new turn still reads its own level from the rules.
+- Without a usable shim (including on Windows), a running request still fails unless it waits on tasks or reports.
+  Queued requests and replies awaiting delivery use the existing restart queue. Other room turns and waits for a
+  remote host are outside this handoff.
 - An unsettled conversation's conclusion is written when it settles after the restart; one already handed on is not
   handed on again (`settled` rev on the side session's row).
 

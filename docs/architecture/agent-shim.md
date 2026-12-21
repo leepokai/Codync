@@ -154,6 +154,11 @@ resumes in a new sandboxed start. Nor does it take over a turn this computer's o
 agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
+- **Local conversation turns** (`agent/bot/side_turn.rs`): a local `message_bot` request or reply keeps its delivery,
+  conversation, hops, read position, start and hold in the actor row only. A host starts these side actors by id,
+  then `team::restart` restores the requests they took and skips replies they already read. Only then can a side
+  replay agent output. Its rule and floor must still give it the same hold. Otherwise the agent stops before
+  the request fails or an undelivered reply goes back to the queue. No ordinary chat resume prompt goes to a side.
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the

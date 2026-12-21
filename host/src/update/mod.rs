@@ -327,6 +327,21 @@ pub fn spawn_worker(port: u16, force: bool, target: Option<&str>) -> Result<()> 
     Ok(())
 }
 
+/// Whether an update is starting or installing now: its worker holds the lock, or was just scheduled.
+pub fn running() -> bool {
+    let guard = lock();
+    lock_contended(&guard) || read::<State>("update-state.json").is_ok_and(|state| awaiting_worker(&state))
+}
+
+// An inaccessible file prevents a worker from starting. Only contention indicates a live worker.
+fn lock_contended(result: &Result<std::fs::File>) -> bool {
+    result.as_ref().is_err_and(|error| {
+        error
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.raw_os_error() == fs2::lock_contended_error().raw_os_error())
+    })
+}
+
 fn awaiting_worker(state: &State) -> bool {
     state.phase == "scheduled" && state.checked_at.is_some_and(|at| crate::store::now_ms().saturating_sub(at) < 60_000)
 }

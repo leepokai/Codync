@@ -206,3 +206,11 @@ fn app_requests_and_polls_count_only_while_recent() {
         assert_eq!(recent(0, at, ttl), None, "never asked, never polled");
     }
 }
+
+#[test]
+fn an_inaccessible_update_lock_does_not_keep_a_cloud_computer_awake() {
+    let blocked = anyhow::Error::from(fs2::lock_contended_error()).context("busy");
+    assert!(super::lock_contended(&Err(blocked)));
+    let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    assert!(!super::lock_contended(&Err(denied.into())));
+}

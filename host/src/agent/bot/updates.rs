@@ -122,6 +122,10 @@ impl Actor {
 
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
+        // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
+        if matches!(event, Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_)) {
+            self.file_codex_session();
+        }
         let turn = self.turn.unwrap_or(0);
         match event {
             Event::Text { text, notice } => {

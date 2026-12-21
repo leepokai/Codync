@@ -29,7 +29,7 @@ export async function sigHeader(
   method: string,
   authority: string,
   pathAndQuery: string,
-  body: Uint8Array,
+  body: Uint8Array<ArrayBuffer>,
   ts = Date.now(),
 ): Promise<string> {
   const nonce = b64url(crypto.getRandomValues(new Uint8Array(16)))

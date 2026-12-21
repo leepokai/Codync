@@ -30,7 +30,7 @@ export async function sigCanonical(
   pathAndQuery: string,
   ts: number,
   nonce: string,
-  body: Uint8Array,
+  body: Uint8Array<ArrayBuffer>,
 ): Promise<string> {
   return ['codync-sig-v1', method.toUpperCase(), authority.toLowerCase(), pathAndQuery, String(ts), nonce, b64url(await sha256(body))].join('\n')
 }
@@ -44,7 +44,7 @@ export async function verifyCodyncSig(
   method: string,
   authority: string,
   pathAndQuery: string,
-  body: Uint8Array,
+  body: Uint8Array<ArrayBuffer>,
   now: number,
 ): Promise<SignedRequest | null> {
   if (!header) return null

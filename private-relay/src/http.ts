@@ -101,7 +101,7 @@ function parseRegister(body: Record<string, unknown>): Registration {
 }
 
 /** Reads at most `MAX_BODY` bytes, including a request with no `Content-Length`. */
-async function limitedBody(request: Request): Promise<Uint8Array> {
+async function limitedBody(request: Request): Promise<Uint8Array<ArrayBuffer>> {
   const declared = request.headers.get('content-length')
   if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_BODY)) {
     await request.body?.cancel().catch(() => {
@@ -180,11 +180,11 @@ export async function startRelay(options: {
 
   /** Any key can sign, so callers spend the nonce (`rememberNonce`) only once the request is
    * otherwise allowed: unknown keys never add rows. */
-  async function verify(header: string | undefined, method: string, url: URL, body: Uint8Array): Promise<Signed | null> {
+  async function verify(header: string | undefined, method: string, url: URL, body: Uint8Array<ArrayBuffer>): Promise<Signed | null> {
     const signed = await verifyCodyncSig(header, method, authority, url.pathname + url.search, body, now())
     if (!signed) return null
     // `verifyCodyncSig` already checked `kid` is a 32-byte key.
-    const pub = fromB64url(signed.kid, 32) as Uint8Array
+    const pub = fromB64url(signed.kid, 32)!
     return { kid: signed.kid, nonce: signed.nonce, computerId: await computerIdFor(pub) }
   }
 

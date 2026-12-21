@@ -218,6 +218,14 @@ pub struct BotConfig {
     /// actor-side check (its `chat` tools, its mode, the OS sandbox) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// What holds the bot's agent and outside apps' threads on it (`sandbox::setting`). Only the user's clients change
+    /// it, with `setBotSandbox`; a thread runs under its bot's, not this copy.
+    #[serde(
+        default,
+        deserialize_with = "crate::sandbox::saved",
+        skip_serializing_if = "crate::sandbox::Sandbox::is_default"
+    )]
+    pub sandbox: crate::sandbox::Sandbox,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,

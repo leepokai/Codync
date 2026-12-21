@@ -4,11 +4,10 @@ import { fill } from '@shared/fill'
 import { useEffect, useState } from 'react'
 import { CardSection, Reveal, SegmentedChoice, Stepper, ValueRow } from '../../components/Controls'
 import { VStack } from '../../components/Stack'
-import { Text } from '../../components/Text'
 import { SEEDED_THREADS } from '@shared/work'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { SwitchRow } from './parts'
+import { GroupLabel, SwitchRow } from './parts'
 
 type Set = <K extends keyof BotDraft>(key: K, value: BotDraft[K]) => void
 
@@ -119,12 +118,6 @@ export function GroupLimitsSection({ limits, saved, set }: { limits: Record<stri
       {specs.map((spec) => <LimitRow key={spec.key} spec={spec} limit={limitOf({ limits }, saved, spec.key)} set={set} />)}
     </CardSection>
   )
-}
-
-/** A group of brakes' heading inside the card. */
-function GroupLabel({ title }: { title: string }) {
-  const tr = useTr()
-  return <Text as="div" size="footnote" weight="semibold" tone="secondary">{tr(title)}</Text>
 }
 
 /** One limit of the host's `limits` map. */

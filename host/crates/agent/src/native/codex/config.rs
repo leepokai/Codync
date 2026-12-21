@@ -17,7 +17,7 @@ pub const CUSTOM: &str = crate::modes::CODEX_CUSTOM;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Preset {
     pub id: &'static str,
-    name: &'static str,
+    pub name: &'static str,
     description: &'static str,
     /// `approvalPolicy`.
     pub approval: &'static str,

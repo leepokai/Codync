@@ -48,7 +48,7 @@ call's `accessLimit` (which can narrow it but never widen it).
 |---|---|---|
 | Read only | list, read, wait | — |
 | Ask | start threads, write to them, steer and stop them, answer choices | with every request an approval card (network ceiling Ask) |
-| Auto | the same | in the agent's own auto mode inside the OS sandbox; anything it asks for is a card (ceiling Auto). Where the sandbox can't hold it, at Ask |
+| Auto | the same | in the agent's own auto mode inside the OS sandbox; anything it asks for is a card (ceiling Auto). Where the sandbox can't hold it, at Ask; outside the sandbox on a bot whose user turned isolation off |
 | Allow | the same, plus pick the agent's mode and model options, run routines and workflows | in its bot's mode, or the mode the call picks, with no ceiling |
 
 The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
@@ -72,7 +72,9 @@ token of their own (`CODYNC_TOKEN`, kind `app`), which the host takes only for t
 that thread (`api::http`, `scoped`), so the thread's ceiling holds every call it makes. Where the sandbox can't hold
 it (`sandbox::unavailable_in`: no sandbox on this computer, a folder it can't hold, an agent with a `sandbox_gap`; on
 Landlock or Windows, locked folders too large to copy), an Auto thread's turns run at Ask (`work::ceiling_of`;
-`app_thread_ask_without_sandbox`), where the user approves each request.
+`app_thread_ask_without_sandbox`), where the user approves each request. The user can turn the isolation off for a bot,
+after the risk is named, in its Sandbox settings ([Codync sandbox](codync-sandbox.md#a-bots-sandbox-setting)): its app
+threads then run outside the sandbox at their level, with the same servers and token. No app can change it.
 
 A thread keeps the level it was started at, which is also its own ceiling. Actions that steer, stop or answer cards on
 a thread still require the thread's level to be at or below the caller's (`threads::resolve_to_act`); `thread_send`

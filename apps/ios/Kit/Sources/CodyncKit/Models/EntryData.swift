@@ -21,6 +21,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var modelFallback: ModelFallback?
     /// notice (error): the bot has no fallbacks and its agent ran out of usage or was rate limited: offer to add one.
     public var addFallback: Bool?
+    /// notice (error): the bot's sandbox kept the turn from starting, which its Sandbox settings fix.
+    public var sandboxSettings: Bool?
     /// notice: the user started a new session here (the bot's menu or `/new`): a divider, nothing above it reaches the agent.
     public var newSession: Bool?
     /// notice: a bot chain paused near its usage limit; Continue (`continueChain`) lets it go on, once.
@@ -58,6 +60,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var diffs: [FileDiff]?
     public var locations: [Location]?
     public var options: [PermissionOption]?
+    /// permission: the bot's sandbox asks whether it may connect to a domain that isn't on its allowlist.
+    public var network: NetworkRequest?
     /// Additive notice card (its `status` is a `DecisionStatus`). Permission options retain their existing object format.
     public var decision: Bool?
     public var question: String?

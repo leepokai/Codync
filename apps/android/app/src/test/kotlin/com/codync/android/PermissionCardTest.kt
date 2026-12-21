@@ -46,6 +46,16 @@ class PermissionCardTest {
         assertEquals("«Answered»", permissionOutcomeLabel(answered("gone"), tr))
     }
 
+    @Test fun `a network card reads in the app's words`() {
+        val conversation = option("conversation", "As named", "allow_conversation")
+        assertEquals("«Allow for this conversation»", permissionOptionLabel(conversation, tr))
+        val card = JsonObject(answered("conversation") + mapOf("options" to JsonArray(listOf(conversation)),
+            "network" to JsonObject(mapOf("host" to JsonPrimitive("a.com"), "bot" to JsonPrimitive("Shop")))))
+        assertEquals("«Allowed for this conversation»", permissionOutcomeLabel(card, tr))
+        assertEquals("a.com" to "Shop", card.networkRequest)
+        assertEquals(null, answered("once").networkRequest)
+    }
+
     @Test fun `a card asked again after a host restart points to its new card`() {
         val expired = { again: Boolean ->
             JsonObject(mapOf("status" to JsonPrimitive("expired"), "askedAgain" to JsonPrimitive(again)))

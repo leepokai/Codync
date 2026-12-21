@@ -783,6 +783,9 @@ impl Actor {
         if self.relay.offline {
             return self.offline_notice(data, text);
         }
+        if crate::sandbox::fixed_in_settings(error) {
+            data["sandboxSettings"] = true.into();
+        }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
         let back_at = self.chain_back_at();

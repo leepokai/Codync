@@ -231,9 +231,34 @@ pub(crate) fn saved_env(store: &Store, backend: &str) -> Result<Vec<String>> {
     saved_names(store, &env_slot(backend))
 }
 
+/// Whether a sign-in check may download the agent first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// The user asked for it: an agent with only its registry build downloads it, as a bot's first start would.
+    Allowed,
+    /// A check the user didn't ask for (a new bot's): an agent whose registry build isn't on this computer yet can't
+    /// tell, instead of downloading it.
+    OnComputer,
+}
+
 /// Runs a check and returns `{signedIn, detail, methods, savedEnv}`.
 pub async fn check(store: &Store, backend: &str) -> Result<Value> {
-    let mut status = probe(store, backend).await?;
+    checked(store, backend, Fetch::Allowed).await
+}
+
+/// What [`check`] says of `backend`'s sign-in (`None`: can't tell), starting the agent only as `fetch` lets it.
+#[cfg_attr(test, expect(dead_code, reason = "agent_sign_in's tests answer its checks themselves"))]
+pub async fn check_signed_in(store: &Store, backend: &str, fetch: Fetch) -> Result<Option<bool>> {
+    Ok(checked(store, backend, fetch).await?["signedIn"].as_bool())
+}
+
+/// `error` is a check's that didn't run the agent, its registry build not on this computer yet ([`Fetch::OnComputer`]).
+pub fn not_downloaded(error: &anyhow::Error) -> bool {
+    error.is::<NotDownloaded>()
+}
+
+async fn checked(store: &Store, backend: &str, fetch: Fetch) -> Result<Value> {
+    let mut status = probe(store, backend, fetch).await?;
     // Where a session proves nothing, a check that can't tell keeps what the last sign-in showed.
     if status.signed_in.is_none() && !backends::session_proves_sign_in(backend) {
         status.signed_in = backends::signed_in(backend);
@@ -248,11 +273,15 @@ pub async fn check(store: &Store, backend: &str) -> Result<Value> {
     Ok(v)
 }
 
-async fn probe(store: &Store, backend: &str) -> Result<Status> {
+async fn probe(store: &Store, backend: &str, fetch: Fetch) -> Result<Status> {
     if backends::agent_checks_off() {
         return Ok(Status::default());
     }
-    let Started { acp, mut inbox, init, cmd, .. } = start(store, backend).await?;
+    let started = match fetch {
+        Fetch::Allowed => start(store, backend).await?,
+        Fetch::OnComputer => start_downloaded(store, backend, None).await?,
+    };
+    let Started { acp, mut inbox, init, cmd, .. } = started;
     let methods = methods(backend, &init, &cmd.program);
     // Held until the check below is done.
     let (vars, _grants) = launch_env(store, backend, None)?;

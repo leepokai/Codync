@@ -40,6 +40,17 @@ class ChatLayoutTest {
         }
     }
 
+    @Test fun aLongTitleLeavesRoomForConversationHistory() {
+        assumeTrue(Build.PRODUCT.startsWith("sdk"))
+        val store = previewStore()
+        val bot = Bot("long-title", "A long name that fills the available space between all header buttons")
+        val state = AppState(previewComputer, loading = false, selectedBot = bot.id, bots = listOf(bot))
+        compose.runOnUiThread { compose.activity.setContent { Hosted { ChatScreen(state, store, {}) } } }
+        val title = compose.onNodeWithText(bot.name).fetchSemanticsNode().boundsInRoot
+        val history = compose.onNodeWithContentDescription("Full conversation").fetchSemanticsNode().boundsInRoot
+        assertTrue(title.width > 0 && title.right <= history.left)
+    }
+
     @Test fun aShortConversationStartsAtTheTopAndRetainsContextActions() {
         assumeTrue(Build.PRODUCT.startsWith("sdk"))
         val store = previewStore()

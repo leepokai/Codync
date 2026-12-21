@@ -1273,7 +1273,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     botId = await openBot(page, name)
     await addWork(page, botId, 'Audit the repo', 'HOLD:tell')
 
-    // The chat's tell_thread: the task takes the words once its current turn ends, before it reports.
+    // The chat's send_message to a thread: the task takes the words once its current turn ends, before it reports.
     await api(page, 'send', { botId, text: 'TELL Audit the repo|and the tests' })
     await expect(page.locator('.transcript')).toContainText('Told:')
     await expect(page.locator('.transcript')).toContainText('before it reports')
@@ -1290,6 +1290,14 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
     await expect(page.locator('.transcript')).toContainText('Relayed: Heard and the tests')
     await expect(page.locator('.transcript .message.agent', { hasText: 'Relayed:' })).toHaveCount(1)
+
+    // A question uses the fork. Only an explicit resume works in the original thread again.
+    await api(page, 'send', { botId, text: 'TELL Audit the repo|status please' })
+    await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
+    await expect(row(details, 'Recent', 'Audit the repo')).toHaveAttribute('data-work-status', 'done')
+    await api(page, 'send', { botId, text: 'TELL Audit the repo|check once more|resume' })
+    await expect(page.locator('.transcript')).toContainText('Relayed: Heard check once more')
+    await expect(page.locator('.transcript .message.agent', { hasText: 'Fork answered once' })).toHaveCount(1)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

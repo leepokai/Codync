@@ -2655,7 +2655,7 @@ async fn a_user_reopens_a_task_without_waking_the_chat_until_the_bot_delegates_a
         relayed(&host, &bot).await.iter().any(|r| r.contains("Report Other")).then_some(())
     })
     .await;
-    host.reply(&bot, "TELL Quick|check once more").await;
+    host.reply(&bot, "TELL Quick|check once more|resume").await;
     reply(&host, &bot, "Told:").await;
     wait("the delegated follow-up", async || {
         relayed(&host, &bot).await.iter().any(|r| r.contains("Heard check once more")).then_some(())

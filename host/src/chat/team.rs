@@ -149,7 +149,8 @@ impl BotRequest {
     /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
     /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
     pub fn complete(mut self, text: &str, shown: bool, held: Access) {
-        self.lifetime.end(&End::Replied { text, shown, held }, "reply");
+        let answer = conclusion::outward(text);
+        self.lifetime.end(&End::Replied { text: &answer, shown, held }, "reply");
     }
 
     pub fn fail(mut self, error: &anyhow::Error) {

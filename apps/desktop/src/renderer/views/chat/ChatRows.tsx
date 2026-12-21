@@ -1,5 +1,6 @@
 import { chatRowStyle, bubbleStyle, messageActionsStyle, messageBodyStyle, messageStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
+import { RoundReports } from './ConversationCapsule'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
@@ -65,18 +66,26 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
     case 'user':
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? `${chatRowStyle} group-start` : chatRowStyle} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+          {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
+          <RoundReports entry={entry} />
         </VStack>
       )
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? `${chatRowStyle} group-start` : chatRowStyle} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
+          {chat?.conversation ? (
+            <HStack gap={8} className="conversation-speaker tw:max-w-full tw:[&_>_.author-label]:min-w-0 tw:[&_>:last-child]:flex-none">
+              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
+              <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
+            </HStack>
+          ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent tw:pl-8.5' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
+          <RoundReports entry={entry} />
         </VStack>
       )
     case 'permission':

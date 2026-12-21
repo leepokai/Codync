@@ -1390,7 +1390,11 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
     conversation::finish(
         &f.hub,
         &waiting.id,
-        &End::Replied { text: "reply: work", shown: true, held: Access::Ask },
+        &End::Replied {
+            text: &format!("reply: work\n{}only for b{}", Tag::Conclusion.open(), Tag::Conclusion.close()),
+            shown: true,
+            held: Access::Ask,
+        },
         true,
     );
     assert_eq!(conversation::record(&f.hub, &waiting.id).unwrap().held, Some(Access::Ask));
@@ -1399,6 +1403,8 @@ async fn a_restart_keeps_the_hold_of_a_held_turns_waiting_answer() {
     f.until(|| f.prompts_of("a").iter().any(relayed)).await;
     let read = f.prompts_of("a").into_iter().find(relayed).unwrap();
     assert!(read.contains("access rules hold this turn to a lower level"), "read freely: {read}");
+    assert!(read.contains("reply: work"));
+    assert!(!read.contains("only for b"));
     f.shutdown().await;
 }
 

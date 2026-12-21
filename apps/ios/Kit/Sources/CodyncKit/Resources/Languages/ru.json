@@ -3080,6 +3080,8 @@
   "Asked by": "Спрашивает",
   "Asked": "Вопрос к",
   "Handed out": "Поручено:",
+  "Same as the message above": "Как в сообщении выше",
+  "Conclusion": "Вывод",
   "Settled": "Завершено",
   "on {computer}": "на {computer}",
   "You type at {level} here too": "Ваши сообщения здесь тоже идут на уровне «{level}»",

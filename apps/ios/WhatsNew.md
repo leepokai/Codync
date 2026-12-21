@@ -10,6 +10,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### zh-Hant
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
 - 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
+- 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
 - 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
 - Bot 設定新增「沙盒」（Beta，預設關閉）：打開「Codync 沙盒」後，Bot 只能改自己的資料夾、專案和你加的資料夾，憑證和 Codync 的資料都看不到，完整存取的 Bot 也一樣；還能限制網路，選「允許清單」後，Bot 要連清單外的網域時會跳出卡片問你。起不來時會停下並說明原因。外部 App 在 Bot 上開的 thread 仍預設在沙盒裡執行，現在可以在同一頁關掉。
 - Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁，「其他電腦」列出同一網路裡的每台電腦，打開開關並選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。要求的權限要先在那台電腦上按「允許」才生效，等待時會顯示「等待 vps 上的允許」；Bot 正在那台電腦上執行的指令也會列出，可以直接停止。
@@ -43,6 +44,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### en-US
 - Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
 - After a switch or fallback, the permissions menu shows the active agent’s mode.
+- Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.
 - Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
 - A bot's settings have a Sandbox (Beta, off by default): with Codync sandbox on, the bot can change only its own folder, its projects and the folders you add, and can't see your credentials or Codync's data, even with full access. You can limit its network too: on Allowlist, a card asks you when the bot wants a domain that isn't listed. If it can't start, the bot stops and says why. Threads outside apps start on a bot still run in a sandbox by default; you can now turn that off there.
 - Bots can work on your other computers: in a bot's details, the Computer page lists Other computers in the same network. Turn one on, pick its folders, then choose Files, Shell or Use the computer. What a bot asks for takes effect once someone taps Allow on that computer, and until then the row reads "Waiting for Allow on vps"; the commands the bot runs there are listed, each with Stop.

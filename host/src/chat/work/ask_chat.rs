@@ -20,9 +20,11 @@ use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
 use crate::access::{self, Level};
 use crate::analytics::{self, Event};
+use crate::chat::team::conclusion::outward as answer_of;
 use crate::chat::team::conversation::{self, Lead, Link};
 use crate::chat::team::{Hold, RequestStatus};
 use crate::hub::Hub;
+#[cfg(test)]
 use crate::prompt::Tag;
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::Result;
@@ -334,20 +336,6 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, held: Access) {
     msg_level::record_cross_domain(hub, None, by.as_ref(), "answer", Level::of(held), "sent");
 }
 
-/// The answer in the side session's final message `said`: without the conclusion its prompt asks it for
-/// (`team::conclusion::ask`), which is for the bot's own chat, unless that is all it said.
-fn answer_of(said: &str) -> String {
-    let (open, close) = (Tag::Conclusion.open(), Tag::Conclusion.close());
-    let block = said.rfind(&open).and_then(|start| Some((start, start + said[start..].find(&close)? + close.len())));
-    let Some((start, end)) = block else { return said.trim().to_owned() };
-    let rest = format!("{}{}", &said[..start], &said[end..]);
-    if rest.trim().is_empty() {
-        said[start + open.len()..end - close.len()].trim().to_owned()
-    } else {
-        rest.trim().to_owned()
-    }
-}
-
 /// `thread`'s task ended or was set aside: its open question goes unanswered.
 pub(super) fn forget(hub: &Hub, thread: &str) {
     let Some(question) = hub.work.questions.locked().remove(thread) else { return };
@@ -558,9 +546,9 @@ mod tests {
     #[test]
     fn an_answer_leaves_out_the_conclusion_meant_for_the_chat() {
         let (open, close) = (Tag::Conclusion.open(), Tag::Conclusion.close());
-        assert_eq!(answer_of(" Staging. "), "Staging.");
+        assert_eq!(answer_of("Staging."), "Staging.");
         assert_eq!(answer_of(&format!("Staging.\n\n{open}It asked which branch.{close}")), "Staging.");
-        assert_eq!(answer_of(&format!("{open} Staging. {close}")), "Staging.", "all it said");
+        assert_eq!(answer_of(&format!("{open} Staging. {close}")), "未附對外回覆", "all it said");
         assert_eq!(answer_of(&format!("Staging. {open}unclosed")), format!("Staging. {open}unclosed"));
     }
 

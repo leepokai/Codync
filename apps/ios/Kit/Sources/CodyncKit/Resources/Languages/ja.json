@@ -3080,6 +3080,8 @@
   "Asked by": "質問元：",
   "Asked": "質問先：",
   "Handed out": "依頼：",
+  "Same as the message above": "上のメッセージと同じ",
+  "Conclusion": "結論",
   "Settled": "完了",
   "on {computer}": "（{computer}）",
   "You type at {level} here too": "ここでは入力した内容も「{level}」で処理されます",

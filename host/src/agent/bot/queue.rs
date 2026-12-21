@@ -644,7 +644,7 @@ impl Actor {
                         );
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.side()) {
+                    if let Err(error) = self.prepare_group(&mut turn) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -725,7 +725,7 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
+        self.complete_group(Err(anyhow!("couldn't start: {e:#}")), None);
         let asked = self.note_routine_setup(e);
         if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
@@ -810,7 +810,28 @@ impl Actor {
         }
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
+    /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
+    fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
+        let side = &self.cfg.id;
+        let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {
+            crate::chat::team::conclusion::next_exchange(&self.hub.store, &turn.lane.chat, side)?
+        } else {
+            None
+        };
+        turn.fresh |= exchange.is_some();
+        crate::chat::group::refresh(&self.hub, turn, self.side())?;
+        if let Some((key, boundary)) = exchange {
+            self.forget_session();
+            self.network.forget();
+            self.forget_parked();
+            self.drop_handoff();
+            self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
+            self.hub.store.kv_set(&key, &boundary)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn complete_group(&mut self, result: Result<Option<String>>, explicit: Option<&str>) {
         if let Some(turn) = self.active_group.take() {
             // How far into its chain the turn was, for its conclusion to carry on.
             let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
@@ -831,7 +852,8 @@ impl Actor {
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
             let report = turn.asked.kind == TurnKind::Report;
-            let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
+            let ended =
+                crate::chat::team::conclusion::Ended { said, explicit, hops, report, card_open, waiting: &waiting };
             crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.
@@ -842,6 +864,11 @@ impl Actor {
                     None => work::ask_chat::unheard(&self.hub, question),
                 }
             }
+            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
+                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
+            } else {
+                result
+            };
             let _ = turn.reply.send(result);
         }
     }

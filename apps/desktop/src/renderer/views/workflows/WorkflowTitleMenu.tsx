@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
@@ -42,10 +43,10 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
   ]
   return (
     <>
-      <button
+      <Action
         ref={button}
         type="button"
-        className="workflow-title"
+        className="workflow-title tw:flex tw:items-center tw:gap-1.5 tw:max-w-70 tw:min-w-0 tw:py-1 tw:px-2.5 tw:rounded-full tw:bg-transparent tw:text-inherit tw:[font:inherit] tw:[transition:background-color_var(--hover)] tw:[&_.truncate]:min-w-0"
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => {
@@ -55,7 +56,7 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
       >
         <Text weight="medium" truncate>{title}</Text>
         <Icon name="chevron.down" size={11} weight="semibold" color="var(--secondary)" />
-      </button>
+      </Action>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={button} items={items} />
     </>
   )

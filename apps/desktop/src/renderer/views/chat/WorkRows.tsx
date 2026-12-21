@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { isOpenPlan } from '@shared/plans'
@@ -101,7 +102,7 @@ export function LiveWork({ bot, openCard, openThread, openSettings, plain = fals
   return (
     <>
       {plain ? (
-        <VStack className="outlined-card">{threadRows}{outsideRows}{boxRows}</VStack>
+        <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]">{threadRows}{outsideRows}{boxRows}</VStack>
       ) : (
         <>
           <WorkSection
@@ -127,13 +128,13 @@ export function WorkSection({ title, count, shown, apart, children }: { title: s
   const tr = useTr()
   if (!shown) return null
   return (
-    <section className="details-section">
+    <section className="details-section tw:flex tw:flex-col tw:gap-2.5 tw:min-w-0">
       <HStack gap={6} align="baseline">
-        <Text className="details-section-title">{tr(title)}</Text>
-        {count ? <Text size="callout" tone="secondary" tabular className="work-section-count">{count}</Text> : null}
+        <Text className="details-section-title tw:pl-0.5 tw:[font-size:var(--text-body)] tw:font-semibold tw:text-text">{tr(title)}</Text>
+        {count ? <Text size="callout" tone="secondary" tabular className="work-section-count tw:flex-none">{count}</Text> : null}
       </HStack>
-      {children ? <VStack className="outlined-card">{children}</VStack> : null}
-      {apart ? <VStack className="outlined-card dashed">{apart}</VStack> : null}
+      {children ? <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]">{children}</VStack> : null}
+      {apart ? <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px] dashed">{apart}</VStack> : null}
     </section>
   )
 }
@@ -142,7 +143,7 @@ export function WorkSection({ title, count, shown, apart, children }: { title: s
 function FreeRow() {
   const tr = useTr()
   return (
-    <HStack gap={10} className="work-row free">
+    <HStack gap={10} className="work-row tw:pr-2 tw:[&.free]:min-h-12 tw:[&.free]:pl-3.5 tw:[&:hover_.work-row-actions]:opacity-100 free">
       <WorkDot mark="waiting" />
       <Text tone="tertiary">{tr('Free')}</Text>
     </HStack>
@@ -157,7 +158,7 @@ function OutsideInfo() {
   return (
     <>
       <IconButton title="Outside the thread limit" icon="info.circle" size={24} buttonRef={button} onClick={() => setOpen((o) => !o)} />
-      <AnchoredPanel open={open} onClose={() => setOpen(false)} anchor={button} width={280} className="outside-info">
+      <AnchoredPanel open={open} onClose={() => setOpen(false)} anchor={button} width={280} className="outside-info tw:py-3 tw:px-3.5">
         <VStack gap={4} align="flex-start">
           <Text weight="semibold">{tr('Outside the limit')}</Text>
           <Text size="callout" tone="secondary">{tr("It doesn't take one of the bot's seats under Threads at once: it runs beside the threads that do.")}</Text>
@@ -183,12 +184,12 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
     } else openBot?.({ computerId: store.computer.id, botId: chat.group })
   }
   return (
-    <HStack gap={4} className="work-row" data-work-status={chat.status}>
-      <button className="work-row-open" onClick={open}>
+    <HStack gap={4} className="work-row tw:pr-2 tw:[&.free]:min-h-12 tw:[&.free]:pl-3.5 tw:[&:hover_.work-row-actions]:opacity-100" data-work-status={chat.status}>
+      <Action className="work-row-open tw:flex-1 tw:min-w-0 tw:min-h-12 tw:flex tw:items-center tw:gap-2.5 tw:[padding:6px_6px_6px_14px] tw:[font-size:var(--text-body)] tw:text-left tw:[&_.truncate]:max-w-full" onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
-        <HStack as="span" gap={8} grow shrink className="work-row-title">
-          <HStack as="span" gap={5} className="work-row-name">
-            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source" />
+        <HStack as="span" gap={8} grow shrink className="work-row-title tw:max-w-full tw:min-w-0 tw:[&_.work-row-line]:[flex:0_0_auto] tw:[&_.work-row-line]:min-w-0 tw:[&_.work-row-line]:[max-width:60%]">
+          <HStack as="span" gap={5} className="work-row-name tw:[flex:0_1_auto] tw:min-w-0">
+            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source tw:flex tw:flex-none" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
           <Text size="caption" tone={chat.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
@@ -196,7 +197,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
           </Text>
         </HStack>
         {chat.startedAt !== null ? <Timer since={chat.startedAt} /> : null}
-      </button>
+      </Action>
       <OutsideInfo />
     </HStack>
   )
@@ -215,25 +216,25 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
   const Open = open ? 'button' : 'div'
   const whole = heldForUsage(task)
   return (
-    <HStack gap={4} className="work-row" data-work-status={task.status}>
-      <Open className="work-row-open" onClick={open}>
+    <HStack gap={4} className="work-row tw:pr-2 tw:[&.free]:min-h-12 tw:[&.free]:pl-3.5 tw:[&:hover_.work-row-actions]:opacity-100" data-work-status={task.status}>
+      <Open className="work-row-open tw:flex-1 tw:min-w-0 tw:min-h-12 tw:flex tw:items-center tw:gap-2.5 tw:[padding:6px_6px_6px_14px] tw:[font-size:var(--text-body)] tw:text-left tw:[&_.truncate]:max-w-full" onClick={open}>
         <RowMark task={task} number={number} />
         <VStack as="span" gap={2} align="flex-start" grow shrink>
           {/* The title and how it stands share the first line, a gap apart. */}
-          <HStack as="span" gap={8} className="work-row-title">
-            <HStack as="span" gap={5} className="work-row-name">
+          <HStack as="span" gap={8} className="work-row-title tw:max-w-full tw:min-w-0 tw:[&_.work-row-line]:[flex:0_0_auto] tw:[&_.work-row-line]:min-w-0 tw:[&_.work-row-line]:[max-width:60%]">
+            <HStack as="span" gap={5} className="work-row-name tw:[flex:0_1_auto] tw:min-w-0">
               <SourceMark task={task} />
               <Text tone="text" truncate>{task.title}</Text>
             </HStack>
             {whole ? null : <Text size="caption" tone={task.status === 'failed' || task.status === 'stopped' ? 'danger' : task.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">{line}</Text>}
           </HStack>
-          {whole ? <Text size="caption" tone="secondary" className="work-row-reason">{line}</Text> : null}
-          {where ? <span className="work-row-where" title={wherePath(task) ?? undefined}><WorkWhere where={where} /></span> : null}
+          {whole ? <Text size="caption" tone="secondary" className="work-row-reason tw:max-w-full tw:wrap-anywhere">{line}</Text> : null}
+          {where ? <span className="work-row-where tw:flex tw:max-w-full tw:min-w-0" title={wherePath(task) ?? undefined}><WorkWhere where={where} /></span> : null}
         </VStack>
         {time}
       </Open>
       {always}
-      {onHover ? <HStack as="span" gap={2} className="work-row-actions">{onHover}</HStack> : null}
+      {onHover ? <HStack as="span" gap={2} className="work-row-actions tw:flex-none tw:opacity-0 tw:[transition:opacity_var(--hover)] tw:focus-within:opacity-100">{onHover}</HStack> : null}
     </HStack>
   )
 }
@@ -241,7 +242,7 @@ export function WorkRow({ task, number, line, time, open, always, onHover }: { t
 /** A row's mark: `number`, its place in line; else its thread's mark as its Threads row has it, but the amber orb,
  * the phones' work mark, for one that needs you; the ring for one done and seen. */
 function RowMark({ task, number }: { task: WorkTask; number?: number }) {
-  if (number) return <Text size="callout" tone="tertiary" tabular className="work-row-number">{number}</Text>
+  if (number) return <Text size="callout" tone="tertiary" tabular className="work-row-number tw:flex-none tw:min-w-2 tw:text-center">{number}</Text>
   // The bot's own list of its work: its threads' status always shows here (only the Threads list hides it).
   const mark = threadMark({ task, shown: true })
   if (mark === 'needsYou') return <WorkDot mark="attention" />
@@ -254,7 +255,7 @@ function RowMark({ task, number }: { task: WorkTask; number?: number }) {
 export function SourceMark({ task }: { task: WorkTask }) {
   const tr = useTr()
   const store = useStore()
-  if (task.source?.kind === 'routine') return <Icon name="clock.arrow.circlepath" size={11} color="var(--secondary)" title={tr('Routine')} className="work-row-source" />
+  if (task.source?.kind === 'routine') return <Icon name="clock.arrow.circlepath" size={11} color="var(--secondary)" title={tr('Routine')} className="work-row-source tw:flex tw:flex-none" />
   const asking = task.source?.id ? store.bots.get(task.source.id) : undefined
-  return asking ? <span className="work-row-source" title={asking.name} aria-label={asking.name} role="img"><BotAvatar bot={asking} size={14} animated={false} /></span> : null
+  return asking ? <span className="work-row-source tw:flex tw:flex-none" title={asking.name} aria-label={asking.name} role="img"><BotAvatar bot={asking} size={14} animated={false} /></span> : null
 }

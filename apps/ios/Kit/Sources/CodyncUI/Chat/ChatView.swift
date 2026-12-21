@@ -303,7 +303,7 @@ public struct ChatView: View {
             if e.kind == "notice", let id = e.data.routineId {
                 RoutineNoticeRow(entry: e) { openRoutine(id) }
             } else {
-                ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: { showTrace = true },
+                ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
                         selectText: model.supportsReplyPart ? { selectingText = e } : nil,
@@ -695,6 +695,9 @@ extension ChatView {
                         Button(action: openDetails) { connectionSubtitle }
                             .buttonStyle(.plain)
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.tr("Full conversation"), systemImage: "list.bullet") { showTrace = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(L10n.tr("Find in conversation"), systemImage: "magnifyingglass", action: openFind)

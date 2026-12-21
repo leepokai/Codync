@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { artifactFrameURL, type Artifact } from '@shared/artifacts'
 import type { MenuItem } from '../../components/Menu'
@@ -22,7 +23,7 @@ export function ArtifactFrame({ id, html, title, preview = false }: { id: string
   if (shown === null) return null
   return (
     <iframe
-      className={preview ? 'artifact-frame preview' : 'artifact-frame'}
+      className={preview ? 'artifact-frame tw:block tw:w-full tw:h-full tw:[border:none] tw:[background:white] tw:[&.preview]:relative tw:[&.preview]:[background:none] tw:[&.preview]:w-190 tw:[&.preview]:h-110 tw:[&.preview]:[transform:scale(0.5)] tw:[&.preview]:[transform-origin:0_0] tw:[&.preview]:pointer-events-none preview' : 'artifact-frame tw:block tw:w-full tw:h-full tw:[border:none] tw:[background:white] tw:[&.preview]:relative tw:[&.preview]:[background:none] tw:[&.preview]:w-190 tw:[&.preview]:h-110 tw:[&.preview]:[transform:scale(0.5)] tw:[&.preview]:[transform-origin:0_0] tw:[&.preview]:pointer-events-none'}
       src={artifactFrameURL(id, shown, preview)}
       title={title}
       // Its own origin already keeps it from the app; same-origin lets the artifact keep its own storage. A card opens nothing.
@@ -45,7 +46,7 @@ export function TitleField({ initial, className, done }: { initial: string; clas
     done(title && title !== initial ? title : null)
   }
   return (
-    <input
+    <TextInput
       className={className}
       autoFocus
       value={draft}

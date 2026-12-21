@@ -19,13 +19,13 @@ export function SSHConfigSuggestions({ add }: { add: (host: string) => void }) {
   if (ssh.config?.access === 'ask') {
     return (
       // The buttons line up under the text, the icon with its first line.
-      <div className="settings-card settings-appear">
+      <div className="settings-card tw:p-4 tw:w-full tw:bg-surface tw:[border-radius:var(--radius-l)] tw:mb-2 tw:flex tw:flex-col tw:gap-2 settings-appear">
         <HStack align="flex-start" gap={10}>
-          <IconSlot width={22} tone="secondary" className="ssh-config-icon">
+          <IconSlot width={22} tone="secondary" className="ssh-config-icon tw:h-5 tw:items-center">
             <Icon name="magnifyingglass" size={13} />
           </IconSlot>
           <VStack grow gap={12}>
-            <VStack className="settings-stack">
+            <VStack className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
               <Text size="callout" weight="medium">{tr('Find computers in your SSH config?')}</Text>
               <Text size="caption" tone="secondary">
                 {tr('Codync reads ~/.ssh/config on {name} to list its hosts. Nothing is sent anywhere, and nothing connects until you add one.').replaceAll('{name}', tr(thisMac))}
@@ -43,12 +43,12 @@ export function SSHConfigSuggestions({ add }: { add: (host: string) => void }) {
   return (
     <>
       {ssh.newConfigHosts.map((h) => (
-        <div key={h.alias} className="settings-card settings-appear">
-          <div className="settings-row">
+        <div key={h.alias} className="settings-card tw:p-4 tw:w-full tw:bg-surface tw:[border-radius:var(--radius-l)] tw:mb-2 tw:flex tw:flex-col tw:gap-2 settings-appear">
+          <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
             <IconSlot width={22} tone="secondary">
               <Icon name="terminal" size={13} />
             </IconSlot>
-            <VStack grow className="settings-stack">
+            <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
               <Text size="callout" weight="medium">{h.alias}</Text>
               <Text size="caption" tone="secondary">
                 {[h.hostname && `${h.user ? `${h.user}@` : ''}${h.hostname}`, tr('In your SSH config')].filter(Boolean).join(' · ')}

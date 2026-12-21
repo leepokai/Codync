@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
@@ -49,7 +50,7 @@ export function useThreadEntries(thread: ThreadRef, task: WorkTask) {
 /** A thread that couldn't be read, and a button to read it again. */
 export function ThreadReadFailed({ error, retry }: { error: string | null; retry: () => void }) {
   return (
-    <VStack gap={10} align="center" className="work-thread-note">
+    <VStack gap={10} align="center" className="work-thread-note tw:text-center tw:py-4 tw:px-0">
       <Text size="footnote" tone="danger">{error}</Text>
       <Button kind="secondary" onClick={retry}>Try again</Button>
     </VStack>
@@ -66,16 +67,16 @@ export function Told({ entry }: { entry: Entry }) {
 export function ToldQuote({ entry }: { entry: Entry }) {
   const line = toldLine(entry, useTr())
   return (
-    <VStack align="stretch" gap={4} className="chat-row group-start">
+    <VStack align="stretch" gap={4} className="chat-row tw:pt-1 tw:[&.group-start]:pt-3 tw:[&.notice]:pt-2.5 group-start">
       {line.length ? (
-        <div className="work-thread-source">
+        <div className="work-thread-source tw:flex tw:items-baseline tw:gap-1 tw:text-tertiary">
           <Icon name="arrow.turn.down.right" size={11} />
-          <div className="work-thread-source-words">
+          <div className="work-thread-source-words tw:flex tw:flex-wrap tw:[gap:0_4px] tw:min-w-0 tw:[&_>_span]:max-w-full">
             {line.map((part, i) => <Text key={part} size="caption" tone="tertiary" truncate={i === 0}>{i ? `· ${part}` : part}</Text>)}
           </div>
         </div>
       ) : null}
-      <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{entry.data.text ?? ''}</Text>
+      <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote tw:whitespace-pre-wrap tw:wrap-anywhere tw:pl-2.5 tw:[box-shadow:inset_3px_0_0_var(--border)]">{entry.data.text ?? ''}</Text>
     </VStack>
   )
 }
@@ -86,14 +87,14 @@ export function Folded({ label, text }: { label: string; text: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="work-thread-told">
-      <button className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action className="work-thread-told-label tw:flex tw:items-center tw:gap-1.5 tw:min-h-7 tw:[margin-inline:-8px] tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:bg-field" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Text size="subheadline" tone="secondary">{tr(label)}</Text>
-        <span className={`disclosure-chevron${open ? ' open' : ''}`}>
+        <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={8} weight="semibold" />
         </span>
-      </button>
+      </Action>
       <Reveal show={open}>
-        <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{text}</Text>
+        <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text tw:mt-1 tw:py-2.5 tw:px-3 tw:[border-radius:var(--radius-s)] tw:bg-field tw:whitespace-pre-wrap tw:wrap-anywhere">{text}</Text>
       </Reveal>
     </div>
   )
@@ -106,16 +107,16 @@ export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread
   // One that didn't go and can go again is deleted from its menu, not from a button under it.
   const deletes = () => (status === 'failed' && resendable(entry) ? [failedDeleteItem(() => store.discardFromThread(entry))] : [])
   return (
-    <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
+    <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine tw:self-end tw:[max-width:86%] tw:min-w-0 tw:[&_.bubble]:[transition:opacity_var(--fade)] tw:[&.queued_.bubble]:opacity-60 queued' : 'work-thread-mine tw:self-end tw:[max-width:86%] tw:min-w-0 tw:[&_.bubble]:[transition:opacity_var(--fade)] tw:[&.queued_.bubble]:opacity-60'} data-message-status={status}>
       {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={{ items: deletes }} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
+        <Bubble className="bubble tw:py-2.5 tw:px-4 tw:[border-radius:var(--radius-xl)] tw:max-w-full tw:min-w-0 tw:[&.user]:bg-chat-user tw:[&.user]:text-text tw:[&.user]:[font-size:var(--conversation)] tw:[&.user]:[line-height:1.5] tw:[&.user]:whitespace-pre-wrap tw:[&.user]:wrap-anywhere tw:[&.agent]:px-0 tw:[&.agent]:bg-chat-agent user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
           <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}
       <MineStatus entry={entry} thread={thread} draftKey={draftKey} />
       {/* Beside the bubble on hover, as in the chat. */}
-      {rewind ? <div className="message-actions leading work-thread-mine-actions"><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
+      {rewind ? <div className="message-actions tw:absolute tw:bottom-0 tw:flex tw:items-center tw:gap-0.5 tw:opacity-0 tw:pointer-events-none tw:[transition:opacity_var(--hover)] tw:[&.shown]:opacity-100 tw:[&.shown]:pointer-events-auto tw:[&.leading]:[right:calc(100%_+_6px)] tw:[&.trailing]:[left:calc(100%_+_6px)] leading work-thread-mine-actions tw:focus-within:opacity-100 tw:focus-within:pointer-events-auto"><IconButton {...REWIND_ACTION} size={26} onClick={rewind} /></div> : null}
     </VStack>
   )
 }
@@ -135,7 +136,7 @@ function MineStatus({ entry, thread, draftKey }: { entry: Entry; thread: ThreadR
     case 'queued':
       return (
         <HStack as="span" gap={2}>
-          <Text size="caption2" tone="tertiary" className="work-thread-mine-status">{tr('Queued')}</Text>
+          <Text size="caption2" tone="tertiary" className="work-thread-mine-status tw:flex-none tw:pr-0.5">{tr('Queued')}</Text>
           {draftKey && canRecall(store.hostVersion?.version) ? (
             <IconButton title="Edit" icon="pencil" size={24} disabled={busy} onClick={() => store.recallQueued(entry, { thread, draftKey })} />
           ) : null}

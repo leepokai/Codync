@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { devServerAddress, devServerAddressTitle, devServerClick, devServerMenuRows, devServerValue, type DevServer, type DevServerMenuRow, type DevServerSummary } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
@@ -19,11 +20,11 @@ export function DevServerTitle({ summary }: { summary: DevServerSummary }) {
     case 'none':
       return null
     case 'running':
-      return <Text size="body" tone="secondary" tabular className="title-pill-port">{summary.text}</Text>
+      return <Text size="body" tone="secondary" tabular className="title-pill-port tw:flex-none tw:whitespace-nowrap">{summary.text}</Text>
     case 'starting':
-      return <><Spinner size={11} /><Text size="body" tone="secondary" className="title-pill-port">{tr(`Starting`)}</Text></>
+      return <><Spinner size={11} /><Text size="body" tone="secondary" className="title-pill-port tw:flex-none tw:whitespace-nowrap">{tr(`Starting`)}</Text></>
     case 'failed':
-      return <Text size="body" tone="danger" className="title-pill-port">{tr(`Failed to start`)}</Text>
+      return <Text size="body" tone="danger" className="title-pill-port tw:flex-none tw:whitespace-nowrap">{tr(`Failed to start`)}</Text>
   }
 }
 
@@ -33,9 +34,9 @@ export function DevServersSection({ bot }: { bot: Bot }) {
   const [logs, setLogs] = useState<DevServer | null>(null)
   if (bot.devServers.length === 0) return null
   return (
-    <section className="details-section">
-      <Text className="details-section-title">{tr(`Dev servers`)}</Text>
-      <VStack className="outlined-card">
+    <section className="details-section tw:flex tw:flex-col tw:gap-2.5 tw:min-w-0">
+      <Text className="details-section-title tw:pl-0.5 tw:[font-size:var(--text-body)] tw:font-semibold tw:text-text">{tr(`Dev servers`)}</Text>
+      <VStack className="outlined-card tw:[border:1px_solid_var(--border)] tw:[border-radius:var(--radius-l)] tw:[&.dashed]:[border-style:dashed] tw:[&.follow-up-card]:[padding:10px_8px_10px_14px]">
         {bot.devServers.map((server) => <Row key={server.id} bot={bot} server={server} showLogs={() => setLogs(server)} />)}
       </VStack>
       <Sheet open={logs !== null} onClose={() => setLogs(null)} width={620} dismissOnDim>
@@ -63,14 +64,14 @@ function Row({ bot, server, showLogs }: { bot: Bot; server: DevServer; showLogs:
   }
   const items = () => menuItems(bot, server, onThisComputer, store, showLogs)
   return (
-    <HStack className="dev-server-row">
-      <button className="dev-server-open" title={tooltip(server, tr)} onClick={clicked}>
+    <HStack className="dev-server-row tw:pr-2">
+      <Action className="dev-server-open tw:flex-1 tw:min-w-0 tw:min-h-11 tw:flex tw:items-center tw:gap-2 tw:[padding:0_6px_0_14px] tw:[font-size:var(--text-body)] tw:text-left tw:[&_.dev-server-name]:flex-1 tw:[&_.dev-server-name]:min-w-20 tw:[&:hover_.dev-server-name]:underline tw:[&:hover_.dev-server-name]:[text-underline-offset:2px]" title={tooltip(server, tr)} onClick={clicked}>
         <Text truncate className="dev-server-name">{server.name}</Text>
         {server.status === 'starting' ? <Spinner size={11} /> : null}
         <Text tabular truncate tone={server.status === 'failed' ? 'danger' : 'secondary'}>{tr(devServerValue(server))}</Text>
-      </button>
+      </Action>
       <IconButton
-        className="dev-server-more"
+        className="dev-server-more tw:flex-none tw:opacity-0 tw:[transition:opacity_var(--hover)]"
         title={tr('More actions for {name}').replaceAll('{name}', () => server.name)}
         icon="ellipsis"
         size={24}
@@ -137,7 +138,7 @@ function Logs({ bot, server }: { bot: Bot; server: DevServer }) {
     store.devServers.logs(bot.id, server.id).then(setText, (error: unknown) => setFailed(error instanceof Error ? error.message : String(error)))
   }, [store, bot.id, server.id])
   useEffect(load, [load])
-  const state = (content: ReactNode) => <VStack gap={12} align="center" justify="center" className="dev-server-logs-state">{content}</VStack>
+  const state = (content: ReactNode) => <VStack gap={12} align="center" justify="center" className="dev-server-logs-state tw:min-h-40 tw:p-4">{content}</VStack>
   return (
     <SheetPage>
       <ModalHeader
@@ -152,7 +153,7 @@ function Logs({ bot, server }: { bot: Bot; server: DevServer }) {
       ) : text === '' ? (
         state(<Text tone="secondary">{tr(`No output yet`)}</Text>)
       ) : (
-        <pre className="dev-server-logs selectable">{text}</pre>
+        <pre className="dev-server-logs tw:[margin:8px_16px_16px] tw:p-3 tw:[height:min(420px,_60vh)] tw:overflow-auto tw:[border-radius:var(--radius-m)] tw:[background:var(--code-background)] tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:[line-height:1.6] tw:whitespace-pre-wrap tw:wrap-anywhere selectable">{text}</pre>
       )}
     </SheetPage>
   )

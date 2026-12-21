@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import type { DecisionStatus, Entry } from '@shared/models'
 import { HStack, VStack } from '../../components/Stack'
@@ -32,32 +33,32 @@ export function DecisionCard({ entry, answering, respond, reply }: {
   const suggested = d.recommended ?? null
   return (
     // The task's row on the bot's Details finds its card by this.
-    <div className="agent-inset">
-      <VStack gap={12} className="permission-card decision-card">
+    <div className="agent-inset tw:pr-10">
+      <VStack gap={12} className="permission-card tw:[width:fit-content] tw:[min-width:min(100%,_300px)] tw:[max-width:min(100%,_420px)] tw:p-3.5 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-xl)] tw:[&.decision-card]:w-full tw:[&.approval-card]:w-full decision-card">
         <HStack gap={8} align="flex-start">
-          <div className="decision-card-question-box" style={{ maxHeight: height ?? undefined }} onTransitionEnd={settle}>
-            <Text ref={question} as="div" size="headline" weight="semibold" tone="text" lines={expanded ? undefined : 4} className="selectable permission-card-title decision-card-question">
+          <div className="decision-card-question-box tw:flex-1 tw:min-w-0 tw:overflow-hidden tw:[transition:max-height_var(--layout)]" style={{ maxHeight: height ?? undefined }} onTransitionEnd={settle}>
+            <Text ref={question} as="div" size="headline" weight="semibold" tone="text" lines={expanded ? undefined : 4} className="selectable permission-card-title tw:wrap-anywhere decision-card-question tw:whitespace-pre-wrap">
               {d.question ?? ''}
             </Text>
           </div>
           {expanded || clamped ? (
-            <IconButton title={expanded ? 'Collapse' : 'Expand'} icon={expanded ? 'chevron.up' : 'chevron.down'} size={24} className="decision-card-more" onClick={toggle} />
+            <IconButton title={expanded ? 'Collapse' : 'Expand'} icon={expanded ? 'chevron.up' : 'chevron.down'} size={24} className="decision-card-more tw:flex-none" onClick={toggle} />
           ) : null}
         </HStack>
         <ThreadLine entry={entry} />
         {pending ? (
-          <VStack gap={2} className="decision-options">
+          <VStack gap={2} className="decision-options tw:[margin-inline:-8px]">
             {choices.map((choice, i) => (
-              <button
+              <Action
                 key={`${i}-${choice}`}
-                className={answering === null || answering === choice ? 'decision-option' : 'decision-option dimmed'}
+                className={answering === null || answering === choice ? 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40' : 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 dimmed'}
                 disabled={answering !== null}
                 onClick={() => respond(choice)}
               >
                 <OptionBadge>{answering === choice ? <Spinner size={12} /> : i + 1}</OptionBadge>
-                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label">{choice}</Text>
+                <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label tw:flex-1 tw:min-w-0 tw:wrap-anywhere">{choice}</Text>
                 {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
-              </button>
+              </Action>
             ))}
             {/* A plan's start card is answered in words by the plan thread's own message box. */}
             {d.thread || d.planStart || d.ownWords === false ? null : <OwnAnswer disabled={answering !== null} reply={reply} />}
@@ -65,7 +66,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
         ) : (
           <HStack gap={6}>
             <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
-            <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">
+            <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome tw:min-w-0 tw:wrap-anywhere">
               {status === 'answered' && chosen
                 ? (d.forUser ? `${chosen} · ${trNow('Answered for you')}` : chosen)
                 : d.askedAgain ? trNow('Asked again below') : trNow('No answer — the bot moved on')}
@@ -81,7 +82,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
  *  too. */
 export function OptionBadge({ children }: { children: React.ReactNode }) {
   return (
-    <span className="decision-badge" aria-hidden>
+    <span className="decision-badge tw:flex-none tw:grid tw:[place-items:center] tw:w-5.5 tw:h-5.5 tw:[border-radius:var(--radius-xs)] tw:bg-field" aria-hidden>
       <Text size="caption" weight="semibold" tone="secondary" tabular>{children}</Text>
     </span>
   )
@@ -98,9 +99,9 @@ function OwnAnswer({ disabled, reply }: { disabled: boolean; reply: (text: strin
   }
   const prompt = trNow('Something else')
   return (
-    <div className={disabled ? 'decision-option decision-own dimmed' : 'decision-option decision-own'}>
+    <div className={disabled ? 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)] dimmed' : 'decision-option tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-9 tw:py-1 tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-start tw:[transition:background_var(--hover),_opacity_var(--fade)] tw:[&.dimmed]:opacity-40 decision-own tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-body)]'}>
       <OptionBadge><Icon name="pencil" size={11} /></OptionBadge>
-      <input
+      <TextInput
         value={text}
         placeholder={prompt}
         aria-label={prompt}

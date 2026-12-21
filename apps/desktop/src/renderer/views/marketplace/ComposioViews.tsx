@@ -123,7 +123,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
       <ModalHeader title={tr('Connect {name}').replaceAll('{name}', () => app.name)} trailing={trailing} />
       <CardForm>
         <CardSection>
-          <HStack gap={14} className="market-card-header">
+          <HStack gap={14} className="market-card-header tw:py-1 tw:px-0">
             <AppLogo url={app.logo} name={app.name} size={52} />
             <VStack gap={2} shrink>
               <Text size="title3" weight="semibold">{app.name}</Text>
@@ -133,7 +133,7 @@ export function ComposioConnectSheet({ app, requestId, done }: { app: ComposioAp
         </CardSection>
         {connected ? (
           <CardSection footer={tr("Turn {name} on for a bot in the bot's settings, under Connectors.").replaceAll('{name}', () => app.name)}>
-            <HStack as="span" gap={6} className="composio-connected">
+            <HStack as="span" gap={6} className="composio-connected tw:[color:var(--added)]">
               <Icon name="checkmark.circle.fill" size={12} />
               Connected
             </HStack>

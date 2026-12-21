@@ -7,7 +7,6 @@ import { HStack } from '../../components/Stack'
 import { palette } from '../../lib/theme'
 import { providerRegistry, tightest } from './usage-logins'
 import { mascotShape, providerTint } from './usage-model'
-import './usage.css'
 
 /** Whether any of the provider's limits is nearly used up (its mascot shows a red alert). */
 export function nearlyUsedUp(provider: UsageProvider) {
@@ -19,16 +18,16 @@ export function ProviderMascot({ provider, size, style = 'character' }: { provid
   const full = nearlyUsedUp(provider)
   if (style === 'original') {
     return (
-      <span className="usage-mascot-logo" style={{ width: size, height: size }}>
+      <span className="usage-mascot-logo tw:grid tw:[place-items:center] tw:flex-none" style={{ width: size, height: size }}>
         <AgentIcon registry={providerRegistry(provider)} size={size * 0.84} />
       </span>
     )
   }
   return (
-    <span className="usage-mascot" style={{ width: size, height: size }}>
+    <span className="usage-mascot tw:relative tw:flex-none tw:block" style={{ width: size, height: size }}>
       <CharacterAvatar shape={mascotShape(provider.id)} color="" tint={providerTint(provider.id)} size={size} mood={full ? 'needsYou' : 'idle'} />
       {full ? (
-        <HStack as="span" align="stretch" className="usage-mascot-alert" style={{ top: -size * 0.12, right: -size * 0.12 }}>
+        <HStack as="span" align="stretch" className="usage-mascot-alert tw:absolute tw:text-danger tw:[background:#fff] tw:rounded-full" style={{ top: -size * 0.12, right: -size * 0.12 }}>
           <Icon name="exclamationmark.circle.fill" size={size * 0.34} weight="bold" scaled={false} />
         </HStack>
       ) : null}

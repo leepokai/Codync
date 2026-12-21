@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import type { ReactNode } from 'react'
 import { CardSection, ChipChoice, ChoicePicker } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
@@ -56,8 +57,8 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
       ) : repeat === 'custom' ? (
         <LabeledRow key="Cron" label="Cron" top>
           <VStack gap={6} grow>
-            <input
-              className="schedule-input routine-cron-input"
+            <TextInput
+              className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] routine-cron-input tw:w-full tw:[font-size:var(--text-body)] tw:font-normal tw:[font-family:var(--mono)] tw:[word-spacing:0.3em]"
               aria-label={tr('Cron')}
               value={schedule.expression}
               placeholder="0 9 * * 1-5"
@@ -65,7 +66,7 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
               autoCorrect="off"
               onChange={(e) => update({ expression: e.target.value })}
             />
-            <HStack gap={16} wrap className="routine-cron-hint">
+            <HStack gap={16} wrap className="routine-cron-hint tw:pl-2.5">
               {tr('minute  hour  day  month  weekday').split(/\s{2,}/).map((word) => (
                 <Text key={word} size="caption" mono tone="tertiary">{word}</Text>
               ))}
@@ -74,9 +75,9 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
         </LabeledRow>
       ) : (
         <LabeledRow key="At" label="At">
-          <input
+          <TextInput
             type="time"
-            className="schedule-input schedule-time"
+            className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] schedule-time tw:tabular-nums"
             aria-label={tr('Time')}
             value={`${pad(schedule.hour)}:${pad(schedule.minute)}`}
             onChange={(e) => {
@@ -97,8 +98,8 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
 export function LabeledRow({ label, top = false, className, children }: { label: string; top?: boolean; className?: string; children: ReactNode }) {
   const tr = useTr()
   return (
-    <HStack align={top ? 'flex-start' : 'center'} className={`labeled-row${top ? ' top' : ''}${className ? ` ${className}` : ''}`}>
-      <Text size="callout" weight="medium" tone="secondary" className="labeled-row-label">{tr(label)}</Text>
+    <HStack align={top ? 'flex-start' : 'center'} className={`labeled-row tw:gap-3 tw:[&.top]:py-1 tw:[&.top]:px-0 tw:[&.top_>_.labeled-row-label]:[padding-top:5px] ${top ? ' top' : ''}${className ? ` ${className}` : ''}`}>
+      <Text size="callout" weight="medium" tone="secondary" className="labeled-row-label tw:w-19 tw:flex-none">{tr(label)}</Text>
       {children}
     </HStack>
   )
@@ -108,10 +109,10 @@ export function LabeledRow({ label, top = false, className, children }: { label:
 function SchedulePreview({ preview, error }: { preview: RoutineSchedulePreview | null; error: string | null }) {
   const tr = useTr()
   const dateLocale = useIntlLocale()
-  if (error) return <Text size="callout" tone="danger" className="schedule-preview">{error}</Text>
+  if (error) return <Text size="callout" tone="danger" className="schedule-preview tw:[min-height:1.3em] tw:[padding:4px_2px_0]">{error}</Text>
   const nextRunAt = preview?.nextRunAt
   return (
-    <VStack gap={8} className="schedule-preview" aria-live="polite">
+    <VStack gap={8} className="schedule-preview tw:[min-height:1.3em] tw:[padding:4px_2px_0]" aria-live="polite">
       {preview ? (
         <>
           <Text size="callout" weight="medium" tone="text">{tr(preview.summary)}</Text>

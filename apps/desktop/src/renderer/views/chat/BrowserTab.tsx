@@ -1,3 +1,4 @@
+import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { devServerAddress } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
@@ -43,28 +44,28 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
     return at ? [{ id: server.id, name: server.name, at }] : []
   })
   return (
-    <div className="browser-tab">
-      <div className="browser-bar">
-        <form className="browser-form" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
-          <input className="browser-address selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
-        </form>
+    <div className="browser-tab tw:flex tw:flex-col tw:h-full">
+      <div className="browser-bar tw:flex-none tw:flex tw:items-center tw:gap-1 tw:[padding:0_12px_8px]">
+        <EntryForm className="browser-form tw:flex-1 tw:min-w-0" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
+          <TextInput className="browser-address tw:w-full tw:[height:calc(28px_*_var(--scale))] tw:py-0 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:bg-surface tw:text-text tw:[font-size:var(--text-body)] selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
+        </EntryForm>
         <IconButton title="Refresh" icon="arrow.clockwise" size={26} disabled={!address} onClick={() => setTurn((t) => t + 1)} />
         <IconButton title="Open in browser" icon="safari" size={26} disabled={!address} onClick={() => window.codync.app.openExternal(address)} />
       </div>
-      {refused ? <Text as="div" size="caption" tone="danger" className="browser-note">{tr('That is not a web address')}</Text> : null}
+      {refused ? <Text as="div" size="caption" tone="danger" className="browser-note tw:[padding:0_14px_8px]">{tr('That is not a web address')}</Text> : null}
       {address ? (
-        <iframe key={turn} className="browser-frame" src={address} title={tr('Preview')} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" />
+        <iframe key={turn} className="browser-frame tw:flex-1 tw:min-h-0 tw:w-full tw:[border:0] tw:[background:#fff]" src={address} title={tr('Preview')} sandbox="allow-scripts allow-same-origin allow-forms" referrerPolicy="no-referrer" />
       ) : (
-        <div className="browser-empty">
+        <div className="browser-empty tw:flex-1 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-5 tw:[padding:0_24px_24px] tw:text-center">
           <Text as="div" size="body" tone="secondary">{tr('Enter an address to preview a page here')}</Text>
           {servers.length ? (
-            <div className="browser-servers">
+            <div className="browser-servers tw:flex tw:flex-col tw:gap-1 tw:w-full tw:max-w-75 tw:text-left tw:[&_>_:first-child]:[padding:0_10px_2px]">
               <Text as="div" size="caption" weight="semibold" tone="secondary">{tr('Dev servers')}</Text>
               {servers.map((server) => (
-                <button key={server.id} className="panel-choice press" onClick={() => open(server.at, 'dev_server')}>
+                <Action key={server.id} className="panel-choice tw:flex tw:items-center tw:gap-2.5 tw:[height:calc(34px_*_var(--scale))] tw:py-0 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:text-left tw:[transition:background-color_var(--hover)] tw:hover:[background:rgba(var(--text-rgb),_0.06)] press" onClick={() => open(server.at, 'dev_server')}>
                   <Text size="body" tone="text" grow truncate>{server.name}</Text>
                   <Text size="caption" tone="secondary" tabular>{server.at.replace(/^https?:\/\//, '')}</Text>
-                </button>
+                </Action>
               ))}
             </div>
           ) : null}

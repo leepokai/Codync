@@ -1,3 +1,8 @@
+import { FilterInput } from './FilterList'
+import { Progress } from '@base-ui/react/progress'
+import { Collapsible } from '@base-ui/react/collapsible'
+import { Separator } from '@base-ui/react/separator'
+import { Action, TextInput } from './Primitives'
 import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
@@ -31,9 +36,9 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
 }) {
   const tr = useTr()
   return (
-    <button className={`styled-button ${kind} ${className ?? ''}`} onClick={onClick} disabled={disabled} title={title ? tr(title) : title} aria-label={label ? tr(label) : label}>
+    <Action className={`styled-button tw:[font-size:var(--text-body)] tw:font-medium tw:[min-height:calc(32px_*_var(--scale))] tw:py-0 tw:px-3.5 tw:rounded-full tw:inline-flex tw:items-center tw:justify-center tw:gap-1.5 tw:[transition:transform_var(--press),_opacity_var(--press)] tw:[&.primary]:bg-accent-fill tw:[&.primary]:text-on-accent tw:[&.secondary]:bg-field tw:[&.secondary]:text-text tw:[&.destructive]:bg-danger-fill tw:[&.destructive]:text-on-danger tw:[&.link]:min-h-0 tw:[&.link]:py-0.5 tw:[&.link]:px-0 tw:[&.link]:[border-radius:0] tw:[&.link]:[font-size:inherit] tw:[&.link]:font-semibold tw:[&.link]:text-accent tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&:active:not(:disabled)]:opacity-85 tw:disabled:opacity-40 tw:[&.welcome-button]:w-full tw:[&.welcome-button]:min-h-12.5 tw:[&.welcome-button]:[font-size:var(--text-body)] tw:[&.welcome-button]:font-bold tw:[&.work-row-button]:flex-none tw:[&.work-row-button]:[min-height:calc(24px_*_var(--scale))] tw:[&.work-row-button]:py-0 tw:[&.work-row-button]:px-2.5 tw:[&.work-row-button]:[font-size:var(--text-callout)] ${kind} ${className ?? ''}`} onClick={onClick} disabled={disabled} title={title ? tr(title) : title} aria-label={label ? tr(label) : label}>
       {typeof children === 'string' ? tr(children) : children}
-    </button>
+    </Action>
   )
 }
 
@@ -41,7 +46,7 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
 export function Spinner({ size = 14, color = 'var(--secondary)' }: { size?: number; color?: string }) {
   return (
     // eslint-disable-next-line no-restricted-syntax -- Spinner is the app's one loading mark; its class sizes the orb
-    <span className="spinner" role="img" aria-label={useTr()('Loading')}>
+    <span className="spinner tw:inline-flex tw:flex-none" role="img" aria-label={useTr()('Loading')}>
       <ThinkingOrb size={size} color={color} />
     </span>
   )
@@ -54,10 +59,10 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
   const c = 2 * Math.PI * r
   const center = size / 2
   return (
-    <svg className="progress-ring" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
-      <circle className="progress-ring-track" cx={center} cy={center} r={r} strokeWidth={w} />
+    <svg className="progress-ring tw:flex-none tw:[&_circle]:[fill:none] tw:[&_circle]:[stroke:currentColor]" width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden>
+      <circle className="progress-ring-track tw:opacity-30" cx={center} cy={center} r={r} strokeWidth={w} />
       <circle
-        className="progress-ring-fill"
+        className="progress-ring-fill tw:[stroke-linecap:round] tw:[transition:stroke-dashoffset_var(--hover)] tw:motion-reduce:[transition:none]"
         cx={center}
         cy={center}
         r={r}
@@ -75,10 +80,10 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
 export function Switch({ on, onChange, children, label, disabled, className }: { on: boolean; onChange: (on: boolean) => void; children?: ReactNode; label?: string; disabled?: boolean; className?: string }) {
   const tr = useTr()
   return (
-    <BaseSwitch.Root nativeButton render={<button />} className={`switch${className ? ` ${className}` : ''}`} checked={on} onCheckedChange={onChange} aria-label={label ? tr(label) : label} disabled={disabled}>
-      {children !== undefined ? <span className="switch-label">{typeof children === 'string' ? tr(children) : children}</span> : null}
-      <span className="switch-track">
-        <BaseSwitch.Thumb className="switch-knob" />
+    <BaseSwitch.Root nativeButton render={<button />} className={`switch tw:flex tw:items-center tw:gap-3 tw:w-full tw:disabled:opacity-40 tw:[&.memory-harness-switch]:flex-1 tw:[&.memory-harness-switch]:justify-end tw:[&.settings-privacy-switch]:flex-1 tw:[&.settings-privacy-switch]:justify-end ${className ? ` ${className}` : ''}`} checked={on} onCheckedChange={onChange} aria-label={label ? tr(label) : label} disabled={disabled}>
+      {children !== undefined ? <span className="switch-label tw:flex-1 tw:min-w-0">{typeof children === 'string' ? tr(children) : children}</span> : null}
+      <span className="switch-track tw:relative tw:w-8.5 tw:h-5 tw:rounded-full tw:[background:var(--bubble-user)] tw:flex-none tw:[transition:background-color_var(--hover)]">
+        <BaseSwitch.Thumb className="switch-knob tw:absolute tw:top-0.5 tw:left-0.5 tw:w-4 tw:h-4 tw:rounded-full tw:[background:#fff] tw:[transition:transform_var(--hover),_background-color_var(--hover)] tw:[&[data-checked]]:[transform:translateX(14px)] tw:[&[data-checked]]:bg-on-accent" />
       </span>
     </BaseSwitch.Root>
   )
@@ -91,7 +96,7 @@ export function Stepper({ label, value, min, max, onChange, format = String }: {
   return (
     <HStack as="span" gap={2} role="group" aria-label={tr(label)}>
       <IconButton title="Decrease" icon="minus.circle" size={24} disabled={value <= min} onClick={() => onChange(value - 1)} />
-      <Text tone="text" tabular className="stepper-value" aria-live="polite">{format(value)}</Text>
+      <Text tone="text" tabular className="stepper-value tw:[min-width:2ch] tw:text-center" aria-live="polite">{format(value)}</Text>
       <IconButton title="Increase" icon="plus.circle" size={24} disabled={value >= max} onClick={() => onChange(value + 1)} />
     </HStack>
   )
@@ -103,9 +108,9 @@ export function DropdownMenu({ items, children, className, style, title, disable
   const ref = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <button ref={ref} className={className} style={style} title={title} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action ref={ref} className={className} style={style} title={title} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {children}
-      </button>
+      </Action>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={ref} items={items} search={search} />
     </>
   )
@@ -126,12 +131,12 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
   return (
     <DropdownMenu
       title={label}
-      className={`choice-picker${fill ? '' : ' outlined'}${fits ? ' fits' : ''}`}
+      className={`choice-picker tw:inline-flex tw:items-center tw:gap-1.5 tw:[font-size:var(--text-callout)] tw:text-text tw:[padding:5px_9px] tw:[border-radius:var(--radius-s)] tw:max-w-full tw:[&.outlined]:[box-shadow:inset_0_0_0_1px_var(--border)] tw:[&.fits]:w-full ${fill ? '' : ' outlined'}${fits ? ' fits' : ''}`}
       style={{ background: fill }}
       items={() => options.map((o) => ({ title: tr(o.label), detail: o.detail, leading: o.leading, selected: o.id === selection, action: () => onChange(o.id) }))}
     >
       {chosen?.leading}
-      <span className="choice-label">{label}</span>
+      <span className="choice-label tw:whitespace-nowrap tw:overflow-hidden tw:text-ellipsis tw:flex-1 tw:min-w-0">{label}</span>
       <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
     </DropdownMenu>
   )
@@ -143,10 +148,10 @@ export function SegmentedChoice<T extends string>({ selection, options, onChange
   const tr = useTr()
   return (
     <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
-      <BaseTabs.List className="segmented">
-        <BaseTabs.Indicator className="segmented-thumb" />
+      <BaseTabs.List className="segmented tw:relative tw:flex tw:gap-0.5 tw:[padding:3px] tw:[background:var(--bubble-user)] tw:rounded-full">
+        <BaseTabs.Indicator className="segmented-thumb tw:absolute tw:[top:3px] tw:[bottom:3px] tw:[left:3px] tw:[width:var(--active-tab-width)] tw:[transform:translateX(calc(var(--active-tab-left)_-_3px))] tw:rounded-full tw:[background:var(--chip-on)] tw:[box-shadow:var(--chip-shadow)] tw:[transition:transform_var(--morph),_width_var(--morph)]" />
         {options.map((o) => (
-          <BaseTabs.Tab key={o.id} value={o.id} className="segmented-option">
+          <BaseTabs.Tab key={o.id} value={o.id} className="segmented-option tw:relative tw:flex-1 tw:text-center tw:[font-size:var(--text-callout)] tw:font-medium tw:text-secondary tw:[padding:5px_14px] tw:whitespace-nowrap tw:[transition:color_var(--hover)] tw:hover:text-text tw:[&[data-active]]:text-text">
             {tr(o.label)}
           </BaseTabs.Tab>
         ))}
@@ -160,9 +165,9 @@ export function TabChoice<T extends string>({ label, selection, options, onChang
   const tr = useTr()
   return (
     <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
-      <BaseTabs.List className="tab-choice" aria-label={tr(label)}>
+      <BaseTabs.List className="tab-choice tw:flex tw:shrink-0 tw:[justify-content:safe_center] tw:overflow-x-auto tw:gap-0.5" aria-label={tr(label)}>
         {options.map((o) => (
-          <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option">
+          <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option tw:[height:calc(24px_*_var(--scale))] tw:[padding:0_calc(10px_*_var(--scale))] tw:rounded-full tw:[font-size:var(--text-body)] tw:text-secondary tw:whitespace-nowrap tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:text-text tw:[&[data-active]]:[background:var(--chat-button)] tw:[&[data-active]]:text-text">
             {tr(o.label)}
           </BaseTabs.Tab>
         ))}
@@ -183,7 +188,7 @@ export function ChipChoice<T extends string | number>({ label, selection, option
   return (
     <BaseRadioGroup value={selection} onValueChange={(id: T) => onChange(id)} aria-label={tr(label)} render={<HStack gap={2} wrap />}>
       {options.map((o) => (
-        <BaseRadio.Root key={o.id} value={o.id} nativeButton render={<button />} aria-label={o.title ? tr(o.title) : undefined} title={o.title ? tr(o.title) : undefined} className="chip-choice">
+        <BaseRadio.Root key={o.id} value={o.id} nativeButton render={<button />} aria-label={o.title ? tr(o.title) : undefined} title={o.title ? tr(o.title) : undefined} className="chip-choice tw:[font-size:var(--text-callout)] tw:font-medium tw:text-secondary tw:[padding:5px_10px] tw:rounded-full tw:whitespace-nowrap tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:hover:text-text tw:active:[transform:scale(0.96)] tw:[&[data-checked]]:[background:var(--chip-on)] tw:[&[data-checked]]:[box-shadow:var(--chip-shadow)] tw:[&[data-checked]]:text-text">
           {tr(o.label)}
         </BaseRadio.Root>
       ))}
@@ -203,12 +208,12 @@ export function ChoiceList<T extends string>({ label, selection, options, onChan
   return (
     <BaseRadioGroup value={selection} onValueChange={(id: T) => onChange(id)} aria-label={label ? tr(label) : undefined} render={<VStack gap={10} />}>
       {options.map((o) => (
-        <BaseRadio.Root key={o.id} value={o.id} disabled={o.disabled} nativeButton render={<button />} className="choice-row">
-          <VStack gap={2} className="choice-row-label">
+        <BaseRadio.Root key={o.id} value={o.id} disabled={o.disabled} nativeButton render={<button />} className="choice-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+          <VStack gap={2} className="choice-row-label tw:flex-1">
             <Text tone="text">{tr(o.label)}</Text>
             {o.detail ? <Text size="compactSecondary" tone="secondary">{tr(o.detail)}</Text> : null}
           </VStack>
-          <span className={`check-slot${o.id === selection ? ' on' : ''}`}>
+          <span className={`check-slot tw:flex tw:opacity-0 tw:[&.on]:opacity-100 ${o.id === selection ? ' on' : ''}`}>
             <Icon name="checkmark" size={10} weight="semibold" />
           </span>
         </BaseRadio.Root>
@@ -220,8 +225,8 @@ export function ChoiceList<T extends string>({ label, selection, options, onChan
 /** A scrolling page of cards: the replacement for `Form` / grouped `List`. */
 export function CardForm({ children }: { children: ReactNode }) {
   return (
-    <div className="card-form scroll-edges">
-      <div className="card-form-content">{children}</div>
+    <div className="card-form tw:h-full tw:overflow-y-auto tw:bg-background scroll-edges">
+      <div className="card-form-content tw:flex tw:flex-col tw:gap-7 tw:p-3.5 tw:[font-size:var(--text-callout)]">{children}</div>
     </div>
   )
 }
@@ -241,43 +246,43 @@ export function CardSection({ title, footer, accessory, fold, children }: { titl
   const toggle = () => fold && setFoldedKeys(folded ? foldedKeys.filter((k) => k !== fold) : [...foldedKeys, fold])
   const body = (
     <>
-      <div className="card-section-rows">
+      <div className="card-section-rows tw:bg-surface tw:[border-radius:var(--radius-l)] tw:flex tw:flex-col">
         {rows.map((row, i) => (
           <Fragment key={i}>
-            <div className="card-row">{row}</div>
-            {i < rows.length - 1 ? <div className="hairline inset" /> : null}
+            <div className="card-row tw:min-h-13 tw:py-3 tw:px-4 tw:flex tw:items-center tw:[&_>_*]:flex-1 tw:[&_>_*]:min-w-0">{row}</div>
+            {i < rows.length - 1 ? <Separator className="hairline tw:[height:1px] tw:bg-border tw:flex-none tw:[&.inset]:my-0 tw:[&.inset]:mx-4 inset" /> : null}
           </Fragment>
         ))}
       </div>
-      {note ? <div className="card-section-footer">{typeof footer === 'string' ? <Text size="caption" tone="secondary">{note}</Text> : footer}</div> : null}
+      {note ? <div className="card-section-footer tw:[font-size:var(--text-caption)] tw:text-secondary tw:[line-height:1.4] tw:py-0 tw:px-0.5">{typeof footer === 'string' ? <Text size="caption" tone="secondary">{note}</Text> : footer}</div> : null}
     </>
   )
   return (
-    <section className={folded ? 'card-section folded' : 'card-section'}>
+    <Collapsible.Root render={<section />} open={!folded} onOpenChange={toggle} className={folded ? 'card-section tw:flex tw:flex-col tw:gap-2.5 tw:w-full tw:[&.folded_.card-section-chevron]:[transform:rotate(-90deg)] tw:[&.folded_.card-section-body]:[grid-template-rows:0fr] tw:[&.folded_.card-section-body]:opacity-0 tw:[&.folded_.card-section-body]:[margin-top:-10px] folded' : 'card-section tw:flex tw:flex-col tw:gap-2.5 tw:w-full tw:[&.folded_.card-section-chevron]:[transform:rotate(-90deg)] tw:[&.folded_.card-section-body]:[grid-template-rows:0fr] tw:[&.folded_.card-section-body]:opacity-0 tw:[&.folded_.card-section-body]:[margin-top:-10px]'}>
       {heading || accessory ? (
-        <div className="card-section-title">
+        <div className="card-section-title tw:flex tw:items-center tw:gap-2 tw:pl-0.5">
           {fold ? (
-            <button className="card-section-fold" aria-expanded={!folded} onClick={toggle}>
+            <Collapsible.Trigger className="card-section-fold tw:flex tw:items-center tw:gap-1.5">
               <Text as="h3" size="body" weight="semibold" tone="text">{heading}</Text>
-              <Icon name="chevron.down" size={9} weight="semibold" color="var(--tertiary)" className="card-section-chevron" />
-            </button>
+              <Icon name="chevron.down" size={9} weight="semibold" color="var(--tertiary)" className="card-section-chevron tw:[transition:transform_var(--layout)]" />
+            </Collapsible.Trigger>
           ) : heading ? <Text as="h3" size="body" weight="semibold" tone="text">{heading}</Text> : null}
           <Spacer />
           {folded ? null : accessory}
         </div>
       ) : null}
       {fold ? (
-        <div className="card-section-body" inert={folded} aria-hidden={folded}>
-          <div className="card-section-inner">{body}</div>
+        <div className="card-section-body tw:grid tw:[grid-template-rows:1fr] tw:opacity-100 tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout),_margin_var(--layout)]" inert={folded} aria-hidden={folded}>
+          <div className="card-section-inner tw:min-h-0 tw:overflow-hidden tw:flex tw:flex-col tw:gap-2.5">{body}</div>
         </div>
       ) : body}
-    </section>
+    </Collapsible.Root>
   )
 }
 
 /** A 1-pixel separator line in the border color. */
 export function Hairline({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <div className={`hairline${className ? ` ${className}` : ''}`} style={style} />
+  return <Separator className={`hairline tw:[height:1px] tw:bg-border tw:flex-none tw:[&.inset]:my-0 tw:[&.inset]:mx-4 ${className ? ` ${className}` : ''}`} style={style} />
 }
 
 /** A row's title with an optional note under it (rows, fields and switches share it). */
@@ -288,7 +293,7 @@ export function RowLabel({ label, detail, labelId, detailId, grow = false }: { l
   return (
     <VStack as="span" gap={3} grow={grow} shrink>
       <Text id={labelId} tone="text">{heading}</Text>
-      {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
+      {note ? <span id={detailId} className="detail-note tw:[font-size:var(--text-caption)] tw:text-secondary tw:[line-height:1.35]" title={note}>{note}</span> : null}
     </VStack>
   )
 }
@@ -296,16 +301,17 @@ export function RowLabel({ label, detail, labelId, detailId, grow = false }: { l
 /** Label on the left, value on the right: the replacement for `LabeledContent`. */
 export function ValueRow({ label, detail, children }: { label: string; detail?: string | null; children?: ReactNode }) {
   return (
-    <div className="value-row">
+    <div className="value-row tw:flex tw:items-center tw:w-full">
       <RowLabel label={label} detail={detail} />
       <Spacer min={12} />
-      <HStack as="span" className="value-row-value">{children}</HStack>
+      <HStack as="span" className="value-row-value tw:text-secondary">{children}</HStack>
     </div>
   )
 }
 
 /** A search box: the replacement for `.searchable`. */
 export function SearchField({
+  filter = false,
   value,
   onChange,
   prompt = 'Search',
@@ -315,19 +321,20 @@ export function SearchField({
   value: string
   onChange: (v: string) => void
   prompt?: string
+  filter?: boolean
   inputRef?: React.RefObject<HTMLInputElement | null>
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void
 }) {
   const tr = useTr()
   const clear = tr('Clear search')
   return (
-    <div className="search-field">
+    <div className="search-field tw:flex tw:items-center tw:gap-2 tw:h-8 tw:py-0 tw:px-3 tw:[border:1px_solid_var(--stroke-strong)] tw:[border-radius:var(--radius-s)] tw:[font-size:var(--text-body)] tw:[transition:border-color_var(--hover)] tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:focus-within:[border-color:rgba(var(--text-rgb),_0.5)]">
       <Icon name="magnifyingglass" size={12} color="var(--secondary)" />
-      <input ref={inputRef} value={value} placeholder={tr(prompt)} aria-label={tr(prompt)} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
+      {filter ? <FilterInput autoFocus placeholder={tr(prompt)} aria-label={tr(prompt)} spellCheck={false} /> : <TextInput ref={inputRef} value={value} placeholder={tr(prompt)} aria-label={tr(prompt)} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />}
       {value ? (
-        <button aria-label={clear} title={clear} className="search-clear" onClick={() => onChange('')}>
+        <Action aria-label={clear} title={clear} className="search-clear tw:grid tw:[place-items:center] tw:w-6 tw:h-6 tw:[margin:-6px_-6px_-6px_0] tw:text-tertiary" onClick={() => onChange('')}>
           <Icon name="xmark.circle.fill" size={12} />
-        </button>
+        </Action>
       ) : null}
     </div>
   )
@@ -337,17 +344,17 @@ export function SearchField({
  * `accessory` sits at the row's end, before the chevron. */
 export function Disclosure({ expanded, onToggle, label, accessory, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; accessory?: ReactNode; children: ReactNode }) {
   return (
-    <VStack gap={8}>
-      <button className="disclosure-label" onClick={onToggle} aria-expanded={expanded}>
+    <Collapsible.Root open={expanded} onOpenChange={onToggle} className="tw:flex tw:flex-col tw:gap-2">
+      <Collapsible.Trigger className="disclosure-label tw:flex tw:items-center tw:gap-1.5 tw:w-full">
         {label}
         <Spacer min={8} />
         {accessory}
-        <span className={`disclosure-chevron${expanded ? ' open' : ''}`}>
+        <span className={`disclosure-chevron tw:flex tw:text-secondary tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(90deg)] ${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
-      </button>
+      </Collapsible.Trigger>
       <Reveal show={expanded}><VStack gap={8}>{children}</VStack></Reveal>
-    </VStack>
+    </Collapsible.Root>
   )
 }
 
@@ -356,7 +363,7 @@ export function Reveal({ show, animateOnMount, children }: { show: boolean; anim
   const { mounted, shown } = usePresence(show, undefined, animateOnMount)
   if (!mounted) return null
   return (
-    <div className={`reveal ${shown ? 'shown' : ''}`}>
+    <div className={`reveal tw:grid tw:[grid-template-rows:0fr] tw:opacity-0 tw:[transform:translateY(-4px)] tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout),_transform_var(--layout)] tw:[&.shown]:[grid-template-rows:1fr] tw:[&.shown]:opacity-100 tw:[&.shown]:[transform:none] tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden ${shown ? 'shown' : ''}`}>
       <div>{children}</div>
     </div>
   )
@@ -365,7 +372,7 @@ export function Reveal({ show, animateOnMount, children }: { show: boolean; anim
 /** A filled rounded value box, or outlined (outline or fill, never both). */
 export function Pill({ children, fill = 'var(--background)', outlined = false, className }: { children: ReactNode; fill?: string; outlined?: boolean; className?: string }) {
   return (
-    <span className={`pill${outlined ? ' outlined' : ''}${className ? ` ${className}` : ''}`} style={{ background: outlined ? undefined : fill }}>
+    <span className={`pill tw:inline-flex tw:items-center tw:[padding:5px_9px] tw:[border-radius:var(--radius-s)] tw:[&.outlined]:[box-shadow:inset_0_0_0_1px_var(--border)] ${outlined ? ' outlined' : ''}${className ? ` ${className}` : ''}`} style={{ background: outlined ? undefined : fill }}>
       {children}
     </span>
   )
@@ -374,10 +381,9 @@ export function Pill({ children, fill = 'var(--background)', outlined = false, c
 /** Determinate progress (`value` 0...1): a thin capsule track that fills from the left. */
 export function ProgressBar({ value, label, fill, className }: { value: number; label: string; fill?: string; className?: string }) {
   return (
-    // eslint-disable-next-line no-restricted-syntax -- ProgressBar is the app's one determinate bar
-    <div className={`progress-track${className ? ` ${className}` : ''}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
-      <div className="progress-fill" style={{ transform: `scaleX(${value})`, background: fill }} />
-    </div>
+    <Progress.Root className={`progress-track tw:w-full tw:h-1 tw:rounded-full tw:[background:var(--bubble-user)] tw:overflow-hidden tw:[&.usage-ticks]:h-2.5 tw:[&.usage-ticks]:[border-radius:1px] tw:[&.usage-ticks]:text-text tw:[&.usage-ticks]:[background:color-mix(in_srgb,_currentColor_16%,_transparent)] tw:[&.usage-ticks.near]:[color:var(--attention)] tw:[&.usage-ticks.exhausted]:[color:var(--dot-failed)] tw:[&.usage-bar]:flex-1 tw:[&.usage-bar]:min-w-0 tw:[&.usage-bar]:h-1.5 tw:[&.usage-bar]:[background:var(--bubble-agent)] ${className ? ` ${className}` : ''}`} aria-label={label} value={value * 100}>
+      <Progress.Indicator className="progress-fill tw:h-full tw:bg-accent-fill tw:[transition:width_var(--layout)]" style={{ background: fill }} />
+    </Progress.Root>
   )
 }
 
@@ -424,7 +430,7 @@ export function ResizeHandle({ label, width, min, max, edge, onResize, onDraggin
   }
   return (
     <div
-      className="resize-handle"
+      className="resize-handle tw:[width:1px] tw:flex-none tw:bg-border tw:relative tw:z-7 tw:touch-none"
       role="separator"
       tabIndex={0}
       aria-label={label}
@@ -445,5 +451,5 @@ export function ResizeHandle({ label, width, min, max, edge, onResize, onDraggin
 /** A quiet "Beta" pill beside a feature still in beta. */
 export function BetaTag() {
   const tr = useTr()
-  return <Text as="span" size="caption" weight="semibold" className="beta-tag">{tr('Beta')}</Text>
+  return <Text as="span" size="caption" weight="semibold" className="beta-tag tw:[padding:1px_7px] tw:rounded-full tw:bg-field tw:text-secondary">{tr('Beta')}</Text>
 }

@@ -62,6 +62,12 @@ test("a message's right-click Copy copies the selected text, and the whole messa
     await expect(reply).toBeVisible()
     await settled(page)
 
+    await bubble.hover()
+    const actions = page.locator('.message.user', { hasText: text }).locator('.message-actions')
+    await actions.getByRole('button', { name: 'Copy', exact: true }).click()
+    await expect.poll(() => clipboard()).toBe(text)
+    await expect(actions.getByRole('button', { name: 'More message actions' })).toHaveCount(0)
+
     // Right-clicked on the selected words, as a person does: the selection stays.
     const at = await selectIn(bubble, 'selected-part')
     await page.mouse.click(at.x, at.y, { button: 'right' })

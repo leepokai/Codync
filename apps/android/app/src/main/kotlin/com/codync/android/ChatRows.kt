@@ -147,10 +147,10 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         color = Palette.tertiary, textAlign = TextAlign.Center)
 }
 
-/** One chat-visible entry, with what can be done to it. `openTrace` shows its turn's steps (null: none, in a thread's chat). `reply` quotes it in the composer, and `selectText` opens its text
+/** One chat-visible entry, with what can be done to it. `reply` quotes it in the composer, and `selectText` opens its text
  *  to reply to a part of it (null where the computer's host takes no part); `openSettings` opens a bot's settings; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
-    openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
+    reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
     openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
     openGroupTask: ((GroupTask) -> Unit)? = null, openAsker: ((String, String) -> Unit)? = null) {
     val group = chat?.kind == "group"
@@ -166,7 +166,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 // The other side of a conversation may not be a bot of this computer.
                 AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, openAsker)
             }
-            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
+            AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -237,7 +237,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
-    val menu = MessageMenu.of(entry, store, reply, trace = null, selectText, rewind)
+    val menu = MessageMenu.of(entry, store, reply, selectText, rewind)
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
@@ -361,7 +361,7 @@ private val unresolvedReported = mutableSetOf<String>()
     }
 }
 
-@Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, openTrace: (() -> Unit)?, reply: (() -> Unit)?,
+@Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, reply: (() -> Unit)?,
     selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?, openGroupTask: ((GroupTask) -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -369,7 +369,7 @@ private val unresolvedReported = mutableSetOf<String>()
     val artifact = entry.artifact
     val voiceNote = entry.voiceNote
     val groupTask = entry.groupTask
-    val menu = MessageMenu.of(entry, store, reply, openTrace, selectText)
+    val menu = MessageMenu.of(entry, store, reply, selectText)
     val textMenu = { menu.textItems(textCopyItem(context, entry.text)) }
     Column(Modifier.fillMaxWidth().padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // The message the bot answers (`reply_to`), above its bubble.
@@ -402,7 +402,7 @@ private val unresolvedReported = mutableSetOf<String>()
                     preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
                 GroupTaskMessage(head, summary)
             }
-        } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+        } else if (entry.text.isNotEmpty()) Box(Modifier
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
             AgentText(entry.text, selectable = false)
         }
@@ -458,7 +458,8 @@ private val unresolvedReported = mutableSetOf<String>()
  * text selection takes the same long press.
  */
 @Composable private fun AgentText(text: String, selectable: Boolean) {
-    Box(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) { MarkdownText(text, selectable) }
+    val inset = if (selectable) Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp) else Modifier
+    Box(inset.padding(vertical = 10.dp)) { MarkdownText(text, selectable) }
 }
 
 /** A message's reactions: the user's (tapping one takes it back), then the bots', each emoji with the avatars of the

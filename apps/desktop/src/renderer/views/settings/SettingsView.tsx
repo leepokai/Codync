@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
@@ -57,30 +58,30 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
   const listed = pages.filter((p) => !OWN_ENTRY.includes(p.id))
   useScreenViewed(pageScreens[page])
   return (
-    <div className="settings">
+    <div className="settings tw:flex tw:h-full tw:bg-background tw:relative">
       {OWN_ENTRY.includes(page) ? null : (
-        <nav className="settings-sidebar">
+        <nav className="settings-sidebar tw:w-50 tw:flex-none tw:flex tw:flex-col tw:gap-0.5 tw:[padding:30px_10px_10px] tw:bg-surface">
           {['Personal', thisComputer].map((group) => (
             <Fragment key={group}>
-              <div className="settings-group">{tr(group)}</div>
+              <div className="settings-group tw:[font-size:var(--text-callout)] tw:font-medium tw:text-tertiary tw:[padding:0_10px_4px] tw:[&:not(:first-child)]:pt-4">{tr(group)}</div>
               {listed.filter((p) => p.group === group).map((item) => (
-                <button key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
+                <Action key={item.id} className={`settings-item tw:flex tw:items-center tw:gap-2.5 tw:h-8 tw:py-0 tw:px-2.5 tw:[border-radius:var(--radius-s)] tw:[font-size:var(--text-body)] tw:text-text tw:[transition:background-color_var(--hover)] tw:[&.selected]:[background:rgba(var(--text-rgb),_0.08)] ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
                   <IconSlot width={18} tone="secondary">
                     <Icon name={item.icon} size={13} />
                   </IconSlot>
                   <Text truncate grow>{tr(item.title)}</Text>
-                </button>
+                </Action>
               ))}
             </Fragment>
           ))}
         </nav>
       )}
-      <div className="settings-main">
-        <HStack gap={12} className="settings-title">
+      <div className="settings-main tw:flex-1 tw:min-w-0 tw:flex tw:flex-col">
+        <HStack gap={12} className="settings-title tw:[padding:30px_56px_12px_32px]">
           <Icon name={current.icon} size={30} weight="medium" />
           <Text as="h2" size={24} weight="semibold" tone="text">{tr(current.title)}</Text>
         </HStack>
-        <div key={page} className="settings-page">
+        <div key={page} className="settings-page tw:[&_>_.computer-access]:h-full tw:flex-1 tw:min-h-0 tw:py-0 tw:px-4.5">
           <PageContent page={page} />
         </div>
       </div>
@@ -159,9 +160,9 @@ function GeneralSettings() {
   return (
     <CardForm>
       <CardSection title="Account" footer={account.errorMessage}>
-        <div className="settings-row">
+        <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
           <Icon name="person.crop.circle" size={26} color="var(--secondary)" />
-          <VStack grow className="settings-stack">
+          <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
             <Text truncate>
               {account.isSignedIn ? (account.user?.email ?? tr(`Signed in`)) : tr(`Not signed in`)}
             </Text>
@@ -292,10 +293,10 @@ function GeneralSettings() {
           ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
           ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
         ] as const).map(([label, url, kind]) => (
-          <button key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
+          <Action key={kind} className="link-row tw:flex tw:items-center tw:gap-2 tw:[margin:-12px_-16px] tw:py-3 tw:px-4 tw:min-h-13 tw:text-left press" onClick={() => openLink(url, kind)}>
             <Text grow>{tr(label)}</Text>
             <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
-          </button>
+          </Action>
         ))}
       </CardSection>
     </CardForm>
@@ -314,7 +315,7 @@ function PrivacySettings() {
     <>
       <CardSection title="Privacy" footer="Which features you use, never your messages, code or files. Helps us spot bugs sooner and make Codync better for you.">
         <HStack gap={4}>
-          <span className={running ? undefined : 'settings-off'}>{tr('Share usage analytics')}</span>
+          <span className={running ? undefined : 'settings-off tw:opacity-40'}>{tr('Share usage analytics')}</span>
           <IconButton title="About usage analytics" icon="info.circle" onClick={() => setAbout(true)} />
           <Switch on={local?.analytics === true} onChange={setShared} disabled={!running} label="Share usage analytics" className="settings-privacy-switch" />
         </HStack>
@@ -373,7 +374,7 @@ function UpdateSettings() {
           </ValueRow>,
           ...(updates.downloadPercent !== null
             ? [
-                <div key="progress" className="settings-row settings-appear">
+                <div key="progress" className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
                   <ProgressBar value={updates.downloadPercent / 100} label={tr('Downloading Codync {version}').replaceAll('{version}', () => updates.availableVersion ?? '')} />
                 </div>,
               ]
@@ -386,7 +387,7 @@ function UpdateSettings() {
           </Switch>,
           ...(updates.error
             ? [
-                <div key="error" className="settings-row settings-appear">
+                <div key="error" className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
                   <Text tone="attention" grow>{updates.error}</Text>
                   <Button kind="secondary" onClick={() => window.codync.updates.check()} disabled={updates.checking}>
                     Retry

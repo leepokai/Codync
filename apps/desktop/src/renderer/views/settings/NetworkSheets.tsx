@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, CardSection, ChoiceList, IconButton, Reveal, Spinner } from '../../components/Controls'
 import { ModalHeader, useDismiss } from '../../components/Overlay'
@@ -16,10 +17,10 @@ const NETWORK_ICON = 'codync.network'
 function Field({ label, value, set, placeholder, mono = false }: { label: string; value: string; set: (v: string) => void; placeholder: string; mono?: boolean }) {
   const tr = useTr()
   return (
-    <HStack gap={12} className="settings-row">
+    <HStack gap={12} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
       <Text tone="text">{tr(label)}</Text>
-      <input
-        className={`settings-field${mono ? ' settings-mono' : ''}`}
+      <TextInput
+        className={`settings-field tw:flex-1 tw:min-w-0 tw:text-right ${mono ? ' settings-mono tw:[font-family:var(--mono)]' : ''}`}
         aria-label={tr(label)}
         placeholder={tr(placeholder)}
         value={value}
@@ -61,13 +62,13 @@ export function NetworkSetupSheet({ store, joining }: { store: BotStore; joining
   }
 
   return (
-    <VStack className="network-sheet" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void save()}>
+    <VStack className="network-sheet tw:w-110" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void save()}>
       <ModalHeader
         icon={NETWORK_ICON}
         title={joining ? 'Join with invite' : 'Create network'}
         trailing={busy ? <Spinner /> : <IconButton title={joining ? 'Join' : 'Create'} icon="checkmark" onClick={() => void save()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <VStack gap={16} className="network-sheet-body tw:[padding:4px_20px_20px]">
         <CardSection footer={joining ? null : 'This computer becomes the owner: it invites the others.'}>
           {[
             ...(joining ? [<Field key="invite" label="Invite" value={invite} set={setInvite} placeholder="codync-network:…" mono />] : []),
@@ -91,11 +92,11 @@ export function NetworkSetupSheet({ store, joining }: { store: BotStore; joining
 export function RecoveryCodeSheet({ recovery: { code, network: networkName, computer }, done }: { recovery: RecoveryCode; done: () => void }) {
   const tr = useTr()
   return (
-    <VStack className="network-sheet">
+    <VStack className="network-sheet tw:w-110">
       <ModalHeader icon="key" title="Save your recovery code" onClose={null} />
-      <VStack gap={14} className="network-sheet-body">
+      <VStack gap={14} className="network-sheet-body tw:[padding:4px_20px_20px]">
         <HStack gap={8}>
-          <Text as="div" className="settings-code network-code" mono>{code}</Text>
+          <Text as="div" className="settings-code tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:p-1.5 tw:flex-1 tw:min-w-0 tw:[background:var(--code-background)] tw:[border-radius:var(--radius-xs)] network-code tw:[word-break:break-all] tw:[user-select:all]" mono>{code}</Text>
           <IconButton title="Copy recovery code" icon="doc.on.doc" onClick={() => window.codync.app.copy(code)} />
         </HStack>
         <Text size="callout" tone="secondary">
@@ -124,9 +125,9 @@ export function InviteSheet({ store, net }: { store: BotStore; net: Network }) {
   useEffect(() => void make(), [make])
 
   return (
-    <VStack className="network-sheet">
+    <VStack className="network-sheet tw:w-110">
       <ModalHeader icon="person.crop.circle.badge.plus" title="Invite a computer" subtitle={net.name} trailing={<IconButton title="New invite" icon="arrow.clockwise" onClick={() => void make()} />} />
-      <VStack gap={14} className="network-sheet-body">
+      <VStack gap={14} className="network-sheet-body tw:[padding:4px_20px_20px]">
         {invite === null ? (
           <Spinner />
         ) : 'error' in invite ? (
@@ -134,7 +135,7 @@ export function InviteSheet({ store, net }: { store: BotStore; net: Network }) {
         ) : (
           <>
             <HStack gap={8}>
-              <Text as="div" className="settings-code network-code" mono>{invite.invite}</Text>
+              <Text as="div" className="settings-code tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] tw:p-1.5 tw:flex-1 tw:min-w-0 tw:[background:var(--code-background)] tw:[border-radius:var(--radius-xs)] network-code tw:[word-break:break-all] tw:[user-select:all]" mono>{invite.invite}</Text>
               <IconButton title="Copy invite" icon="doc.on.doc" onClick={() => window.codync.app.copy(invite.invite)} />
             </HStack>
             <Text size="callout" tone="secondary">
@@ -168,14 +169,14 @@ export function RecoverSheet({ store, net }: { store: BotStore; net: Network }) 
   }
 
   return (
-    <VStack className="network-sheet" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void recover()}>
+    <VStack className="network-sheet tw:w-110" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void recover()}>
       <ModalHeader
         icon="key"
         title="Recover ownership"
         subtitle={net.name}
         trailing={busy ? <Spinner /> : result?.ok ? null : <IconButton title="Recover" icon="checkmark" onClick={() => void recover()} />}
       />
-      <VStack gap={16} className="network-sheet-body">
+      <VStack gap={16} className="network-sheet-body tw:[padding:4px_20px_20px]">
         <CardSection footer="For when the owner is lost: this computer becomes the owner.">
           <Field label="Recovery code" value={code} set={setCode} placeholder="00000000-…" mono />
         </CardSection>

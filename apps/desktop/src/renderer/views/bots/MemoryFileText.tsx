@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
@@ -112,25 +113,25 @@ export function FileText({ edit, content, editable, empty, hasNote, openNote }: 
     {edit.error ? <ErrorText text={edit.error} /> : null}
     {edit.draft
       // `data-captures-keys`: Escape cancels the editing, not the sheet around it.
-      ? <div ref={box} className="memory-editor fade-in" data-captures-keys onKeyDown={keys}>
+      ? <div ref={box} className="memory-editor tw:flex tw:flex-col tw:gap-2 tw:[&_>_textarea]:[field-sizing:content] fade-in" data-captures-keys onKeyDown={keys}>
         <Field value={edit.draft.content} onChange={edit.type} label={edit.name} lines={[12, 30]} mono readOnly={edit.busy} />
         <Text size="caption" tone="secondary">{tr('Lines you delete are forgotten: neither the bot nor dreaming writes them back.')}</Text>
       </div>
-      : <div className={`memory-file-text fade-in${editable ? ' editable' : ''}`} onClick={tap} tabIndex={editable ? 0 : undefined}
+      : <div className={`memory-file-text tw:m-0 tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[font:var(--text-callout)/1.6_var(--mono)] tw:[&.editable]:[cursor:text] fade-in${editable ? ' editable' : ''}`} onClick={tap} tabIndex={editable ? 0 : undefined}
         onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget) tap() }}>
-        {content.trim() ? fileLines(content).map((line, i) => <div key={i} className={line.heading ? 'memory-line heading' : 'memory-line'}>
+        {content.trim() ? fileLines(content).map((line, i) => <div key={i} className={line.heading ? 'memory-line tw:[min-height:1.6em] tw:[&.heading]:font-bold heading' : 'memory-line tw:[min-height:1.6em] tw:[&.heading]:font-bold'}>
           {line.text}
           {line.link ? <> <NoteLink name={line.link} open={hasNote(line.link) ? openNote : undefined} /></> : null}
         </div>) : <Text tone="secondary">{tr(empty)}</Text>}
       </div>}
-    {edit.warnings.length ? <p role="status" className="memory-attention fade-in">{edit.warnings.map((w) => tr(w)).join(' ')}</p> : null}
+    {edit.warnings.length ? <p role="status" className="memory-attention tw:[color:var(--attention)] fade-in">{edit.warnings.map((w) => tr(w)).join(' ')}</p> : null}
   </VStack>
 }
 
 function NoteLink({ name, open }: { name: string; open?: (name: string) => void }) {
-  if (!open) return <span className="memory-link">→ {name}</span>
-  return <button className="memory-link press" onClick={(e) => {
+  if (!open) return <span className="memory-link tw:inline tw:p-0 tw:[font:inherit] tw:text-start tw:text-secondary tw:underline tw:[text-underline-offset:3px]">→ {name}</span>
+  return <Action className="memory-link tw:inline tw:p-0 tw:[font:inherit] tw:text-start tw:text-secondary tw:underline tw:[text-underline-offset:3px] press" onClick={(e) => {
     e.stopPropagation()
     open(name)
-  }}>→ {name}</button>
+  }}>→ {name}</Action>
 }

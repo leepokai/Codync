@@ -39,7 +39,7 @@ export function ConflictBox({ content, busy, theirs, mine }: { content: string |
   const tr = useTr()
   return <VStack gap={8}>
     <Text weight="semibold">{tr('Changed meanwhile')}</Text>
-    <pre className="memory-file-text">{content ?? tr('Deleted.')}</pre>
+    <pre className="memory-file-text tw:m-0 tw:whitespace-pre-wrap tw:wrap-anywhere tw:select-text tw:[font:var(--text-callout)/1.6_var(--mono)] tw:[&.editable]:[cursor:text]">{content ?? tr('Deleted.')}</pre>
     <HStack gap={8} justify="flex-end">
       <Button kind="secondary" onClick={theirs}>Use theirs</Button>
       {busy ? <Spinner /> : <Button onClick={mine}>Save mine</Button>}
@@ -111,7 +111,7 @@ export function NoteHistory({ memory, shared, name, onDone }: { memory: MemorySt
               ? <IconButton title="Bring back this version" icon="arrow.uturn.backward" disabled={busy !== null} onClick={() => void restore(version.id)} />
               : null}
         </HStack>)}
-      </CardSection> : <CardSection><p className="memory-muted">{tr('Loading…')}</p></CardSection>}
+      </CardSection> : <CardSection><p className="memory-muted tw:text-secondary">{tr('Loading…')}</p></CardSection>}
     </CardForm>
   </SheetPage>
 }

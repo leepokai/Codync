@@ -18,11 +18,11 @@ export function BackgroundCapsule({ task }: { task: WorkTask }) {
   return (
     <ComposerReveal open={label !== null}>
       {label ? (
-        <div className="work-capsule-slot">
-          <HStack gap={6} className="work-capsule plain" data-background-capsule>
+        <div className="work-capsule-slot tw:w-full tw:[max-width:var(--column)] tw:my-0 tw:mx-auto tw:[padding:0_14px_8px]">
+          <HStack gap={6} className="work-capsule tw:w-full tw:h-8 tw:box-border tw:[padding:0_4px_0_12px] tw:rounded-full tw:bg-surface tw:[&.plain]:pr-1.5 plain" data-background-capsule>
             <Spinner size={12} />
-            <Text size="callout" tone="secondary" className="work-capsule-lead">{tr('Background')} ·</Text>
-            <Text size="callout" tone="text" truncate className="work-capsule-text">{label.text}</Text>
+            <Text size="callout" tone="secondary" className="work-capsule-lead tw:flex-none">{tr('Background')} ·</Text>
+            <Text size="callout" tone="text" truncate className="work-capsule-text tw:flex-1 tw:min-w-0">{label.text}</Text>
             <Timer since={label.since} />
           </HStack>
         </div>

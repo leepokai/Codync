@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import { contentTop, isOpenMode, type IslandMode, type IslandTab } from '@shared/island'
 import { Icon } from '../../components/Icon'
@@ -31,27 +32,25 @@ export function IslandWindow({ model }: { model: IslandModel }) {
   const wings = usePresence(winged, FOLD_MS, false)
   return (
     <div
-      className={`island ${model.growing ? 'growing' : 'shrinking'} ${model.screen.notch ? '' : 'edge'}`}
+      className={`island tw:[&_.styled-button]:h-8 tw:[&_.styled-button]:[border-radius:16px] tw:[&_.styled-button]:py-0 tw:[&_.styled-button]:px-3.5 tw:[&_.styled-button]:[font-size:13px] tw:[&_.styled-button]:font-medium tw:[&_.styled-button]:gap-2 tw:absolute tw:top-0 tw:[left:50%] tw:[transform:translateX(-50%)] tw:text-text tw:[font-size:13px] tw:[transition:width_0.52s_var(--island-spring),_height_0.52s_var(--island-spring),_opacity_0.2s_var(--ease)] tw:[&.shrinking]:[transition:width_0.34s_var(--island-fold),_height_0.34s_var(--island-fold),_opacity_0.2s_var(--ease)] tw:[&.edge_.island-ear]:w-2.5 tw:[&.edge_.island-ear]:h-2.5 tw:[&.edge_.island-ear.left]:[left:-10px] tw:[&.edge_.island-ear.left]:[background:radial-gradient(circle_at_0_100%,_transparent_9.5px,_var(--island-shape)_10px)] tw:[&.edge_.island-ear.right]:[right:-10px] tw:[&.edge_.island-ear.right]:[background:radial-gradient(circle_at_100%_100%,_transparent_9.5px,_var(--island-shape)_10px)] tw:motion-reduce:[transition:none] tw:motion-reduce:[&.shrinking]:[transition:none] ${model.growing ? 'growing' : 'shrinking'} ${model.screen.notch ? '' : 'edge'}`}
       data-mode={mode}
       style={{ width: frame.width, height: frame.height }}
-      role={closed ? 'button' : undefined}
-      aria-label={closed ? tr('Show bots') : undefined}
-      onClick={closed ? () => model.openNow() : undefined}
     >
-      <span className="island-ear left" />
-      <span className="island-ear right" />
-      <div className="island-body" style={{ borderBottomLeftRadius: frame.radius, borderBottomRightRadius: frame.radius }}>
+      {closed ? <Action className="tw:absolute tw:inset-0 tw:z-10" aria-label={tr('Show bots')} onClick={() => model.openNow()} /> : null}
+      <span className="island-ear tw:absolute tw:top-0 tw:w-3.5 tw:h-3.5 tw:[&.left]:[left:-14px] tw:[&.left]:[background:radial-gradient(circle_at_0_100%,_transparent_13.5px,_var(--island-shape)_14px)] tw:[&.right]:[right:-14px] tw:[&.right]:[background:radial-gradient(circle_at_100%_100%,_transparent_13.5px,_var(--island-shape)_14px)] left" />
+      <span className="island-ear tw:absolute tw:top-0 tw:w-3.5 tw:h-3.5 tw:[&.left]:[left:-14px] tw:[&.left]:[background:radial-gradient(circle_at_0_100%,_transparent_13.5px,_var(--island-shape)_14px)] tw:[&.right]:[right:-14px] tw:[&.right]:[background:radial-gradient(circle_at_100%_100%,_transparent_13.5px,_var(--island-shape)_14px)] right" />
+      <div className="island-body tw:absolute tw:inset-0 tw:overflow-hidden tw:[background:var(--island-shape)] tw:[transition:border-radius_0.34s_var(--ease)] tw:motion-reduce:[transition:none]" style={{ borderBottomLeftRadius: frame.radius, borderBottomRightRadius: frame.radius }}>
         {wings.mounted ? (
-          <div className={`island-layer ${wings.shown ? '' : 'leaving'}`}>
+          <div className={`island-layer tw:absolute tw:inset-0 tw:[&.leaving]:opacity-0 tw:[&.leaving]:[transform:scale(0.97)] tw:[&.leaving]:[transition:opacity_0.16s_var(--ease),_filter_0.16s_var(--ease),_transform_0.16s_var(--ease)] tw:[&.leaving]:pointer-events-none tw:motion-reduce:[&.leaving]:[transition:none] ${wings.shown ? '' : 'leaving'}`}>
             <Wings model={model} peek={lastWings.current === 'peek'} />
           </div>
         ) : null}
         {views.mounted ? (
-          <div className={`island-layer island-views ${views.shown ? '' : 'leaving'}`}>
+          <div className={`island-layer tw:absolute tw:inset-0 tw:[&.leaving]:opacity-0 tw:[&.leaving]:[transform:scale(0.97)] tw:[&.leaving]:[transition:opacity_0.16s_var(--ease),_filter_0.16s_var(--ease),_transform_0.16s_var(--ease)] tw:[&.leaving]:pointer-events-none tw:motion-reduce:[&.leaving]:[transition:none] island-views ${views.shown ? '' : 'leaving'}`}>
             <OpenViews model={model} mode={lastOpen.current} />
           </div>
         ) : null}
-        {open && model.closing ? <span className="island-countdown" style={{ animationDuration: `${PINNED_LEAVE_MS}ms` }} /> : null}
+        {open && model.closing ? <span className="island-countdown tw:absolute tw:bottom-1 tw:[left:50%] tw:[transform:translateX(-50%)] tw:h-0.5 tw:[border-radius:1px] tw:[background:rgba(var(--text-rgb),_0.35)]" style={{ animationDuration: `${PINNED_LEAVE_MS}ms` }} /> : null}
       </div>
     </div>
   )
@@ -70,7 +69,7 @@ function OpenViews({ model, mode }: { model: IslandModel; mode: IslandMode }) {
     <>
       <Header model={model} mode={mode} />
       {(previous ? [previous, mode] : [mode]).map((m) => (
-        <div key={m} className={`island-content ${m === previous ? 'leaving' : ''}`} style={{ top: contentTop(model.screen) }}>
+        <div key={m} className={`island-content tw:absolute tw:left-2.5 tw:right-2.5 tw:bottom-2.5 tw:[&.leaving]:opacity-0 tw:[&.leaving]:[transition:opacity_0.14s_var(--ease),_filter_0.14s_var(--ease)] tw:[&.leaving]:pointer-events-none tw:motion-reduce:[&.leaving]:[transition:none] ${m === previous ? 'leaving' : ''}`} style={{ top: contentTop(model.screen) }}>
           <View model={model} mode={m} />
         </div>
       ))}
@@ -110,23 +109,23 @@ function Header({ model, mode }: { model: IslandModel; mode: IslandMode }) {
   const selected = mode === 'message' || mode === 'usage' ? mode : mode === 'overview' || mode === 'empty' ? 'bots' : null
   const count = model.activeCount
   return (
-    <div className="island-header">
-      <div className="island-tabs">
+    <div className="island-header tw:absolute tw:top-0.5 tw:left-3.5 tw:right-3.5 tw:h-8 tw:flex tw:items-center tw:justify-between">
+      <div className="island-tabs tw:flex tw:items-center tw:gap-1.5">
         {TABS.map((t) => (
-          <button key={t.tab} className={`island-tab ${selected === t.tab ? 'selected' : ''}`} title={t.label} aria-label={t.label} onClick={() => model.setTab(t.tab)}>
+          <Action key={t.tab} className={`island-tab tw:w-7.5 tw:h-7.5 tw:[border-radius:15px] tw:grid tw:[place-items:center] tw:bg-transparent tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:[background:var(--island-fill)] tw:hover:text-text tw:[&.selected]:[background:var(--bubble-agent)] tw:[&.selected]:text-text ${selected === t.tab ? 'selected' : ''}`} title={t.label} aria-label={t.label} onClick={() => model.setTab(t.tab)}>
             <Icon name={t.icon} size={13} scaled={false} />
-          </button>
+          </Action>
         ))}
-        <button className="island-tab" title={tr('New bot')} aria-label={tr('New bot')} onClick={() => model.newBot()}>
+        <Action className="island-tab tw:w-7.5 tw:h-7.5 tw:[border-radius:15px] tw:grid tw:[place-items:center] tw:bg-transparent tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:[background:var(--island-fill)] tw:hover:text-text tw:[&.selected]:[background:var(--bubble-agent)] tw:[&.selected]:text-text" title={tr('New bot')} aria-label={tr('New bot')} onClick={() => model.newBot()}>
           <Icon name="plus" size={13} weight="semibold" scaled={false} />
-        </button>
+        </Action>
       </div>
-      <div className="island-tabs">
-        {count ? <span className="island-count">{tr('{count} working').replaceAll('{count}', () => String(count))}</span> : null}
+      <div className="island-tabs tw:flex tw:items-center tw:gap-1.5">
+        {count ? <span className="island-count tw:[font-size:12px] tw:text-secondary tw:mr-1">{tr('{count} working').replaceAll('{count}', () => String(count))}</span> : null}
         <UsageMeter model={model} />
-        <button className="island-tab" title={tr('Open Codync')} aria-label={tr('Open Codync')} onClick={() => model.openApp()}>
+        <Action className="island-tab tw:w-7.5 tw:h-7.5 tw:[border-radius:15px] tw:grid tw:[place-items:center] tw:bg-transparent tw:text-secondary tw:[transition:background-color_var(--hover),_color_var(--hover)] tw:hover:[background:var(--island-fill)] tw:hover:text-text tw:[&.selected]:[background:var(--bubble-agent)] tw:[&.selected]:text-text" title={tr('Open Codync')} aria-label={tr('Open Codync')} onClick={() => model.openApp()}>
           <Icon name="arrow.up.right.square" size={13} scaled={false} />
-        </button>
+        </Action>
       </div>
     </div>
   )

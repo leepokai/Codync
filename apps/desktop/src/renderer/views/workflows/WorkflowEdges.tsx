@@ -25,17 +25,17 @@ export function edgeDraws(graph: Graph, anchors: Map<string, { inn: Point; outs:
 export function WorkflowEdges({ edges, selected, draft }: { edges: EdgeDraw[]; selected: string | null; draft: string | null }) {
   return (
     <>
-      <svg className="workflow-edges">
+      <svg className="workflow-edges tw:absolute tw:top-0 tw:left-0 tw:overflow-visible tw:[width:1px] tw:[height:1px] tw:pointer-events-none">
         {edges.map((edge) => (
-          <path key={edge.id} className={`workflow-edge ${edge.status} ${selected === edge.id ? 'selected' : ''}`} d={edgePath(edge.from, edge.to)} data-edge={edge.id} />
+          <path key={edge.id} className={`workflow-edge tw:[fill:none] tw:[stroke:var(--secondary)] tw:[stroke-width:1.75] tw:[stroke-dasharray:5_6] tw:[pointer-events:stroke] tw:[&.hit]:[stroke:transparent] tw:[&.hit]:[stroke-width:14] tw:[&.hit]:[pointer-events:stroke] tw:[&.done]:[stroke:var(--added)] tw:[&.done]:[stroke-dasharray:none] tw:[&.running]:[stroke:var(--accent)] tw:[&.running]:[stroke-dasharray:8_6] tw:[&.selected]:[stroke:var(--accent)] tw:[&.selected]:[stroke-dasharray:none] ${edge.status} ${selected === edge.id ? 'selected' : ''}`} d={edgePath(edge.from, edge.to)} data-edge={edge.id} />
         ))}
-        {draft ? <path className="workflow-edge running" d={draft} /> : null}
-        {edges.map((edge) => <path key={`${edge.id}-hit`} className="workflow-edge hit" d={edgePath(edge.from, edge.to)} data-edge={edge.id} />)}
+        {draft ? <path className="workflow-edge tw:[fill:none] tw:[stroke:var(--secondary)] tw:[stroke-width:1.75] tw:[stroke-dasharray:5_6] tw:[pointer-events:stroke] tw:[&.hit]:[stroke:transparent] tw:[&.hit]:[stroke-width:14] tw:[&.hit]:[pointer-events:stroke] tw:[&.done]:[stroke:var(--added)] tw:[&.done]:[stroke-dasharray:none] tw:[&.running]:[stroke:var(--accent)] tw:[&.running]:[stroke-dasharray:8_6] tw:[&.selected]:[stroke:var(--accent)] tw:[&.selected]:[stroke-dasharray:none] running" d={draft} /> : null}
+        {edges.map((edge) => <path key={`${edge.id}-hit`} className="workflow-edge tw:[fill:none] tw:[stroke:var(--secondary)] tw:[stroke-width:1.75] tw:[stroke-dasharray:5_6] tw:[pointer-events:stroke] tw:[&.hit]:[stroke:transparent] tw:[&.hit]:[stroke-width:14] tw:[&.hit]:[pointer-events:stroke] tw:[&.done]:[stroke:var(--added)] tw:[&.done]:[stroke-dasharray:none] tw:[&.running]:[stroke:var(--accent)] tw:[&.running]:[stroke-dasharray:8_6] tw:[&.selected]:[stroke:var(--accent)] tw:[&.selected]:[stroke-dasharray:none] hit" d={edgePath(edge.from, edge.to)} data-edge={edge.id} />)}
       </svg>
       {edges.filter((edge) => edge.loop).map((edge) => {
         const mid = edgeMidpoint(edge.from, edge.to)
         return (
-          <div key={`${edge.id}-loop`} className="workflow-loop" style={{ transform: `translate(${mid.x}px, ${mid.y}px)` }}>
+          <div key={`${edge.id}-loop`} className="workflow-loop tw:absolute tw:top-0 tw:left-0 tw:pointer-events-none" style={{ transform: `translate(${mid.x}px, ${mid.y}px)` }}>
             <Text size="caption" tone="secondary">Loop</Text>
           </div>
         )

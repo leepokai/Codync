@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { fastModeRefusal, fastModeShown } from '@shared/fast-mode'
 import { BOT_LEVELS } from '@shared/alerts'
@@ -65,7 +66,7 @@ export function BotEditorView({ draft: initial }: { draft: BotDraft }) {
         title={tr(`Settings`)}
         trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!isValid(draft) || saving || !online} onClick={save} />}
       />
-      <div className="bot-editor-body">
+      <div className="bot-editor-body tw:flex-1 tw:min-h-0">
         <BotSettingsForm draft={draft} onChange={setDraft} error={error} plugins={plugins} />
       </div>
     </SheetPage>
@@ -143,7 +144,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
 
   const instructions = (
     <Field label="Standing instructions" detail="Rules that always apply. Put task-specific requests in the chat instead.">
-      <AutoTextArea className="field-box" value={draft.description} placeholder="e.g. Reviews PRs. Never pushes without asking." minRows={3} maxRows={8} onChange={(v) => set('description', v)} />
+      <AutoTextArea className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]" value={draft.description} placeholder="e.g. Reviews PRs. Never pushes without asking." minRows={3} maxRows={8} onChange={(v) => set('description', v)} />
     </Field>
   )
   const ownRest = saved ? restOf(saved, draft, Date.now()) : null
@@ -170,7 +171,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
       compaction={compaction}>
       {ownRest && <Text size="caption" tone="secondary">{tr(restLine(ownRest, Date.now()))}</Text>}
       {backend && !backend.available && <Text size="caption" tone="attention">{backend.installHint}</Text>}
-      {draft.backend === 'custom' && <input className="field-box bot-command" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
+      {draft.backend === 'custom' && <TextInput className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)] bot-command tw:[font-size:var(--text-callout)] tw:font-normal tw:[font-family:var(--mono)]" value={draft.command ?? ''} placeholder={tr('ACP command, e.g. my-agent --acp')} spellCheck={false} onChange={(e) => set('command', e.target.value || null)} />}
       {fastShown && refusal ? <Text size="caption" tone="attention">{refusal}</Text> : null}
       <Text size="caption" tone="secondary">{tr('Changing the model starts a new agent session. Chat history is kept.')}</Text>
     </ModelPicker>
@@ -223,8 +224,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   ) : null
 
   return (
-    <div className="bot-form scroll-edges">
-      <div className="bot-form-content">
+    <div className="bot-form tw:h-full tw:overflow-y-auto tw:bg-background scroll-edges">
+      <div className="bot-form-content tw:flex tw:flex-col tw:gap-6 tw:p-3.5 tw:[font-size:var(--text-callout)]">
         <CardSection title="Instructions" fold="bot.instructions">{instructions}</CardSection>
         <CardSection title="Agent" fold="bot.agent">
           {step}
@@ -234,18 +235,18 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         </CardSection>
         <CardSection title="Profile" fold="bot.profile">
           <ValueRow label="Avatar">
-            <button ref={avatarRef} className="avatar-button small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>
+            <Action ref={avatarRef} className="avatar-button tw:p-3 tw:[background:var(--bubble-agent)] tw:[border-radius:var(--radius-xl)] tw:flex tw:[&.small]:[padding:5px] tw:[&.small]:[border-radius:var(--radius-s)] small" title={tr('Edit Bot avatar')} aria-label={tr('Edit Bot avatar')} onClick={() => setPickingAvatar((p) => !p)}>
               <CharacterAvatar shape={draft.avatarShape} color={draft.avatarColor} size={24} customIcon={draft.id ? store.icons[`bot:${draft.id}`] : undefined} />
-            </button>
+            </Action>
             <AnchoredPanel open={pickingAvatar} onClose={() => setPickingAvatar(false)} anchor={avatarRef}>
-              <div className="avatar-picker-panel">
+              <div className="avatar-picker-panel tw:p-3.5 tw:[width:min(380px,_calc(100vw_-_32px))] tw:flex tw:flex-col tw:items-center tw:gap-4">
                 <AvatarPicker shape={draft.avatarShape} color={draft.avatarColor} onShape={(s) => set('avatarShape', s)} onColor={(c) => set('avatarColor', c)} />
                 {draft.id && <CustomIconEditor target={`bot:${draft.id}`} />}
               </div>
             </AnchoredPanel>
           </ValueRow>
           <Field label="Name">
-            <input className="field-box" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
+            <TextInput className="field-box tw:block tw:w-full tw:py-2 tw:px-2.5 tw:bg-background tw:[border-radius:var(--radius-m)] tw:text-text tw:select-text tw:[cursor:text] tw:focus:[outline:2px_solid_var(--secondary)]" value={draft.name} placeholder={tr('Name')} onChange={(e) => set('name', e.target.value)} />
           </Field>
           {/* Only a row when a bot made it: CardSection gives every child a row. */}
           {saved?.createdBy ? <CreatedBy bot={saved} creator={saved.createdBy} /> : null}
@@ -280,8 +281,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
                     { title: 'Choose project folder…', selected: !!draft.cwd, action: () => setPickingFolder(true) },
                   ]}
                 >
-                  <Pill outlined className="workspace-pill">
-                    <Text truncate className="workspace-pill-label">{draft.cwd ? lastPathComponent(draft.cwd) : tr('Own folder')}</Text>
+                  <Pill outlined className="workspace-pill tw:gap-1.5 tw:text-text">
+                    <Text truncate className="workspace-pill-label tw:max-w-40">{draft.cwd ? lastPathComponent(draft.cwd) : tr('Own folder')}</Text>
                     <Icon name="chevron.down" size={10} weight="semibold" color="var(--secondary)" />
                   </Pill>
                 </DropdownMenu>
@@ -420,7 +421,7 @@ function PluginToggles({ title, empty, items, selection, onChange, onInfo }: {
         )
         return onInfo ? (
           <HStack key={item.id} gap={4}>
-            <div className="plugin-toggle">{row}</div>
+            <div className="plugin-toggle tw:flex-1 tw:min-w-0">{row}</div>
             <IconButton title={tr('About {name}').replaceAll('{name}', () => item.name)} icon="info.circle" onClick={() => onInfo(item)} />
           </HStack>
         ) : row

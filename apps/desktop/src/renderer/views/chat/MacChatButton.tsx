@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Icon } from '../../components/Icon'
 import { useTr } from '../../lib/use-language'
 
@@ -16,14 +17,14 @@ export function MacChatButton({ title, icon, onClick, direction = [0, 0], size =
 }) {
   const label = useTr()(title)
   return (
-    <button
-      className={`mac-chat-button ${className ?? ''}`}
+    <Action
+      className={`mac-chat-button tw:rounded-full tw:[background:var(--chat-button)] tw:text-secondary tw:grid tw:[place-items:center] tw:flex-none tw:relative tw:overflow-hidden tw:[transition:transform_var(--morph),_color_var(--hover)] tw:[&_>_*]:[transition:translate_var(--morph)] tw:hover:text-text tw:[&:hover_>_*]:[translate:calc(var(--dx)_*_1px)_calc(var(--dy)_*_1px)] tw:active:[transform:scale(0.94)] tw:active:[transition:transform_var(--press)] tw:[&:active_>_*]:[translate:calc(var(--dx)_*_1.5px)_calc(var(--dy)_*_1.5px)] tw:[&.ringed]:bg-background tw:[&.ringed]:text-text tw:[&.ringed]:[box-shadow:0_0_0_1px_var(--chrome-stroke),_0_1px_2px_rgba(0,_0,_0,_0.04)] tw:motion-reduce:[&:hover_>_*]:[translate:none] tw:motion-reduce:[&:active_>_*]:[translate:none] tw:motion-reduce:active:[transform:none] ${className ?? ''}`}
       title={label}
       aria-label={label}
       onClick={onClick}
       style={{ width: size, height: size, ['--dx' as string]: direction[0], ['--dy' as string]: direction[1] }}
     >
       <Icon name={icon} size={size / 2} weight="medium" />
-    </button>
+    </Action>
   )
 }

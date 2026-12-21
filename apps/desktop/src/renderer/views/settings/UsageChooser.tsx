@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef, type KeyboardEvent } from 'react'
 import type { Usage, UsageProvider, UsageService } from '@shared/models'
 import { Switch } from '../../components/Controls'
@@ -30,7 +31,7 @@ export function UsageChooser({ usage, onShown, onOrder }: {
   const ids = shown.map((s) => s.id)
   return (
     <VStack gap={10} align="stretch" className="fade-in">
-      <div className="settings-usage-card settings-usage-chooser">
+      <div className="settings-usage-card tw:bg-surface tw:[border-radius:var(--radius-l)] tw:[font-size:var(--text-callout)] tw:[&_.progress-track.usage-bar]:flex-none tw:[&_.progress-track.usage-bar]:[height:5px] tw:[&_.progress-track.usage-bar]:[background:rgba(var(--text-rgb),_0.08)] settings-usage-chooser tw:p-1">
         {shown.map((service) => (
           <ChooserRow
             key={service.id}
@@ -75,11 +76,11 @@ function ChooserRow({ service, unread, held, onShown, drag }: {
   }
   const moveLabel = fill(tr('Move {name}'), { name: service.name })
   return (
-    <div ref={row} data-usage-service={service.id} className={`settings-usage-choice${held ? ' held' : ''}`}>
-      <button className="settings-usage-grip" title={moveLabel} aria-label={moveLabel} onKeyDown={onKeyDown} {...grip}>
+    <div ref={row} data-usage-service={service.id} className={`settings-usage-choice tw:flex tw:items-center tw:gap-1 tw:min-h-10 tw:pr-2.5 tw:[border-radius:var(--radius-m)] tw:[transition:background-color_var(--hover)] tw:[&.held]:relative tw:[&.held]:z-1 tw:[&.held]:bg-sheet tw:[&.held]:[box-shadow:var(--shadow-m)] ${held ? ' held' : ''}`}>
+      <Action className="settings-usage-grip tw:grid tw:[place-items:center] tw:w-7 tw:h-8 tw:flex-none tw:[border-radius:var(--radius-xs)] tw:cursor-grab tw:touch-none" title={moveLabel} aria-label={moveLabel} onKeyDown={onKeyDown} {...grip}>
         <Icon name="line.3.horizontal" size={12} color="var(--secondary)" />
-      </button>
-      <Switch on={service.shown} onChange={onShown} className="settings-usage-switch">
+      </Action>
+      <Switch on={service.shown} onChange={onShown} className="settings-usage-switch tw:flex-1 tw:min-w-0">
         <HStack gap={8}>
           <ProviderMascot provider={unreadProvider(service)} size={18} style={style} />
           <Text tone="text" truncate>{service.name}</Text>

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext } from 'react'
 import type { GroupTask } from '@shared/group-task'
 import { groupTaskLines, groupTaskTarget } from '@shared/group-task'
@@ -34,7 +35,7 @@ export function GroupTaskMessage({ task }: { task: GroupTask }) {
   )
   return (
     <>
-      {open ? <button className="group-task-line" onClick={open}>{line}</button> : line}
+      {open ? <Action className="group-task-line tw:block tw:max-w-full tw:text-start tw:[border-radius:var(--radius-xs)] tw:[transition:opacity_var(--hover)] tw:hover:opacity-70" onClick={open}>{line}</Action> : line}
       {summary ? <MarkdownText text={summary} findable /> : null}
     </>
   )

@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { runningAgent } from '@shared/fallbacks'
@@ -288,7 +289,7 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
         {notice}
         {rows}
         {hiddenRows(computer.id)}
-        {!items.length && !roster.hidden(computer.id).items.length && !store.mismatch ? <div className="computer-roster-empty">{store.shownConnection.kind === 'online' ? 'No bots yet' : store.connectionLabel}</div> : null}
+        {!items.length && !roster.hidden(computer.id).items.length && !store.mismatch ? <div className="computer-roster-empty tw:[padding:8px_10px_12px] tw:text-tertiary tw:[font-size:var(--text-caption)]">{store.shownConnection.kind === 'online' ? 'No bots yet' : store.connectionLabel}</div> : null}
       </ComputerRosterSection>
     )
   })
@@ -316,8 +317,8 @@ export function BotRoster({ roster, onContext, onSectionContext, openExtensions,
 function RosterGhost({ lift, ghost, logos, portrait }: { lift: Lift; ghost: RefObject<HTMLDivElement | null>; logos: boolean; portrait: AgentPortrait }) {
   const card = 'item' in lift.held ? 'roster-row' : 'computer-roster-toggle'
   return createPortal(
-    <div ref={ghost} className="roster-ghost" style={{ width: lift.width, translate: ghostTranslate(lift.at, lift.grab) }}>
-      <div className={`${card} roster-ghost-card`} style={{ transformOrigin: `${lift.grab.x}px ${lift.grab.y}px` }}>
+    <div ref={ghost} className="roster-ghost tw:fixed tw:top-0 tw:left-0 tw:z-400 tw:pointer-events-none tw:[&.settling]:[transition:translate_var(--morph)] tw:[&.settling_.roster-ghost-card]:[scale:1] tw:[&.settling_.roster-ghost-card]:opacity-100 tw:[&.settling_.roster-ghost-card]:[box-shadow:none]" style={{ width: lift.width, translate: ghostTranslate(lift.at, lift.grab) }}>
+      <div className={`${card} roster-ghost-card tw:[background:var(--roster-selected)] tw:[box-shadow:var(--shadow-l)] tw:[scale:0.94] tw:opacity-85 tw:[transition:scale_var(--morph),_opacity_var(--morph)]`} style={{ transformOrigin: `${lift.grab.x}px ${lift.grab.y}px` }}>
         {'item' in lift.held ? <RosterBotRow item={lift.held.item} {...rosterMark(lift.held.item, logos, portrait)} /> : <ComputerHeadingLabel store={lift.held.store} collapsed />}
       </div>
     </div>,
@@ -360,9 +361,9 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
   const ref = useRef<HTMLButtonElement>(null)
   useSlide(ref)
   return (
-    <button
+    <Action
       ref={ref}
-      className={`roster-row ${hovered ? 'hovered' : ''} ${selected ? 'selected' : ''} ${lifted ? 'lifted' : ''} ${dimmed ? 'dimmed' : ''}`}
+      className={`roster-row tw:w-full tw:py-0 tw:px-2 tw:[border-radius:var(--radius-m)] tw:flex tw:[transition:background-color_var(--hover)] tw:flex-none tw:[&.hovered]:[background:var(--bubble-agent)] tw:[&.selected]:[background:var(--roster-selected)] tw:[&.dimmed_>_*]:opacity-50 tw:[&.lifted]:opacity-0 ${hovered ? 'hovered' : ''} ${selected ? 'selected' : ''} ${lifted ? 'lifted' : ''} ${dimmed ? 'dimmed' : ''}`}
       aria-label={label}
       aria-current={selected || undefined}
       data-flip={flipKey}
@@ -378,7 +379,7 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
       {...drag}
     >
       {children}
-    </button>
+    </Action>
   )
 }
 

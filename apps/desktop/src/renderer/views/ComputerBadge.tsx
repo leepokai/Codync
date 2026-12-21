@@ -14,7 +14,7 @@ export const computerSymbol = (device?: string | null): TraySymbol => SYMBOLS[de
 export function ComputerBadge({ computer, size = 36 }: { computer: Computer | null; size?: number }) {
   const color = computer?.color ? avatarColor(computer.color) : 'var(--text)'
   return (
-    <span aria-hidden className="computer-badge" style={{ width: size, height: size, color }}>
+    <span aria-hidden className="computer-badge tw:grid tw:[place-items:center] tw:flex-none" style={{ width: size, height: size, color }}>
       {computer?.device === 'linux' ? (
         // SF Symbols has no penguin.
         <span className="computer-badge-linux" style={{ width: size * 0.55, height: size * 0.55, backgroundColor: color, WebkitMaskImage: `url("${linux}")` }} />

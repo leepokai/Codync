@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Text } from '../../components/Text'
 import { useModels } from '../../lib/observable'
 import { prefs, toggled, usePref } from '../../lib/prefs'
@@ -41,27 +42,27 @@ export function WorkflowList({ stores, place, open }: {
             <ListSectionHeading
               leading={<ComputerBadge computer={store.computer} size={16} />}
               title={store.hostName}
-              mark={loud?.running ? <span className="thread-mark"><RunMark status={loud.running} /></span> : null}
+              mark={loud?.running ? <span className="thread-mark tw:flex tw:flex-none"><RunMark status={loud.running} /></span> : null}
               folded={isFolded}
               onFold={() => setFolded(toggled(folded, id))}
             />
-            <div className={`computer-roster-content ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
-              <div className="thread-group-rows">
+            <div className={`computer-roster-content tw:grid tw:[grid-template-rows:1fr] tw:opacity-100 tw:[transition:grid-template-rows_var(--layout),_opacity_var(--layout)] tw:[&.collapsed]:[grid-template-rows:0fr] tw:[&.collapsed]:opacity-0 tw:[&_>_div]:min-h-0 tw:[&_>_div]:overflow-hidden ${isFolded ? 'collapsed' : ''}`} inert={isFolded} aria-hidden={isFolded}>
+              <div className="thread-group-rows tw:[&_.thread-row]:pl-7.5">
                 {!ready ? (
-                  <div className="thread-row"><Text tone="tertiary" truncate>{tr(store.connectionLabel)}</Text></div>
+                  <div className="thread-row tw:w-full tw:min-h-7.5 tw:flex tw:items-center tw:gap-2 tw:py-1 tw:px-2.5 tw:[font-size:var(--text-body)] tw:text-left tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)] tw:[&:hover:not(:disabled)]:bg-field tw:[&.selected]:[background:var(--roster-selected)]"><Text tone="tertiary" truncate>{tr(store.connectionLabel)}</Text></div>
                 ) : store.workflows.length === 0 ? (
-                  <div className="thread-row"><Text tone="tertiary" truncate>{tr('No workflows yet')}</Text></div>
+                  <div className="thread-row tw:w-full tw:min-h-7.5 tw:flex tw:items-center tw:gap-2 tw:py-1 tw:px-2.5 tw:[font-size:var(--text-body)] tw:text-left tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)] tw:[&:hover:not(:disabled)]:bg-field tw:[&.selected]:[background:var(--roster-selected)]"><Text tone="tertiary" truncate>{tr('No workflows yet')}</Text></div>
                 ) : store.workflows.map((workflow) => (
-                  <button
+                  <Action
                     key={workflow.id}
                     type="button"
-                    className={`thread-row ${place?.computerId === id && place.workflowId === workflow.id ? 'selected' : ''}`}
+                    className={`thread-row tw:w-full tw:min-h-7.5 tw:flex tw:items-center tw:gap-2 tw:py-1 tw:px-2.5 tw:[font-size:var(--text-body)] tw:text-left tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)] tw:[&:hover:not(:disabled)]:bg-field tw:[&.selected]:[background:var(--roster-selected)] ${place?.computerId === id && place.workflowId === workflow.id ? 'selected' : ''}`}
                     title={workflow.title}
                     onClick={() => open(id, workflow.id)}
                   >
                     <Text tone="text" truncate grow>{workflow.title}</Text>
-                    {workflow.running ? <span className="thread-mark"><RunMark status={workflow.running} /></span> : null}
-                  </button>
+                    {workflow.running ? <span className="thread-mark tw:flex tw:flex-none"><RunMark status={workflow.running} /></span> : null}
+                  </Action>
                 ))}
               </div>
             </div>

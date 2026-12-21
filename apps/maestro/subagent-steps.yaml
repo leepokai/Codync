@@ -20,8 +20,7 @@ onFlowComplete:
     visible: "Both subagents are done."
     timeout: 30000
 - waitForAnimationToEnd
-- longPressOn: "Both subagents are done."
-- tapOn: "Show what it did"
+- tapOn: "Full conversation"
 - extendedWaitUntil:
     visible: "general-purpose · 42.3k tokens · 6 s"
     timeout: 10000

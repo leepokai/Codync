@@ -77,7 +77,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   const pending = request.status === 'pending'
   return (
     // A thread's sign-in card: the task's row on the bot's Details finds it by this.
-    <VStack gap={12} className="request-card">
+    <VStack gap={12} className="request-card tw:w-full tw:max-w-100 tw:box-border tw:self-start tw:py-3.5 tw:px-4 tw:[border:1px_solid_var(--border)] tw:[border-radius:20px] tw:[&_.market-field]:[padding:7px_12px] tw:[&_.market-field]:[border-radius:var(--radius-s)] tw:[&_.market-field]:[background:var(--bubble-agent)] tw:[&_.market-field]:box-border">
       <HStack gap={14}>
         <RequestLogo request={request} />
         <VStack gap={2} grow>
@@ -85,14 +85,14 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
           {entry.data.text ? <Text size="subheadline" tone="secondary" lines={2} title={entry.data.text}>{entry.data.text}</Text> : null}
         </VStack>
         {pending ? (
-          <HStack gap={6} className="request-card-trailing">
+          <HStack gap={6} className="request-card-trailing tw:flex-none">
             {busy ? <Spinner /> : null}
             <Button disabled={busy || ((isSecret || isLogin) && !value)} onClick={() => void connect()}>
               {tr(isAgent ? 'Sign in' : isLogin ? 'Save' : 'Connect')}
             </Button>
           </HStack>
         ) : (
-          <HStack as="span" gap={6} className="request-card-trailing request-card-status">
+          <HStack as="span" gap={6} className="request-card-trailing tw:flex-none request-card-status tw:[font-size:var(--text-caption)] tw:font-normal tw:text-secondary">
             {request.status === 'ready' ? <Icon name="checkmark" size={11} weight="semibold" /> : null}
             {tr(request.status === 'ready' ? (isAgent ? 'Signed in' : isLogin ? 'Saved' : 'Connected') : request.status === 'expired' ? 'Expired' : 'Cancelled')}
           </HStack>

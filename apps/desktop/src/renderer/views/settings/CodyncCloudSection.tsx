@@ -115,9 +115,9 @@ function MachineRow({ machine, model, ask }: { machine: CloudMachine; model: Clo
   const tr = useTr()
   const status = machineStatus(machine, model.providers.find((p) => p.provider === machine.provider)?.credential?.problem)
   return (
-    <HStack gap={10} className="settings-row">
+    <HStack gap={10} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
       <ProviderIcon provider={machine.provider} size={20} />
-      <VStack grow className="settings-stack">
+      <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
         <Text tone="text" truncate>{machine.name}</Text>
         <Text size="caption" tone="secondary" truncate>
           {`${machine.providerName} · ${machine.region} · `}
@@ -128,7 +128,7 @@ function MachineRow({ machine, model, ask }: { machine: CloudMachine; model: Clo
         <Spinner />
       ) : (
         <DropdownMenu
-          className="icon-button cloud-machine-menu"
+          className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 cloud-machine-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]"
           title={tr('More')}
           disabled={model.busy !== null}
           items={() =>

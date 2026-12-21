@@ -1,3 +1,4 @@
+import { rendererControls } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
 import { defineConfig } from 'eslint/config'
 import tseslint from 'typescript-eslint'
@@ -11,7 +12,7 @@ const emptyCatchRules = [
 const fixedValue = ":not([value.type='Literal']):not([value.type='UnaryExpression'][value.argument.type='Literal']):not([value.type='TemplateLiteral'][value.expressions.length=0])"
 const staticStyleRule = {
   selector: `JSXAttribute[name.name='style'] > JSXExpressionContainer > ObjectExpression:has(Property):not(:has(SpreadElement)):not(:has(Property${fixedValue}))`,
-  message: 'A style with only fixed values belongs in a CSS class with theme tokens (docs/guides/desktop-styles.md); style={{}} is for values computed at runtime.',
+  message: 'A style with only fixed values belongs in tw: Tailwind utilities with theme tokens (docs/guides/desktop-styles.md); style={{}} is for values computed at runtime.',
 }
 // Loading and working marks are the app's own (docs/design/visual-language.md): never a system, CSS-animated or hand-made
 // spinner, a <progress> or a pulsing dot. Controls.tsx owns Spinner and the determinate bars, disabling these on those lines.
@@ -58,9 +59,8 @@ const unwantedLibraries = [
   ...[
     ['shadcn', 'shadcn/*', '@shadcn/*', 'shadcn-ui'],
     ['@radix-ui/*', 'radix-ui'],
-    ['tailwindcss', '@tailwindcss/*', 'tailwind-merge'],
     ['@headlessui/*', 'react-aria', 'react-aria-components', '@ariakit/*'],
-  ].map((group) => ({ group, message: `${behaviorLayer} shadcn/ui, Radix, Tailwind and other headless kits are not wanted on desktop.` })),
+  ].map((group) => ({ group, message: `${behaviorLayer} shadcn/ui, Radix and other headless kits are not wanted on desktop.` })),
 ]
 // What no renderer file imports; files outside components/ also leave Base UI alone (baseUiOutsideComponents).
 const rendererImports = [
@@ -130,7 +130,9 @@ export default defineConfig([
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
+    plugins: { codync: { rules: { 'renderer-controls': rendererControls } } },
     rules: {
+      'codync/renderer-controls': 'error',
       'no-restricted-imports': ['error', { patterns: rendererImports }],
       'no-restricted-globals': ['error', ...rendererGlobals],
       'no-restricted-properties': ['error', ...rendererProperties],

@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CardForm, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -42,7 +43,7 @@ export function NewCloudComputerSheet({ model, openKey }: { model: CloudComputer
  * computer is made) and its cards; it fades in as the step changes. */
 function StepPage({ model, title, back, trailing, children }: { model: CloudComputerModel; title: string; back?: () => void; trailing?: ReactNode; children: ReactNode }) {
   return (
-    <SheetPage className="cloud-new-sheet fade-in">
+    <SheetPage className="cloud-new-sheet tw:w-110 fade-in">
       <ModalHeader icon={back ? <IconButton title="Back" icon="chevron.left" disabled={model.busy !== null} onClick={back} /> : 'cloud'} title={title} trailing={trailing} />
       <CardForm>{children}</CardForm>
     </SheetPage>
@@ -76,21 +77,21 @@ function ProviderRow({ provider, model, pick, openKey }: { provider: CloudProvid
   const tr = useTr()
   const detail = providerDetail(provider, tr)
   return (
-    <HStack gap={4} className="cloud-provider-row">
-      <button className="cloud-provider-pick" disabled={model.busy !== null} onClick={pick}>
-        <span className="cloud-provider-tile">
+    <HStack gap={4} className="cloud-provider-row tw:relative tw:[&_>_.cloud-provider-menu]:relative tw:[&_>_.cloud-provider-menu]:z-1">
+      <Action className="cloud-provider-pick tw:flex-1 tw:min-w-0 tw:flex tw:items-center tw:gap-3" disabled={model.busy !== null} onClick={pick}>
+        <span className="cloud-provider-tile tw:flex-none tw:grid tw:[place-items:center] tw:w-7.5 tw:h-7.5 tw:[border-radius:8px] tw:bg-field">
           <ProviderIcon provider={provider.provider} size={16} />
         </span>
         <VStack as="span" gap={1} grow>
           <Text tone="text" truncate>{provider.name}</Text>
           <Text size="caption" tone={detail.error ? 'danger' : 'secondary'} lines={2}>{detail.text}</Text>
         </VStack>
-      </button>
+      </Action>
       {model.busy === `removeKey:${provider.provider}` ? (
-        <span className="cloud-provider-menu"><Spinner /></span>
+        <span className="cloud-provider-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]"><Spinner /></span>
       ) : isReady(provider) ? (
         <DropdownMenu
-          className="icon-button cloud-provider-menu"
+          className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 cloud-provider-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]"
           title={tr('More')}
           disabled={model.busy !== null}
           items={() => [
@@ -134,7 +135,7 @@ function NameStep({ model, provider, back, name, setName }: { model: CloudComput
       trailing={model.busy === 'create' ? <Spinner /> : <IconButton title="Create" icon="checkmark" disabled={!ready} onClick={() => void create()} />}
     >
       <CardSection title="Name" footer={<Text size="caption" tone="secondary">{placementLine({ providerName: provider.name, region: provider.region }, tr)}</Text>}>
-        <input
+        <TextInput
           autoFocus
           value={name}
           placeholder={suggested}
@@ -164,8 +165,8 @@ function ExistingMachines({ model, provider, added }: { model: CloudComputerMode
   return (
     <CardSection title={fill(tr('Existing on {provider}'), { provider: provider.name })} footer={<Text size="caption" tone="secondary">{tr('Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.')}</Text>}>
       {machines.map((m) => (
-        <HStack key={m.providerId} gap={8} className="settings-row settings-appear">
-          <VStack grow className="settings-stack">
+        <HStack key={m.providerId} gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
+          <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
             <Text truncate>{m.name}</Text>
             <Text size="caption" tone="secondary">{tr(machineStateText(m.state))}</Text>
           </VStack>

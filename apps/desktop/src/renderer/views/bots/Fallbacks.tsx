@@ -39,7 +39,7 @@ export function AgentStepBanner({ bot }: { bot: Bot }) {
     <HStack gap={8} className="fade-in">
       <AgentIcon registry={store.agentRegistry(runningAgent(bot))} size={14} />
       <Text tone="text" grow>{banner === null ? null : fill(tr(banner.key), banner.values)}</Text>
-      <Button kind="secondary" className="fallback-switch-back" onClick={() => store.switchBack(bot.id)}>Switch back</Button>
+      <Button kind="secondary" className="fallback-switch-back tw:flex-none tw:whitespace-nowrap" onClick={() => store.switchBack(bot.id)}>Switch back</Button>
     </HStack>
   )
 }
@@ -124,7 +124,7 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
         <Spacer />
         {suggests ? <IconButton title="Why another login?" icon="info.circle" size={22} className="fade-in" onClick={() => setAboutLogins(true)} /> : null}
         {choices.length ? (
-          <DropdownMenu items={addItems} title={tr('Add fallback')} className="icon-button fade-in">
+          <DropdownMenu items={addItems} title={tr('Add fallback')} className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35 fade-in">
             <Icon name="plus" size={14} weight="medium" />
           </DropdownMenu>
         ) : null}
@@ -240,7 +240,7 @@ function FallbackRow({ id, fallback, number, bot, inUse, now, backends, taken, e
     <div
       ref={row}
       data-fallback-row={id}
-      className={`fallback-row fade-in${drag ? ' movable' : ''}${held ? ' held' : ''}`}
+      className={`fallback-row tw:[border-radius:var(--radius-m)] tw:[outline-offset:2px] tw:[&.movable]:cursor-grab tw:[&.movable]:touch-none tw:[&.held]:relative tw:[&.held]:z-1 tw:[&.held]:bg-sheet tw:[&.held]:[box-shadow:var(--shadow-m)] tw:[&.held]:[scale:1.02] fade-in${drag ? ' movable' : ''}${held ? ' held' : ''}`}
       tabIndex={drag ? 0 : undefined}
       title={drag ? tr('Drag to reorder.') : undefined}
       aria-keyshortcuts={drag ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
@@ -249,7 +249,7 @@ function FallbackRow({ id, fallback, number, bot, inUse, now, backends, taken, e
     >
       <VStack gap={2}>
         <HStack gap={8} align="flex-start">
-          <IconSlot width={12} tone="secondary" className="fallback-number">
+          <IconSlot width={12} tone="secondary" className="fallback-number tw:h-8 tw:[&_>_*]:self-center">
             <Text tabular>{number}</Text>
           </IconSlot>
           <VStack grow>
@@ -264,10 +264,10 @@ function FallbackRow({ id, fallback, number, bot, inUse, now, backends, taken, e
               taken={taken.filter((t) => sameLogin(t, fallback)).map((t) => (t.model === 'default' ? '' : t.model ?? ''))}
             />
           </VStack>
-          {inUse ? <Text size="caption" weight="medium" tone="text" className="fallback-chip fade-in">{tr(`In use`)}</Text> : null}
-          <IconButton title="Remove" icon="trash" className="fallback-menu" onClick={remove} />
+          {inUse ? <Text size="caption" weight="medium" tone="text" className="fallback-chip tw:flex-none tw:py-0.5 tw:px-2 tw:rounded-full tw:[background:var(--chip-on)] tw:[box-shadow:var(--chip-shadow)] tw:whitespace-nowrap tw:mt-1.5 fade-in">{tr(`In use`)}</Text> : null}
+          <IconButton title="Remove" icon="trash" className="fallback-menu tw:flex-none tw:w-7 tw:h-7 tw:mt-0.5 tw:[border-radius:var(--radius-s)]" onClick={remove} />
         </HStack>
-        {rest ? <Text size="caption" tone="secondary" className="fallback-rest">{tr(restLine(rest, now))}</Text> : null}
+        {rest ? <Text size="caption" tone="secondary" className="fallback-rest tw:pl-5">{tr(restLine(rest, now))}</Text> : null}
       </VStack>
     </div>
   )

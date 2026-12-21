@@ -36,7 +36,7 @@ export function UsageSection({ title, usage, onShown, onOrder }: {
   const canEdit = !!usage.services?.length
   return (
     <VStack gap={10}>
-      <HStack gap={6} className="settings-usage-computer">
+      <HStack gap={6} className="settings-usage-computer tw:[font-size:var(--text-body)] tw:font-semibold tw:min-h-7">
         {title}
         <Spacer />
         {canEdit ? (
@@ -58,7 +58,7 @@ function UsageLimits({ usage }: { usage: Usage }) {
   const { seen, atFirst } = useProvidersSeen(usage)
   if (usage.providers.length === 0) return <Text tone="secondary">{tr('No usage information yet.')}</Text>
   return (
-    <div className="settings-usage-card fade-in">
+    <div className="settings-usage-card tw:bg-surface tw:[border-radius:var(--radius-l)] tw:[font-size:var(--text-callout)] tw:[&_.progress-track.usage-bar]:flex-none tw:[&_.progress-track.usage-bar]:[height:5px] tw:[&_.progress-track.usage-bar]:[background:rgba(var(--text-rgb),_0.08)] fade-in">
       {seen.map((provider) => (
         <Reveal key={provider.id} show={usage.providers.some((p) => p.id === provider.id)} animateOnMount={!atFirst.has(provider.id)}>
           <ProviderLimits provider={provider} />
@@ -71,7 +71,7 @@ function UsageLimits({ usage }: { usage: Usage }) {
 function ProviderLimits({ provider }: { provider: UsageProvider }) {
   const [style] = usePref(prefs.usageIconStyle)
   return (
-    <VStack gap={12} className="settings-usage-provider">
+    <VStack gap={12} className="settings-usage-provider tw:py-3.5 tw:px-4">
       <HStack gap={8}>
         <ProviderMascot provider={provider} size={18} style={style} />
         <Text size="body" weight="semibold" tone="text">{provider.name}</Text>
@@ -111,7 +111,7 @@ function WindowLimit({ window: w, providerId }: { window: UsageWindow; providerI
       <HStack gap={8}>
         <Text tone="text" truncate>{tr(windowTitle(w))}</Text>
         {w.text ? (
-          <Text tone="secondary" truncate grow className="settings-usage-note">{w.text}</Text>
+          <Text tone="secondary" truncate grow className="settings-usage-note tw:text-right">{w.text}</Text>
         ) : (
           <>
             <Text tone="secondary" truncate grow>{resetLine(resetDescription(w) ?? '')}</Text>

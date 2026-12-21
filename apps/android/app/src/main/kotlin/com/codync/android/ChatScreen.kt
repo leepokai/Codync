@@ -236,6 +236,7 @@ import kotlinx.coroutines.delay
             }
         }
         Row(Modifier.align(Alignment.CenterEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HeaderButton("list.bullet", "Full conversation") { store.showTrace(true) }
             HeaderButton("magnifyingglass", "Find in conversation", action = openFind)
             // The corner is the computer: it pulses while this bot is operating it (watch, then take over).
             val screen = state.screen
@@ -373,7 +374,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                     else if (item.entry.kind == "notice" && item.entry.call != null) Box(Modifier.padding(top = 6.dp)) {
                         CallLineRow(item.entry) { openCall(item.entry.id) }
                     }
-                    else ChatRow(item.entry, item.groupStart, bot, state, store, openTrace = { store.showTrace(true) },
+                    else ChatRow(item.entry, item.groupStart, bot, state, store,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply = if (item.entry.isReplyable && state.mismatch == null) { { reply(item.entry) } } else null,
                         selectText = if (state.supportsReplyPart) { { selectText(item.entry) } } else null, connect = connect,

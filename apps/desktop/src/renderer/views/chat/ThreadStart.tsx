@@ -202,8 +202,8 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
 
   const draftKey = bot ? `${bot.id}/thread/new` : `${of.ref.computerId}/thread/new`
   return (
-    <div className="chat-view thread-chat new-thread">
-      <div className="conversation" ref={root}>
+    <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden thread-chat tw:[&_.task-line]:hidden tw:[&_.work-thread-mine]:max-w-full tw:[&_.work-thread-read-only]:pt-1 new-thread">
+      <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root}>
         <ChatLog
           items={[]}
           fresh={() => []}
@@ -211,7 +211,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
           loadOlder={async () => false}
           row={() => null}
           intro={
-            <div className="intro-card">
+            <div className="intro-card tw:flex tw:flex-col tw:items-center tw:gap-3.5 tw:max-w-110 tw:my-0 tw:mx-auto tw:py-0 tw:px-6 tw:text-center">
               {bot ? <BotAvatar bot={bot} size={72} /> : <AgentIcon registry={store.agentRegistry(backend)} size={56} />}
               <Text as="h2" size="title2" weight="semibold" tone="text">
                 {heading ?? tr('New thread with {name}').replaceAll('{name}', () => bot ? bot.name : store.backendName(backend))}
@@ -219,8 +219,8 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
             </div>
           }
         />
-        <div className="composer-dock" ref={dock}>
-          <div className="scroll-edge bottom composer-fade" />
+        <div className="composer-dock tw:absolute tw:left-0 tw:right-0 tw:bottom-0 tw:z-4 tw:flex-none" ref={dock}>
+          <div className="scroll-edge bottom composer-fade tw:absolute tw:[z-index:-1] tw:left-0 tw:right-0 tw:[top:-32px] tw:bottom-0" />
           {/* What it runs on, in the box's row as in a bot's chat: who it is with first (with one bot and no other way
               there is nothing to choose). */}
           <Composer key={refKey(of.ref) + (bot ? '' : '/plain')} botId={bot?.id ?? ''} thread={{ draftKey, placeholder: placeholder ?? tr('What should it work on?'), working: false, files: store.startsThreadsWithFiles, keepFiles: `thread/new/${base?.workflow ?? ''}`, send, controls: <>
@@ -233,7 +233,7 @@ export function ThreadStart({ bots, computers = [], of, choose, started, base, f
               backend={backend} model={model} models={models} set={(m) => change({ model: m })} modes={ways} seats={seats}
             />
           </> }} />
-          {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed" role="alert">{failed}</Text> : null}
+          {failed ? <Text as="div" size="caption" tone="danger" className="thread-start-failed tw:[max-width:var(--column)] tw:[margin:-6px_auto_0] tw:[padding:0_28px_12px]" role="alert">{failed}</Text> : null}
         </div>
       </div>
       <Sheet open={browsing && !!remote && !!computersModel} onClose={() => setBrowsing(false)} width={460} height={520}>

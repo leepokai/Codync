@@ -35,9 +35,9 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
     <>
       <CardSection title="Cloud assistants" footer="Assistant apps you connected to your Codync account, each with its own address on every computer.">
         {assistants.map((a) => (
-          <HStack key={a.clientId} gap={10} className="settings-row settings-appear">
+          <HStack key={a.clientId} gap={10} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
             <Icon name="cloud" size={16} />
-            <VStack grow className="settings-stack">
+            <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
               <Text truncate>{a.label}</Text>
               <Text size="caption" tone="secondary" truncate>{assistantDetail(a)}</Text>
               {a.unread ? (
@@ -47,7 +47,7 @@ export function CloudAssistantsCard({ assistants, disabled, rename, forget }: {
               ) : null}
             </VStack>
             <DropdownMenu
-              className="icon-button"
+              className="icon-button tw:grid tw:[place-items:center] tw:text-secondary tw:flex-none tw:[transition:background-color_var(--hover),_color_var(--hover),_transform_var(--press)] tw:[&:hover:not(:disabled)]:text-text tw:[&:hover:not(:disabled)]:[background:rgba(var(--text-rgb),_0.08)] tw:[&:active:not(:disabled)]:[background:rgba(var(--text-rgb),_0.14)] tw:[&:active:not(:disabled)]:[transform:scale(0.98)] tw:[&.selected]:bg-accent-fill tw:[&.selected]:text-on-accent tw:disabled:opacity-35"
               title={tr('More')}
               disabled={disabled}
               items={() => [

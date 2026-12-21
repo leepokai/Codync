@@ -1,3 +1,4 @@
+import { Action, FieldGroup, TextArea, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, CardSection, IconButton, SegmentedChoice, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -158,27 +159,27 @@ export function RoutineEditorView({ botId, routine, saved }: {
   }
 
   return (
-    <VStack className="routine-editor">
+    <VStack className="routine-editor tw:max-h-175 tw:min-h-0 tw:bg-background tw:text-text tw:[font-size:var(--text-body)] tw:font-normal">
       <ModalHeader icon={schedule.kind === 'webhook' ? 'link' : 'clock'} title={tr(routine ? 'Edit routine' : 'Set up a routine')} />
       {/* The card fits the form; it scrolls only when taller than the window allows. */}
-      <div className="routine-form-scroll">
-        <fieldset className="routine-form scroll-edges" disabled={busy || !loaded}>
-          <VStack gap={24} className="routine-form-body">
+      <div className="routine-form-scroll tw:[flex:1_1_auto] tw:min-h-0 tw:overflow-y-auto">
+        <FieldGroup className="routine-form tw:[border:none] tw:m-0 tw:p-0 tw:min-w-0 tw:disabled:opacity-60 tw:[&_.card-row]:min-h-12 tw:[&_.card-row]:py-2.5 tw:[&_.card-row]:px-4 tw:[&_.card-section]:gap-4 scroll-edges" disabled={busy || !loaded}>
+          <VStack gap={24} className="routine-form-body tw:[padding:12px_20px_20px]">
             <VStack gap={16}>
               <Field label="Name">
-                <input className="routine-input" value={name} placeholder={tr('e.g. Morning summary')} onChange={(e) => setName(e.target.value)} />
+                <TextInput className="routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)]" value={name} placeholder={tr('e.g. Morning summary')} onChange={(e) => setName(e.target.value)} />
               </Field>
               <Field label={tr('Instruction')}>
-                <textarea className="routine-input" value={instruction} placeholder={tr('Describe what this bot should do each time it runs.')} onChange={(e) => setInstruction(e.target.value)} />
+                <TextArea className="routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)]" value={instruction} placeholder={tr('Describe what this bot should do each time it runs.')} onChange={(e) => setInstruction(e.target.value)} />
               </Field>
               {store.routinesHaveFolders ? (
                 <Field label={tr('Folder')} detail={tr('Each run works here in a thread of its own.')}>
                   <HStack gap={8}>
-                    <button className="press routine-input routine-folder" title={folder ?? undefined} onClick={() => setPickingFolder(true)}>
+                    <Action className="press routine-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:w-full tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] routine-folder tw:flex tw:flex-1 tw:items-center tw:gap-2 tw:min-w-0 tw:text-text tw:text-start" title={folder ?? undefined} onClick={() => setPickingFolder(true)}>
                       <Icon name="folder" size={12} color="var(--secondary)" />
                       <Text size="callout" truncate grow>{folder ? lastPathComponent(folder) : tr("Bot's folder")}</Text>
                       <Icon name="chevron.right" size={10} color="var(--tertiary)" />
-                    </button>
+                    </Action>
                     {folder ? <IconButton title="Use the bot's folder" icon="xmark" onClick={() => setFolder(null)} /> : null}
                   </HStack>
                 </Field>
@@ -192,26 +193,26 @@ export function RoutineEditorView({ botId, routine, saved }: {
               {loaded ? (
                 triggerFields()
               ) : (
-                <HStack as="span" gap={6} className="routine-loading">
+                <HStack as="span" gap={6} className="routine-loading tw:text-secondary">
                   <Icon name="clock" size={12} />
                   Loading schedule…
                 </HStack>
               )}
             </VStack>
             <VStack gap={10}>
-              <button className="press routine-advanced" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
+              <Action className="press routine-advanced tw:flex tw:items-center tw:gap-1.5 tw:w-full tw:pl-1 tw:[font-size:var(--text-callout)] tw:font-medium tw:text-secondary tw:[transition:color_var(--hover)] tw:hover:text-text" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
                 {tr('Run settings')}
-                <span className={`routine-chevron ${advanced ? 'open' : ''}`}>
+                <span className={`routine-chevron tw:flex tw:[transition:transform_var(--layout)] tw:[&.open]:[transform:rotate(180deg)] ${advanced ? 'open' : ''}`}>
                   <Icon name="chevron.down" size={10} weight="semibold" />
                 </span>
                 <Spacer />
                 {!advanced ? <Text tone="tertiary">{tr('Timeout {time}').replaceAll('{time}', () => durationText(timeout, durationLocale))}</Text> : null}
-              </button>
+              </Action>
               {advanced ? (
                 <div className="routine-fade">
                   <CardSection footer="A run is stopped after this long. 1 second to 24 hours.">
                     <LabeledRow label="Timeout">
-                      <input className="schedule-input routine-timeout" aria-label={tr('Timeout in seconds')} value={timeout} placeholder="3600" onChange={(e) => setTimeoutText(e.target.value)} />
+                      <TextInput className="schedule-input tw:[padding:9px_12px] tw:[border:none] tw:outline-none tw:[border-radius:var(--radius-s)] tw:[background:var(--bubble-user)] tw:text-text tw:[font:inherit] tw:select-text tw:[resize:none] tw:[padding:5px_10px] tw:[border-radius:var(--radius-xs)] tw:focus:[outline:2px_solid_rgba(var(--text-rgb),_0.3)] routine-timeout tw:w-20 tw:text-right tw:tabular-nums" aria-label={tr('Timeout in seconds')} value={timeout} placeholder="3600" onChange={(e) => setTimeoutText(e.target.value)} />
                       <Text size="callout" tone="secondary">{tr(`seconds`)}</Text>
                     </LabeledRow>
                   </CardSection>
@@ -219,29 +220,29 @@ export function RoutineEditorView({ botId, routine, saved }: {
               ) : null}
             </VStack>
           </VStack>
-        </fieldset>
+        </FieldGroup>
       </div>
 
-      <VStack gap={12} className="routine-editor-footer">
+      <VStack gap={12} className="routine-editor-footer tw:flex-none tw:[padding:16px_20px_20px]">
         {previewError !== null ? (
-          <button className="press routine-retry" disabled={store.isOffline} onClick={() => void checkSchedule()}>
+          <Action className="press routine-retry tw:self-start" disabled={store.isOffline} onClick={() => void checkSchedule()}>
             {tr('Check schedule again')}
-          </button>
+          </Action>
         ) : null}
         {!loaded && error !== null ? (
-          <button className="press routine-retry" onClick={() => void loadSchedule()}>
+          <Action className="press routine-retry tw:self-start" onClick={() => void loadSchedule()}>
             {tr('Retry loading schedule')}
-          </button>
+          </Action>
         ) : null}
         {schedule.kind !== 'cron' && previewError ? <Text size="caption" tone="danger">{previewError}</Text> : null}
         {error ? (
-          <HStack as="span" gap={6} align="flex-start" className="routine-error">
-            <Icon name="exclamationmark.circle" size={12} className="routine-error-icon" />
+          <HStack as="span" gap={6} align="flex-start" className="routine-error tw:[font-size:var(--text-callout)] tw:font-normal tw:text-danger tw:select-text">
+            <Icon name="exclamationmark.circle" size={12} className="routine-error-icon tw:[margin-top:1px]" />
             {error}
           </HStack>
         ) : null}
         {store.isOffline ? (
-          <HStack as="span" gap={6} className="routine-offline">
+          <HStack as="span" gap={6} className="routine-offline tw:[font-size:var(--text-caption)] tw:font-normal tw:text-danger">
             <Icon name="wifi.slash" size={10} />
             Connect to this computer to save your routine.
           </HStack>
@@ -269,7 +270,7 @@ export function RoutineEditorView({ botId, routine, saved }: {
           <Button disabled={!canSave} onClick={() => void save()} title={tr('Save ({shortcut})').replaceAll('{shortcut}', () => saveShortcut)}>
             {busy ? <Spinner size={12} /> : null}
             {tr(busy ? 'Saving…' : routine ? 'Save changes' : 'Create routine')}
-            {busy ? null : <span className="button-shortcut">{saveShortcut}</span>}
+            {busy ? null : <span className="button-shortcut tw:[font-size:var(--text-caption)] tw:font-medium tw:[opacity:0.55]">{saveShortcut}</span>}
           </Button>
         </HStack>
       </VStack>
@@ -312,8 +313,8 @@ export function RoutineEditorView({ botId, routine, saved }: {
 function Note({ icon, title, detail }: { icon: string; title: string; detail: string }) {
   return (
     <CardSection>
-      <HStack gap={12} align="flex-start" className="routine-note">
-        <Icon name={icon} size={13} color="var(--secondary)" className="routine-note-icon" />
+      <HStack gap={12} align="flex-start" className="routine-note tw:py-2 tw:px-0 tw:[line-height:1.4]">
+        <Icon name={icon} size={13} color="var(--secondary)" className="routine-note-icon tw:mt-0.5" />
         <VStack gap={3}>
           <Text size="callout" weight="medium" tone="text">{title}</Text>
           <Text size="callout" tone="secondary">{detail}</Text>

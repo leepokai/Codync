@@ -197,7 +197,7 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
         </div>
       </div>
       {jump.mounted ? (
-        <div className={`jump-to-latest tw:absolute tw:[bottom:calc(var(--composer-height,_70px)_+_10px)] tw:[left:50%] tw:z-5 tw:[transform:translateX(-50%)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:opacity-0 tw:[translate:0_6px] tw:[transition:opacity_var(--morph),_translate_var(--morph)] tw:[&.shown]:opacity-100 tw:[&.shown]:[translate:none] ${jump.shown ? 'shown' : ''}`} inert={!jump.shown}>
+        <div className={`jump-to-latest tw:absolute tw:[bottom:calc(var(--composer-height,_70px)_+_10px)] tw:[left:50%] tw:z-3 tw:[transform:translateX(-50%)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:opacity-0 tw:[translate:0_6px] tw:[transition:opacity_var(--morph),_translate_var(--morph)] tw:[&.shown]:opacity-100 tw:[&.shown]:[translate:none] ${jump.shown ? 'shown' : ''}`} inert={!jump.shown}>
           <MacChatButton
             title="Jump to latest"
             icon="arrow.down"

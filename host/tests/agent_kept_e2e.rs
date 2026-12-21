@@ -1,6 +1,6 @@
-//! A real host restarting mid-turn: a turn on an agent its shim keeps (`agent::shim`) goes on in the same agent
-//! process, with nothing repeated, and the next host takes it over; an idle agent is kept too, with what it runs in the
-//! background; a host that crashes leaves no agent behind, and its turn is resumed as before.
+//! A real host restarting mid-turn, cleanly or crashed: a turn on an agent its shim keeps (`agent::shim`) goes on in
+//! the same agent process, with nothing repeated, and the next host takes it over; an idle agent is kept too, with what
+//! it runs in the background. A turn whose agent can't be taken over is resumed as before, once the agent is gone.
 
 #![cfg(unix)]
 use common::host::Host;
@@ -57,34 +57,46 @@ async fn idle(host: &Host, bot: &str) {
 }
 
 #[tokio::test]
-async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
+async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart_or_crash() {
     if common::python_missing() {
         return;
     }
+    for crash in [false, true] {
+        turn_goes_on(crash).await;
+    }
+}
+
+/// A turn mid-reply as the host stops (`crash`: killed, as a crash, a watchdog or `kill -9` ends it): its agent works on,
+/// and the next host takes the same turn over.
+async fn turn_goes_on(crash: bool) {
     let mut host = kept_host().await;
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     let pid = starts(&folder)[0].clone();
 
+    if crash {
+        host.crash();
+    }
     // Two hours in: a turn its agent still works on is taken over however long it has run.
     host.restart(|home| {
-        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("the test sets it up");
         let hours_ago = chrono::Utc::now().timestamp_millis() - 2 * 60 * 60 * 1000;
-        db.execute("UPDATE kv SET v = ?1 WHERE k LIKE 'turn.inflight.%'", [hours_ago.to_string()]).unwrap();
+        db.execute("UPDATE durable SET value = json_set(value, '$.started', ?1) WHERE kind = 'turn'", [hours_ago])
+            .expect("the test sets it up");
     })
     .await;
     assert!(common::alive(&pid), "the agent kept working while no host ran");
-    std::fs::write(folder.join("release"), "").unwrap();
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
     wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
     idle(&host, &bot).await;
 
     assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
     let history = entries(&host, &bot).await;
     let count = |text| history.iter().filter(|e| says(text)(e)).count();
-    assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "{history:#?}");
+    assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "crash {crash}: {history:#?}");
     // The reply it was streaming as the host stopped goes on in the same message, which ends the turn.
-    let reply = history.iter().find(|e| says("Finished.")(e)).unwrap();
+    let reply = history.iter().find(|e| says("Finished.")(e)).expect("the test sets it up");
     assert!(says("Started.")(reply), "{history:#?}");
     assert_eq!(reply["data"]["final"], true, "{reply}");
     assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
@@ -95,6 +107,39 @@ async fn a_turn_goes_on_in_the_same_agent_across_a_host_restart() {
     common::eventually("the kept agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     // Idle when the test's host stops, so it leaves nothing running.
     idle(&host, &bot).await;
+}
+
+/// An update from a released host, which kept its records as kv rows without the turn's own state: the new host takes
+/// them over as it starts, and the turn goes on in the same agent.
+#[tokio::test]
+async fn a_turn_a_released_host_kept_goes_on_in_the_same_agent() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.restart(|home| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+        let as_released = "INSERT INTO kv SELECT 'agent.kept.' || key,
+                json_remove(value, '$.turn_text', '$.turn_entries', '$.turn_all_entries', '$.turn_call')
+                FROM durable WHERE kind = 'actor';
+            INSERT INTO kv SELECT 'turn.inflight.' || key, json_extract(value, '$.started')
+                FROM durable WHERE kind = 'turn';";
+        db.execute_batch(as_released).unwrap();
+        assert_eq!(db.execute("DELETE FROM durable", []).unwrap(), 2);
+    })
+    .await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
+    idle(&host, &bot).await;
+
+    assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(|e| says("Resumed.")(e)), "{history:#?}");
 }
 
 /// A kept bot whose agent is out of usage once its turn goes on, with a fallback that answers.
@@ -135,19 +180,22 @@ async fn a_turn_taken_over_after_a_restart_still_moves_to_the_fallback_at_a_usag
 }
 
 #[tokio::test]
-async fn a_turn_resumed_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
+async fn a_turn_taken_over_after_a_crash_still_moves_to_the_fallback_at_a_usage_limit() {
     if common::python_missing() {
         return;
     }
     let mut host = kept_host().await;
-    let (bot, _folder) = limited_bot(&host).await;
+    let (bot, folder) = limited_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     host.crash();
     host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
     carried_on(&host, &bot, "usageLimit").await;
 }
 
+/// A crashed host's agent that no longer runs when the next host starts (its shim gone): the turn is resumed the old
+/// way, and an agent that can't start moves it to the fallback.
 #[tokio::test]
 async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallback() {
     if common::python_missing() {
@@ -158,6 +206,7 @@ async fn a_turn_resumed_after_a_crash_whose_agent_cant_start_moves_to_the_fallba
     host.call("send", json!({"botId": bot, "text": "go on with it"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     host.crash();
+    common::host::stop_shims(&host.home);
     std::fs::write(folder.join("broken"), "").unwrap();
     host.restart(|_| {}).await;
     carried_on(&host, &bot, "notStarting").await;
@@ -185,11 +234,107 @@ async fn a_quota_notice_before_a_restart_still_ends_the_turn_as_a_usage_limit() 
     .await;
 }
 
-/// The card the agent's permission request waits on is asked again by the next host (its shim sends the request
-/// again): a new card, the old one marked asked again (no buttons, never a dead card), the answer reaching the agent
-/// once.
+/// An Antigravity `"\n⚠ Individual quota reached...\n"` chunk held as the host restarts or crashes survives into the
+/// next host, so a trailing `end_turn` still moves the turn to the fallback instead of completing with `"Started."`.
 #[tokio::test]
-async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
+async fn an_antigravity_quota_chunk_held_through_a_restart_or_crash_still_falls_back_on_end_turn() {
+    if common::python_missing() {
+        return;
+    }
+    tokio::join!(held_quota_falls_back(false), held_quota_falls_back(true));
+}
+
+async fn held_quota_falls_back(crash: bool) {
+    let mut host = kept_host().await;
+    let standin = common::fixture_command("relay_agent.py", "standin");
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, folder) = kept_bot_with(
+        &host,
+        json!({
+            "backend": "antigravity",
+            "command": command,
+            "fallbacks": [{"backend": "codex", "command": standin}],
+        }),
+    )
+    .await;
+    host.call("send", json!({"botId": bot, "text": "go on with it agy_quota"})).await;
+    wait_for(&host, &bot, "the plan update after the quota chunk", |e| e["kind"] == "plan").await;
+
+    if crash {
+        // Once the row holds the notice, the shim may be told of its line and never sends it again.
+        let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the host's database");
+        db.busy_timeout(Duration::from_secs(10)).expect("a busy timeout");
+        common::eventually("the actor row holds the notice", Duration::from_secs(10), async || {
+            let held = "SELECT count(*) FROM durable WHERE kind = 'actor' AND value LIKE '%Individual quota reached%'";
+            db.query_row(held, [], |row| row.get::<_, i64>(0)).expect("read the actor row") == 1
+        })
+        .await;
+        drop(db);
+        host.crash();
+    }
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").expect("let the agent end");
+    carried_on(&host, &bot, "usageLimit").await;
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(says("Individual quota reached")), "crash: {crash}: {history:#?}");
+    assert_eq!(history.iter().filter(|e| says("Started.")(e)).count(), 1, "crash: {crash}: {history:#?}");
+}
+
+/// A tool call right after a quota chunk shows the held chunk as text: one line makes both entries, and both are kept.
+#[tokio::test]
+async fn an_antigravity_quota_chunk_a_tool_call_follows_shows_with_the_call() {
+    if common::python_missing() {
+        return;
+    }
+    let host = kept_host().await;
+    let command = common::fixture_command("kept_agent.py", "");
+    let (bot, _) = kept_bot_with(&host, json!({"backend": "antigravity", "command": command})).await;
+    host.call("send", json!({"botId": bot, "text": "agy_quoted"})).await;
+    wait_for(&host, &bot, "the turn finishes", says("Finished.")).await;
+    let history = entries(&host, &bot).await;
+    let count = |pred: &dyn Fn(&Value) -> bool| history.iter().filter(|e| pred(e)).count();
+    let quoted = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.contains("Individual quota reached"));
+    assert_eq!((count(&quoted), count(&|e| e["kind"] == "tool")), (1, 1), "{history:#?}");
+}
+
+/// The card the agent's permission request waits on stays the same through host restarts, crashes too: the request its shim sends
+/// again to each next host comes back to it, no second card shows, and the answer reaches the agent once.
+#[tokio::test]
+async fn a_permission_the_agent_waits_on_keeps_its_card_across_restarts() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "ask"})).await;
+    let pending = |e: &Value| e["kind"] == "permission" && e["data"]["status"] == "pending";
+    let first = wait_for(&host, &bot, "the card", pending).await;
+
+    // Unanswered through two restarts, a clean one and a crash, past the time its request has to come back.
+    for crash in [false, true] {
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        tokio::time::sleep(Duration::from_secs(12)).await;
+    }
+    let history = entries(&host, &bot).await;
+    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
+    assert_eq!(cards.len(), 1, "no second card: {cards:#?}");
+    assert_eq!((&cards[0]["id"], &cards[0]["data"]["status"]), (&first["id"], &json!("pending")), "{cards:#?}");
+    host.call("respondPermission", json!({"entryId": first["id"], "optionId": "allow"})).await;
+    let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
+    assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
+    idle(&host, &bot).await;
+    let answered = entries(&host, &bot).await.iter().filter(|e| says("Answered:")(e)).count();
+    assert_eq!(answered, 1, "the answer reached the agent once");
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
+/// A press on a kept card as soon as the next host is up, before the request its shim sends again may have come back
+/// to it, still answers the agent, once.
+#[tokio::test]
+async fn a_kept_permission_card_pressed_right_after_a_restart_answers_the_agent() {
     if common::python_missing() {
         return;
     }
@@ -200,30 +345,22 @@ async fn a_permission_the_agent_waits_on_is_asked_again_after_a_restart() {
     let first = wait_for(&host, &bot, "the card", pending).await;
 
     host.restart(|_| {}).await;
-    let again = wait_for(&host, &bot, "the card again", move |e| pending(e) && e["id"] != first["id"]).await;
-    // Unanswered through a second restart too.
-    host.restart(|_| {}).await;
-    let card = wait_for(&host, &bot, "the card a third time", move |e| pending(e) && e["id"] != again["id"]).await;
-    let history = entries(&host, &bot).await;
-    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
-    assert_eq!(cards.len(), 3, "{cards:#?}");
-    assert_eq!(cards.iter().filter(|e| pending(e)).count(), 1, "one live card: {cards:#?}");
-    for old in cards.iter().filter(|e| e["id"] != card["id"]) {
-        assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
-    }
-    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.call("respondPermission", json!({"entryId": first["id"], "optionId": "allow"})).await;
     let reply = wait_for(&host, &bot, "the answer reaches the agent", says("Answered:")).await;
     assert!(reply["data"]["text"].as_str().unwrap().contains("\"allow\""), "{reply}");
     idle(&host, &bot).await;
-    let answered = entries(&host, &bot).await.iter().filter(|e| says("Answered:")(e)).count();
-    assert_eq!(answered, 1, "the answer reached the agent once");
+    let history = entries(&host, &bot).await;
+    assert_eq!(history.iter().filter(|e| says("Answered:")(e)).count(), 1, "the answer reached the agent once");
+    let cards: Vec<&Value> = history.iter().filter(|e| e["kind"] == "permission").collect();
+    assert_eq!(cards.len(), 1, "no second card: {cards:#?}");
+    assert_eq!(cards[0]["data"]["status"], "answered", "{cards:#?}");
     assert_eq!(starts(&folder).len(), 1, "no second agent started");
 }
 
-/// The agent's own question (`elicitation/create`) is asked again as its permission request is: a new card, the old
-/// one marked asked again, the answer reaching the agent once.
+/// A kept question pressed as soon as the next host is up, as [the permission
+/// card](a_kept_permission_card_pressed_right_after_a_restart_answers_the_agent).
 #[tokio::test]
-async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
+async fn a_kept_question_pressed_right_after_a_restart_answers_the_agent() {
     if common::python_missing() {
         return;
     }
@@ -236,12 +373,44 @@ async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
     let first = wait_for(&host, &bot, "the question", pending).await;
 
     host.restart(|_| {}).await;
-    let again = wait_for(&host, &bot, "the question again", pending).await;
-    assert_ne!(again["id"], first["id"], "a new card");
+    host.call("respondDecision", json!({"entryId": first["id"], "option": "sqlite"})).await;
+    wait_for(&host, &bot, "the answer reaches the agent", says("Reply:")).await;
+    idle(&host, &bot).await;
+    let replies: Vec<Value> = std::fs::read_to_string(folder.join("responses.jsonl"))
+        .expect("the agent logged its reply")
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect();
+    assert_eq!(replies.len(), 1, "the answer reached the agent once: {replies:?}");
+    assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
     let history = entries(&host, &bot).await;
-    let old = history.iter().find(|e| e["id"] == first["id"]).expect("the first card is in the chat");
-    assert_eq!((&old["data"]["status"], &old["data"]["askedAgain"]), (&json!("expired"), &json!(true)), "{old}");
-    host.call("respondDecision", json!({"entryId": again["id"], "option": "sqlite"})).await;
+    let questions: Vec<&Value> = history.iter().filter(|e| e["data"]["decision"] == true).collect();
+    assert_eq!(questions.len(), 1, "no second card: {questions:#?}");
+    assert_eq!(questions[0]["data"]["status"], "answered", "{questions:#?}");
+}
+
+/// The agent's own question (`elicitation/create`) keeps its card as its permission request does: the same card, the
+/// answer reaching the agent once.
+#[tokio::test]
+async fn a_question_the_agent_waits_on_keeps_its_card_across_a_restart() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) =
+        kept_bot_with(&host, json!({"command": common::fixture_command("elicitation_agent.py", "")})).await;
+    let pending =
+        |e: &Value| e["kind"] == "notice" && e["data"]["decision"] == true && e["data"]["status"] == "pending";
+    host.call("send", json!({"botId": bot, "text": "ASK_CHOICE"})).await;
+    let first = wait_for(&host, &bot, "the question", pending).await;
+
+    host.restart(|_| {}).await;
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    let history = entries(&host, &bot).await;
+    let questions: Vec<&Value> = history.iter().filter(|e| e["data"]["decision"] == true).collect();
+    assert_eq!(questions.len(), 1, "no second card: {questions:#?}");
+    assert_eq!(questions[0]["data"]["status"], "pending", "{questions:#?}");
+    host.call("respondDecision", json!({"entryId": first["id"], "option": "sqlite"})).await;
     wait_for(&host, &bot, "the answer reaches the agent", says("Reply:")).await;
     idle(&host, &bot).await;
     let replies: Vec<Value> = std::fs::read_to_string(folder.join("responses.jsonl"))
@@ -253,9 +422,10 @@ async fn a_question_the_agent_waits_on_is_asked_again_after_a_restart() {
     assert_eq!(replies[0]["result"], json!({"action": "accept", "content": {"answer": "sqlite"}}));
 }
 
-/// A host that crashes keeps no agent, so nothing asks its card again: it is plainly expired, and the turn resumes.
+/// A crashed host's agent that is gone by the next start (its shim stopped): no request comes back to its card, which
+/// expires, and the turn resumes.
 #[tokio::test]
-async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {
+async fn a_card_whose_agent_is_gone_after_a_crash_expires() {
     if common::python_missing() {
         return;
     }
@@ -267,35 +437,14 @@ async fn a_card_left_by_a_crashed_host_is_expired_not_asked_again() {
     let pid = starts(&folder)[0].clone();
 
     host.crash();
-    common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::host::stop_shims(&host.home);
+    common::eventually("its shim stops it", Duration::from_secs(40), async || !common::alive(&pid)).await;
     host.restart(|_| {}).await;
     wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
     idle(&host, &bot).await;
     let history = entries(&host, &bot).await;
     let old = history.iter().find(|e| e["id"] == card["id"]).expect("the card is in the chat");
     assert_eq!(old["data"]["status"], "expired", "{old}");
-    assert!(old["data"]["askedAgain"].is_null(), "{old}");
-}
-
-#[tokio::test]
-async fn a_host_that_crashes_leaves_no_agent_and_its_turn_resumes() {
-    if common::python_missing() {
-        return;
-    }
-    let mut host = kept_host().await;
-    let (bot, folder) = kept_bot(&host).await;
-    host.call("send", json!({"botId": bot, "text": "go"})).await;
-    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
-    let pid = starts(&folder)[0].clone();
-
-    host.crash();
-    common::eventually("the agent stops with its host", Duration::from_secs(40), async || !common::alive(&pid)).await;
-    host.restart(|_| {}).await;
-    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
-    idle(&host, &bot).await;
-    let started = starts(&folder);
-    assert_eq!(started.len(), 2, "{started:?}");
-    assert!(!common::alive(&pid));
 }
 
 #[tokio::test]
@@ -303,17 +452,23 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
     if common::python_missing() {
         return;
     }
-    // The bot runs another agent now; the record can't be read.
-    for change in [
-        "UPDATE kv SET v = json_set(v, '$.backend', 'other') WHERE k LIKE 'agent.kept.%'",
-        "UPDATE kv SET v = 'x' WHERE k LIKE 'agent.kept.%'",
-    ] {
+    // The bot runs another agent now; the record can't be read, or a newer host wrote it; after a clean stop and a
+    // crash alike.
+    let changes = [
+        "UPDATE durable SET value = json_set(value, '$.backend', 'other') WHERE kind = 'actor'",
+        "UPDATE durable SET value = 'x' WHERE kind = 'actor'",
+        "UPDATE durable SET version = 99 WHERE kind = 'actor'",
+    ];
+    for (change, crash) in changes.iter().flat_map(|change| [(*change, false), (*change, true)]) {
         let mut host = kept_host().await;
         let (bot, folder) = kept_bot(&host).await;
         host.call("send", json!({"botId": bot, "text": "go"})).await;
         wait_for(&host, &bot, "the turn starts", says("Started.")).await;
         let pid = starts(&folder)[0].clone();
 
+        if crash {
+            host.crash();
+        }
         host.restart(|home| {
             let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
             assert_eq!(db.execute(change, []).unwrap(), 1, "{change}");
@@ -323,6 +478,47 @@ async fn a_kept_turn_that_cant_be_taken_over_stops_its_agent_and_resumes() {
         idle(&host, &bot).await;
         assert!(!common::alive(&pid), "{change}: the kept agent stopped before the turn resumed");
         assert_eq!(starts(&folder).len(), 2, "{change}");
+    }
+}
+
+/// The first start after the update finds the records an older host left in `kv` as it stopped: one of today's shape is
+/// taken over in the same agent; one from before the session's modes were kept stops its agent, and the turn resumes.
+#[tokio::test]
+async fn a_turn_an_older_host_kept_is_taken_over_or_stopped_cleanly_and_resumed() {
+    if common::python_missing() {
+        return;
+    }
+    for drop in ["", ", '$.modes'"] {
+        let mut host = kept_host().await;
+        let (bot, folder) = kept_bot(&host).await;
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+        wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+        let pid = starts(&folder)[0].clone();
+        host.restart(|home| {
+            let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
+            let actor = format!(
+                "INSERT INTO kv SELECT 'agent.kept.' || key,
+                 json_remove(value, '$.turn_entries', '$.turn_all_entries', '$.running'{drop}) FROM durable WHERE kind = 'actor'"
+            );
+            assert_eq!(db.execute(&actor, []).unwrap(), 1);
+            let turn = "INSERT INTO kv SELECT 'turn.inflight.' || key, CAST(json_extract(value, '$.started') AS TEXT)
+                FROM durable WHERE kind = 'turn'";
+            assert_eq!(db.execute(turn, []).unwrap(), 1);
+            db.execute("DELETE FROM durable", []).unwrap();
+        })
+        .await;
+        if drop.is_empty() {
+            assert!(common::alive(&pid));
+            std::fs::write(folder.join("release"), "").unwrap();
+            wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
+            idle(&host, &bot).await;
+            assert_eq!(starts(&folder), [pid.as_str()], "taken over in the same agent");
+        } else {
+            wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+            idle(&host, &bot).await;
+            assert!(!common::alive(&pid), "the old agent stopped before the turn resumed");
+            assert_eq!(starts(&folder).len(), 2);
+        }
     }
 }
 
@@ -402,19 +598,29 @@ async fn a_switch_waiting_for_the_turn_stops_its_agent_and_the_turn_resumes() {
 }
 
 #[tokio::test]
-async fn an_idle_agent_and_its_background_work_outlive_a_host_restart() {
+async fn an_idle_agent_and_its_background_work_outlive_a_host_restart_or_crash() {
     if common::python_missing() {
         return;
     }
+    for crash in [false, true] {
+        idle_agent_outlives(crash).await;
+    }
+}
+
+async fn idle_agent_outlives(crash: bool) {
     let mut host = kept_host().await;
     let (bot, folder) = kept_bot(&host).await;
     host.call("send", json!({"botId": bot, "text": "bg"})).await;
     wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
     idle(&host, &bot).await;
-    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+    let (pid, bg) =
+        (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).expect("the test sets it up"));
 
     // What the agent asks while no host runs reaches the next one.
-    host.restart(|_| std::fs::write(folder.join("ping"), "").unwrap()).await;
+    if crash {
+        host.crash();
+    }
+    host.restart(|_| std::fs::write(folder.join("ping"), "").expect("the test sets it up")).await;
     assert!(common::alive(&pid), "the idle agent outlived its host");
     assert!(common::alive(&bg), "so did what it runs in the background");
     common::eventually("the next host answers the agent", Duration::from_mins(1), async || {
@@ -423,7 +629,7 @@ async fn an_idle_agent_and_its_background_work_outlive_a_host_restart() {
     .await;
 
     // The next turn goes on in the same agent, as a restart would end what it runs in the background.
-    std::fs::write(folder.join("release"), "").unwrap();
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
     host.call("send", json!({"botId": bot, "text": "again"})).await;
     wait_for(&host, &bot, "the next turn", says("Finished.")).await;
     idle(&host, &bot).await;
@@ -463,45 +669,34 @@ fn switches(folder: &Path) -> Vec<String> {
 
 /// A Bypass permissions bot's idle agent kept through a restart, with work in the background, still takes its next
 /// turn in Bypass permissions: the agent lists modes only as a session opens, so the next host holds them as the last
-/// one did. A record from a host that didn't pass them on gets the mode asked for as it is.
+/// one did.
 #[tokio::test]
 async fn a_kept_session_keeps_the_bots_mode_across_a_host_restart() {
     if common::python_missing() {
         return;
     }
-    for record_without_modes in [false, true] {
-        let mut host = kept_host().await;
-        let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
-        let (bot, folder) = kept_bot_with(&host, fields).await;
-        host.call("send", json!({"botId": bot, "text": "bg"})).await;
-        wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
-        idle(&host, &bot).await;
-        assert_eq!(switches(&folder), ["bypassPermissions"], "set once as the session opened");
-        let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
+    let mut host = kept_host().await;
+    let fields = json!({"command": common::fixture_command("kept_agent.py", "modes"), "mode": "bypassPermissions"});
+    let (bot, folder) = kept_bot_with(&host, fields).await;
+    host.call("send", json!({"botId": bot, "text": "bg"})).await;
+    wait_for(&host, &bot, "the turn ends", says("In the background.")).await;
+    idle(&host, &bot).await;
+    assert_eq!(switches(&folder), ["bypassPermissions"], "set once as the session opened");
+    let (pid, bg) = (starts(&folder)[0].clone(), std::fs::read_to_string(folder.join("bg.pid")).unwrap());
 
-        host.restart(|home| {
-            if record_without_modes {
-                let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
-                let strip = "UPDATE kv SET v = json_remove(v, '$.modes', '$.mode_set') WHERE k LIKE 'agent.kept.%'";
-                assert_eq!(db.execute(strip, []).unwrap(), 1);
-            }
-        })
-        .await;
-        std::fs::write(folder.join("release"), "").unwrap();
-        host.call("send", json!({"botId": bot, "text": "again"})).await;
-        wait_for(&host, &bot, "the next turn", says("Finished.")).await;
-        idle(&host, &bot).await;
+    host.restart(|_| {}).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    wait_for(&host, &bot, "the next turn", says("Finished.")).await;
+    idle(&host, &bot).await;
 
-        let history = entries(&host, &bot).await;
-        assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
-        assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
-        let again = if record_without_modes { vec!["bypassPermissions"; 2] } else { vec!["bypassPermissions"] };
-        assert_eq!(switches(&folder), again, "record without modes: {record_without_modes}");
-        drop(host);
-        common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid))
-            .await;
-        common::kill(&bg);
-    }
+    let history = entries(&host, &bot).await;
+    assert!(!history.iter().any(|e| e["kind"] == "notice" && e["data"]["style"] == "error"), "{history:#?}");
+    assert_eq!(starts(&folder), [pid.as_str()], "the kept agent took the turn");
+    assert_eq!(switches(&folder), ["bypassPermissions"]);
+    drop(host);
+    common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    common::kill(&bg);
 }
 
 /// A bot whose mode the last host didn't pass on to its kept session (the bot's row changed, as a thread's is at host
@@ -535,4 +730,195 @@ async fn a_kept_session_takes_the_mode_its_bot_has_after_the_restart() {
     drop(host);
     common::eventually("the killed host's agent stops", Duration::from_secs(40), async || !common::alive(&pid)).await;
     common::kill(&bg);
+}
+
+/// A host the watchdog aborts (it stopped answering) runs no code on its way out, as a crash: its agent works on, and
+/// the next host takes the same turn over.
+#[tokio::test]
+async fn a_turn_goes_on_after_the_watchdog_aborts_its_host() {
+    if common::python_missing() {
+        return;
+    }
+    let hang = std::env::temp_dir().join(format!("codync-hang-{}", uuid::Uuid::new_v4()));
+    let env = [
+        ("CODYNC_AGENT_SHIMS", OsStr::new("on")),
+        ("CODYNC_WATCHDOG_STALL_SECS", OsStr::new("2")),
+        ("CODYNC_WATCHDOG_TEST_HANG", hang.as_os_str()),
+    ];
+    let mut host = Host::start_with(&env).await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    std::fs::write(&hang, "").unwrap();
+    common::eventually("the watchdog aborts the host", Duration::from_secs(30), async || host.exited().is_some()).await;
+    assert!(common::alive(&pid), "the agent works on");
+    host.restart(|_| std::fs::remove_file(&hang).unwrap()).await;
+    std::fs::write(folder.join("release"), "").unwrap();
+    wait_for(&host, &bot, "the kept turn finishes", says("Finished.")).await;
+    idle(&host, &bot).await;
+    let history = entries(&host, &bot).await;
+    let count = |text| history.iter().filter(|e| says(text)(e)).count();
+    assert_eq!((count("Started."), count("Finished."), count("Resumed.")), (1, 1, 0), "{history:#?}");
+    assert_eq!(starts(&folder), [pid.as_str()], "no second agent started");
+}
+
+/// A host that hangs but still runs keeps the data folder's lock: a second host on the same data refuses to start,
+/// so the two never act on the same agent; the hung one, let go on, finishes its turn in its one agent.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_second_host_refuses_to_start_while_a_hung_one_still_runs() {
+    if common::python_missing() {
+        return;
+    }
+    let host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = host.pid().to_string();
+    common::signal("-STOP", &pid);
+
+    let second = std::process::Command::new(common::host_binary())
+        .args(["serve", "--bind", "127.0.0.1", "--port", "0"])
+        .env("CODYNC_HOME", &host.home)
+        .env("CODYNC_CLOUD", "off")
+        .env("CODYNC_AGENT_CHECKS", "off")
+        .env("CODYNC_VAULT", "folder")
+        .env("CODYNC_AGENT_SHIMS", "on")
+        .output()
+        .expect("the test sets it up");
+    common::signal("-CONT", &pid);
+    let said = String::from_utf8_lossy(&second.stdout) + String::from_utf8_lossy(&second.stderr);
+    assert!(!second.status.success() && said.contains("already running"), "{said}");
+
+    std::fs::write(folder.join("release"), "").expect("the test sets it up");
+    wait_for(&host, &bot, "the turn finishes", says("Finished.")).await;
+    idle(&host, &bot).await;
+    assert_eq!(starts(&folder).len(), 1, "no second agent started");
+}
+
+/// No host for longer than its shim waits (10 minutes; seconds here): the shim stops the agent, and the next host
+/// resumes the turn the old way, on a new one.
+#[tokio::test]
+async fn an_agent_no_host_comes_back_to_in_time_stops_and_its_turn_resumes() {
+    if common::python_missing() {
+        return;
+    }
+    let env = [("CODYNC_AGENT_SHIMS", OsStr::new("on")), ("CODYNC_SHIM_UNATTENDED_SECS", OsStr::new("3"))];
+    let mut host = Host::start_with(&env).await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    wait_for(&host, &bot, "the turn starts", says("Started.")).await;
+    let pid = starts(&folder)[0].clone();
+
+    host.crash();
+    common::eventually("its shim stops it", Duration::from_secs(40), async || !common::alive(&pid)).await;
+    host.restart(|_| {}).await;
+    wait_for(&host, &bot, "the turn resumes", says("Resumed.")).await;
+    idle(&host, &bot).await;
+    assert_eq!(starts(&folder).len(), 2, "a new agent took the turn");
+}
+
+/// Several bots mid-turn as the host crashes: each one's agent is taken over by the next host, none started again.
+#[tokio::test]
+async fn every_bots_turn_is_taken_over_after_a_crash() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let mut bots = Vec::new();
+    for n in 0..6 {
+        let name = format!("Kept {n}");
+        let command = common::fixture_command("kept_agent.py", "");
+        let bot = json!({"name": name, "backend": "custom", "notify": false, "command": command});
+        let id = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+        bots.push((id, common::folder(&host.home, &name)));
+    }
+    for (bot, _) in &bots {
+        host.call("send", json!({"botId": bot, "text": "go"})).await;
+    }
+    for (bot, _) in &bots {
+        wait_for(&host, bot, "the turn starts", says("Started.")).await;
+    }
+    let pids: Vec<String> = bots.iter().map(|(_, folder)| starts(folder)[0].clone()).collect();
+
+    host.crash();
+    host.restart(|_| {}).await;
+    for (_, folder) in &bots {
+        std::fs::write(folder.join("release"), "").unwrap();
+    }
+    for ((bot, folder), pid) in bots.iter().zip(&pids) {
+        wait_for(&host, bot, "the kept turn finishes", says("Finished.")).await;
+        idle(&host, bot).await;
+        assert_eq!(starts(folder), [pid.as_str()], "{bot}: no second agent started");
+        let history = entries(&host, bot).await;
+        assert!(!history.iter().any(|e| says("Resumed.")(e)), "{bot}: {history:#?}");
+    }
+}
+
+/// A crash in the middle of a streamed reply: the next host goes on from the last line the actor row records, and every
+/// chunk and tool call shows once, none lost or repeated.
+#[tokio::test]
+async fn a_reply_streaming_as_the_host_crashes_shows_every_chunk_once() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "count"})).await;
+    wait_for(&host, &bot, "a few tool calls in", |e| e["kind"] == "tool" && e["data"]["title"] == "Count 60").await;
+
+    host.crash();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    host.restart(|_| {}).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    counted_once(&host, &bot, &folder).await;
+}
+
+/// A host killed between writing an entry and the actor row that records it, here with the row refused for two tool
+/// calls' worth of lines: the next host reads those lines again and finds the entries they made.
+#[tokio::test]
+async fn lines_read_again_after_a_crash_find_the_entries_they_made() {
+    if common::python_missing() {
+        return;
+    }
+    let mut host = kept_host().await;
+    let (bot, folder) = kept_bot(&host).await;
+    host.call("send", json!({"botId": bot, "text": "count"})).await;
+    wait_for(&host, &bot, "a tool call in", |e| e["kind"] == "tool" && e["data"]["title"] == "Count 20").await;
+    let database = |home: &Path| {
+        let db = rusqlite::Connection::open(home.join("codync.db")).expect("open the host's database");
+        db.busy_timeout(Duration::from_secs(10)).expect("a busy timeout");
+        db
+    };
+    let refuse = "CREATE TRIGGER refuse_actor BEFORE INSERT ON durable WHEN NEW.kind = 'actor'
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    database(&host.home).execute_batch(refuse).expect("refuse the actor row");
+    wait_for(&host, &bot, "two more tool calls", |e| e["kind"] == "tool" && e["data"]["title"] == "Count 60").await;
+    wait_for(&host, &bot, "text after them", says("61 ")).await;
+
+    host.crash();
+    host.restart(|home| database(home).execute_batch("DROP TRIGGER refuse_actor").expect("take the row again")).await;
+    counted_once(&host, &bot, &folder).await;
+}
+
+/// Ends the "count" reply: every chunk and tool call shows once, in order, all from one agent.
+async fn counted_once(host: &Host, bot: &str, folder: &Path) {
+    std::fs::write(folder.join("release"), "").expect("let the agent end");
+    wait_for(host, bot, "the reply ends", says("Done.")).await;
+    idle(host, bot).await;
+
+    let counted: usize =
+        std::fs::read_to_string(folder.join("counted")).expect("how many it sent").parse().expect("a number");
+    let history = entries(host, bot).await;
+    let text: String =
+        history.iter().filter(|e| e["kind"] == "agent").filter_map(|e| e["data"]["text"].as_str()).collect();
+    let numbers: Vec<usize> = text.split_whitespace().filter_map(|word| word.parse().ok()).collect();
+    assert_eq!(numbers, (1..=counted).collect::<Vec<_>>(), "every chunk once, in order");
+    let tools: Vec<&str> =
+        history.iter().filter(|e| e["kind"] == "tool").filter_map(|e| e["data"]["title"].as_str()).collect();
+    let want: Vec<String> = (1..=counted / 20).map(|n| format!("Count {}", n * 20)).collect();
+    assert_eq!(tools, want, "every tool call once");
+    assert_eq!(starts(folder).len(), 1, "no second agent started");
 }

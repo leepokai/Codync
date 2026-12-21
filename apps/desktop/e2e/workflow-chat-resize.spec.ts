@@ -1,30 +1,28 @@
 import { test, expect, type Locator } from '@playwright/test'
-import { api, attach, holdTask, openPage, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, dragEdge, holdTask, openPage, setPref, setViewport, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 // The window's list at its default width, shown, so the page beside it is as wide as in an ordinary window.
 const LAYOUT = { desktopSidebarWidth: 266, listHidden: false, detailsPanelWidth: 360 }
 
+const shownWidth = async (panel: Locator) => (await panel.boundingBox())!.width
+
+/** Drags the side panel's edge by `dx` (to the left is wider) and waits for the panel to stop. */
+async function drag(panel: Locator, dx: number) {
+  await dragEdge(panel.locator('.resize-handle'), dx)
+  let last = -1
+  await expect.poll(async () => { const now = await shownWidth(panel); const same = now === last; last = now; return same }).toBe(true)
+}
+
 /** Drags the side panel's edge both ways: wider, then narrower than it started. */
 async function dragBothWays(panel: Locator) {
-  const page = panel.page()
-  const shown = async () => (await panel.boundingBox())!.width
   // Once it has slid in, flush with the page frame's trailing edge, and stopped moving.
-  const edge = await page.locator('.page-frame').evaluate((frame) => Math.round(frame.getBoundingClientRect().right))
+  const edge = await panel.page().locator('.page-frame').evaluate((frame) => Math.round(frame.getBoundingClientRect().right))
   await expect.poll(async () => { const box = (await panel.boundingBox())!; return Math.round(box.x + box.width) }).toBe(edge)
-  const settled = async () => { let last = -1; await expect.poll(async () => { const now = await shown(); const same = now === last; last = now; return same }).toBe(true) }
-  const drag = async (dx: number) => {
-    const handle = (await panel.locator('.resize-handle').boundingBox())!
-    await page.mouse.move(handle.x + 1, handle.y + 200)
-    await page.mouse.down()
-    await page.mouse.move(handle.x + 1 + dx, handle.y + 200, { steps: 8 })
-    await page.mouse.up()
-    await settled()
-  }
-  const start = await shown()
-  await drag(-60)
-  expect(await shown()).toBeGreaterThan(start + 40)
-  await drag(400)
-  expect(await shown()).toBeLessThan(start - 40)
+  const start = await shownWidth(panel)
+  await drag(panel, -60)
+  expect(await shownWidth(panel)).toBeGreaterThan(start + 40)
+  await drag(panel, 400)
+  expect(await shownWidth(panel)).toBeLessThan(start - 40)
 }
 
 test('the chat beside a workflow drags wider and narrower in a window of ordinary width, and covers a canvas too narrow', async () => {
@@ -70,6 +68,14 @@ test("a thread's side panel drags wider and narrower in a window of ordinary wid
     const panel = sidePanel(page)
     await expect(panel).toBeVisible()
     await dragBothWays(panel)
+
+    // Wider than this window has room for, then pushed against that limit: the width chosen stays, and shows with the room.
+    await setPref(page, 'detailsPanelWidth', 600)
+    await expect.poll(() => shownWidth(panel)).toBeGreaterThan(400)
+    expect(await shownWidth(panel)).toBeLessThan(500)
+    await drag(panel, -60)
+    await setViewport(cdp, 1500, 760)
+    await expect.poll(() => shownWidth(panel)).toBe(601)
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     await restore()

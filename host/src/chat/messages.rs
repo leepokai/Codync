@@ -84,7 +84,7 @@ pub fn left_queued(hub: &Hub) -> Vec<Entry> {
 
 /// At host start, once the bots' actors run: the messages [`left_queued`] read go to their bots again, oldest first,
 /// each behind whatever its bot takes over or resumes. One with no chat to run in (its bot gone, a thread whose task
-/// ended) is marked failed, as every queued message was before.
+/// ended) is marked failed.
 pub fn hand_on_queued(hub: &Arc<Hub>, queued: Vec<Entry>) {
     for e in queued {
         let outcome = hand_on_again(hub, &e);
@@ -123,6 +123,11 @@ fn report_skills(hub: &Hub, cfg: &BotConfig, e: &Entry) {
         return;
     }
     let text = e.data["text"].as_str().unwrap_or_default();
+    if !cfg.is_group() && crate::agent::bot::opens_with_unlisted_skill(hub, cfg, text) {
+        let agent = hub.running_agent(cfg);
+        tracing::warn!(bot = %cfg.id, agent, "the agent didn't list the skill a message opens with; sent as text");
+        analytics::agent_skill_unlisted(hub, &agent);
+    }
     let (enabled, agent) = if cfg.is_group() {
         (crate::chat::group::members_skills(hub, cfg), crate::agent::bot::NamedSkills::default())
     } else {

@@ -6,7 +6,7 @@
 //! `tasks_watch` (the stdio server's listen) and `tasks_listen` (the cloud's) follow it. Only the caller that made a
 //! task ever finds it.
 
-use super::access::{ACT_DIRECTLY, Code, Refusal, Scope, within};
+use super::access::{ACT_DIRECTLY, Code, Refusal, Scope};
 use super::clients::Principal;
 use super::threads::{self, not_own};
 use super::{Caller, denied, invalid, text};
@@ -301,7 +301,7 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
     let Work::Thread { bot, task } = &record.work else { return Ok(json!({})) };
     let (cfg, _, target) = threads::resolve(hub, me.principal, &json!({"botId": bot, "taskId": task}))?;
     let Some(thread) = target.thread.as_deref() else { return Ok(json!({})) };
-    within(target.level, me.ceiling_in(Some(&cfg)), "That thread")?;
+    threads::may_act(hub, me, &cfg, &target)?;
     let open = hub.store.open_cards(&cfg.id, thread).unwrap_or_default();
     let mut answered = 0;
     for (key, response) in responses {
@@ -314,7 +314,7 @@ pub async fn update(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Val
             return Err(invalid(format!("{key}: option must be one of the choices its inputRequest lists")));
         };
         // Marked as the app's choice, as its messages are: never taken for the user's words.
-        crate::chat::decision::respond(hub, &card.id, &option, Some(threads::by(me, target.level))).await?;
+        crate::chat::decision::respond(hub, &card.id, &option, Some(threads::by(me, Some(&cfg), target.level))).await?;
         answered += 1;
     }
     if answered > 0 {

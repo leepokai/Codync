@@ -7,7 +7,7 @@ use crate::chat::side::cards::{Outcome, Waiting};
 use crate::hub::Hub;
 use crate::sandbox::Profile;
 use crate::store::BotConfig;
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use codync_agent::acp::{self, Acp, Incoming};
 use codync_agent::events::{Event, Update};
 use codync_agent::modes::{Modes, Switch};
@@ -44,6 +44,40 @@ pub async fn side(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, pro
     job(hub, cfg, system, user, Job::Side(profile)).await
 }
 
+/// How a job ended without an answer from its agent, for analytics' `failure` (`analytics::turns::failure_kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobEnded {
+    /// Its time ran out with nothing heard from the agent since the prompt (`job_hung`).
+    Hung,
+    /// Its time ran out while the agent was still working: it sent text, thoughts or tool calls (`job_timeout`).
+    TimedOut,
+    /// The agent's process went away before it answered (`job_exited`).
+    Exited,
+}
+
+impl JobEnded {
+    /// Its category in analytics.
+    pub fn category(self) -> &'static str {
+        match self {
+            Self::Hung => "job_hung",
+            Self::TimedOut => "job_timeout",
+            Self::Exited => "job_exited",
+        }
+    }
+}
+
+impl std::fmt::Display for JobEnded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Hung => "the background job timed out without a word from its agent",
+            Self::TimedOut => "the background job timed out",
+            Self::Exited => "the background job's agent exited",
+        })
+    }
+}
+
+impl std::error::Error for JobEnded {}
+
 /// Which model a background job runs on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobModel {
@@ -77,15 +111,26 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         crate::market::vault::unlock(hub.clone()).await?;
     }
     let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
-    let ready = match profile.filter(|p| *p != Profile::Off) {
-        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None)?),
+    // A background job of a bot in Codync's sandbox runs in it too, read only: it changes nothing but by its answer.
+    let profile_held = match profile {
+        Some(profile) => Some(profile),
+        None => held(hub, cfg)?,
+    };
+    let ready = match profile_held.filter(|p| *p != Profile::Off) {
+        Some(profile) => Some(crate::sandbox::ready(hub, profile, cfg, &mut env, None, &Arc::default()).await?),
         None => None,
     };
     let policy = ready.as_ref().map(|r| &r.policy);
     let candidates = crate::agent::bot::launch_commands(cfg).await?;
     let workspace = cwd.as_str();
     let started = crate::agent::bot::start_first(hub, cfg, candidates, &env, |candidate, mut env, _| async move {
-        let (cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        let (mut cmd, server) = crate::agent::bot::resolve_candidate(cfg, candidate, &env, |_| {}).await?;
+        // The background folder is Codync's own and empty; the bot's own folder only once the user trusted it.
+        let trusted = crate::agent::folder_trust::codync_owned(std::path::Path::new(workspace))
+            || crate::agent::folder_trust::trusts(&hub.store, cfg);
+        if server != codync_agent::backends::Server::Custom && trusted {
+            codync_agent::trust::add_flag(&cfg.backend, &mut cmd);
+        }
         let mut command = [cmd.acp()];
         if profile.is_some() {
             // The bot's folder is the user's: its settings there stay as they are.
@@ -112,7 +157,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         Ok(conn) => conn,
         Err(error) => {
             if let Some(ready) = ready {
-                crate::sandbox::restore(hub, &cfg.id, ready.locks, crate::sandbox::Ran::Side).await;
+                crate::sandbox::restore(hub, cfg, ready.locks, crate::sandbox::Ran::Side).await;
             }
             return Err(error);
         }
@@ -138,13 +183,15 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             Instructions::FirstMessage => (format!("{system}\n\n---\n\n{user}"), false),
         };
         let res = acp.request("session/new", params).await?;
-        let sid = res["sessionId"].as_str().ok_or_else(|| anyhow!("agent returned no sessionId"))?.to_owned();
+        let sid = res["sessionId"].as_str().ok_or_else(crate::agent::bot::StartFailure::no_session)?.to_owned();
         opened = Some(sid.clone());
         // Same model as the bot: the harness default may be another (local) model that
         // would load next to the bot's, or a cloud one the user kept these chats away from;
         // also Claude's behind a gateway, which may serve no cheapest model (#772), and one the config names.
+        // A model the agent no longer lists gives way to its default, as the bot's own turn does (`model_refused`); the
+        // turn, not a job, clears the stored model.
         let session = if conn.adapter() != Adapter::Claude || gateway || matches!(model, JobModel::AsSet) {
-            crate::agent::bot::select_model(&acp, &res, &sid, cfg).await?
+            crate::agent::bot::select_or_default(&acp, &res, &sid, cfg, true).await?.0
         } else {
             res
         };
@@ -152,6 +199,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         if profile.is_some() {
             bots_mode(&acp, cfg, &sid, &session).await?;
         }
+        let on = acp::models::current(&session).or_else(|| cfg.model.clone());
         let prompt =
             async { acp.session(&sid).prompt(json!([{"type": "text", "text": text}])).await?.response().await };
         tokio::pin!(prompt);
@@ -160,6 +208,10 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         // A side question's cards; a background job asks nobody (its requests are refused).
         let mut cards = profile.map(|_| Waiting::new(hub));
         let mut out = String::new();
+        let mut pending_limit = None;
+        // Whether the agent sent anything after the prompt: a job that times out silent hung, one that didn't was slow.
+        let mut heard = false;
+        let adapter_name = conn.adapter_name().map(str::to_owned);
         let answer = loop {
             let card_waits = cards.as_ref().is_some_and(Waiting::any);
             tokio::select! {
@@ -179,21 +231,22 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
                             cards.ask(cfg, request, &permission)?;
                         }
                         (inc, _, _) => {
-                            if !collect(inc, &mut out) {
-                                bail!("the background job's agent exited");
+                            heard |= matches!(inc, Some(Incoming::Update(_)));
+                            if !collect(inc, &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit) {
+                                bail!(JobEnded::Exited);
                             }
                         }
                     }
                 }
                 // The agent's time stops while the user decides on a card.
-                () = &mut deadline, if !card_waits => bail!("the background job timed out"),
+                () = &mut deadline, if !card_waits => bail!(if heard { JobEnded::TimedOut } else { JobEnded::Hung }),
             }
         };
         // Text sent just before the answer is still queued; the refusal check reads it too.
         while let Ok(inc) = conn.rx.try_recv() {
-            collect(Some(inc), &mut out);
+            collect(Some(inc), &cfg.backend, adapter_name.as_deref(), &mut out, &mut pending_limit);
         }
-        reply(answer, out)
+        reply(answer, out, pending_limit).map_err(|e| acp::provider_auth::prompt_error(e, &cfg.backend, on.as_deref()))
     }
     .await;
     if let Some(sid) = opened.filter(|_| conn.deletes_sessions() && conn.adapter() != Adapter::Claude) {
@@ -201,9 +254,20 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
     }
     acp.kill().await;
     if let Some(ready) = ready {
-        crate::sandbox::restore(hub, &cfg.id, ready.locks, crate::sandbox::Ran::Side).await;
+        crate::sandbox::restore(hub, cfg, ready.locks, crate::sandbox::Ran::Side).await;
     }
     result
+}
+
+/// The sandbox a background job of `cfg`'s bot runs in: none unless the user turned Codync's on for it.
+fn held(hub: &Hub, cfg: &BotConfig) -> Result<Option<Profile>> {
+    if crate::sandbox::setting_of(&hub.store, cfg).hold != crate::sandbox::Hold::Codync {
+        return Ok(None);
+    }
+    if let Some(gap) = codync_agent::footprint::sandbox_gap(&cfg.backend) {
+        bail!("this bot's sandbox can't hold the job's agent: {gap}");
+    }
+    Ok(Some(Profile::SideReadOnly))
 }
 
 /// The next card of a side question's `cards` the user answers or lets expire; never for a job without cards.
@@ -306,20 +370,50 @@ async fn forget(acp: &Acp, bot: &str, sid: &str) {
     }
 }
 
-/// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error
-/// or streamed a limit notice (`acp::refusal`).
-fn reply(answer: Result<Value>, out: String) -> Result<String> {
-    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| acp::refusal::prompt_result(result, &out))?;
+/// The job's reply `out`, or the error its prompt `answer` ended in: also a refusal that carried `CodeBuddy`'s error,
+/// streamed a limit notice (`acp::refusal`), or an Antigravity `end_turn` right after its `"\n⚠ <limit>\n"` chunk.
+fn reply(answer: Result<Value>, mut out: String, pending_limit: Option<acp::refusal::LimitNotice>) -> Result<String> {
+    answer.and_then(acp::codebuddy::prompt_result).and_then(|result| match pending_limit {
+        Some(notice) => acp::refusal::end_turn_limit_result(result, notice).map(|(result, raw)| {
+            out.push_str(&raw);
+            result
+        }),
+        None => acp::refusal::prompt_result(result, &out),
+    })?;
     Ok(out)
 }
 
 /// Keeps reply text; refuses anything else the agent asks of us (a request dropped unanswered refuses itself): a
 /// side question's permission requests are cards instead (`job`). False once the agent is gone.
-fn collect(inc: Option<Incoming>, out: &mut String) -> bool {
+fn collect(
+    inc: Option<Incoming>,
+    backend: &str,
+    adapter: Option<&str>,
+    out: &mut String,
+    pending_limit: &mut Option<acp::refusal::LimitNotice>,
+) -> bool {
     match inc {
         None | Some(Incoming::Closed { .. }) => false,
         Some(Incoming::Update(Update { event: Event::Text { text, .. }, .. })) => {
+            if let Some(limit) = acp::refusal::antigravity_limit_chunk(backend, adapter, &text) {
+                if let Some(prev) = pending_limit.replace(limit) {
+                    out.push_str(&prev.raw);
+                }
+                return true;
+            }
+            if let Some(prev) = pending_limit.take() {
+                out.push_str(&prev.raw);
+            }
             out.push_str(&text);
+            true
+        }
+        Some(Incoming::Update(Update {
+            event: Event::Thought { .. } | Event::ToolStarted(_) | Event::ToolUpdated(_),
+            ..
+        })) => {
+            if let Some(prev) = pending_limit.take() {
+                out.push_str(&prev.raw);
+            }
             true
         }
         Some(_) => true,
@@ -384,15 +478,76 @@ mod tests {
     #[test]
     fn a_quota_notice_in_a_refusal_fails_the_job_as_a_usage_limit() {
         let refusal = json!({"stopReason": "refusal"});
-        let error = reply(Ok(refusal.clone()), "Usage Limit Reached\nYou have reached your current quota.".into())
-            .expect_err("a usage limit");
+        let error =
+            reply(Ok(refusal.clone()), "Usage Limit Reached\nYou have reached your current quota.".into(), None)
+                .expect_err("a usage limit");
         let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
         assert_eq!(rpc.kind.as_deref(), Some("usage_limit_exceeded"));
         assert_eq!(
-            reply(Ok(refusal), "I can't help with that.".into()).ok().as_deref(),
+            reply(Ok(refusal), "I can't help with that.".into(), None).ok().as_deref(),
             Some("I can't help with that.")
         );
         let done = json!({"stopReason": "end_turn"});
-        assert_eq!(reply(Ok(done), "Usage Limit Reached".into()).ok().as_deref(), Some("Usage Limit Reached"));
+        assert_eq!(
+            reply(Ok(done.clone()), "Usage Limit Reached".into(), None).ok().as_deref(),
+            Some("Usage Limit Reached")
+        );
+
+        // Antigravity's `end_turn` right after `"\n⚠ Individual quota reached..."` fails the job instead of returning it.
+        let mut out = String::new();
+        let mut pending = None;
+        let chunk = "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 3h50m12s.\n";
+        let update = |text: &str| {
+            Some(Incoming::Update(Update::parse(&json!({
+                "sessionId": "s1",
+                "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}},
+            }))))
+        };
+        assert!(collect(update(chunk), "antigravity", None, &mut out, &mut pending));
+        let error = reply(Ok(done.clone()), out, pending).expect_err("end_turn quota notice fails");
+        let rpc = error.downcast_ref::<RpcError>().expect("an RpcError");
+        assert_eq!(rpc.kind.as_deref(), Some("usage_limit_exceeded"));
+
+        // If prose follows the chunk, it stays ordinary reply text.
+        let mut out = String::new();
+        let mut pending = None;
+        assert!(collect(update(chunk), "antigravity", None, &mut out, &mut pending));
+        assert!(collect(update("That was the error."), "antigravity", None, &mut out, &mut pending));
+        let text = reply(Ok(done), out, pending).expect("prose followed");
+        assert!(text.contains("Individual quota reached") && text.ends_with("That was the error."), "{text}");
+    }
+
+    /// A host with `cfg` saved, in `dir`.
+    fn hub(dir: &std::path::Path, cfg: &BotConfig) -> Arc<Hub> {
+        let store = crate::store::Store::open(&dir.join("test.db")).expect("store");
+        store.save_bot(cfg).expect("saved");
+        Hub::new(
+            store,
+            "test-host".into(),
+            crate::remote::identity::Identity::load_or_create(dir).expect("identity"),
+            "test-token".into(),
+            19222,
+        )
+    }
+
+    /// A job on a model its agent no longer offers runs on the agent's default, as the bot's own turn does, instead of
+    /// failing every time (dreaming's `no_model`: every run failed until the user picked another model).
+    #[tokio::test]
+    async fn a_job_on_a_model_the_agent_no_longer_offers_runs_on_its_default() {
+        let dir = std::env::temp_dir().join(format!("codync-oneshot-model-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let agent = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/refusing_model_agent.py");
+        let cfg: BotConfig = serde_json::from_value(json!({
+            "id": "b", "name": "B", "backend": "custom", "cwd": dir, "notify": false,
+            "command": codync_agent::shell::python(&agent), "model": "gone-model",
+        }))
+        .expect("bot");
+        let hub = hub(&dir, &cfg);
+        for model in [JobModel::Cheapest, JobModel::AsSet] {
+            let reply = one_shot_on(&hub, &cfg, "Sum it up.", "hello", model).await.expect("answered");
+            assert_eq!(reply, "on current-a", "{model:?}");
+        }
+        assert_eq!(hub.store.bot("b").expect("read").expect("bot").config.model.as_deref(), Some("gone-model"));
+        std::fs::remove_dir_all(dir).ok();
     }
 }

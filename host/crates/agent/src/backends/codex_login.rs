@@ -68,7 +68,8 @@ async fn account_read(bin: &Path, env: &[(String, String)]) -> anyhow::Result<Va
         acp.request("account/read", json!({"refreshToken": false})).await
     })
     .await;
-    acp.kill().await;
+    // The adapter asks too (`initialize`).
+    acp.kill_nested().await;
     read?
 }
 
@@ -89,6 +90,40 @@ async fn login_status(bin: &Path, env: &[(String, String)]) -> Option<CodexLogin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The host kills Codync's adapter `EXIT_GRACE` after it closes its stdin, and can't reach what Codex left running.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_a_stopped_codex_left_running_ends_before_the_host_kills_the_adapter() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("codync-codex-left-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (bin, left) = (dir.join("codex"), dir.join("left"));
+        // Codex's `git ls-remote` on a server that doesn't answer: it outlives its app-server.
+        let script = format!(
+            r#"#!/bin/sh
+sleep 60 </dev/null >/dev/null 2>&1 &
+echo $! > '{}'
+while read -r line; do
+  id=$(echo "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  [ -n "$id" ] && echo "{{\"id\":$id,\"result\":{{\"account\":null,\"requiresOpenaiAuth\":false}}}}"
+done
+"#,
+            left.display()
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(codex_login(&bin, &[]).await, Some(CodexLogin::NoneNeeded));
+        let pid: u32 = std::fs::read_to_string(&left).unwrap().trim().parse().unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        let before_the_kill = crate::acp::EXIT_GRACE.saturating_sub(Duration::from_secs(1));
+        let ended = async {
+            while crate::process::list_processes().await.unwrap().iter().any(|p| p.pid == pid) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::time::timeout(before_the_kill, ended).await.expect("it ended in time");
+    }
 
     #[test]
     fn an_account_or_a_provider_that_needs_none_signs_codex_in() {

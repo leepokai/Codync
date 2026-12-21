@@ -28,6 +28,8 @@ async function pickInSettings(page: Page, mode: string) {
   await page.getByRole('menuitemradio', { name: new RegExp(`^${mode}`) }).click()
   await expect(control).toContainText(mode)
   await page.keyboard.press('Escape')
+  // The agent's row in Settings shows the mode the footer set, so the setting can be found from there (#1102).
+  await expect(page.locator('.details-panel .model-picker-field-mode')).toHaveText(mode)
 }
 
 test('the agent\'s mode alone approves: a dev server starts with no card in a mode that asks nothing, and waits on one otherwise', async () => {
@@ -46,6 +48,8 @@ test('the agent\'s mode alone approves: a dev server starts with no card in a mo
     await openDetails(page, 'Settings')
     // Settings has no Permissions row of its own: the one control is the model panel's.
     await expect(page.locator('.details-panel .value-row', { hasText: /^Permissions/ })).toHaveCount(0)
+    // Its row shows the mode before the panel opens: a new bot in Auto, on an agent without modes, works as Ask me.
+    await expect(page.locator('.details-panel .model-picker-field-mode')).toHaveText('Ask me')
 
     // A custom command lists no modes: Codync's two, in the panel's footer. Approve automatically asks nothing.
     await pickInSettings(page, 'Approve automatically')
@@ -88,6 +92,52 @@ test('the agent\'s mode alone approves: a dev server starts with no card in a mo
   } finally {
     // Deleting the bot stops its servers too.
     for (const id of [botId, modedId]) if (id) await api(page, 'deleteBot', { botId: id }).catch(() => {})
+    await browser.close()
+  }
+})
+
+/** Presses `choice` on the next "Start a dev server" card in the same moment the app draws it, before the host may have
+ * linked the card to what it starts. */
+const pressAsItShows = (page: Page, choice: 'Allow once' | 'Deny') => page.evaluate((choice) => {
+  const press = () => {
+    for (const card of document.querySelectorAll('.permission-card')) {
+      const button = [...card.querySelectorAll('button')].find((b) => b.querySelector('.decision-option-label')?.textContent === choice)
+      if (!button || !card.textContent?.includes('Start a dev server')) continue
+      observer.disconnect()
+      button.click()
+      return
+    }
+  }
+  const observer = new MutationObserver(press)
+  observer.observe(document.body, { childList: true, subtree: true })
+}, choice)
+
+test('an approval card pressed the moment it shows counts: Allow starts the server, Deny does not', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const name = `Quick press e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(teamAgent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await api(page, 'updateBot', { id: botId, mode: 'ask' })
+    const row = page.locator('.roster-row', { hasText: name })
+    await row.click()
+
+    for (const [choice, outcome] of [['Allow once', /^Done: /], ['Deny', /^Refused: .*didn't allow/]] as const) {
+      const port = freePort()
+      await pressAsItShows(page, choice)
+      await typeMessage(page, ask(port))
+      await expect.poll(async () => (await replies(page, botId!)).at(-1) ?? '', { timeout: 40_000 }).toMatch(outcome)
+      expect((await cards(page, botId)).at(-1)?.data.status).toBe('answered')
+      await expect(row.locator('[data-dot="needsYou"]')).toHaveCount(0)
+      const { servers } = await api<{ servers: { command: string; status: string }[] }>(page, 'chatCall', { botId, name: 'list_dev_servers', arguments: {} })
+      expect(servers.filter((s) => s.command === server(port)).map((s) => s.status)).toEqual(choice === 'Allow once' ? ['running'] : [])
+    }
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

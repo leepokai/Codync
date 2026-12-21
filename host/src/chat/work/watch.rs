@@ -14,6 +14,7 @@ use super::{Status, overlap, prompts};
 use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::agent::fallback;
+use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::hub::{BotStatus, Hub};
 use crate::remote::push::{self, AlertKind, AlertSource};
@@ -124,6 +125,26 @@ pub(super) struct Memory {
     reminded: HashSet<String>,
     /// Threads found in no phase at the last look: found so again, they are reported (`thread_phase_invalid`) once.
     phaseless: HashMap<String, bool>,
+    /// A thread whose turn should give its report, and waits on no one → its last step, and the look that first saw
+    /// it there.
+    reporting: HashMap<String, (i64, i64)>,
+}
+
+impl Memory {
+    /// Whether `thread`'s report turn, whose last step was at `step` (none: it runs no such turn, or waits on
+    /// someone), has shown nothing new for `limit` at `now`. Counted from look to look, so time it waited (a card left
+    /// overnight) or the computer slept (`awake`) never counts.
+    fn hung(&mut self, thread: &str, step: Option<i64>, awake: i64, now: i64, limit: i64) -> bool {
+        let Some(step) = step else {
+            self.reporting.remove(thread);
+            return false;
+        };
+        let seen = self.reporting.entry(thread.to_owned()).or_insert((step, now));
+        if seen.0 != step {
+            *seen = (step, now);
+        }
+        now - seen.1.max(awake) >= limit
+    }
 }
 
 /// One of a bot's tasks that looks stuck, for a turn in its chat (`Cmd::Watchdog`).
@@ -188,7 +209,7 @@ fn look(hub: &Arc<Hub>, awake: i64) {
             let Some(thread) = task.thread.clone() else { continue };
             threads.insert(thread.clone());
             let phase = phase::of(hub, &task);
-            if !hold_to_phase(hub, &bot, &task, &thread, phase, now) || !task.source.is_bot() {
+            if !hold_to_phase(hub, &bot, &task, &thread, phase, awake, now) || !task.source.is_bot() {
                 continue;
             }
             let open = hub.store.open_cards(&bot, &thread).unwrap_or_else(|error| {
@@ -212,13 +233,23 @@ fn look(hub: &Arc<Hub>, awake: i64) {
     memory.woke.retain(|thread, _| threads.contains(thread));
     memory.skipped.retain(|thread, _| threads.contains(thread));
     memory.phaseless.retain(|thread, _| threads.contains(thread));
+    memory.reporting.retain(|thread, _| threads.contains(thread));
     memory.reminded.retain(|card| cards.contains(card));
 }
 
-/// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`); no
+/// Holds `task` of `bot` to its thread's `phase`: a report asked for and overdue fails the task (`work::overdue`), and
+/// a turn that hangs instead of giving it is stopped, whatever tool call it shows as running (`Cmd::StopHung`); no
 /// phase at all, found twice in a row (a message between turns is one), is reported once as a bug. Whether to look at
 /// the thread further.
-fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Option<Phase>, now: i64) -> bool {
+fn hold_to_phase(
+    hub: &Arc<Hub>,
+    bot: &str,
+    task: &Task,
+    thread: &str,
+    phase: Option<Phase>,
+    awake: i64,
+    now: i64,
+) -> bool {
     let mut memory = hub.work.watch.locked();
     if phase.is_some() {
         memory.phaseless.remove(thread);
@@ -228,6 +259,16 @@ fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Op
             if task.settling.is_some_and(|s| s.overdue(phase::busy(hub, thread), now)) {
                 drop(memory);
                 super::overdue(hub, bot, thread);
+                return false;
+            }
+            let step = phase::reporting(hub, thread).then(|| last_step(hub, thread)).flatten();
+            let hung = memory.hung(thread, step, awake, now, report_limit());
+            if let Some(step) = step.filter(|_| hung) {
+                memory.reporting.remove(thread);
+                drop(memory);
+                if let Err(error) = hub.send_cmd(thread, Cmd::StopHung { step }) {
+                    host_error!(hub, "couldn't stop a hung thread", error: &error, thread);
+                }
                 return false;
             }
             true
@@ -249,6 +290,20 @@ fn hold_to_phase(hub: &Arc<Hub>, bot: &str, task: &Task, thread: &str, phase: Op
         }
         Some(_) => true,
     }
+}
+
+/// How long a turn that should give its report may show nothing new: [`QUIET`], or `CODYNC_WORK_HUNG_SECS` for the
+/// end-to-end test.
+fn report_limit() -> i64 {
+    std::env::var("CODYNC_WORK_HUNG_SECS").ok().and_then(|s| s.parse::<i64>().ok()).map_or(QUIET, |secs| secs * 1000)
+}
+
+/// When `thread`'s transcript last changed. None: it couldn't be read, and nothing is known to hang.
+pub(super) fn last_step(hub: &Hub, thread: &str) -> Option<i64> {
+    hub.store
+        .last_change(thread)
+        .inspect_err(|error| tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's steps"))
+        .ok()?
 }
 
 /// What looks wrong with `thread` now, in `phase`, if anything: only a running turn is looked at, the one writing its
@@ -414,6 +469,20 @@ mod tests {
     }
 
     #[test]
+    fn a_report_turn_hangs_only_after_an_hour_of_looks_without_a_step() {
+        let mut memory = Memory::default();
+        let mut hung = |step: Option<i64>, awake: i64, now: i64| memory.hung("thread-1", step, awake, now, QUIET);
+        assert!(!hung(Some(1), 0, 10 * HOUR), "its last step was long ago, but it was only now seen to wait on no one");
+        assert!(!hung(Some(1), 0, 11 * HOUR - 1));
+        assert!(hung(Some(1), 0, 11 * HOUR));
+        assert!(!hung(Some(1), 11 * HOUR, 11 * HOUR + MINUTE), "the computer slept");
+        assert!(!hung(Some(2), 0, 12 * HOUR), "a step starts the hour over");
+        assert!(!hung(None, 0, 13 * HOUR), "it waits on a card");
+        assert!(!hung(Some(2), 0, 14 * HOUR), "and so does going on after it");
+        assert!(hung(Some(2), 0, 15 * HOUR));
+    }
+
+    #[test]
     fn a_turn_that_makes_one_call_again_and_again_loops() {
         let same = [("Read build.log", "completed"); LOOP];
         assert_eq!(look_at(&calls(&same)), Some(Signal::Looping("Read build.log".into())));
@@ -551,8 +620,13 @@ mod tests {
         let task = || tasks::load(&hub.store, "b1").remove(0);
         look(&hub, 0);
         assert_eq!(task().status, Status::Working, "its turn is writing the report");
+        let timed = || hub.work.watch.locked().reporting.contains_key("thread-1");
+        assert!(timed(), "a turn that hangs is stopped");
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::NeedsYou);
         look(&hub, 0);
+        assert!(!timed(), "waiting on the user is no hang");
+        let step = last_step(&hub, "thread-1").unwrap();
+        assert!(!super::super::hung_at(&hub, "thread-1", step), "a card asked for as the stop was on its way stays");
         assert_eq!(task().status, Status::Working, "it waits on the user");
         hub.set_runtime("thread-1", |rt| rt.status = BotStatus::Idle);
         look(&hub, 0);

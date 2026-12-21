@@ -14,46 +14,62 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod citations;
 mod dream;
+mod dream_failure;
 pub mod errors;
 mod event;
 mod lifecycle;
 mod link_failure;
 mod observe;
 mod refused;
+mod remote_work;
 pub mod reported;
 mod sandbox;
 mod session;
 mod side;
+mod skills;
 mod turns;
 
-pub use dream::{
-    dream_failed, dream_ran, failure as failure_category, memory_edited, memory_imported, memory_tool,
-    refusal as memory_refusal,
-};
+pub use citations::{Citations, CitedVia, message_citations};
+pub use dream::{dream_failed, dream_ran, memory_edited, memory_imported, memory_tool, refusal as memory_refusal};
+pub use dream_failure::why_failed as dream_why_failed;
 pub use event::Event;
+#[cfg(any(target_os = "linux", test))]
+pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
-    host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
-    remote_screen_finished,
+    cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
+    handshake_failed, host_started, host_update_finished, join_from_phone_answered, login_path_checked, login_typed,
+    phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
+pub use remote_work::{
+    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
+    remote_sandbox_changed,
+};
 pub use reported::track;
-pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
+pub use sandbox::{
+    app_thread_held_to_ask, sandbox_failed, sandbox_held_changed, sandbox_lock_restored, sandbox_network_answered,
+    sandbox_network_blocked, sandbox_setting_changed, sandbox_started,
+};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
+pub use skills::agent_skill_unlisted;
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, ConversationStart, IdleStop, IdleTimer, Missed, NetworkWait, Recall, Resend,
-    Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_command_sent,
-    agent_fell_back, agent_idle_held, agent_retired, agent_returned, agent_server_started, agent_skills_remarked,
-    agent_switched_by_user, chat_model_picked, context_compacted, context_compaction_failed,
-    conversation_session_started, fallback_flapped, fallback_missed, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
-    skill_command_sent, stop_forced, thread_phase_invalid, turbo_launch, turn_finished,
+    Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, Rebase, RebaseCause, RebaseHeld,
+    RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart, Steer, StepKind,
+    TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed, agent_command_sent,
+    agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned, agent_server_started,
+    agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing, cache_warming_applied,
+    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, fallback_flapped,
+    fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back,
+    network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, rebase, resend,
+    session_started, skill_command_sent, stop_crossed_message, stop_forced, thread_fallbacks_stale,
+    thread_phase_invalid, turbo_launch, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -81,6 +97,9 @@ pub enum NetworkStage {
     Reply,
     /// A letter from another computer couldn't be taken in.
     Receive,
+    /// An answer came to a request whose letter Stop took back before it went to a computer that was away: it went
+    /// after all.
+    TakenBackAnswered,
     /// A turn under a rule's ceiling (`auto`, `ask`) didn't start: the bot's agent has no mode careful enough.
     Ceiling,
     /// A network saved before the `auto` default couldn't keep the computers already in it at `allow`.
@@ -102,6 +121,7 @@ pub fn network_failed(hub: &Hub, stage: NetworkStage) {
         NetworkStage::Send => "send",
         NetworkStage::Reply => "reply",
         NetworkStage::Receive => "receive",
+        NetworkStage::TakenBackAnswered => "taken_back_answered",
         NetworkStage::Ceiling => "ceiling",
         NetworkStage::Migrate => "migrate",
         NetworkStage::CloudInvite => "cloud_invite",
@@ -134,7 +154,7 @@ pub fn queued_message_restored(hub: &Hub, outcome: QueuedRestore) {
     capture(hub, Event::QueuedMessageRestored, p);
 }
 
-/// A card the agent's own request raised (`card_asked_again`'s `kind`).
+/// A card the agent's own request raised (`card_kept`'s `kind`).
 #[derive(Clone, Copy, Debug)]
 pub enum CardKind {
     /// Its `session/request_permission`.
@@ -143,13 +163,26 @@ pub enum CardKind {
     Question,
 }
 
-/// Reports a card marked asked again after a host restart; never its text.
-pub fn card_asked_again(hub: &Hub, kind: CardKind) {
+/// What became of a card the last host left waiting on a kept agent's request (`card_kept`'s `outcome`).
+#[derive(Clone, Copy, Debug)]
+pub enum KeptCard {
+    /// The request came again and waits on it.
+    Bound,
+    /// No request came back for it, or the agent wasn't taken over: it expired.
+    Expired,
+}
+
+/// Reports a card the last host left waiting on a kept agent's request; never its text.
+pub fn card_kept(hub: &Hub, kind: CardKind, outcome: KeptCard) {
     let kind = match kind {
         CardKind::Permission => "permission",
         CardKind::Question => "question",
     };
-    capture(hub, Event::CardAskedAgain, Map::from_iter([("kind".into(), kind.into())]));
+    let outcome = match outcome {
+        KeptCard::Bound => "bound",
+        KeptCard::Expired => "expired",
+    };
+    capture(hub, Event::CardKept, Map::from_iter([("kind".into(), kind.into()), ("outcome".into(), outcome.into())]));
 }
 
 /// Where a bot's mode didn't reach one of its sessions (`approvals_sync_failed`'s `stage`).
@@ -166,9 +199,33 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
-    /// A session taken over from the last host came without its modes (a host older than the fix that keeps them),
-    /// so the bot's mode was asked for as it is rather than refused.
-    Unread,
+    /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
+    /// in time: the turn was stopped.
+    OwnTurn,
+}
+
+/// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
+/// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
+/// and isn't). Never which model: a custom one's name can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
+    let p = Map::from_iter([("agent".to_owned(), agent.into()), ("cleared".to_owned(), cleared.into())]);
+    capture(hub, Event::BotModelDropped, p);
+}
+
+/// Reports handoff state that didn't read at start; never its key or value.
+pub(crate) fn handoff_restore_failed(hub: &Hub, failed: &crate::store::Unreadable) {
+    tracing::warn!(
+        kind = failed.kind,
+        version = failed.version,
+        reason = failed.reason.name(),
+        "handoff state didn't read"
+    );
+    let mut p =
+        Map::from_iter([("kind".to_owned(), failed.kind.into()), ("reason".to_owned(), failed.reason.name().into())]);
+    if let Some(version) = failed.version {
+        p.insert("version".to_owned(), version.into());
+    }
+    capture(hub, Event::HandoffRestoreFailed, p);
 }
 
 /// Reports a bot's mode that didn't reach one of its sessions; never a name or the error's text.
@@ -182,7 +239,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
-        ApprovalsStage::Unread => "unread",
+        ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());
     capture(hub, Event::ApprovalsSyncFailed, p);
@@ -203,6 +260,13 @@ pub fn own_action_approval(hub: &Hub, action: OwnAction, how: Approved) {
     };
     let props = [("action".into(), action.into()), ("how".into(), how.into()), ("free".into(), free.into())];
     capture(hub, Event::OwnActionApproval, Map::from_iter(props));
+}
+
+/// Reports one of Codync's own actions moving on (`StoredAction`); never what it does.
+pub fn stored_action(hub: &Hub, kind: &str, outcome: &str, restored: bool) {
+    let props =
+        [("kind".into(), kind.into()), ("outcome".into(), outcome.into()), ("restored".into(), restored.into())];
+    capture(hub, Event::StoredAction, Map::from_iter(props));
 }
 
 /// What a coding agent's session did with its Network mailbox.
@@ -426,6 +490,19 @@ impl Analytics {
             }
         }
         events
+    }
+
+    /// Drains queued exception reports in tests ([`errors::unexpected`]), without spawning the flush worker.
+    #[cfg(test)]
+    pub(crate) fn take_reports(&self) -> Vec<errors::Report> {
+        let mut rx = self.rx.locked().take().expect("analytics queue unread");
+        let mut reports = Vec::new();
+        while let Ok(msg) = rx.try_recv() {
+            if let Msg::Report(report) = msg {
+                reports.push(report);
+            }
+        }
+        reports
     }
 }
 

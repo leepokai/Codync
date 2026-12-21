@@ -91,7 +91,10 @@ struct ArtifactView: View {
         let html = model.artifacts.html[target.id]
         ZStack {
             if let html {
+                // The page runs under the sheet's system bar, whose scroll edge blurs it there; the web view's
+                // automatic content inset starts the page below the bar.
                 ArtifactWebView(artifactId: target.id, html: html)
+                    .ignoresSafeArea(.container, edges: .top)
                     .transition(.opacity)
             } else if let failure = model.artifacts.failures[target.id] {
                 VStack(spacing: 6) {

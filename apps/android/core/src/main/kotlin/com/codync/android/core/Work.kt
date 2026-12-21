@@ -215,12 +215,16 @@ data class WorkTask(
     val started: List<String> = emptyList(),
     /** The plan a working thread was started from; null for any other. */
     val fromPlan: FromPlan? = null,
+    /** What holds a plan's agent read only, the host's word as sent ([planHoldExplanation] reads it); null for work. */
+    val hold: String? = null,
     /** A plan's start card is open in its thread (its status then reads Needs you). */
     val startCard: Boolean = false,
     /** A plan whose turn ended with no work started from it yet: still open, never done (the host's `planOpen`). */
     val planOpen: Boolean = false,
     /** The card in its bot's chat it waits on, as its host says; null when none does, and from an older host. */
     val card: TaskCard? = null,
+    /** The folder on another computer its thread works in ([WorkSerializer] reads it); null for one here. */
+    val remote: RemoteFolder? = null,
 ) {
     /** The agent its thread runs on, or will: its own, else the one it was started on, else [bot]'s (none for the box of threads without a bot). */
     fun agentOf(bot: Bot): String? = runsOn ?: agent ?: bot.backend.takeUnless { bot.plain }
@@ -300,6 +304,7 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             // A plan's fields, each read on its own: one this app can't read is none, never a lost row.
             val kind = TaskKind.of((fields["kind"] as? JsonPrimitive)?.takeIf { it.isString }?.content)
             val started = (fields["started"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { id -> id.isString }?.content }
+            val hold = (fields["hold"] as? JsonPrimitive)?.takeIf { it.isString }?.content
             val startCard = (fields["startCard"] as? JsonPrimitive)?.booleanOrNull == true
             val planOpen = (fields["planOpen"] as? JsonPrimitive)?.booleanOrNull == true
             // Its footer's settings, each read on its own: one this app can't read is none.
@@ -307,21 +312,23 @@ internal object WorkSerializer : KSerializer<List<WorkTask>> {
             val compaction = fields["compaction"]?.takeUnless { it == JsonNull }
                 ?.let { runCatching { json.json.decodeFromJsonElement(Compaction.serializer(), it) }.getOrNull() }
             val card = fields["card"]?.present()?.let { runCatching { json.json.decodeFromJsonElement(TaskCard.serializer(), JsonObject(it)) }.getOrNull() }
+            // One this app can't read is a folder here.
+            val remote = RemoteFolder.decode(fields["remote"])
             runCatching { json.json.decodeFromJsonElement(WorkTask.serializer(),
                 JsonObject(fields - "wait" - "source" - "worktree" - "background" - "model" - "group" - "loginProfile" - "pr" - "origin" - "dot" - "context" - "plan"
-                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - PLAN_FIELDS)) }.getOrNull()
+                    - "fallback" - "pinned" - "phase" - "awaiting" - "fastMode" - "compaction" - "card" - "remote" - PLAN_FIELDS)) }.getOrNull()
                 ?.takeIf { it.id.isNotEmpty() }
                 ?.copy(wait = wait, source = source, worktree = worktree, background = background, model = model, group = group, loginProfile = loginProfile, pr = pr,
                     origin = origin, dot = dot, context = context, plan = plan, fallback = fallback, pinned = pinned, phase = phase,
                     awaiting = awaiting, kind = kind, planDoc = PlanDoc.decode(fields["planDoc"]), started = started,
-                    fromPlan = FromPlan.decode(fields["fromPlan"]), startCard = startCard, planOpen = planOpen,
-                    fastMode = fastMode, compaction = compaction, card = card)
+                    fromPlan = FromPlan.decode(fields["fromPlan"]), hold = hold, startCard = startCard, planOpen = planOpen,
+                    fastMode = fastMode, compaction = compaction, card = card, remote = remote)
         }
     }
 }
 
 /** A plan's row fields, which [WorkSerializer] reads leniently on their own. */
-private val PLAN_FIELDS = setOf("kind", "planDoc", "started", "fromPlan", "startCard", "planOpen")
+private val PLAN_FIELDS = setOf("kind", "planDoc", "started", "fromPlan", "hold", "startCard", "planOpen")
 
 /** One of a task's `background` items; one without an id is unreadable. */
 private fun backgroundTask(item: JsonElement): BackgroundTask? {
@@ -447,8 +454,8 @@ data class ThreadGroup<T>(val key: String, val kind: ThreadGroupKind, val title:
 data class ThreadSections<T>(val needsYou: List<ThreadRow<T>>, val groups: List<ThreadGroup<T>>, val recent: List<ThreadRow<T>>,
     val byStatus: List<Pair<StatusGroup, List<ThreadRow<T>>>> = emptyList())
 
-/** Where a task's thread works: its folder, else its worktree's. */
-val WorkTask.wherePath: String? get() = listOfNotNull(folder, worktree?.path).firstOrNull { it.isNotEmpty() }
+/** Where a task's thread works: on another computer `computer:/path`, else its folder, else its worktree's. */
+val WorkTask.wherePath: String? get() = listOfNotNull(remote?.named, folder, worktree?.path).firstOrNull { it.isNotEmpty() }
 
 /** When a thread last moved: it ended, else it started, else it was added. */
 private val WorkTask.lastActive: Long get() = endedAt ?: startedAt ?: createdAt
@@ -602,6 +609,11 @@ data class WhereLine(val kind: WhereKind, val text: String, val path: String?)
 
 /** The branch of a thread in a worktree of its own, else the folder it works in, the computer's [home] as `~` ([homeRelative]); null for a task no thread has taken. */
 fun whereLine(task: WorkTask, home: String): WhereLine? {
+    // On another computer: its name before the path there, as the bot names it (`vps:/srv/app`); never this one's `~`.
+    task.remote?.let { remote ->
+        val kind = if (remote.made != null && remote.made.branch.isNotEmpty()) WhereKind.Branch else WhereKind.Folder
+        return WhereLine(kind, remote.named, remote.named)
+    }
     val path = task.folder ?: task.worktree?.path?.takeIf(String::isNotEmpty)
     task.worktree?.let { return WhereLine(WhereKind.Branch, it.branch, path) }
     // The folder Codync made for it: a phrase the view looks up, not its id.
@@ -640,17 +652,16 @@ fun gitState(bot: Bot): GitState? = when {
 /** A thread's transcript in two: what the host told the thread first (the task's prompt, folded on top; null when the transcript doesn't reach back to it) and the [rest], oldest first. */
 data class ThreadTranscript(val told: Entry?, val rest: List<Entry>)
 
-/** The host's own words to a thread (`from: host`), never a message of the user's. */
-val Entry.isToldToThread: Boolean get() = kind == "user" && data.text("from") == "host"
-
-/** The title of the task whose thread sent this message to another thread; null for any other. */
-val Entry.fromThreadTitle: String? get() = (data["fromThread"] as? JsonObject)?.text("title")
+/** What a thread was told: the host's words (`from: host`), another thread's, or an outside app's (`mcp`), never a message
+ *  of the user's. */
+val Entry.isToldToThread: Boolean get() = kind == "user" && (data.text("from") == "host" || data["mcp"] is JsonObject)
 
 /** [entries] without the messages taken back: the first thing the host told the thread, and the rest in order (what the host told it later stays in its place). */
 fun threadTranscript(entries: List<Entry>): ThreadTranscript {
     val kept = entries.filterNot(Entry::isRemoved)
-    // Another thread's message is never what it was told first, even where the transcript starts with one.
-    val told = kept.firstOrNull { it.isToldToThread && it.fromThreadTitle == null }
+    // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where the
+    // transcript starts with one.
+    val told = kept.firstOrNull { it.isToldToThread && it.toldLine { phrase -> phrase }.isEmpty() }
     return ThreadTranscript(told, kept.filterNot { it === told }.cardsLast())
 }
 
@@ -724,7 +735,7 @@ enum class ThreadPhase(val wire: String) {
 @Serializable
 enum class ThreadAwaiting(val wire: String) {
     @SerialName("user") User("user"), @SerialName("chat") Chat("chat"), @SerialName("thread") Thread("thread"),
-    @SerialName("resend") Resend("resend");
+    @SerialName("bot") Bot("bot"), @SerialName("resend") Resend("resend");
 
     companion object {
         fun of(wire: String?): ThreadAwaiting? = entries.firstOrNull { it.wire == wire }

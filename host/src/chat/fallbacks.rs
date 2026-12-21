@@ -2,7 +2,7 @@
 //! `chat` server's `list_agents` and `set_fallbacks`, unless the user turned that off in its settings
 //! (`selfFallbacks`). The change is the same as one made in its settings, and a notice in its chat shows it.
 
-use crate::agent::fallback::{self, MAX_FALLBACKS, rest};
+use crate::agent::fallback::{self, rest};
 use crate::hub::Hub;
 use crate::store::{EntryKind, Fallback, Lane, Store, now_ms};
 use anyhow::{Context, Result, bail};
@@ -33,8 +33,7 @@ pub fn tools() -> [Value; 2] {
                 "type": "object",
                 "properties": {"fallbacks": {
                     "type": "array",
-                    "maxItems": MAX_FALLBACKS,
-                    "description": format!("At most {MAX_FALLBACKS} agents from list_agents. An agent comes again only on another model (Claude Code on Opus, then on Sonnet, when the user's plan counts each model's usage apart); your own agent only on another model than yours."),
+                    "description": "Agents from list_agents, as many as the user wants. An agent comes again only on another model (Claude Code on Opus, then on Sonnet, when the user's plan counts each model's usage apart); your own agent only on another model than yours.",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -59,7 +58,8 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
     match name {
         "list_agents" => {
             let now = now_ms();
-            let agents: Vec<Value> = codync_agent::backends::list()
+            let agents: Vec<Value> = codync_agent::backends::list_async()
+                .await?
                 .into_iter()
                 .filter(|a| a["installed"] == true || a["available"] == true)
                 .map(|a| {
@@ -85,6 +85,7 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
             let list = parse(&args["fallbacks"], &cfg.fallbacks)?;
             let (hub, bot) = (hub.clone(), bot.to_owned());
             let saved = tokio::task::spawn_blocking(move || {
+                crate::sandbox::keeps_fallbacks(&hub.store, &cfg, &list)?;
                 // The notice names what was saved: `update_bot` drops the bot's own agent and repeats.
                 let saved: Vec<Fallback> = serde_json::from_value(
                     hub.update_bot(&json!({"id": bot, "fallbacks": list}))?["fallbacks"].clone(),
@@ -109,9 +110,6 @@ pub async fn call(hub: &Arc<Hub>, bot: &str, name: &str, args: &Value) -> Result
 /// there again (on another login profile) keeps them in order (`fallback::saved_steps`).
 pub fn parse(list: &Value, current: &[Fallback]) -> Result<Vec<Fallback>> {
     let items = list.as_array().context("fallbacks must be a list")?;
-    if items.len() > MAX_FALLBACKS {
-        bail!("at most {MAX_FALLBACKS} fallbacks");
-    }
     let agents: Vec<&str> = items
         .iter()
         .map(|item| item["agent"].as_str().map(str::trim).filter(|a| !a.is_empty()))
@@ -164,7 +162,8 @@ mod tests {
         assert_eq!(list[1].model, None);
         assert_eq!(wire(&list), json!([{"agent": "codex", "model": "gpt-5.5"}, {"agent": "gemini", "model": null}]));
         assert!(parse(&json!([{"model": "o3"}]), &[]).is_err());
-        assert!(parse(&json!([{"agent": "a"}, {"agent": "b"}, {"agent": "c"}, {"agent": "d"}]), &[]).is_err());
+        let five = json!([{"agent": "a"}, {"agent": "b"}, {"agent": "c"}, {"agent": "d"}, {"agent": "e"}]);
+        assert_eq!(parse(&five, &[]).unwrap().len(), 5, "no limit on how many");
         let store = Store::open(std::path::Path::new(":memory:")).unwrap();
         assert_eq!(describe(&store, &[]), "none");
     }

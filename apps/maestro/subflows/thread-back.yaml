@@ -11,4 +11,7 @@ appId: com.pokai.Codync.ios.dev
     when:
       platform: Android
     commands:
-      - tapOn: "Back"
+      # The topmost one: the keyboard, when it's still open, has a Back of its own, which only closes the keyboard.
+      - tapOn:
+          text: "Back"
+          index: 0

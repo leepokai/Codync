@@ -7,7 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +97,10 @@ class ComputerRosterTest {
 
     @Test fun aChatWhoseComputerIsRemovedSaysSoUntilBack() = compose.withPreviewAccounts(mac, linux) { accounts ->
         runBlocking(Dispatchers.Main) {
-            requireNotNull(accounts.store(linux.id)).openBot("Linux bot")
+            // A bot of that computer's: the refresh opening a chat starts drops a chat its roster doesn't have.
+            val store = requireNotNull(accounts.store(linux.id))
+            seed(store, Bot("Linux bot", "Linux bot"))
+            store.openBot("Linux bot")
             accounts.close(linux.id)
         }
         assertTrue(accounts.state.value.removedChat)

@@ -42,6 +42,8 @@ struct Composer: View {
     @State private var pickingFiles = false
     @State private var pickingPhotos = false
     @State private var photoItems: [PhotosPickerItem] = []
+    /// The camera card (+ → Camera) in the field's place.
+    @State private var camera = false
     @FocusState private var focused: Bool
     @State private var dictation = Dictation()
     /// A new thread's send while it is on its way, cancelled when the box goes.
@@ -75,7 +77,7 @@ struct Composer: View {
 
     /// A thread takes files only where its host says so (`talkFiles`).
     private var canAttach: Bool {
-        guard start == nil, let bot else { return false }
+        guard start == nil, bot != nil else { return false }
         guard thread != nil else { return true }
         return threadTask?.talkFiles == true
     }
@@ -139,8 +141,18 @@ struct Composer: View {
                     .padding(.horizontal, 16)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            field
+            if camera {
+                CameraCard(attach: { append([$0]) == 1 }, close: { showCamera(false) })
+                    .padding(.horizontal, 16)
+                    .padding(.top, 6)
+                    .padding(.bottom, 16)
+                    .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+            } else {
+                field.transition(.opacity)
+            }
         }
+        // Another chat's box never opens on this one's camera.
+        .onChange(of: draftKey) { if camera { camera = false } }
         .animation(Motion.layout, value: suggestions.map(\.id))
         .animation(Motion.layout, value: commands.map(\.id))
         .animation(Motion.reduced(Motion.layout, reduceMotion), value: queued.isEmpty)
@@ -361,12 +373,13 @@ struct Composer: View {
         .padding(.top, 6)
     }
 
-    /// Photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
+    /// The camera, photos, files or the clipboard, from a system menu; dropping files on the box works too. In a bot's own chat on a
     /// computer that has plan threads, then Plan, which fills in `/plan `; where the chat opens none (`planUnavailable`)
     /// it says so under its title, and says why when chosen (a system menu item can't be dimmed and still chosen).
     @ViewBuilder private var addButton: some View {
             DropdownMenu {
-                var items = [MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
+                var items = [MenuItem("Camera", icon: "camera") { showCamera(true) },
+                             MenuItem("Photos", icon: "photo.on.rectangle") { pickingPhotos = true },
                              MenuItem("Files", icon: "folder") { pickingFiles = true }]
                 if UIPasteboard.general.hasImages || UIPasteboard.general.hasURLs {
                     items.append(MenuItem("Paste", icon: "doc.on.clipboard") {
@@ -385,6 +398,15 @@ struct Composer: View {
                 return items
             } label: { addLabel }
                 .accessibilityLabel("Add files")
+    }
+
+    /// The camera card grows out of the + and shrinks back into it; the keyboard and dictation make way for it.
+    private func showCamera(_ shown: Bool) {
+        if shown {
+            focused = false
+            dictation.stop()
+        }
+        withAnimation(Motion.reduced(Motion.layout, reduceMotion)) { camera = shown }
     }
 
     /// A light circle, as the mic's capsule.

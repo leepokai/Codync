@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from 'react'
-import { addChoices, agentLogins, MAX_FALLBACKS, restLine, restOf, runningAgent, sameStep, stepBannerPhrase, stepLogins, stepOn, type AddChoice, type Step } from '@shared/fallbacks'
+import { addChoices, agentLogins, freeStep, restLine, restOf, runningAgent, sameLogin, sameStep, stepBannerPhrase, stepLogins, type AddChoice, type Login, type Step } from '@shared/fallbacks'
 import type { Backend, Bot, BotDraft, Fallback } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
 import { Button, DropdownMenu, IconButton } from '../../components/Controls'
@@ -15,6 +15,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { fill } from '@shared/fill'
 import { useStore } from '../../store/context'
+import { modelLabel } from '@shared/agent-models'
 import { useAgentModels } from './agent-models'
 import { ModelPicker } from './ModelPicker'
 import { loginSeats } from './seats'
@@ -64,8 +65,10 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
   const backends = store.hello?.backends ?? []
   // Each step is in the chain once, its first agent's included: a login comes again on another model.
   const takenBut = (index: number): Step[] => [head, ...list.filter((_, j) => j !== index)]
-  // The head's agent on its other logins first (it picks up the same session), then the other agents.
-  const choices = addChoices(backends, (threads ? draft.threadAgent : null) ?? draft, takenBut(list.length))
+  // The rows and the head's picker load their logins' lists, the only ones that tell which models are left.
+  const modelsOf = (login: Login) => store.modelsFor(login.backend, login.loginProfile ?? null)
+  // The head's agent on its other logins first (it picks up the same session), then on another model, then the other agents.
+  const choices = addChoices(backends, (threads ? draft.threadAgent : null) ?? draft, takenBut(list.length), modelsOf)
   const update = (change: (list: Fallback[]) => Fallback[]) => onChange((d) => ({ ...d, [key]: change(d[key] ?? []) }))
   // The step the chat runs on, by its login and model, so "In use" goes with it when it moves; Thread settings' threads
   // each run their own.
@@ -77,11 +80,19 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
     setIds((all) => [...all, id])
     update((l) => [...l, step])
   }
+  const stepModel = (step: AddChoice['step']) => {
+    const model = modelsOf(step)?.models.find((m) => m.id === step.model)
+    return model ? modelLabel(model) : tr('Default')
+  }
   const addItems = (): MenuItem[] => choices.map((c, i) => ({
-    title: c.suggested ? name(c.step, true) : store.backendName(c.step.backend),
+    // Which login, only for an agent signed in more than once.
+    title: name(c.step, backends.some((b) => b.id === c.step.backend && agentLogins(b).length > 1)),
     verbatim: true,
     leading: <AgentIcon registry={store.agentRegistry(c.step.backend)} size={14} />,
-    ...(c.suggested ? { detail: tr('Suggested'), detailBeside: true } : {}),
+    // A login the chain has says the model it would add.
+    ...(c.suggested ? { detail: tr('Suggested'), detailBeside: true }
+      : c.unknown ? { detail: tr('Model list not loaded'), detailBeside: true, disabled: true }
+        : takenBut(list.length).some((t) => sameLogin(t, c.step)) ? { detail: stepModel(c.step), detailBeside: true } : {}),
     divider: i > 0 && !c.suggested && choices[i - 1]?.suggested,
     action: () => add(c),
   }))
@@ -111,8 +122,8 @@ export function FallbacksRow({ draft, bot, onChange, threads = false }: { draft:
         <Text tone="text">{tr(threads ? "Threads' fallbacks" : 'Fallbacks')}</Text>
         <IconButton title="About fallbacks" icon="info.circle" size={22} onClick={() => setAbout(true)} />
         <Spacer />
-        {list.length < MAX_FALLBACKS && suggests ? <IconButton title="Why another login?" icon="info.circle" size={22} className="fade-in" onClick={() => setAboutLogins(true)} /> : null}
-        {list.length < MAX_FALLBACKS && choices.length ? (
+        {suggests ? <IconButton title="Why another login?" icon="info.circle" size={22} className="fade-in" onClick={() => setAboutLogins(true)} /> : null}
+        {choices.length ? (
           <DropdownMenu items={addItems} title={tr('Add fallback')} className="icon-button fade-in">
             <Icon name="plus" size={14} weight="medium" />
           </DropdownMenu>
@@ -180,22 +191,33 @@ function FallbackRow({ id, fallback, number, bot, inUse, now, backends, taken, e
   remove: () => void
 }) {
   const tr = useTr()
+  const store = useStore()
   const row = useRef<HTMLDivElement>(null)
   useSlide(row)
   const models = useAgentModels(fallback.backend, fallback.loginProfile)
   // The step as it was on its own agent while another is picked: picking that agent again brings back its model and login.
   const [own, setOwn] = useState<Fallback | null>(null)
-  // Every agent's signed-in logins (one the chain has, on another model), with its own (and the one it had on an agent before).
+  // What picking a login makes of this step: its own model there, or one no other step runs on it.
+  const landing = (b: Backend, loginProfile: string | null) =>
+    freeStep({ backend: b.id, loginProfile }, taken, store.modelsFor(b.id, loginProfile), b.id === fallback.backend ? fallback : own?.backend === b.id ? own : null)
+  const isOn = (b: Backend, loginProfile: string | null) => sameLogin(fallback, { backend: b.id, loginProfile })
+  // Every agent's signed-in logins but those whose models all run in other steps, with its own (and the one it had on an
+  // agent before).
   const seats = loginSeats({
     backends, on: fallback, tr,
-    logins: (b) => b.id === fallback.backend ? stepLogins(b, fallback) : own?.backend === b.id ? stepLogins(b, own) : agentLogins(b),
-    pick: (b, loginProfile) => {
-      if (b.id === fallback.backend) return onChange({ ...fallback, loginProfile })
-      const step = stepOn(b, taken, own)
-      setOwn(step === own ? null : own ?? fallback)
-      onChange({ ...step, loginProfile })
+    logins: (b) => (b.id === fallback.backend ? stepLogins(b, fallback) : own?.backend === b.id ? stepLogins(b, own) : agentLogins(b))
+      .filter((p) => isOn(b, p) || landing(b, p) !== 'used'),
+    note: (login) => {
+      const b = backends.find((x) => x.id === login.backend)
+      return b && !sameLogin(login, fallback) && landing(b, login.loginProfile ?? null) === 'unknown' ? tr('Model list not loaded') : null
     },
-  })
+    pick: (b, loginProfile) => {
+      const step = landing(b, loginProfile)
+      if (typeof step === 'string') return
+      if (b.id !== fallback.backend) setOwn(own?.backend === b.id ? null : own ?? fallback)
+      onChange(step)
+    },
+  }).map((s) => ({ ...s, disabled: s.note !== undefined }))
   const rest = restOf(bot, fallback, now)
   const grip = drag && pointerDrag({
     start: drag.lift,
@@ -239,6 +261,7 @@ function FallbackRow({ id, fallback, number, bot, inUse, now, backends, taken, e
               set={(m) => onChange({ ...fallback, model: m.id, modelOptions: m.options })}
               seats={seats}
               startOpen={expanded}
+              taken={taken.filter((t) => sameLogin(t, fallback)).map((t) => (t.model === 'default' ? '' : t.model ?? ''))}
             />
           </VStack>
           {inUse ? <Text size="caption" weight="medium" tone="text" className="fallback-chip fade-in">{tr(`In use`)}</Text> : null}

@@ -1,4 +1,4 @@
-import type { CallError, RelayAbsence, RelayPresence, VersionRefusal } from '@shared/ipc'
+import type { CallError, RelayAbsence, RelayPresence, StreamData, StreamStamp, VersionRefusal } from '@shared/ipc'
 import { parseAgentSetups, type AgentSetup } from '@shared/agent-setups'
 import {
   normalizeBot,
@@ -20,11 +20,15 @@ import { parseCallCue, type CallCue } from '@shared/calls'
 import type { NetworkView } from '@shared/network'
 import { parseThreadEntry } from '@shared/threads'
 import { trNow } from '../lib/tr-now.ts'
+import { inBatches } from './event-batch'
+import type { Reportable } from '@shared/error-report'
 
 /** How a client reaches a host API: loopback (the computer's own host or an SSH tunnel) or the relay (a cloud computer). */
 export type HostRoute = 'loopback' | 'direct' | 'relay'
 
-export class HostError extends Error {
+export class HostError extends Error implements Reportable {
+  override readonly name = 'HostError'
+
   constructor(
     readonly status: number,
     message: string,
@@ -33,8 +37,15 @@ export class HostError extends Error {
     readonly presence: RelayAbsence | null = null,
     /** The computer turned the channel's handshake down for this app's version or its own (`CallError.versionRefusal`). */
     readonly versionRefusal: VersionRefusal | null = null,
+    /** The host method the call was for (null for a stream or a failure before any call). */
+    readonly method: string | null = null,
   ) {
     super(message)
+  }
+
+  /** What error tracking gets: the method and status, never the message (which can name files or bots). */
+  get reportValue() {
+    return [this.method, `status ${this.status}`].filter(Boolean).join(' · ')
   }
 
   static unreachable() {
@@ -51,8 +62,8 @@ export interface HostTransport {
   /** How it reaches the host, shown in the chat header. */
   readonly route?: HostRoute
   call(method: string, body: unknown, timeoutMs: number): Promise<unknown>
-  /** Each element is one event's JSON (what SSE puts after `data:`). */
-  stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void): () => void
+  /** Each element is one event's JSON (what SSE puts after `data:`), and its stamp when the main process passed it on. */
+  stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void): () => void
   /** Each presence the relay tells of the computer, through the relay only. */
   onPresence?(cb: (presence: RelayPresence) => void): () => void
 }
@@ -70,11 +81,12 @@ export class LoopbackTransport implements HostTransport {
       return await window.codync.host.call(this.baseURL, this.token, method, body, timeoutMs)
     } catch (e) {
       const error = e as CallError
-      throw new HostError(error.status ?? 0, error.status === 401 ? trNow("This device isn't allowed on that computer anymore.") : error.message)
+      const message = error.status === 401 ? trNow("This device isn't allowed on that computer anymore.") : error.message
+      throw new HostError(error.status ?? 0, message, null, null, method)
     }
   }
 
-  stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void) {
+  stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void) {
     return window.codync.host.stream(`${this.baseURL}${path}`, this.token, onData, (error) =>
       onEnd(error ? new HostError(error.status, error.message) : null),
     )
@@ -108,11 +120,11 @@ export class ChannelTransport implements HostTransport {
     try {
       return await window.codync.channel.call(this.computerId, this.signKey, method, body, timeoutMs)
     } catch (e) {
-      throw channelError(e as CallError)
+      throw channelError(e as CallError, method)
     }
   }
 
-  stream(path: string, onData: (line: string) => void, onEnd: (error: HostError | null) => void) {
+  stream(path: string, onData: StreamData, onEnd: (error: HostError | null) => void) {
     return window.codync.channel.stream(this.computerId, this.signKey, path, onData, (error) => onEnd(error ? channelError(error) : null))
   }
 
@@ -121,7 +133,7 @@ export class ChannelTransport implements HostTransport {
   }
 }
 
-const channelError = (e: CallError) => new HostError(e.status ?? 0, e.message, e.presence ?? null, e.versionRefusal ?? null)
+const channelError = (e: CallError, method: string | null = null) => new HostError(e.status ?? 0, e.message, e.presence ?? null, e.versionRefusal ?? null, method)
 
 export type HostEvent =
   | { type: 'icons'; iconsRevision: number; icons: import('@shared/custom-icons').CustomIcons }
@@ -155,6 +167,8 @@ export type HostEvent =
   | { type: 'threadKeepDays'; days: number }
   /** This computer's network changed (members, roles, presence, offered bots) or cloud assistants were switched. */
   | { type: 'network'; network: NetworkView }
+  /** What one of a bot's other computers lets it do changed (`botComputers` answers anew); no rev. */
+  | { type: 'botComputers'; botId: string }
   /** Where the computer's installs stand, after any of them changed (started, asked something, ended). */
   | { type: 'agentSetups'; setups: AgentSetup[] }
   /** For the voice of a call in this app (only the computer's own apps receive this computer's calls' cues). */
@@ -237,6 +251,8 @@ export function parseEvent(line: string): HostEvent | null {
       return typeof raw.days === 'number' ? { type, days: raw.days } : null
     case 'network':
       return raw.network ? { type, network: raw.network as NetworkView } : null
+    case 'botComputers':
+      return typeof raw.botId === 'string' ? { type, botId: raw.botId } : null
     case 'agentSetups':
       return { type, setups: parseAgentSetups(raw.setups) }
     case 'call': {
@@ -292,13 +308,25 @@ export class HostClient {
     return this.transport.call(method, body, timeoutMs) as Promise<T>
   }
 
-  /** Catch-up since `since`, then live updates. */
-  events(since: number, client: string, onEvent: (e: HostEvent) => void, onEnd: (error: HostError | null) => void) {
+  /** Catch-up since `since`, then live updates; `stamp`, when the main process passed the event on (now, without one). */
+  events(since: number, client: string, onEvent: (e: HostEvent, stamp: StreamStamp) => void, onEnd: (error: HostError | null) => void) {
     const query = new URLSearchParams({ since: String(since), client })
-    return this.transport.stream(`/events?${query}`, (line) => {
+    const batch = inBatches(({ line, stamp }: { line: string; stamp: StreamStamp }) => {
       // One this app has no use for still counts toward the catch-up `hello` announced.
-      onEvent(parseEvent(line) ?? { type: 'skipped' })
-    }, onEnd)
+      onEvent(parseEvent(line) ?? { type: 'skipped' }, stamp)
+    })
+    const close = this.transport.stream(`/events?${query}`, (line, stamp = { sentAt: Date.now(), awakeSince: 0 }) => batch.push({ line, stamp }), (error) => {
+      try {
+        batch.flush()
+      } finally {
+        batch.close()
+        onEnd(error)
+      }
+    })
+    return () => {
+      batch.close()
+      close()
+    }
   }
 
   hello() {

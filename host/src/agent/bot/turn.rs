@@ -7,15 +7,16 @@ use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reac
 use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
+use crate::chat::team::Hold;
 use crate::chat::work::{self, Failure, Outcome, Source};
 use crate::hub::BotStatus;
-use crate::prompt::{Element, NoteKind, Tag, note};
+use crate::prompt::{Element, NoteKind, PatchKind, Tag, note};
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane, now_ms};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::{self, Incoming, StopReason};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::mpsc;
 
 /// Leads a `<bot_profile>` sent again after a compaction, so the agent drops an older copy it may still hold.
@@ -51,14 +52,19 @@ impl Actor {
         for first in [self.relay.carried.take(), self.handoff.take()].into_iter().flatten() {
             prompt = format!("{first}\n\n{prompt}");
         }
-        if snapshot.unprompted
-            && let Some(note) = self.fork_note(sid)
-        {
+        // A compaction may have dropped what the session's first message carried: a fork's note, a profile.
+        let compacted = self.compacted_away.remove(sid);
+        let note_due = self.fork_note_due(sid);
+        let fork_note = if snapshot.unprompted || note_due.is_some() { self.fork_note(sid) } else { None };
+        self.turn_told.extend(note_due.map(|due| (due, String::new())));
+        // A fork's copied history holds its source's profile, and the memory notices that session heard
+        // (`context::fork`): only where it now is is news, unless its source had yet to send them (`uncopied`).
+        let forked = snapshot.unprompted && !snapshot.uncopied && fork_note.is_some();
+        if let Some(note) = fork_note {
             prompt = format!("{note}\n\n{prompt}");
         }
-        // A compaction may have dropped the profile the session's first message carried.
-        let resend = instructions == Instructions::FirstMessage && self.profile_resend.remove(sid);
-        if snapshot.unprompted || resend {
+        let resend = instructions == Instructions::FirstMessage && compacted;
+        if (snapshot.unprompted && !forked) || resend {
             // The instructions reaching the agent now hold memory as it was when they were rendered.
             memory::opened(&self.hub.store, self.cfg.owner(), sid, &snapshot.memory)?;
         }
@@ -69,18 +75,35 @@ impl Actor {
             if let Some(text) = due.text {
                 prompt = format!("{text}\n\n{prompt}");
             }
+            self.turn_patches.extend(due.patches);
             if let Some(notice) = due.notice {
                 analytics::memory_notice(&self.hub, notice);
             }
             self.turn_memory_revision = due.revision;
+        }
+        // What it may do on the other computers, and the connectors it has, changed since it was told: said first,
+        // never by rewriting its instructions or its tools.
+        let computers = crate::remote_work::notice::due(&self.hub, &self.cfg, sid);
+        let connectors = crate::market::told::due(&self.hub.store, &self.cfg.id, sid, &self.connectors_enabled());
+        let remote_rules = crate::remote_work::folder::instructions_due(&self.hub, &self.cfg, sid).await;
+        let dues =
+            [(Some(PatchKind::Computers), computers), (Some(PatchKind::Connectors), connectors), (None, remote_rules)];
+        for (kind, due) in dues {
+            let Some(due) = due else { continue };
+            prompt = format!("{}\n\n{prompt}", due.text);
+            self.turn_told.push((due.key, due.told));
+            self.turn_patches.extend(kind);
         }
         // A prompt that failed may never have reached the agent: the instructions stay owed until one succeeds.
         self.session_fresh = false;
         if snapshot.unprompted {
             self.first_prompt = Some(snapshot.clone());
         }
-        if snapshot.unprompted && instructions == Instructions::FirstMessage {
-            let profile = Element::new(Tag::BotProfile).rendered(&snapshot.system);
+        if snapshot.unprompted && !forked && instructions == Instructions::FirstMessage {
+            // A rebased session (`context::rebase`) has had a profile before: this one replaces it.
+            let again = resend || self.conversation(sid).last_turn != 0;
+            let profile = Element::new(Tag::BotProfile);
+            let profile = if again { profile.ours(PROFILE_AGAIN) } else { profile }.rendered(&snapshot.system);
             prompt = format!("{profile}\n\n{prompt}");
         } else if resend {
             context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, snapshot.system_identity.clone())?;
@@ -91,21 +114,17 @@ impl Actor {
         self.turn_reminders = missing.len();
         if !missing.is_empty() {
             self.told = Some((snapshot.clone(), missing));
+            self.turn_patches.push(PatchKind::Instructions);
         }
         if as_bot && let Some((update, identity)) = context::profile_update(&self.hub.store, &snapshot, &self.cfg) {
             if let Some(update) = update {
                 prompt = format!("{prompt}\n\n{update}");
+                self.turn_patches.push(PatchKind::Profile);
             }
             self.announce = Some((snapshot, identity));
         }
         for reminder in reminders {
             prompt = format!("{prompt}\n\n{reminder}");
-        }
-        if own_chat
-            && known
-            && let Some(news) = crate::chat::team::conversation::take_news(&self.hub.store, &self.cfg.id)
-        {
-            prompt = format!("{news}\n\n{prompt}");
         }
         // Its box, so it can say what it is doing and place more work without asking. Where `EACH_TURN` goes: a
         // custom command gets the message as written.
@@ -123,10 +142,10 @@ impl Actor {
     /// routine run, by its time limit from now.
     pub(super) fn begin_task_source(&mut self) {
         self.task_source = work::source_of(&self.hub.store, &self.cfg);
+        if self.hold_turn() {
+            analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
+        }
         if self.cfg.is_thread() {
-            if self.hold_to_ceiling() {
-                analytics::app_thread_held_to_ask(&self.hub, &self.cfg.backend);
-            }
             // A run worked as a thread: its session's setup ends by the routine's time limit too, where the box's
             // timer (`work::sources::watch`) only reaches a turn that began. Any other task has none.
             self.routine_deadline = match &self.task_source {
@@ -136,16 +155,77 @@ impl Actor {
         }
     }
 
-    /// Holds an app's thread to its ceiling (`work::ceiling_of`) for the agent and folder it has now; whether it was
-    /// held to Ask for want of the sandbox. A group chat's ceiling is its room turn's (another computer's request), set
-    /// as the queue took the turn: not overwritten here.
-    pub(super) fn hold_to_ceiling(&self) -> bool {
-        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
-            return false;
-        }
-        let (access, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
-        self.hub.ceilings.set(&self.cfg.id, access);
+    /// Holds the turn to all that holds it: what it was queued with (`turn_carried`), the room lines its prompt shows
+    /// (`active_group`), what its conversation reads from the rules now (`side_hold`) and, for an app's thread, its own
+    /// ceiling (`work::ceiling_of`) with the agent and folder it has now. The one place these meet: whatever brings a
+    /// turn words says so in one of them, and `start_turn` holds the turn once more when its prompt is settled, before
+    /// its session takes a mode. Whether a thread was held to Ask for want of the sandbox.
+    pub(super) fn hold_turn(&self) -> bool {
+        let read = self.active_group.as_ref().map(|turn| turn.asked.hold);
+        let brought = [self.turn_carried, read, self.side_hold()];
+        let hold = brought.into_iter().flatten().fold(Hold::FREE, Hold::joined);
+        let (hold, held_to_ask) = if self.cfg.is_thread() && !self.cfg.is_group_chat() {
+            let (own, held_to_ask) = work::ceiling_of(&self.hub, &self.cfg);
+            (work::level::for_thread(own, hold), held_to_ask)
+        } else {
+            (hold, false)
+        };
+        self.hub.ceilings.hold(&self.cfg.id, hold);
         held_to_ask
+    }
+
+    /// The turn's session is live and its prompt settled. A session that had to start new reads its room again
+    /// (`room_prompt_for_new_session`), which may hold the turn further than it was: then an agent process started
+    /// freer is replaced before it hears anything. The rebuilt prompt, if it was.
+    async fn settle_session(&mut self) -> Result<Option<String>> {
+        let slot = self.slot();
+        let mut rebuilt = None;
+        loop {
+            self.ensure_turn_session(slot.as_deref()).await?;
+            rebuilt = self.room_prompt_for_new_session().or(rebuilt);
+            let before = self.hub.ceilings.held(&self.cfg.id);
+            self.hold_turn();
+            if self.hub.ceilings.held(&self.cfg.id) == before {
+                return Ok(rebuilt);
+            }
+            self.enforce_turn_turbo_boundary().await;
+            if self.conn.is_some() {
+                return Ok(rebuilt);
+            }
+        }
+    }
+
+    /// Computes the hold required by `entry_ids` on this thread (`Hold::FREE` for non-threads or group chats).
+    pub(super) fn entries_hold(&self, entry_ids: &[String]) -> Hold {
+        if !self.cfg.is_thread() || self.cfg.is_group_chat() {
+            return Hold::FREE;
+        }
+        let by = work::external::of_thread(&self.hub.store, &self.cfg);
+        let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
+        work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
+    }
+
+    /// Whether a message of this computer's own bots or threads is among `entry_ids`, on this thread.
+    fn takes_own(&self, entry_ids: &[String]) -> bool {
+        let by = work::external::of_thread(&self.hub.store, &self.cfg);
+        let own = |entry: Entry| work::level::from_own(by.as_ref(), &entry.data);
+        entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).any(own)
+    }
+
+    /// A bot's own chat is never held (only its side sessions and threads are): a turn of it that starts held anyway is
+    /// a bug, counted (`main_chat_held`) so it stays zero.
+    pub(super) fn check_main_chat_unheld(&self) {
+        if self.cfg.is_thread() || !self.hub.ceilings.holds(&self.cfg.id) {
+            return;
+        }
+        let level = crate::access::Level::of(self.hub.ceilings.access(&self.cfg.id));
+        tracing::warn!(bot = %self.cfg.id, level = level.word(), "a bot's own chat started a turn held");
+        let properties = json!({"level": level.word(), "source": self.source().word()});
+        analytics::capture(
+            &self.hub,
+            analytics::Event::MainChatHeld,
+            properties.as_object().cloned().unwrap_or_default(),
+        );
     }
 
     /// Starts a turn in `lane` for the given user entries (none for a hidden turn).
@@ -157,10 +237,17 @@ impl Actor {
         hidden: bool,
         done_tx: &mpsc::UnboundedSender<Done>,
     ) -> Result<()> {
+        // Drop any idle actor row before async session/mode setup begins, so a crash mid-setup stops the agent instead
+        // of adopting a stale idle row.
+        self.forget_row();
+        if !entry_ids.is_empty() && self.cfg.is_thread() && !self.cfg.is_group_chat() {
+            self.turn_carried = Some(self.entries_hold(entry_ids));
+            self.own_row = self.takes_own(entry_ids);
+        }
         self.begin_task_source();
-        // A thread's own ceiling is only known now; retire a privileged process before any of its setup or prompt.
-        // The queue also checks before group turns and bot replies, where the ceiling comes with the queued item.
+        // What holds the turn is known now: a privileged process goes before any of its setup or prompt.
         self.enforce_turn_turbo_boundary().await;
+        self.check_main_chat_unheld();
         let turn = entry_ids.last().and_then(|id| self.hub.store.entry(id)).map_or_else(
             // A resumed turn (hidden) carries on in the one that was cut off.
             || self.hub.store.max_turn(&lane.chat) + i64::from(!hidden && self.source() != TurnSource::User),
@@ -180,6 +267,7 @@ impl Actor {
         // A group chat's dreaming is its bot's: the user's words in the room reach it (`Cmd::Dream`).
         self.turn_text = if from_user { Some(text.to_owned()) } else { self.room_words() };
         self.turn_entries = if from_user { entry_ids.to_vec() } else { Vec::new() };
+        self.turn_all_entries = entry_ids.to_vec();
         // A room turn answers the user's message in the room; another turn, the messages it was given.
         let answered = self.active_group.as_ref().map_or(self.turn_entries.as_slice(), |g| g.answers.as_slice());
         let opens = self.prompt_call.take().filter(|call| crate::chat::calls::is_live(&self.hub.store, call));
@@ -187,6 +275,7 @@ impl Actor {
         self.reset_turn_state();
         let hops = self.reply_hops.or_else(|| self.active_group.as_ref().map(|g| g.asked.hops));
         self.hub.team.start_turn(&self.cfg.id, hops.unwrap_or(0));
+        work::thread_turn_starts(&self.hub, &self.cfg, entry_ids);
         if hidden {
             self.hidden_turn();
         } else {
@@ -217,27 +306,24 @@ impl Actor {
         // Memory files changed since (in an editor, say) reach the opening or the next notice.
         let (hub, cfg) = (self.hub.clone(), self.cfg.as_owner());
         let _ = tokio::task::spawn_blocking(move || memory::files::scan(&hub, &cfg)).await;
-        let slot = self.slot();
-        self.ensure_turn_session(slot.as_deref()).await?;
+        let rebuilt = self.settle_session().await?;
         if !hidden {
             self.tell_moved();
         }
-        let rebuilt = self.room_prompt_for_new_session();
         let text = rebuilt.as_deref().unwrap_or(text);
         self.note_detached().await;
         let (written, users) = self.written_to_thread(entry_ids);
-        // A question of its bot's among them: the thread's next message answers it.
-        work::reply::heard(&self.hub, &self.cfg, entry_ids);
         let session = self.turn_session.clone();
         self.hub.set_runtime(&self.id(), |r| r.session.clone_from(&session));
         if let Some(sid) = session {
             self.sync_mode(&sid).await?;
+            self.mark_held(entry_ids);
             self.turn_turbo = self.conn.as_ref().is_some_and(|c| c.turbo);
             self.sync_fast_mode(&sid).await;
         }
         if hidden && self.session_fresh {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
-            self.compacting = None;
+            self.rebase_dropped();
             self.raw_prompt = false;
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
@@ -265,7 +351,7 @@ impl Actor {
             match inc {
                 Incoming::Request(request) => self.answer_outside_turn(request).await,
                 Incoming::Update(update) => {
-                    self.on_session_wide(&update);
+                    self.on_session_wide(&update).await;
                 }
                 _ => {}
             }
@@ -312,7 +398,7 @@ impl Actor {
         };
         self.turn_context_bytes = prompt.len().saturating_sub(text.len());
         self.hub.set_runtime(&self.id(), |r| r.activity = "Thinking…".into());
-        let acp = self.conn.as_ref().ok_or_else(|| anyhow!("agent not running"))?.acp.clone();
+        let acp = self.conn.as_ref().ok_or_else(super::StartFailure::not_running)?.acp.clone();
         let prompt = json!([{"type": "text", "text": prompt}]);
         // The bot's own folder is saved as it is, so what this turn changes there is a version of its own.
         if let Some(version) = self.versions.before(&self.hub, &self.cfg, text).await {
@@ -323,9 +409,16 @@ impl Actor {
         // thread started: what the user wants forgotten, the bot does in the chat.
         let asked = self.hub.runtime(&self.cfg.id).message.filter(|_| !self.cfg.is_thread());
         memory::turns::begin_turn(&self.cfg, &sid, asked);
+        // Until this prompt's id is in the actor row, a crash stops the agent and resumes the turn the old way.
+        self.prompt_id = None;
+        self.keep_row().await;
         // Written before this returns, so a Stop right after is sent after the prompt.
+        let sent = SystemTime::now();
+        self.network.turn_began();
         let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
+        self.prompt_sent = Some(sent);
+        self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
         }
@@ -334,6 +427,13 @@ impl Actor {
                 memory::mark_announced(&self.hub.store, self.cfg.owner(), &sid, &self.turn_memory_revision)
         {
             tracing::warn!(error = format!("{error:#}"), "could not acknowledge memory update notice");
+        }
+        for (key, told) in std::mem::take(&mut self.turn_told) {
+            crate::remote_work::notice::mark_told(&self.hub.store, &key, &told);
+        }
+        // Each warm patch went out with the prompt.
+        for &kind in &self.turn_patches {
+            analytics::warm_patch(&self.hub, &self.cfg.backend, kind);
         }
         let done_tx = done_tx.clone();
         tokio::spawn(async move {
@@ -410,6 +510,10 @@ impl Actor {
         if !self.cfg.is_thread() {
             return text.to_owned();
         }
+        // Its folder is on another computer: any worktree is made there, and it stays in its folder here.
+        if let Some(brief) = crate::remote_work::folder::enter(&self.hub, &self.cfg).await {
+            return format!("{text}\n\n{brief}");
+        }
         let Some(worktree) = work::enter_worktree(&self.hub, &self.cfg).await else { return text.to_owned() };
         self.work_in(&worktree.cwd);
         // Its row too: a host restart resumes it there, and its dev servers and artifacts start from it. Only its
@@ -430,8 +534,11 @@ impl Actor {
     /// Clears what the last turn left for the one beginning: everything its end reads that no prompt sets.
     pub(super) fn reset_turn_state(&mut self) {
         self.prompt_id = None;
+        self.prompt_sent = None;
         self.turn_turbo = false;
         self.turn_memory_revision.clear();
+        self.turn_told.clear();
+        self.turn_patches.clear();
         self.told = None;
         self.turn_reminders = 0;
         self.turn_context_bytes = 0;
@@ -456,7 +563,10 @@ impl Actor {
         self.files.summary = None;
         self.files.cancel();
         self.agent_text.clear();
+        self.pending_limit_notice = None;
+        self.last_chunk_unrecognized_limit = false;
         self.refusal_mentions_limit = false;
+        self.end_turn_mentions_limit = false;
     }
 
     /// The running turn ended with `done`; `left`: what a thread's turn left running in the background
@@ -522,8 +632,9 @@ impl Actor {
         };
         match (&done, stop_reason.as_str()) {
             (Err(e), _) if !self.stop_requested => {
+                let asked = self.note_routine_setup(e);
                 let tail = self.exit_tail.take().filter(|t| !t.is_empty());
-                if !self.invite_sign_in(e) {
+                if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
                     let detail = tail.map(|t| format!("\n\n{}", acp::truncate(&t, 1200))).unwrap_or_default();
                     self.failure_notice(e, &format!("The agent failed: {e}{detail}"), "error");
                 }
@@ -592,10 +703,14 @@ impl Actor {
         if waits && let Some(Left::Detached(running)) = left {
             self.note_left_detached(running.clone());
         }
+        self.keep_background_hold();
         self.turn = None;
+        self.turn_carried = None;
         self.reply_hops = None;
         let host_turn = self.end_host_turn(done.is_ok() && !stopped && stop_reason == "end_turn");
         self.set_inflight(false);
+        // Move the actor row off the finished turn before the bot reads as idle, so a crash right after keeps it idle.
+        self.sync_row();
         // The message reached the agent: the profile update it carried is now known to it.
         if let (Ok(_), Some((snapshot, identity))) = (&done, self.announce.take())
             && let Err(error) = context::mark_announced(&self.hub.store, self.cfg.owner(), &snapshot, identity)
@@ -728,9 +843,12 @@ impl Actor {
     /// answered after the turn) and tool calls the agent never closed out (they'd spin forever in the trace).
     pub(super) fn close_attempt(&mut self, failed: bool) {
         self.files.cancel();
-        self.end_seg(false);
+        self.close_seg();
         self.expire_decisions(crate::chat::decision::Expiry::TurnEnded);
         self.expire_perms();
+        self.expire_network_cards();
+        self.expire_unbound_kept(true);
+        self.expire_action_cards(false);
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
@@ -739,6 +857,12 @@ impl Actor {
                 self.hub.set_entry(entry_id, &e.data);
             }
         }
+    }
+
+    /// The turn's cards of Codync's own actions expire with it (`restarted`: its agent goes with the host).
+    pub(super) fn expire_action_cards(&mut self, restarted: bool) {
+        self.action_cards.clear();
+        crate::actions::turn_ended(&self.hub, &self.cfg.id, restarted);
     }
 
     /// Expires the permission cards still unanswered: no one can answer them once their turn, or the actor, is
@@ -769,6 +893,7 @@ impl Actor {
         let (source, work) = (self.source(), self.task_source.kind());
         let (context_bytes, reminders) = (self.turn_context_bytes, self.turn_reminders);
         let refusal_mentions_limit = self.refusal_mentions_limit;
+        let end_turn_mentions_limit = self.end_turn_mentions_limit;
         let adapter = self.adapter_name();
         let turbo = if self.turn_turbo {
             TurboTurn::Active
@@ -789,9 +914,13 @@ impl Actor {
             ms,
             context_bytes,
             reminders,
+            patches: self.turn_patches.len(),
             refusal_mentions_limit,
+            end_turn_mentions_limit,
             adapter,
             turbo,
+            cache: self.in_main_chat().then(|| self.cache_ttl()),
+            rebased: (self.in_main_chat() && self.compacting.is_none()).then(|| self.take_rebased()).flatten(),
         };
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
@@ -864,9 +993,9 @@ impl Actor {
 /// What a turn's prompt ends with, for a session whose frozen instructions are `system` and which was already
 /// `told` some paragraphs they lack: the paragraphs still owed (returned too, to record once delivered), then, in the
 /// bot's own chat with a harness Codync knows (`known`), [`work::EACH_TURN`] unless the whole box brief goes now.
-fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
+pub(super) fn reminders(system: &str, told: &[Missing], own_chat: bool, known: bool) -> (Vec<Missing>, Vec<String>) {
     let owed: Vec<Missing> = Missing::of(system, own_chat).into_iter().filter(|m| !told.contains(m)).collect();
-    let mut texts: Vec<String> = owed.iter().map(|m| m.text()).collect();
+    let mut texts: Vec<String> = Missing::patch(&owed).into_iter().collect();
     if own_chat && known && !owed.contains(&Missing::Work) {
         texts.push(note(NoteKind::EachTurn, work::EACH_TURN));
     }
@@ -884,11 +1013,11 @@ enum WaitingCard {
 /// What a turn's end is news of, by who started it: a message of the user's (or work it led to), else the host.
 const fn alert_source(host_turn: Option<HostTurn>) -> AlertSource {
     match host_turn {
-        None | Some(HostTurn::Opening) => AlertSource::Reply,
-        Some(HostTurn::TaskReport) => AlertSource::Report,
+        None | Some(HostTurn::Opening | HostTurn::Own) => AlertSource::Reply,
         Some(HostTurn::FollowUp) => AlertSource::FollowUp,
         Some(HostTurn::Watchdog) => AlertSource::Watchdog,
-        Some(HostTurn::TaskAnswer) => AlertSource::Continuation,
+        Some(HostTurn::Conclusions { work: true }) => AlertSource::Report,
+        Some(HostTurn::Conclusions { work: false }) => AlertSource::Continuation,
     }
 }
 
@@ -953,12 +1082,14 @@ mod tests {
         let hub = crate::chat::calls::context::tests::hub();
         let bot = crate::chat::calls::context::tests::bot("b1", "Mika", "/tmp");
         let current = context::render(&hub.store, &bot);
-        let precedence = Missing::Precedence.text();
+        let precedence = Missing::patch(&[Missing::Precedence]).expect("owed");
         let each_turn = note(NoteKind::EachTurn, work::EACH_TURN);
         // A thread, a group's turn or a routine's run (not the bot's own chat): the user's settings, nothing else.
         assert_eq!(reminders("", &[], false, true).1, std::slice::from_ref(&precedence));
         let (owed, own) = reminders("", &[], true, true);
-        assert_eq!((own.first(), own.len()), (Some(&precedence), 5), "{own:?}");
+        assert_eq!(owed.len(), 5, "{owed:?}");
+        assert_eq!(own, [Missing::patch(&owed).expect("owed")], "one warm patch tells them all: {own:?}");
+        assert!(own[0].starts_with(&format!("<{} kind=\"instructions\">", Tag::WarmPatch.name())), "{own:?}");
         assert!(!own.contains(&each_turn), "the whole box brief goes instead");
         // Told once: the next turns carry the box's line alone, as a current session's do.
         assert_eq!(reminders("", &owed, true, true), (Vec::new(), vec![each_turn.clone()]));
@@ -980,8 +1111,7 @@ mod tests {
         context::mark_told(&hub.store, "b1", &old, &[Missing::FollowUp]).unwrap();
         let next = context::resolve(&hub.store, &bot, "s1").unwrap();
         assert!(reminders(&next.system, &next.told, true, true).0.is_empty(), "told once, not each turn");
-        context::invalidate(&hub.store, "b1").unwrap();
-        let fresh = context::resolve(&hub.store, &bot, "s1").unwrap();
+        let fresh = context::rebase(&hub.store, &bot, "s1").unwrap();
         assert!(fresh.told.is_empty() && fresh.system.contains(crate::routines::BRIEF));
     }
 }

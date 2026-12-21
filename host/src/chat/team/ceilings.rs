@@ -4,17 +4,22 @@
 
 use crate::LockExt;
 use crate::chat::own_action::Approved;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail};
+use codync_agent::modes::{Ceiling, Modes};
 use codync_network::Access;
+use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-/// The only host tools a bot under a ceiling may call: each reads, or speaks to the user in this turn. Anything else
-/// (a routine, background work, a follow-up, a message to another bot, the bot's instructions, skills, fallbacks or
-/// memory, a dev server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any
-/// tool added after this list: a new tool is held until it is listed here.
-const UNDER_CEILING: [&str; 18] = [
+/// The only host tools a bot under a ceiling may call: each reads, speaks to the user in this turn, or messages another
+/// bot or thread, which carries the turn's level on (docs/features/conversations.md#sending-on-from-a-held-side-session).
+/// Anything else (a routine, background work, a follow-up, the bot's instructions, skills, fallbacks or memory, a dev
+/// server, the team) could act later or elsewhere without the ceiling, so it is refused, and so is any tool added
+/// after this list: a new tool is held until it is listed here.
+const UNDER_CEILING: [&str; 25] = [
+    "ask_chat",
+    "message_bot",
     "send_message",
     "send_file",
     "request_decision",
@@ -33,6 +38,12 @@ const UNDER_CEILING: [&str; 18] = [
     "search_memory",
     "search_history",
     "read_memory",
+    // The `remote` tools that only read (`remote_work::tools::READS`).
+    "remote_computers",
+    "remote_read",
+    "remote_screen_tools",
+    "remote_glob",
+    "remote_grep",
 ];
 
 /// Whether a network rule leaves a bot free to use a mode that asks nothing, including Antigravity's Turbo.
@@ -40,29 +51,179 @@ pub fn access_allows_automatic_approval(access: Access) -> bool {
     access == Access::Allow
 }
 
-/// Each bot's ceiling, keyed by the bot whose turn runs (a thread's own id for a thread); a bot under none has no entry.
+/// What holds a turn: the stricter of its two parts is its ceiling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hold {
+    /// Who the bot is: an outside app's thread at its level (with the app's own words in it).
+    pub own: Access,
+    /// The level of its own app's words the turn handles, below the thread's when the app held them lower
+    /// (`accessLimit`). Apart from `own`, which is also Ask where Auto has no sandbox to run in: that is about this
+    /// thread's agent, not about what the words may ask of another.
+    pub said: Access,
+    /// The levels of other parties' messages the turn handles (docs/plans/trust-domains.md): what it sends on carries
+    /// it, so a message never reaches further than its sender could.
+    pub carried: Access,
+    /// This computer's own row (`access::local_level`), for a message from another of its bots or threads: it holds the
+    /// turn that handles the message and nothing that turn sends on, which the row holds again where it applies.
+    pub row: Access,
+}
+
+impl Hold {
+    pub const FREE: Self = Self { own: Access::Allow, said: Access::Allow, carried: Access::Allow, row: Access::Allow };
+
+    /// Clamps `Access::Deny` to `Access::Ask` so a message/thread hold never fails open as unheld.
+    const fn clamp_ceiling(access: Access) -> Access {
+        match access {
+            Access::Deny => Access::Ask,
+            other => other,
+        }
+    }
+
+    /// Held by a message, report or question carried into a turn: messaging tools stay open and carry `access` on.
+    pub const fn message(access: Access) -> Self {
+        Self { carried: Self::clamp_ceiling(access), ..Self::FREE }
+    }
+
+    /// Held in a thread by its own app's words (`said`) and the others' messages it handles (`carried`).
+    pub const fn thread(said: Access, carried: Access) -> Self {
+        let said = Self::clamp_ceiling(said);
+        Self { own: said, said, carried: Self::clamp_ceiling(carried), ..Self::FREE }
+    }
+
+    /// Held by this computer's own row at `row` too.
+    pub const fn with_row(self, row: Access) -> Self {
+        Self { row: Self::clamp_ceiling(row), ..self }
+    }
+
+    /// Held by the thread's own level `own` too.
+    pub fn under(self, own: Access) -> Self {
+        Self { own: crate::access::stricter(self.own, Self::clamp_ceiling(own)), ..self }
+    }
+
+    /// The hold of a turn held to `self` once a message that holds one to `other` joined it.
+    pub fn joined(self, other: Self) -> Self {
+        let stricter = crate::access::stricter;
+        Self {
+            own: stricter(self.own, other.own),
+            said: stricter(self.said, other.said),
+            carried: stricter(self.carried, other.carried),
+            row: stricter(self.row, other.row),
+        }
+    }
+
+    pub fn access(self) -> Access {
+        crate::access::stricter(self.without_row(), self.row)
+    }
+
+    /// The level of what the turn answers or reports: all that holds it but this computer's own row.
+    pub fn without_row(self) -> Access {
+        crate::access::stricter(self.own, self.carried)
+    }
+
+    /// What holds the turn another bot's answer held to `self` is read in: its level as a message's, and the row.
+    pub fn of_answer(self) -> Self {
+        Self::message(self.without_row()).with_row(self.row)
+    }
+
+    /// Whether `self` is already at least as strict as `other` in every part: then a message requiring `other` may
+    /// join a turn running under `self` without widening its permissions. A row holds the turn alone, so whatever
+    /// holds it as strictly covers one.
+    pub fn covers(self, other: Self) -> bool {
+        let stricter = crate::access::stricter;
+        stricter(self.own, other.own) == self.own
+            && stricter(self.carried, other.carried) == self.carried
+            && stricter(self.access(), other.row) == self.access()
+    }
+
+    /// Whether this hold came from a message (or report/question).
+    pub fn is_from_message(self) -> bool {
+        crate::access::stricter(self.carried, self.row).is_ceiling()
+    }
+}
+
+/// Each bot's ceiling and its agent's last-seen session modes, keyed by the bot whose turn runs (a thread's own id for
+/// a thread); a bot under no ceiling has no entry in `holds`.
 #[derive(Default)]
-pub struct Ceilings(Mutex<HashMap<String, Access>>);
+pub struct Ceilings {
+    holds: Mutex<HashMap<String, Hold>>,
+    /// Live session modes seen on each bot's current agent `(agent_key, modes)`: `Some(None)` when a session opened
+    /// listing no modes at all. Keyed by agent identity so fallbacks and `Reconfigure` never inherit stale modes.
+    modes: Mutex<HashMap<String, (String, Option<Modes>)>>,
+}
 
 impl Ceilings {
-    /// What this computer's network rules allow the sender of the text `bot` works on next (a request, or replies).
-    /// It stands until the next thing in the bot's queue, past the turn's end, so work the agent goes on with after
-    /// a turn under a ceiling is held to it too.
+    /// Holds `bot` to `access`, as a side session held by its conversation is.
+    #[cfg(test)]
     pub fn set(&self, bot: &str, access: Access) {
-        let mut ceilings = self.0.locked();
-        if access.is_ceiling() {
-            ceilings.insert(bot.to_owned(), access);
+        self.hold(bot, Hold::message(access));
+    }
+
+    /// [`Self::set`], its two parts apart. `Allow` and `Deny` hold no turn ceiling and clear any entry.
+    pub fn hold(&self, bot: &str, hold: Hold) {
+        let mut ceilings = self.holds.locked();
+        if hold.access().is_ceiling() {
+            ceilings.insert(bot.to_owned(), hold);
         } else {
             ceilings.remove(bot);
         }
     }
 
-    /// The ceiling `bot` works under, `Allow` under none.
-    pub fn access(&self, bot: &str) -> Access {
-        self.0.locked().get(bot).copied().unwrap_or(Access::Allow)
+    /// Clears all state for a deleted bot.
+    pub fn forget(&self, bot: &str) {
+        self.holds.locked().remove(bot);
+        self.modes.locked().remove(bot);
     }
 
-    /// Whether `bot` works under a network rule's ceiling.
+    /// Records the modes `bot`'s running session listed (`None` when it opened with none).
+    pub fn note_modes(&self, bot: &BotConfig, modes: Option<Modes>) {
+        self.modes.locked().insert(bot.id.clone(), (agent_key(bot), modes));
+    }
+
+    /// Whether `bot` (or one of its fallback agents) is known to be able to hold `access`, or its modes aren't read
+    /// yet. False only when every agent in its chain is known to lack a mode careful enough for `access`.
+    pub fn can_hold(&self, store: &Store, bot: &BotConfig, access: Access) -> bool {
+        let Some(ceiling) = ceiling_of(access) else {
+            return access == Access::Allow;
+        };
+        let noted = self.modes.locked().get(&bot.id).cloned();
+        let live_for = |cfg: &BotConfig| noted.as_ref().filter(|(key, _)| *key == agent_key(cfg)).map(|(_, m)| m);
+        if step_can_hold(store, bot, live_for(bot), ceiling) {
+            return true;
+        }
+        (1..=bot.fallbacks.len()).any(|step| {
+            let next = crate::agent::fallback::effective(bot, step);
+            step_can_hold(store, &next, live_for(&next), ceiling)
+        })
+    }
+
+    /// The ceiling `bot` works under, `Allow` under none.
+    pub fn access(&self, bot: &str) -> Access {
+        self.held(bot).access()
+    }
+
+    /// What holds `bot`'s turn.
+    pub fn held(&self, bot: &str) -> Hold {
+        self.holds.locked().get(bot).copied().unwrap_or(Hold::FREE)
+    }
+
+    /// The level what `bot`'s turn sends on carries: its messages' (`Allow` for none).
+    pub fn carried(&self, bot: &str) -> Access {
+        self.held(bot).carried
+    }
+
+    /// The level what `bot`'s turn tells another party goes at, beside what the rules give its app there: the
+    /// strictest of the words it handles, its own app's included.
+    pub fn passes_on(&self, bot: &str) -> Access {
+        let held = self.held(bot);
+        crate::access::stricter(held.said, held.carried)
+    }
+
+    /// The level what `bot`'s turn answers or reports goes back at ([`Hold::without_row`]).
+    pub fn answers_at(&self, bot: &str) -> Access {
+        self.held(bot).without_row()
+    }
+
+    /// Whether `bot` works under a ceiling.
     pub fn holds(&self, bot: &str) -> bool {
         self.access(bot).is_ceiling()
     }
@@ -74,10 +235,14 @@ impl Ceilings {
 
     /// Refuses `tool` to a bot under a ceiling unless it is one of [`UNDER_CEILING`].
     pub fn check_tool(&self, bot: &str, tool: &str) -> Result<()> {
-        if !UNDER_CEILING.contains(&tool) && self.holds(bot) {
+        if !self.holds(bot) {
+            return Ok(());
+        }
+        if !UNDER_CEILING.contains(&tool) {
             bail!(
-                "{tool} isn't available in this turn: it works on text from a computer the user trusts less, and only \
-                 reading and answering the user are. Tell the user what you would do instead."
+                "{tool} isn't available in this turn: the user's access rules hold it to a lower level because of where the \
+                 message it handles came from, and only reading and answering the user are. Tell the user what you would \
+                 do instead."
             );
         }
         Ok(())
@@ -115,6 +280,48 @@ impl Ceilings {
     }
 }
 
+/// The mode ceiling a network or message access level imposes: `Allow` and `Deny` hold none.
+pub fn ceiling_of(access: Access) -> Option<Ceiling> {
+    match access {
+        Access::Ask => Some(Ceiling::Ask),
+        Access::Auto => Some(Ceiling::Auto),
+        Access::Allow | Access::Deny => None,
+    }
+}
+
+fn agent_key(cfg: &BotConfig) -> String {
+    format!("{}\0{}\0{}", cfg.backend, cfg.command.as_deref().unwrap_or(""), cfg.login_profile.as_deref().unwrap_or(""))
+}
+
+/// Whether `cfg`'s agent is known to hold `ceiling`, or its modes haven't been read yet.
+fn step_can_hold(store: &Store, cfg: &BotConfig, live: Option<&Option<Modes>>, ceiling: Ceiling) -> bool {
+    let modes = match live {
+        Some(Some(modes)) => Some(modes.clone()),
+        Some(None) => return false,
+        None => {
+            let profile = crate::agent::login_profiles::of_bot(store, &cfg.backend, cfg);
+            let Some(kept) = crate::agent::auth::kept_models(store, &cfg.backend, profile) else {
+                return true;
+            };
+            let Some(list) = kept["modes"].as_array() else { return true };
+            if is_synthetic_own_modes(list) {
+                return false;
+            }
+            Modes::from_session(&json!({"modes": {"availableModes": list}}), &cfg.backend)
+        }
+    };
+    let Some(modes) = modes else { return false };
+    let wanted =
+        if codync_agent::turbo::is_mode(&cfg.backend, cfg.mode.as_deref()) { None } else { cfg.mode.as_deref() };
+    modes.under(wanted, ceiling).is_some() || (ceiling == Ceiling::Auto && modes.under(wanted, Ceiling::Ask).is_some())
+}
+
+/// `auth::models::offer_own_modes` fills an agent with no modes of its own with Codync's `ask` and `approveAll`:
+/// those aren't ACP session modes `sync_mode_under` can switch to.
+fn is_synthetic_own_modes(list: &[serde_json::Value]) -> bool {
+    list.len() == 2 && list[0]["id"] == codync_agent::modes::ASK && list[1]["id"] == codync_agent::modes::APPROVE
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,11 +331,12 @@ mod tests {
     #[test]
     fn the_tools_allowed_under_a_ceiling_exist() {
         let offered: Vec<String> = [
-            crate::mcp::chat_tools(crate::mcp::ChatOf::Bot),
+            crate::mcp::chat_tools(),
             crate::routines::tools(),
             crate::chat::team::tools(),
             crate::chat::manage::tools(),
             crate::chat::memory::tools(),
+            crate::remote_work::tools::tools(),
         ]
         .iter()
         .flat_map(|t| t.as_array().cloned().unwrap_or_default())
@@ -165,9 +373,9 @@ mod tests {
     fn a_ceiling_holds_every_tool_but_reading_and_answering_until_it_is_lifted() {
         let ceilings = Ceilings::default();
         ceilings.set("a", Access::Ask);
-        let refused = ceilings.check_tool("a", "message_bot").expect_err("its text would travel on");
-        assert!(refused.to_string().contains("a computer the user trusts less"), "{refused}");
-        assert!(ceilings.check_tool("a", "a_tool_added_later").is_err(), "held until it is listed");
+        assert!(ceilings.check_tool("a", "message_bot").is_ok(), "what it sends carries the level on");
+        let refused = ceilings.check_tool("a", "a_tool_added_later").expect_err("held until it is listed");
+        assert!(refused.to_string().contains("the user's access rules hold it"), "{refused}");
         let refused = ceilings.check_tool("a", "save_routine").expect_err("it would run without the ceiling");
         assert!(refused.to_string().contains("save_routine isn't available"), "{refused}");
         assert!(ceilings.check_tool("a", "list_routines").is_ok(), "reading changes nothing");
@@ -175,5 +383,111 @@ mod tests {
         ceilings.set("a", Access::Allow);
         assert!(!ceilings.holds("a"));
         assert!(ceilings.check_tool("a", "save_routine").is_ok());
+    }
+
+    #[test]
+    fn a_turn_holds_its_own_level_and_what_its_messages_carry_apart() {
+        let ceilings = Ceilings::default();
+        // An app's thread at Ask handling the user's words: held, but what it sends on carries nothing of a message.
+        ceilings.hold("t", Hold::thread(Access::Ask, Access::Allow));
+        assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Ask, Access::Allow));
+        assert!(!ceilings.held("t").is_from_message());
+        // Messaging tools are allowed under every hold: what they send carries its level on.
+        for tool in ["ask_chat", "message_bot"] {
+            assert!(ceilings.check_tool("t", tool).is_ok(), "{tool}");
+        }
+        assert!(ceilings.check_tool("t", "save_routine").is_err());
+        // Handling an app's message at Auto: held to Auto, and what it sends on carries Auto.
+        ceilings.hold("t", Hold::message(Access::Auto));
+        assert_eq!((ceilings.access("t"), ceilings.carried("t")), (Access::Auto, Access::Auto));
+        assert!(ceilings.held("t").is_from_message());
+        assert!(ceilings.check_tool("t", "ask_chat").is_ok());
+        // A side session held by its conversation: what it answers or tells others goes at that level, one bot further.
+        ceilings.set("t", Access::Ask);
+        assert_eq!(ceilings.carried("t"), Access::Ask);
+        assert_eq!((ceilings.held("t").without_row(), ceilings.passes_on("t")), (Access::Ask, Access::Ask));
+        assert!(ceilings.check_tool("t", "message_bot").is_ok());
+        // `covers`: a freer turn never covers a stricter hold; a stricter turn covers a freer one.
+        assert!(!Hold::FREE.covers(Hold::message(Access::Ask)));
+        assert!(Hold::message(Access::Ask).covers(Hold::FREE));
+        assert!(Hold::message(Access::Ask).covers(Hold::message(Access::Auto)));
+        assert!(!Hold::thread(Access::Ask, Access::Allow).covers(Hold::message(Access::Ask)));
+        assert!(Hold::thread(Access::Ask, Access::Allow).covers(Hold::thread(Access::Auto, Access::Allow)));
+        ceilings.hold("t", Hold::FREE);
+        assert!(!ceilings.holds("t"));
+    }
+
+    #[test]
+    fn can_hold_refuses_agents_known_to_lack_a_careful_mode() {
+        let store = Store::open(std::path::Path::new(":memory:")).expect("store");
+        let bot: BotConfig =
+            serde_json::from_value(json!({"id": "t1", "name": "T", "backend": "custom", "cwd": "/tmp"})).expect("bot");
+        let ceilings = Ceilings::default();
+        // Unknown modes: allowed until the session reports them.
+        assert!(ceilings.can_hold(&store, &bot, Access::Ask));
+        // Session opened with no modes: cannot hold Ask or Auto, still holds Allow.
+        ceilings.note_modes(&bot, None);
+        assert!(!ceilings.can_hold(&store, &bot, Access::Ask));
+        assert!(!ceilings.can_hold(&store, &bot, Access::Auto));
+        assert!(ceilings.can_hold(&store, &bot, Access::Allow));
+        // Reconfiguring to another backend drops the stale modes of the old agent.
+        let mut switched = bot.clone();
+        switched.backend = "claude".into();
+        assert!(ceilings.can_hold(&store, &switched, Access::Ask));
+        // Session with a careful mode: holds Ask and Auto.
+        let modes = Modes::from_session(
+            &json!({"modes": {"availableModes": [{"id": "default", "name": "Default"}, {"id": "bypassPermissions", "name": "Bypass"}]}}),
+            "claude",
+        );
+        ceilings.note_modes(&bot, modes);
+        assert!(ceilings.can_hold(&store, &bot, Access::Ask));
+        assert!(ceilings.can_hold(&store, &bot, Access::Auto));
+        // Session with only bypass: cannot hold Ask or Auto.
+        let only_bypass = Modes::from_session(
+            &json!({"modes": {"availableModes": [{"id": "bypassPermissions", "name": "Bypass"}]}}),
+            "claude",
+        );
+        ceilings.note_modes(&bot, only_bypass);
+        assert!(!ceilings.can_hold(&store, &bot, Access::Ask));
+        ceilings.forget("t1");
+        assert!(ceilings.can_hold(&store, &bot, Access::Ask), "forgotten modes are unknown again");
+        // Deny in a message/thread hold clamps to Ask (fail closed, never unheld Allow).
+        assert_eq!(Hold::message(Access::Deny).access(), Access::Ask);
+        assert_eq!(Hold::thread(Access::Deny, Access::Allow).access(), Access::Ask);
+    }
+
+    /// An app's own words held to Ask join a turn at Auto (Ask for want of a sandbox): from then on the turn passes on
+    /// at Ask, and the hold a restart saves says so.
+    #[test]
+    fn a_message_that_joins_a_turn_holds_what_it_passes_on() {
+        let running = Hold::thread(Access::Auto, Access::Allow).under(Access::Ask);
+        let joined = running.joined(Hold::thread(Access::Ask, Access::Allow));
+        assert_eq!((joined.own, joined.said, joined.carried), (Access::Ask, Access::Ask, Access::Allow));
+        let ceilings = Ceilings::default();
+        ceilings.hold("t", joined);
+        assert_eq!(ceilings.passes_on("t"), Access::Ask);
+        assert_eq!(running.joined(Hold::FREE), running, "a message at the turn's level changes nothing");
+    }
+
+    /// This computer's own row holds the turn that handles the message, and nothing that turn reports or answers.
+    #[test]
+    fn this_computers_own_row_holds_the_turn_and_isnt_carried_on() {
+        let ceilings = Ceilings::default();
+        ceilings.hold("t", Hold::FREE.with_row(Access::Ask));
+        assert_eq!(ceilings.access("t"), Access::Ask);
+        assert!(ceilings.check_tool("t", "add_task").is_err() && ceilings.check_tool("t", "ask_chat").is_ok());
+        assert_eq!((ceilings.carried("t"), ceilings.passes_on("t")), (Access::Allow, Access::Allow));
+        assert_eq!(ceilings.held("t").without_row(), Access::Allow);
+        assert!(ceilings.held("t").is_from_message());
+        // Held by an app's words too, those are carried.
+        let both = Hold::message(Access::Auto).with_row(Access::Ask);
+        ceilings.hold("t", both);
+        assert_eq!((ceilings.access("t"), ceilings.held("t").without_row()), (Access::Ask, Access::Auto));
+        let row = Hold::FREE.with_row(Access::Ask);
+        assert!(!Hold::FREE.covers(row) && Hold::message(Access::Ask).covers(row) && !row.covers(both));
+        assert_eq!(Hold::FREE.with_row(Access::Deny).access(), Access::Ask, "a hold never opens up");
+        assert_eq!(Hold::FREE.joined(row), row);
+        let caution = super::super::caution(Access::Ask);
+        assert!(!caution.contains("trusts less"), "a bot here isn't called a computer the user trusts less: {caution}");
     }
 }

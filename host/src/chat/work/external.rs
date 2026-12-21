@@ -4,7 +4,9 @@
 //! framed as its words, never the user's own (`prompt::of_entry`, `chat::context`).
 
 use super::tasks::{self, Setup, Status, Task};
+use crate::access::Sender;
 use crate::chat::team::control::Level;
+use crate::chat::team::control::clients::{CLOUD, LOCAL};
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
 use crate::store::{BotConfig, Store};
@@ -23,14 +25,37 @@ pub struct StartedBy {
     pub label: String,
     /// The level its turns run at.
     pub level: Level,
+    /// Who it is to the access rules (`Sender::word`): an app, a session or a cloud assistant. Empty on a thread
+    /// started before it was kept: then an app's by its id, else none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    /// The level the app itself held the call to: its `accessLimit`, whatever its rule for the bot, or an `approval`
+    /// below that rule. Kept apart from `level`, so no change of the rule undoes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<Level>,
 }
 
 impl StartedBy {
-    /// How a message of the app's is marked in the thread: whose it is, and that memory never takes it as the user's
-    /// own words (`pasted`).
+    /// How a message of the app's is marked in the thread: whose it is, its level (the one the app has now, which
+    /// `by` was made with), and that memory never takes it as the user's own words (`pasted`).
     pub fn mark(&self, data: &mut Value, text: &str) {
-        data["mcp"] = json!({"label": self.label, "client": self.client});
+        data["mcp"] = json!({"label": self.label, "client": self.client, "from": self.from});
+        if let Some(limit) = self.limit {
+            data["mcp"][super::level::LIMIT] = limit.word().into();
+        }
         data["pasted"] = json!([text]);
+        super::level::stamp(data, self.level.ceiling());
+    }
+
+    /// Who it is to the access rules: one trust domain ([`super::level`]).
+    pub fn sender(&self) -> Option<Sender> {
+        Sender::parse(&self.from).or_else(|| {
+            let invalid = self.client.is_empty()
+                || self.client == "*"
+                || [LOCAL, CLOUD].contains(&self.client.as_str())
+                || self.client.starts_with(CLOUD);
+            (!invalid).then(|| Sender::App(self.client.clone()))
+        })
     }
 }
 
@@ -137,9 +162,11 @@ pub fn client_of(row: &Value) -> Option<&str> {
 /// when the box no longer holds one), so a turn of a thread being reopened never runs as one no app started.
 pub fn of_thread(store: &Store, cfg: &BotConfig) -> Option<StartedBy> {
     let bot = cfg.thread_of.as_deref()?;
-    let on = |task: &Task| task.thread.as_deref() == Some(cfg.id.as_str());
+    // A thread's side session in a conversation is that thread to the app's rules and the sandbox.
+    let thread = crate::store::group_chat_member(&cfg.id).filter(|_| cfg.is_thread_side()).unwrap_or(&cfg.id);
+    let on = |task: &Task| task.thread.as_deref() == Some(thread);
     let boxed = tasks::load(store, bot).into_iter().filter(on).max_by_key(|task| task.started_at);
-    boxed.or_else(|| super::archive::last_of(store, bot, &cfg.id))?.started_by
+    boxed.or_else(|| super::archive::last_of(store, bot, thread))?.started_by
 }
 
 /// What a thread an app started is told of it, beside what any thread the user opened is.

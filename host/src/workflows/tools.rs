@@ -3,13 +3,12 @@
 use super::model::Graph;
 use super::service::Workflows;
 use super::store;
-use crate::agent::bot::Cmd;
-use crate::chat::own_action::{APPROVAL_TIMEOUT, MAX_CARD_DETAIL};
+use crate::actions::{Ask, Gate, Kind};
+use crate::chat::own_action::MAX_CARD_DETAIL;
 use crate::hub::Hub;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use tokio::sync::oneshot;
 use uuid::Uuid;
 
 pub const INSTRUCTIONS: &str = "Workflows you created on this computer are graphs you can also read and rewrite as a script. list_workflows and read_workflow show only yours. save_workflow and run_workflow wait for the user to allow them, and a new workflow starts enabled. Every agent() call names your own bot; an empty or another bot's id is refused. For another bot's workflow, ask that bot with message_bot. Use list_workflows and read_workflow before changing one. save_workflow sends the whole script and the revision you read; a conflict means someone else saved first, so read it again. A save changes the next run, not the one already going. Do not put webhook secrets in the script. In a thread the user opened beside one workflow to build it, these tools work on that workflow only: read_workflow without an id reads it and lists the bots on this computer, and its agent() calls may name any of those bots. Keep the script one the canvas can draw: the shape read_workflow gives, one `// @node` line and one `await agent(botId, text, { label })` per step, a step's task at the start of its text (\"Task\\n\\n\" + step1); save_workflow refuses any other. Save once the user has said what to change.";
@@ -72,11 +71,13 @@ async fn bound(
             let names = named_bots(hub, script)?;
             let base = args["baseRevision"].as_i64().context("`baseRevision` is required")?;
             // Everything is checked before the card: the user is never asked for a save that then fails.
-            let triggers = triggers_of(args)?;
             let title = args["title"].as_str().unwrap_or("Workflow");
+            triggers_of(args)?;
             confirm(
                 hub,
                 thread,
+                Kind::SaveWorkflow,
+                json!({"workflow": workflow, "base": base, "script": script, "triggers": args["triggers"]}),
                 format!("Save workflow {title}"),
                 format!(
                     "Replace this workflow's script ({len} characters). Its steps message {names}.\n\n{script}",
@@ -85,19 +86,18 @@ async fn bound(
                     script = clip(script)
                 ),
             )
-            .await?;
-            workflows.save_script(hub, workflow, base, Some(script), triggers.as_ref())
+            .await
         }
         "run_workflow" => {
             confirm(
                 hub,
                 thread,
+                Kind::RunWorkflow,
+                run_payload(workflow, args),
                 "Run this workflow".to_owned(),
-                "Start this workflow. It can message the bots in its steps, including their tools and computer use."
-                    .into(),
+                RUN_DETAIL.to_owned(),
             )
-            .await?;
-            super::start_run(hub, workflow, &Uuid::new_v4().to_string(), None, args["input"].as_str().unwrap_or(""))
+            .await
         }
         _ => bail!("unknown workflow tool"),
     }
@@ -149,9 +149,12 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
             if let Some(id) = args["id"].as_str() {
                 require_owner(hub, bot, id)?;
                 let base = args["baseRevision"].as_i64().context("`baseRevision` is required")?;
+                triggers_of(args)?;
                 confirm(
                     hub,
                     bot,
+                    Kind::SaveWorkflow,
+                    json!({"workflow": id, "base": base, "script": script, "triggers": args["triggers"]}),
                     format!("Save workflow {title}"),
                     format!(
                         "Replace this workflow's script ({len} characters). It stays available to you.\n\n{script}",
@@ -159,12 +162,14 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                         script = clip(script)
                     ),
                 )
-                .await?;
-                workflows.save_script(hub, id, base, Some(script), triggers_of(args)?.as_ref())
+                .await
             } else {
+                triggers_of(args)?;
                 confirm(
                     hub,
                     bot,
+                    Kind::CreateWorkflow,
+                    json!({"title": title, "script": script, "triggers": args["triggers"], "owner": bot}),
                     format!("Save workflow {title}"),
                     format!(
                         "Create this workflow ({len} characters). It starts enabled.\n\n{script}",
@@ -172,8 +177,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                         script = clip(script)
                     ),
                 )
-                .await?;
-                workflows.create(hub, title, None, Some(script), triggers_of(args)?, Some(bot))
+                .await
             }
         }
         "run_workflow" => {
@@ -185,12 +189,12 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
             confirm(
                 hub,
                 bot,
+                Kind::RunWorkflow,
+                run_payload(id, args),
                 format!("Run workflow {title}"),
-                "Start this workflow. It can message the bots in its steps, including their tools and computer use."
-                    .into(),
+                RUN_DETAIL.to_owned(),
             )
-            .await?;
-            super::start_run(hub, id, &Uuid::new_v4().to_string(), None, args["input"].as_str().unwrap_or(""))
+            .await
         }
         _ => bail!("unknown workflow tool"),
     }
@@ -213,13 +217,45 @@ fn own_agents(script: &str, bot: &str) -> Result<()> {
     Ok(())
 }
 
-async fn confirm(hub: &Hub, bot: &str, title: String, detail: String) -> Result<()> {
-    let (reply, answer) = oneshot::channel();
-    hub.send_cmd(bot, Cmd::Approve { title, detail: clip(&detail), reply })?;
-    match tokio::time::timeout(APPROVAL_TIMEOUT, answer).await {
-        Ok(Ok(true)) => Ok(()),
-        Ok(_) => bail!("the user didn't allow this change; nothing changed"),
-        Err(_) => bail!("the user didn't answer the approval card in time; nothing changed"),
+const RUN_DETAIL: &str =
+    "Start this workflow. It can message the bots in its steps, including their tools and computer use.";
+
+/// A run's payload, its request key made before the card: a run started again with it is the same run.
+fn run_payload(workflow: &str, args: &Value) -> Value {
+    json!({"workflow": workflow, "request": Uuid::new_v4().to_string(), "input": args["input"].as_str().unwrap_or("")})
+}
+
+/// Asks the user on a card, whatever the bot's mode, then does `kind` with `payload` ([`execute`]).
+async fn confirm(
+    hub: &Arc<Hub>,
+    bot: &str,
+    kind: Kind,
+    payload: Value,
+    title: String,
+    detail: String,
+) -> Result<Value> {
+    let ask =
+        Ask { kind, payload, title, detail: clip(&detail), gate: Gate::Always, deadline: crate::actions::deadline() };
+    crate::actions::ask(hub, bot, ask).await
+}
+
+/// A workflow's save, creation or run the user allowed, from its payload. A save whose workflow changed since its
+/// card is refused by its revision.
+pub(crate) fn execute(hub: &Hub, kind: Kind, payload: &Value) -> Result<Value> {
+    let text = |key: &str| payload[key].as_str().with_context(|| format!("this workflow change has no {key}"));
+    let workflows = &hub.workflows;
+    match kind {
+        Kind::SaveWorkflow => {
+            let base = payload["base"].as_i64().context("this save has no revision")?;
+            let triggers = triggers_of(payload)?;
+            workflows.save_script(hub, text("workflow")?, base, Some(text("script")?), triggers.as_ref())
+        }
+        Kind::CreateWorkflow => {
+            let owner = text("owner")?;
+            workflows.create(hub, text("title")?, None, Some(text("script")?), triggers_of(payload)?, Some(owner))
+        }
+        Kind::RunWorkflow => super::start_run(hub, text("workflow")?, text("request")?, None, text("input")?),
+        _ => bail!("not a workflow's action"),
     }
 }
 

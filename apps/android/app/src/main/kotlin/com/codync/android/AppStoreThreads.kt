@@ -186,6 +186,40 @@ internal suspend fun MutableStateFlow<AppState>.readOlderThreads(from: Long?, as
     }
 }
 
+/**
+ * Opens [taskId]'s thread of [bot] from a row of its chat ([open], once this phone holds it): one long past the bot's
+ * `work` is looked for among the computer's older threads first; one that is gone says so.
+ */
+internal fun AppStore.openThread(bot: Bot, taskId: String, open: () -> Unit) {
+    val now = state.value
+    if (now.withOlder(bot).work.any { it.id == taskId }) return open()
+    action("openThread") {
+        val found = if (threadKeepDays(now.hello) == null) null
+        else findOlderThread(taskId, { state.value.olderThreadsGeneration }) { before ->
+            hostQuery("olderThreads", buildJsonObject { put("botId", bot.id); before?.let { put("before", it) } })
+        }
+        if (found == null) return@action mutableState.update { it.copy(error = "That thread is no longer here") }
+        // None paged yet: stale, so the Threads list still asks for its first page.
+        mutableState.update { it.copy(olderThreads = (it.olderThreads ?: OlderThreads(stale = true)).found(found)) }
+        open()
+    }
+}
+
+/** The older thread [taskId], page by page through [query] (the host's `olderThreads`); null once none are left.
+ *  Asked from the start again when the list was dropped meanwhile ([generation]): a page from before may hold a thread that went. */
+internal suspend fun findOlderThread(taskId: String, generation: () -> Int, query: suspend (before: Long?) -> JsonElement): OlderThread? {
+    val asked = generation()
+    var before: Long? = null
+    while (true) {
+        val page = OlderThreads.decode(query(before).jsonObject)
+        if (generation() != asked) return findOlderThread(taskId, generation, query)
+        page.threads.firstOrNull { it.task.id == taskId }?.let { return it }
+        val next = page.before
+        if (!page.more || next == null || next == before) return null
+        before = next
+    }
+}
+
 /** [page] after the older threads held, unless they were dropped since it was asked under [generation]. */
 internal fun AppState.takingOlderThreads(generation: Int, page: OlderThreads): AppState =
     if (droppedOlderThreadsSince(generation)) this

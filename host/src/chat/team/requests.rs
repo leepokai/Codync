@@ -4,7 +4,6 @@ use super::{Back, BotRequest, Starting};
 use crate::LockExt;
 use crate::analytics::{self, Event};
 use anyhow::{Result, bail};
-use codync_network::Access;
 use serde_json::Map;
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
@@ -28,7 +27,8 @@ impl std::fmt::Display for Full {
 impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
-/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the sender's `limits.botRounds`.
+/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the recipient's
+/// `limits.conversationRounds` (`limit::rounds`).
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
 
@@ -112,21 +112,16 @@ impl Requests {
             .collect()
     }
 
-    /// Request `id`'s turn is about to run: what it is asked, its sender's ceiling and the chain's hops. None once it
+    /// Request `id`'s turn is about to run: what it is asked and the chain's hops. None once it
     /// ended, also when the user stopped it while it started: its turn mustn't run.
-    pub fn begin(&self, id: &str) -> Option<(String, Access, u8)> {
+    pub fn begin(&self, id: &str) -> Option<(String, u8)> {
         let (starting, asked) = self.mark_started(id)?;
         self.taken_up(id, starting, asked)
     }
 
     /// Tells the others request `id` was taken up (`starting`), then hands back what it asks, unless a Stop ended it
     /// since it was marked.
-    pub(super) fn taken_up(
-        &self,
-        id: &str,
-        starting: Starting,
-        asked: (String, Access, u8),
-    ) -> Option<(String, Access, u8)> {
+    pub(super) fn taken_up(&self, id: &str, starting: Starting, asked: (String, u8)) -> Option<(String, u8)> {
         let hub = starting.hub.clone();
         starting.apply();
         if self.is_open(id) {
@@ -138,11 +133,11 @@ impl Requests {
 
     /// Marks request `id` taken up. It stays among the open requests meanwhile, so a Stop finds and cancels it; what
     /// starting tells the others runs after this lock is let go (`Starting::apply`).
-    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, Access, u8))> {
+    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, u8))> {
         let mut state = self.0.locked();
         let (request, started) = state.open.iter_mut().find(|(r, _)| r.lifetime.request_id == id)?;
         *started = true;
-        let asked = (request.lead.clone(), request.access, request.lifetime.hops);
+        let asked = (request.lead.clone(), request.lifetime.hops);
         Some((request.lifetime.mark_started(), asked))
     }
 

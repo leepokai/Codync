@@ -11,9 +11,12 @@ public extension WorkTask {
         case work, plan
     }
 
-    /// What a tap on a plan thread's read-only line says (a phrase to look up): a plan runs only where the OS sandbox
-    /// holds its agent (`Bot.planUnavailable` says why elsewhere).
-    static let planHoldExplanation = "The OS sandbox keeps it from changing your files, and the agent works in its usual mode."
+    /// What a tap on a plan thread's read-only line says (a phrase to look up), only where the host says the OS sandbox
+    /// holds it. Nil for any other `hold` (a host before 2.64.0 also held plans without the sandbox) or none: the line
+    /// then says only that the plan is read only.
+    var planHoldExplanation: String? {
+        hold == "sandbox" ? "The OS sandbox keeps it from changing your files, and the agent works in its usual mode." : nil
+    }
 
     /// The plan a working task was started from (its row's `fromPlan`): the plan's task and the version it started from.
     struct FromPlan: Codable, Hashable, Sendable {

@@ -58,6 +58,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
@@ -197,6 +199,9 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     // Sent once the words still on their way are in the box, with what was typed.
     fun send() = if (dictation.busy) dictation.finish { latestSend() } else sendNow()
     NoticeDialog("Plan", planHeldBack != null, { planHeldBack = null }, planHeldBack)
+    // The camera card (+ → Camera) in the box's place; another chat's box never opens on it.
+    var camera by remember(draftKey) { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
     QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), edit = { store.recallQueued(it, draftKey) })
     CommandListSlot(commands, state, ::run)
@@ -204,6 +209,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         exit = fadeOut(Motion.fade()) + shrinkVertically(Motion.layoutSize)) {
         MentionList(mentions, state.bots, ::mention, Modifier.padding(horizontal = 16.dp))
     }
+    BoxOrCamera(camera, store, draftKey, { camera = false }) {
     Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
         .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
         // Each quote keeps its own bar through the transition, so a cancelled one fades out with its text.
@@ -217,7 +223,8 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         DraftFiles(files, store, draftKey)
         ComposerInput(text, placeholder, trailing, canSend, enabled = !queuing,
             marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) }, field = Modifier.focusRequester(focus).contentReceiver(receiver),
-            leading = { AddFilesButton(store, draftKey, enabled = !queuing, plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = {
+            leading = { AddFilesButton(store, draftKey, enabled = !queuing, camera = { dictation.stop(); focusManager.clearFocus(); camera = true },
+                plan = fillPlan, planHeldBack = bot.planUnavailable != null) }, accessory = {
             // A bot's own chat: a group's bots each run on their own.
             if (bot.kind != "group") Box(Modifier.weight(1f, fill = false)) { ModelChip(bot, state, store) }
             DictationButton(dictation, state, store, 34.dp, { current() }) { change -> show(change(current())) }
@@ -230,6 +237,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
                 Trailing.Send -> send()
             }
         }
+    }
     }
     }
 }
@@ -262,16 +270,21 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         QueuedMessages(queued, state, store, Modifier.padding(horizontal = 16.dp), steer, remove, edit)
         CommandListSlot(commands, state) { text.fillCommand(it.name) }
         val flash = recallFlash(state.lastRecall, draftKey) { text.setTextAndPlaceCursorAtEnd(state.drafts[draftKey]?.text.orEmpty()) }
+        var camera by remember(draftKey) { mutableStateOf(false) }
+        val focusManager = LocalFocusManager.current
+        BoxOrCamera(camera, store, draftKey, { camera = false }) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp).glass(RoundedRectangle(24.dp))
             .recallOutline(flash, 24.dp).animateContentSize(Motion.layoutSize)) {
             DraftFiles(files, store, draftKey)
             val trailing = if (working && text.text.isEmpty() && files.isEmpty()) Trailing.Stop else Trailing.Send
             ComposerInput(text, placeholder, trailing, canSend, marks = { SlashCommands.marks(it, capsuleCommands, later = true) }, agentRegistry = { agentRegistry(state, it) },
                 field = Modifier.semantics { contentDescription = placeholder }.contentReceiver(fileReceiver(store, draftKey, importing || !takesFiles)),
-                leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true) }, accessory = accessory) {
+                leading = { if (takesFiles) AddFilesButton(store, draftKey, enabled = true, camera = { focusManager.clearFocus(); camera = true }) },
+                accessory = accessory) {
                 if (trailing == Trailing.Stop) stop()
                 else send(text.text.toString()) { text.clearText() }
             }
+        }
         }
     }
 }
@@ -288,9 +301,26 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
     }
 } }
 
-/** A box's +, a light circle as the mic's capsule: photos, files, or the files the clipboard holds, added to draft [draftKey];
+/**
+ * The message box, or in its place the camera card ([camera], + → Camera), which grows out of the box's + and shrinks back
+ * into it; its photo goes to draft [draftKey].
+ */
+@Composable private fun BoxOrCamera(camera: Boolean, store: AppStore, draftKey: String, close: () -> Unit, box: @Composable () -> Unit) {
+    val corner = TransformOrigin(0f, 1f)
+    AnimatedContent(camera, transitionSpec = {
+        if (targetState) (fadeIn(Motion.fade()) + scaleIn(Motion.layout(), 0.6f, corner)) togetherWith fadeOut(Motion.fade())
+        else fadeIn(Motion.fade()) togetherWith (fadeOut(Motion.fade()) + scaleOut(Motion.layout(), 0.6f, corner))
+    }, label = "Camera") { shown ->
+        if (shown) CameraCard({ store.attachCameraPhoto(draftKey, it) }, close,
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp))
+        else box()
+    }
+}
+
+/** A box's +, a light circle as the mic's capsule: the camera ([camera]), photos, files, or the files the clipboard holds, added to draft [draftKey];
  *  then, in a bot's chat on a host with plan threads, Plan ([plan], which fills in `/plan `). */
-@Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean, plan: (() -> Unit)? = null, planHeldBack: Boolean = false) {
+@Composable private fun AddFilesButton(store: AppStore, draftKey: String, enabled: Boolean, camera: () -> Unit, plan: (() -> Unit)? = null,
+    planHeldBack: Boolean = false) {
     val clipboard = LocalClipboard.current
     val clips = LocalContext.current.getSystemService(ClipboardManager::class.java)
     val scope = rememberCoroutineScope()
@@ -301,6 +331,7 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
         store.importDraftFiles(draftKey, uris)
     }
     DropdownMenu({ buildList {
+        add(MenuItem("Camera", icon = "camera", action = camera))
         add(MenuItem("Photos", icon = "photo.on.rectangle") { photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) })
         add(MenuItem("Files", icon = "folder") { documents.launch(arrayOf("*/*")) })
         // Only the clip's description: reading the clip itself would show Android's paste notice.

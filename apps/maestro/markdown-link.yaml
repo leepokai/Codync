@@ -10,7 +10,18 @@
 appId: com.pokai.Codync.ios.dev
 tags:
   - markdown
+# The browser is stopped here, so a failed run doesn't leave it over the app, drawing, for the flows after it.
 onFlowComplete:
+  - runFlow:
+      when:
+        platform: iOS
+      commands:
+        - stopApp: com.apple.mobilesafari
+  - runFlow:
+      when:
+        platform: Android
+      commands:
+        - stopApp: com.android.chrome
   - runScript:
       file: markdown-link.js
       env:
@@ -43,7 +54,7 @@ onFlowComplete:
       platform: iOS
     commands:
       - assertVisible:
-          id: "https://codync.dev"
+          id: "https://codync\\.dev/robots\\.txt"
       - assertNotVisible:
           id: ".*report\\.md"
 # The path's label opens nothing: the chat stays.
@@ -51,21 +62,12 @@ onFlowComplete:
 - waitForAnimationToEnd
 - assertVisible: "Open report"
 - assertVisible: "Done, see the docs."
-# The web link (the end of its line) opens the browser over the app.
+# The web link (the end of its line) opens the browser over the app. It is a page of plain text: the home page's
+# animation is drawn by the CPU on a CI phone. A busy CI simulator took 40 s to bring Safari up (2026-12-16).
 - tapOn:
     text: "Done, see the docs."
     point: "80%,50%"
 - extendedWaitUntil:
     notVisible: "Open report"
-    timeout: 15000
+    timeout: 60000
 - takeScreenshot: markdown-link-web
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - stopApp: com.apple.mobilesafari
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - stopApp: com.android.chrome

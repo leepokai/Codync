@@ -36,6 +36,18 @@ impl App {
         true
     }
 
+    /// From a conversation to the chat of a bot that is one of its sides: the one it was opened from, else the first.
+    pub(super) fn leave_to_chat(&mut self) {
+        let Some(talk) = self.bot() else { return };
+        let mut here = talk.members.iter().filter(|m| self.bots.contains_key(*m));
+        let from = self.came_from.as_ref();
+        let home = here.clone().find(|m| Some(*m) == from).or_else(|| here.next()).cloned();
+        if let Some(home) = home {
+            self.came_from = None;
+            self.show_chat(&home, None);
+        }
+    }
+
     /// `I` installs and starts the host here: offered while this computer's host can't be reached, not when one
     /// answers but refuses this user's token (another user's host on the port, which a new install can't take).
     pub(in crate::tui) fn offers_install(&self) -> bool {
@@ -193,6 +205,7 @@ impl App {
                         || e.retries()
                         || e.continues()
                         || e.adds_fallback()
+                        || e.opens_sandbox()
                         || e.plan_thread().is_some() =>
                 {
                     Some((e.id.clone(), e.is_message()))
@@ -231,9 +244,20 @@ impl App {
                     self.add_fallback(&id, &e);
                 }
             }
-            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation_link).is_some() => {
-                if let Some((conversation, ..)) = picked.as_ref().and_then(Entry::conversation_link) {
+            KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.sandbox_owner(&id, e).is_some()) => {
+                if let Some(e) = picked {
+                    self.open_sandbox(&id, &e);
+                }
+            }
+            KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
+                if let Some(conversation) = picked.as_ref().and_then(Entry::conversation) {
                     self.open_conversation(conversation);
+                }
+            }
+            // `o`: the thread that asked (`↵` replies, as on any message).
+            KeyCode::Char('o') if picked.as_ref().and_then(Entry::asking_thread).is_some() => {
+                if let Some((bot, task)) = picked.as_ref().and_then(Entry::asking_thread) {
+                    self.open_thread_ask(bot, task);
                 }
             }
             KeyCode::Enter if picked.as_ref().and_then(Entry::plan_thread).is_some() => {

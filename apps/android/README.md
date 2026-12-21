@@ -24,6 +24,13 @@ build from an older version replace a newer one). The checksum-pinned
 Gradle wrapper is checked in. `versionName` follows `apps/project.yml` and
 `versionCode` is derived from it (2.24.0 → 2024000). Feature PRs do not bump product versions.
 
+A Kotlin compiler warning fails the build in every module (`allWarningsAsErrors`): fix it at
+its root rather than `@Suppress` it. Deprecations stay warnings
+(`-Xwarning-level=DEPRECATION:warning`): most arrive with an SDK or library bump, and a
+replacement can behave differently on older Android versions, so move off one only when it
+behaves the same on every supported version. Other warnings a bump brings (nullability,
+parameter names, opt-ins) fail the build and are fixed in that bump.
+
 Release builds are signed with the Google Play upload key when `codyncUploadKeystore`
 and `codyncUploadKeystorePassword` are set (`codync.local.properties` or `-P`), and stay
 unsigned otherwise. `./gradlew :app:bundleRelease` makes the bundle Play takes; releases
@@ -180,7 +187,7 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 
 | Dependency | Version | Source/license and role |
 | --- | --- | --- |
-| Gradle | 9.6.0 | [Gradle](https://gradle.org/releases/), Apache-2.0; checksum-pinned wrapper |
+| Gradle | 9.9.4 | [Gradle](https://gradle.org/releases/), Apache-2.0; checksum-pinned wrapper |
 | Android Gradle plugin | 9.4.1 | [Compatibility](https://developer.android.com/build/releases/agp-9-4-0-release-notes), Apache-2.0; SDK 36 build |
 | Kotlin and Compose compiler | 2.4.20 | [Kotlin](https://kotlinlang.org/docs/releases.html), Apache-2.0 |
 | Compose BOM | 2026.09.00 | [AndroidX](https://developer.android.com/develop/ui/compose/bom/bom-mapping), Apache-2.0; UI components |

@@ -21,10 +21,33 @@ if [ "$(uname)" = Darwin ]; then
   sampler=$!
   trap 'kill "$sampler" 2>/dev/null' EXIT
 fi
+# On a Linux runner, the biggest processes whenever memory runs low, into the job log: a runner that runs out of memory
+# is stopped with nothing in its artifacts (an agent the host started once took 11 GB within a minute).
+if [ "$(uname)" = Linux ] && [ -n "${CI:-}" ]; then
+  # sleep-ok: the sampling interval of a check that runs until the job ends.
+  while sleep 10; do
+    available=$(awk '/^MemAvailable:/ {print int($2 / 1024)}' /proc/meminfo)
+    if [ "$available" -lt 2048 ]; then
+      echo "Memory low: ${available} MB available. Biggest processes (RSS KB, pid, parent, command):"
+      ps -eo rss=,pid=,ppid=,args= --sort=-rss | awk 'NR <= 5 {print substr($0, 1, 200)}'
+    fi
+  done &
+  # Ended with the script: still running, it would hold the step open until the job times out.
+  watcher=$!
+  trap 'kill "$watcher" 2>/dev/null' EXIT
+fi
 status=0
 run --state clearing "$@" || status=1
 # Unpaired, the rest can't run: each still gets a line in the job summary, saying why.
 if tools/ci-e2e-pair.sh; then
+  # The iPhone simulator's ActivityKit deadlocks the app's main thread once the flows pile up Live Activities (every flow
+  # after that fails on "main thread busy"), and no flow looks at one: the app's own switch goes off.
+  if [ "$(uname)" = Darwin ]; then
+    app=com.pokai.Codync.ios.dev
+    data=$(xcrun simctl get_app_container booted "$app" data)
+    xcrun simctl terminate booted "$app" || true
+    xcrun simctl spawn booted defaults write "$data/Library/Preferences/$app" liveActivitiesEnabled -bool NO
+  fi
   run --state keeping "$@" || status=1
 else
   run --state keeping --not-run "pairing the phone with the host failed" "$@" || true

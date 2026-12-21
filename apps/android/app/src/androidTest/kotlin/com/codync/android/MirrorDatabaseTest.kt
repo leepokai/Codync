@@ -250,6 +250,28 @@ class MirrorDatabaseTest {
         assertEquals(600L, preview.maxOf { it.seq })
     }
 
+    @Test fun aRefreshHandsOutTheRowsItAlreadyDecodedExceptTheOnesThatChanged() {
+        mirror.receive((1L..3L).map { chat("open", it) })
+        val residency = Residency(setOf("open"))
+        val before = mirror.snapshot(residency).entries
+        mirror.apply(MirrorEvent.EntryChanged(chat("open", 2).copy(rev = 9, data = buildJsonObject { put("text", "edited") })))
+        val after = mirror.snapshot(residency).entries
+        assertTrue("an unchanged row isn't held twice", after[0] === before[0] && after[2] === before[2])
+        assertEquals("edited", after[1].text)
+        assertTrue("and stays so", mirror.snapshot(residency).entries.zip(after).all { (a, b) -> a === b })
+    }
+
+    @Test fun previewsOfALargeRosterShareOneBudgetAndEveryChatKeepsItsNewestRow() {
+        val filler = "x".repeat(60_000)
+        mirror.receive((1..80).flatMap { bot -> (1L..10L).map { seq ->
+            Entry("e-$bot-$seq", seq, "b$bot", rev = bot * 100L + seq, kind = "user", data = buildJsonObject { put("text", filler) })
+        } })
+        val rows = mirror.snapshot(Residency(emptySet())).entries
+        assertEquals("every chat shows its last message", 80, rows.filter { it.seq == 10L }.size)
+        assertTrue("held: ${rows.size} rows", rows.size < 150)
+        assertTrue("the chats that changed last keep more", rows.count { it.botId == "b80" } > 1 && rows.count { it.botId == "b1" } == 1)
+    }
+
     private fun chat(bot: String, seq: Long): Entry = Entry("e-$bot-$seq", seq, bot, rev = seq, kind = "user",
         data = buildJsonObject { put("text", "$bot-$seq"); put("clientNonce", "n-$bot-$seq") })
 

@@ -29,6 +29,7 @@ agent's stderr). The keeper uses the same filter.
 
 ## Rotation
 
-At start, a `host.log` over 10 MB is copied to `host.log.1` (replacing the older one) and emptied in place: the
-service (launchd, `codync-hostw` on Windows, the dev app) holds it open as stdout in append mode, so a rename would
-leave the host writing to the old file. A restart never wipes the evidence of what happened before it.
+At start, and every 10 minutes while the host runs (`logging::rotate_loop`), a `host.log` over 10 MB is copied to
+`host.log.1` (replacing the older one) and emptied in place: the service (launchd, `codync-hostw` on Windows, the dev
+app) holds it open as stdout in append mode, so a rename would leave the host writing to the old file. A restart never
+wipes the evidence of what happened before it.

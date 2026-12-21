@@ -83,6 +83,9 @@ pub fn observe(caller: &Caller, method: &str, b: &Value) -> Option<(Event, Map<S
     } else {
         call_event(method, b, &mut p)?
     };
+    if event == Event::AgentSetupStarted && b["step"] == "login" {
+        p.insert("loginMode".into(), serde_json::json!(crate::agent::term::LoginMode::asked(caller, b)));
+    }
     let client = if matches!(caller, Caller::Local) { "local" } else { "remote" };
     p.insert("client".into(), client.into());
     Some((event, p))
@@ -98,6 +101,13 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             p.insert("setting".into(), setting.into());
             p.insert("on".into(), on.into());
             Event::SettingChanged
+        }
+        // Reported only when it fails (`failed`). Never the audio, the text, the model or the voice.
+        "voiceTranscribe" | "voiceSpeak" => {
+            let provider = crate::voice::Provider::parse(b["provider"].as_str()?).ok()?;
+            p.insert("provider".into(), serde_json::json!(provider));
+            p.insert("kind".into(), (if method == "voiceSpeak" { "speech" } else { "transcription" }).into());
+            Event::VoiceRequestFailed
         }
         "createBot" => {
             let group = b["kind"] == "group";
@@ -444,7 +454,15 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     p.insert("dreamModels".into(), agents.into());
                 }
                 // A usage brake turned on or off, or its percent moved (Usage limits).
-                for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {
+                for (key, was) in [
+                    ("slowNearLimit", c.slow_near_limit),
+                    ("pauseNearLimit", c.pause_near_limit),
+                    // The agent's own session messaging allowed or closed again (Limits).
+                    ("agentMessaging", c.agent_messaging),
+                    // *Compact while idle* and *Keep the cache warm*, beside Summarize long chats.
+                    ("idleCompaction", c.idle_compaction),
+                    ("cacheWarming", c.cache_warming),
+                ] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
                         p.insert(key.into(), on.into());
                     }
@@ -555,7 +573,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
                 p.insert(key.into(), answer[key].clone());
             }
         }
-        Event::ConnectorSignInEnded => return None,
+        Event::ConnectorSignInEnded | Event::VoiceRequestFailed => return None,
         Event::ConnectorHealthChanged if answer["changed"] != true => return None,
         Event::ConnectorHealthChanged => {
             for key in ["state", "from", "status", "connector"] {
@@ -588,7 +606,7 @@ pub fn answered(event: Event, mut p: Map<String, Value>, answer: &Value) -> Opti
 }
 
 /// What a failed call reports: a `network*` call's failure keeps what it was (`via` or
-/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a team
+/// `action`) as `network_failed` with `stage` `action`, a registry or custom connector install as `connector_install_failed`, a connector edit, a login profile, a voice server, a voice request (`voice_request_failed`), a team
 /// change, an artifact publish and a message to a task's thread report their category and a credentials reset or a computer rename `other`, never the message; other
 /// failures report nothing.
 pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) -> Option<(Event, Map<String, Value>)> {
@@ -623,12 +641,14 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         // `empty`, `too_long`: the name it was given.
         // An artifact's `input` (no path or title), `unknown_artifact` (an id it doesn't have), `unreadable` (the HTML
         // file).
+        // A voice request's `timeout`, `unreachable`, `busy` (503 or 429), `refused` (another error).
         Event::LoginProfileChanged
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
         | Event::ThreadOptionsSet
         | Event::ThreadRenamed
         | Event::ArtifactPublished
+        | Event::VoiceRequestFailed
         | Event::TeamManaged => Some(refused(event, p, crate::analytics::category(error))),
         Event::SettingChanged if p.get("setting").and_then(Value::as_str) == Some(VOICE_SERVER) => {
             Some(refused(event, p, crate::analytics::category(error)))
@@ -678,6 +698,7 @@ fn choice(card: Option<&Value>, option: &Value) -> &'static str {
         .and_then(|o| o["kind"].as_str());
     match kind {
         Some("allow_once") => "allow_once",
+        Some("allow_conversation") => "allow_conversation",
         Some("allow_always") => "allow_always",
         Some("reject_once") => "reject_once",
         Some("reject_always") => "reject_always",

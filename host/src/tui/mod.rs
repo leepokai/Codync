@@ -49,14 +49,26 @@ fn restore(enhanced: bool) {
     let _ = terminal::disable_raw_mode();
 }
 
+/// Whether the user of this terminal sees the computer's own browser: not over SSH, nor on a Linux console without a
+/// desktop. `set` tells whether an environment variable is.
+fn has_browser(os: &str, set: impl Fn(&str) -> bool) -> bool {
+    !["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"].into_iter().any(&set)
+        && (os != "linux" || set("DISPLAY") || set("WAYLAND_DISPLAY"))
+}
+
 /// `url`: the host to attach to, when not this computer's on `port`.
 pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Result<()> {
     let on_this_computer = url.is_none();
+    // A token of its own is another computer's, whose port is forwarded here.
+    let browser_sign_in = on_this_computer
+        && token.is_none()
+        && has_browser(std::env::consts::OS, |name| std::env::var_os(name).is_some());
     let url = url.unwrap_or_else(|| format!("http://127.0.0.1:{port}"));
     let client = net::Client::new(&url, token.as_deref());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut app = app::App::new(client.clone(), tx.clone(), url);
     app.on_this_computer = on_this_computer;
+    app.browser_sign_in = browser_sign_in;
     app.port = port;
     app.open_whats_new();
     app.open_kofi();
@@ -158,4 +170,18 @@ pub async fn run(url: Option<String>, port: u16, token: Option<String>) -> Resul
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_terminal_over_ssh_or_without_a_desktop_has_no_browser_to_sign_in_with() {
+        let browser = |os: &str, env: &[&str]| super::has_browser(os, |name| env.contains(&name));
+        assert!(browser("macos", &[]) && browser("windows", &[]));
+        assert!(browser("linux", &["DISPLAY"]) && browser("linux", &["WAYLAND_DISPLAY"]));
+        assert!(!browser("linux", &[]), "a console");
+        for ssh in ["SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY"] {
+            assert!(!browser("macos", &[ssh]) && !browser("linux", &["DISPLAY", ssh]), "{ssh}");
+        }
+    }
 }

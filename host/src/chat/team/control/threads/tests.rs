@@ -133,12 +133,30 @@ async fn an_apps_thread_runs_at_its_level_after_a_restart_too_and_says_who_start
     );
     let held = |t: &str| work::ceiling_of(&hub, &hub.store.bot(t).unwrap().unwrap().config).1;
     assert!(held("thread-b") && !held("thread-a") && !held("thread-c"), "only Auto is held, and said so");
+    // Its user let apps' threads run outside the sandbox: each at the level it was given, still as an app's thread.
+    let isolate =
+        |on: bool| crate::sandbox::set(&hub, "b1", serde_json::from_value(json!({"isolateApps": on})).unwrap());
+    isolate(false).unwrap();
+    assert_eq!(
+        (access("thread-a"), access("thread-b"), access("thread-c")),
+        (Access::Ask, Access::Auto, Access::Allow)
+    );
+    assert!(!held("thread-b"));
+    let runs = |t: &str| crate::sandbox::app_thread(&hub.store, &hub.store.bot(t).unwrap().unwrap().config);
+    for thread in ["thread-a", "thread-b"] {
+        let app = runs(thread).expect("an app's thread below Allow");
+        assert_eq!((app.profile, app.own_servers), (crate::sandbox::Profile::Off, true), "{thread}");
+    }
+    assert!(runs("thread-c").is_none() && runs("thread-d").is_none(), "at Allow, and the user's own");
+    isolate(true).unwrap();
+    assert_eq!(access("thread-b"), Access::Ask, "on again: as before");
     let row = &work::wire(&hub, &bot_cfg("b1"))[0];
     assert_eq!(row["startedBy"]["label"], "App a");
     assert!(row.get("source").is_none(), "to an older app it is the user's thread");
     // Its turns are framed as the app's, and memory never takes them as the user's own words.
     let thread = hub.store.bot("thread-a").unwrap().unwrap().config;
-    let by = StartedBy { client: "a".into(), label: "App a".into(), level: Level::Ask };
+    let by =
+        StartedBy { client: "a".into(), label: "App a".into(), level: Level::Ask, from: "app:a".into(), limit: None };
     let mut data = json!({"text": "fix it"});
     by.mark(&mut data, "fix it");
     let e = hub.add_entry(&Lane::main("thread-a"), EntryKind::User, 1, &data).unwrap();
@@ -244,16 +262,26 @@ async fn a_bots_own_row_holds_writes_to_its_threads_whatever_another_bot_allows(
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
     put_task(&hub, "b1", "mine", "thread-m", Some(("f", Level::Auto)), json!({}));
     // Allow on another bot lets it in; b1's own row is Ask, below the thread's Auto.
+    // `thread_send` delivers stamped at Ask (`min`), while `thread_pending(answer)` keeps `within`.
     let rows = vec![Row::new("app:f", "b1", Level::Ask), Row::new("app:f", "b9", Level::Allow)];
     let f = Principal { scopes: vec![Scope::Threads], ..Principal::new("f", "App f", Sender::App("f".into()), rows) };
     let send = json!({"botId": "b1", "taskId": "mine", "message": "go on"});
-    assert_eq!(refused(&hub, &f, "thread_send", send).await, Code::ModeEscalationDenied);
+    let sent = call(&hub, &f, "thread_send", &send).await.expect("delivered under min");
+    let entry = hub.store.entry(sent["entryId"].as_str().expect("id")).expect("saved");
+    assert_eq!(entry.data["level"], "ask");
+    assert_eq!(entry.data["mcp"]["client"], "f");
+    assert_eq!(entry.data["mcp"]["from"], "app:f");
     let answer = json!({"botId": "b1", "taskId": "mine", "action": "answer", "requestId": "x", "option": "A"});
     assert_eq!(refused(&hub, &f, "thread_pending", answer).await, Code::ModeEscalationDenied);
+    // Read on b1 refuses `thread_send` even though b9 is Allow.
+    let read_rows = vec![Row::new("app:f", "b1", Level::Read), Row::new("app:f", "b9", Level::Allow)];
+    let f_read =
+        Principal { scopes: vec![Scope::Threads], ..Principal::new("f", "App f", Sender::App("f".into()), read_rows) };
+    assert_eq!(refused(&hub, &f_read, "thread_send", send).await, Code::CapabilityDenied);
 }
 
 #[tokio::test]
-async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
+async fn an_app_acts_only_on_threads_within_its_level_and_sends_under_min() {
     let hub = hub();
     hub.store.save_bot(&bot_cfg("b1")).unwrap();
     let all = [Scope::Threads, Scope::AllThreads];
@@ -262,12 +290,25 @@ async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
     put_task(&hub, "b1", "mine", "thread-m", Some(("a", Level::Ask)), json!({}));
     let auto = app("a", Level::Auto, &all);
     let free = json!({"botId": "b1", "taskId": "free"});
-    for tool in ["thread_steer", "thread_interrupt", "thread_send"] {
+    for tool in ["thread_steer", "thread_interrupt"] {
         let mut args = free.clone();
         args["how"] = "stop".into();
-        args["message"] = "go on".into();
         assert_eq!(refused(&hub, &auto, tool, args).await, Code::ModeEscalationDenied, "{tool}");
     }
+    // `thread_send` delivers to a freer thread stamped with the app's Auto level (`min`).
+    let mut send_free = free.clone();
+    send_free["message"] = "go on".into();
+    let sent = call(&hub, &auto, "thread_send", &send_free).await.expect("delivered under min");
+    let entry = hub.store.entry(sent["entryId"].as_str().expect("id")).expect("saved");
+    assert_eq!(entry.data["level"], "auto");
+    assert_eq!(entry.data["mcp"]["label"], "App a");
+    // If the target thread's agent is known to have no careful mode, `thread_send` refuses before delivery.
+    let thread_f = hub.store.bot("thread-f").unwrap().unwrap().config;
+    hub.ceilings.note_modes(&thread_f, None);
+    let mut blocked = free.clone();
+    blocked["message"] = "cannot hold".into();
+    assert_eq!(refused(&hub, &auto, "thread_send", blocked).await, Code::CapabilityDenied);
+    hub.ceilings.forget("thread-f");
     assert!(call(&hub, &auto, "thread_read", &free).await.is_ok(), "reading is fine");
     // So is one with no approval of its own on a bot that approves by itself.
     let free_bot = BotConfig { mode: Some("bypassPermissions".into()), ..bot_cfg("b2") };
@@ -275,10 +316,12 @@ async fn an_app_acts_only_on_threads_within_its_level_and_never_approves() {
     put_task(&hub, "b2", "inherits", "thread-i", None, json!({}));
     let inherits = json!({"botId": "b2", "taskId": "inherits", "how": "stop"});
     assert_eq!(refused(&hub, &auto, "thread_steer", inherits).await, Code::ModeEscalationDenied);
-    // And one in the agent's default mode: it runs under no ceiling, so it could act for the app above its level.
+    // Sending to one in the agent's default mode delivers stamped at Auto too.
     put_task(&hub, "b1", "default", "thread-d", None, json!({"approval": {"mode": null}}));
     let default = json!({"botId": "b1", "taskId": "default", "message": "go on"});
-    assert_eq!(refused(&hub, &auto, "thread_send", default).await, Code::ModeEscalationDenied);
+    let sent = call(&hub, &auto, "thread_send", &default).await.expect("delivered under min");
+    let entry = hub.store.entry(sent["entryId"].as_str().expect("id")).expect("saved");
+    assert_eq!(entry.data["level"], "auto");
     // Only answering writes: any other action reads, and one it doesn't know is refused.
     let odd = json!({"botId": "b1", "taskId": "mine", "action": "Answer"});
     assert_eq!(refused(&hub, &auto, "thread_pending", odd).await, Code::InvalidRequest);

@@ -20,7 +20,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { deleteTestAccount, deleteUser, listUsers, mintTicket } from './dev-account.mjs'
+import { deleteTestAccount, deleteUser, listUsers, mintTicket, thisComputer } from './dev-account.mjs'
 import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
 import { avdExists, avdName, deleteAvd, serialOf } from '../../../tools/android-emulator.mjs'
@@ -159,7 +159,7 @@ async function listAndPrune() {
     ok = (await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })) && ok
   }
   // After the prune, so the accounts of sandboxes it kept still have their folder.
-  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
+  const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { computer: thisComputer, listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
   if (flags.prune && !(ok && accounts)) {
     console.error('The cleanup is not done (see above): a sandbox is only cleaned up once its Clerk test account is deleted.')
     process.exitCode = 1
@@ -226,6 +226,13 @@ async function sandbox() {
   // --cdp: the host never reads the plan of this computer's own agent logins, so the usage a spec or flow posts
   // through Claude's status line is the only reading, whatever this machine's account has used (host/src/usage).
   if (flags.cdp) hostEnv.CODYNC_DEFAULT_LOGIN_USAGE = 'off'
+  // --cdp: the host downloads, installs and starts no real agent's registry build or install script, and notes each
+  // refusal in this file, so the spec that tried fails, named by the e2e reporter (e2e/real-agent-guard.ts,
+  // host/crates/agent/src/real_agents.rs). A new refusal starts with the sandbox's own file.
+  if (flags.cdp) {
+    hostEnv.CODYNC_REFUSE_REAL_AGENTS = join(home, 'refused-real-agents.log')
+    rmSync(hostEnv.CODYNC_REFUSE_REAL_AGENTS, { force: true })
+  }
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))

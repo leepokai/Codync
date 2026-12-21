@@ -67,10 +67,20 @@ import kotlin.math.roundToInt
     }
 }
 
+/** How tall a [ScreenHeader] is. */
+val SCREEN_HEADER_HEIGHT = 52.dp
+
 /** A full screen's top bar: leading, centered title, trailing. */
 @Composable fun ScreenHeader(leading: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit = {},
-    trailing: @Composable RowScope.() -> Unit = {}) {
-    Box(Modifier.fillMaxWidth().height(52.dp).background(Palette.background).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+    trailing: @Composable RowScope.() -> Unit = {}) = HeaderBar(Palette.background, leading, title, trailing)
+
+/** A [ScreenHeader] with no fill, floating over content that scrolls under it (a `ScrollEdge` keeps it legible). */
+@Composable fun FloatingScreenHeader(leading: @Composable RowScope.() -> Unit = {}, title: @Composable () -> Unit = {},
+    trailing: @Composable RowScope.() -> Unit = {}) = HeaderBar(Color.Transparent, leading, title, trailing)
+
+@Composable private fun HeaderBar(fill: Color, leading: @Composable RowScope.() -> Unit, title: @Composable () -> Unit,
+    trailing: @Composable RowScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().height(SCREEN_HEADER_HEIGHT).background(fill).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.semantics(mergeDescendants = true) { heading() }) { title() }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             leading()
@@ -149,8 +159,10 @@ private val TAB_DOT = 8.dp
  * `NavigationStack`: the top screen slides in from the right over the one below, which drifts
  * left and dims; the system back gesture drags it away like the iOS edge swipe.
  */
-@Composable fun <T : Any> NavStack(stack: List<T>, key: (T) -> Any, pop: () -> Unit, modifier: Modifier = Modifier,
+@Composable fun <T : Any> NavStack(pages: List<T>, key: (T) -> Any, pop: () -> Unit, modifier: Modifier = Modifier,
     content: @Composable (T) -> Unit) {
+    // Two pages under one key would take the same keyed slot and saved state, which Compose refuses.
+    val stack = onePerKey(pages, key)
     val holder = rememberSaveableStateHolder()
     var shown by remember { mutableStateOf(stack) }
     val away = remember { Animatable(0f) }
@@ -192,6 +204,13 @@ private val TAB_DOT = 8.dp
         }
     }
 }
+
+/** [pages] with one page per key: a page whose key comes again goes back to that place, as Back would return there. */
+internal fun <T> onePerKey(pages: List<T>, key: (T) -> Any): List<T> =
+    pages.fold(emptyList()) { kept, page ->
+        val at = kept.indexOfFirst { key(it) == key(page) }
+        if (at >= 0) kept.take(at) + page else kept + page
+    }
 
 /** A tappable row that dims while pressed (`Button { } .buttonStyle(.plain)`). */
 @Composable fun Modifier.plainButton(enabled: Boolean = true, role: Role = Role.Button, action: () -> Unit): Modifier {

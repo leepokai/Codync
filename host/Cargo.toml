@@ -1,6 +1,6 @@
 [package]
 name = "codync-host"
-version = "2.63.0"
+version = "2.65.0"
 edition = "2024"
 # iroh (codync-network) needs 1.91.
 rust-version = "1.91"
@@ -11,7 +11,7 @@ repository = "https://github.com/leepokai/Codync"
 
 # The agent, memory and network crates build here; memory is mirrored to its own repository (docs/design/bot-memory.md#packaging).
 [workspace]
-members = ["crates/agent", "crates/memory", "crates/network", "crates/sandbox", "tests/common"]
+members = ["crates/agent", "crates/computer", "crates/handoff-derive", "crates/memory", "crates/network", "crates/sandbox", "crates/screen-protocol", "tests/common"]
 # Patched dependencies (`[patch.crates-io]` below) build as they are, outside the workspace rules.
 exclude = ["vendor"]
 
@@ -23,8 +23,11 @@ chacha20poly1305 = "0.11.0"
 chrono = "0.4.45"
 chrono-tz = "0.10.4"
 codync-agent = { path = "crates/agent", features = ["usage"] }
+codync-computer = { path = "crates/computer" }
+codync-handoff-derive = { path = "crates/handoff-derive" }
 codync-mem = { path = "crates/memory" }
 codync-sandbox = { path = "crates/sandbox" }
+codync-screen-protocol = { path = "crates/screen-protocol" }
 # aws-lc-rs, like reqwest and tokio-tungstenite. With ring built in too (a `--workspace` build turns
 # on the crate's default), rustls has no default provider, so `main` installs one.
 codync-network = { path = "crates/network", default-features = false, features = ["tls-aws-lc-rs"] }
@@ -41,8 +44,10 @@ futures = "0.3.34"
 gethostname = "1.1.0"
 getrandom = "0.4"
 hkdf = "0.13.0"
+httparse = "1.10"
 iana-time-zone = "0.1.65"
 if-addrs = "0.15.0"
+percent-encoding = "2.3"
 portable-pty = "0.9.0"
 qrcode = { version = "0.14.1", default-features = false }
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"] }
@@ -56,6 +61,8 @@ serde_json = { version = "1.0.151", features = ["preserve_order"] }
 sha2 = "0.11.0"
 hmac = "0.13.0"
 # Already built for reqwest's URL handling; the TUI folds accents out of section names to sort them.
+# Walks a remote folder for another computer's bot (`remote_work::files`), `.gitignore` respected, as ripgrep does.
+ignore = "0.4"
 icu_normalizer = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
 shlex = "2.0.1"
 tar = "0.4.46"
@@ -94,15 +101,12 @@ core-foundation = "0.10"
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 dbus-secret-service = { version = "4.1.0", features = ["vendored"] }
-# AT-SPI, for `type_login`'s check of the focused field (`screen/focus_linux.rs`).
-atspi = { version = "0.30", default-features = false, features = ["proxies", "connection", "tokio"] }
-zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3.6.3", features = ["windows-native"] }
 windows-registry = "0.6.1"
-# UI Automation, for `type_login`'s check of the focused field (COM, which windows-sys lacks).
-windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_Threading", "Win32_UI_Accessibility"] }
+# A project's folder linked into a bot's folder without Developer Mode (agent/project_settings/links.rs).
+junction = { version = "2.1.0", default-features = false }
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_System_Threading", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_Security", "Win32_System_SystemInformation"] }
 
 [lints]

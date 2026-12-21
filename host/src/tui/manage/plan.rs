@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use super::super::app::{App, Overlay, PlanDoc, WorkTask};
 use super::super::l10n::{fill, tr};
 use super::{Reply, ThreadSheet, ctrl};
+use crate::analytics::reported::{OutsideThread, Reported};
 
 /// What `readPlan` answers: one version of the plan, and every version, newest first.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -91,7 +92,8 @@ impl App {
                 _ => None,
             })
         };
-        self.bots.get(bot)?.work.iter().find(|i| i.id == id).or_else(older)
+        let found = || self.found_threads.iter().find(|(b, t)| b == bot && t.id == id).map(|(_, t)| t);
+        self.bots.get(bot)?.work.iter().find(|i| i.id == id).or_else(older).or_else(found)
     }
 
     /// The links of the thread sheet `s` shows.
@@ -102,11 +104,54 @@ impl App {
 
     /// Opens `bot`'s task `task`'s thread over what is open: a plan a chat's notice tells of, or a heading's link.
     pub(in crate::tui) fn open_plan_thread(&mut self, bot: &str, task: &str) {
+        self.open_or_find_thread(bot, task, false);
+    }
+
+    /// Opens the thread of `task`; one past its bot's `work` is looked for among the older threads first, each time, as
+    /// the computer may have deleted it since. `asked`: from the row its question left in the chat, counted once it opens.
+    fn open_or_find_thread(&mut self, bot: &str, task: &str, asked: bool) {
+        self.found_threads.retain(|(b, t)| b != bot || t.id != task);
+        self.open_held_thread(bot, task, asked);
+    }
+
+    fn open_held_thread(&mut self, bot: &str, task: &str, asked: bool) {
         match self.task_of(bot, task).cloned() {
-            Some(task) if task.thread.is_some() => self.open_thread(bot, &task),
+            Some(task) if task.thread.is_some() => {
+                if asked {
+                    self.track(Reported::OutsideThreadOpened { kind: OutsideThread::Question });
+                }
+                self.open_thread(bot, &task);
+            }
             Some(_) => self.flash("It hasn't started yet"),
+            None if self.thread_keep_days.is_some() => self.look_for_thread(bot, task, asked, None),
             None => self.flash("That thread is no longer here"),
         }
+    }
+
+    fn look_for_thread(&self, bot: &str, task: &str, asked: bool, before: Option<i64>) {
+        let reply = Reply::FindThread { bot: bot.to_owned(), task: task.to_owned(), asked };
+        self.sheet("olderThreads", json!({"botId": bot, "before": before}), reply);
+    }
+
+    /// A page of `bot`'s older threads came: the one looked for opens, else the page before it is asked for.
+    pub(in crate::tui) fn thread_looked_for(&mut self, bot: &str, task: &str, asked: bool, page: &Value) {
+        let rows: Vec<WorkTask> =
+            page["threads"].as_array().into_iter().flatten().filter_map(WorkTask::parse).collect();
+        let before = rows.iter().filter_map(|t| t.ended_at).min();
+        if let Some(found) = rows.into_iter().find(|t| t.id == task) {
+            self.found_threads.retain(|(b, t)| b != bot || t.id != task);
+            self.found_threads.push((bot.to_owned(), found));
+            self.open_held_thread(bot, task, asked);
+        } else if page["more"] == true && before.is_some() {
+            self.look_for_thread(bot, task, asked, before);
+        } else {
+            self.flash("That thread is no longer here");
+        }
+    }
+
+    /// The thread of `bot`'s that asked, from its name in a conversation: opens it.
+    pub(in crate::tui) fn open_thread_ask(&mut self, bot: &str, task: &str) {
+        self.open_or_find_thread(bot, task, true);
     }
 
     /// `P` on a plan thread's sheet: its latest plan over it.
@@ -181,8 +226,9 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::app::{Msg, test_app};
-    use super::super::work::tests::key;
+    use super::super::super::app::{Msg, next_request, recording_host, test_app};
+    use super::super::super::net::Client;
+    use super::super::work::tests::{bot_with, key};
     use super::*;
 
     fn doc(version: i64) -> PlanDoc {
@@ -282,5 +328,29 @@ mod tests {
         app.open_plan_thread("a", "gone");
         assert_eq!(app.hint.take().map(|(text, _)| text).as_deref(), Some("That thread is no longer here"));
         assert!(app.overlays.is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_thread_past_its_bots_work_opens_from_the_older_ones() {
+        let (base, mut requests) = recording_host().await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new(&base, Some("token")), tx, String::new());
+        bot_with(&mut app, &[]);
+        app.thread_keep_days = Some(0);
+        app.open_thread_ask("a", "old");
+        assert!(app.overlays.is_empty() && app.hint.is_none(), "looked for first");
+        assert!(next_request(&mut requests).await.starts_with("POST /api/olderThreads"));
+        let row = |id: &str, at: i64| json!({"id": id, "title": id, "status": "done", "thread": format!("t-{id}"), "endedAt": at});
+        app.thread_looked_for("a", "old", true, &json!({"threads": [row("new", 200)], "more": true}));
+        assert!(app.overlays.is_empty(), "the page before comes next");
+        app.thread_looked_for("a", "old", true, &json!({"threads": [row("old", 100)], "more": false}));
+        assert!(
+            matches!(app.overlays.last(), Some(Overlay::Thread(s)) if s.task(&app).is_some_and(|t| t.title == "old"))
+        );
+        app.overlays.clear();
+        app.open_thread_ask("a", "old");
+        assert!(app.overlays.is_empty(), "asked again: it may be deleted by now");
+        app.thread_looked_for("a", "gone", true, &json!({"threads": [row("old", 100)], "more": false}));
+        assert_eq!(app.hint.take().map(|(text, _)| text).as_deref(), Some("That thread is no longer here"));
     }
 }

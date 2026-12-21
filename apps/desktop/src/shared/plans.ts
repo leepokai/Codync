@@ -45,6 +45,9 @@ export interface PlanFields {
   started?: string[]
   /** On a working thread: the plan it was started from, and the version. */
   fromPlan?: { task: string; version: number }
+  /** On a plan: the OS sandbox holds its agent, the host's word. Left out for any other `hold` (a host before 2.64.0 also
+   * held plans without it) and where the row names none: this app then says nothing of a sandbox. */
+  hold?: 'sandbox'
   /** On a plan: its start card is open (its status reads `needsYou` then). */
   startCard?: boolean
   /** On a plan: its turn ended but no work started from it yet, so it is still open, never done (the host's word). */
@@ -66,6 +69,7 @@ export function planFieldsOf(row: Record<string, unknown>): PlanFields {
     ...(doc ? { planDoc: doc } : {}),
     ...(started.length ? { started } : {}),
     ...(typeof from?.task === 'string' && typeof from.version === 'number' ? { fromPlan: { task: from.task, version: from.version } } : {}),
+    ...(row.hold === 'sandbox' ? { hold: 'sandbox' as const } : {}),
     ...(row.startCard === true ? { startCard: true } : {}),
     ...(row.planOpen === true ? { planOpen: true } : {}),
   }
@@ -82,7 +86,7 @@ export const PLAN_OPEN_LINE = 'Planning'
 /** The line under a plan thread's title. */
 export const PLAN_READ_ONLY = 'Planning · read only'
 
-/** What the read-only line explains on a click: only the OS sandbox holds a plan (a row's `hold` isn't read). */
+/** What the read-only line explains on a click, only where the host says the OS sandbox holds the plan (`hold`). */
 export const PLAN_HOLD = 'The OS sandbox keeps it from changing your files, and the agent works in its usual mode.'
 
 /** One line under a thread's title that opens another thread: a plan's working thread, or a working thread's plan. */

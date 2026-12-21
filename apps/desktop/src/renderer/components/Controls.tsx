@@ -17,9 +17,10 @@ import './controls.css'
 
 export const IconButton = IconButtonBase
 
-/** The filled call-to-action (`.primary`) or the quieter filled one (`.secondary`). */
+/** The filled call-to-action (`.primary`), the quieter filled one (`.secondary`), or words alone in the accent ink
+ * (`.link`, a text link inside a line: a failed message's Try again). */
 export function Button({ kind = 'primary', children, onClick, disabled, className, title, label }: {
-  kind?: 'primary' | 'secondary' | 'destructive'
+  kind?: 'primary' | 'secondary' | 'destructive' | 'link'
   children: ReactNode
   onClick?: () => void
   disabled?: boolean
@@ -190,13 +191,19 @@ export function ChipChoice<T extends string | number>({ label, selection, option
   )
 }
 
-/** A list of choices, one per row with a checkmark: the replacement for `.inline` pickers. */
-export function ChoiceList<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string; detail?: string | null }[]; onChange: (id: T) => void }) {
+/** A list of choices, one per row with a checkmark: the replacement for `.inline` pickers (Base UI `RadioGroup`). A
+ * `disabled` one says why in its `detail`; `label` names the group where nothing above it does. */
+export function ChoiceList<T extends string>({ label, selection, options, onChange }: {
+  label?: string
+  selection: T
+  options: { id: T; label: string; detail?: string | null; disabled?: boolean }[]
+  onChange: (id: T) => void
+}) {
   const tr = useTr()
   return (
-    <VStack gap={10}>
+    <BaseRadioGroup value={selection} onValueChange={(id: T) => onChange(id)} aria-label={label ? tr(label) : undefined} render={<VStack gap={10} />}>
       {options.map((o) => (
-        <button key={o.id} className="choice-row" onClick={() => onChange(o.id)}>
+        <BaseRadio.Root key={o.id} value={o.id} disabled={o.disabled} nativeButton render={<button />} className="choice-row">
           <VStack gap={2} className="choice-row-label">
             <Text tone="text">{tr(o.label)}</Text>
             {o.detail ? <Text size="compactSecondary" tone="secondary">{tr(o.detail)}</Text> : null}
@@ -204,9 +211,9 @@ export function ChoiceList<T extends string>({ selection, options, onChange }: {
           <span className={`check-slot${o.id === selection ? ' on' : ''}`}>
             <Icon name="checkmark" size={10} weight="semibold" />
           </span>
-        </button>
+        </BaseRadio.Root>
       ))}
-    </VStack>
+    </BaseRadioGroup>
   )
 }
 

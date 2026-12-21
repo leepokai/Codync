@@ -15,6 +15,13 @@ const check = (ok, what) => {
   }
 }
 
+// A Rust test module in its own folder under src/ is a unit test too, as `tests.rs` is: the prove check keeps it.
+const unit = RULES.find((r) => r.area === 'unit-tests').test
+for (const path of ['host/crates/memory/src/dream/tests/organize.rs', 'host/src/remote/channel/tests/accounts.rs', 'host/src/chat/group/tests.rs']) {
+  check(unit.test(path), `${path} is a unit test`)
+}
+check(!unit.test('host/src/chat/group/mod.rs'), 'a module beside its tests is not a test')
+
 const specs = ['smoke.spec.ts', 'connector-detail.spec.ts', 'connector-sign-in.spec.ts', 'thread-pr.spec.ts', 'find.spec.ts']
 const flows = [
   { name: 'welcome.yaml', tags: ['smoke', 'onboarding'] },
@@ -298,27 +305,38 @@ w = await go({ 'gate:1': { ...ready, findings: ['lost write'] }, 'gate-fix:1': r
 check(!w.calls.includes('merge') && w.r.blocked.includes('lost write'), `a real finding nobody fixed stops it, green gate or not: ${w.calls} ${w.r.blocked}`)
 w = await go({ 'gate:1': red, 'e2e:2': { ...passed, fixes: ['walk fix'] }, 'gate:3': red })
 check(w.calls.join().endsWith('e2e:2,docs,gate:3,gate-fix:3,gate:4,e2e:2,docs,gate:5,merge'), `a fix made after the walk again is walked and documented too: ${w.calls}`)
-w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate-fix:3': real('stale rings') })
-check(!w.calls.includes('merge') && /change no code/.test(w.prompts['gate-fix:3']) && w.r.blocked.includes('2 rounds') && w.r.blocked.includes('stale rings'), `two rounds of fixes, then a real defect stops it: ${w.calls} ${w.r.blocked}`)
-check(!/change no code/.test(w.prompts['gate-fix:2']), 'the second round still fixes')
+// No cap on rounds: fixes go on, one push a round, until no real finding is left.
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red, 'gate:4': red })
+check(w.calls.includes('merge') && w.r.pr.rounds === 4 && w.calls.filter((c) => c.startsWith('gate-fix')).length === 4, `four rounds of real fixes, then the merge: ${w.calls}`)
+check(w.prompts['gate-fix:4'].includes('tools/host-tests.py') && w.prompts['gate:1'].includes('tools/host-tests.py'), 'every push runs the host tests of what changed first')
+check(/once, never forced/.test(w.prompts['gate-fix:4']) && /push-guard/.test(w.prompts['gate-fix:4']) && !/change no code/.test(w.prompts['gate-fix:4']), 'every round fixes, in one push')
 w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': { ...ready, findings: ['nit'] }, 'gate-fix:3': replied })
-check(w.calls.includes('merge'), `after the last round, a finding that doesn\'t hold doesn\'t block: ${w.calls}`)
-w = await go({ 'gate:1': red, 'gate:2': red, 'gate-fix:2': real('stale rings') }, bigger, { maxRounds: 1 })
-check(/change no code/.test(w.prompts['gate-fix:2']) && !w.calls.includes('merge'), `maxRounds sets the cap: ${w.calls}`)
+check(w.calls.includes('merge'), `a finding that doesn't hold doesn't block: ${w.calls}`)
+w = await go({ 'gate:1': red, 'gate:2': red, 'gate-fix:2': real('stale rings') })
+check(!w.calls.includes('merge') && w.r.blocked.includes('stale rings'), `a real defect left unfixed stops it, in any round: ${w.r.blocked}`)
+// The final run: the slow e2e the reviews deferred start once nothing more is pushed, and only its pass merges.
+const finalDue = { ...ready, status: 'final_due' }
+w = await go({ 'gate:1': finalDue })
+check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,docs,gate:2,merge' && w.prompts['gate:2'].includes('--final') && !w.prompts['gate:1'].includes('--final'), `a settled pull request gets its final run before the merge: ${w.calls}`)
+w = await go({ 'gate:1': red, 'gate:2': finalDue })
+check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,gate-fix:1,gate:2,e2e:2,docs,gate:3,merge' && w.prompts['gate:3'].includes('--final') && !w.prompts['gate:2'].includes('--final'), `the final run waits for the review fixes, the walk again and the docs: ${w.calls}`)
+w = await go({ 'gate:1': finalDue, 'gate:2': red, 'gate:3': finalDue })
+check(w.calls.join() === 'plan,simplify,e2e:1,gate:1,docs,gate:2,gate-fix:2,gate:3,e2e:2,docs,gate:4,merge' && !w.prompts['gate:3'].includes('--final') && w.prompts['gate:4'].includes('--final'), `a red final run is fixed, goes back through the reviews, the walk again and the docs, then a new final run: ${w.calls}`)
+check(/rerun once by the gate itself/.test(w.prompts['gate:2']), 'the final wait knows the gate reruns a failed slow job once')
+w = await go({ 'gate:1': finalDue, 'gate:2': finalDue })
+check(!w.calls.includes('merge') && w.r.blocked.includes('final run did not start'), `a final run that never starts never merges: ${w.calls} ${w.r.blocked}`)
+w = await go({ 'gate:1': { ...finalDue, findings: ['nit'] }, 'gate-fix:1': replied })
+check(w.calls.join().endsWith('gate:1,gate-fix:1,docs,gate:2,merge') && w.prompts['gate:2'].includes('--final'), `nits answered on a final_due head lead to the final run: ${w.calls}`)
 const all6 = (make) => Object.fromEntries([1, 2, 3, 4, 5, 6].flatMap(make))
 w = await go(all6((n) => [[`gate:${n}`, red], [`gate-fix:${n}`, { ...replied, resolved: ['t'] }]]))
 check(w.calls.filter((c) => c.startsWith('gate-fix')).length === 2 && !w.calls.includes('merge'), `replies alone don\'t go round for ever on one commit: ${w.calls}`)
 const nitsOn = (c) => ({ ...ready, head: c.repeat(40), findings: ['nit'] })
 w = await go({ 'gate:1': { ...red, head: '1'.repeat(40) }, 'gate:2': { ...red, head: '2'.repeat(40) }, 'gate:3': nitsOn('3'), 'gate:4': nitsOn('4'), docs: { status: 'updated', files: ['docs/a.md'], why: 'x' }, 'gate-fix:3': replied, 'gate-fix:4': replied, 'gate:5': nitsOn('4'), 'gate-fix:5': replied })
 check(w.calls.includes('merge'), `nits on later commits never use up the rounds: ${w.calls}`)
-w = await go({ 'gate:1': red, 'gate:2': red, 'gate:3': red }, bigger)
-check(!w.calls.includes('merge') && w.r.blocked.includes('after the 2 rounds'), `no third round of code: ${w.r.blocked}`)
+w = await go({ 'gate:1': red })
 check(w.prompts['gate-fix:1'].includes('privateSecurity'), 'an older hole is kept out of public replies')
 w = await flow({ change: 'x', ship: true, externalPr: theirs }, bigger)
 check(w.prompts.review.includes('privateSecurity'), 'and out of the local reviewer\'s')
-let refused = false
-await go({}, bigger, { maxRounds: 0 }).catch(() => { refused = true })
-check(refused, 'maxRounds is 1 or more')
 w = await go({ 'gate:1': red, 'gate-fix:1': { ...gateFix, applied: [], unrelated: ['ios kit fails on dev too'] } })
 check(!w.calls.includes('merge') && !w.calls.includes('gate:2') && w.r.blocked.includes('outside this change'), `dev's own failure is reported, not chased: ${w.r.blocked}`)
 w = await go({ 'gate:1': { ...ready, findings: ['nit'] }, 'gate-fix:1': replied })

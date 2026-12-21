@@ -43,8 +43,9 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignInStarted(val provider: SignInProvider) : AnalyticsEvent("sign_in_started") {
         override val properties get() = mapOf("provider" to provider.json)
     }
-    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure) : AnalyticsEvent("sign_in_failed") {
-        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json)
+    /** [cause] only with [SignInFailure.Error]. */
+    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure, val cause: SignInCause? = null) : AnalyticsEvent("sign_in_failed") {
+        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
     }
     data class SignedIn(val provider: SignInProvider) : AnalyticsEvent("signed_in") {
         override val properties get() = mapOf("provider" to provider.json)
@@ -55,6 +56,10 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("error" to JsonPrimitive(error))
     }
     data object ContinuedWithoutAccount : AnalyticsEvent("continued_without_account")
+    /** Loading the chats ran out of memory: [chats] loaded deeply, [paged] whether one was paged back. */
+    data class ChatOutOfMemory(val chats: Int, val paged: Boolean) : AnalyticsEvent("chat_out_of_memory") {
+        override val properties get() = mapOf("chats" to JsonPrimitive(chats), "paged" to JsonPrimitive(paged))
+    }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
@@ -115,8 +120,16 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
         override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
     }
-    data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
-        override val properties get() = mapOf("reason" to reason.json)
+    /** [cause] only with [PairingFailure.Other]. */
+    data class PairingFailed(val reason: PairingFailure, val cause: PairingCause? = null) : AnalyticsEvent("pairing_failed") {
+        override val properties get() = mapOf("reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
+
+        companion object {
+            fun of(error: Throwable): PairingFailed {
+                val reason = PairingFailure.of(error)
+                return PairingFailed(reason, if (reason == PairingFailure.Other) PairingCause.of(error) else null)
+            }
+        }
     }
     /** Sends the computer's analytics key (`Analytics.computerTag`), never its id. */
     data class ComputerPaired(val via: PairedVia, val computerId: String) : AnalyticsEvent("computer_paired") {
@@ -220,6 +233,13 @@ internal sealed class AnalyticsEvent(val name: String) {
             mapOf("outcome" to JsonPrimitive(if (failure == null) "played" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
     }
     /**
+     * Dictation's microphone took [delayMs] to deliver its first sound while the pill already ran: what was said meanwhile
+     * was lost (iOS `dictationSoundLate`).
+     */
+    data class DictationSoundLate(val delayMs: Long) : AnalyticsEvent("dictation_sound_late") {
+        override val properties get() = mapOf("delay_ms" to JsonPrimitive(delayMs), "pill_shown" to JsonPrimitive(true))
+    }
+    /**
      * Something another app shared went to a bot (`ShareToBot`), was held for its offline computer, or failed ([error]
      * set only then): how many files, whether it had text, whether the bot came from Recent. Never names or content.
      */
@@ -236,6 +256,16 @@ internal sealed class AnalyticsEvent(val name: String) {
         AnalyticsEvent("composer_files_pasted") {
         override val properties get() = mapOf("from" to from.json, "files" to JsonPrimitive(files),
             "outcome" to JsonPrimitive(if (failure == null) "attached" else "failed")) + listOfNotNull(failure?.let { "error" to it.json })
+    }
+    /** The message box's camera card opened, + → Camera (iOS `composerCameraOpened`). */
+    data object ComposerCameraOpened : AnalyticsEvent("composer_camera_opened")
+    /**
+     * The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's category),
+     * with the lens it was on; never the photo (iOS `composerCameraClosed`).
+     */
+    data class ComposerCameraClosed(val ending: CameraEnding, val lens: CameraLens) : AnalyticsEvent("composer_camera_closed") {
+        override val properties get() = mapOf("outcome" to ending.outcome.json, "lens" to lens.json) +
+            listOfNotNull(ending.failure?.let { "error" to it.json })
     }
     /** A message box's saved draft came back without [files] of its files: their copies were gone (iOS `draftFilesRestoreFailed`). */
     data class DraftFilesRestoreFailed(val files: Int) : AnalyticsEvent("draft_files_restore_failed") {
@@ -357,7 +387,7 @@ internal enum class ComputerHeadingTarget(override val wire: String) : CatalogVa
 /** How a bot's fallbacks were put in another order (`fallback_reordered`'s `via`). */
 internal enum class ReorderVia(override val wire: String) : CatalogValue { Drag("drag"), Accessibility("accessibility") }
 /** Which row outside the thread limit was opened (`outside_thread_opened`'s `kind`). */
-internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply") }
+internal enum class OutsideThreadKind(override val wire: String) : CatalogValue { Thread("thread"), Reply("reply"), Question("question") }
 internal enum class PlanLink(override val wire: String) : CatalogValue { Working("working"), Plan("plan") }
 
 /** [AnalyticsEvent.PlanUnavailable]'s `at`: the + menu's Plan, or `/plan` picked from the list or sent bare. */
@@ -421,6 +451,24 @@ internal enum class ReviewFailure(override val wire: String) : CatalogValue {
 
 internal enum class SignInFailure(override val wire: String) : CatalogValue {
     Cancelled("cancelled"), Timeout("timeout"), Verification("verification"), Error("error")
+}
+
+/** What a sign-in that ended in [SignInFailure.Error] ran into, the same on every client (iOS `SignInCause`). */
+internal enum class SignInCause(override val wire: String) : CatalogValue {
+    NotConfigured("not_configured"), NotReady("not_ready"), Network("network"), Refused("refused"), Provider("provider"), Other("other");
+
+    companion object {
+        /**
+         * A Clerk failure: [provider] when the provider's page sent a refusal back on the redirect, [answered] when Clerk
+         * itself replied with an error; a network failure anywhere in [cause]'s chain otherwise.
+         */
+        fun of(cause: Throwable?, provider: Boolean, answered: Boolean): SignInCause = when {
+            provider -> Provider
+            cause != null && generateSequence(cause) { it.cause }.any { it is IOException } -> Network
+            answered -> Refused
+            else -> Other
+        }
+    }
 }
 
 /** [Saved]; [Refused]: the cloud or the provider turned the key down (what to fix was shown); [Failed]: anything else. */
@@ -495,6 +543,7 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
 
     companion object {
         fun of(error: Throwable): PairingFailure = when {
+            error is PairingStop -> Other
             error is PairingProblem -> when (error.kind) {
                 PairingProblem.Kind.NotPairingLink -> NotPairingLink
                 PairingProblem.Kind.OutdatedHost -> OutdatedHost
@@ -518,6 +567,25 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
         }
     }
 }
+
+/** What a pairing that failed as [PairingFailure.Other] ran into, the same on both phones (iOS `PairingCause`). */
+internal enum class PairingCause(override val wire: String) : CatalogValue {
+    NoCertificate("no_certificate"), NoDirectAddress("no_direct_address"), ShortCodeNeedsAccount("short_code_needs_account"),
+    Cloud("cloud"), Host("host"), Decode("decode"), Other("other");
+
+    companion object {
+        fun of(error: Throwable): PairingCause = when (error) {
+            is PairingStop -> error.why
+            is CloudError -> Cloud
+            is HostError -> Host
+            is kotlinx.serialization.SerializationException -> Decode
+            else -> Other
+        }
+    }
+}
+
+/** A pairing this phone stops before it reaches the computer, and why. */
+internal class PairingStop(val why: PairingCause, message: String) : IOException(message)
 
 /** A deadline or a socket timeout anywhere in the chain. */
 internal val Throwable.isTimeout: Boolean
@@ -559,6 +627,18 @@ internal enum class VoiceNoteFailure(override val wire: String) : CatalogValue {
 
 internal enum class PasteFrom(override val wire: String) : CatalogValue { Field("field"), Menu("menu") }
 internal enum class PasteFailure(override val wire: String) : CatalogValue { Unreadable("unreadable") }
+
+/** How a visit to the composer's camera card ended (`composer_camera_closed`'s `outcome`). */
+internal enum class CameraOutcome(override val wire: String) : CatalogValue {
+    Attached("attached"), Cancelled("cancelled"), Denied("denied"), Unavailable("unavailable"), Failed("failed")
+}
+/** The camera card's lens (`composer_camera_closed`'s `lens`). */
+internal enum class CameraLens(override val wire: String) : CatalogValue { Back("back"), Front("front") }
+/**
+ * Why the camera card gave no photo (`composer_camera_closed`'s `error`): the camera wouldn't start, the shot failed, it
+ * couldn't become a JPEG, or it is past the attachment limit.
+ */
+internal enum class CameraFailure(override val wire: String) : CatalogValue { Start("start"), Capture("capture"), Encode("encode"), TooLarge("too_large") }
 
 internal enum class ShareOutcome(override val wire: String) : CatalogValue { Sent("sent"), Queued("queued"), Failed("failed") }
 

@@ -13,12 +13,15 @@ use tokio::sync::mpsc;
 /// HTTP, and falls back to the older HTTP+SSE transport when the server doesn't.
 pub async fn serve_remote(connector: String, port: u16) -> Result<()> {
     let token = super::local_token();
+    let mut listing =
+        super::listed::Recorder::new(super::listed::Listed::Connector { id: connector.clone() }, port, token.trim());
     let remote = Remote::new(port, token.trim().to_owned(), connector);
     // Both transports answer through one writer: the SSE one answers from its own stream.
     let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
     let writer = tokio::spawn(async move {
         let mut out = tokio::io::stdout();
         while let Some(reply) = rx.recv().await {
+            listing.reply(&reply);
             let mut line = serde_json::to_vec(&reply)?;
             line.push(b'\n');
             out.write_all(&line).await?;

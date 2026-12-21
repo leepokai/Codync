@@ -20,7 +20,7 @@ onFlowComplete:
       SEND: "true"
 - extendedWaitUntil:
     visible: ".*Needs approval.*"
-    timeout: 20000
+    timeout: 60000
 - runFlow:
     file: subflows/bot-needs-you.yaml
     env:

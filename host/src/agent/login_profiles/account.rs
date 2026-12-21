@@ -3,6 +3,7 @@
 
 use super::{accounts_of, find_account};
 use crate::LockExt;
+use crate::agent::term::LoginMode;
 use crate::store::Store;
 use anyhow::{Context, Result, anyhow};
 use codync_agent::accounts::{Account, Agent, SignedIn};
@@ -74,11 +75,11 @@ pub(super) async fn remove(account: &Account) -> Result<()> {
 
 /// The command that signs account profile `id` in, for a setup terminal. Never an API key profile's: its
 /// variables would show in the terminal.
-pub async fn login_command(store: &Store, id: &str) -> Result<String> {
+pub async fn login_command(store: &Store, id: &str, mode: LoginMode) -> Result<String> {
     let account = find_account(store, id)?;
     let env = env(&account)?;
     let prefix = codync_agent::shell::env_prefix(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    Ok(format!("{prefix}{}", backends::login_command(&account.agent).await?))
+    Ok(format!("{prefix}{}", mode.command(&account.agent).await?))
 }
 
 /// `account`'s sign-in state (none: its check couldn't tell) and who it signs in: asked of its agent's CLI, or

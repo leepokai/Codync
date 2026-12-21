@@ -63,32 +63,18 @@ struct FallbackList: View {
     /// The chain's first agent: the threads' own with Thread settings on, else the bot's.
     private var head: AgentLogin { (threads ? draft.threadAgent?.login : nil) ?? draft.login }
 
-    /// The chain's logins but step `i`'s, its first agent's included: a new step goes on one it doesn't have first. A login
-    /// comes again on another model (the host keeps each login and model once).
-    private func taken(but i: Int) -> [AgentLogin] {
-        [head] + fallbacks.enumerated().filter { $0.offset != i }.map(\.element.login)
+    /// The chain's steps but step `i`'s, its first agent's included: a login comes again on another model (the host keeps
+    /// each login and model once).
+    private func taken(but i: Int) -> [BotFallback] {
+        let first = (threads ? draft.threadAgent : nil)
+            ?? BotFallback(backend: draft.backend, loginProfile: draft.loginProfile, model: draft.model, modelOptions: draft.modelOptions)
+        return [first] + fallbacks.enumerated().filter { $0.offset != i }.map(\.element)
     }
 
-    /// The agents a new step can use: any, a login the chain has coming again on another model.
-    private var choices: [Backend] { model.hello?.backends ?? [] }
-
-    /// The chain's own login again, for another model on it (a plan that counts each model's usage apart): + offers it
-    /// after the suggested logins. Nil for a custom command, or while the chain has that login on the agent's default
-    /// model already (the host would drop the step): another model is then picked in a new row.
-    private var again: LoginSeat? {
-        let headModel = (threads ? draft.threadAgent.map(\.model) : nil) ?? draft.model
-        let step = BotFallback(backend: head.backend, loginProfile: head.loginProfile)
-        let chain = [BotFallback(backend: head.backend, loginProfile: head.loginProfile, model: headModel, modelOptions: [:])] + fallbacks
-        guard head.backend != "custom", !chain.contains(where: step.sameStep),
-              let agent = choices.first(where: { $0.id == head.backend }) else { return nil }
-        return model.loginSeats([agent], on: head) { _ in [head.loginProfile] }.first
-    }
-
-    /// The chain's own agent's other signed-in logins: + offers them first, as Suggested.
-    private var suggested: [LoginSeat] {
-        guard let agent = model.hello?.backends.first(where: { $0.id == head.backend }) else { return [] }
-        let logins = agent.suggestedLogins(taken: taken(but: fallbacks.count))
-        return logins.isEmpty ? [] : model.loginSeats([agent], on: head) { _ in logins }
+    /// What + offers (`BotFallback.addChoices`), from the lists the rows and the head's picker load.
+    private var choices: [FallbackChoice] {
+        let chain = taken(but: fallbacks.count)
+        return BotFallback.addChoices(model.hello?.backends ?? [], head: chain[0], taken: chain) { model.models(for: $0) }
     }
 
     /// The step the chat runs on, by its login and model, so "In use" goes with it when it moves; Thread settings' threads
@@ -137,58 +123,49 @@ struct FallbackList: View {
             Text(L10n.tr(threads ? "Threads' fallbacks" : "Fallbacks")).foregroundStyle(Palette.text)
             IconButton("About fallbacks", systemImage: "info.circle") { explaining = true }
             Spacer(minLength: 8)
-            if fallbacks.count < BotFallback.limit, !choices.isEmpty {
-                if suggested.isEmpty, again == nil {
-                    IconButton("Add fallback", systemImage: "plus") { add() }
-                } else {
-                    DropdownMenu(items: { addMenu }) {
-                        Image(systemName: "plus")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(Palette.secondary)
-                            .frame(width: 36, height: 36)
-                            .contentShape(Rectangle())
-                    }
-                    .padding(.vertical, -8)
-                    .accessibilityLabel(L10n.tr("Add fallback"))
+            if !choices.isEmpty {
+                DropdownMenu(items: { addMenu }) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Palette.secondary)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
+                .padding(.vertical, -8)
+                .accessibilityLabel(L10n.tr("Add fallback"))
             }
         }
     }
 
-    /// + : the chain's own agent's other logins first, as Suggested (with why), then its own login again (another model,
-    /// open on its pickers), then another agent.
+    /// + : the chain's own agent's other logins first, as Suggested (with why), then each login on the model it would add
+    /// (one whose list hasn't come can't be picked yet).
     private var addMenu: [MenuItem] {
-        let others = choices.contains { $0.id != head.backend }
+        let chain = taken(but: fallbacks.count)
+        let suggested = choices.filter(\.suggested), others = choices.filter { !$0.suggested }
+        // Which login, only for an agent signed in more than once.
+        let named = { (step: BotFallback) in
+            let agent = model.hello?.backends.filter { $0.id == step.backend } ?? []
+            guard agent.contains(where: { $0.stepLogins.count > 1 }) else { return model.backendName(step.backend) }
+            return model.loginSeats(agent, on: step.login) { _ in [step.loginProfile] }.first?.name ?? step.backend
+        }
         let suggestions = suggested.isEmpty ? [] : [MenuItem("Suggested", icon: "sparkles", enabled: false) {}]
-            + suggested.map { seat in MenuItem(seat.name, verbatim: true) { add(seat.login) } }
+            + suggested.map { c in MenuItem(named(c.step), verbatim: true) { append(c.step, open: false) } }
             + [MenuItem("Why another login?", icon: "info.circle") { explainingLogins = true }]
-        let own = again.map { seat in
-            [MenuItem(seat.name, divider: !suggestions.isEmpty, verbatim: true) {
-                append(BotFallback(backend: seat.login.backend, loginProfile: seat.login.loginProfile))
-            }]
-        } ?? []
-        return suggestions + own + (others ? [MenuItem("Another agent", icon: "plus", divider: true) { add() }] : [])
+        return suggestions + others.enumerated().map { i, c in
+            // A login the chain has says the model it would add.
+            let detail = c.unknown ? L10n.tr("Model list not loaded")
+                : chain.contains(where: { $0.login == c.step.login })
+                ? model.models(for: c.step.login)?.models.first { $0.id == c.step.model }?.label ?? L10n.tr("Default") : nil
+            return MenuItem(named(c.step), divider: i == 0 && !suggestions.isEmpty, verbatim: true, detail: detail, enabled: !c.unknown) {
+                append(c.step, open: true)
+            }
+        }
     }
 
-    /// + : a step on the first installed agent (another than the chain's own where there is one), on a login the chain
-    /// doesn't have where it can, at the end, open on its pickers.
-    private func add() {
-        let agents = choices.filter { $0.id != head.backend }
-        guard let agent = agents.first(where: \.available) ?? choices.first(where: \.available) ?? choices.first else { return }
-        append(BotFallback.on(agent, taken: taken(but: fallbacks.count)))
-    }
-
-    /// A suggested step: the chain's own agent on another login, on the model it runs, so it picks up the same session.
-    private func add(_ login: AgentLogin) {
-        let own = threads ? draft.threadAgent : nil
-        append(BotFallback(backend: login.backend, loginProfile: login.loginProfile, model: own?.model ?? draft.model,
-                           modelOptions: own?.modelOptions ?? draft.modelOptions))
-    }
-
-    private func append(_ step: BotFallback) {
+    private func append(_ step: BotFallback, open: Bool) {
         let id = UUID()
         ids.append(id)
-        added = id
+        added = open ? id : nil
         change { $0.append(step) }
     }
 
@@ -196,11 +173,12 @@ struct FallbackList: View {
     /// the row (and its open picker) where it is.
     @ViewBuilder private var rows: some View {
         let shown = ids.count == fallbacks.count ? drag?.order ?? ids : []
+        let chain = taken(but: fallbacks.count)
         VStack(alignment: .leading, spacing: Self.spacing) {
             ForEach(Array(shown.enumerated()), id: \.element) { place, id in
                 if let i = ids.firstIndex(of: id) {
                     let held = drag?.held == id
-                    FallbackRow(fallback: step(i), number: place + 1, taken: taken(but: i), bot: bot,
+                    FallbackRow(fallback: step(i), number: place + 1, taken: chain.enumerated().filter { $0.offset != i + 1 }.map(\.element), bot: bot,
                                 inUse: running.map(fallbacks[i].sameStep) ?? false, expanded: added == id) { remove(id) }
                         // Held, the row's picker and trash are off: the finger lifting at the drop is not their tap.
                         .disabled(drag != nil)
@@ -250,17 +228,17 @@ struct FallbackList: View {
 
     /// The steps in the rows' new order.
     private func reorder(_ order: [UUID], via: AnalyticsEvent.ReorderVia) {
-        let from = order.compactMap { ids.firstIndex(of: $0) }
-        ids = order
-        change { list in list = from.map { list[$0] } }
+        guard let next = FallbackRowOrder(ids: ids, steps: fallbacks).reordered(order) else { return }
+        ids = next.ids
+        change { $0 = next.steps }
         Analytics.shared.capture(.fallbackReordered(via: via))
     }
 
     private func remove(_ id: UUID) {
-        guard let at = ids.firstIndex(of: id) else { return }
+        guard let next = FallbackRowOrder(ids: ids, steps: fallbacks).removing(id) else { return }
         added = nil
-        ids.remove(at: at)
-        change { $0.remove(at: at) }
+        ids = next.ids
+        change { $0 = next.steps }
     }
 
     /// Step `i` in the draft, for its row.
@@ -281,8 +259,8 @@ struct FallbackList: View {
 private struct FallbackRow: View {
     @Binding var fallback: BotFallback
     let number: Int
-    /// The rest of the chain's logins.
-    let taken: [AgentLogin]
+    /// The rest of the chain's steps.
+    let taken: [BotFallback]
     let bot: Bot?
     /// The bot runs on it right now.
     let inUse: Bool
@@ -294,26 +272,30 @@ private struct FallbackRow: View {
 
     var body: some View {
         let choices = model.hello?.backends ?? []
-        // Every agent's signed-in logins (one the chain has, on another model), with its own (and the one it had on an
-        // agent before).
+        // What picking a login makes of this step: its own model there, or one no other step runs on it.
+        let landing = { (login: AgentLogin) in
+            BotFallback.landing(on: login, taken: taken, models: model.models(for: login),
+                                keep: login.backend == fallback.backend ? fallback : own?.backend == login.backend ? own : nil)
+        }
+        // Every agent's signed-in logins but those whose models all run in other steps, with its own (and the one it had
+        // on an agent before).
         let agents = model.loginSeats(choices, on: fallback.login) { backend in
-            if backend.id == fallback.backend { return backend.logins(for: fallback.login) }
-            if let own, backend.id == own.backend { return backend.logins(for: own.login) }
-            return backend.stepLogins
+            let logins = backend.id == fallback.backend ? backend.logins(for: fallback.login)
+                : own.map { backend.id == $0.backend ? backend.logins(for: $0.login) : backend.stepLogins } ?? backend.stepLogins
+            return logins.filter { AgentLogin(backend: backend.id, loginProfile: $0) == fallback.login || landing(AgentLogin(backend: backend.id, loginProfile: $0)) != .used }
         }
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 10) {
                 Text(L10n.tr("\(number)")).font(.subheadline.monospacedDigit()).foregroundStyle(Palette.secondary)
                 AgentModelPicker(backend: fallback.backend, loginProfile: fallback.loginProfile, selection: $fallback.model, options: $fallback.modelOptions, agents: agents,
                                  onAgentChange: { login in
-                                     guard login.backend != fallback.backend else { return fallback.loginProfile = login.loginProfile }
-                                     guard let next = choices.first(where: { $0.id == login.backend }) else { return }
-                                     var step = BotFallback.on(next, taken: taken, own: own)
-                                     own = step == own ? nil : own ?? fallback
-                                     step.loginProfile = login.loginProfile
+                                     guard case let .step(step) = landing(login) else { return }
+                                     if login.backend != fallback.backend { own = own?.backend == login.backend ? nil : own ?? fallback }
                                      fallback = step
                                  },
-                                 expanded: expanded)
+                                 expanded: expanded,
+                                 unavailable: Set(agents.map(\.login).filter { $0 != fallback.login && landing($0) == .unknown }),
+                                 taken: Set(taken.filter { $0.login == fallback.login }.map { BotFallback.chainModel($0.model) ?? "" }))
                 if inUse {
                     Text(L10n.tr("In use"))
                         .font(.caption.weight(.medium))

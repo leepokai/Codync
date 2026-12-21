@@ -29,7 +29,8 @@ Specially designed for bot-based memory: the memory system the coding-agent bots
   (lines under `## <topic>` headings, repeats merged, detail moved into the notes, one line per topic pointing to its
   note: `Allergic to peanuts → health/allergies.md`), so memory is never full.
 - **Rules for what a bot may change.** What every change a bot or dreaming makes brings in passes deterministic
-  checks: no hidden characters, prompt-carrying links, planted instructions or secrets, and the caps. Outside a turn the user started
+  checks: no hidden characters, prompt-carrying links, planted instructions or secrets (values found with gitleaks'
+  default rules, MIT, plus a password given in prose and checksummed card and ID numbers); sizes only warn. Outside a turn the user started
   in the bot's own chat, a bot only adds lines; what the user had it forget doesn't come back unless they ask
   again. The crate keeps every version and who wrote each fact.
 
@@ -107,7 +108,8 @@ cargo add rusqlite@0.41 --features bundled
 - `compaction`: when to summarize a conversation ahead of time (early, near the limit or at a size the user picks;
   by default never, leaving it to the harness), the loop guard, the keep-list and the handoff to a fresh
   conversation.
-- `tokens`: the token estimate the caps count in (one per CJK character, one per four others).
+- `secrets`: secret detection on what memory would keep (gitleaks' rules, `src/secrets/GITLEAKS-LICENSE`).
+- `tokens`: the token estimate the recommended sizes count in (one per CJK character, one per four others).
 
 ## License
 

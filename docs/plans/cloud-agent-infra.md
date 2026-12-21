@@ -52,11 +52,11 @@ among the user's computers), and the product stages keep their order.
    the provider's desktop; check Boat's Xorg `:0`; [follow-up 4](codync-cloud.md#follow-ups-found-while-testing)); MFA
    for accounts with a cloud computer; encryption at rest where the provider has none.
 6. **Network and reachability.** Wake on every path that should reach it (devices, mailbox, webhooks, cloud
-   assistants, codync-network peers), reconnect quickly after a wake (not yet after a pause Codync didn't ask for,
-   [102 s on InstaBox](codync-cloud.md#verified-on-a-real-instabox-machine-2026-10-24-host-2240):
-   `host/src/remote/relay.rs` still waits `SILENT`, 90 s on the monotonic clock, and the wall-clock-jump reconnect
-   from [Codync Cloud's Changes](codync-cloud.md#changes) (Host, 1) is unbuilt; a sleep Codync asked for reconnects
-   through `wait_for_wake` in `host/src/remote/managed.rs`), and say plainly when a computer is asleep, waking or
+   assistants, codync-network peers), reconnect quickly after a wake (built for a pause Codync didn't ask for, once
+   [102 s on InstaBox](codync-cloud.md#verified-on-a-real-instabox-machine-2026-10-24-host-2240) and not measured there
+   again: `host/src/remote/relay/pulse.rs` sees the wall clock jump, pings the relay at once and replaces a dead
+   connection within about 20 s; a sleep Codync asked for reconnects through `wait_for_wake` in
+   `host/src/remote/managed.rs`), and say plainly when a computer is asleep, waking or
    unreachable.
 7. **Observability.** Per-operation outcomes and durations (provision, claim, wake, sleep, update, restore), failure
    categories, provider errors, a fleet view of versions; never content.

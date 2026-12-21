@@ -25,3 +25,9 @@
   word-break: break-all;
   user-select: all;
 }
+
+/* Where a row of the access rules has no button: the width of one. */
+.access-tail {
+  width: 28px;
+  flex: none;
+}

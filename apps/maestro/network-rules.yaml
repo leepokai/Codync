@@ -59,6 +59,18 @@ onFlowComplete:
 - assertVisible: "Ask: any bot on any computer → any bot here"
 - assertVisible: "Auto: any bot on any computer → any bot here"
 - assertNotVisible: "Deny: .*"
-# A computer no rule matches gets Auto: the rules' footer says so.
-- assertVisible: ".*A computer no rule matches gets Auto.*"
+# What a computer no rule matches gets is the last row; changed, it says the level it comes with.
+# iOS reads a row as one element, Android each text apart.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: "(?s).*Any computer → any bot.*Default: Auto.*Ask for every request.*"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible: "Any computer → any bot"
+      - assertVisible: "Default: Auto"
+      - assertVisible: "Ask for every request"
 - takeScreenshot: network-rules

@@ -26,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.core.Bot
 import com.codync.android.core.BotDraft
+import com.codync.android.core.Fallback
 import com.codync.android.core.GitState
 import com.codync.android.core.gitState
 import androidx.compose.ui.platform.LocalUriHandler
@@ -38,6 +39,8 @@ import com.codync.android.core.NotificationLevel
 import com.codync.android.core.login
 import com.codync.android.core.restOf
 import com.codync.android.core.ScreenState
+import com.codync.android.core.computerUseImpossible
+import com.codync.android.core.computerUseNote
 import com.codync.android.design.*
 import com.kyant.shapes.RoundedRectangle
 import kotlinx.serialization.json.contentOrNull
@@ -71,6 +74,7 @@ import androidx.compose.ui.semantics.semantics
         CardSection("Workspace", fold = "bot.workspace") {
             computerRow(state, online); placeRows(state, store, draft, change) { folders = true }
         }
+        if (bot != null) bot.sandbox?.let { BotSandboxCard(state, store, bot, it) }
         BotLimits(state, draft, change)
         ProjectAgentSettingsCard(state, store, bot)
         CardSection("Activity", fold = "bot.activity") {
@@ -162,8 +166,8 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
             agents = pickerSeats(agentBackends(state), draft.login) + LoginSeat(Login("custom"), tr("Custom command")),
             chooseAgent = { change(draft.withAgent(it)) },
             mode = draft.mode, setMode = { change(draft.copy(mode = it)) },
-            // Only where Codync summarizes the bot's chat (the host sends a choice).
-            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { change(draft.copy(compaction = it)) } },
+            // Where Codync summarizes the bot's chat (the host sends a choice) or it has a cache switch.
+            compaction = compactionControl(draft, bot, backendName(state, bot?.backend ?: draft.backend), change),
             loginProfile = draft.loginProfile, store = store, botId = bot?.id) {
                 bot?.restOf(draft.login)?.let { Text(tr(it.line(RelativeTime.clock(it.until))), style = Type.caption, color = Palette.secondary) }
                 backends(state).firstOrNull { it.text("id") == draft.backend && !it.available }?.text("installHint")?.takeIf(String::isNotBlank)?.let {
@@ -175,7 +179,7 @@ private fun CardRows.agentRows(state: AppState, store: AppStore, draft: BotDraft
     }
     // Only from a host that has fallbacks (its bots say).
     val list = draft.fallbacks ?: return
-    row { FallbackList(state, store, draft.login, list, bot, { change(draft.copy(fallbacks = it)) }) }
+    row { FallbackList(state, store, Fallback(draft.backend, model = draft.model, modelOptions = draft.modelOptions, loginProfile = draft.loginProfile), list, bot, { change(draft.copy(fallbacks = it)) }) }
     row {
         SwitchRow("Let the bot change its fallbacks", "It can set this list itself, for example when you ask it to.", draft.selfFallbacks != false,
             { change(draft.copy(selfFallbacks = it)) })
@@ -243,14 +247,10 @@ private fun CardRows.notifyRow(state: AppState, draft: BotDraft, change: (BotDra
 
 private fun CardRows.computerUseRow(state: AppState, draft: BotDraft, change: (BotDraft) -> Unit) {
     val screen = state.screen ?: return
-    row { SwitchRow("Use the computer", computerUseDetail(screen), draft.computer, { change(draft.copy(computer = it)) }) }
-}
-
-/** What turning on "Use the computer" does on this computer, or what it needs first. */
-private fun computerUseDetail(screen: ScreenState): String = when {
-    !screen.controlReady -> "Let this bot use apps. On that computer, open Codync → Settings → Computer access to set up permissions first."
-    screen.available -> "Let this bot see the screen and use the mouse and keyboard. You can watch and take over from your phone."
-    else -> "Let this bot see the screen and use the mouse and keyboard."
+    row {
+        SwitchRow("Use the computer", screen.computerUseNote(translator()), draft.computer, { change(draft.copy(computer = it)) },
+            enabled = draft.computer || !screen.computerUseImpossible)
+    }
 }
 
 // Only from a host that has it (its bots say).

@@ -13,6 +13,8 @@ use std::sync::Mutex;
 
 /// Agents whose last reading failed, so a failure is reported once, not every poll.
 static FAILING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Agents and the reasons their readings were skipped this run, so a skip is reported once, not every poll.
+static SKIPPED: Mutex<BTreeSet<(String, Stage)>> = Mutex::new(BTreeSet::new());
 
 impl App for Hub {
     fn start<'a>(
@@ -34,20 +36,26 @@ impl App for Hub {
         self.store.kv_set(&session_key(backend), id)
     }
 
-    /// For usage analytics (`usage_read_failed`): a failure once, not on every poll.
+    /// For usage analytics (`usage_read_failed`, `usage_read_skipped`): a failure or a skip once, not on every poll.
     fn report(&self, agent: &str, check: Result<(), Stage>) {
         self.report_failure(agent, agent, check);
     }
 }
 
 impl Hub {
-    /// Reports a failure under `key` (the agent, or one of its login profiles) once, as `agent`'s; whether it was
-    /// sent now.
+    /// Reports a failure under `key` (the agent, or one of its login profiles) once, as `agent`'s; whether a failure
+    /// was sent now. A reading that stopped where it was expected to ([`Stage::skipped`]: no usage command, no login it
+    /// can use) is no failure: it goes out once per run as `usage_read_skipped`.
     fn report_failure(&self, key: &str, agent: &str, check: Result<(), Stage>) -> bool {
         let Err(stage) = check else {
             FAILING.locked().remove(key);
             return false;
         };
+        if stage.skipped() {
+            FAILING.locked().remove(key);
+            self.report_skip(key, agent, stage);
+            return false;
+        }
         tracing::debug!(agent, key, ?stage, "couldn't read the agent's usage");
         let first = FAILING.locked().insert(key.to_owned());
         if first {
@@ -55,6 +63,14 @@ impl Hub {
             analytics::capture(self, Event::UsageReadFailed, properties.as_object().cloned().unwrap_or_default());
         }
         first
+    }
+
+    fn report_skip(&self, key: &str, agent: &str, reason: Stage) {
+        tracing::debug!(agent, key, ?reason, "usage reading skipped");
+        if SKIPPED.locked().insert((key.to_owned(), reason)) {
+            let properties = json!({"agent": agent, "reason": reason});
+            analytics::capture(self, Event::UsageReadSkipped, properties.as_object().cloned().unwrap_or_default());
+        }
     }
 }
 
@@ -133,5 +149,34 @@ mod tests {
         assert!(FAILING.locked().contains(&key), "and leaves the profile's");
         ProfileApp::new(&hub, profile).report(agent, Ok(()));
         assert!(!FAILING.locked().contains(&key), "the profile's reading clears its own key");
+    }
+
+    #[test]
+    fn a_session_without_the_usage_command_is_no_failure() {
+        let hub = crate::usage::services::tests::hub();
+        let (agent, profile) = ("usage-test-no-command", "one");
+        let key = codync_agent::usage::profile_key(agent, profile);
+        assert!(!hub.report_failure(&key, agent, Err(Stage::NoCommand)), "no failure is sent");
+        assert!(!FAILING.locked().contains(&key), "nor kept as failing");
+        assert!(hub.report_failure(&key, agent, Err(Stage::Timeout)), "a real failure still is");
+        assert!(!hub.report_failure(&key, agent, Err(Stage::NoCommand)), "and a skip after it isn't one");
+        assert!(!FAILING.locked().contains(&key), "it clears the failure");
+    }
+
+    #[test]
+    fn a_skipped_reading_is_reported_once_per_reason() {
+        let (agent, profile) = ("usage-test-skipped", "one");
+        let key = codync_agent::usage::profile_key(agent, profile);
+        let sent = analytics::tests::queued(|hub| {
+            for _ in 0..2 {
+                hub.report_failure(&key, agent, Err(Stage::SignedOut));
+            }
+            hub.report_failure(&key, agent, Err(Stage::NoCommand));
+        });
+        let skipped: Vec<_> = sent.iter().filter(|e| e["event"] == "usage_read_skipped").collect();
+        let reasons: Vec<_> = skipped.iter().map(|e| e["properties"]["reason"].clone()).collect();
+        assert_eq!(reasons, ["signed_out", "no_command"], "{sent:?}");
+        assert!(skipped.iter().all(|e| e["properties"]["agent"] == agent));
+        assert!(!sent.iter().any(|e| e["event"] == "usage_read_failed"), "a skip is no failure");
     }
 }

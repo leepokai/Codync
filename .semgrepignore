@@ -14,3 +14,10 @@ web/public/
 # Lockfiles: osv-scanner and the lockfile source check read them.
 package-lock.json
 Cargo.lock
+# The fixtures of our own rules (tools/semgrep/capabilities.yml): each line is written to match one, on purpose.
+tools/semgrep/capabilities.ts
+tools/semgrep/capabilities.py
+tools/semgrep/capabilities.rs
+tools/semgrep/capabilities.swift
+tools/semgrep/capabilities.kt
+tools/semgrep/capabilities.sh

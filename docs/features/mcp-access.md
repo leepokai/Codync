@@ -18,16 +18,17 @@ Every call has a principal (`clients::Principal`):
 
 | Principal | How | Default level | Reaches |
 |---|---|---|---|
-| An app the user added | its token `cdy_mcp_…` (shown once, kept only as its sha256) | the level it was given (new: Auto) | the bots and folders it was given, threads without a bot if allowed; scopes `threads`, `allThreads`, `routines`, `workflows` |
+| An app the user added | its token `cdy_mcp_…` (shown once, kept only as its sha256) | the level it was given (new: what any app gets, `app:* → *`, Auto unless the user changed it) | the bots and folders it was given, threads without a bot if allowed; scopes `threads`, `allThreads`, `routines`, `workflows` |
 | A session on this computer | `codync-host mcp network` without a token | its `session:` row, Auto | the bots its rows open; threads, routines, workflows |
 | A cloud assistant | the connector, after the account check; each assistant app (its OAuth client) is its own principal, `cloud:<sha256 of the client>`, so one never sees another's threads; the audit files them all under `cloud` | its `cloud:` row, Deny until cloud assistants are on, then Auto | the bots its rows open |
 
-Each level is a row of the computer's [access rules](codync-network.md#access-rules) (an app's is `app:<id> → *`),
+Each level is a row of the computer's [access rules](codync-network.md#access-rules) (an app's is `app:<id> → *`,
+and without one it follows `app:* → *`, Any app),
 looked up per bot: the clients give an app one level on every bot, and a cloud assistant or a session a level per
 bot. A call is let in at the most any of its rows allows, then held to the bot's own row (a thread without a bot,
 or a workflow, to the rows naming any agent: `Caller::ceiling_in`), so Allow on one bot never runs another's
 routine or a workflow. There is no computer-wide maximum.
-Every default is Auto or below, never Allow: Allow is only ever given by hand. A token lasts 30 days by default and
+Every built-in default is Auto or below, never Allow: Allow is only ever given by hand. A token lasts 30 days by default and
 at most 90, and can be renewed or revoked. Revoked or expired tokens are refused with their own code. At most 50 apps.
 Any program the user runs can act as a session on this computer, which is why its level is a setting of its own.
 
@@ -47,7 +48,7 @@ call's `accessLimit` (which can narrow it but never widen it).
 |---|---|---|
 | Read only | list, read, wait | — |
 | Ask | start threads, write to them, steer and stop them, answer choices | with every request an approval card (network ceiling Ask) |
-| Auto | the same | in the agent's own auto mode inside the OS sandbox; anything it asks for is a card (ceiling Auto). Where the sandbox can't hold it, at Ask |
+| Auto | the same | in the agent's own auto mode inside the OS sandbox; anything it asks for is a card (ceiling Auto). Where the sandbox can't hold it, at Ask; outside the sandbox on a bot whose user turned isolation off |
 | Allow | the same, plus pick the agent's mode and model options, run routines and workflows | in its bot's mode, or the mode the call picks, with no ceiling |
 
 The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
@@ -55,19 +56,31 @@ The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inb
 its row and its bots, never the session's: an app given some bots lists and writes to no other computer, session
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
-**The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](../plans/codync-sandbox.md),
+Between two apps, the user may hold or close one direction with a row `app:X → app:Y`
+([access rules](codync-network.md#access-rules)): it applies to X's threads and to X's own calls on Y's threads.
+
+A thread an app started may [ask another bot](work.md#asking-another-bot) too, with `list_bots` and `message_bot`. It asks
+as the app: the app's row for the bot it asks decides, not the one for the bot its thread is on, only this computer's
+bots are in reach, and the answer comes back to the thread, not to the app's inbox.
+
+**The sandbox.** A thread an app starts below Allow runs in the OS sandbox ([Codync sandbox](codync-sandbox.md),
 `sandbox::Profile::AppThread`): its folder (and its repository's `.git`, where its commits go) writable, what git,
-editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. Its Codync servers (`chat`,
-`memory`, `computer`, `workflows`; no connectors, `composio`, `manage`, `team` or `routines`) call the host with a
+editors and agents run later locked in it, Codync's data folder and the user's credentials hidden. It lists its chat's servers, as the fork of that chat it is
+([append-only](../architecture/prompt-format.md#append-only)): a connector or a project's server there answers with the
+listing the chat got and never runs in the sandbox. Its Codync servers call the host with a
 token of their own (`CODYNC_TOKEN`, kind `app`), which the host takes only for those servers' methods and always as
 that thread (`api::http`, `scoped`), so the thread's ceiling holds every call it makes. Where the sandbox can't hold
 it (`sandbox::unavailable_in`: no sandbox on this computer, a folder it can't hold, an agent with a `sandbox_gap`; on
 Landlock or Windows, locked folders too large to copy), an Auto thread's turns run at Ask (`work::ceiling_of`;
-`app_thread_ask_without_sandbox`), where the user approves each request.
+`app_thread_ask_without_sandbox`), where the user approves each request. The user can turn the isolation off for a bot,
+after the risk is named, in its Sandbox settings ([Codync sandbox](codync-sandbox.md#a-bots-sandbox-setting)): its app
+threads then run outside the sandbox at their level, with the same servers and token. No app can change it.
 
-A thread keeps the level it was started at, which is also the ceiling its turns run under; an app may act only on
-threads at or below its level, and every thread that isn't an app's counts as Allow. How each level is reached and
-what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
+A thread keeps the level it was started at, which is also its own ceiling. Actions that steer, stop or answer cards on
+a thread still require the thread's level to be at or below the caller's (`threads::resolve_to_act`); `thread_send`
+delivers to any visible thread under `min(caller level, recipient mode)`, stamping `data.mcp` and `data.level` and
+framing the message as `<outside_app>` (refused `cant_hold` when the recipient's agent cannot hold that ceiling). How
+each level is reached and what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools
@@ -81,7 +94,7 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
 - **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per app, and per session
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
-- **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `not_found` (also for a thread the
+- **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `cant_hold`, `not_found` (also for a thread the
   caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach), `invalid_request`, `rate_limited`, `revoked`, `expired`.
 - **Idempotency**: `thread_launch`, `thread_send`, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
@@ -148,6 +161,8 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 - Threads say **Started by <app> (MCP)** under their title (desktop, iPhone, Android) and in the terminal UI's
   thread details. The wire field is `startedBy: {label, client, level}`, absent on the
   user's own threads.
+- What an app writes to a thread is a quote that names the app and, when its turn ran below the thread's own
+  permissions, the level it was held to: [whose words a thread got](work.md#whose-words-a-thread-got).
 - The MCP access section lists the apps, each with its level, days left, renew and revoke; sessions on this
   computer and cloud assistants are on the Network page's access rules. A host before MCP access answers `unknown method`, and the section hides itself.
 - An audit log of the last 500 calls (`mcp.audit`: client, tool, outcome, code, time; never arguments) comes with

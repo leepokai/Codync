@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
         // exported, so another app could otherwise set them.
         val testing = BuildConfig.DEBUG
         if (testing) intent.getStringExtra("appLanguage")?.let(AppLanguageStore::launch)
+        if (testing) intent.getStringExtra("cameraStandIn")?.let(CameraStandIn::launch)
         WhatsNew.start(applicationContext, if (testing) intent.getStringExtra("whatsNewSeen") else null)
         // Clerk's session, not the UI's copy of it: right as sign-in and sign-out happen.
         Analytics.userId = NativeAccounts::activeUserId

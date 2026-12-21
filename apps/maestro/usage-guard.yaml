@@ -98,12 +98,12 @@ onFlowComplete:
     direction: UP
     timeout: 20000
 - assertVisible: "Limits"
-# The brakes on work without you sit below, each off: turned on, one shows the number it holds to.
+# The brakes on work without you sit below, each off: turned on, one shows the number it holds to. Their section's
+# title is checked after them: centering a row can leave it under the pinned tabs.
 - scrollUntilVisible:
     element: "Limit waiting tasks.*"
     centerElement: true
     timeout: 60000
-- assertVisible: "Work without you"
 - tapOn: "Limit waiting tasks.*"
 - assertVisible:
     id: "limit-waitingTasks"
@@ -111,21 +111,27 @@ onFlowComplete:
 - takeScreenshot: usage-guard-limits
 - tapOn: "Limit waiting tasks.*"
 - scrollUntilVisible:
-    element: "Limit messages between threads.*"
+    element: "Limit conversation rounds.*"
     centerElement: true
     timeout: 60000
-- tapOn: "Limit messages between threads.*"
+- tapOn: "Limit conversation rounds.*"
 - assertVisible:
-    id: "limit-threadMessages"
-- tapOn: "Limit messages between threads.*"
+    id: "limit-conversationRounds"
+- tapOn: "Limit conversation rounds.*"
+# Last in Work without you, for a Claude Code bot: the agent's own session messaging, off until allowed.
 - scrollUntilVisible:
-    element: "Limit bot-to-bot rounds.*"
+    element: "Allow the agent's own session messaging.*"
     centerElement: true
     timeout: 60000
-- tapOn: "Limit bot-to-bot rounds.*"
 - assertVisible:
-    id: "limit-botRounds"
-- tapOn: "Limit bot-to-bot rounds.*"
+    id: "agent-messaging"
+- takeScreenshot: usage-guard-agent-messaging
+- tapOn: "Allow the agent's own session messaging.*"
+- tapOn: "Allow the agent's own session messaging.*"
+- scrollUntilVisible:
+    element: "Work without you"
+    direction: UP
+    timeout: 20000
 - scrollUntilVisible:
     element: "Details"
     direction: UP

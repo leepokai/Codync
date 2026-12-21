@@ -1,3 +1,4 @@
+import AuthenticationServices
 import Foundation
 
 /// What the iPhone reports, each with its properties (docs/reference/analytics-events.md). Bot and
@@ -9,7 +10,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case onboardingStepViewed(OnboardingStep)
     case onboardingCompleted(via: OnboardingVia)
     case signInStarted(SignInProvider)
-    case signInFailed(SignInProvider, reason: SignInFailure)
+    /// `cause` only with `.error`.
+    case signInFailed(SignInProvider, reason: SignInFailure, cause: SignInCause? = nil)
     case signedIn(SignInProvider)
     case signedOut
     /// The signed-out computers moved into the account at sign-in: with this phone's keys, or to be scanned again.
@@ -38,7 +40,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case cloudSnapshotsDeleted(CloudDeleteOutcome, provider: String)
     /// The user removed the key to their own account with `provider` (the cloud's id for it).
     case cloudKeyRemoved(CloudRemoveOutcome, provider: String)
-    case pairingFailed(PairingFailure)
+    /// `cause` only with `.other`.
+    case pairingFailed(PairingFailure, cause: PairingCause? = nil)
     case computerPaired(via: PairVia, computer: ComputerID)
     case accessRequested
     case accessRequestFailed(AccessFailure)
@@ -111,6 +114,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
     case voiceNotePlayed(VoiceNoteFailure?)
+    /// Dictation's microphone took this long (ms) to deliver its first sound while the pill already ran: what was said
+    /// meanwhile was lost.
+    case dictationSoundLate(Int)
     /// A shared PDF or text file shown in the app, or why it couldn't be (`nil`: it opened); never which file.
     case filePreviewOpened(SharedFile.Preview, PreviewFailure?)
     /// Find in a conversation opened.
@@ -151,6 +157,11 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// Files pasted into a message box, from its field's own Paste or its + menu: how many attached, or that none
     /// could be read; never names or content.
     case composerFilesPasted(PasteFrom, files: Int, failure: PasteFailure? = nil)
+    /// The message box's camera card opened (+ → Camera).
+    case composerCameraOpened
+    /// The camera card closed: a photo attached, cancelled, or why it took none (access off, no camera, a failure's
+    /// category), with the lens it was on. Never the photo.
+    case composerCameraClosed(CameraOutcome, lens: CameraLens)
     /// A message box's saved draft came back without `files` of its files: their kept copies were gone or unreadable.
     case draftFilesRestoreFailed(files: Int)
 
@@ -160,6 +171,21 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum OnboardingVia: String, Sendable { case paired, account, cloud, skipped }
     public enum SignInProvider: String, Sendable { case apple, google, github }
     public enum SignInFailure: String, Sendable { case cancelled, verification, error }
+
+    /// What a sign-in that ended in `.error` ran into, the same on every client: the app adds `.refused` for Clerk's
+    /// own errors, which this package can't see.
+    public enum SignInCause: String, Sendable {
+        case notConfigured = "not_configured", notReady = "not_ready", network, refused, provider, other
+
+        public init(_ error: any Error) {
+            switch error {
+            case is URLError: self = .network
+            // Not the user closing it (`canceled`, `canceledLogin`): that is `cancelled`, decided before this.
+            case is ASAuthorizationError, is ASWebAuthenticationSessionError: self = .provider
+            default: self = .other
+            }
+        }
+    }
     public enum MovedKeys: String, Sendable { case moved, rescan }
     public enum PairVia: String, Sendable { case qr, link, account }
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
@@ -173,7 +199,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum PromptSource: String, Sendable { case settings, widgets }
     public enum IconBadgeFailure: String, Sendable { case notAllowed = "not_allowed", other }
     public enum SetupTerminalAction: String, Sendable { case copyLink = "copy_link", paste }
-    public enum SetupTerminalFailure: String, Sendable { case start, reconnect, gone, input }
+    /// `start`: it didn't start and the computer didn't answer; `refused`: the computer refused the start; `outdatedHost`:
+    /// the computer's Codync is too old for it.
+    public enum SetupTerminalFailure: String, Sendable { case start, refused, outdatedHost = "outdated_host", reconnect, gone, input }
     public enum Setting: String, Sendable { case push, liveActivities = "live_activities", iconBadge = "icon_badge" }
     public enum ListName: String, Sendable { case bots, threads }
     /// Why the Threads list moved on open (`threadListMovedOnOpen`).
@@ -251,7 +279,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         }
     }
     public enum ComputerHeadingTarget: String, Sendable { case fold, workflows, extensions, reconnect }
-    public enum OutsideThread: String, Sendable { case thread, reply }
+    public enum OutsideThread: String, Sendable { case thread, reply, question }
     public enum PlanLink: String, Sendable { case working, plan }
     /// `menu`: the + menu's Plan; `command`: `/plan` picked from the list, or sent bare.
     public enum PlanUnavailableAt: String, Sendable { case menu, command }
@@ -373,11 +401,48 @@ public enum AnalyticsEvent: Equatable, Sendable {
                 case .unreachable, .computerOffline, .computerWaking: .unreachable
                 case .http: .other
                 }
-            case let url as URLError where url.code == .timedOut: self = .timeout
+            case let url as URLError: self = url.code == .timedOut ? .timeout : .unreachable
             case is CancellationError: return nil
             default: self = .other
             }
         }
+    }
+
+    /// What a pairing that failed as `.other` ran into, the same on both phones.
+    public enum PairingCause: String, Sendable {
+        /// Signed in, with no certificate from the account and none kept that's still valid (offline).
+        case noCertificate = "no_certificate"
+        /// Signed out, and the computer shows no Wi-Fi or Tailscale address.
+        case noDirectAddress = "no_direct_address"
+        case shortCodeNeedsAccount = "short_code_needs_account"
+        /// The Codync cloud turned it down (a short code that's spent, an account it couldn't confirm).
+        case cloud
+        /// The computer answered with another HTTP status.
+        case host
+        /// An answer that couldn't be read.
+        case decode
+        case other
+
+        public init(_ error: any Error) {
+            switch error {
+            case let cloud as CloudError:
+                self = switch cloud.code {
+                case "noCertificate": .noCertificate
+                case "noDirectAddress": .noDirectAddress
+                case "signInForShortCode": .shortCodeNeedsAccount
+                default: .cloud
+                }
+            case HostError.http: self = .host
+            case is DecodingError: self = .decode
+            default: self = .other
+            }
+        }
+    }
+
+    /// `pairing_failed` for `error`, with its cause when it's `.other`; nil when pairing was called off.
+    public static func pairingFailure(_ error: any Error) -> AnalyticsEvent? {
+        guard let reason = PairingFailure(error) else { return nil }
+        return .pairingFailed(reason, cause: reason == .other ? PairingCause(error) : nil)
     }
 
     var name: String {
@@ -440,6 +505,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .whatsNewShown: "whats_new_shown"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
+        case .dictationSoundLate: "dictation_sound_late"
         case .filePreviewOpened: "file_preview_opened"
         case .conversationFindOpened: "conversation_find_opened"
         case .conversationFindSearched: "conversation_find_searched"
@@ -458,6 +524,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .memoryBothOnAnswered: "memory_both_on_answered"
         case .shareSent: "share_sent"
         case .composerFilesPasted: "composer_files_pasted"
+        case .composerCameraOpened: "composer_camera_opened"
+        case .composerCameraClosed: "composer_camera_closed"
         case .draftFilesRestoreFailed: "draft_files_restore_failed"
         }
     }
@@ -472,10 +540,13 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .onboardingStepViewed(step): return ["step": .string(step.rawValue)]
         case let .onboardingCompleted(via): return ["via": .string(via.rawValue)]
         case let .signInStarted(provider), let .signedIn(provider): return ["provider": .string(provider.rawValue)]
-        case let .signInFailed(provider, reason): return ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
+        case let .signInFailed(provider, reason, cause):
+            var p: [String: Analytics.Value] = ["provider": .string(provider.rawValue), "reason": .string(reason.rawValue)]
+            p["cause"] = cause.map { .string($0.rawValue) }
+            return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
-             .detailsPageOutOfView: return [:]
+             .detailsPageOutOfView, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
@@ -515,7 +586,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .cloudKeyRemoved(outcome, provider): return ["outcome": .string(outcome.rawValue), "provider": .string(provider)]
         case let .signedOutPairingsMoved(computers, keys): return ["computers": .int(computers), "keys": .string(keys.rawValue)]
-        case let .pairingFailed(reason): return ["reason": .string(reason.rawValue)]
+        case let .pairingFailed(reason, cause):
+            var p: [String: Analytics.Value] = ["reason": .string(reason.rawValue)]
+            p["cause"] = cause.map { .string($0.rawValue) }
+            return p
         case let .channelVersionRefused(needs): return ["needs": .string(needs.rawValue)]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]
@@ -547,6 +621,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             return ["prompts": .int(prompts), "policy": .string("v2")]
         case .reviewLinkOpened: return ["source": .string("settings")]
         case let .devServerAction(use): return ["action": .string(use.rawValue)]
+        case let .dictationSoundLate(delay): return ["delay_ms": .int(delay), "pill_shown": .bool(true)]
         case let .voiceNotePlayed(failure):
             guard let failure else { return ["outcome": .string("played")] }
             return ["outcome": .string("failed"), "error": .string(failure.rawValue)]
@@ -561,6 +636,10 @@ public enum AnalyticsEvent: Equatable, Sendable {
             var p: [String: Analytics.Value] = ["from": .string(from.rawValue), "files": .int(files),
                                                 "outcome": .string(failure == nil ? "attached" : "failed")]
             p["error"] = failure.map { .string($0.rawValue) }
+            return p
+        case let .composerCameraClosed(outcome, lens):
+            var p: [String: Analytics.Value] = ["outcome": .string(outcome.name), "lens": .string(lens.rawValue)]
+            p["error"] = outcome.failure.map { .string($0.rawValue) }
             return p
         case let .shareSent(share):
             var p: [String: Analytics.Value] = ["outcome": .string(share.outcome.rawValue), "files": .int(share.files),

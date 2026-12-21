@@ -62,8 +62,8 @@ import Observation
             do throws(ShareDelivery.Failure) {
                 let outcome = try await ShareDelivery.deliver(text, files: files, pasted: pasted, nonce: nonce, to: recipient,
                                                               in: context) { sent in
-                    Task { @MainActor [weak self] in
-                        guard let self, case .sending = self.phase else { return }
+                    Task { @MainActor in
+                        guard case .sending = self.phase else { return }
                         self.phase = .sending(sent: sent, total: total)
                     }
                 }

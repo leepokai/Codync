@@ -18,7 +18,7 @@ impl App {
             self.flash("A group chat can't be rewound");
             return;
         }
-        if entry.kind != Kind::User || entry.data["from"] == "host" || entry.data["removed"] == true {
+        if entry.kind != Kind::User || entry.told() || entry.data["removed"] == true {
             self.flash("Only your own messages can be rewound to");
             return;
         }

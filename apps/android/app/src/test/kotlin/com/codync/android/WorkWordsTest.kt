@@ -124,6 +124,7 @@ class WorkWordsTest {
         assertEquals("In the background", line(ThreadPhase.Background))
         assertEquals("Waiting for the chat's answer", line(ThreadPhase.Awaiting, ThreadAwaiting.Chat))
         assertEquals("Waiting for another thread", line(ThreadPhase.Awaiting, ThreadAwaiting.Thread))
+        assertEquals("Waiting for another bot", line(ThreadPhase.Awaiting, ThreadAwaiting.Bot))
         assertEquals("Waiting to resend", line(ThreadPhase.Awaiting, ThreadAwaiting.Resend))
         assertEquals("Writing its report", line(ThreadPhase.Settling))
         assertEquals("a turn's activity says more", "Thinking…", line(ThreadPhase.Turn))
@@ -246,7 +247,7 @@ class WorkWordsTest {
     }
 
     @Test fun `add a fallback opens the bot's Settings, where its agent is`() {
-        assertEquals(DetailsRequest(DetailsTab.Settings, botId = "b"), DetailsRequest.fallbacks("b"))
+        assertEquals(DetailsRequest(DetailsTab.Settings, botId = "b"), DetailsRequest.settings("b"))
         // The title and the capsule open what the bot does.
         assertEquals(DetailsTab.Details, DetailsRequest().tab)
     }

@@ -45,7 +45,7 @@ internal fun CardRows.threadSettingsRow(state: AppState, store: AppStore, draft:
                         // Only where Codync summarizes the bot's chat; the sizes are its agent's.
                         shown.threadCompactionShown?.let { c -> CompactionControl(c, bot) { edit(draft.copy(threadCompaction = it)) } })
                     AgentStepRow("Threads' agent", state, store, agent, bot, { edit(draft.copy(threadAgent = it)) }, run) { edit(draft.withThreadAgent(it)) }
-                    FallbackList(state, store, agent.login, shown.threadFallbacks.orEmpty(), bot, { edit(draft.copy(threadFallbacks = it)) }, threads = true)
+                    FallbackList(state, store, agent, shown.threadFallbacks.orEmpty(), bot, { edit(draft.copy(threadFallbacks = it)) }, threads = true)
                 }
             }
         }

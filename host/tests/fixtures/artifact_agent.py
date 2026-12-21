@@ -48,6 +48,42 @@ def prompt(message):
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')
             results.append(call('publish_artifact', {'path':'report.html', 'title':'Weekly report'}))
             results.append(call('publish_artifact', {'path':'report.html'}))
+        elif 'tall-artifact' in text:
+            stripes = ''.join(f'<p style="background:hsl({i * 37 % 360} 80% 60%);padding:24px;margin:0">Row {i}</p>' for i in range(40))
+            (cwd / 'tall.html').write_text(f'<!doctype html><html><body style="margin:0;background:#eee"><h1 style="margin:0">Tall report</h1>{stripes}</body></html>')
+            results.append(call('publish_artifact', {'path':'tall.html', 'title':'Tall report'}))
+        elif 'sticky-artifact' in text:
+            # A page with its own bar stuck to the top, and one stuck inside a box that scrolls on its own.
+            rows = ''.join(f'<p style="padding:20px;margin:0">Line {i}</p>' for i in range(40))
+            (cwd / 'sticky.html').write_text('<!doctype html><html><body style="margin:0;min-height:100vh">'
+                '<nav id="bar" style="position:sticky;top:0;background:#203060;color:white;padding:14px">Sticky bar</nav>'
+                '<div style="height:120px;overflow:auto"><div id="inner" style="position:sticky;top:0">Inner bar</div>'
+                '<p style="height:400px">Inner</p></div>' + rows + '</body></html>')
+            results.append(call('publish_artifact', {'path':'sticky.html', 'title':'Sticky report'}))
+        elif 'layout-artifact' in text:
+            # A comment before the doctype, a page sized to the window with its own scroller and a bottom bar, a fixed bar
+            # held by a transformed box, and one whose top a class changes.
+            (cwd / 'layout.html').write_text('<!-- layout -->\n<!doctype html><html><head><style>'
+                'html,body{height:100%;margin:0;overflow:hidden}body{display:flex;flex-direction:column}'
+                'main{flex:1;overflow:auto}#pin{position:fixed;top:0;right:0}#pin.low{top:48px}</style></head><body>'
+                '<section id="held" style="transform:translateZ(0);height:80px"><div id="held-bar" style="position:fixed;top:0">Held bar</div></section>'
+                '<main><p style="height:2000px">Layout report</p></main><div id="pin">Pin</div>'
+                '<footer id="footer" style="height:40px">Bottom</footer></body></html>')
+            results.append(call('publish_artifact', {'path':'layout.html', 'title':'Layout report'}))
+        elif 'absolute-artifact' in text:
+            # A full-page element placed from the window with no positioned ancestor, a bar in it, and a skip link above the top.
+            (cwd / 'absolute.html').write_text('<!doctype html><html><body>'
+                '<a id="skip" href="#page" style="position:absolute;top:-40px">Skip</a>'
+                '<main id="page" style="position:absolute;inset:0;overflow:auto"><button id="first" style="position:absolute;top:0">First control</button>'
+                '<p style="height:2000px">Absolute report</p></main></body></html>')
+            results.append(call('publish_artifact', {'path':'absolute.html', 'title':'Absolute report'}))
+        elif 'bottom-artifact' in text:
+            # A button at the very end of a long page, and one the page pins to the bottom of its window.
+            click = 'onclick="this.textContent=\'Clicked\'"'
+            (cwd / 'bottom.html').write_text('<!doctype html><html><head><style>'
+                'body{margin:0}p{height:1600px;margin:0}button{width:50%;height:40px}#pinned{position:fixed;bottom:0;right:0}</style></head><body>'
+                f'<p>Bottom report</p><button id="last" {click}>Last button</button><button id="pinned" {click}>Pinned button</button></body></html>')
+            results.append(call('publish_artifact', {'path':'bottom.html', 'title':'Bottom report'}))
         elif 'quiet-new' in text:
             (cwd / 'report.html').write_text('<h1>Weekly report</h1>')
             results.append(call('publish_artifact', {'path':'report.html', 'title':'Weekly report', 'notify':False}))

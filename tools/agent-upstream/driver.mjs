@@ -6,6 +6,8 @@ import { textOf } from "./model.mjs";
 // sleep-ok: the interval of the deadline polls below and in check.mjs, and the one window `stop-queued` checks nothing runs in.
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const TURN_TIMEOUT_SECONDS = 180;
+// An agent's first turn in a check also downloads its registry build (OpenCode's is 118 MB), at GitHub's speed that day.
+const INSTALL_TIMEOUT_SECONDS = 900;
 // A Stop ends a turn within this, the agent's own process included: past it the host's 15 s CANCEL_GRACE kill is what
 // ended the turn, so the agent ignored or lost the cancel.
 export const STOP_LIMIT_SECONDS = 8;
@@ -19,7 +21,7 @@ export function completed(answer, entries = []) {
 
 /** The tools for `backend`'s host: `request` calls it (path, fetch init), `send` runs `codync-host send` on it (args,
  * callback), `asked` holds every request's mark and model the mock saw. */
-export function driver({ request, send, asked, backend, mode, home }) {
+export function driver({ request, send, asked, backend, mode, home, model }) {
   const api = async (method, body = {}) => {
     const response = await request(`/api/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const text = await response.text();
@@ -30,6 +32,8 @@ export function driver({ request, send, asked, backend, mode, home }) {
     api,
     backend,
     home,
+    /** A real agent's pinned model (accepted.json `model`). */
+    model,
     sleep,
     /** Waits until the agent has begun its answer: an agent entry of the bot is in the chat. */
     streaming: (botId) => t.until(async () => (await t.history(botId)).some((e) => e.kind === "agent"), "the answer to stream", 100),
@@ -39,10 +43,10 @@ export function driver({ request, send, asked, backend, mode, home }) {
     /** Whether a request of `mark`'s turn reached the model. */
     asked: (mark) => asked.some((r) => r.mark === mark),
     requests: (mark) => asked.filter((r) => r.mark === mark),
-    /** Waits until `check` holds, polling every `every` ms, for at most a minute. */
-    async until(check, what, every = 500) {
+    /** Waits until `check` holds, polling every `every` ms, for at most `seconds`. */
+    async until(check, what, every = 500, seconds = 60) {
       // sleep-ok: the poll interval of a loop that ends on `check` or its deadline.
-      for (const end = Date.now() + 60_000; Date.now() < end; await sleep(every)) if (await check()) return;
+      for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(every)) if (await check()) return;
       throw new Error(`timed out waiting for ${what}`);
     },
     /** Waits until the user message holding `text` is in the chat. */
@@ -51,13 +55,18 @@ export function driver({ request, send, asked, backend, mode, home }) {
     /** Waits until the entry `entryId` has `status`. */
     entryStatus: (botId, entryId, status, what) => t.until(async () => (await t.history(botId)).find((e) => e.id === entryId)?.data.status === status, what),
     /** `text` sent with `codync-host send --wait`: `done` is its JSON answer once the turn ends, `endedAt` when that was. */
-    send(botId, text) {
+    send(botId, text, timeout = TURN_TIMEOUT_SECONDS) {
       const done = new Promise((resolve) => {
-        send(["--bot", botId, "--wait", "--timeout", String(TURN_TIMEOUT_SECONDS), "--json", text], (stdout) =>
+        send(["--bot", botId, "--wait", "--timeout", String(timeout), "--json", text], (stdout) =>
           resolve({ ...JSON.parse(stdout || "{}"), endedAt: Date.now() }),
         );
       });
       return { done };
+    },
+    /** Has the agent downloaded and answering, so no scenario's time limit counts its download. */
+    async installed() {
+      const answer = await t.send((await t.bot()).id, "CODYNC-WARM: hello", INSTALL_TIMEOUT_SECONDS).done;
+      if (answer.status !== "completed") throw new Error(`${backend} didn't answer its first message: ${answer.status} ${answer.error ?? ""}`);
     },
     /** Waits until the bot works on nothing. */
     idle: (botId) => t.until(async () => (await t.state(botId))?.status === "idle", "the bot to be idle"),

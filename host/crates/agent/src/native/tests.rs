@@ -1,5 +1,6 @@
 //! The readers on lines the real CLIs wrote (`fixtures/`, recorded against a scripted model server: Claude Code
-//! 2.1.337 running `Bash` after a permission request, Codex 0.174.0 running a command).
+//! 2.1.337 running `Bash` after a permission request, Claude Code 2.1.345 running `/compact` (cut from a real run),
+//! Codex 0.174.0 running a command).
 
 use super::*;
 use crate::events::{ToolContent, TurnEnd, TurnOutcome};
@@ -188,6 +189,40 @@ fn claude_compaction_starts_and_ends_under_one_id() {
     assert!(matches!(&end[..], [Event::Compaction(c)] if c.id == "claude-1" && c.done));
 }
 
+/// A model call that sent `context` tokens, then the end of its turn; the turn's reported context use.
+fn claude_turn_use(reader: &mut claude::Reader, context: Option<u64>) -> Option<u64> {
+    if let Some(context) = context {
+        reader.read(json!({"type": "stream_event", "event": {"type": "message_start", "message": {"usage":
+            {"input_tokens": 3, "cache_read_input_tokens": context - 3, "cache_creation_input_tokens": 0}}}}));
+    }
+    let end = reader.read(json!({"type": "result", "subtype": "success", "is_error": false,
+        "modelUsage": {"claude-opus-5-5": {"contextWindow": 1_000_000}}}));
+    end.events.into_iter().find_map(|e| match e {
+        Event::Usage(usage) => Some(usage.used),
+        _ => None,
+    })?
+}
+
+#[test]
+fn a_claude_compaction_turn_does_not_report_the_context_from_before_it() {
+    let mut reader = claude::Reader::new();
+    assert_eq!(claude_turn_use(&mut reader, Some(200_974)), Some(200_974));
+    for line in lines(include_str!("fixtures/claude-2.1.345-compact.jsonl")).filter(|l| l["type"] != "result") {
+        reader.read(line);
+    }
+    assert_eq!(claude_turn_use(&mut reader, None), None, "no model call has measured the summarized context yet");
+    assert_eq!(claude_turn_use(&mut reader, Some(59_000)), Some(59_000), "the next turn's does");
+}
+
+#[test]
+fn a_failed_claude_compaction_still_reports_the_context_it_left() {
+    let mut reader = claude::Reader::new();
+    claude_turn_use(&mut reader, Some(200_974));
+    reader.read(json!({"type": "system", "subtype": "status", "status": "compacting"}));
+    reader.read(json!({"type": "system", "subtype": "status", "status": null, "compact_result": "failed"}));
+    assert_eq!(claude_turn_use(&mut reader, None), Some(200_974));
+}
+
 #[test]
 fn a_failed_claude_result_carries_its_errors() {
     let mut reader = claude::Reader::new();
@@ -366,6 +401,45 @@ fn claudes_compaction_summary_finishes_the_compaction_instead_of_reading_as_the_
     assert!(
         matches!(&events[..], [Event::Compaction(c)] if c.done && c.summary.as_deref().is_some_and(|s| s.starts_with("This session"))),
         "{events:?}"
+    );
+}
+
+/// The summary a boundary names finishes the compaction, even without `isCompactSummary`.
+#[test]
+fn claudes_streamed_summary_named_by_the_boundary_finishes_the_compaction() {
+    let events = claude_events(lines(include_str!("fixtures/claude-2.1.345-compact.jsonl")));
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        matches!(&summaries[..], [s] if s.starts_with("This session is being continued") && s.contains("Summary:")),
+        "{events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::UserText { text } if text.starts_with("This session"))),
+        "the summary isn't the user's words: {events:?}"
+    );
+}
+
+/// A boundary that keeps no messages names no anchor: the summary is the synthetic user line that follows it.
+#[test]
+fn claudes_summary_after_a_boundary_without_an_anchor_finishes_the_compaction() {
+    let events = claude_events(lines(include_str!("fixtures/claude-2.1.345-compact-no-anchor.jsonl")));
+    let summaries: Vec<&str> = events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Compaction(c) if c.done => c.summary.as_deref(),
+            _ => None,
+        })
+        .collect();
+    assert!(matches!(&summaries[..], [s] if s.contains("Summary:")), "{events:?}");
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::UserText { text } if text.starts_with("This session"))),
+        "the summary isn't the user's words: {events:?}"
     );
 }
 

@@ -26,24 +26,35 @@ struct AgentModelPicker: View {
     var botId: String?
     /// When the bot's chat is summarized, where Codync can do it (the bot's own agent only).
     var compaction: Binding<CompactionThreshold>?
+    /// The bot's own settings, for its cache switches in the summarizing menu (`CacheSwitch`; the bot's own agent only).
+    var botSettings: Binding<BotDraft>?
     /// Starts open on its choices (a fallback just added).
     var expanded = false
+    /// Logins listed but not to be picked now: their model list hasn't come, and their default model runs elsewhere.
+    var unavailable: Set<AgentLogin> = []
+    /// Models not to be picked ("" the agent's default): the chain's other steps run them on this login.
+    var taken: Set<String> = []
     private enum Stage { case closed, agents, models, settings }
     /// A row of the agent or model list.
     private struct Choice: Identifiable {
         let id: String
         let name: String
         let on: Bool
+        var note: String?
+        /// The provider named above it.
+        var heading: String?
         let pick: () -> Void
     }
     @State private var stage = Stage.closed
     @State private var query = ""
+    /// Local text for the custom-model field so typing through a blocked value doesn't overwrite the draft or lock edits.
+    @State private var typed = ""
     @Environment(BotStore.self) private var store
     @State private var models = AgentModelCatalog()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var adding: Backend?
 
-    private var modelChoices: [(String, String)] { AgentModels.choices(models.catalog, selection: selection).map { ($0.id, $0.name) } }
+    private var modelChoices: [AgentModels.Choice] { AgentModels.choices(models.catalog, selection: selection) }
 
     private var value: Binding<String> {
         Binding(
@@ -69,7 +80,7 @@ struct AgentModelPicker: View {
 
     private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
     private var agentName: String { agents.first { $0.login == current }?.name ?? backend }
-    private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.0 == value.wrappedValue }?.1 ?? value.wrappedValue }
+    private var modelName: String { value.wrappedValue.isEmpty ? L10n.tr("Default") : modelChoices.first { $0.id == value.wrappedValue }?.label ?? value.wrappedValue }
     private var summary: String {
         let settings = modelOptions.compactMap { option in
             // The effort names the level in use, as its row does.
@@ -145,7 +156,7 @@ struct AgentModelPicker: View {
                 if showsFastMode, let fastMode {
                     SwitchRow("Fast mode", detail: bot?.fastModeRefusal, isOn: fastMode)
                 }
-                PanelMenus(compaction: compaction, bot: bot, mode: mode, catalog: models.modeCatalog)
+                PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, catalog: models.modeCatalog)
                 if let error = selectedModel?.optionsError { Text(error).font(.caption).foregroundStyle(Palette.warning) }
                 if let failure = models.failure { Text(L10n.tr(failure)).font(.caption).foregroundStyle(Palette.warning) }
                 if fastMode != nil {
@@ -158,11 +169,16 @@ struct AgentModelPicker: View {
             await models.load(store, backend: backend, loginProfile: loginProfile, botId: botId, animation: Motion.reduced(Motion.fade, reduceMotion))
         }
         .codyncSheet(item: $adding) { AgentSheet(initial: $0, opensLogins: true, loginProfile: loginProfile) }
-        .onAppear { if expanded, stage == .closed { stage = .settings } }
+        .onAppear {
+            typed = value.wrappedValue
+            if expanded, stage == .closed { stage = .settings }
+        }
+        .onChange(of: value.wrappedValue) { _, new in if typed != new { typed = new } }
+        .onChange(of: current) { _, _ in typed = value.wrappedValue }
     }
 
     private var searchResults: some View {
-        VStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 if stage == .models, onAgentChange != nil {
                     IconButton("Back", systemImage: "chevron.left") { open(.agents) }
@@ -170,25 +186,26 @@ struct AgentModelPicker: View {
                 TextField(stage == .agents ? "Search agents" : "Search models", text: $query).plainTextInput()
                 refreshControl
             }
-            let found = (stage == .agents ? agentChoices : modelChoiceRows).filter {
-                query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)
-            }
+            let found = stage == .agents ? agentChoices.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+                : modelChoiceRows
             let choices = found + (stage == .agents ? addLoginChoice : [])
             ScrollView {
                 VStack(spacing: 2) {
                     ForEach(choices) { choice in
+                        if let heading = choice.heading { ProviderHeading(name: heading).padding(.horizontal, 6).scrollEdgeBlur() }
                         Button(action: choice.pick) {
                             HStack {
                                 Text(choice.name).lineLimit(2)
                                 Spacer(minLength: 0)
+                                if let note = choice.note { Text(L10n.tr(note)).font(.caption).foregroundStyle(Palette.secondary) }
                                 if choice.on {
                                     Image(systemName: "checkmark").font(.caption)
                                 }
                             }
-                            .foregroundStyle(Palette.text)
+                            .foregroundStyle(choice.note == nil ? Palette.text : Palette.secondary)
                             .padding(.vertical, 9).padding(.horizontal, 6)
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain).scrollEdgeBlur()
+                        }.buttonStyle(.plain).disabled(choice.note != nil).scrollEdgeBlur()
                     }
                     if found.isEmpty { Text(L10n.tr("No results")).font(.caption).foregroundStyle(Palette.secondary) }
                 }
@@ -196,14 +213,29 @@ struct AgentModelPicker: View {
             .scrollEdges()
             .frame(maxHeight: 180)
             if stage == .models, backend == "custom" || (!models.loading && models.catalog?.models.isEmpty != false) {
-                TextField("Default", text: value).plainTextInput().fieldBox()
+                let typedKey = BotFallback.chainModel(typed) ?? ""
+                let currentKey = BotFallback.chainModel(value.wrappedValue) ?? ""
+                let blocked = typedKey != currentKey && taken.contains(typedKey)
+                TextField("Default", text: Binding(
+                    get: { typed },
+                    set: { next in
+                        typed = next
+                        let key = BotFallback.chainModel(next) ?? ""
+                        guard key == currentKey || !taken.contains(key) else { return }
+                        value.wrappedValue = next
+                    }
+                )).plainTextInput().fieldBox()
+                if blocked {
+                    Text(L10n.tr("Already in this list")).font(.caption).foregroundStyle(Palette.secondary)
+                }
             }
         }
     }
 
     private var agentChoices: [Choice] {
         agents.map { seat in
-            Choice(id: "\(seat.login.backend)/\(seat.login.loginProfile ?? "")", name: seat.name, on: seat.login == current) {
+            Choice(id: "\(seat.login.backend)/\(seat.login.loginProfile ?? "")", name: seat.name, on: seat.login == current,
+                   note: unavailable.contains(seat.login) ? "Model list not loaded" : nil) {
                 if seat.login != current { onAgentChange?(seat.login) }
                 open(.models)
             }
@@ -217,8 +249,13 @@ struct AgentModelPicker: View {
     }
 
     private var modelChoiceRows: [Choice] {
-        modelChoices.map { id, name in
-            Choice(id: id, name: L10n.tr(name), on: id == value.wrappedValue) { value.wrappedValue = id; open(.settings) }
+        let found = modelChoices.filter { query.isEmpty || $0.matches(query) }
+        let headings = AgentModels.headings(found)
+        return found.map { model in
+            let id = model.id
+            return Choice(id: id, name: L10n.tr(model.name), on: id == value.wrappedValue,
+                          note: id != value.wrappedValue && taken.contains(id) ? "Already in this list" : nil,
+                          heading: headings[id]) { value.wrappedValue = id; open(.settings) }
         }
     }
 
@@ -239,6 +276,18 @@ struct AgentModelPicker: View {
         }
         .frame(width: 36, height: 36)
         .animation(Motion.reduced(Motion.fade, reduceMotion), value: models.loading)
+    }
+}
+
+/// The provider of the models under it, in a list of an agent that has several.
+struct ProviderHeading: View {
+    let name: String
+
+    var body: some View {
+        Text(verbatim: name).font(.caption).foregroundStyle(Palette.tertiary).lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10).padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

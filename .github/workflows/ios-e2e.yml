@@ -41,7 +41,7 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
@@ -60,7 +60,7 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
           app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)
           tar -C "$(dirname "$app")" -cf "$RUNNER_TEMP/ios-app.tar" "$(basename "$app")"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-e2e-app
           path: ${{ runner.temp }}/ios-app.tar
@@ -73,14 +73,14 @@ jobs:
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: mobile-e2e-macos
@@ -89,7 +89,7 @@ jobs:
       - name: Build the host
         working-directory: host
         run: cargo build --locked
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-e2e-host
           path: host/target/debug/codync-host
@@ -101,6 +101,7 @@ jobs:
     name: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: [ios-app, ios-host]
     runs-on: xcode-27
+    # ios-e2e-nightly.yml must grant whatever this asks for, or the nightly run never starts.
     permissions:
       contents: read
       pull-requests: read
@@ -116,19 +117,19 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ needs.ios-app.outputs.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-e2e-app
           path: ${{ runner.temp }}
       # Where tools/ci-e2e-host.sh and ci-e2e-pair.sh run it from; it then skips its own build.
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ios-e2e-host
           path: host/target/debug
@@ -178,7 +179,7 @@ jobs:
           JOB_STATUS: ${{ job.status }}
           ARTIFACT: ios-e2e-shard-${{ matrix.shard }}
         run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !success() }}
         with:
           name: ios-e2e-shard-${{ matrix.shard }}
@@ -198,11 +199,11 @@ jobs:
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           ref: ${{ inputs.ref }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Install the relay
@@ -211,7 +212,7 @@ jobs:
       - name: Install Rust (host/rust-toolchain.toml)
         working-directory: host
         run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: host
           shared-key: mobile-e2e-macos

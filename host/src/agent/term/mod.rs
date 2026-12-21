@@ -7,6 +7,7 @@
 pub mod setups;
 
 use crate::LockExt;
+use crate::api::devices::Caller;
 use anyhow::{Result, anyhow, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
@@ -39,6 +40,36 @@ pub enum Step {
     Shell,
 }
 
+/// How a sign-in is finished.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LoginMode {
+    /// From any device, with a code where the agent has one.
+    #[default]
+    Device,
+    /// In this computer's browser. Only a client drawn on this computer's own screen asks for it: an app on an SSH
+    /// tunnel also calls as `Caller::Local`, so the host can't tell.
+    Browser,
+}
+
+impl LoginMode {
+    /// What `agentSetup`'s `body` asks for: a phone can't finish in this computer's browser, and a client that
+    /// doesn't say gets the sign-in any device can finish.
+    pub fn asked(caller: &Caller, body: &Value) -> Self {
+        match caller {
+            Caller::Local if body["loginMode"] == "browser" => Self::Browser,
+            _ => Self::Device,
+        }
+    }
+
+    pub async fn command(self, backend: &str) -> Result<String> {
+        match self {
+            Self::Device => backends::login_command(backend).await,
+            Self::Browser => backends::browser_login_command(backend).await,
+        }
+    }
+}
+
 enum Input {
     Data(Vec<u8>),
     Resize(u16, u16),
@@ -53,13 +84,14 @@ struct Output {
     waiting: bool,
 }
 
-/// What a terminal is for: an agent (a bot, for its shell), the step, the account login profile a sign-in is for, and
-/// the app's tab a shell is drawn in.
+/// What a terminal is for: an agent (a bot, for its shell), the step, the account login profile a sign-in is for, how
+/// it's finished (a phone can't take over a browser sign-in), and the app's tab a shell is drawn in.
 #[derive(PartialEq, Eq)]
 struct Key {
     agent: String,
     step: Step,
     profile: Option<String>,
+    mode: LoginMode,
     tab: Option<String>,
 }
 
@@ -162,12 +194,12 @@ impl Terms {
         self: &Arc<Self>,
         backend: &str,
         id: &str,
+        mode: LoginMode,
         command: &str,
-        cols: u16,
-        rows: u16,
+        (cols, rows): (u16, u16),
     ) -> Result<String> {
         self.spawn(
-            Key { agent: backend.to_owned(), step: Step::Login, profile: Some(id.to_owned()), tab: None },
+            Key { agent: backend.to_owned(), step: Step::Login, profile: Some(id.to_owned()), mode, tab: None },
             command_line(command),
             Some(command),
             home(),
@@ -183,7 +215,13 @@ impl Terms {
             bail!("{} is not a folder on this computer", cwd.display());
         }
         self.spawn(
-            Key { agent: bot.to_owned(), step: Step::Shell, profile: None, tab: tab.map(str::to_owned) },
+            Key {
+                agent: bot.to_owned(),
+                step: Step::Shell,
+                profile: None,
+                mode: LoginMode::default(),
+                tab: tab.map(str::to_owned),
+            },
             login_shell(),
             None,
             cwd.to_owned(),
@@ -193,20 +231,23 @@ impl Terms {
     }
 
     /// Starts `step` for `backend` (a sign-in `method` the agent advertised, or
-    /// Codync's own command for it), or returns the one already running.
+    /// Codync's own command for it, finished as `mode` says), or returns the one already running.
     pub async fn start(
         self: &Arc<Self>,
         backend: &str,
         step: Step,
         method: Option<&str>,
-        cols: u16,
-        rows: u16,
+        mode: LoginMode,
+        (cols, rows): (u16, u16),
     ) -> Result<String> {
         let h = backends::harness(backend);
         let name = h.map_or(backend, |h| h.name);
         let command = match step {
             Step::Node => {
                 format!("{} node", codync_agent::shell::quote(&crate::service::current_exe()?.to_string_lossy()))
+            }
+            Step::Install if codync_agent::real_agents::refused() => {
+                return Err(codync_agent::real_agents::refuse(backend, "install").await);
             }
             Step::Install => {
                 let h = h.ok_or_else(|| anyhow!("Codync downloads {name} by itself"))?;
@@ -217,11 +258,11 @@ impl Terms {
             Step::Login => match method {
                 Some(m) => crate::agent::auth::terminal_command(backend, m)
                     .ok_or_else(|| anyhow!("That sign-in option is gone; check {name} again"))?,
-                None => backends::login_command(backend).await?,
+                None => mode.command(backend).await?,
             },
             Step::Shell => bail!("a shell opens from its bot"),
         };
-        let key = Key { agent: backend.to_owned(), step, profile: None, tab: None };
+        let key = Key { agent: backend.to_owned(), step, profile: None, mode, tab: None };
         self.spawn(key, command_line(&command), Some(&command), home(), cols, rows)
     }
 
@@ -444,7 +485,7 @@ async fn run(
     // `close` took it off the list: the user stopped it.
     let stopped = terms.get(&id).is_none();
     term.finish(code);
-    if term.is_setup() {
+    if term.key.step != Step::Shell {
         terms.setup_ended(&term, code, stopped);
     }
     tokio::time::sleep(LINGER).await;
@@ -478,7 +519,7 @@ mod tests {
         };
         let id = terms
             .spawn(
-                Key { agent: "test".into(), step: Step::Login, profile: None, tab: None },
+                Key { agent: "test".into(), step: Step::Login, profile: None, mode: LoginMode::Device, tab: None },
                 command_line(command),
                 Some(command),
                 home(),
@@ -508,7 +549,7 @@ mod tests {
     /// An install with `command`, as `start` runs one.
     #[cfg(unix)]
     fn install(terms: &Arc<Terms>, agent: &str, command: &str) -> String {
-        let key = Key { agent: agent.into(), step: Step::Install, profile: None, tab: None };
+        let key = Key { agent: agent.into(), step: Step::Install, profile: None, mode: LoginMode::Device, tab: None };
         terms.spawn(key, command_line(command), Some(command), home(), 80, 24).unwrap()
     }
 
@@ -551,6 +592,23 @@ mod tests {
         }
         assert_eq!(states.first().map(String::as_str), Some("running"));
         assert_eq!(states.last().map(String::as_str), Some("done"));
+    }
+
+    /// Two apps that sign in the same way share the terminal; a phone never gets the one that ends in this computer's
+    /// browser, and both are open meanwhile.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_browser_sign_in_is_not_handed_to_a_phone() {
+        let terms = Arc::new(Terms::default());
+        let sign_in = |mode| terms.sign_in_account("codex", "a1", mode, "sleep 5", (80, 24)).unwrap();
+        let browser = sign_in(LoginMode::Browser);
+        let device = sign_in(LoginMode::Device);
+        assert_ne!(browser, device);
+        assert_eq!((sign_in(LoginMode::Browser), sign_in(LoginMode::Device)), (browser.clone(), device.clone()));
+        terms.close(&browser);
+        assert!(terms.signing_in("a1"), "the phone's goes on");
+        terms.close(&device);
+        assert!(!terms.signing_in("a1"));
     }
 
     /// A failed install says so with its code and keeps its log; trying again takes its place.

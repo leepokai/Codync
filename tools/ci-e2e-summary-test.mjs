@@ -1,6 +1,6 @@
 // Checks tools/ci-e2e-summary.mjs: what a shard's job summary says for Maestro's and Playwright's results.
 import assert from 'node:assert/strict'
-import { maestroSummary, playwrightSummary, withJobStatus } from './ci-e2e-summary.mjs'
+import { burnInSummary, maestroSummary, playwrightRuns, playwrightSummary, withJobStatus } from './ci-e2e-summary.mjs'
 
 // Maestro: a flow's last attempt decides it; one that failed and then passed is flaky.
 const pass = maestroSummary('Android emulator · 1 of 6', [{ flow: 'a.yaml', ok: true, attempt: 1 }, { flow: 'b.yaml', ok: false, attempt: 1 }, { flow: 'b.yaml', ok: true, attempt: 2 }])
@@ -48,5 +48,19 @@ assert.equal(withJobStatus(green, 'success'), green)
 assert.match(withJobStatus(green, 'failure'), /^### ⚠️ Desktop macOS · 2 of 2: 2 passed\nThe job failed outside these results/)
 assert.match(withJobStatus(pass, 'cancelled'), /^### ⚠️ [^]*flaky\): `b\.yaml`\nThe job was cancelled outside these results/)
 assert.equal(withJobStatus(red, 'failure'), red)
+
+// A burn-in: one failed run fails the test, whatever its other runs did, and the table says how many.
+const run = (test, ok, extra) => ({ test, file: `e2e/${test}.spec.ts`, ok, ...extra })
+const burned = burnInSummary('Desktop Linux · burn-in 1 of 1', [run('a', true), run('a', false, { error: 'Error: no row\n at x' }), run('a', true), run('b', true), run('c', false, { skipped: true })], 'Traces: there.')
+assert.match(burned, /^### ❌ Desktop Linux · burn-in 1 of 1: 1 of 3 changed tests failed at least once\n/)
+assert.match(burned, /\| a \| `e2e\/a\.spec\.ts` \| 1 of 3 \| Error: no row \|/)
+assert.match(burned, /Not burned in, skipped on this runner: `e2e\/c\.spec\.ts` c\n/)
+assert.equal(burnInSummary('B', [run('a', true), run('a', true)], ''), '### ✅ B: 1 test passed every run (2 each)\n')
+// Tests that only skipped themselves were never checked: no green line for them.
+assert.match(burnInSummary('B', [run('a', false, { skipped: true })], ''), /^### ⚠️ B: every test skipped itself\nNot burned in/)
+// Out of time (Playwright's global timeout), or nothing reported.
+assert.match(burnInSummary('B', [run('a', true)], '', [{ message: 'Timed out waiting 2700s' }]), /^### ❌[^]*Outside any test: Timed out/)
+assert.match(burnInSummary('B', [], ''), /^### ⚠️ B: no test results/)
+assert.deepEqual(playwrightRuns([report]).map((r) => [r.test, r.file, r.ok, r.skipped]).slice(0, 3), [['sends', 'e2e/chat.spec.ts', true, false], ['skips', 'e2e/chat.spec.ts', false, true], ['composer › pastes', 'e2e/chat.spec.ts', false, false]])
 
 console.log('ci-e2e-summary: ok')

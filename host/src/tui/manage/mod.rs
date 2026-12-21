@@ -24,6 +24,7 @@ mod network_assistants;
 mod network_rules;
 mod network_setup;
 mod older;
+mod other_computers;
 mod pages;
 mod plan;
 mod replies;
@@ -61,6 +62,9 @@ pub use network::{NetReply, NetworkSheet, Recovery, Step};
 pub use network_rules::{RuleField, RuleForm, label, level_detail, level_name};
 pub use network_setup::{CONNECTORS, Setup, SetupField};
 pub use older::OlderThreads;
+#[cfg(test)]
+pub(in crate::tui) use other_computers::tests::row as computer_row;
+pub use other_computers::{AddFolder, ComputerPage, Line as ComputerLine, Other, State as ComputerState};
 pub use pages::Page;
 pub use plan::{PlanFetched, PlanLink, PlanRead, PlanSheet};
 pub use scroll::Scroll;
@@ -102,11 +106,27 @@ pub enum Reply {
     Routines(String),
     /// A page of a bot's older threads (`olderThreads`), for that request (`older::ask`).
     OlderThreads(String, u64),
+    /// A page of `bot`'s older threads looked through for the thread of `task`, opened from the chat (`open_plan_thread`);
+    /// `asked`: from the row its question left there.
+    FindThread {
+        bot: String,
+        task: String,
+        asked: bool,
+    },
     /// `cancelFollowUp` for that bot: its row leaves the list once the host has dropped it.
     FollowUpCancelled(String),
     RoutineSaved,
     /// A bot's Library (`library {botId}`).
     Library(String),
+    /// `botComputers` or `setBotComputer` for that bot's Computer page: the list as it stands.
+    BotComputers(String),
+    /// `remoteBrowse` for Add folder on a computer of a bot's Computer page.
+    RemoteBrowse {
+        bot: String,
+        computer: String,
+    },
+    /// `stopRemoteWork` for that bot: the list again once the job stopped.
+    RemoteJobStopped(String),
     /// What an agent brings on its own (`agentGear`), for its sign-in sheet.
     Gear(String),
     /// What one login of an agent brings in MCP servers (`agentMcp`): the agent and the login asked for.

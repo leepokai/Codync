@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fill } from '@shared/fill'
 import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
+import { toldLine } from '@shared/threads'
 import { isLive, threadEntries, type WorkTask } from '@shared/work'
 import { Button, IconButton, Reveal } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -14,6 +14,7 @@ import { useStore } from '../../store/context'
 import { AttachmentList } from './Attachments'
 import { Bubble } from './ChatRows'
 import { SentText } from './CommandText'
+import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { textCopyItem } from './use-image-actions'
 import './work.css'
@@ -60,18 +61,19 @@ export function Told({ entry }: { entry: Entry }) {
   return <Folded label="What it was told" text={entry.data.text ?? ''} />
 }
 
-/** What the thread was told later (a new brief, another thread's message, which says whose it is above its words):
- * a quote, not something the user typed. */
+/** What the thread was told later (a new brief, the chat's answer, another thread's or an outside app's message): a
+ * quote, not something the user typed, under a small line saying whose words they are (`toldLine`). */
 export function ToldQuote({ entry }: { entry: Entry }) {
-  const tr = useTr()
-  const from = entry.data.fromThread
+  const line = toldLine(entry, useTr())
   return (
     <VStack align="stretch" gap={4} className="chat-row group-start">
-      {from ? (
-        <HStack gap={4}>
+      {line.length ? (
+        <div className="work-thread-source">
           <Icon name="arrow.turn.down.right" size={11} />
-          <Text size="caption" tone="tertiary">{fill(tr('From thread {name}'), { name: from.title })}</Text>
-        </HStack>
+          <div className="work-thread-source-words">
+            {line.map((part, i) => <Text key={part} size="caption" tone="tertiary" truncate={i === 0}>{i ? `· ${part}` : part}</Text>)}
+          </div>
+        </div>
       ) : null}
       <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-quote">{entry.data.text ?? ''}</Text>
     </VStack>
@@ -99,12 +101,15 @@ export function Folded({ label, text }: { label: string; text: string }) {
 
 /** One of the user's messages to the thread: the chat's bubble, with what can be done while it waits or failed. */
 export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread: ThreadRef; draftKey?: string; rewind?: () => void }) {
+  const store = useStore()
   const status = entry.data.status
+  // One that didn't go and can go again is deleted from its menu, not from a button under it.
+  const deletes = () => (status === 'failed' && resendable(entry) ? [failedDeleteItem(() => store.discardFromThread(entry))] : [])
   return (
     <VStack align="flex-end" gap={4} className={status === 'queued' ? 'work-thread-mine queued' : 'work-thread-mine'} data-message-status={status}>
-      {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} /> : null}
+      {entry.data.attachments?.length ? <AttachmentList attachments={entry.data.attachments} botId={entry.botId} menu={{ items: deletes }} /> : null}
       {entry.data.text ? (
-        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : [])]}>
+        <Bubble className="bubble user selectable" items={(selection) => [textCopyItem(entry.data.text, selection), ...(rewind ? [rewindItem(rewind)] : []), ...deletes()]}>
           <SentText entry={entry} botId={thread.botId} />
         </Bubble>
       ) : null}
@@ -115,8 +120,13 @@ export function Mine({ entry, thread, draftKey, rewind }: { entry: Entry; thread
   )
 }
 
+/** Only one that never arrived can go again; one the host failed (a restart) is its record. */
+function resendable(entry: Entry): boolean {
+  return entry.rev === 0 && !!entry.data.clientNonce
+}
+
 /** Under a message that isn't simply sent: it waits behind the thread's turn (Edit back in the box `draftKey`, Send now,
- * Remove), is on its way, didn't arrive (Resend, Delete), or was dropped by Stop. */
+ * Remove), is on its way, didn't arrive (Try again; Delete in its menu), or was dropped by Stop. */
 function MineStatus({ entry, thread, draftKey }: { entry: Entry; thread: ThreadRef; draftKey?: string }) {
   const tr = useTr()
   const store = useStore()
@@ -136,18 +146,7 @@ function MineStatus({ entry, thread, draftKey }: { entry: Entry; thread: ThreadR
     case 'sending':
       return <Text size="caption2" tone="tertiary">{tr('Sending…')}</Text>
     case 'failed':
-      return (
-        <HStack as="span" gap={2}>
-          <Text size="caption2" weight="semibold" tone="danger" className="work-thread-mine-status">{tr('Failed to send')}</Text>
-          {/* Only one that never arrived can go again; one the host failed (a restart) is its record. */}
-          {entry.rev === 0 && entry.data.clientNonce ? (
-            <>
-              <IconButton title="Resend" icon="arrow.clockwise" size={24} disabled={store.isOffline} onClick={() => store.resendToThread(thread, entry)} />
-              <IconButton title="Delete" icon="trash" size={24} onClick={() => store.discardFromThread(entry)} />
-            </>
-          ) : null}
-        </HStack>
-      )
+      return <FailedSendLine retry={resendable(entry) ? () => store.resendToThread(thread, entry) : undefined} disabled={store.isOffline} />
     case 'cancelled':
       return <Text size="caption2" tone="tertiary">{tr('Not sent — stopped')}</Text>
     default:

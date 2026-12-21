@@ -16,6 +16,7 @@ async function dragOnto(page: Page, row: Locator, target: Locator, down: boolean
 }
 
 // A fallback is held and dragged into another place, or moved with Alt+↑/↓ from the focused row; Escape puts it back.
+// Five of them: a bot has as many as the user likes.
 test('fallbacks are dragged or moved with the keyboard into another place', async () => {
   const { browser, page } = await attach()
   const name = `Fallback reorder e2e ${Date.now()}`
@@ -27,6 +28,8 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
         { backend: 'codex', model: null, modelOptions: {} },
         { backend: 'gemini', model: null, modelOptions: {} },
         { backend: 'grok', model: null, modelOptions: {} },
+        { backend: 'droid', model: null, modelOptions: {} },
+        { backend: 'qwen', model: null, modelOptions: {} },
       ],
     })
     botId = bot.id
@@ -35,13 +38,22 @@ test('fallbacks are dragged or moved with the keyboard into another place', asyn
     await page.locator('.roster-row', { hasText: name }).click()
     const panel = await openDetails(page, 'Settings')
     const rows = panel.locator('.fallback-row')
-    await expect(rows).toHaveCount(3)
+    await expect(rows).toHaveCount(5)
     await expect(panel.getByText('Drag to reorder.')).toBeVisible()
+    // + still offers more past three.
+    await expect(panel.getByRole('button', { name: 'Add fallback' })).toBeVisible()
 
-    // The third dragged above the first: it's first, and the numbers follow.
+    // The fifth taken out, then the fourth dragged above the first: it's first, and the numbers follow.
+    await rows.nth(4).getByRole('button', { name: 'Remove' }).click()
+    await expect.poll(saved).toEqual(['codex', 'gemini', 'grok', 'droid'])
+    await dragOnto(page, rows.nth(3), rows.nth(0), false)
+    await expect.poll(saved).toEqual(['droid', 'codex', 'gemini', 'grok'])
+    await expect(rows.nth(0).locator('.fallback-number')).toHaveText('1')
+    await expect(rows.nth(3).locator('.fallback-number')).toHaveText('4')
+    await rows.nth(0).getByRole('button', { name: 'Remove' }).click()
+    await expect.poll(saved).toEqual(['codex', 'gemini', 'grok'])
     await dragOnto(page, rows.nth(2), rows.nth(0), false)
     await expect.poll(saved).toEqual(['grok', 'codex', 'gemini'])
-    await expect(rows.nth(0).locator('.fallback-number')).toHaveText('1')
     await expect(rows.nth(0).locator('.model-picker-field')).toContainText('Grok')
     // The drop opened nothing it was let go over.
     await expect(page.locator('.model-picker')).toHaveCount(0)

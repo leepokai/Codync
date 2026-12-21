@@ -98,6 +98,24 @@ async fn agent_models_scopes_discovery_by_login_profile() {
     let _ = std::fs::remove_dir_all(&shim_root);
 }
 
+/// 1,200 models at 0.1 s a switch take two minutes to read, twice what a list has. Real time, about 30 s: the part of
+/// the minute spent on settings.
+#[tokio::test]
+async fn agent_models_lists_over_a_thousand_models() {
+    if common::python_missing() {
+        return;
+    }
+    let shim_root = std::env::temp_dir().join(format!("codync-agent-models-many-{}", uuid::Uuid::new_v4()));
+    let host = devin_host(&shim_root, &[("E2E_MANY_MODELS", OsStr::new("1200"))]).await;
+    let catalog = host.call("agentModels", json!({"backend": "devin"})).await;
+    assert_eq!(model_ids(&catalog).len(), 1200);
+    let models = &catalog["models"];
+    assert_eq!(models[0]["options"][0]["default"], "medium");
+    assert_eq!(models[1]["options"][0]["default"], "high", "a model read in time shows its own level");
+    assert_eq!(models[1199]["options"], json!([]), "one that wasn't shows none, never another's");
+    let _ = std::fs::remove_dir_all(&shim_root);
+}
+
 #[tokio::test]
 async fn agent_models_holds_login_profile_against_removal_until_discovery_finishes() {
     if common::python_missing() {

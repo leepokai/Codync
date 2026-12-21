@@ -17,6 +17,7 @@ pub mod antigravity;
 mod catalog;
 mod codex_login;
 mod install_info;
+mod kimi;
 mod search_path;
 mod sign_in;
 mod workbuddy;
@@ -132,8 +133,10 @@ pub struct LaunchTrail {
 }
 
 impl LaunchTrail {
+    /// Antigravity reports every launch, another harness only one that skipped an archived CLI.
     pub fn new(id: &str, cli_skipped: Option<antigravity::Fallback>) -> Self {
-        Self { reports: id == "antigravity", fallback: cli_skipped }
+        let reports = id == "antigravity" || cli_skipped == Some(antigravity::Fallback::Archived);
+        Self { reports, fallback: cli_skipped }
     }
 
     /// The candidate on `server` failed with `error`.
@@ -230,12 +233,36 @@ pub fn agent_id(backend: &str) -> &str {
 
 /// `id`'s CLI is on this computer.
 pub fn installed(id: &str) -> bool {
-    harness(id).is_some_and(|h| installed_cli(h).is_some())
+    cli_path(id).is_some()
+}
+
+/// Where `id`'s CLI is on this computer.
+pub fn cli_path(id: &str) -> Option<std::path::PathBuf> {
+    harness(id).and_then(installed_cli)
 }
 
 // MARK: listing + launching
 
-/// Every harness the phone can pick, installed ones first.
+/// What gets `name` running where its CLI is installed but Codync has nothing to run it with: its adapter runs on
+/// Node.js (`node`, missing here), or has no build the registry names yet.
+fn cant_run(name: &str, node: Option<node::State>) -> String {
+    if node == Some(node::State::Missing) {
+        format!("{name} is installed, but it needs Node.js to run in Codync. Add Node.js from {name} in Extensions.")
+    } else {
+        format!(
+            "{name} is installed, but Codync can't run it yet. Update {name} and check this computer's internet connection."
+        )
+    }
+}
+
+/// [`list`] off the async threads, once a new host's first registry download has ended (or takes too long).
+pub async fn list_async() -> anyhow::Result<Vec<Value>> {
+    registry::first_download().await;
+    Ok(tokio::task::spawn_blocking(list).await?)
+}
+
+/// Every harness the phone can pick, installed ones first. Async host code uses [`list_async`]: this one may run
+/// `agy --version` on the calling thread.
 pub fn list() -> Vec<Value> {
     let registry = registry::agents();
     let mut out: Vec<Value> = HARNESSES
@@ -245,17 +272,21 @@ pub fn list() -> Vec<Value> {
             let path = installed_cli(h);
             let reg = h.registry.and_then(|id| registry.iter().find(|a| a["id"] == id));
             let native = path.is_some() && h.local.is_some();
-            let runnable = native || reg.is_some_and(|a| registry::launch_kind(a).is_some());
+            let build = reg.is_some_and(|a| registry::launch_kind(a).is_some());
+            // As its launch decides ([`antigravity_candidates`]): an `agy` too old for `agy acp` needs the registry
+            // build, which isn't known until the registry's first download ends.
+            let runnable = build || if h.id == "antigravity" { antigravity::cli().is_ok() } else { native };
             let needs_node = if native { workbuddy::runs_on_node(h.id) } else { reg.is_some_and(registry::needs_node) };
             let node = if needs_node { node::state() } else { None };
+            let installed = path.is_some();
             json!({
                 "id": h.id,
                 "name": h.name,
-                "installed": path.is_some(),
-                "available": path.is_some() && runnable,
+                "installed": installed,
+                "available": installed && runnable,
                 "path": path.map(|p| p.to_string_lossy().into_owned()),
                 "description": reg.and_then(|a| a["description"].as_str()).unwrap_or_default(),
-                "installHint": h.setup,
+                "installHint": if installed && !runnable { cant_run(h.name, node) } else { h.setup.to_owned() },
                 "signedIn": signed_in(h.id),
                 "canInstall": h.install.and_then(Install::command).is_some(),
                 "node": node.map(node::State::name),
@@ -381,7 +412,9 @@ pub async fn launch_candidates_async(id: &str) -> anyhow::Result<Launch> {
     if id == "antigravity" {
         return tokio::task::spawn_blocking(antigravity_candidates).await?;
     }
-    launch_candidates(id).map(Launch::from)
+    let candidates = launch_candidates(id)?;
+    let archived = id == "kimi" && which("kimi").as_deref().is_some_and(kimi::archived);
+    Ok(Launch { candidates, cli_skipped: archived.then_some(antigravity::Fallback::Archived) })
 }
 
 /// Native `agy acp` first, then the registry build only on a platform that has
@@ -422,11 +455,21 @@ pub fn login_available(id: &str) -> bool {
     })
 }
 
-/// Codync's own sign-in command for `id`, with `{bin}` resolved.
+/// Codync's own sign-in command for `id`, with `{bin}` resolved. It can be finished from any device.
 pub async fn login_command(id: &str) -> anyhow::Result<String> {
-    let (h, login) = harness(id)
-        .and_then(|h| h.login.map(|login| (h, login)))
-        .ok_or_else(|| anyhow::anyhow!("no sign-in command for {id}"))?;
+    let login = harness(id).and_then(|h| h.login);
+    resolved_login(id, login).await
+}
+
+/// [`login_command`] for someone sitting at this computer: through its browser, which the agent sends back to a port
+/// on this computer, for an agent whose other sign-in some accounts refuse (`ChatGPT` workspaces can turn device
+/// codes off).
+pub async fn browser_login_command(id: &str) -> anyhow::Result<String> {
+    if id == "codex" { resolved_login(id, Some("{bin} login")).await } else { login_command(id).await }
+}
+
+async fn resolved_login(id: &str, login: Option<&str>) -> anyhow::Result<String> {
+    let (h, login) = harness(id).zip(login).ok_or_else(|| anyhow::anyhow!("no sign-in command for {id}"))?;
     let bin = match installed_cli(h) {
         Some(p) => shell::quote(&p.to_string_lossy()),
         None => match registry_cli(h) {
@@ -438,12 +481,17 @@ pub async fn login_command(id: &str) -> anyhow::Result<String> {
     Ok(login.replace("{bin}", &bin))
 }
 
-/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app, or `agy` in `~/.local/bin`.
+/// Where this harness's CLI is installed: on `PATH`, inside the `WorkBuddy` app, or `agy` in `~/.local/bin`. The
+/// archived Kimi CLI's `kimi` isn't Kimi Code's: Kimi Code isn't installed.
 fn installed_cli(h: &Harness) -> Option<std::path::PathBuf> {
     if h.id == "antigravity" {
         return antigravity::installed();
     }
-    h.bins.iter().find_map(|b| which(b)).or_else(|| (h.id == "workbuddy").then(workbuddy::find).flatten())
+    h.bins
+        .iter()
+        .find_map(|b| which(b))
+        .filter(|p| !(h.id == "kimi" && kimi::archived(p)))
+        .or_else(|| (h.id == "workbuddy").then(workbuddy::find).flatten())
 }
 
 /// The installed CLI's own ACP mode, if it has one and it's installed.

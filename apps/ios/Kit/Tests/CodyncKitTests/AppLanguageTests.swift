@@ -78,6 +78,7 @@ struct AppLanguageTests {
         #expect(L10n.tr("Voice input shortcut", preference: .zh, systemIsChinese: false) == "语音输入快捷键")
         #expect(L10n.tr("Right ⌘ twice", preference: .zh, systemIsChinese: false) == "右 ⌘ 两次")
         #expect(L10n.tr("Claude Code (not installed)", preference: .zh, systemIsChinese: false) == "Claude Code（未安装）")
+        #expect(L10n.tr("Pi (needs Node.js)", preference: .zh, systemIsChinese: false) == "Pi（需要 Node.js）")
         #expect(L10n.tr("Copy template", preference: .zh, systemIsChinese: false) == "复制模板")
         #expect(L10n.tr("Siri and Dictation are disabled", preference: .zh, systemIsChinese: false) == "Siri 和听写已关闭")
         #expect(L10n.tr("the Codync cloud refused (403 forbidden): Sign in on the computer to use remote screen relay.", preference: .zh, systemIsChinese: false) == "Codync 云拒绝了（403 禁止）：请先在电脑上登录，才能使用远程屏幕中继。")
@@ -202,10 +203,11 @@ extension AppLanguageTests {
         let key = AppLanguage.storageKey
         let before = AppLanguage.defaults.string(forKey: key)
         defer { AppLanguage.defaults.set(before, forKey: key) }
-        AppLanguage.defaults.set(AppLanguage.ko.rawValue, forKey: key)
-        #expect(AppLanguage.preference() == .ko)
-        UserDefaults(suiteName: SharedStore.appGroup)?.set(AppLanguage.de.rawValue, forKey: key)
-        #expect(AppLanguage.preference() == .de)
+        // Both read as English: the tests beside this one read the same store.
+        AppLanguage.defaults.set(AppLanguage.en.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .en)
+        UserDefaults(suiteName: SharedStore.appGroup)?.set(AppLanguage.system.rawValue, forKey: key)
+        #expect(AppLanguage.preference() == .system)
     }
 
     @Test func followUpNoticesTranslateAroundTheWaitAndKeepTheNote() {

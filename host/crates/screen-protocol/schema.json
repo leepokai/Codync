@@ -1,0 +1,1316 @@
+{
+  "$defs": {
+    "Answer": {
+      "additionalProperties": false,
+      "description": "The encoding a session gets.",
+      "properties": {
+        "display": {
+          "description": "The main display when left out.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "iceServers": {
+          "items": {
+            "$ref": "#/$defs/IceServer"
+          },
+          "type": "array"
+        },
+        "maxBitrateBps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxFramerate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxLongEdge": {
+          "description": "Longest side of the frames sent, in pixels; 0 = no cap.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sdp": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        },
+        "trickle": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "session",
+        "sdp",
+        "iceServers",
+        "maxBitrateBps",
+        "maxFramerate",
+        "maxLongEdge"
+      ],
+      "type": "object"
+    },
+    "Answered": {
+      "additionalProperties": false,
+      "properties": {
+        "sdp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sdp"
+      ],
+      "type": "object"
+    },
+    "Candidate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "type": "string"
+            },
+            "sdpMLineIndex": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "sdpMid": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "candidate",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "candidate",
+            "sdpMLineIndex"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "complete",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Close": {
+      "additionalProperties": false,
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    },
+    "CloseAll": {
+      "type": "object"
+    },
+    "Display": {
+      "additionalProperties": false,
+      "properties": {
+        "desktop": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Placement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linux: where the desktop places it, when its windows are measured in other units than its points."
+        },
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "main": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "type": "string"
+        },
+        "width": {
+          "description": "Size in points: what input events count in.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "Done": {
+      "description": "An empty answer: it worked.",
+      "type": "object"
+    },
+    "DriverCall": {
+      "additionalProperties": false,
+      "properties": {
+        "arguments": true,
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "arguments"
+      ],
+      "type": "object"
+    },
+    "DriverTools": {
+      "type": "object"
+    },
+    "FocusedField": {
+      "additionalProperties": false,
+      "properties": {
+        "pid": {
+          "description": "The frontmost app when left out.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "FocusedFieldReply": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "default": "",
+          "type": "string"
+        },
+        "pid": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "secure": {
+          "default": false,
+          "type": "boolean"
+        },
+        "url": {
+          "description": "The web page the control sits in.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "IceServer": {
+      "additionalProperties": false,
+      "description": "A WebRTC ICE server. Credentials are memory-only and must not be logged.",
+      "properties": {
+        "credential": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "urls": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "username": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "urls"
+      ],
+      "type": "object"
+    },
+    "Input": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "event": {
+          "$ref": "#/$defs/InputEvent"
+        }
+      },
+      "required": [
+        "display",
+        "event"
+      ],
+      "type": "object"
+    },
+    "InputEvent": {
+      "description": "One of a bot's actions, in display points.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "type": {
+              "const": "move",
+              "type": "string"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x",
+            "y"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "button": {
+              "$ref": "#/$defs/MouseButton"
+            },
+            "count": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "modifiers": {
+              "items": {
+                "$ref": "#/$defs/Modifier"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "click",
+              "type": "string"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x",
+            "y",
+            "button",
+            "count",
+            "modifiers"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "toX": {
+              "format": "double",
+              "type": "number"
+            },
+            "toY": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "drag",
+              "type": "string"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x",
+            "y",
+            "toX",
+            "toY"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Scrolls by `dx`/`dy` lines (positive = right/down) with the pointer at `x`,`y`.",
+          "properties": {
+            "dx": {
+              "format": "double",
+              "type": "number"
+            },
+            "dy": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "scroll",
+              "type": "string"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "x",
+            "y",
+            "dx",
+            "dy"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "modifiers": {
+              "items": {
+                "$ref": "#/$defs/Modifier"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "key",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key",
+            "modifiers"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Modifier": {
+      "oneOf": [
+        {
+          "enum": [
+            "option",
+            "ctrl",
+            "shift"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "cmd",
+          "description": "Super.",
+          "type": "string"
+        }
+      ]
+    },
+    "MouseButton": {
+      "enum": [
+        "left",
+        "right",
+        "middle"
+      ],
+      "type": "string"
+    },
+    "Notification": {
+      "description": "A helper's notification: `{\"method\", \"params\"}`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "On connecting, and whenever it changes.",
+          "properties": {
+            "method": {
+              "const": "status",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/Status"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "const": "session",
+              "type": "string"
+            },
+            "params": {
+              "description": "How a viewer's session stands.",
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "session": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "const": "connected",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "session"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "session": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "const": "closed",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "session"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Its stream failed, and this ended it.",
+                  "properties": {
+                    "error": {
+                      "$ref": "#/$defs/StreamFailure"
+                    },
+                    "session": {
+                      "type": "string"
+                    },
+                    "state": {
+                      "const": "failed",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state",
+                    "error",
+                    "session"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An ordered ICE candidate, or their completion, of a trickle session.",
+          "properties": {
+            "method": {
+              "const": "candidate",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "candidate": {
+                  "$ref": "#/$defs/Candidate"
+                },
+                "session": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "session",
+                "candidate"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Right after connecting: the hosts it refused since the last report, for `screen_peer_refused`.",
+          "properties": {
+            "method": {
+              "const": "refused",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": false,
+              "properties": {
+                "count": {
+                  "format": "uint64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "reason": {
+                  "$ref": "#/$defs/Refusal"
+                }
+              },
+              "required": [
+                "reason",
+                "count"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Once ICE connects and every few seconds after.",
+          "properties": {
+            "method": {
+              "const": "stats",
+              "type": "string"
+            },
+            "params": {
+              "additionalProperties": false,
+              "description": "One `stats` report; any field may be missing (the Linux helper has fewer).",
+              "properties": {
+                "availableBitrate": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "fps": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "fractionLost": {
+                  "description": "From the viewer's last receiver report, 0–1.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "height": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "keyframes": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "localAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "localProtocol": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "localType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "packetsLost": {
+                  "description": "Counters take any JSON number.",
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "packetsSent": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "pli": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "qualityLimitation": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "remoteAddress": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "remoteType": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "rttMs": {
+                  "format": "double",
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "session": {
+                  "type": "string"
+                },
+                "tlsVersion": {
+                  "description": "The DTLS version as WebRTC names it (macOS): `FEFC` is DTLS 1.3, the version that carries the hybrid ML-KEM exchange.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "width": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "session"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Permission": {
+      "oneOf": [
+        {
+          "const": "capture",
+          "description": "macOS: Screen Recording.",
+          "type": "string"
+        },
+        {
+          "const": "input",
+          "description": "macOS: Accessibility.",
+          "type": "string"
+        },
+        {
+          "const": "portal",
+          "description": "Linux: the desktop's screen-sharing dialog, for both.",
+          "type": "string"
+        }
+      ]
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "description": "A display on the whole desktop, in the desktop's logical pixels.",
+      "properties": {
+        "scale": {
+          "description": "Points to one logical pixel: 2 on a 200 % monitor whose points are its own pixels.",
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "scale"
+      ],
+      "type": "object"
+    },
+    "PortalGrant": {
+      "description": "What became of asking the desktop for screen and control.",
+      "oneOf": [
+        {
+          "const": "missing",
+          "description": "This session has no such portals, and no X display either.",
+          "type": "string"
+        },
+        {
+          "const": "reopening",
+          "description": "Asking the desktop for what it remembers, without anyone pressing a button.",
+          "type": "string"
+        },
+        {
+          "const": "remembered",
+          "description": "Granted, and restored without a dialog next time.",
+          "type": "string"
+        },
+        {
+          "const": "forgotten",
+          "description": "Granted until the helper quits: the desktop asks again.",
+          "type": "string"
+        }
+      ]
+    },
+    "PutCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate": {
+          "$ref": "#/$defs/Candidate"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "candidate"
+      ],
+      "type": "object"
+    },
+    "Refusal": {
+      "description": "Why one side of `screen.sock` hung up on the other, as `screen_peer_refused` reports it.",
+      "oneOf": [
+        {
+          "const": "unidentified",
+          "description": "The kernel couldn't say who the peer is (it may have quit already).",
+          "type": "string"
+        },
+        {
+          "const": "wrong_signature",
+          "description": "macOS: not signed by Codync's team as the expected program.",
+          "type": "string"
+        },
+        {
+          "const": "not_ours",
+          "description": "Linux: another user's process, not the helper this host started, or not the host that started this helper.",
+          "type": "string"
+        }
+      ]
+    },
+    "Request": {
+      "description": "A request as the helper reads it: `{\"method\", \"params\"}`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Shows the system's permission dialog or settings; a person answers it.",
+          "properties": {
+            "method": {
+              "const": "requestPermission",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/RequestPermission"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Answers a viewer's offer: incremental ICE with `trickle`, complete SDP otherwise.",
+          "properties": {
+            "method": {
+              "const": "answer",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/Answer"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Applies one of the viewer's candidates, after answering.",
+          "properties": {
+            "method": {
+              "const": "candidate",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/PutCandidate"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The encoding for the session's path and bandwidth.",
+          "properties": {
+            "method": {
+              "const": "tune",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/Tune"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "const": "close",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/Close"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "const": "closeAll",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/CloseAll"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "macOS: the focused control of an app, for `type_login`.",
+          "properties": {
+            "method": {
+              "const": "focusedField",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/FocusedField"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "macOS: the computer-use driver's MCP `tools/list`; Codync Screen runs it on a pipe only it holds.",
+          "properties": {
+            "method": {
+              "const": "driverTools",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/DriverTools"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "macOS: the driver's MCP `tools/call`, answered with its `CallToolResult`.",
+          "properties": {
+            "method": {
+              "const": "driverCall",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/DriverCall"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Linux, for bots on desktops the driver doesn't support: one still.",
+          "properties": {
+            "method": {
+              "const": "screenshot",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/Screenshot"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Linux, as `screenshot`: one action.",
+          "properties": {
+            "method": {
+              "const": "input",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/Input"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "RequestPermission": {
+      "additionalProperties": false,
+      "properties": {
+        "permission": {
+          "$ref": "#/$defs/Permission"
+        }
+      },
+      "required": [
+        "permission"
+      ],
+      "type": "object"
+    },
+    "Screenshot": {
+      "additionalProperties": false,
+      "properties": {
+        "display": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "description": "The image is exactly this size.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "display",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "ScreenshotReply": {
+      "additionalProperties": false,
+      "properties": {
+        "data": {
+          "description": "A JPEG, base64.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "data"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "additionalProperties": false,
+      "description": "What the helper reports about itself.",
+      "properties": {
+        "capture": {
+          "default": false,
+          "description": "Screen capture is permitted.",
+          "type": "boolean"
+        },
+        "displays": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Display"
+          },
+          "type": "array"
+        },
+        "gstreamer": {
+          "description": "Linux: the `GStreamer` it runs on, e.g. `1.24`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "input": {
+          "default": false,
+          "description": "Input injection (and the accessibility tree) is permitted.",
+          "type": "boolean"
+        },
+        "permissionApp": {
+          "default": "",
+          "description": "Name to look for in the operating system's permission settings.",
+          "type": "string"
+        },
+        "platform": {
+          "default": "",
+          "type": "string"
+        },
+        "portal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PortalGrant"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Linux: how the desktop's screen-sharing portals stand, once the helper knows."
+        },
+        "protocol": {
+          "default": 1,
+          "description": "[`crate::PROTOCOL`], as this helper speaks it.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trickle": {
+          "default": false,
+          "description": "Both directions support incremental ICE candidates.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "StreamFailure": {
+      "description": "What broke a session's stream: a fixed kind, never the helper's own words, which can name paths and devices.",
+      "oneOf": [
+        {
+          "const": "capture",
+          "description": "The screen's capture (Linux: `PipeWire`, the X display, or the shared X capture feeding the stream).",
+          "type": "string"
+        },
+        {
+          "const": "encode",
+          "description": "The H.264 encoder.",
+          "type": "string"
+        },
+        {
+          "const": "pipeline",
+          "description": "Any other part of the stream.",
+          "type": "string"
+        }
+      ]
+    },
+    "ToolList": {
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "items": true,
+          "type": "array"
+        }
+      },
+      "required": [
+        "tools"
+      ],
+      "type": "object"
+    },
+    "Tune": {
+      "additionalProperties": false,
+      "description": "The encoding a session gets.",
+      "properties": {
+        "maxBitrateBps": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxFramerate": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxLongEdge": {
+          "description": "Longest side of the frames sent, in pixels; 0 = no cap.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "maxBitrateBps",
+        "maxFramerate",
+        "maxLongEdge"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "screen.sock's messages, written by codync-screen-protocol's tests: don't edit it.",
+  "replies": {
+    "answer": {
+      "$ref": "#/$defs/Answered"
+    },
+    "candidate": {
+      "$ref": "#/$defs/Done"
+    },
+    "close": {
+      "$ref": "#/$defs/Done"
+    },
+    "closeAll": {
+      "$ref": "#/$defs/Done"
+    },
+    "driverCall": true,
+    "driverTools": {
+      "$ref": "#/$defs/ToolList"
+    },
+    "focusedField": {
+      "$ref": "#/$defs/FocusedFieldReply"
+    },
+    "input": {
+      "$ref": "#/$defs/Done"
+    },
+    "requestPermission": {
+      "$ref": "#/$defs/Done"
+    },
+    "screenshot": {
+      "$ref": "#/$defs/ScreenshotReply"
+    },
+    "tune": {
+      "$ref": "#/$defs/Done"
+    }
+  }
+}

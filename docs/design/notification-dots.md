@@ -63,12 +63,13 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 
 | Card | Does the agent stop? | Answered by | No longer valid when |
 |---|---|---|---|
-| Choice (`request_decision`) | No: it asks and goes on, or ends its turn | A press, or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, a message written in the thread, or the chat answering it on the user's word (`answer_thread` `forUser`) | The bot asks again, Stop, a `/command`, its thread's task ends, a host restart |
+| Choice (`request_decision`) | No: it asks and goes on, or ends its turn | A press, or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, or a message written in the thread | The bot asks again, Stop, a `/command`, its thread's task ends, a host restart |
 | The agent's own question | Yes | A press, or a typed option or number (own words too when the agent takes them) | Any other message, its turn ends, the agent cancels it, a host restart |
 | Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
 | Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |
 | Open a plan thread? | No | A press only | A host restart |
 | Agent sign-in | The turn failed; the messages wait on the card | Signing in (anywhere), or Cancel | Never by itself, and a restart keeps it |
+| Folder trust ([folder trust](../features/folder-trust.md)) | The turn failed; the messages wait on the card | Trust or Not now (a press on any client, `y`/`n` in the terminal UI) | Never by itself (no 24-hour expiry), and a restart keeps it |
 | Password, login, connector or app request | No: the bot ends its turn | Filling it in | Cancel, or 24 hours unanswered (`connectionRequest.status: "expired"`, checked every ten minutes); a restart keeps it |
 
 A card in a plan thread counts on its bot (the bot's dot and the icon's number). A task row that needs the user names
@@ -138,7 +139,7 @@ The host is authoritative, and seen on one device is seen on all ([visible conve
 A client acknowledges what is on screen with `markRead {botId}`: a bot's id for its chat (as before), a thread bot's id
 for a thread. A thread's messages are read up to its thread bot's `read_rev`, as a chat's are (`Store::badge`); how it
 ended is seen once the user looks after it ended (`Task::read_at`). Clients acknowledge a thread on screen again when
-its row's dot is white or red, as they do a chat whose `unread` is above `waiting`. On screen means visible: a thread chat in a hidden tab (Android keeps every tab composed; iOS's `TabView` calls its `onDisappear`) acknowledges nothing until its tab shows again, and on the desktop neither does a chat or thread its panel covers (maximized, or a window too narrow for it beside): there the panel can stay over the conversation as long as the user works in it. A phone sheet and a terminal UI overlay still count as on screen: they are opened over the conversation for a moment and the conversation shows around or right after them (Android keeps the selected chat read under Full conversation on purpose). The terminal UI sends no receipt while offline, and one that failed again after 5 s, silently. A thread the user started whose end they haven't seen stays in its bot's `work` past the day and the 20 rows the wire otherwise lists, so its dot never goes unseen (until it moves to the older threads, a week after it ended); once seen it stays a day more, so every device gets the row without its dot before it leaves. The first start of a host with dots
+its row's dot is white or red, as they do a chat whose `unread` is above `waiting`. On screen means visible: a thread chat in a hidden tab (Android keeps every tab composed; iOS's `TabView` calls its `onDisappear`) acknowledges nothing until its tab shows again, and on the desktop neither does a chat or thread its panel covers (maximized, or a window too narrow for it beside), nor one an [artifact](../features/artifacts.md) is open over: there the panel or the artifact can stay over the conversation as long as the user works in it, an artifact even while they visit other conversations. A phone sheet and a terminal UI overlay still count as on screen: they are opened over the conversation for a moment and the conversation shows around or right after them (Android keeps the selected chat read under Full conversation on purpose). The terminal UI sends no receipt while offline, and one that failed again after 5 s, silently. A thread the user started whose end they haven't seen stays in its bot's `work` past the day and the 20 rows the wire otherwise lists, so its dot never goes unseen (until it moves to the older threads, a week after it ended); once seen it stays a day more, so every device gets the row without its dot before it leaves. The first start of a host with dots
 records `dots.since`; what came before it counts as seen.
 
 ## Push
@@ -148,7 +149,7 @@ records `dots.since`; what came before it counts as seen.
 - **Levels** decide whether a push sounds or arrives silently, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
 - **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
   done (`alert_skipped`).
-- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started.
+- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (silent at Important: `source` `thread`).
 - **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it
   opens the thread. It follows its bot's notifications setting (a thread has none of its own). A thread without a bot

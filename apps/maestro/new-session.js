@@ -1,9 +1,9 @@
 // Makes the bot and group `new-session.yaml` checks, on the host the phone is paired with (HOST_PORT and HOST_TOKEN,
 // passed with `-e`). The bot's agent is host/tests/fixtures/mode_agent.py (MODE_AGENT, its full path), which answers each
-// message with `mode agent · ` and what it was sent; the first message of a session also carries the bot's profile, so
-// an answer holding `</bot_profile>` ran in a fresh session. `STEP=<word>` sends that word and fails unless it opened
-// one; `DIVIDERS` and `SENT` check how many New session dividers and messages of the user's the chat holds; `CLEANUP`,
-// when the flow completes, deletes the bot and group again.
+// message with its mode and the message; with `--brief` it says `fresh session` before the first one of a session instead of
+// repeating the profile that came with it: dozens of swipes of text, more with every line the profile gains.
+// `STEP=<word>` sends that word and fails unless it opened one; `DIVIDERS` and `SENT` check how many New session
+// dividers and messages of the user's the chat holds; `CLEANUP`, when the flow completes, deletes the bot and group again.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -28,7 +28,7 @@ if (typeof CLEANUP !== 'undefined') {
   if (output.group) api('deleteBot', { botId: output.group.id })
   if (output.bot) api('deleteBot', { botId: output.bot.id })
 } else if (typeof STEP !== 'undefined') {
-  if (!answer(output.bot.id, STEP).includes('</bot_profile>')) throw new Error(`${STEP} ran in the old session`)
+  if (!answer(output.bot.id, STEP).includes('fresh session')) throw new Error(`${STEP} ran in the old session`)
 } else if (typeof DIVIDERS !== 'undefined') {
   const entries = api('history', { botId: output.bot.id }).entries
   const dividers = entries.filter((e) => e.kind === 'notice' && e.data.newSession === true).length
@@ -40,7 +40,7 @@ if (typeof CLEANUP !== 'undefined') {
   const tag = Math.random().toString(36).slice(2, 6)
   const name = `Session check ${tag}`
   const bot = api('createBot', {
-    name, backend: 'custom', command: `python3 -X utf8 -u '${MODE_AGENT}'`, connectors: [], skills: [], notify: false,
+    name, backend: 'custom', command: `python3 -X utf8 -u '${MODE_AGENT}' --brief`, connectors: [], skills: [], notify: false,
   }).bot
   output.bot = { name, id: bot.id }
   answer(bot.id, 'hello')

@@ -54,15 +54,10 @@ impl Capabilities {
         }
     }
 
-    /// How a session it isn't holding opens again, when it can: `load` first, except on `agy acp`, which resumes
-    /// rather than replay the whole conversation (docs/upstream-agents/antigravity.md).
+    /// How a session it isn't holding opens again, when it can: `resume` first, as the client keeps its own
+    /// transcript and drops the history `load` replays; `load` where it has no `resume`.
     pub fn reopen(&self) -> Option<Reopen> {
-        let resume_first = self.name.as_deref() == Some(crate::backends::antigravity::SERVER_NAME);
-        match (self.load, self.resume) {
-            (true, true) if resume_first => Some(Reopen::Resume),
-            (true, _) => Some(Reopen::Load),
-            (false, resume) => resume.then_some(Reopen::Resume),
-        }
+        if self.resume { Some(Reopen::Resume) } else { self.load.then_some(Reopen::Load) }
     }
 
     /// An OpenCode older than 2 retries a model call its provider refused forever (a used-up free quota, a bad key), so
@@ -75,6 +70,12 @@ impl Capabilities {
     /// OpenCode 2.x drops the app's MCP servers from its sessions once it has been idle a while (#508).
     pub fn drops_servers(&self) -> bool {
         self.is_opencode() && !self.never_ends_refused_turns()
+    }
+
+    /// Kilo stops a turn cancelled before its first word, but may answer its prompt only a minute later
+    /// ([`Acp::end_late_stop`](super::Acp::end_late_stop)).
+    pub fn answers_early_stops_late(&self) -> bool {
+        self.name.as_deref() == Some("Kilo")
     }
 
     fn is_opencode(&self) -> bool {
@@ -127,6 +128,14 @@ impl Adapter {
         matches!(self, Self::Claude)
     }
 
+    /// Whether the agent loads MCP tools behind its tool search instead of sending each definition with every request,
+    /// so a server added on a restart leaves the cached prefix as it was, and the agent tells the model of the new
+    /// tools itself. Claude Code always does. Codex does where its model supports `tool_search`, which nothing Codync
+    /// reads from it says yet, so it counts as loading them upfront.
+    pub fn defers_mcp_tools(self) -> bool {
+        matches!(self, Self::Claude)
+    }
+
     fn of(init: &Value) -> Self {
         if init["agentCapabilities"]["_meta"]["claudeCode"].is_object() {
             Self::Claude
@@ -154,14 +163,15 @@ mod tests {
         assert!(!opencode("dev").never_ends_refused_turns());
         let kilo = Capabilities::from_initialize(&json!({"agentInfo": {"name": "Kilo", "version": "1.0.0"}}));
         assert!(!kilo.never_ends_refused_turns());
+        assert!(kilo.answers_early_stops_late() && !opencode("2.2.6").answers_early_stops_late());
         assert!(!Capabilities::from_initialize(&json!({})).never_ends_refused_turns());
         assert!(opencode("2.2.6").drops_servers() && !opencode("1.19.5").drops_servers() && !kilo.drops_servers());
     }
 
     #[test]
-    fn a_session_reopens_by_load_before_resume() {
+    fn a_session_reopens_by_resume_before_load() {
         let both = json!({"agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}}}});
-        assert_eq!(Capabilities::from_initialize(&both).reopen(), Some(Reopen::Load));
+        assert_eq!(Capabilities::from_initialize(&both).reopen(), Some(Reopen::Resume), "resume first where both are");
         let resume = json!({"agentCapabilities": {"sessionCapabilities": {"resume": {}, "fork": {}}}});
         let caps = Capabilities::from_initialize(&resume);
         assert_eq!((caps.reopen(), caps.fork, caps.close), (Some(Reopen::Resume), true, false));
@@ -171,11 +181,9 @@ mod tests {
             "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"resume": {}}}})
         };
         assert_eq!(Capabilities::from_initialize(&caps("Antigravity ACP Server")).reopen(), Some(Reopen::Resume));
-        assert_eq!(
-            Capabilities::from_initialize(&caps("antigravity-acp")).reopen(),
-            Some(Reopen::Load),
-            "the registry build"
-        );
+        assert_eq!(Capabilities::from_initialize(&caps("antigravity-acp")).reopen(), Some(Reopen::Resume));
+        let load = json!({"agentCapabilities": {"loadSession": true}});
+        assert_eq!(Capabilities::from_initialize(&load).reopen(), Some(Reopen::Load), "load where it has no resume");
     }
 
     #[test]

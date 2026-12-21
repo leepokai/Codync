@@ -87,6 +87,7 @@ pub const ITEMS: &[Item] = &[
     item(".cursor/mcp.json", "cursor", Kind::File, Category::Mcp),
     item(".cursor/rules", "cursor", Kind::Entries, Category::Rules),
     item("opencode.json", "opencode", Kind::File, Category::Settings),
+    item(".dsh/skills", "dsh", Kind::Entries, Category::Skills),
 ];
 
 /// The item at `path`.

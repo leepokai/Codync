@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, expectPlanUnavailable, openDetails, planUnavailable, sandbox, workBot } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, openDetails, planUnavailable, sandbox, shoot, taskRow, workBot } from './sandbox.ts'
 
 test('a / later in the text offers the skills, and a picked skill is one capsule that sends as /<id>', async () => {
   const { browser, page } = await attach()
@@ -98,18 +98,18 @@ test('a / later in the text offers the skills, and a picked skill is one capsule
       const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
       return entries.filter((e) => e.kind === 'user').map((e) => e.data.text)
     }).toEqual([`check /${skill.id} please`])
-    await page.locator('.composer').screenshot({ path: 'test-results/command-capsule-composer-empty.png' })
+    await shoot(page.locator('.composer'), 'test-results/command-capsule-composer-empty.png')
 
     // The sent bubble draws the same chip, and copies and finds as the text.
     const bubble = page.locator('.bubble.user').last()
     await expect(bubble.locator(`.command-capsule[data-command="${skill.id}"]`)).toHaveText(skill.name)
     await expect(bubble).toContainText('please')
-    await bubble.screenshot({ path: 'test-results/command-capsule-bubble.png' })
+    await shoot(bubble, 'test-results/command-capsule-bubble.png')
 
     // A leading chip, for the screenshot.
     await field.fill(`/${skill.id} merge these`)
     await expect(chip).toHaveCount(1)
-    await page.locator('.composer').screenshot({ path: 'test-results/command-capsule-composer.png' })
+    await shoot(page.locator('.composer'), 'test-results/command-capsule-composer.png')
 
     // Codync's own command is a capsule too, with its own symbol, in the box and in the bubble it leaves.
     const plan = '.command-capsule[data-command="plan"][data-icon="list.bullet.clipboard"]'
@@ -127,12 +127,12 @@ test('a / later in the text offers the skills, and a picked skill is one capsule
     await expect(field.locator(plan)).toHaveText('Plan')
     await field.pressSequentially('the release with /' + skill.id)
     await expect(field.locator('.command-capsule')).toHaveCount(1, { timeout: 1000 })
-    await page.locator('.composer').screenshot({ path: 'test-results/command-capsule-plan-composer.png' })
+    await shoot(page.locator('.composer'), 'test-results/command-capsule-plan-composer.png')
     await field.press('End')
     await field.press('Enter')
     const planned = page.locator('.bubble.user', { hasText: 'the release' }).last()
     await expect(planned.locator(plan)).toHaveCount(1)
-    await planned.screenshot({ path: 'test-results/command-capsule-plan-bubble.png' })
+    await shoot(planned, 'test-results/command-capsule-plan-bubble.png')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await api(page, 'removeSkill', { id: skill.id }).catch(() => {})
@@ -156,7 +156,7 @@ test('a skill sent in a thread is its capsule in the thread\'s bubble, and the t
 
     // Its thread, from Details: the task's row.
     const details = await openDetails(page, 'Details')
-    await details.locator('.work-row[data-work-status]', { hasText: 'Quick look' }).locator('.work-row-open').click()
+    await taskRow(details, 'Quick look').locator('.work-row-open').click()
     const thread = details.locator('.thread-chat')
     const box = thread.getByRole('textbox', { name: 'Message this thread' })
 
@@ -175,7 +175,7 @@ test('a skill sent in a thread is its capsule in the thread\'s bubble, and the t
     await expect(chip).toHaveText(skill.name)
     await expect(chip.locator('[data-symbol="book.pages"]')).toHaveCount(1)
     await expect(mine.locator('[data-find-text]')).not.toContainText(`/${skill.id}`)
-    await mine.screenshot({ path: 'test-results/thread-command-capsule.png' })
+    await shoot(mine, 'test-results/thread-command-capsule.png')
 
     // And the thread's agent was told to read the skill first, as in the chat.
     const prompts = () => readFileSync(join(sandbox().home, 'bots', botId!, 'workspace', 'prompts.jsonl'), 'utf8')

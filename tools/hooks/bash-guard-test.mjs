@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { selfMatching, skipsHooks, strayXcodeBuild } from './bash-guard.mjs'
+import { pollsCi, selfMatching, skipsHooks, strayXcodeBuild } from './bash-guard.mjs'
 
 // An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
@@ -45,6 +45,7 @@ for (const bad of [
   'git commit -nm "fix: x"',
   'cd host && git commit -a -n',
   'git merge --no-verify dev',
+  'git push --no-verify origin HEAD',
   'git -C /path commit --no-verify -m "a"',
   'git -c k=v commit -n -m x',
   'git -c core.hooksPath=/dev/null commit -m x',
@@ -57,6 +58,7 @@ for (const ok of [
   'git commit -m "fix: say --no-verify is gone"',
   'git commit -m "fix: x -n y"',
   'git log -n 3',
+  'git push -n origin HEAD',
   'git diff --name-only',
   'echo git commit --no-verify',
   'git commit -m "fix: say why; git commit --no-verify is refused"',
@@ -92,6 +94,41 @@ for (const ok of [
   'tools/xcodebuild.sh -scheme iOS -showBuildSettings',
 ]) check(!strayXcodeBuild(ok), `allows: ${ok}`)
 
+// CI is waited for by pr-gate.py --watch; nothing polls it from the model or sleeps in the foreground.
+for (const bad of [
+  'sleep 30',
+  'sleep 540 && gh pr checks 12',
+  'sleep 1m',
+  'sleep 20 10',
+  'cd x; sleep 0.5h',
+  'gh pr checks 1054 --watch',
+  'timeout 600 gh pr checks 12 --watch --fail-fast',
+  'gh run watch 123 --exit-status',
+  'timeout -s INT 540 gh run watch 1',
+  'gh event listen --resource https://github.com/a/b/pull/1 --event x',
+  'bash -c "gh run watch 1"',
+  'until gh pr checks 1; do sleep 60; done',
+  'while true; do gh pr view 1; sleep 45; done',
+  'if true; then gh run watch 3; fi',
+  '{ sleep 90; }',
+]) check(pollsCi(bad), `refuses: ${bad}`)
+for (const ok of [
+  'sleep 5',
+  'sleep 29',
+  'python3 tools/pr-gate.py 1054 --watch --approve-ci abc',
+  'python3 tools/pr-gate.py --run 99 --watch',
+  'gh pr checks 1054',
+  'gh run view 123 --log-failed',
+  'git commit -m "docs: never gh run watch"',
+  'echo "sleep 600"',
+  'mkfifo win.in; (sleep 100000 > win.in &)',
+  'sleep 600 & echo started',
+]) check(!pollsCi(ok), `allows: ${ok}`)
+check(pollsCi('sleep 60 && echo done'), 'refuses a sleep before &&')
+check(pollsCi('sleep 60 2>&1'), 'refuses a sleep with a redirect')
+check(!pollsCi('sleep 600', { background: true }), 'allows a background sleep')
+check(pollsCi('gh run watch 1', { background: true }), 'refuses gh run watch in the background too')
+
 // As Claude Code runs it: JSON on stdin, exit 2 and a message naming the fix.
 const hook = fileURLToPath(new URL('./bash-guard.mjs', import.meta.url))
 const call = (command) => spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' })
@@ -99,6 +136,10 @@ let r = call('pkill -f "serve --port 19398"')
 check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with the fix: ${r.status} ${r.stderr}`)
 r = call('git commit --no-verify -m x')
 check(r.status === 2 && r.stderr.includes('pre-commit'), `hook blocks --no-verify: ${r.status} ${r.stderr}`)
+r = call('gh pr checks 12 --watch')
+check(r.status === 2 && r.stderr.includes('pr-gate.py <pr> --watch'), `hook blocks CI polling with the fix: ${r.status} ${r.stderr}`)
+r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'sleep 60', run_in_background: true } }), encoding: 'utf8' })
+check(r.status === 0, `hook passes a background sleep: ${r.status} ${r.stderr}`)
 r = call('ls')
 check(r.status === 0, `hook passes other commands: ${r.status}`)
 

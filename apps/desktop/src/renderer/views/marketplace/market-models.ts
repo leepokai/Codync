@@ -167,6 +167,7 @@ export const installedSkillId = (skill: Pick<MarketSkill, 'source' | 'installedI
 export interface ConnectionRequest {
   toolkit?: string | null
   kind: string
+  /** pending | ready | expired | cancelled; folderTrust: pending | ready | declined */
   status: string
   title: string
   botId: string
@@ -182,6 +183,8 @@ export interface ConnectionRequest {
   loginProfile?: string | null
   /** App requests: the app's logo, when Composio lists it. */
   logo?: string | null
+  /** Folder trust requests: the folder the agent refused to start in until it is trusted. */
+  folder?: string | null
 }
 
 /** A saved website or app login; the password stays on the computer. */
@@ -275,6 +278,7 @@ export const market = {
   verifyConnector: (c: HostClient, id: string) => c.call<{ status: string }>('connectorVerify', { id }, s(120)),
   finishConnectionRequest: (c: HostClient, entryId: string, opts: { connectorId?: string; value?: string; username?: string } = {}) =>
     c.call('connectorRequestFinish', { entryId, connectorId: opts.connectorId ?? null, value: opts.value ?? null, username: opts.username ?? null }, s(120)),
+  /** Folder trust requests: the host trusts the folder or declines, and returns the updated card. */
   logins: async (c: HostClient) => (await c.call<{ items: SavedLogin[] }>('credentialLogins', {}, s(60))).items,
   saveLogin: (c: HostClient, site: string, username: string, password: string) => c.call('credentialSaveLogin', { site, username, password }, s(60)),
   removeLogin: (c: HostClient, id: string) => c.call('credentialRemoveLogin', { id }, s(60)),
@@ -283,9 +287,9 @@ export const market = {
   updateConnectorCredentials: (c: HostClient, id: string, fields: Record<string, string>) => c.call('credentialUpdateConnector', { id, fields }, s(120)),
 
   // Agent setup terminals
-  /** The first sign-in through a registry build can download it. */
-  agentSetup: async (c: HostClient, backend: string, step: SetupStep, method: string | null, cols: number, rows: number, loginProfile?: string) =>
-    (await c.call<{ term: string }>('agentSetup', { backend, step, method, loginProfile, cols, rows }, s(300))).term,
+  /** The first sign-in through a registry build can download it. `loginMode` 'browser': it ends in this computer's browser. */
+  agentSetup: async (c: HostClient, backend: string, step: SetupStep, method: string | null, cols: number, rows: number, loginProfile?: string, loginMode?: 'browser') =>
+    (await c.call<{ term: string }>('agentSetup', { backend, step, method, loginProfile, loginMode, cols, rows }, s(300))).term,
   agentAuth: (c: HostClient, backend: string) => c.call<AgentAuth>('agentAuth', { backend }, s(300)),
   agentAuthenticate: (c: HostClient, backend: string, method: string) => c.call<AgentAuth>('agentAuthenticate', { backend, method }, s(660)),
   setAgentEnv: (c: HostClient, backend: string, vars: Record<string, string>) => c.call<AgentAuth>('setAgentEnv', { backend, vars }, s(300)),

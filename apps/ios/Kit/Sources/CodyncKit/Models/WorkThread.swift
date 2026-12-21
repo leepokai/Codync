@@ -60,6 +60,12 @@ public extension WorkTask {
     /// computer's home folder, which a folder shows as `~`; the folder Codync made for it reads "Own folder".
     func whereLine(home: String) -> WhereLine? {
         let path = wherePath
+        // On another computer: `computer:/path` as the bot names it (never this computer's `~`), marked as a branch
+        // once that computer made its worktree.
+        if let remote {
+            let kind: WhereLine.Kind = remote.made.map { !$0.branch.isEmpty } == true ? .branch : .folder
+            return WhereLine(kind: kind, text: remote.named, path: remote.named)
+        }
         if let worktree { return WhereLine(kind: .branch, text: worktree.branch, path: path) }
         if ownFolder, let path { return WhereLine(kind: .folder, text: L10n.tr("Own folder"), path: path) }
         return path.map { WhereLine(kind: .folder, text: WhereLine.homeRelative($0, home: home), path: $0) }
@@ -93,8 +99,11 @@ public extension Bot {
 }
 
 public extension Entry {
-    /// What a thread was told (its task, or what came later): the host wrote it, the user didn't type it.
-    var isToldToThread: Bool { kind == "user" && data.from == "host" }
+    /// What a thread was told (its task, another thread's words, an outside app's): the user didn't type it.
+    var isToldToThread: Bool { kind == "user" && (data.from == "host" || data.mcp != nil) }
+
+    /// Told by another thread, another bot, an outside app or the chat, rather than by the host itself.
+    internal var isPassedOn: Bool { data.fromThread != nil || data.mcp != nil || data.relay == true || data.botReply == true }
 
     /// The id of a message shown before the computer has it, by the nonce it was sent with.
     static func localId(_ nonce: String) -> String { "local-\(nonce)" }
@@ -126,8 +135,9 @@ public extension Array where Element == Entry {
     /// A message the user took back is in neither part.
     var threadTranscript: ThreadTranscript {
         let shown = filter { $0.data.removed != true }
-        // Another thread's message is never what it was told first, even where the transcript starts with one.
-        let told = shown.first { $0.isToldToThread && $0.data.fromThread == nil }
+        // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where
+        // the transcript starts with one.
+        let told = shown.first { $0.isToldToThread && !$0.isPassedOn }
         return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id }.cardsLast)
     }
 

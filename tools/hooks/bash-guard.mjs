@@ -3,15 +3,18 @@
 // fix in the message. Exit 2 shows the message to the agent, which then uses the fix it names.
 // - `pkill -f "serve --port 19398"` also matches the shell running it (its own command line holds the pattern),
 //   kills that shell and leaves the tool call hanging: once for 7.7 hours.
-// - `git commit --no-verify` skips the pre-commit checks CI would fail on anyway.
+// - `git commit --no-verify` and `git push --no-verify` skip the hooks' checks CI would fail on anyway.
 // - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
+// - CI is waited for by `tools/pr-gate.py --watch`, never polled from the model: each wake re-reads the whole context
+//   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
-const NO_VERIFY_FIX = 'Fix what the pre-commit hook reports and commit again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks/pre-commit, not skipped.'
+const NO_VERIFY_FIX = 'Fix what the hook (pre-commit, pre-push) reports and run it again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks, not skipped.'
+const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
 const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
 
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
@@ -43,6 +46,8 @@ export const parse = (text) => {
   const commands = []
   let words = []
   let word = null
+  // The command ends in a lone `&`: the shell runs it in the background.
+  let background = false
   const add = (part) => { word = (word ?? '') + part }
   const endWord = () => {
     if (word !== null) words.push(word)
@@ -50,8 +55,9 @@ export const parse = (text) => {
   }
   const endCommand = () => {
     endWord()
-    if (words.length) commands.push(words)
+    if (words.length) commands.push(Object.assign(words, { background }))
     words = []
+    background = false
   }
   // A `$( … )` starting at `i`: its commands count, and its text stays in the word.
   const substitution = (i) => {
@@ -101,6 +107,8 @@ export const parse = (text) => {
         }
       }
     } else if (';&|()`'.includes(c)) {
+      // `a & b`, not `a && b`, `2>&1` or `&> log`.
+      background = c === '&' && !'&<>'.includes(text[i - 1] ?? '') && !'&>'.includes(text[i + 1] ?? '')
       endCommand()
       i++
     } else if (/\s/.test(c)) {
@@ -114,7 +122,8 @@ export const parse = (text) => {
 
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
 // Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun'])
+// Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
 const SHELLS = new Set(['bash', 'sh', 'zsh'])
 
 /**
@@ -141,7 +150,7 @@ export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
     k++
     while (words[k]?.startsWith('-')) k++
   }
-  return k < words.length ? [{ name: basename(words[k]), args: words.slice(k + 1), vars: own }] : []
+  return k < words.length ? [{ name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background }] : []
 })
 
 /** Why `command` would match its own shell, or null. */
@@ -158,7 +167,7 @@ export const selfMatching = (command) => {
   return null
 }
 
-const HOOKED = new Set(['commit', 'merge', 'cherry-pick', 'rebase', 'am'])
+const HOOKED = new Set(['commit', 'merge', 'cherry-pick', 'rebase', 'am', 'push'])
 // git's own options before the subcommand that take the next word as their value.
 const GIT_VALUE_OPTIONS = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env'])
 // The subcommands' options that take the next word as their value (a message can say `-n`).
@@ -174,7 +183,7 @@ const commitClusterSkips = (cluster) => {
   return false
 }
 
-/** Why `command` skips the commit hooks, or null. */
+/** Why `command` skips the git hooks, or null. */
 export const skipsHooks = (command) => {
   for (const { name, args } of programs(command)) {
     if (name !== 'git') continue
@@ -189,14 +198,14 @@ export const skipsHooks = (command) => {
     }
     const subcommand = args[k]
     if (!HOOKED.has(subcommand)) continue
-    if (hooksPath) return `\`git -c core.hooksPath=… ${subcommand}\` skips the pre-commit checks.`
+    if (hooksPath) return `\`git -c core.hooksPath=… ${subcommand}\` skips the git hooks' checks.`
     const rest = args.slice(k + 1)
     for (let j = 0; j < rest.length; j++) {
       const word = rest[j]
       if (word === '--') break
       if (VALUE_OPTIONS.has(word)) j++
       else if (word === '--no-verify' || (subcommand === 'commit' && /^-[a-zA-Z]/.test(word) && commitClusterSkips(word))) {
-        return `\`git ${subcommand} --no-verify\` skips the pre-commit checks.`
+        return `\`git ${subcommand} --no-verify\` skips the git hooks' checks.`
       }
     }
   }
@@ -235,7 +244,42 @@ export const strayXcodeBuild = (command) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX]]
+const SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
+/** The seconds a `sleep`'s arguments add up to (`30`, `1m`, `0.5h`). */
+const sleepSeconds = (args) => args.reduce((sum, arg) => {
+  const m = arg.match(/^(\d+(?:\.\d+)?|\.\d+)([smhd]?)$/)
+  return m ? sum + Number(m[1]) * SECONDS[m[2]] : sum
+}, 0)
+// `timeout`'s options that take the next word as their value.
+const TIMEOUT_VALUE_OPTIONS = new Set(['-s', '-k', '--signal', '--kill-after'])
+/** The program a `timeout <duration> <program> …` runs, else the program itself. */
+const unwrapTimeout = (program) => {
+  if (program.name !== 'timeout') return program
+  const { args } = program
+  let k = 0
+  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
+  return k + 1 < args.length ? { ...program, name: basename(args[k + 1]), args: args.slice(k + 2) } : program
+}
+
+/** Why `command` polls CI or waits on time, or null. `background`: the Bash tool's run_in_background. */
+export const pollsCi = (command, { background = false } = {}) => {
+  for (const { name, args, background: own } of programs(command).map(unwrapTimeout)) {
+    if (name === 'sleep' && !background && !own && sleepSeconds(args) >= 30) {
+      return `A foreground \`sleep ${args.join(' ')}\` waits on time and wakes you for nothing new.`
+    }
+    if (name !== 'gh') continue
+    if (args[0] === 'pr' && args[1] === 'checks' && args.includes('--watch')) {
+      return '`gh pr checks --watch` reprints the whole check table every 10 s into this turn and knows nothing of the reviewers.'
+    }
+    if (args[0] === 'run' && args[1] === 'watch') return '`gh run watch` streams a run\'s progress into this turn.'
+    if (args[0] === 'event' && args[1] === 'listen') {
+      return '`gh event listen` on its own wakes you on every event and never on a reply, a resolved thread or a Greptile score edit.'
+    }
+  }
+  return null
+}
+
+const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX]]
 
 const main = () => {
   let input
@@ -246,8 +290,9 @@ const main = () => {
   }
   const command = input?.tool_input?.command
   if (typeof command !== 'string') return
+  const background = input.tool_input.run_in_background === true
   for (const [check, fix] of CHECKS) {
-    const why = check(command)
+    const why = check(command, { background })
     if (why) {
       process.stderr.write(`${why} ${fix}\n`)
       process.exit(2)

@@ -2,8 +2,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, win32 } from 'node:path'
+import type { SSHKexGap } from '../shared/analytics.ts'
 import type { SSHProfile } from '../shared/ssh.ts'
-import { keyscanArguments, listsPqKex, orphanTunnelPattern, ownsWindowsTunnel, pqKexAlgorithms, presentedKeyArguments, resolveArguments, type WindowsProcess } from './ssh-command.ts'
+import { keyscanArguments, orphanTunnelPattern, ownsWindowsTunnel, pqKexAlgorithms, presentedKeyArguments, resolveArguments, type WindowsProcess } from './ssh-command.ts'
 import { parseConfig, type Resolved } from './ssh-parse.ts'
 
 const systemRoot = process.env.SystemRoot ?? 'C:\\Windows'
@@ -27,13 +28,21 @@ export function missingTools(): string | null {
   return process.platform === 'win32' ? 'Install OpenSSH Client in Windows Settings → Optional features, then connect again.' : 'Install OpenSSH, then connect again.'
 }
 
-let pqKex: Promise<boolean> | undefined
+/** What `ssh -Q kex` printed, null when it failed. */
+let supportedKex: Promise<string | null> | undefined
 
-/** Whether this computer's ssh has the ML-KEM key exchange (`kexOptions`): asked once per run of the app. */
-export const sshHasPqKex = () => (pqKex ??= run(SSH, ['-Q', 'kex']).then((r) => r.status === 0 && listsPqKex(r.stdout)))
-
-/** The `KexAlgorithms` every sign-in to a host uses (`pqKexAlgorithms`), from what `ssh -G` resolved for it. */
-export const signInKex = async (resolved: Resolved | null) => pqKexAlgorithms(await sshHasPqKex(), resolved?.kexAlgorithms ?? null)
+/**
+ * The `KexAlgorithms` every sign-in to a host uses (`pqKexAlgorithms`), from what `ssh -G` resolved for it; `gap` hears
+ * why there are none. This computer's ssh says which it has once per run of the app, and is asked again if it didn't answer.
+ */
+export async function signInKex(resolved: Resolved | null, gap: (reason: SSHKexGap) => void, ask = () => run(SSH, ['-Q', 'kex'])) {
+  supportedKex ??= ask().then((r) => r.status === 0 ? r.stdout : null)
+  const supported = await supportedKex
+  if (supported === null) supportedKex = undefined
+  const kex = pqKexAlgorithms(supported ?? '', resolved?.kexAlgorithms ?? null)
+  if (kex === null) gap(supported === null ? 'unanswered' : 'unsupported')
+  return kex
+}
 
 /** What `ssh -G` resolves the profile to, or null when it can't. */
 export async function resolveConfig(profile: SSHProfile) {

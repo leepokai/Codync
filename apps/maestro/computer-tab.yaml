@@ -43,12 +43,12 @@ onFlowComplete:
 - assertVisible: "Connected"
 - assertVisible: "Use the computer.*"
 # The host's own screen waits for a tap when it can show (nothing streams before); a sandbox host without Codync Screen
-# says how to set it up instead.
+# says how to set it up instead, and one without a desktop (CI) that there is no screen.
 - runFlow:
     when:
       notVisible: "Tap to see the screen"
     commands:
-      - assertVisible: ".*Permissions are set separately on each computer\\."
+      - assertVisible: ".*(Permissions are set separately on each computer|This computer has no screen)\\."
 - takeScreenshot: computer-tab
 - tapOn: "Details"
 - assertNotVisible: "Use the computer.*"

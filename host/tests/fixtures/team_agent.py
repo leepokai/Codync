@@ -80,10 +80,9 @@ def team_call(target, message):
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json, after the pause it asks for (seconds); what the turn replies."""
+    """Hands the chain on to the bot in handoff.json (with its `message`, CHAIN by default); what the turn replies."""
     handoff = json.loads(pathlib.Path("handoff.json").read_text())
-    time.sleep(handoff.get("pause", 0))
-    response = team_call(handoff["target"], "CHAIN")
+    response = team_call(handoff["target"], handoff.get("message", "CHAIN"))
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 
@@ -106,6 +105,11 @@ def prompt(request):
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if text.startswith("<conclusion"):
+        # A conclusion carries the other side's words: never read them as commands.
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     # The commands below read a request's own words, as sent.
     found = REQUEST.search(text)
     answering = found.group(1) if found else None
@@ -172,6 +176,9 @@ def prompt(request):
         replies = find(text, "bot_reply")
         relayed = [r.body.split("\n", 1)[1] if r.get("outcome") == "replied" else "failed" for r in replies]
         reply = chain() if any("CHAIN" in r for r in relayed) else "Relayed: " + " | ".join(relayed)
+        # HOLD_REPLY: the reply turn runs until the test writes `release`.
+        while "HOLD_REPLY" in text and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
         # A text update can reach sync before the host handles turn completion.
         # Keep that interval deterministic when the bounded chain stops.
@@ -313,6 +320,9 @@ def prompt(request):
         by_user = bool(lines) and lines[-1].get("from") == "user"
         last = lines[-1].body if lines else ""
         reply = "reply: group" if by_user else "(pass)"
+        # A thread's question is answered, whoever spoke last.
+        if has(text, "thread_question"):
+            reply = "reply: group"
         if by_user and "PING" in last:
             reply = "@b over to you"
         # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
@@ -344,7 +354,7 @@ def prompt(request):
         if "EMPTY" not in text:
             # Without the instructions Codync adds after the user's words when a session predates them: every
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
-            added = first(text, "codync_note", kind="instructions")
+            added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],

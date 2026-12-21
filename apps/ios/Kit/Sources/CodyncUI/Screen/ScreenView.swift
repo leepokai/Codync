@@ -34,7 +34,8 @@ public struct ScreenView: View {
     }
 
     private var screen: ScreenState? { model.screen }
-    private var agent: Bot? { screen?.agentBot.flatMap { model.bots[$0] } }
+    /// Who is using the computer: a bot here, or another computer's ("lead on laptop").
+    private var agentName: String? { screen?.agentShown { model.bots[$0]?.name } }
     /// The idle pause counts while the picture is live and the app in front.
     private var idleCounts: Bool { session?.phase == .live && scenePhase == .active }
     /// The key row, shown with the keyboard while in control.
@@ -138,8 +139,8 @@ public struct ScreenView: View {
     private var topBar: some View {
         HStack(spacing: 8) {
             OverlayButton("Close", "xmark") { if let close { close() } else { dismiss() } }
-            if let agent, !interactive {
-                AgentAtScreen(name: agent.name).transition(.opacity)
+            if let agentName, !interactive {
+                AgentAtScreen(name: agentName).transition(.opacity)
             }
             Spacer()
             // Allow an explicit rotation even when the user has enabled iOS rotation lock.

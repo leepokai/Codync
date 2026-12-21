@@ -99,7 +99,8 @@ The thread page as it is, with:
   `P`), with the earlier versions in a version menu. Each save also leaves one compact row in the thread,
   `Plan saved · v3 · <title>`, which opens that version.
 - **A read-only line** under the title: `Planning · read only`; a tap says the OS sandbox holds it (and, on a copy,
-  which folder it plans for).
+  which folder it plans for), only where the row says `hold: "sandbox"`. From a host before 2.64.0, which also held
+  plans by `mode`, `gate` or `copy` or named no hold, the line stands alone and claims no sandbox.
 - **Cards stay in the plan thread.** Its choice cards (`request_decision`, the start card) are entries of the plan
   thread's own transcript, never posted in the bot's chat (`BotConfig::cards_in_chat` is false for a plan thread). A
   card is drawn after the other entries of the turn that posted it (the agent may go on after `request_decision`),
@@ -146,8 +147,8 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
 - **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
-  itself (`plan::open_start_card`): a host restart expires the card without the plan hearing of it
-  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again.
+  itself (`plan::open_start_card`). A host restart leaves it open (the host answers it alone, `plan::start::answer`);
+  before 2.65.0 it expired the card without the plan hearing of it (`plan_work_answered` `restart`).
 
 ### Seats, dispatch and status
 
@@ -169,8 +170,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 
 ### Tools
 
-On the `chat` server, by `ChatOf::Plan` (`codync-host mcp chat --plan`): a plan thread's server lists `IN_PLAN` and
-refuses the rest, so anything added later is refused until listed.
+On the `chat` server, by `ChatOf::Plan` (`work::thread_may`): a plan thread calls `IN_PLAN` and is refused the rest,
+so anything added later is refused until listed. Since 2026-12-19 its server lists every chat's tools, as its chat's
+does, since a plan thread is a fork of the chat ([append-only](../architecture/prompt-format.md#append-only)).
 
 | Tool | Plan thread | Elsewhere |
 | --- | --- | --- |
@@ -195,7 +197,7 @@ thread is told the plan alone, so it must stand on its own.
 
 **The OS sandbox alone holds a plan thread** (the owner's call, 2026-12-14: plan mode only where a working sandbox
 exists, no fallback; and Codync never answers an agent's requests for it). Its agent runs under `PlanReadOnly`
-([codync-sandbox](codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
+([Codync sandbox](../features/codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
 stops read-only files being truncated; stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox). The kernel
 refuses every write outside temp folders and the agent's own state. It follows from `BotConfig::plan`, never from the
 bot's mode, so the bot's approvals never loosen it.
@@ -237,7 +239,7 @@ every host git call does.
 ### What each agent gets
 
 Every agent the sandbox holds plans the same way; which agents were checked against the real agent, read from their
-source or not checked at all is in [codync-sandbox](codync-sandbox.md#2-host-integration-plan-threads-built) (**Which agents it holds**). The upstream
+source or not checked at all is in [codync-sandbox](../features/codync-sandbox.md#host-integration) (**Which agents it holds**). The upstream
 check's `plan` scenario allows every card a real agent raises and finds its write refused and its `save_plan` landed,
 or, where plan mode is unavailable, the plan refused with the folder untouched (`tools/agent-upstream/scenarios.mjs`).
 
@@ -270,9 +272,9 @@ theirs (`users`).
 - `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
   (every client quotes it as what the thread was told). The plan thread hears them with its own line
   (`prompts::relayed(text, Kind::Plan)`): take them into account, go on planning, save again if the plan changes; never
-  "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
-  turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
-  (`Told::Reopened { kind: Kind::Plan }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come; a question to one that hasn't started is refused (`not_started`). A text that starts with
+  "your report". Words to one whose turn ended reopen it to plan on with them (`Told::Reopened { kind: Kind::Plan }`;
+  the call's note says it plans on and never reports). `tell_thread`'s `reply`, which asked a plan thread a question,
+  went with [conversations](../features/conversations.md#tell_thread-and-steer_task). A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
   reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between
@@ -295,8 +297,8 @@ theirs (`users`).
 Additive; `hello.planThreads: true` on a host that has it.
 
 - `work[]` and `olderThreads` rows: `kind: "plan"` (absent for work), `planDoc: {version, title, savedAt}` (absent
-  until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "sandbox"` (always;
-  still sent for apps that read it), `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
+  until saved), `fromPlan: {task, version}` on a working task, `started: [task id]`, `hold: "sandbox"` (always
+  since 2.64.0; `mode`, `gate` or `copy` before; every client names the sandbox only on this word), `folder` (the user's, on a copy), `startCard: true` (while its card is open) and `planOpen: true` (its turn ended
   and no work started from it yet, with no card open: a row reads `needsYou` or `planOpen`, never both; `plan::row_fields` leaves `planOpen` out when the row's status is `needsYou`) on a plan.
 - Bots: `planUnavailable: {reason, text}` on a bot's own chat where plan mode isn't available (absent or `null`
   where it is): `reason` one of `agent`, `computer`, `temp_folder`, `agent_folder` (an app keeps one it doesn't
@@ -365,14 +367,16 @@ All additions; `minApp` doesn't move.
 - An app from before sees a plan thread as a thread the user started; its start card is an ordinary decision card it
   can answer. It doesn't show the plan, the links, the Plans label or the clipboard on a plan's row. A typed `/plan …` still works.
 - A new app on an older host: no `hello.planThreads`, so no `/plan` row or + menu item. An older host sends no
-  `planUnavailable`, so Plan shows as available and the host's own answer applies.
+  `planUnavailable`, so Plan shows as available and the host's own answer applies. Its plans may be held without the
+  sandbox (`hold`), so the read-only line then says nothing of one.
 - An app from before on this host shows Plan everywhere; where plan mode is unavailable the host refuses the `/plan`
   with why, in the chat.
 - `Task::kind` defaults to `work`, so stored boxes read as before.
 
 ## Known limits
 
-- No plan mode on Windows yet, nor on Linux without bubblewrap or Landlock 3, nor for the agents on the gaps list.
+- No plan mode on Windows while the host runs outside the signed-in session (a service, SSH), nor on Linux without
+  bubblewrap or Landlock 3, nor for the agents on the gaps list.
 - The sandbox limits files, not what the agent can reach: loopback servers, Unix sockets and the network stay open
-  ([codync-sandbox](codync-sandbox.md)).
+  ([Codync sandbox](../features/codync-sandbox.md)).
 - A git copy has no untracked files.

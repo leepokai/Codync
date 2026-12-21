@@ -23,11 +23,13 @@ pub mod bind;
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
-pub use unix::{install, installed, require_executable, start, started_by_service, stop, uninstall};
+pub use unix::{install, installed, require_executable, set_login_start, start, started_by_service, stop, uninstall};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{install, installed, require_executable, start, started_by_service, stop, uninstall};
+pub use windows::{
+    install, installed, require_executable, set_login_start, start, started_by_service, stop, uninstall,
+};
 
 static BINARY_IDENTITY: OnceLock<(String, String)> = OnceLock::new();
 
@@ -121,18 +123,16 @@ pub(crate) fn home() -> PathBuf {
     dirs::home_dir().expect("HOME must be set: Codync keeps its data and agent settings there")
 }
 
-pub fn data_dir() -> PathBuf {
-    std::env::var_os("CODYNC_HOME").map_or_else(default_data_dir, PathBuf::from)
-}
-
 #[cfg(not(test))]
-fn default_data_dir() -> PathBuf {
-    home().join(crate::environment::Environment::current().data_folder())
+pub fn data_dir() -> PathBuf {
+    std::env::var_os("CODYNC_HOME")
+        .map_or_else(|| home().join(crate::environment::Environment::current().data_folder()), PathBuf::from)
 }
 
-/// Unit tests never see a real host's data: tests that start a hub run its start-up clean-up, which deletes files.
+/// Unit tests never see a real host's data, not even the folder `CODYNC_HOME` names (a bot's shell names its host's):
+/// tests that start a hub run its start-up clean-up, which deletes files.
 #[cfg(test)]
-fn default_data_dir() -> PathBuf {
+pub fn data_dir() -> PathBuf {
     std::env::temp_dir().join(format!("codync-unit-{}", std::process::id()))
 }
 
@@ -416,16 +416,40 @@ mod tests {
         let port = held.local_addr().unwrap().port();
         assert!(ensure_port_free(port).unwrap_err().to_string().contains("--port"));
         drop(held);
-        ensure_port_free(port).unwrap();
+        // Linux 7 frees a closed listener's port a moment after the close returns.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Err(e) = ensure_port_free(port) {
+            assert!(Instant::now() < deadline, "{e:#}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]
     fn unit_tests_keep_out_of_the_real_data_folder() {
-        assert!(
-            std::env::var_os("CODYNC_HOME").is_some() || !data_dir().starts_with(home()),
-            "{}",
-            data_dir().display()
-        );
+        assert!(!data_dir().starts_with(home()), "{}", data_dir().display());
+    }
+
+    /// A bot's shell names its host's data folder in `CODYNC_HOME`: unit tests run from there leave it alone.
+    #[test]
+    fn unit_tests_leave_the_folder_codync_home_names_alone() {
+        let named = std::env::temp_dir().join(format!("codync-named-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&named).unwrap();
+        let run = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "service::tests::writes_its_data_folder", "--ignored", "--test-threads=1"])
+            .env("CODYNC_HOME", &named)
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&run.stdout);
+        assert!(run.status.success() && out.contains("1 passed"), "{out}{}", String::from_utf8_lossy(&run.stderr));
+        let touched: Vec<_> = std::fs::read_dir(&named).unwrap().map(|e| e.unwrap().file_name()).collect();
+        std::fs::remove_dir_all(&named).unwrap();
+        assert!(touched.is_empty(), "a unit test wrote {touched:?} into the folder CODYNC_HOME names");
+    }
+
+    #[test]
+    #[ignore = "run by unit_tests_leave_the_folder_codync_home_names_alone"]
+    fn writes_its_data_folder() {
+        std::fs::create_dir_all(data_dir().join("bots")).unwrap();
     }
 
     #[test]

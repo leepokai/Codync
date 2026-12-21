@@ -1,10 +1,11 @@
 import { isChat, type Entry } from '../../../shared/models.ts'
+import { conversationOf, joinsCapsule } from './conversation-state.ts'
 import { settledAs } from './requests.ts'
 
 export type ChatItem =
   | { id: string; kind: 'separator'; date: number }
   | { id: string; kind: 'entry'; entry: Entry; groupStart: boolean }
-  /** Requests in a row in one conversation between bots, as one line; `entry` is the first. */
+  /** What leads to one conversation in a row, as one capsule; `entry` is the first. */
   | { id: string; kind: 'conversation'; entry: Entry; entries: Entry[] }
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
@@ -28,41 +29,43 @@ export const isRoutineStatus = (e: Entry) => e.kind === 'notice' && !!e.data.rou
 /** The chat without routines' run lines unless `shown` (Settings → Chat → Show routine runs); a run's reply shows either way. */
 export const showingRoutineRuns = (entries: Entry[], shown: boolean) => (shown ? entries : entries.filter((e) => !isRoutineStatus(e)))
 
-/**
- * The longest pause within one line of a routine's runs: over the separator's hour, so an hourly routine's runs,
- * which start a moment more or less than an hour apart, stay together.
- */
-const ROUTINE_RUN_GAP = 65 * 60_000
+const HOUR = 3_600_000
 
 /**
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
  * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row in
- * one conversation between bots fold into one item, so do approvals in a row that ended alike, and one routine's runs in a row (up to `ROUTINE_RUN_GAP` apart, with no separator between them).
+ * one conversation fold into one capsule, so do approvals in a row that ended alike, and one routine's runs
+ * in a row however far apart: the line stands where its latest run would, with that run's separator before it.
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []
   let lastDate: number | null = null
   let lastAuthor: string | null = null
+  // What came before the routine line at the end of `out`, for its separator.
+  let dateBeforeLine: number | null = null
   for (const e of entries.filter(isChat)) {
     const id = e.kind === 'user' && e.data.clientNonce ? `user-${e.data.clientNonce}` : e.id
     const routine = routineRun(e)
     const previous = out.at(-1)
-    if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine && e.createdAt - previous.entry.createdAt <= ROUTINE_RUN_GAP) {
+    if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine) {
       out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, count: previous.kind === 'routineRuns' ? previous.count + 1 : 2 }
+      const before = out.at(-2)
+      if (before?.kind === 'separator') out[out.length - 2] = { ...before, date: e.createdAt }
+      else if (dateBeforeLine === null || e.createdAt - dateBeforeLine > HOUR) out.splice(-1, 0, { id: `sep-${previous.id}`, kind: 'separator', date: e.createdAt })
       lastDate = e.createdAt
       continue
     }
-    const conversation = e.kind === 'notice' ? e.data.conversation?.id : undefined
-    if (conversation && previous?.kind === 'conversation' && previous.entry.data.conversation!.id === conversation) {
+    if (routine) dateBeforeLine = lastDate
+    if (previous?.kind === 'conversation' && joinsCapsule(previous.entries, e)) {
       out[out.length - 1] = { ...previous, entries: [...previous.entries, e] }
       lastDate = e.createdAt
       continue
     }
-    if (lastDate === null || e.createdAt - lastDate > 3_600_000) {
+    if (lastDate === null || e.createdAt - lastDate > HOUR) {
       out.push({ id: `sep-${id}`, kind: 'separator', date: e.createdAt })
       lastAuthor = null
     }
-    if (conversation) {
+    if (conversationOf(e) !== null) {
       out.push({ id, kind: 'conversation', entry: e, entries: [e] })
       lastAuthor = null
       lastDate = e.createdAt
@@ -75,8 +78,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
       lastDate = e.createdAt
       continue
     }
-    // In a group each bot is its own author.
-    const author = e.kind === 'user' ? 'user' : e.kind === 'agent' ? `agent:${e.data.author ?? ''}` : e.kind
+    // In a group each bot is its own author, and each thread of its that asks.
+    const author = e.kind === 'user' ? 'user' : e.kind === 'agent' ? `agent:${e.data.author ?? ''}:${e.data.fromThread?.taskId ?? ''}` : e.kind
     out.push({ id, kind: 'entry', entry: e, groupStart: author !== lastAuthor })
     lastAuthor = author === 'user' || e.kind === 'agent' ? author : null
     lastDate = e.createdAt

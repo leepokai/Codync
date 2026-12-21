@@ -1,13 +1,13 @@
 //! The model lists this computer read, kept per agent and login profile (`kv` `models.<backend>/<profile>`): reading
 //! one starts the agent and switches it to each model (seconds), so a model panel opens on the kept one at once.
 
-use super::models::models;
+use super::models::{TimedOut, models};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
 use crate::store::{Store, now_ms};
 use anyhow::Result;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -79,18 +79,51 @@ async fn fetch(
 ) -> Result<Value> {
     let read_and_keep = async {
         let started = Instant::now();
-        let answer = read(hub.clone(), backend.to_owned(), login_profile.map(str::to_owned)).await;
+        let mut answer = read(hub.clone(), backend.to_owned(), login_profile.map(str::to_owned)).await;
+        if let (Ok(list), Some(kept)) = (&mut answer, Kept::read(&hub.store, backend, login_profile)) {
+            fill_unread(list, &kept.list);
+        }
         keep(hub, backend, login_profile, &answer);
         let properties = json!({
             "agent": backend,
-            "outcome": if answer.is_ok() { "loaded" } else { "failed" },
+            "outcome": match &answer {
+                // Handled: too many models to read each one's settings in time.
+                Ok(list) if list["settingsUnread"].is_u64() => "partial",
+                Ok(_) => "loaded",
+                // Handled: the agent isn't installed, so it wasn't started.
+                Err(error) if error.is::<super::NotDownloaded>() => "not_installed",
+                Err(error) if error.is::<TimedOut>() => "timed_out",
+                Err(_) => "failed",
+            },
             "background": background,
             "seconds": started.elapsed().as_secs(),
+            "providers": answer.as_ref().map_or(0, codync_agent::acp::models::provider_count),
         });
         analytics::capture(hub, Event::ModelListFetched, properties.as_object().cloned().unwrap_or_default());
         answer
     };
     Box::pin(hub.model_lists.get(backend, login_profile, Box::pin(read_and_keep))).await
+}
+
+/// Gives the models whose settings weren't read in time this time the ones `kept` has: one slow read doesn't take
+/// away what an earlier one found.
+fn fill_unread(list: &mut Value, kept: &Value) {
+    let known: HashMap<&str, &Value> = kept["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| m["options"].as_array().is_some_and(|options| !options.is_empty()))
+        .filter_map(|m| Some((m["id"].as_str()?, &m["options"])))
+        .collect();
+    for model in list["models"].as_array_mut().into_iter().flatten().filter(|m| m["optionsUnread"] == true) {
+        let Some(options) = model["id"].as_str().and_then(|id| known.get(id)) else { continue };
+        let options = (*options).clone();
+        if let Some(model) = model.as_object_mut() {
+            model.insert("options".into(), options);
+            model.remove("optionsError");
+            model.remove("optionsUnread");
+        }
+    }
 }
 
 /// Keeps a list just read, and sends it to open model panels when it differs from the kept one.
@@ -240,6 +273,23 @@ mod tests {
             assert!(Kept::read(&store, "claude", None).is_none(), "{junk}");
         }
         assert_ne!(key("gemini", Some("pro-7")), key("gemini", None));
+    }
+
+    #[test]
+    fn a_slow_read_keeps_the_settings_an_earlier_one_found() {
+        let effort = json!([{"id": "effort"}]);
+        let kept = json!({"models": [{"id": "a", "options": effort}, {"id": "b", "options": effort},
+            {"id": "c", "options": effort}]});
+        let mut list = json!({"settingsUnread": 3, "models": [
+            {"id": "a", "options": []},
+            {"id": "b", "options": [], "optionsUnread": true, "optionsError": "took too long"},
+            {"id": "c", "options": [], "optionsUnread": true},
+            {"id": "new", "options": [], "optionsUnread": true, "optionsError": "took too long"}]});
+        fill_unread(&mut list, &kept);
+        assert_eq!(list["models"][0]["options"], json!([]), "read: it has none now");
+        assert_eq!(list["models"][1], json!({"id": "b", "options": effort}));
+        assert_eq!(list["models"][2], json!({"id": "c", "options": effort}), "no model read this time had settings");
+        assert_eq!(list["models"][3]["optionsError"], "took too long", "never read");
     }
 
     #[tokio::test]

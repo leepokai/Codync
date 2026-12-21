@@ -30,7 +30,7 @@ fn gpt_box() -> String {
 /// The user lets `from` (`cloud:*`, `session:*`) work with any bot as it is set: the fixture agent lists no modes, so
 /// under a ceiling it wouldn't take the request (`modes::sync_mode_under`).
 async fn allow(hub: &Hub, from: &str) {
-    crate::access::api::set(hub, &json!([{"from": from, "to": "*", "access": "allow"}])).await.unwrap();
+    crate::access::api::set(hub, &json!([{"from": from, "to": "*", "access": "allow"}]), &Value::Null).await.unwrap();
 }
 
 fn refused(v: &Value, why: &str) {
@@ -243,6 +243,7 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
         hops: 1,
         meta: Some(json!({"codync": status})),
         access: Access::Allow,
+        level: Access::Allow,
     };
     tx.send(answer("l1", "all green", "completed")).await.unwrap();
     tx.send(answer("l2", "Couldn't finish: tests fail", "failed")).await.unwrap();
@@ -298,7 +299,7 @@ async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
     let app = format!("app:{}", rowed["id"].as_str().unwrap());
     let rows = json!([{"from": "session:*", "to": "*", "access": "allow"},
         {"from": app, "to": "*", "access": "read"}, {"from": app, "to": "b", "access": "ask"}]);
-    crate::access::api::set(hub, &rows).await.unwrap();
+    crate::access::api::set(hub, &rows, &Value::Null).await.unwrap();
     let to_cloud = json!({"botId": "chatgpt@cloud", "message": "hi"});
     let sent = local_call(hub, &claude, Some(&ask_one), "message_bot", &to_cloud, Shape::Result)
         .await
@@ -312,7 +313,7 @@ async fn an_apps_token_holds_its_messages_to_the_apps_level_and_bots() {
     assert!(local_call(hub, &claude, Some("cdy_mcp_nothing"), "list_bots", &json!({}), Shape::Result).await.is_err());
     // An empty token is none: the sessions' own rules still hold.
     let off = json!([{"from": "session:*", "to": "*", "access": "deny"}]);
-    crate::access::api::set(hub, &off).await.unwrap();
+    crate::access::api::set(hub, &off, &Value::Null).await.unwrap();
     let empty =
         local_call(hub, &claude, Some(""), "list_bots", &json!({}), Shape::Result).await.unwrap_err().to_string();
     assert!(empty.contains("don't let its sessions"), "{empty}");
@@ -362,13 +363,13 @@ async fn a_session_sends_to_another_only_as_its_rows_for_that_address_say() {
     let send = || local_call(hub, &claude, None, "message_bot", &hi, Shape::Result);
     // A row naming the other session denies it, whatever the catch-all lets in.
     let deny = json!([{"from": "session:*", "to": "api-codex", "access": "deny"}]);
-    crate::access::api::set(hub, &deny).await.unwrap();
+    crate::access::api::set(hub, &deny, &Value::Null).await.unwrap();
     assert!(send().await.unwrap_err().to_string().contains("isn't open to you"));
     // Read only lists and reads: it sends nothing, to a session either.
     let read = json!([{"from": "session:*", "to": "*", "access": "read"}]);
-    crate::access::api::set(hub, &read).await.unwrap();
+    crate::access::api::set(hub, &read, &Value::Null).await.unwrap();
     assert!(send().await.unwrap_err().to_string().contains("only to read"));
-    crate::access::api::set(hub, &json!([])).await.unwrap();
+    crate::access::api::set(hub, &json!([]), &Value::Null).await.unwrap();
     assert_eq!(send().await.unwrap()["status"], "delivered");
     f.shutdown().await;
 }
@@ -507,6 +508,7 @@ async fn letters_from_another_computer_wait_in_a_sessions_mailbox() {
         hops: 1,
         meta: None,
         access: Access::Allow,
+        level: Access::Allow,
     };
     // Cloud assistants are off here, so the cloud assistant's letter through another computer stays out.
     tx.send(letter(&format!("{HANDLE}@laptop"), "from the cloud")).await.unwrap();

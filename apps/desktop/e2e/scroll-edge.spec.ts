@@ -1,19 +1,19 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { join } from 'node:path'
-import { api, attach, echoBot, frames, openDetails, rosterRow, setViewport, typeMessage } from './sandbox.ts'
+import { api, attach, echoBot, frames, openDetails, rosterRow, setViewport, shoot, typeMessage } from './sandbox.ts'
 
 // What scrolls under a header, the details panel's tabs or the composer fades out into the fill behind it (one shared
 // treatment, `.scroll-edge` / `.scroll-edges` in controls.css, docs/guides/desktop-styles.md): the sidebar's edge is
 // one box from the window's top to below the header (no step where the header ends), off at rest and in once the list
 // scrolls. `SCROLL_EDGE_SHOTS=<dir>` also saves the sidebar, the details panel and the chat, light and dark.
 
-async function shoot(page: Page, target: Locator, name: string) {
+async function shootThemes(page: Page, target: Locator, name: string) {
   const dir = process.env.SCROLL_EDGE_SHOTS
   if (!dir) return
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme })
     await frames(page, 2)
-    await target.screenshot({ path: join(dir, `${name}-${scheme}.png`) })
+    await shoot(target, join(dir, `${name}-${scheme}.png`))
   }
   await page.emulateMedia({ colorScheme: null })
 }
@@ -49,7 +49,7 @@ test('Rows fade out under the sidebar header, the panel tabs and the composer', 
 
     const roster = page.locator('.sidebar .roster')
     await scrollTo(page, roster, 30)
-    await shoot(page, page.locator('.sidebar'), 'sidebar')
+    await shootThemes(page, page.locator('.sidebar'), 'sidebar')
     const edge = page.locator('.sidebar .scroll-edge.top')
     expect(await opacity(edge), 'in once scrolled').toBe(1)
     const [header, fade] = [await page.locator('.sidebar-header').boundingBox(), await edge.boundingBox()]
@@ -69,7 +69,7 @@ test('Rows fade out under the sidebar header, the panel tabs and the composer', 
       // Answered: the box asks again instead of queueing.
       await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-placeholder', /^Ask /)
     }
-    await shoot(page, page.locator('.chat-view').first(), 'chat')
+    await shootThemes(page, page.locator('.chat-view').first(), 'chat')
     await expectDrawn(page.locator('.chat-view .scroll-edge.top').first(), 'chat top')
     await expectDrawn(page.locator('.composer-dock .scroll-edge.bottom').first(), 'composer')
 
@@ -80,7 +80,7 @@ test('Rows fade out under the sidebar header, the panel tabs and the composer', 
     expect(await opacity(view, '::before'), "the panel's top edge, off at rest").toBe(0)
     expect(await opacity(view, '::after'), "the panel's bottom edge, in while there is more").toBe(1)
     await scrollTo(page, view, 80)
-    await shoot(page, panel, 'panel')
+    await shootThemes(page, panel, 'panel')
     expect(await opacity(view, '::before'), "the panel's top edge, in once scrolled").toBe(1)
     const height = await view.evaluate((el) => getComputedStyle(el, '::before').height)
     expect(parseFloat(height), 'longer than a hard line').toBeGreaterThanOrEqual(32)

@@ -32,6 +32,8 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         private const val BYTES_PER_SHOWN = 20_000L
         /** Characters of stored payload a chat that isn't open may hold as its preview. */
         private const val PREVIEW_BYTES = 150_000L
+        /** Characters the previews hold together. Past it a chat keeps its newest row, so a large roster can't fill the heap. */
+        private const val PREVIEWS_BYTES = 3_000_000L
 
         private fun file(directory: File, computerId: String): File {
             require(computerId.matches(Regex("[A-Za-z0-9_-]{22}")))
@@ -69,6 +71,12 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
     private var decodedIconsRevision: String? = null
 
     private var iconConnectionEpoch = 0L
+
+    /**
+     * The rows the last snapshot handed out, by id, until one is written again: the next snapshot hands out the same
+     * ones, so a refresh (one for every event) doesn't hold each loaded chat twice while it decodes it again.
+     */
+    private var decoded = HashMap<String, Entry>()
 
     /** Per chat, the oldest row the mirror held when this event stream began, set by its hello (iOS `windowFloors`). */
     private var streamFloors: Map<String, Long> = emptyMap()
@@ -110,7 +118,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         return MirrorSnapshot(
             rows(db, "SELECT payload FROM bots WHERE deleted=0") { WireJson.decodeFromString<Bot>(it) }
                 .map { it.copy(customIcon = icons["bot:${it.id}"]) },
-            entries(db, residency),
+            entries(db, residency).also { rows -> decoded = rows.associateByTo(HashMap()) { it.id } },
             pending(db, "ORDER BY created"),
             meta(db, "rev")?.toLong() ?: 0,
             meta(db, "usage")?.let { WireJson.parseToJsonElement(it).jsonObject } ?: JsonObject(emptyMap()),
@@ -182,6 +190,8 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
             is MirrorEvent.Name, is MirrorEvent.AutoOrder, is MirrorEvent.BotThreadStatus, is MirrorEvent.AutoResend, is MirrorEvent.ThreadKeepDays, is MirrorEvent.ThreadEntryChanged -> Unit
             // Workflow events carry no rev. Applying one here would not move the cursor, and must not.
             is MirrorEvent.Workflow -> Unit
+            // A bot's other computers are read from the host when its Computer tab shows (`AppStore.receiveBotComputers`).
+            is MirrorEvent.BotComputers -> Unit
             // Model lists live in memory (`AppStore.receiveModels`) and carry no rev.
             is MirrorEvent.Models -> Unit
         }
@@ -270,6 +280,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         val revision = db.rawQuery("SELECT rev FROM entries WHERE id=?", arrayOf(entry.id)).use { if (it.moveToFirst()) it.getLong(0) else -1 }
         if (revision > entry.rev) return
         if (live && revision < 0 && streamFloors[entry.botId]?.let { entry.seq < it } == true) return
+        decoded.remove(entry.id)
         check(db.insertWithOnConflict("entries", null, ContentValues().apply {
             put("id", entry.id); put("bot_id", entry.botId)
             put("seq", entry.seq); put("rev", entry.rev); put("payload", WireJson.encodeToString(entry))
@@ -314,27 +325,36 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         rows(db, "SELECT payload FROM pending $order") { WireJson.decodeFromString<PendingSend>(it) }
 
     /** Resident chats come back with their newest [Residency.limit] chat rows. Every other chat keeps its newest [Residency.preview] rows. */
-    private fun entries(db: SQLiteDatabase, residency: Residency): List<Entry> = botIds(db).flatMap { bot ->
-        if (bot in residency.full) residentEntries(db, bot, residency.limit(bot)) else previewEntries(db, bot, residency.preview)
-    }.sortedBy { it.seq }
+    private fun entries(db: SQLiteDatabase, residency: Residency): List<Entry> {
+        var left = PREVIEWS_BYTES
+        return botIds(db).flatMap { bot ->
+            if (bot in residency.full) residentEntries(db, bot, residency.limit(bot))
+            else previewEntries(db, bot, residency.preview, minOf(PREVIEW_BYTES, left)) { left -= it }
+        }.sortedBy { it.seq }
+    }
 
     /** A tool run stops after [RAW_PER_SHOWN] rows per chat row instead of the whole table; the budget grows with the window, up to a fixed ceiling. */
     private fun residentEntries(db: SQLiteDatabase, bot: String, target: Int): List<Entry> {
         val budget = (target * BYTES_PER_SHOWN).coerceIn(RESIDENT_BYTES, RESIDENT_BYTES_MAX)
-        return newestPayloads(db, bot, target.toLong() * RAW_PER_SHOWN) { newestWindow(it, target, budget) }
+        return newestRows(db, bot, target.toLong() * RAW_PER_SHOWN) { newestWindow(it, target, budget) }
     }
 
-    /** A chat that isn't open keeps its newest [limit] rows, fewer when they are large. */
-    private fun previewEntries(db: SQLiteDatabase, bot: String, limit: Int): List<Entry> =
-        newestPayloads(db, bot, limit.toLong()) { newestWindow(it, limit, PREVIEW_BYTES) }
+    /** A chat that isn't open keeps its newest [limit] rows, fewer when they pass [budget]; its newest always. [spent] hears how much they hold. */
+    private fun previewEntries(db: SQLiteDatabase, bot: String, limit: Int, budget: Long, spent: (Long) -> Unit): List<Entry> =
+        newestRows(db, bot, limit.toLong()) { rows -> newestWindow(rows.onEach { spent(it.length.toLong()) }, limit, maxOf(budget, 1)) }
 
-    /** [bot]'s newest [limit] stored payloads, newest first, read while the cursor is open. */
-    private fun <T> newestPayloads(db: SQLiteDatabase, bot: String, limit: Long, read: (Sequence<String>) -> T): T =
-        db.rawQuery("SELECT payload FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit", arrayOf(bot)).use { cursor ->
-            read(generateSequence { if (cursor.moveToNext()) cursor.getString(0) else null })
+    /** [bot]'s newest [limit] stored rows, newest first, read while the cursor is open. One the last snapshot handed out isn't decoded again. */
+    private fun <T> newestRows(db: SQLiteDatabase, bot: String, limit: Long, read: (Sequence<StoredRow>) -> T): T =
+        db.rawQuery("SELECT id, length(payload), payload FROM entries WHERE bot_id=? ORDER BY seq DESC LIMIT $limit", arrayOf(bot)).use { cursor ->
+            read(generateSequence {
+                if (!cursor.moveToNext()) return@generateSequence null
+                val id = cursor.getString(0)
+                StoredRow(cursor.getInt(1)) { decoded[id] ?: WireJson.decodeFromString<Entry>(cursor.getString(2)) }
+            })
         }
 
-    private fun botIds(db: SQLiteDatabase): List<String> = db.rawQuery("SELECT DISTINCT bot_id FROM entries", null).use { cursor ->
+    /** Every chat with rows, the one that changed last first: previews are cut from the other end. */
+    private fun botIds(db: SQLiteDatabase): List<String> = db.rawQuery("SELECT bot_id FROM entries GROUP BY bot_id ORDER BY MAX(rev) DESC", null).use { cursor ->
         buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
     }
 

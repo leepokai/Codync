@@ -37,7 +37,7 @@ public func refill(_ text: String, keeping draft: String) -> String {
 public extension Entry {
     /// One of the user's own messages that went out: a rewind can go back to it.
     var isRewindable: Bool {
-        kind == "user" && data.from != "host" && data.removed != true
+        kind == "user" && data.userWrote && data.removed != true
             && !["queued", "sending", "failed"].contains(data.status ?? "sent")
     }
 }

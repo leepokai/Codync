@@ -78,6 +78,12 @@ pub enum After {
     Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
+    /// A bot's sandbox, changed or read again (`setBotSandbox`, `botSandbox`).
+    BotSandbox,
+    /// `setBotSandbox`'s answer, which the next change waits for.
+    SandboxSaved,
+    /// What was typed on this field of a bot's sandbox went out to be added: refused, it comes back to be fixed.
+    SandboxItem(super::Field, String),
     /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
     /// shown so again (its offer open again).
     ProjectSettings {
@@ -291,13 +297,20 @@ impl Entry {
         (self.kind == Kind::Notice).then(|| self.data["planThread"]["id"].as_str()).flatten()
     }
 
-    /// The line linking this chat to a conversation of two bots: the conversation's id, the other side's name and
-    /// how the request stands.
-    pub fn conversation_link(&self) -> Option<(&str, &str, &str)> {
-        let link = &self.data["conversation"];
+    /// The conversation this notice leads to, drawn as its capsule (docs/design/ui-conventions.md#conversation-capsule):
+    /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
+    pub fn conversation(&self) -> Option<&str> {
+        let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
         (self.kind == Kind::Notice)
-            .then(|| Some((link["id"].as_str()?, link["name"].as_str()?, link["status"].as_str()?)))
+            .then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation")))
             .flatten()
+    }
+
+    /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
+    /// without its conversation).
+    pub fn capsule(&self) -> bool {
+        self.kind == Kind::Notice
+            && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
     }
 
     pub fn pending(&self) -> bool {
@@ -318,18 +331,41 @@ impl Entry {
         if self.kind == Kind::Decision { self.choices() } else { self.options().into_iter().map(|o| o.0).collect() }
     }
 
+    /// What a thread was told: the host's words, another thread's or an outside app's (`mcp`), never typed by the user.
+    pub fn told(&self) -> bool {
+        self.kind == Kind::User && (self.data["from"] == "host" || self.data["mcp"].is_object())
+    }
+
+    /// In a conversation between bots, the author's thread that asked, which `↵` opens: its bot's and its task's ids;
+    /// none where the host hides which it is.
+    pub fn asking_thread(&self) -> Option<(&str, &str)> {
+        let from = &self.data["fromThread"];
+        (self.kind == Kind::Agent && from["titleHidden"] != true)
+            .then(|| Some((from["botId"].as_str()?, from["taskId"].as_str()?)))
+            .flatten()
+    }
+
     /// A message of the user's waiting for its turn: it shows above the composer, not in the chat.
     pub fn queued(&self) -> bool {
         self.kind == Kind::User && self.data["status"] == "queued"
+    }
+
+    /// Another computer's bot asking to use this computer (a `remoteGrant` stored action's card, `actionKind`): it
+    /// reads Allow / Decline, answered with `a` / `d`.
+    pub fn is_grant_request(&self) -> bool {
+        use crate::actions::Kind as Action;
+        self.kind == Kind::Permission
+            && self.data["actionKind"].as_str().and_then(Action::parse) == Some(Action::RemoteGrant)
     }
 
     /// Approval options in the apps' order: allow once, allow always, reject once, reject always.
     pub fn options(&self) -> Vec<(String, String, String)> {
         let rank = |k: &str| match k {
             "allow_once" => 0,
-            "allow_always" => 1,
-            "reject_once" => 2,
-            "reject_always" => 3,
+            "allow_conversation" => 1,
+            "allow_always" => 2,
+            "reject_once" => 3,
+            "reject_always" => 4,
             _ => 9,
         };
         let mut o: Vec<(String, String, String)> = self.data["options"]

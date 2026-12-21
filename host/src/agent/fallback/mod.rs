@@ -24,9 +24,6 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
-/// Most fallbacks a bot has.
-pub const MAX_FALLBACKS: usize = 3;
-
 /// How many steps the bot's chain has, its own agent included.
 pub fn steps(cfg: &BotConfig) -> usize {
     1 + cfg.fallbacks.len()
@@ -299,17 +296,22 @@ pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) {
     for login in rest::signed_out(&hub.store, backend, login_profile) {
         end_rest(hub, &login);
     }
-    resend::signed_in(hub, |l| login::backend_of(l) == backend && login::login_profile(l) == login_profile);
+    let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
+    resend::signed_in(hub, on_login);
 }
 
-/// Saved fallbacks are at most `MAX_FALLBACKS`, each a known agent or a custom command, and no step twice (the bot's
-/// own included): an agent appears again on another of its login profiles, or on the same one with another model.
-pub fn check(cfg: &BotConfig) -> Result<()> {
-    // A thread's head may be a login its bot's chain doesn't have: every step of that chain is behind it (`chain`).
-    let max = MAX_FALLBACKS + usize::from(cfg.thread_of.is_some());
-    if cfg.fallbacks.len() > max {
-        bail!("a bot has at most {MAX_FALLBACKS} fallbacks");
+/// The user just gave agent `backend` a key or signed in to it on `login_profile`, or on the computer's own login: the
+/// models a provider refused there may answer now. A look at its sign-in (`signed_in`) says nothing of a provider's key.
+pub fn given_keys(hub: &Hub, backend: &str, login_profile: Option<&str>) {
+    let on_login = |l: &str| login::backend_of(l) == backend && login::login_profile(l) == login_profile;
+    for login in rest::clear_refused(&hub.store, on_login) {
+        tell_bots(hub, &login);
     }
+}
+
+/// Saved fallbacks, as many as the user likes, are each a known agent or a custom command, and no step twice (the
+/// bot's own included): an agent appears again on another of its login profiles, or on the same one with another model.
+pub fn check(cfg: &BotConfig) -> Result<()> {
     let mut seen = HashSet::from([key(cfg, 0)]);
     for f in &cfg.fallbacks {
         let custom = f.command.as_deref().is_some_and(|c| !c.trim().is_empty());
@@ -518,7 +520,8 @@ mod tests {
         assert!(check(&bot(&[("codex", None), ("codex", Some("o3"))])).is_ok());
         assert!(check(&bot(&[("codex", None), ("codex", Some("default"))])).is_err(), "default is no model");
         assert!(check(&bot(&[("no-such-agent", None)])).is_err());
-        assert!(check(&bot(&[("codex", None), ("gemini", None), ("cursor", None), ("qwen", None)])).is_err());
+        let five = [("codex", None), ("gemini", None), ("cursor", None), ("qwen", None), ("codex", Some("o3"))];
+        assert!(check(&bot(&five)).is_ok(), "no limit on how many");
     }
 
     #[test]
@@ -574,5 +577,18 @@ mod tests {
         assert_eq!(model_for(&store, &lone, 0, now).as_deref(), Some("sonnet"));
         assert_eq!(first_step(&store, &lone, now, |_| false), Some(0));
         assert!(head_rest(&store, &lone, now).is_some(), "its own model still rests");
+    }
+
+    #[tokio::test]
+    async fn a_look_at_the_sign_in_keeps_a_providers_refusal_and_a_key_ends_it() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let resting = || rest::model_resting(&hub.store, "opencode", "gateway/glm", 1).map(|r| r.reason);
+        rest::record_model(&hub.store, "opencode", "gateway/glm", Reason::ProviderAuth, 0, None);
+        signed_in(&hub, "opencode", None);
+        assert_eq!(resting(), Some(Reason::ProviderAuth), "its provider's key is as it was");
+        given_keys(&hub, "opencode", Some("a1"));
+        assert_eq!(resting(), Some(Reason::ProviderAuth), "another login got the key");
+        given_keys(&hub, "opencode", None);
+        assert_eq!(resting(), None);
     }
 }

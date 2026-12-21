@@ -135,6 +135,9 @@ pub struct WorkTask {
     pub started: Vec<String>,
     /// The plan a working thread was started from (`fromPlan`).
     pub from_plan: Option<FromPlan>,
+    /// The OS sandbox holds a plan's agent, its host's word (`hold: "sandbox"`). A host before 2.64.0 also held plans
+    /// without it, or named no hold: nothing is said of a sandbox then.
+    pub sandboxed: bool,
     /// A plan's start card waits for the user (`startCard`).
     pub start_card: bool,
     /// A plan whose turn ended with no work started from it yet: still open, never done (`planOpen`).
@@ -180,8 +183,8 @@ pub struct FromPlan {
     pub version: i64,
 }
 
-/// What keeps a plan thread's agent read only, as the apps explain its read-only line (a catalog phrase): only the OS
-/// sandbox holds a plan now, so a row's `hold` isn't read.
+/// What keeps a plan thread's agent read only, as the apps explain its read-only line (a catalog phrase), where the OS
+/// sandbox does (`WorkTask::sandboxed`).
 pub const PLAN_HOLD: &str = "The OS sandbox keeps it from changing your files, and the agent works in its usual mode.";
 
 /// The words for a working thread's `phase` (and whom it waits on, `awaiting`), as every client says them.
@@ -191,6 +194,7 @@ fn phase_words(phase: &Value, awaiting: &Value) -> Option<&'static str> {
         ("awaiting", Some("user")) => Some("Needs you"),
         ("awaiting", Some("chat")) => Some("Waiting for the chat's answer"),
         ("awaiting", Some("thread")) => Some("Waiting for another thread"),
+        ("awaiting", Some("bot")) => Some("Waiting for another bot"),
         ("awaiting", Some("resend")) => Some("Waiting to resend"),
         ("settling", _) => Some("Writing its report"),
         _ => None,
@@ -230,6 +234,12 @@ impl ThreadFallback {
     }
 }
 
+/// A task's folder on another computer (`remote`), when it names one.
+fn remote_folder(v: &Value) -> Option<Folder> {
+    let remote = crate::remote_work::folder::RemoteFolder::deserialize(v).ok()?;
+    (!remote.computer.is_empty() && !remote.path.is_empty()).then(|| Folder::Remote(remote.named()))
+}
+
 /// A task's `background`, as its capsule says it: what the one piece does, or the names of several; none while nothing
 /// runs there.
 fn background(v: &Value) -> Option<(String, i64)> {
@@ -250,6 +260,8 @@ pub enum Folder {
     /// The folder Codync made for a thread without a bot (`ownFolder`): shown as "Own folder", not its id.
     Own,
     Path(String),
+    /// A folder on another computer (the task's `remote`), as everything names it: `vps:/srv/app`.
+    Remote(String),
 }
 
 impl WorkTask {
@@ -273,10 +285,12 @@ impl WorkTask {
                 _ => None,
             },
             branch: v["worktree"]["branch"].as_str().filter(|b| !b.is_empty()).map(str::to_owned),
-            folder: v["folder"]
-                .as_str()
-                .filter(|f| !f.is_empty())
-                .map(|f| if v["ownFolder"] == true { Folder::Own } else { Folder::Path(f.to_owned()) }),
+            folder: remote_folder(&v["remote"]).or_else(|| {
+                v["folder"]
+                    .as_str()
+                    .filter(|f| !f.is_empty())
+                    .map(|f| if v["ownFolder"] == true { Folder::Own } else { Folder::Path(f.to_owned()) })
+            }),
             talk: v["talk"] == true,
             talk_files: v["talkFiles"] == true,
             seat: v["seat"].as_bool(),
@@ -305,6 +319,7 @@ impl WorkTask {
                 .filter_map(|id| id.as_str().map(str::to_owned))
                 .collect(),
             from_plan: FromPlan::deserialize(&v["fromPlan"]).ok(),
+            sandboxed: v["hold"] == "sandbox",
             start_card: v["startCard"] == true,
             plan_open: v["planOpen"] == true,
             card: TaskCard::deserialize(&v["card"]).ok(),
@@ -756,6 +771,16 @@ mod tests {
             (None, None),
             "absent or unknown: the bot's own"
         );
+        let folder = |more: Value| with("working", more).folder;
+        assert_eq!(
+            folder(json!({"folder": "/home/me/bot", "remote": {"computer": "vps", "path": "/srv/app"}})),
+            Some(Folder::Remote("vps:/srv/app".into())),
+            "a thread working on another computer names it there"
+        );
+        let made = json!({"computer": "vps", "path": "/srv/app", "worktree": true,
+            "made": {"path": "/srv/app-wt", "cwd": "/srv/app-wt/web", "branch": "codync/x"}});
+        assert_eq!(folder(json!({"remote": made})), Some(Folder::Remote("vps:/srv/app-wt/web".into())));
+        assert_eq!(folder(json!({"folder": "/p/app"})), Some(Folder::Path("/p/app".into())));
         let branch = |worktree: Value| with("working", json!({"worktree": worktree})).branch;
         assert_eq!(branch(json!({"branch": "codync/fix-login", "path": "/w"})).as_deref(), Some("codync/fix-login"));
         assert_eq!(branch(Value::Null), None);

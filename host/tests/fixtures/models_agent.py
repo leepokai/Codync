@@ -48,6 +48,18 @@ def maybe_wait_for_gate():
         time.sleep(0.02)
 
 
+def effort(level):
+    return [{"id": "effort", "category": "thought_level", "type": "select", "currentValue": level,
+             "options": [{"value": "medium"}, {"value": "high"}]}]
+
+
+def many_models_session(count):
+    """Devin's shape: a model select of over a thousand entries."""
+    options = [{"value": f"variant-{i}", "name": f"Variant {i}"} for i in range(count)]
+    model = {"id": "model", "category": "model", "type": "select", "currentValue": "variant-0", "options": options}
+    return {"sessionId": "s1", "configOptions": [model, *effort("medium")]}
+
+
 for raw in sys.stdin:
     line = raw.strip()
     if not line:
@@ -66,11 +78,18 @@ for raw in sys.stdin:
                 flush=True,
             )
             continue
-        current, models = catalog_for_env()
-        result = {
-            "sessionId": "s1",
-            "models": {"currentModelId": current, "availableModels": models},
-        }
+        many = int(os.environ.get("E2E_MANY_MODELS") or 0)
+        if many:
+            result = many_models_session(many)
+        else:
+            current, models = catalog_for_env()
+            result = {
+                "sessionId": "s1",
+                "models": {"currentModelId": current, "availableModels": models},
+            }
+    elif method == "session/set_config_option":
+        time.sleep(0.1)  # sleep-ok: a switch is a network call of the agent's own
+        result = {"configOptions": effort("high")}
     else:
         result = {}
     print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)

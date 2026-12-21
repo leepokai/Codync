@@ -5,8 +5,9 @@ name: Rust cache
 # its own the repository's 10 GB filled up and each PR started from scratch.
 # - On main: the desktop release's macOS job (release-desktop.yml), which tag runs read; without it
 #   each release builds the host's dependencies from scratch (about 5 minutes).
-# - On dev, which PRs into dev read: the host tests (host.yml, Linux and Windows) and the Linux desktop
-#   e2e host (desktop-e2e.yml), about 4 to 9 minutes each on a cold cache. The host tests' cache is saved on
+# - On dev, which PRs into dev read: the host tests (host.yml, Linux and Windows) and the Linux and Windows
+#   desktop e2e host (desktop-e2e-platform.yml), about 4 to 9 minutes each on a cold cache
+#   (Windows' about 20). The host tests' cache is saved on
 #   main too, macOS included, for release PRs into main (the nightly desktop e2e run saves its macOS host there).
 # rust-cache keys a cache on Cargo.lock, the Cargo.toml files and the toolchain, and saves nothing when
 # that key already exists, so it saves again only when one of them changes or after GitHub evicted the
@@ -33,7 +34,7 @@ jobs:
       run:
         working-directory: host
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
@@ -58,7 +59,7 @@ jobs:
       run:
         working-directory: host
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)
@@ -70,12 +71,19 @@ jobs:
       - run: cargo clippy --workspace --all-targets
       - run: cargo test --workspace --no-run
 
-  # The host desktop-e2e.yml builds for its sandbox.
+  # The host desktop-e2e-platform.yml builds for its sandbox, on Linux and Windows (the OSes a PR into dev runs it on).
   desktop-e2e-host:
     if: github.ref == 'refs/heads/dev'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rust (rust-toolchain.toml)

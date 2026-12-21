@@ -2,10 +2,12 @@ import { isChat, unseen, type AccessRequest, type CloudStatus, type Entry, type 
 import { isOutsideLoadedWindow, snapshotFloors } from '@shared/mirror-window'
 import { clearsOnOpen } from '@shared/dot'
 import { HostClient, HostError, type HostEvent } from '../client/host-client'
+import { FellBehindWatch, type FellBehind } from '../client/fell-behind'
 import { fetchWorkflow, fetchWorkflowRun, fetchWorkflowStep, listWorkflows, workflowRuns } from '../views/workflows/api'
 import { undoOnFailure } from '../lib/undo-on-failure'
 import { BotMirror, type Connection } from './bot-mirror'
 import { Artifacts } from './artifacts'
+import { ComputerWatch } from './bot-computers'
 import type { CallCue } from '@shared/calls'
 import type { RelayAbsence, VersionRefusal } from '@shared/ipc'
 import { refusalMismatch } from '@shared/compat'
@@ -19,8 +21,9 @@ const ACTION_PATIENCE = 20_000
 const MISMATCH_RECHECK = 30_000
 /** The mismatch recheck while an update asked from here runs, so the notice leaves soon after. */
 const UPDATE_RECHECK = 5_000
-/** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`). */
-const MIRROR_FORMAT = 4
+/** Raise when the app starts to need a field the rows it cached may lack (4: the work rows' `origin` and `dot`;
+ *  5: a plan's `hold`, whose `sandbox` older apps left out of their copy). */
+const MIRROR_FORMAT = 5
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const same = (a: Connection, b: Connection) => a.kind === b.kind && JSON.stringify(a) === JSON.stringify(b)
@@ -51,6 +54,8 @@ function syncStamp(hello: Hello) {
  */
 export class BotSync extends BotMirror {
   readonly artifacts = new Artifacts(() => this.changed())
+  /** Views showing a bot's other computers, told when one of them changed. */
+  readonly computerWatch = new ComputerWatch()
   /** The calls in this app, by id: each hands what the computer tells its voice to its engine. */
   readonly callCues = new Map<string, (cue: CallCue) => void>()
   /** The newest cue each call heard (`CallCue.seq`), kept across engine switches: a replayed one isn't said again. */
@@ -63,6 +68,9 @@ export class BotSync extends BotMirror {
   private eventsLoop = 0
   private paused = false
   private rewound = false
+  /** `window_fell_behind` went out. */
+  private fellBehind = false
+  private readonly fellBehindWatch = new FellBehindWatch()
   /** The `since` the current events connection asked for, and the per-bot floors snapshotted at its `hello`. */
   private requestedSince = 0
   private floors = new Map<string, number>()
@@ -218,11 +226,13 @@ export class BotSync extends BotMirror {
           this.requestedSince = this.rev
           this.floors = new Map()
           let catchUpLeft = 0
+          this.fellBehindWatch.startCatchUp()
           this.closeEvents = client.events(
             this.requestedSince,
             'desktop',
-            (event) => {
+            (event, stamp) => {
               if (!alive()) return
+              this.noteFellBehind(this.fellBehindWatch.take(stamp))
               this.setConnection({ kind: 'online' })
               backoff = 1000
               this.apply(event)
@@ -233,7 +243,9 @@ export class BotSync extends BotMirror {
               if (event.type === 'hello') catchUpLeft = event.catchUp ?? 0
               else if (catchUpLeft > 0) catchUpLeft--
               else return
-              if (catchUpLeft === 0) this.finishRefetch()
+              if (catchUpLeft > 0) return
+              this.fellBehindWatch.endCatchUp()
+              this.finishRefetch()
             },
             (error) => (error ? reject(error) : resolve()),
           )
@@ -255,6 +267,13 @@ export class BotSync extends BotMirror {
       void attempt()
     }
     void attempt()
+  }
+
+  /** Reported once per run for this computer: the window fell behind what the computer sends. */
+  private noteFellBehind(told: FellBehind | null) {
+    if (this.fellBehind || !told) return
+    this.fellBehind = true
+    analytics.track({ event: 'window_fell_behind', seconds: told.seconds, catch_up: told.catchUp })
   }
 
   /** Resubscribes from the current `rev` on the same link. */
@@ -325,6 +344,8 @@ export class BotSync extends BotMirror {
         else this.workflows = []
         if (event.rev < this.rev) this.rev = 0
         this.floors = snapshotFloors(this.entries, this.rev === 0 ? 0 : this.requestedSince)
+        // botComputers events aren't replayed: a change while the link was down sent none, so open pages read again.
+        this.computerWatch.tellAll()
         break
       case 'bot':
         this.putHostBot(event.bot)
@@ -335,7 +356,7 @@ export class BotSync extends BotMirror {
         for (const task of event.bot.work) if (task.thread && clearsOnOpen(task.dot)) this.acknowledgeVisible(task.thread)
         break
       case 'botDeleted':
-        this.forgetDrafts(event.id)
+        this.forgetConversations(event.id)
         this.bots.delete(event.id)
         this.entries.delete(event.id)
         this.floors.delete(event.id)
@@ -398,6 +419,9 @@ export class BotSync extends BotMirror {
         break
       case 'network':
         this.setNetwork(event.network)
+        break
+      case 'botComputers':
+        this.computerWatch.tell(event.botId)
         break
       case 'agentSetups':
         if (this.applyAgentSetups(event.setups)) this.setupFinished()

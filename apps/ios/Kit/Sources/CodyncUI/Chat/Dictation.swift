@@ -13,6 +13,9 @@ struct DictationService {
     /// Starts `engine`'s microphone, handing `heard` 16 kHz mono PCM16 and its level, 0…1; false when it can't be used.
     var openMic: @MainActor (_ engine: AVAudioEngine, _ heard: @escaping @Sendable (Data, Float) -> Void) -> Bool
     var transcribe: @MainActor (Data, VoiceProvider, BotStore) async throws -> String
+    /// The open microphone's first sound took this many ms, `Dictation.soundLateMs` or more.
+    var soundLate: @MainActor (Int) -> Void = { Analytics.shared.capture(.dictationSoundLate($0)) }
+    var now: @Sendable () -> Date = { .now }
 
     /// The user's setting, this phone's microphone, and their computer on their own key.
     static var live: DictationService {
@@ -82,6 +85,8 @@ final class Dictation {
     static let pieceBytes = MicTap.bytesPerSecond * 20
     /// Under half a second is a tap of the mic, not speech (and speech-to-text models invent words for silence).
     static let minBytes = MicTap.bytesPerSecond / 2
+    /// An open microphone usually delivers its first sound well within this.
+    nonisolated static let soundLateMs = 500
     /// Transcription requests in flight at once, under the channel's and the providers' limits.
     private static let inFlight = 3
 
@@ -220,20 +225,26 @@ final class Dictation {
             failure = "Allow microphone access in Settings to dictate."
             return
         }
-        guard service.openMic(engine, { [weak self] pcm, level in
-            Task { @MainActor in self?.recorded(pcm, level: level, generation: generation) }
+        guard service.openMic(engine, { [weak self, now = service.now] pcm, level in
+            // Taken here, on the audio thread: a busy main thread isn't a late microphone.
+            let heardAt = now()
+            Task { @MainActor in self?.recorded(pcm, level: level, at: heardAt, generation: generation) }
         }) else {
             failure = "The microphone isn't available."
             return
         }
         self.edit = edit
         recording = (provider, model, Data())
-        startedAt = .now
+        startedAt = service.now()
         listening = true
     }
 
-    private func recorded(_ pcm: Data, level: Float, generation: Int) {
-        guard generation == self.generation, recording != nil else { return }
+    private func recorded(_ pcm: Data, level: Float, at heardAt: Date, generation: Int) {
+        guard generation == self.generation, let isFirst = recording?.pcm.isEmpty else { return }
+        if isFirst {
+            let delay = Int(heardAt.timeIntervalSince(startedAt) * 1000)
+            if delay >= Self.soundLateMs { service.soundLate(delay) }
+        }
         recording?.pcm.append(pcm)
         self.level = level
     }

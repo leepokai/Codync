@@ -1,7 +1,6 @@
 //! The `bots` table: roster rows, sessions, read marks and unread counts.
 
-use super::entries::NOT_REMOVED;
-use super::entries::WAITING_CARD;
+use super::entries::{CONTENT_REV, NOT_REMOVED, UNREAD_MESSAGE, WAITING_CARD};
 use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side_ids};
 use super::{Store, logged, next_rev};
 use crate::LockExt;
@@ -46,12 +45,27 @@ impl Badge {
     }
 }
 
-/// A finished agent message the badge counts.
-const UNREAD_MESSAGE: &str =
-    "(kind = 'agent' AND json_extract(data, '$.final') = 1 AND json_extract(data, '$.call') IS NULL
-    AND json_extract(data, '$.reactions') IS NULL)";
-/// Newer than the bot's `read_rev` (`?2`).
-const UNSEEN: &str = "COALESCE(json_extract(data, '$.contentRev'), rev) > ?2";
+/// The bot a thread bot works for, as the index `bots_thread_of` holds it; null for any other bot.
+pub(super) const THREAD_OF: &str = "(CASE WHEN json_valid(config) THEN json_extract(config, '$.threadOf') END)";
+
+/// [`Store::thread_bots_of`]'s read.
+fn thread_bots_of_sql() -> String {
+    format!("SELECT {BOT_COLS} FROM bots WHERE {THREAD_OF} = ?1 AND {} AND deleted = 0", side_ids("id"))
+}
+
+/// [`Store::badge`]'s read: the unread messages, and the waiting cards. Every event that carries a bot runs it under
+/// the hub's emit lock, so it reads only the rows it counts (the indexes `entries_unread` and `entries_waiting`),
+/// however long the chat is (#1117). `CROSS JOIN` keeps SQLite on the bot's own threads first, then their cards: the
+/// other way round it would read every bot's waiting cards.
+fn badge_sql() -> String {
+    format!(
+        "SELECT (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {UNREAD_MESSAGE} AND {CONTENT_REV} > ?2),
+                (SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND {WAITING_CARD})
+                + (SELECT COUNT(*) FROM bots CROSS JOIN entries ON entries.bot_id = bots.id
+                   WHERE {THREAD_OF} = ?1 AND deleted = 0 AND {WAITING_CARD}
+                     AND json_extract(config, '$.plan') = 1)"
+    )
+}
 
 impl Store {
     /// The roster's rows: bots and groups, deleted ones included. Thread bots aren't among them (`thread_bots`).
@@ -64,10 +78,20 @@ impl Store {
         self.bots_where(&format!("{} AND deleted = 0", side_ids("id")))
     }
 
+    /// `bot`'s own among [`Self::thread_bots`]: the index `bots_thread_of` finds them without reading every other
+    /// bot's, which each event of a bot with work would do (#1117).
+    pub fn thread_bots_of(&self, bot: &str) -> Result<Vec<BotRow>> {
+        self.bots_read(&thread_bots_of_sql(), [bot])
+    }
+
     fn bots_where(&self, condition: &str) -> Result<Vec<BotRow>> {
+        self.bots_read(&format!("SELECT {BOT_COLS} FROM bots WHERE {condition}"), [])
+    }
+
+    fn bots_read(&self, sql: &str, args: impl rusqlite::Params) -> Result<Vec<BotRow>> {
         let c = self.db.locked();
-        let mut st = c.prepare(&format!("SELECT {BOT_COLS} FROM bots WHERE {condition}"))?;
-        let rows = st.query_map([], row_bot)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut st = c.prepare(sql)?;
+        let rows = st.query_map(args, row_bot)?.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows.into_iter().filter_map(parse_bot).collect())
     }
 
@@ -131,27 +155,36 @@ impl Store {
             [format!("fallback.*.{id}"), format!("fallback.*.{id}.*")],
         )?;
         // ponytail: snapshots of replaced sessions stay until the bot goes; prune by session if kv grows.
+        // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
+        // `market::told`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
-            [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4",
+            [
+                format!("context.{id}.*"),
+                format!("context.epoch.{id}.*"),
+                format!("context.servers.{id}.*"),
+                format!("connectors.*.{id}.*"),
+            ],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, cache
-        // life and the session kept over a long card (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
+        // sessions' cache TTLs and the rebase its next turn follows (`agent::bot::compaction`, `cache_ttl`, `rebase`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5 OR k = ?6",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k GLOB ?5 OR k = ?6",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
                 format!("compaction.own.{id}"),
-                format!("cache.life.{id}"),
-                format!("compaction.longKept.{id}"),
+                format!("cache.{id}.*"),
+                format!("rebase.after.{id}"),
             ],
         )?;
         // A thread's context use (`chat::work::context_use`).
         c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
         // The versions of its folder its turns started from (`agent::versions::at_key`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
+        // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         c.commit()?;
@@ -179,19 +212,10 @@ impl Store {
     /// (`contentRev`, see `Hub::bot_react`). Nor is a reply on a voice call: the user heard it.
     pub fn badge(&self, id: &str, read_rev: i64) -> Badge {
         let c = self.db.locked();
-        let badge = c.query_row(
-            &format!(
-                "SELECT COUNT(*), COALESCE(SUM(waits), 0) FROM (
-                   SELECT {WAITING_CARD} AS waits FROM entries WHERE bot_id = ?1 AND
-                     (({UNREAD_MESSAGE} AND {UNSEEN}) OR {WAITING_CARD})
-                   UNION ALL
-                   SELECT 1 FROM entries WHERE bot_id IN (SELECT id FROM bots WHERE deleted = 0
-                       AND json_extract(config, '$.threadOf') = ?1 AND json_extract(config, '$.plan') = 1)
-                     AND {WAITING_CARD})"
-            ),
-            params![id, read_rev],
-            |r| Ok(Badge { unread: r.get(0)?, waiting: r.get(1)? }),
-        );
+        let badge = c.query_row(&badge_sql(), params![id, read_rev], |r| {
+            let waiting = r.get(1)?;
+            Ok(Badge { unread: r.get::<_, i64>(0)? + waiting, waiting })
+        });
         logged("unread", badge).unwrap_or_default()
     }
 
@@ -247,7 +271,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::model::{BotKind, EntryKind, Lane};
+    use crate::store::model::{BotKind, Entry, EntryKind, Lane};
     use crate::store::tests::temp_store;
 
     #[test]
@@ -269,6 +293,109 @@ mod tests {
         assert!(!s.bot("b1").unwrap().unwrap().deleted, "the bot stays live");
         assert_eq!(s.kv_get("fallback.on.b1").as_deref(), Some("codex"), "and keeps what it had");
         assert_eq!(s.current_rev(), rev, "no rev was taken");
+    }
+
+    /// The SQLite steps `read` takes: the work of its queries, the same on a busy computer.
+    fn steps(s: &Store, read: impl FnOnce(&Store)) -> u64 {
+        use rusqlite::ffi::sqlite3_progress_handler;
+        use std::ffi::{c_int, c_void};
+        unsafe extern "C" fn count(steps: *mut c_void) -> c_int {
+            // SAFETY: the counter below, which outlives the handler.
+            unsafe { *steps.cast::<u64>() += 1 };
+            0
+        }
+        let mut taken = 0_u64;
+        let counter = (&raw mut taken).cast::<c_void>();
+        // SAFETY: the store's open connection; the handler is taken off again before `taken` goes.
+        unsafe { sqlite3_progress_handler(s.db.locked().handle(), 1, Some(count), counter) };
+        read(s);
+        // SAFETY: as above; no handler.
+        unsafe { sqlite3_progress_handler(s.db.locked().handle(), 0, None, std::ptr::null_mut()) };
+        taken
+    }
+
+    fn thread(id: &str, of: &str) -> BotConfig {
+        serde_json::from_value(serde_json::json!({"id": id, "name": id, "backend": "claude", "cwd": "/tmp",
+            "threadOf": of, "plan": true}))
+        .unwrap()
+    }
+
+    /// Issue #1117: every bot event reads these under the emit lock. Reading the whole chat or every bot's threads for
+    /// it, some tens of ms in a long chat, stalled the host once many bots worked at once.
+    #[test]
+    fn what_every_bot_event_reads_never_grows_with_the_chat_or_the_other_bots() {
+        let s = temp_store();
+        let card = serde_json::json!({"status": "pending"});
+        let add = |bot: &str, kind, data: &Value| drop(s.insert_entry(&Lane::main(bot), kind, 1, data).unwrap());
+        s.save_bots(&[thread("thread-b1", "b1"), thread("thread-b2", "b2")]).unwrap();
+        add("b1", EntryKind::Permission, &card);
+        add("thread-b1", EntryKind::Permission, &card);
+        let work = || {
+            let read_rev = s.current_rev();
+            assert_eq!(s.badge("b1", read_rev), Badge { unread: 2, waiting: 2 });
+            [
+                steps(&s, |s| _ = s.badge("b1", read_rev)),
+                steps(&s, |s| drop(s.waiting_cards("b1").unwrap())),
+                steps(&s, |s| drop(crate::chat::work::of(s, "b1"))),
+            ]
+        };
+        let before = work();
+        assert!(before.iter().all(|steps| *steps > 0), "{before:?}");
+        for n in 0..100 {
+            add("b1", EntryKind::Agent, &serde_json::json!({"text": "read", "final": true}));
+            let other = format!("thread-{n}");
+            s.save_bots(&[thread(&other, "b2")]).unwrap();
+            add(&other, EntryKind::Permission, &card);
+        }
+        assert_eq!(work(), before, "badge, waiting cards, threads");
+    }
+
+    /// Issue #1117: one of these read every entry, under the lock all else waits for, and took a host on a busy disk
+    /// down for minutes. The sign-in cards of a bot are read as each of its turns ends.
+    #[test]
+    fn what_waits_on_the_user_is_found_without_reading_the_chats() {
+        let s = temp_store();
+        let add = |kind, data: Value| s.insert_entry(&Lane::main("b1"), kind, 1, &data).unwrap().id;
+        let request = |kind: &str| {
+            serde_json::json!({"connectionRequest":
+                {"kind": kind, "status": "pending", "backend": "claude", "botId": "b1"}})
+        };
+        let sign_in = add(EntryKind::Notice, request("agent"));
+        let secret = add(EntryKind::Notice, request("secret"));
+        let open = add(EntryKind::Permission, serde_json::json!({"status": "pending", "thread": {"id": "t"}}));
+        for kind in ["agent", "secret"] {
+            let mut rewound = request(kind);
+            rewound["removed"] = true.into();
+            add(EntryKind::Notice, rewound);
+        }
+        let ids = |found: Result<Vec<Entry>>| found.unwrap().into_iter().map(|e| e.id).collect::<Vec<_>>();
+        let work = || {
+            assert_eq!(ids(s.pending_sign_ins("claude")), [sign_in.as_str()]);
+            assert_eq!(ids(s.pending_sign_ins_of("b1")), [sign_in.as_str()]);
+            assert_eq!(ids(s.requests_waiting_since_before(i64::MAX)), [secret.as_str()]);
+            assert_eq!(ids(s.open_cards("b1", "t")), [open.as_str()]);
+            [
+                steps(&s, |s| drop(s.pending_sign_ins("claude").unwrap())),
+                steps(&s, |s| drop(s.pending_sign_ins_of("b1").unwrap())),
+                steps(&s, |s| drop(s.requests_waiting_since_before(i64::MAX).unwrap())),
+                steps(&s, |s| drop(s.open_cards("b1", "t").unwrap())),
+            ]
+        };
+        let before = work();
+        for _ in 0..100 {
+            add(EntryKind::Agent, serde_json::json!({"text": "read", "final": true}));
+            add(EntryKind::Notice, serde_json::json!({"text": "done"}));
+        }
+        assert_eq!(work(), before, "sign-ins, a bot's sign-ins, requests, a thread's cards");
+    }
+
+    #[test]
+    fn a_bots_threads_are_its_own_live_ones() {
+        let s = temp_store();
+        s.save_bots(&[thread("thread-1", "b1"), thread("thread-2", "b2"), thread("thread-3", "b1")]).unwrap();
+        s.delete_bot("thread-3").unwrap();
+        let ids: Vec<String> = crate::chat::work::of(&s, "b1").into_iter().map(|bot| bot.id).collect();
+        assert_eq!(ids, ["thread-1"]);
     }
 
     #[test]
@@ -310,11 +437,13 @@ mod tests {
             notification_level: None,
             projects: vec![],
             project_settings: None,
+            sandbox: crate::sandbox::Sandbox::default(),
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec![],
             skills: vec![],
             computer: false,
             manage_team: false,
+            agent_messaging: false,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,
@@ -328,6 +457,8 @@ mod tests {
             dream_idle_minutes: None,
             dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
+            idle_compaction: true,
+            cache_warming: false,
             auto_name: false,
             thread_of: None,
             max_threads: None,
@@ -412,13 +543,15 @@ mod tests {
             "compaction.summary.b1.s1",
             "context.window.b1",
             "compaction.own.b1",
-            "cache.life.b1",
-            "compaction.longKept.b1",
+            "cache.b1.s1",
+            "rebase.after.b1",
+            "sandbox-held:b1",
         ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }
         s.kv_set("context.window.b10", "1").unwrap();
+        s.kv_set("cache.b10.s1", "1").unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &reply).unwrap();
         assert_eq!(s.totals().unread, 1);
         s.delete_bot("b1").unwrap();
@@ -426,6 +559,7 @@ mod tests {
         assert_eq!((s.kv_get("fallback.session.b1.codex"), s.kv_get("fallback.on.b1")), (None, None));
         assert!(compaction.iter().all(|k| s.kv_get(k).is_none()), "its compaction records");
         assert!(s.kv_get("context.window.b10").is_some(), "another bot's window");
+        assert!(s.kv_get("cache.b10.s1").is_some(), "another bot's cache TTL");
         assert!(s.kv_get("fallback.on.b10").is_some(), "another bot's");
         assert!(s.insert_entry(&Lane::main("b1"), EntryKind::Notice, 3, &reply).is_err());
         s.save_bot(&cfg).unwrap();

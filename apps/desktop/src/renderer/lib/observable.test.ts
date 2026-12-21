@@ -24,6 +24,15 @@ test('changed() batches to one notification a microtask', async () => {
   assert.equal(calls, 1)
 })
 
+// A render before the notification reads the new values: with the old version React saw nothing new in it and dropped its
+// effects, so a thread whose panel was just closed stayed unread.
+test('changed() moves the version at once, before it notifies', () => {
+  const model = new Counter()
+  const before = model.getVersion()
+  model.later()
+  assert.notEqual(model.getVersion(), before)
+})
+
 // A controlled field must re-render inside onChange, or React writes the old value back mid-composition (#761).
 test('changedNow() notifies at once, and the pending batch does not notify again', async () => {
   const model = new Counter()
@@ -31,7 +40,6 @@ test('changedNow() notifies at once, and the pending batch does not notify again
   model.subscribe(() => calls++)
   model.now()
   assert.equal(calls, 1)
-  assert.equal(model.getVersion(), 1)
   await Promise.resolve()
   assert.equal(calls, 1)
 })

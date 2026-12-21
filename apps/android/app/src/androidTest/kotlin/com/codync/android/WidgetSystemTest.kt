@@ -11,7 +11,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -61,6 +61,7 @@ class WidgetSystemTest {
                 compose.activity.setContentView(container)
                 host.startListening()
             }
+            val frame = requireNotNull(container)
             for ((receiver, expected) in listOf(BotsWidgetReceiver::class.java to "Widget bot 6",
                 TeamWidgetReceiver::class.java to "Widget bot 1", ProviderWidgetReceiver::class.java to "Session")) {
                 val id = host.allocateAppWidgetId(); ids.add(id)
@@ -74,31 +75,31 @@ class WidgetSystemTest {
                 val info = requireNotNull(manager.getAppWidgetInfo(id))
                 instrumentation.runOnMainSync {
                     val view = host.createView(compose.activity, id, info)
-                    container!!.removeAllViews()
-                    container!!.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    frame.removeAllViews()
+                    frame.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                         (320 * context.resources.displayMetrics.density).toInt()))
                 }
                 val glance = GlanceAppWidgetManager(context).getGlanceIdBy(id)
                 runBlocking { when (receiver) { BotsWidgetReceiver::class.java -> BotsWidget().update(context, glance)
                     TeamWidgetReceiver::class.java -> TeamWidget().update(context, glance); else -> ProviderWidget().update(context, glance) } }
-                waitFor(container!!, expected)
+                waitFor(frame, expected)
                 assertTrue(CodyncWidgets.installed(context) >= ids.size)
                 if (receiver == ProviderWidgetReceiver::class.java) {
                     WidgetStore.selectProvider(context, id, "codex")
                     runBlocking { ProviderWidget().update(context, glance) }
-                    waitFor(container!!, "Daily"); assertTrue(texts(container!!).contains("24%"))
+                    waitFor(frame, "Daily"); assertTrue(texts(frame).contains("24%"))
                     manager.updateAppWidgetOptions(id, Bundle().apply {
                         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 160); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 160)
                         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 120)
                     })
-                    runBlocking { ProviderWidget().update(context, glance) }; waitFor(container!!, "Daily")
+                    runBlocking { ProviderWidget().update(context, glance) }; waitFor(frame, "Daily")
                 }
-                snapshot(receiver.simpleName, container!!)
+                snapshot(receiver.simpleName, frame)
             }
             WidgetStore.retire(context, owner)
             runBlocking { CodyncWidgets.update(context) }
-            waitFor(container!!, "Connect a computer in Codync.")
-            assertFalse(texts(container!!).contains("Daily"))
+            waitFor(frame, "Connect a computer in Codync.")
+            assertFalse(texts(frame).contains("Daily"))
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()
             val active = WidgetStore.owner(context)

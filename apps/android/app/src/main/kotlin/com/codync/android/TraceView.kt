@@ -144,7 +144,7 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
         }
         "permission" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Symbol("hand.raised", size = 16.dp, tint = Palette.secondary)
-            Text(d.toolLabel?.let { tr(it.title) } ?: d.text("title") ?: "Approval", style = Type.subheadline, color = Palette.secondary)
+            Text(networkTitle(d) ?: d.toolLabel?.let { tr(it.title) } ?: d.text("title") ?: "Approval", style = Type.subheadline, color = Palette.secondary)
         }
         else -> Text(tr(entry.text), style = Type.footnote, color = Palette.tertiary)
     }
@@ -169,7 +169,11 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Box(Modifier.width(18.dp), contentAlignment = Alignment.Center) { ToolMark(d, 15.dp, icon) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(if (labeled == null && title == "Tool") tr("Tool") else title, style = Type.subheadline, color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(if (labeled == null && title == "Tool") tr("Tool") else title, Modifier.weight(1f, fill = false), style = Type.subheadline,
+                        color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    RemoteComputerTag(d, Type.subheadline)
+                }
                 subagentLine(d, translator())?.let { Text(it, style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
             when (d.text("status")) {

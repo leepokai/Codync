@@ -13,6 +13,11 @@ permissions:
 
 jobs:
   ios:
+    # A called workflow's jobs get at most what the caller grants: one asking for more (`iphone` reads pull requests)
+    # fails the whole run at startup, with no job.
+    permissions:
+      contents: read
+      pull-requests: read
     uses: leepokai/Codync/.github/workflows/ios-e2e.yml@dev
     with:
       ref: dev

@@ -1,4 +1,4 @@
-import type { AnalyticsEvent, SignInFailure, SignInProvider } from './analytics'
+import type { AnalyticsEvent, SignInEnd, SignInProvider } from './analytics'
 import type { SharedFile } from './models'
 import type { SSHBridge } from './ssh'
 import type { ScreenAgentState } from './computer-access'
@@ -207,6 +207,12 @@ export type SpeechEvent =
 /** A dropped, pasted or picked file: its name and bytes. */
 export type PickedFile = { name: string; data: Uint8Array }
 
+/** When the main process passed a stream event on, and when the computer last woke from sleep before that (its clock, ms). */
+export type StreamStamp = { sentAt: number; awakeSince: number }
+
+/** One event's JSON from a stream, and its stamp when the main process passed it on. */
+export type StreamData = (line: string, stamp?: StreamStamp) => void
+
 export interface CodyncBridge {
   platform: 'darwin' | 'linux' | 'win32'
   appName: string
@@ -227,13 +233,13 @@ export interface CodyncBridge {
     /** POST /api/<method> on a loopback host. Rejects with a `CallError`. */
     call(baseURL: string, token: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
     /** SSE on a loopback host: each `data:` line, then `onEnd` (with an error when it failed). */
-    stream(url: string, token: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    stream(url: string, token: string, onData: StreamData, onEnd: (error: CallError | null) => void): () => void
   }
   /** An account computer over the relay's encrypted channel, with the same calls and streams as `host`. */
   channel: {
     call(computerId: string, signKey: string, method: string, body: unknown, timeoutMs: number): Promise<unknown>
     /** `path`: `/events?…` or `/term/{id}`, as on a loopback host. */
-    stream(computerId: string, signKey: string, path: string, onData: (line: string) => void, onEnd: (error: CallError | null) => void): () => void
+    stream(computerId: string, signKey: string, path: string, onData: StreamData, onEnd: (error: CallError | null) => void): () => void
     /** Each presence the relay tells an open channel, as it comes. */
     onPresence(cb: (p: { computerId: string; presence: RelayPresence }) => void): () => void
   }
@@ -241,7 +247,7 @@ export interface CodyncBridge {
     state(): Promise<AccountState>
     onChange(cb: (s: AccountState) => void): () => void
     /** Why it ended without an account; null once signed in (or while another sign-in runs). */
-    signIn(provider: SignInProvider): Promise<SignInFailure | null>
+    signIn(provider: SignInProvider): Promise<SignInEnd | null>
     signOut(): Promise<void>
     /** Deletes the signed-in Codync account in Clerk; false when it couldn't (nothing changed). */
     deleteAccount(): Promise<boolean>
@@ -270,6 +276,10 @@ export interface CodyncBridge {
     supported: boolean
     level(): Promise<DeviceLevel>
     setLevel(level: DeviceLevel): Promise<DeviceLevel>
+    /** Windows settings turned this app's notifications off: its last toast was refused, and none has shown since. */
+    blocked(): Promise<boolean>
+    /** Opens Windows Settings at Notifications. */
+    openSettings(): Promise<void>
     /** Shown only when the level sounds for it; a click opens its bot. */
     show(alert: DesktopAlert): void
   }

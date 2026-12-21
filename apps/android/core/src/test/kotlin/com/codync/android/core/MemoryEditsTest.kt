@@ -27,6 +27,7 @@ class MemoryEditsTest {
         assertNull(memoryWarningNotice(listOf("later")))
         assertEquals("Saved. This line is long for MEMORY.md.", memoryWarningNotice(listOf("too_long", "full")))
         assertEquals("Saved. This note is over 2,000 tokens.", memoryWarningNotice(listOf("file_too_long")))
+        assertEquals("Saved. This note has no description: add one saying when to read it.", memoryWarningNotice(listOf("no_description")))
         assertEquals("Saved. MEMORY.md is over its size; dreaming will move detail into notes.", memoryWarningNotice(listOf("full")))
     }
 

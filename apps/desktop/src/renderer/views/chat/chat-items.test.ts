@@ -18,18 +18,41 @@ test("a routine's runs in a row are one counted line under its latest name", () 
   assert.equal(buildChat(scouts).at(-1)!.id, scouts[0]!.id)
 })
 
-test('anything between them, and a gap over an hour, starts a new line', () => {
+test('anything between them starts a new line, and a pause alone does not', () => {
   const entries = [
     run('a', 'A'), run('a', 'A'), run('b', 'B'), run('a', 'A'),
     notice('Routine could not finish: no', 'a', { runId: 'r', retry: false }), run('a', 'A'),
     notice('Updated routine: A', 'a'), run('a', 'A'),
     run('a', 'A', 4_000_000),
   ]
-  assert.deepEqual(lines(entries), ['—', 'Routine · A (2)', 'Routine · B', 'Routine · A', 'Routine could not finish: no', 'Routine · A', 'Updated routine: A', 'Routine · A', '—', 'Routine · A'])
+  assert.deepEqual(lines(entries), ['—', 'Routine · A (2)', 'Routine · B', 'Routine · A', 'Routine could not finish: no', 'Routine · A', 'Updated routine: A', '—', 'Routine · A (2)'])
+  assert.equal(buildChat(entries).at(-2)!.id, `sep-${entries[7]!.id}`)
 })
 
-test("an hourly routine's runs, a moment over an hour apart, stay on one line", () => {
-  assert.deepEqual(lines([run('a', 'A'), run('a', 'A', 3_599_500)]), ['—', 'Routine · A (2)'])
+const checkIn = (i: number, createdAt: number) =>
+  ({ id: `c${i}`, seq: i, kind: 'notice', createdAt, data: { text: 'Routine · Check in', routineId: 'c', runId: `r${i}` } }) as unknown as Entry
+
+test("a twice-daily routine's runs, days apart, are one line under the latest run's separator", () => {
+  // 5 PM and 2 AM, from Dec 10 5 PM to Dec 16 5 PM.
+  const start = Date.UTC(2026, 11, 10, 17)
+  const runs = Array.from({ length: 13 }, (_, i) => checkIn(i, start + Math.ceil(i / 2) * 9 * 3_600_000 + Math.floor(i / 2) * 15 * 3_600_000))
+  const latest = runs.at(-1)!
+  assert.deepEqual(buildChat(runs), [
+    { id: 'sep-c0', kind: 'separator', date: latest.createdAt },
+    { id: 'c0', kind: 'routineRuns', entry: latest, count: 13 },
+  ])
+  // A reply right after the latest run is no new section.
+  const reply = { id: 'reply', seq: 99, kind: 'agent', createdAt: latest.createdAt + 60_000, data: { text: 'All good', final: true } } as unknown as Entry
+  assert.deepEqual(lines([...runs, reply]), ['—', 'Routine · Check in (13)', 'All good'])
+})
+
+test('a line that starts within the hour of a message gets its own separator once a later run joins it', () => {
+  const said = { id: 'said', seq: 0, kind: 'user', createdAt: 0, data: { text: 'hi' } } as unknown as Entry
+  const later = checkIn(1, 9 * 3_600_000)
+  assert.deepEqual(lines([said, checkIn(0, 60_000)]), ['—', 'hi', 'Routine · Check in'])
+  const items = buildChat([said, checkIn(0, 60_000), later])
+  assert.deepEqual(items.map((item) => item.kind), ['separator', 'entry', 'separator', 'routineRuns'])
+  assert.deepEqual(items[2], { id: 'sep-c0', kind: 'separator', date: later.createdAt })
 })
 
 test("an older host's failure notice, which has no retry key, stays its own line", () => {
@@ -61,4 +84,13 @@ test('requests in a row in one conversation between bots are one line', () => {
   const asked = (conversation: string) => notice('Review it', '', { conversation: { id: conversation } })
   const entries = [asked('dex'), asked('dex'), asked('owen'), asked('dex')]
   assert.deepEqual(buildChat(entries).flatMap((item) => (item.kind === 'conversation' ? [item.entries.length] : [])), [2, 1, 1])
+})
+
+test('a chat and a thread of one bot asking in a row each get their own name over them', () => {
+  const says = (author: string, taskId?: string) => {
+    seq += 1
+    return { id: `e${seq}`, seq, kind: 'agent', createdAt: seq, data: { text: 'Is it safe?', final: true, author, ...(taskId ? { fromThread: { taskId, title: 'Fix login', botId: author } } : {}) } } as unknown as Entry
+  }
+  const named = buildChat([says('a'), says('a'), says('a', 't1'), says('a', 't1'), says('a', 't2'), says('b')]).flatMap((item) => (item.kind === 'entry' ? [item.groupStart] : []))
+  assert.deepEqual(named, [true, false, true, false, true, true])
 })

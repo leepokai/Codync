@@ -15,11 +15,12 @@ fun AppStore.openBot(id: String?) {
     // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
     val leaving = id != state.value.selectedBot
     if (leaving) callWait?.cancel()
-    if (id != null) residents.touch(id)
-    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later.
-    if (leaving) state.value.selectedBot?.let { left ->
-        windows.remove(left)
+    // The chat left gives its extra rows back, so it pages its earlier ones again if opened later; so does one held for a thread.
+    if (leaving) {
+        val left = setOfNotNull(state.value.selectedBot, heldChat)
+        windows.keys.removeAll(left)
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
+        heldChat = null
     }
     mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
@@ -27,10 +28,13 @@ fun AppStore.openBot(id: String?) {
     // The open chat swaps its preview for its window.
     if (leaving) contextScope.launch { refresh() }
 }
-/** Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list. */
+/**
+ * Where back goes from [id] opened over the chat now open: that chat for a conversation between bots, else the list; the
+ * list too when that chat is [id] itself (a conversation opened back from the one it was opened over).
+ */
 private fun AppState.backFrom(id: String?): String? =
     if (bots.none { it.id == id && it.conversation != null }) null
-    else if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot
+    else (if (bots.any { it.id == selectedBot && it.conversation != null }) backTo else selectedBot).takeUnless { it == id }
 
 fun AppStore.showTrace(show: Boolean) { mutableState.update { it.copy(trace = show) } }
 
@@ -96,7 +100,7 @@ internal fun AppStore.pageToCard(botId: String, task: WorkTask) = action(history
  * `card(for:in:)`).
  */
 internal fun AppStore.holdChat(botId: String, task: WorkTask?) = action(historyKey(botId)) {
-    residents.touch(botId)
+    heldChat = botId
     refresh()
     if (task?.card == null) return@action
     val found = { pendingCard(state.value.entries.filter { it.botId == botId }, task) != null }
@@ -233,7 +237,7 @@ private suspend fun AppStore.pageHistory(id: String) {
     if (!withContext(Dispatchers.IO) { requireNotNull(database).hasOlder(id, before) } && !fetchHistoryPage(id, before)) return
     // The older rows are on the phone now. The window grows over them whatever they hold, so a page of only tool or
     // thought rows moves the chat too.
-    // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until the store resets; drop it as the thread closes if memory shows.
+    // ponytail: a thread's chat held outside it ([holdChat]) keeps its widened window until another chat opens; drop it as the thread closes if memory shows.
     windows[id] = residency().widened(id)
     refresh()
     // The window grew and the same rows came back: this chat's memory budget is spent.

@@ -10,9 +10,9 @@
 //! folder above it that exists (unless a hidden tmpfs covers it already) is replaced by a tmpfs with its current entries bound back, then made read-only, so
 //! nothing that appears there later (the hidden path, made by a process outside) is seen inside, as with Landlock.
 //!
-//! With the network off, Codex's seccomp filter (`seccomp.rs` in `codex-rs/linux-sandbox`) is installed before
-//! `bwrap` runs, where Codex installs it in a second stage inside: it refuses every socket but a Unix one and the
-//! calls that use them, so `bwrap` needs no network namespace (whose setup the filter would refuse).
+//! Codex's seccomp filter ([`crate::seccomp`]) is installed before `bwrap` runs, where Codex installs it in a second
+//! stage inside: with the network off it refuses every socket but a Unix one and the calls that use them, so `bwrap`
+//! needs no network namespace (whose setup the filter would refuse); with it on, VM sockets.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -71,30 +71,73 @@ pub(crate) fn status() -> &'static Result<PathBuf, String> {
         let Some(bin) = SYSTEM_BINS.iter().map(PathBuf::from).find(|p| p.is_file()) else {
             return Err(format!("bubblewrap isn't installed (`{INSTALL}`)"));
         };
-        // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
-        // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
-        let probe =
-            Command::new(&bin).args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).output();
-        match probe {
-            Ok(out) if out.status.success() => Ok(bin),
-            Ok(out) => {
-                let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
-                Err(format!(
-                    "bubblewrap can't create the namespaces it needs here, or is too old ({said}); on Ubuntu 24.04 \
-                     and later, AppArmor restricts unprivileged user namespaces"
-                ))
-            }
-            Err(e) => Err(format!("bubblewrap didn't start: {e}")),
-        }
+        probe(&bin, &[]).map(|()| bin)
     })
 }
 
-/// The one gap left with bubblewrap.
+/// Runs `bin` with [`PROBE`] and `more`: why it can't, if it can't.
+fn probe(bin: &Path, more: &[&str]) -> Result<(), String> {
+    // The namespaces every sandbox uses: refused where unprivileged user namespaces are (Ubuntu 24.04's
+    // AppArmor restriction, `kernel.unprivileged_userns_clone=0`, some containers).
+    // Under the same abstract-socket scope and seccomp filter as a real tree, so a `bwrap` that can't run under
+    // them (a setuid one where user namespaces are off: their `no_new_privs` drops its setuid) counts as one
+    // that can't run.
+    let mut command = Command::new(bin);
+    command.args(more).args(PROBE).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let scope =
+        crate::linux::abstract_scope().map_err(|e| format!("the abstract-socket scope couldn't be set up ({e})"))?;
+    if let Some(scope) = &scope {
+        crate::linux::restrict_in_child(&mut command, scope);
+    }
+    let filter = crate::seccomp::filter(&Policy::default())
+        .map_err(|e| format!("the seccomp filter couldn't be set up ({e})"))?;
+    crate::seccomp::install_in_child(&mut command, &filter);
+    match command.output() {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => {
+            let said = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+            Err(format!(
+                "bubblewrap can't create the namespaces it needs here, or is too old ({said}); on Ubuntu 24.04 \
+                 and later, AppArmor restricts unprivileged user namespaces"
+            ))
+        }
+        Err(e) => Err(format!("bubblewrap didn't start: {e}")),
+    }
+}
+
+/// Gives the tree a network of its own, with nothing in it but its loopback.
+const UNSHARE_NET: &str = "--unshare-net";
+
+/// Why `bwrap` can't give a tree a network of its own here (a container may refuse it), if it can't.
+pub(crate) fn net_gap() -> Option<&'static str> {
+    static GAP: OnceLock<Option<String>> = OnceLock::new();
+    GAP.get_or_init(|| match status() {
+        Err(why) => Some(format!("{}: {why}", crate::linux::LANDLOCK_PORTS)),
+        Ok(bin) => probe(bin, &[UNSHARE_NET]).err(),
+    })
+    .as_deref()
+}
+
+/// The gaps left with bubblewrap.
 pub(crate) fn support() -> Support {
-    Support::Partial(vec![
+    let mut reasons = vec![
         "settings files that don't exist yet (an agent's or git's) are removed after each turn instead of refused"
-            .into(),
-    ])
+            .to_string(),
+    ];
+    if abstract_bus_open() {
+        reasons.push(
+            "this session's bus listens on an abstract address, which the sandbox can't keep an agent from before \
+             Linux 6.12: through it an agent could have programs run outside the sandbox (update the kernel, or run \
+             the session bus at a path, as a systemd user session does)"
+                .into(),
+        );
+    }
+    Support::Partial(reasons)
+}
+
+/// Whether this session's bus is at an abstract address that this kernel can't scope out of a tree (before Linux 6.12).
+pub(crate) fn abstract_bus_open() -> bool {
+    !crate::linux::scopes_abstract_sockets() && crate::keyring::bus_is_abstract()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -132,6 +175,9 @@ pub(crate) fn argv(bin: &Path, policy: &Policy, argv: &[OsString]) -> Result<Vec
     push(&["--dev".as_ref(), "/dev".as_ref(), "--bind-try".as_ref(), "/dev/shm".as_ref(), "/dev/shm".as_ref()]);
     push(&["--proc".as_ref(), "/proc".as_ref()]);
     out.extend(mounts(policy)?);
+    if matches!(policy.network, Network::Ports(_)) {
+        out.push(UNSHARE_NET.into());
+    }
     let tail: [&OsStr; 7] = [
         "--unshare-user".as_ref(),
         "--unshare-pid".as_ref(),
@@ -287,103 +333,6 @@ fn crosses_writable_symlink(path: &Path, writable: &[PathBuf]) -> bool {
     path.ancestors()
         .take_while(|a| writable.iter().any(|root| a.starts_with(root) && a != root))
         .any(|a| std::fs::symlink_metadata(a).is_ok_and(|m| m.file_type().is_symlink()))
-}
-
-/// The seccomp filter for `policy`, when its network is off.
-pub(crate) fn filter(policy: &Policy) -> Result<Option<seccompiler::BpfProgram>, Error> {
-    if policy.network == Network::On {
-        return Ok(None);
-    }
-    network_off().map(Some).map_err(|e| Error::Unenforceable(format!("seccomp: {e}")))
-}
-
-/// Codex's `NetworkSeccompMode::Restricted`: no socket but a Unix one, none of the calls that use one, and no
-/// `ptrace`, `process_vm_*`, `request_key` or `io_uring`. On x86-64 no x32 call either: their numbers carry
-/// `X32_BIT` under the same arch, so the rules (exact x86-64 numbers) would miss them, and no network namespace
-/// stands behind the filter.
-fn network_off() -> Result<seccompiler::BpfProgram, seccompiler::Error> {
-    use seccompiler::{SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter, SeccompRule};
-    use std::collections::BTreeMap;
-
-    let mut rules: BTreeMap<i64, Vec<SeccompRule>> = BTreeMap::new();
-    for nr in [
-        libc::SYS_ptrace,
-        libc::SYS_process_vm_readv,
-        libc::SYS_process_vm_writev,
-        libc::SYS_request_key,
-        libc::SYS_io_uring_setup,
-        libc::SYS_io_uring_enter,
-        libc::SYS_io_uring_register,
-        libc::SYS_connect,
-        libc::SYS_accept,
-        libc::SYS_accept4,
-        libc::SYS_bind,
-        libc::SYS_listen,
-        libc::SYS_getpeername,
-        libc::SYS_getsockname,
-        libc::SYS_shutdown,
-        libc::SYS_sendto,
-        libc::SYS_sendmmsg,
-        libc::SYS_recvmmsg,
-        libc::SYS_getsockopt,
-        libc::SYS_setsockopt,
-    ] {
-        rules.insert(nr, vec![]);
-    }
-    let unix_only = || -> Result<SeccompRule, seccompiler::Error> {
-        let not_unix = SeccompCondition::new(0, SeccompCmpArgLen::Dword, SeccompCmpOp::Ne, libc::AF_UNIX as u64)?;
-        Ok(SeccompRule::new(vec![not_unix])?)
-    };
-    rules.insert(libc::SYS_socket, vec![unix_only()?]);
-    rules.insert(libc::SYS_socketpair, vec![unix_only()?]);
-    let arch = if cfg!(target_arch = "x86_64") {
-        seccompiler::TargetArch::x86_64
-    } else if cfg!(target_arch = "aarch64") {
-        seccompiler::TargetArch::aarch64
-    } else {
-        return Err(seccompiler::Error::Backend(seccompiler::BackendError::InvalidTargetArch(
-            std::env::consts::ARCH.into(),
-        )));
-    };
-    let filter = SeccompFilter::new(rules, SeccompAction::Allow, SeccompAction::Errno(libc::EPERM as u32), arch)?;
-    let program: seccompiler::BpfProgram = filter.try_into().map_err(seccompiler::Error::Backend)?;
-    if cfg!(target_arch = "x86_64") {
-        return Ok(no_x32().into_iter().chain(program).collect());
-    }
-    Ok(program)
-}
-
-/// The x32 ABI's syscall numbers are the x86-64 ones plus this bit.
-const X32_BIT: u32 = 0x4000_0000;
-
-/// Refuses every x32 call, then falls through to the program after it (which loads the arch again).
-fn no_x32() -> [seccompiler::sock_filter; 3] {
-    use seccompiler::sock_filter;
-    // BPF_LD | BPF_W | BPF_ABS, BPF_JMP | BPF_JGE | BPF_K and BPF_RET | BPF_K (linux/filter.h).
-    const LOAD_WORD: u16 = 0x20;
-    const JUMP_IF_AT_LEAST: u16 = 0x35;
-    const RETURN: u16 = 0x06;
-    [
-        // The syscall number is `seccomp_data`'s first field.
-        sock_filter { code: LOAD_WORD, jt: 0, jf: 0, k: 0 },
-        sock_filter { code: JUMP_IF_AT_LEAST, jt: 0, jf: 1, k: X32_BIT },
-        sock_filter { code: RETURN, jt: 0, jf: 0, k: libc::SECCOMP_RET_ERRNO | libc::EPERM as u32 },
-    ]
-}
-
-/// Installs `filter` in the child, after `fork` and before `exec` (`prctl` and `seccomp` only).
-pub(crate) fn filter_in_child(command: &mut Command, filter: &seccompiler::BpfProgram) {
-    use std::os::unix::process::CommandExt;
-    let filter = filter.clone();
-    // SAFETY: the closure only makes the `prctl` and `seccomp` system calls on memory prepared before the fork.
-    unsafe {
-        command.pre_exec(move || {
-            if libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            seccompiler::apply_filter(&filter).map_err(|e| std::io::Error::other(e.to_string()))
-        });
-    }
 }
 
 #[cfg(test)]
@@ -549,18 +498,6 @@ mod tests {
             .unwrap();
         assert!(matches!(mounts(&policy), Err(Error::Unenforceable(_))));
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn the_network_off_filter_builds() {
-        assert!(network_off().is_ok());
-    }
-
-    #[cfg(target_arch = "x86_64")]
-    #[test]
-    fn the_network_off_filter_refuses_x32_calls_first() {
-        let program = network_off().unwrap();
-        assert_eq!(program[..3], no_x32(), "x32 numbers would slip past the x86-64 rules");
     }
 
     #[test]

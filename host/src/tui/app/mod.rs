@@ -12,6 +12,7 @@ mod editor;
 mod events;
 mod fallbacks;
 mod find;
+mod folder_trust;
 mod forms;
 mod group_form;
 mod input;
@@ -33,6 +34,7 @@ mod queue;
 mod rewind;
 mod roster;
 mod runs;
+mod sandbox;
 mod section_order;
 pub mod setups;
 mod slash;
@@ -44,7 +46,7 @@ mod usage_chooser;
 mod whats_new;
 mod work;
 
-pub use bot::{AgentModel, Bot, Brake, ModelOption, OwnMemory, pressed};
+pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
 pub use chat_items::{Item, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
@@ -59,6 +61,7 @@ pub use project_settings::{Answer, FileStatus, ProjectFile, ProjectSettings};
 pub use queue::Queued;
 pub(in crate::tui) use queue::{refilled, upload_ids};
 pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
+pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
 pub use thread_keep::palette_label;
@@ -113,6 +116,8 @@ pub struct App {
     pub url: String,
     /// Whether the host is this computer's. Attached with `--url` nothing tells: a tunnel's address looks local.
     pub on_this_computer: bool,
+    /// Signing in can end in a browser on this computer's own screen, which is where this terminal is.
+    pub browser_sign_in: bool,
     /// This computer's host port (`--port`), which `I` installs the host on.
     pub port: u16,
     pub host: String,
@@ -136,6 +141,8 @@ pub struct App {
     /// Phones waiting for this computer to let them in (`pairingRequests`), oldest first.
     pub pairing_requests: Vec<Value>,
     pub backends: Vec<Value>,
+    /// What this computer's sandbox can't enforce (`hello.sandbox.gaps`).
+    pub sandbox_gaps: Vec<String>,
     pub custom_icons: bool,
     pub selected: Option<String>,
     pub focus: Focus,
@@ -187,6 +194,8 @@ pub struct App {
     pub reply: Option<String>,
     /// When Esc was last pressed outside every overlay: a second one soon after stops the running turn (`double_esc`).
     pub esc_at: Option<Instant>,
+    /// A bot's Sandbox change the host hasn't answered yet: another waits for it.
+    pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
@@ -243,6 +252,8 @@ pub struct App {
     /// How many days after it last ended a thread is deleted, 0 never (`None`: before `hello`, or an older host, which
     /// lists no older threads either).
     pub thread_keep_days: Option<u32>,
+    /// Older threads opened from a chat, past their bot's `work` (by bot): what their pages read.
+    pub found_threads: Vec<(String, WorkTask)>,
     /// How much this terminal toasts (`notify_level`).
     pub notification_level: crate::analytics::reported::LevelPick,
     /// The host filters by level and takes a bot's own.
@@ -283,6 +294,7 @@ impl App {
             tx,
             url,
             on_this_computer: true,
+            browser_sign_in: false,
             port: crate::service::DEFAULT_PORT,
             host: String::new(),
             home: String::new(),
@@ -291,6 +303,7 @@ impl App {
             error: None,
             mismatch: None,
             bots: HashMap::new(),
+            sandbox_saving: false,
             entries: HashMap::new(),
             usage: Value::Null,
             screen: Value::Null,
@@ -299,6 +312,7 @@ impl App {
             cloud: Value::Null,
             pairing_requests: vec![],
             backends: vec![],
+            sandbox_gaps: Vec::new(),
             custom_icons: false,
             selected: None,
             focus: Focus::Roster,
@@ -358,6 +372,7 @@ impl App {
             auto_order: None,
             auto_resend: None,
             thread_keep_days: None,
+            found_threads: vec![],
             notification_level: notify_level::saved(),
             notification_levels: false,
             workflows: false,

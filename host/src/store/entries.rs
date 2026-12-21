@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use serde_json::Value;
 use std::fmt::Write as _;
 
-fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
+pub(super) fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
     let data: String = r.get(6)?;
     let mut data = serde_json::from_str(&data).unwrap_or(Value::Null);
     crate::chat::files::stamp_previews(&mut data);
@@ -28,7 +28,7 @@ fn row_entry(r: &rusqlite::Row) -> rusqlite::Result<Entry> {
 /// When a message was brought back to a message box (`recallQueued`), as the index `entries_recalled` reads it: an
 /// index expression runs on every write, so a row whose data isn't JSON gets NULL here instead of failing the write.
 pub(super) const RECALLED: &str = "(CASE WHEN json_valid(data) THEN json_extract(data, '$.recalled') END)";
-const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
+pub(super) const ENTRY_COLS: &str = "seq, id, bot_id, rev, kind, turn, data, created_at, updated_at";
 /// A bot still winding down after its deletion can't leave lines behind (`?2` is the chat).
 const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND deleted = 1)";
 /// Leaves out a message the user took back before it went out (`unqueue`): no bot, model or list reads it.
@@ -36,15 +36,27 @@ pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
-const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
+pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
 /// Every card waiting on the user: [`OPEN_CARD`] plus a sign-in, password or connector request, unless a rewind took
 /// it. The one answer to "is something waiting on the user": dots, the icon's count, Needs you and a task's card all
 /// read it. [`Entry::waits_on_user`] is the same rule for an entry in hand.
-pub(super) const WAITING_CARD: &str = "(((kind = 'permission' AND json_extract(data, '$.status') = 'pending')
-  OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')
-  OR (kind = 'notice' AND json_extract(data, '$.connectionRequest.status') = 'pending'))
-  AND json_extract(data, '$.removed') IS NOT 1)";
+///
+/// The index `entries_waiting` holds only these rows; a query reads it when this is a condition of its own, not part
+/// of an `OR`. Like [`RECALLED`], it runs on every write, so a row whose data isn't JSON doesn't match instead of
+/// failing.
+pub(super) const WAITING_CARD: &str = "(kind IN ('permission', 'notice') AND CASE WHEN json_valid(data) THEN
+  ((json_extract(data, '$.status') = 'pending' AND (kind = 'permission' OR json_extract(data, '$.decision') = 1))
+    OR (kind = 'notice' AND json_extract(data, '$.connectionRequest.status') = 'pending'))
+  AND json_extract(data, '$.removed') IS NOT 1 END)";
+/// A finished agent message a chat's badge counts until it is read ([`CONTENT_REV`]). The index `entries_unread` holds
+/// only these rows, as `entries_waiting` does [`WAITING_CARD`]'s.
+pub(super) const UNREAD_MESSAGE: &str = "(kind = 'agent' AND CASE WHEN json_valid(data) THEN
+  json_extract(data, '$.final') = 1 AND json_extract(data, '$.call') IS NULL
+  AND json_extract(data, '$.reactions') IS NULL END)";
+/// The rev a message last said something new at: newer than its bot's `read_rev`, it is unread.
+pub(super) const CONTENT_REV: &str =
+    "(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.contentRev'), rev) END)";
 
 /// Why a request that was running when the host stopped has no reply.
 pub const INTERRUPTED: &str = "Interrupted by host restart. Partial work may have happened; check before retrying.";
@@ -56,8 +68,6 @@ pub struct Expired {
     pub closed: usize,
     /// The choice cards among them.
     pub decisions: usize,
-    /// The plan start cards among those.
-    pub plan_starts: usize,
 }
 
 impl Entry {
@@ -74,6 +84,11 @@ impl Entry {
                 _ => false,
             }
     }
+}
+
+/// [`Store::waiting_cards`]'s read, which every event of a bot with work runs too (`entries_waiting`).
+pub(super) fn waiting_cards_sql() -> String {
+    format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq")
 }
 
 impl Store {
@@ -112,21 +127,22 @@ impl Store {
         turn: i64,
         data: &Value,
     ) -> Result<(Entry, bool)> {
-        let mut c = self.db.locked();
-        let tx = c.transaction()?;
-        if let Some(entry) =
-            tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry).optional()?
-        {
-            return Ok((entry, false));
-        }
-        let rev = next_rev(&tx)?;
-        let now = now_ms();
-        let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
-            params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
-        ensure!(added == 1, "the chat was deleted");
-        let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
-        tx.commit()?;
-        Ok((entry, true))
+        // Immediate, since it reads before it writes: SQLite refuses a read that turns into a write at once, without
+        // waiting, while another connection writes, and the entry would be lost.
+        self.with_immediate(|tx| {
+            if let Some(entry) =
+                tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry).optional()?
+            {
+                return Ok((entry, false));
+            }
+            let rev = next_rev(tx)?;
+            let now = now_ms();
+            let added = tx.execute(&format!("INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at) SELECT ?1, ?2, ?3, ?4, ?7, ?5, ?6, ?6 {LIVE_CHAT}"),
+                params![id, lane.chat, rev, kind.as_str(), data.to_string(), now, turn])?;
+            ensure!(added == 1, "the chat was deleted");
+            let entry = tx.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?"), [id], row_entry)?;
+            Ok((entry, true))
+        })
     }
 
     pub fn update_entry(&self, id: &str, data: &Value) -> Result<Option<Entry>> {
@@ -144,13 +160,14 @@ impl Store {
         Ok(c.query_row(&format!("SELECT {ENTRY_COLS} FROM entries WHERE id = ?1"), [id], row_entry).optional()?)
     }
 
-    /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows and saves the `set` ones in one
-    /// transaction, so a crash keeps all of it or none; the entries as updated.
+    /// Updates `entries` (each stamped with the next rev), deletes the `delete` kv rows, saves the `set` ones and writes
+    /// the `put` durable rows in one transaction, so a crash keeps all of it or none; the entries as updated.
     pub fn update_entries_kv(
         &self,
         entries: &[(String, Value)],
         delete: &[String],
         set: &[(String, String)],
+        put: &[super::Put],
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
@@ -170,6 +187,9 @@ impl Store {
         }
         for (k, v) in set {
             tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
+        }
+        for row in put {
+            row.apply(&tx)?;
         }
         tx.commit()?;
         Ok(updated)
@@ -349,6 +369,14 @@ impl Store {
         Ok(rows)
     }
 
+    /// When `bot_id`'s chat last gained or changed an entry, however far back the changed one is. None: it has none.
+    pub fn last_change(&self, bot_id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .db
+            .locked()
+            .query_row("SELECT MAX(updated_at) FROM entries WHERE bot_id = ?1", [bot_id], |r| r.get(0))?)
+    }
+
     /// The chat's last `limit` messages with text, the user's and the bot's (narration too), oldest first: what a
     /// `/side` question is answered from (`chat::side`), without steps or earlier asides.
     pub fn recent_talk(&self, bot_id: &str, limit: i64) -> Result<Vec<Entry>> {
@@ -376,68 +404,87 @@ impl Store {
     }
 
     /// The user's own messages in `bot_id`'s chat that still wait for their turn (not what the host wrote there, but
-    /// what a thread's chat passed on to it, `relay`, another thread sent it, `fromThread`, or its conflict notice,
-    /// `overlap`), oldest first.
+    /// what a thread's chat passed on to it, `relay`, or its conflict notice, `overlap`), oldest first.
     pub fn queued_messages(&self, bot_id: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
                AND json_extract(data, '$.status') = 'queued'
                AND (COALESCE(json_extract(data, '$.from'), '') != 'host' OR json_extract(data, '$.relay') = 1
-                    OR json_extract(data, '$.fromThread') IS NOT NULL OR json_extract(data, '$.overlap') = 1)
+                    OR json_extract(data, '$.overlap') = 1)
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Cards still waiting for the user to sign in to agent `backend`, oldest first.
-    // ponytail: scans notices without an index; sign-ins are rare, add one if it shows up in profiles.
+    /// Cards still waiting for the user to sign in to agent `backend`, oldest first; not one a rewind took back.
     pub fn pending_sign_ins(&self, backend: &str) -> Result<Vec<Entry>> {
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'agent'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.backend') = ?1",
+            [backend],
+        )
+    }
+
+    /// The pending folder trust cards of agent `backend` (`market::folder_trust`), in any chat.
+    pub fn pending_folder_trusts(&self, backend: &str) -> Result<Vec<Entry>> {
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'folderTrust'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.backend') = ?1",
+            [backend],
+        )
+    }
+
+    /// Bot `bot`'s pending agent sign-in cards, whatever agent each waits on, in any chat (a room's included), but
+    /// not its background threads' (marked as the thread's task) nor one a rewind took. Read as each turn ends.
+    pub fn pending_sign_ins_of(&self, bot: &str) -> Result<Vec<Entry>> {
+        self.waiting_where(
+            "json_extract(data, '$.connectionRequest.kind') = 'agent'
+               AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.botId') = ?1
+               AND json_extract(data, '$.thread.id') IS NULL",
+            [bot],
+        )
+    }
+
+    /// The cards waiting on the user ([`WAITING_CARD`]) that also meet `condition`, oldest first. Read through the
+    /// index, which SQLite must use or fail: a pass over every entry under the store's lock takes minutes once the
+    /// disk is busy, and everything else waits (#1117).
+    fn waiting_where(&self, condition: &str, params: impl rusqlite::Params) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice'
-               AND json_extract(data, '$.connectionRequest.kind') = 'agent'
-               AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.backend') = ?1
-             ORDER BY rev"
+            "SELECT {ENTRY_COLS} FROM entries INDEXED BY entries_waiting
+             WHERE {WAITING_CARD} AND {condition} ORDER BY seq"
         ))?;
-        Ok(st.query_map([backend], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        Ok(st.query_map(params, row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The cards in `chat` that wait on the user, oldest first.
-    // ponytail: scans the chat's entries without an index, like `badge`; add a partial index if it shows in profiles.
     pub fn waiting_cards(&self, chat: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
-        let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND {WAITING_CARD} ORDER BY seq"))?;
+        let mut st = c.prepare(&waiting_cards_sql())?;
         Ok(st.query_map([chat], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Password, login and connector requests still waiting since before `cutoff`. An agent's sign-in card isn't one:
     /// it waits until the agent is signed in (`market::agent_sign_in`). Nor is one a rewind took back.
-    // ponytail: a full scan, run every ten minutes; add a partial index if it shows in profiles.
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE kind = 'notice' AND created_at < ?1
-               AND json_extract(data, '$.connectionRequest.status') = 'pending'
-               AND json_extract(data, '$.connectionRequest.kind') IS NOT 'agent' AND {NOT_REMOVED}"
-        ))?;
-        Ok(st.query_map([cutoff], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        self.waiting_where(
+            "created_at < ?1 AND json_extract(data, '$.connectionRequest.status') = 'pending'
+               AND json_extract(data, '$.connectionRequest.kind') NOT IN ('agent', 'folderTrust')",
+            [cutoff],
+        )
     }
 
     /// The approval and choice cards thread `thread` put in `bot_id`'s chat that still wait on the user, oldest
     /// first.
-    // ponytail: scans the chat's entries without an index; the watchdog asks every few minutes, only while the thread
-    // works. Add one if it shows up in profiles.
     pub fn open_cards(&self, bot_id: &str, thread: &str) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND ({OPEN_CARD})
-               AND json_extract(data, '$.thread.id') = ?2
-             ORDER BY seq"
-        ))?;
-        Ok(st.query_map([bot_id, thread], row_entry)?.collect::<rusqlite::Result<_>>()?)
+        self.waiting_where(
+            &format!("bot_id = ?1 AND ({OPEN_CARD}) AND json_extract(data, '$.thread.id') = ?2"),
+            [bot_id, thread],
+        )
     }
 
     /// Chat-visible messages (the user's, final replies) in `bot_id`'s chat that
@@ -575,11 +622,24 @@ impl Store {
         self.requests_where("json_extract(data, '$.request.relaying') = 1")
     }
 
-    // ponytail: scans entries without an index, once per host start.
+    /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
+    pub fn open_asks(&self) -> Result<Vec<Entry>> {
+        self.entries_where(
+            "notice",
+            "json_extract(data, '$.conversation.lead') = 'asked' \
+             AND json_extract(data, '$.conversation.status') IN ('queued', 'sent')",
+        )
+    }
+
     fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
+        self.entries_where("agent", condition)
+    }
+
+    // ponytail: scans entries without an index, once per host start.
+    fn entries_where(&self, kind: &str, condition: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = 'agent' AND {condition} ORDER BY seq"))?;
+            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = '{kind}' AND {condition} ORDER BY seq"))?;
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -596,29 +656,68 @@ impl Store {
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Permission and choice cards left `pending` by a crash or restart can never be honored; returns how many were
-    /// closed out. The user's queued messages stay queued ([`Self::queued_at_start`]); requests between bots are left
-    /// to `chat::team::restart`, which sends them again or tells their senders.
+    /// The user's messages still queued in a bot's chat, up to the entry `seq`.
+    pub fn queued_until(&self, bot_id: &str, seq: i64) -> Vec<Entry> {
+        let c = self.db.locked();
+        let read = || -> rusqlite::Result<Vec<Entry>> {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {ENTRY_COLS} FROM entries
+                  WHERE bot_id = ?1 AND seq <= ?2 AND kind = 'user' AND json_extract(data, '$.status') = 'queued'
+                    AND {NOT_REMOVED}
+                  ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, seq], row_entry)?.collect()
+        };
+        logged("queued messages", read()).unwrap_or_default()
+    }
+
+    /// [`Self::expire_pending_but`] with no agent kept.
+    #[cfg(test)]
     pub fn expire_pending(&self) -> Result<Expired> {
+        self.expire_pending_but(&std::collections::HashSet::new())
+    }
+
+    /// Codync's own actions' cards still waiting, each with its action's id (`crate::actions::restore`).
+    pub fn open_action_cards(&self) -> Result<Vec<(String, String)>> {
+        let c = self.db.locked();
+        let mut st = c.prepare(&format!(
+            "SELECT id, json_extract(data, '$.action') FROM entries
+              WHERE ({OPEN_CARD}) AND json_extract(data, '$.action') IS NOT NULL"
+        ))?;
+        Ok(st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Approval and choice cards left `pending` by a crash or restart that no one can answer any more close; returns
+    /// how many. These stay open: Codync's own actions' (rows of theirs, `crate::actions::restore`), `request_decision`'s
+    /// (its answer is the bot's next message, `Actor::reopen_card`), a plan's start (the host answers it alone) and the
+    /// `kept` cards of an agent the next host takes over, whose requests come again to them. The user's queued messages
+    /// stay queued ([`Self::queued_at_start`]); requests between bots are left to `chat::team::restart`, which sends
+    /// them again or tells their senders.
+    pub fn expire_pending_but(&self, kept: &std::collections::HashSet<String>) -> Result<Expired> {
         let ids: Vec<String> = {
             let c = self.db.locked();
+            // Codync's own actions' cards are rows of theirs, which outlive the host (`crate::actions::restore`).
             let mut st = c.prepare(&format!(
-                "SELECT id FROM entries WHERE {OPEN_CARD}
+                "SELECT id FROM entries WHERE (({OPEN_CARD}) AND json_extract(data, '$.action') IS NULL)
                   OR (kind = 'notice' AND json_extract(data, '$.delegationId') IS NOT NULL
                       AND json_extract(data, '$.status') IN ('queued', 'sent'))"
             ))?;
             st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
         };
-        let (mut decisions, mut plan_starts) = (0, 0);
+        let (mut closed, mut decisions) = (0, 0);
         // The chats whose badge counted a card that closes here (`Store::badge`).
         let mut badged = std::collections::BTreeSet::new();
-        for id in &ids {
-            if let Some(mut e) = self.entry(id) {
+        for id in ids.iter().filter(|id| !kept.contains(*id)) {
+            let entry = self.entry(id);
+            if entry.as_ref().is_some_and(crate::chat::decision::outlives_host) {
+                continue;
+            }
+            closed += 1;
+            if let Some(mut e) = entry {
                 if e.waits_on_user() {
                     badged.insert(e.bot_id.clone());
                 }
                 let status = if crate::chat::decision::is_card(&e) {
-                    plan_starts += usize::from(!e.data["planStart"].is_null());
                     crate::chat::decision::mark_expired(&mut e.data, crate::chat::decision::Expiry::Restart.text());
                     self.update_entry(id, &e.data)?;
                     decisions += 1;
@@ -640,7 +739,7 @@ impl Store {
             let owner = self.bot(&chat)?.and_then(|row| row.config.thread_of);
             self.touch_bot(owner.as_deref().unwrap_or(&chat))?;
         }
-        Ok(Expired { closed: ids.len(), decisions, plan_starts })
+        Ok(Expired { closed, decisions })
     }
 }
 
@@ -649,6 +748,30 @@ mod tests {
     use super::*;
     use crate::store::tests::temp_store;
     use serde_json::json;
+
+    /// What an agent said as another process writes the database waits for it, rather than being lost.
+    #[test]
+    fn an_entry_added_once_waits_for_another_connections_write() {
+        let dir = std::env::temp_dir().join(format!("codync-store-busy-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("codync.db");
+        let s = Store::open(&path).unwrap();
+        let other = rusqlite::Connection::open(&path).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE; INSERT INTO kv(k, v) VALUES ('other', '1')").unwrap();
+        let (entry, added) = std::thread::scope(|scope| {
+            let data = json!({"text": "21 "});
+            let adding =
+                scope.spawn(move || (s.insert_entry_once("line-21", &Lane::main("b"), EntryKind::Agent, 1, &data), s));
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            other.execute_batch("COMMIT").unwrap();
+            adding.join().unwrap().0.expect("the entry is kept")
+        });
+        assert!(added);
+        assert_eq!(entry.data["text"], "21 ");
+        // Windows deletes no file that is still open.
+        drop(other);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn a_rewind_takes_back_what_came_after_the_message_but_the_turn_before() {
@@ -678,6 +801,21 @@ mod tests {
         let zero = s.entry(&add(EntryKind::User, 0, "answer on a go-on")).unwrap();
         add(EntryKind::Agent, 4, "four's answer");
         assert_eq!(texts(s.rewind_entries("b", zero.seq, zero.turn).unwrap()), ["answer on a go-on", "four's answer"]);
+    }
+
+    #[test]
+    fn a_chats_last_change_is_seen_on_an_old_entry_too() {
+        let s = temp_store();
+        assert_eq!(s.last_change("b").unwrap(), None);
+        let add = |text: &str| s.insert_entry(&Lane::main("b"), EntryKind::Tool, 1, &json!({"title": text})).unwrap();
+        let long = add("a long call");
+        for i in 0..60 {
+            add(&format!("call {i}"));
+        }
+        let before = s.last_change("b").unwrap().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        s.update_entry(&long.id, &json!({"title": "a long call", "output": "more"})).unwrap();
+        assert!(s.last_change("b").unwrap().unwrap() > before);
     }
 
     #[test]
@@ -803,6 +941,31 @@ mod tests {
         assert_eq!(s.expire_pending().unwrap().closed, 0, "idempotent");
     }
 
+    /// What no one can answer after a restart closes; what still can stays open: `request_decision`'s card, a plan's
+    /// start, and a kept agent's card its request comes back to.
+    #[test]
+    fn restart_keeps_the_cards_someone_can_still_answer() {
+        let s = temp_store();
+        let lane = Lane::main("b");
+        let card = |extra: Value| {
+            let mut data = json!({"decision": true, "choices": ["A", "B"], "status": "pending"});
+            data.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            s.insert_entry(&lane, EntryKind::Notice, 1, &data).unwrap().id
+        };
+        let tool = card(json!({"asker": "tool"}));
+        let plan = card(json!({"planStart": {"version": 1}}));
+        let agent = card(json!({"asker": "agent"}));
+        let kept_question = card(json!({"asker": "agent"}));
+        let kept = s.insert_entry(&lane, EntryKind::Permission, 1, &json!({"status": "pending"})).unwrap().id;
+        let keep = std::collections::HashSet::from([kept.clone(), kept_question.clone()]);
+        assert_eq!(s.expire_pending_but(&keep).unwrap(), Expired { closed: 1, decisions: 1 });
+        let status = |id: &str| s.entry(id).unwrap().data["status"].clone();
+        for open in [&tool, &plan, &kept, &kept_question] {
+            assert_eq!(status(open), "pending", "{open}");
+        }
+        assert_eq!(status(&agent), "expired", "an agent's question no kept agent asks again");
+    }
+
     /// A queued message written again below a *New session* divider leaves a removed copy behind: only the copy the
     /// chat shows goes to the bot at the next start, or the bot would get the message twice.
     #[test]
@@ -840,11 +1003,7 @@ mod tests {
         let card = |status| serde_json::json!({"decision":true,"text":"Choose?\n1. A\n2. B","choices":["A","B"],"status":status});
         let pending = s.insert_entry(&Lane::main("b"), EntryKind::Notice, 1, &card("pending")).unwrap();
         let answered = s.insert_entry(&Lane::main("b"), EntryKind::Notice, 1, &card("answered")).unwrap();
-        assert_eq!(
-            s.expire_pending().unwrap(),
-            Expired { closed: 1, decisions: 1, plan_starts: 0 },
-            "counted for analytics"
-        );
+        assert_eq!(s.expire_pending().unwrap(), Expired { closed: 1, decisions: 1 }, "counted for analytics");
         assert_eq!(s.entry(&pending.id).unwrap().data["status"], "expired");
         assert!(s.entry(&pending.id).unwrap().data["text"].as_str().unwrap().contains("host restarted"));
         assert_eq!(s.entry(&answered.id).unwrap().data["status"], "answered");

@@ -53,6 +53,31 @@ class DictationTest {
         finish()
     }
 
+    @Test fun `a first sound that comes late is reported once`() {
+        fun late(wait: Long): List<Long> {
+            val reported = mutableListOf<Long>(); val mic = Mic(); var now = 0L
+            runBlocking {
+                val scope = CoroutineScope(coroutineContext + Job(coroutineContext[Job]))
+                val service = DictationService(VoiceProvider.OpenAI, { true }, { mic }, { _, _ -> "" }, { reported += it })
+                val dictation = Dictation(object : ContextWrapper(null) {}, scope, clock = { now })
+                dictation.start("", service) { }
+                assertTrue(until { dictation.listening })
+                for (level in listOf(0.5f, 0.7f)) {
+                    now += wait
+                    mic.heard?.invoke(ByteArray(2), level)
+                    // The main thread gets to the sound only later: that isn't the microphone being late.
+                    now += 10_000
+                    assertTrue(until { dictation.level == level })
+                }
+                dictation.stop()
+                scope.cancel()
+            }
+            return reported
+        }
+        assertEquals(listOf(SOUND_LATE_MS), late(SOUND_LATE_MS))
+        assertEquals(emptyList<Long>(), late(SOUND_LATE_MS - 1))
+    }
+
     @Test fun `a recording is transcribed after what the box holds then`() {
         val transcript = Pending<String>(); val mic = Mic()
         dictating(transcript = transcript, mic = mic) { dictation, service, _ ->

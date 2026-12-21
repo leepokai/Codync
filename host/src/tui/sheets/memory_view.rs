@@ -400,7 +400,7 @@ fn tree(rows: &[Value], cap: u64) -> Vec<TreeLine> {
         let indent = "  ".repeat(folders.len() + 1);
         open = folders;
         let tokens = f["tokens"].as_u64().unwrap_or(0);
-        let over = if tokens > cap { format!(", over the {cap} cap") } else { String::new() };
+        let over = if tokens > cap { format!(", over the recommended {cap}") } else { String::new() };
         let detail = format!(
             "{indent}  {} · {tokens} tokens{over} · {}",
             s(f, "description"),

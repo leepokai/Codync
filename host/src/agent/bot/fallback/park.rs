@@ -12,6 +12,11 @@ fn on_key(bot: &str) -> String {
     format!("fallback.on.{bot}")
 }
 
+/// Bot `bot` is on one of its fallbacks: its main session is that agent's.
+pub(crate) fn on_fallback(store: &Store, bot: &str) -> bool {
+    store.kv_get(&on_key(bot)).is_some()
+}
+
 /// `login`: the step's login (`fallback::login`), an agent's id when it runs on the computer's own.
 fn parked_key(bot: &str, login: &str) -> String {
     format!("fallback.session.{bot}.{login}")
@@ -38,6 +43,14 @@ pub(super) fn logged(bot: &str, what: &str, result: anyhow::Result<()>) {
 /// host restart.
 pub(crate) fn kept_step(store: &Store, base: &BotConfig) -> usize {
     store.kv_get(&on_key(&base.id)).and_then(|b| fallback::step_of(base, &b)).unwrap_or(0)
+}
+
+/// Thread `was`, which no actor runs, once its chain became `now`'s: the step of `was` its main session is on (its
+/// session is that agent's) when `now` no longer has it.
+pub(crate) fn lost_step(store: &Store, was: &BotConfig, now: &BotConfig) -> Option<usize> {
+    let on = store.kv_get(&on_key(&was.id))?;
+    let step = fallback::step_of(was, &on).filter(|&step| step > 0)?;
+    fallback::step_of(now, &on).is_none().then_some(step)
 }
 
 /// Bot `base`, which no actor runs, goes back to its own agent: its next start resumes there, not on the fallback it
@@ -112,7 +125,9 @@ impl Actor {
         let reason = self.relay.stopped.map(|(r, _)| r);
         // On another model of its own login too, while its own model's limit is used up (`settle_model`).
         let other_model = self.cfg.model != fallback::effective(&self.base, step).model;
-        let on = (step > 0 || other_model).then(|| same.unwrap_or_else(|| AgentStep::new(&self.cfg, step, reason)));
+        // Its place as it is now: two steps of one agent on one login and model (two commands) aren't told apart above.
+        let on = (step > 0 || other_model)
+            .then(|| same.map_or_else(|| AgentStep::new(&self.cfg, step, reason), |s| AgentStep { step, ..s }));
         self.hub.set_runtime(&bot, |r| r.agent_step = on);
     }
 

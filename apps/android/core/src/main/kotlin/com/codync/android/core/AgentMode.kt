@@ -69,7 +69,7 @@ data class ModeChoice(val id: String, val label: String, val note: String? = nul
             val asks = mode == null || (mode == AgentMode.AUTO && all.none { it.id == AgentMode.AUTO })
             val found = all.firstOrNull { it.id == mode } ?: all.firstOrNull { asks && it.id == AgentMode.ASK }
             if (found != null) return all to found
-            val shown = if (asks || mode == null) askMe else unlisted(mode)
+            val shown = if (asks) askMe else unlisted(mode)
             return all + shown to shown
         }
     }

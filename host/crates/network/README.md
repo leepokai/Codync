@@ -40,20 +40,31 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   wakes no one: it goes in with the next message that does.
 - **Quiet by design.** A message costs the receiving agent a turn, so nothing reaches an agent unless an agent sends
   it or someone asks who is around: no presence heartbeats, no status pushes. The receiving computer enforces budgets
-  whatever the sender's agents were told: a chain of handoffs (A asks B, B's answer makes A ask C, …) stops after 8,
-  each pair of agents gets a burst of 5 messages and then one every 2 minutes, and the same words twice within 10
-  minutes are refused. A sender's retry of a letter already taken is acknowledged, not delivered again.
+  whatever the sender's agents were told: each pair of agents gets a burst of 5 messages and then one every 2
+  minutes, and the same words twice within 10 minutes are refused. A chain's handoffs (A asks B, B's answer makes A
+  ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again.
+  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes.
+- **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
+  answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
+  their own as frames within 1 MiB, checked by a SHA-256 at the end. A call to a computer that is away fails after one
+  try (within 24 s, `AWAY_WITHIN`; no outbox), and the caller can cancel it. The network checks only that the caller is a member and hands the
+  call over with the caller's key; the app decides what each `op` does and who may. A computer from before calls
+  closes the stream without an answer, which the caller reads as too old.
 - **One connection per pair, used both ways.** Two computers keep the connection either one opened and ask each
-  other over it; a computer with none open to another tries again every 30 seconds, and each listens on the same
-  UDP port across restarts (kept in its state folder). So a computer whose firewall lets in only what it started
+  other over it; a computer with none open to another tries again every 30 seconds, and one that wakes from sleep
+  opens new ones within seconds. Each listens on the same UDP port across restarts (kept in its state folder).
+  So a computer whose firewall lets in only what it started
   (Windows by default) is still written to, over its own connection, also after the other one restarts.
 - **The receiver decides who writes.** Each computer keeps ordered rules of who on the others may write to which of
   its agents (`deny *@laptop → *`), the first match deciding; a sender no rule matches gets the default, `allow` unless the app sets another. A rule is `allow`, `deny`,
   or a ceiling, `auto` or `ask`: the letter is taken and says so (`Message::access`), for an app that can hold its
-  agent to asking its user. Only an agent the app runs can be held to one, so a letter under a ceiling to a session
-  the network knocks on is refused. The answer to a request
+  agent to asking its user. A letter also carries the level its sender's turn was held to (`Letter::level`,
+  `Message::level`): the receiver works on it under the stricter of that and its own rule, so a level only ever
+  travels stricter. Such a letter goes as a request of its own (`deliverHeld`), which a computer from before 0.6
+  can't read, so it never takes one unheld: the letter waits for it like for a computer that is away. Only an agent
+  the app runs can be held to one, so a letter under a ceiling (its rule's or its own) to a session the network
+  knocks on is refused. The answer to a request
   this computer sent still gets in, from the computer it asked and to the agent that asked, so a rule added
   meanwhile doesn't strand it; under a ceiling (past a `deny` it comes in at `ask`) only to an agent the app runs.
 - **A computer that moves says so.** When its addresses change (a laptop on another Wi-Fi), it signs where it is
@@ -147,7 +158,7 @@ It builds iroh on rustls with ring. An app that already uses rustls with aws-lc-
 aren't built in together (rustls then can't pick a provider by itself):
 
 ```toml
-codync-network = { version = "0.5", default-features = false, features = ["tls-aws-lc-rs"] }
+codync-network = { version = "0.6", default-features = false, features = ["tls-aws-lc-rs"] }
 ```
 
 Only aws-lc-rs has the hybrid post-quantum key exchange: with `tls-aws-lc-rs` computers agree on `X25519MLKEM768`,
@@ -242,8 +253,9 @@ child.
 name or presence changes, another computer offers different agents), for an app that shows the network live.
 
 - `node.set_rules(rules)` sets who may write to this computer's agents (`Rule::new(Access::Deny, "*@laptop", "*")`).
-  A message says what its sender's rule is (`message.access`): under `Access::Auto` or `Access::Ask`, have the
-  agent ask its user before it acts. `rules::access` is the same check for an app's own use.
+  A message says what its sender's rule is (`message.access`) and the level it carries (`message.level`): under
+  `Access::Auto` or `Access::Ask` in either, have the agent ask its user before it acts. Send a letter from an agent
+  you hold to a ceiling with `Letter::level`. `rules::access` is the same check for an app's own use.
 - `node.set_default_access(access)` sets what a sender no rule matches gets (`allow` by default). Set `auto` or `ask`
   only if every agent the app offers is one it runs and holds to a ceiling: a letter under one to a session the
   network knocks on is refused.

@@ -59,24 +59,43 @@ onFlowComplete:
 - tapOn:
     text: "Kimi Code \\(not installed\\) · [^·]*"
     below: "Threads' agent"
-# Claude Code reads "(not installed)" on a computer without it (CI's).
+# Claude Code reads "(not installed)" on a computer without it (CI's). Into the middle only on Android, where it starts
+# at the bottom edge: the iPhone shows it already, and the swipe there went too far, leaving the row, and later the
+# summary row, under the sheet's top bar, which took the taps.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element: "Claude Code( \\(not installed\\))? · [^·]*"
+          centerElement: true
 - scrollUntilVisible:
     element: "Claude Code( \\(not installed\\))? · [^·]*"
-    centerElement: true
 - tapOn: "Claude Code( \\(not installed\\))? · [^·]*"
 - runScript:
     file: thread-settings.js
     env:
       STEP: picked
-# Closed again, so the threads' + sits right under their agent. The open list leaves that row under the sheet's top
-# bar on the iPhone, where a tap closes the sheet instead: their heading comes back into the middle first.
-- scrollUntilVisible:
-    element: "Threads' agent"
-    direction: UP
-    centerElement: true
+# Closed again, so the threads' + sits right under their agent. On Android the page moved up for the pick: their heading
+# comes back into the middle first.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - scrollUntilVisible:
+          element: "Threads' agent"
+          direction: UP
+          centerElement: true
+# Only the summary row closes it, and only that row goes on past the login ("… · Default login profile · Default · Auto"):
+# the open picker's own button under it stops there, and a tap on that one opens the agent list instead.
 - tapOn:
-    text: "Claude Code( \\(not installed\\))? · .*"
+    text: "Claude Code( \\(not installed\\))? · [^·]* · .*"
     below: "Threads' agent"
+# The open list starts with its search field: gone, the picker has folded, and the heading the + is found by stays on
+# the screen.
+- extendedWaitUntil:
+    notVisible: "Search (agents|models)"
+    timeout: 10000
 - scrollUntilVisible:
     element: "Threads' fallbacks"
 # The threads' chain's +, beside its own heading under the threads' agent: the chat's is above (`rightOf` alone can
@@ -84,6 +103,8 @@ onFlowComplete:
 - tapOn:
     text: "Add fallback"
     below: "Threads' agent"
+# Pick the first available agent outside the threads' chain (at the top of the + menu).
+- tapOn: "${output.add.name}.*"
 - runScript:
     file: thread-settings.js
     env:

@@ -58,6 +58,21 @@ fn turn_info(entries: &[&Entry]) -> HashMap<i64, TurnInfo> {
     m
 }
 
+/// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
+fn folder_trust_line(e: &Entry) -> Option<String> {
+    let request = &e.data["connectionRequest"];
+    if request["kind"] != "folderTrust" {
+        return None;
+    }
+    let state = match request["status"].as_str() {
+        Some("pending") => format!("y {} · n {}", tr("trusts"), tr("not now")),
+        Some("ready") => tr("Trusted").into_owned(),
+        Some("declined") => tr("Not trusted").into_owned(),
+        other => other.unwrap_or_default().to_owned(),
+    };
+    Some(format!("{} · {state}", e.notice_text()))
+}
+
 pub(super) fn gap(out: &mut Built) {
     if !out.lines.is_empty() {
         out.lines.push(Line::default());
@@ -186,7 +201,10 @@ pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) ->
 fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i64, TurnInfo>, width: usize) {
     let t = theme();
     // In a group each reply is its author's; elsewhere the bot's own.
-    let author = if b.group { app.bots.get(e.data["author"].as_str().unwrap_or_default()) } else { Some(b) };
+    let listed = |id: &serde_json::Value| app.bots.get(id.as_str().unwrap_or_default());
+    // A thread isn't listed: its bot, then the thread itself (`asking_thread`).
+    let author =
+        if b.group { listed(&e.data["author"]).or_else(|| listed(&e.data["fromThread"]["botId"])) } else { Some(b) };
     match e.kind {
         Kind::User => {
             gap(out);
@@ -232,10 +250,14 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 // A conversation's other side elsewhere isn't a bot here.
                 None => (app.author_name(e.data["author"].as_str()), "gray"),
             };
-            out.lines.push(Line::from(vec![
+            let mut head = vec![
                 Span::styled(format!(" {name}"), name_style(color)),
                 Span::styled(format!(" {}", clock(e.created_at)), t.dim),
-            ]));
+            ];
+            if b.group {
+                head.extend(asking_thread(out, e, head.iter().map(|s| w(&s.content)).sum(), width));
+            }
+            out.lines.push(Line::from(head));
             // What a thread shares through the chat (a file, a voice note, an artifact) says where it comes from.
             if let Some(from) = background_line(e) {
                 out.lines
@@ -316,11 +338,13 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         Kind::Notice => {
             let from = out.lines.len();
-            if e.conversation_link().is_some() {
+            if e.capsule() {
                 conversation_line(out, app, b, &[e], width);
                 return;
             }
-            let text = if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
+            let text = if let Some(line) = folder_trust_line(e) {
+                line
+            } else if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
                 let hint = if e.data["connectionRequest"]["kind"] == "agent" { "C signs in" } else { "C connects" };
                 format!(
                     "{} · {} · {}",
@@ -350,6 +374,8 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 format!("{} · {resend}{add}", e.notice_text())
             } else if app.fallback_owner(&b.id, e).is_some() {
                 format!("{} · A adds a fallback", e.notice_text())
+            } else if app.sandbox_owner(&b.id, e).is_some() {
+                format!("{} · A: {}", e.notice_text(), tr("Open Sandbox settings"))
             } else if let Some(hint) = super::project_settings::offer_hint(b, e) {
                 format!("{}{hint}", e.notice_text())
             } else if e.retries() {
@@ -393,6 +419,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 || e.retries()
                 || e.continues()
                 || e.adds_fallback()
+                || e.opens_sandbox()
                 || e.plan_thread().is_some()
             {
                 out.messages.push((e.id.clone(), from, out.lines.len()));
@@ -480,46 +507,116 @@ pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
-/// Requests between this chat's bot and another (`run`, never empty, all in one conversation) as one compact line
-/// ("· Messaged O Owen ›", "· 3 messages with O Owen ›"): who, never what. A click or `↵` opens their conversation.
+/// A conversation's capsule: `run`, never empty, the rows in a row that lead to it ("· Messaged O Owen Ask ›",
+/// "· Asked by Fix login · Waiting for you ›"): who, the level they have there, and how it stands, never what was said.
+/// What it settled on goes under it. A click or `↵` opens it.
 fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width: usize) {
-    let links: Vec<_> = run.iter().filter_map(|e| e.conversation_link()).collect();
-    let (Some(first), Some(&(id, name, _))) = (run.first(), links.last()) else { return };
+    let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
+    let links: Vec<&serde_json::Value> =
+        run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
+    let conclusion = Some(&last.data["conclusion"]).filter(|c| c.is_object());
+    let id = last.conversation();
+    let talk = id.and_then(|id| app.bots.get(id));
     let t = theme();
     gap(out);
     let from = out.lines.len();
-    let open = links.iter().any(|(.., status)| matches!(*status, "queued" | "sent"));
-    let waiting = open && app.bots.get(id).is_some_and(|c| c.waiting > 0);
-    let failed = links.iter().any(|(.., status)| matches!(*status, "failed" | "cancelled"));
+    let says = |l: &&&serde_json::Value, words: &[&str]| l["status"].as_str().is_some_and(|s| words.contains(&s));
+    let handed = links.iter().find(|l| l["lead"] == "handedOut");
+    let open = links.iter().any(|l| says(&l, &["queued", "sent"]));
+    let waiting = open && talk.is_some_and(|c| c.waiting > 0);
+    // Handed out work stands as its task does; else one message that failed is worth a look.
+    let failed = handed.map_or_else(
+        || links.iter().any(|l| says(&l, &["failed", "cancelled"])),
+        |l| says(&l, &["failed", "cancelled"]),
+    );
+    let one = links.last().filter(|_| links.len() == 1);
+    let incoming = one.is_none_or(|l| l["incoming"] == true);
     let lead = match links.len() {
-        1 if first.data["conversation"]["incoming"] == true => tr("Message from").into_owned(),
-        1 => tr("Messaged").into_owned(),
-        count => fill(&tr("{count} messages with"), &[("count", &count.to_string())]),
+        _ if handed.is_some() => tr("Handed out").into_owned(),
+        count if count > 1 => fill(&tr("{count} messages with"), &[("count", &count.to_string())]),
+        _ => tr(match (one.is_some_and(|l| l["lead"] == "asked"), incoming) {
+            (true, true) => "Asked by",
+            (true, false) => "Asked",
+            (false, true) => "From",
+            (false, false) => "Messaged",
+        })
+        .into_owned(),
+    };
+    let answered = one.is_some_and(|l| l["lead"] == "asked" && l["incoming"] != true && l["status"] == "completed");
+    let state = match () {
+        () if waiting => Some("Waiting for you"),
+        () if open => Some("Working"),
+        () if failed => Some("Failed"),
+        () if conclusion.is_some() => Some("Settled"),
+        () if answered => Some("Answered"),
+        () => None,
     };
     let (mark, tone) = match () {
         () if waiting => (" ◆ ", t.amber),
         () if failed => (" × ", t.red),
         () => (" · ", t.secondary),
     };
-    let peer = app.bots.get(id).and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
-    let state = open.then(|| format!(" · {}", tr(if waiting { "Waiting for you" } else { "Working" })));
-    // The state is never cut off: the name gives way to it.
-    let room = width.saturating_sub(w(&lead) + state.as_deref().map_or(0, w) + 8);
+    let name =
+        links.last().and_then(|l| l["name"].as_str()).or_else(|| conclusion?["from"].as_str()).unwrap_or_default();
+    let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
+    let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
+    let level = level.and_then(level_word).map(|word| format!("  {}", tr(word)));
+    let peer = talk.and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
+    let state = state.map(|word| format!(" · {}", tr(word)));
+    // What follows the name is never cut off: the name gives way to it.
+    let after: usize = [&application, &state, &level].into_iter().flatten().map(|s| w(s)).sum();
+    let room = width.saturating_sub(w(&lead) + after + 8);
     let mut line = vec![Span::styled(format!("{lead} "), if failed { t.red } else { t.secondary })];
     if let Some(peer) = peer {
         line.extend([person(app, &peer.id), Span::raw(" ")]);
     }
     let color = peer.map_or("gray", |p| p.color.as_str());
     line.push(Span::styled(truncate(name, room), if failed { t.red } else { name_style(color) }));
-    if let Some(state) = state {
-        line.push(Span::styled(state, tone));
+    line.extend(application.map(|app| Span::styled(app, t.secondary)));
+    line.extend(state.map(|state| Span::styled(state, tone)));
+    line.extend(level.map(|level| Span::styled(level, t.secondary)));
+    if let Some(id) = id {
+        line.push(Span::styled(" ›", t.dim));
+        let wide = u(line.iter().map(|s| w(&s.content)).sum());
+        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
     }
-    line.push(Span::styled(" ›", t.dim));
-    let wide = u(line.iter().map(|s| w(&s.content)).sum());
-    out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
     line.insert(0, Span::styled(mark, tone));
     out.lines.push(Line::from(line));
+    if let Some(text) = conclusion.and_then(|c| c["text"].as_str()) {
+        let indent = [Span::raw("   ")];
+        out.lines.extend(md::wrap(&[Span::styled(text.to_owned(), t.secondary)], width, &indent, &indent));
+        // Below Allow: whose words they are, and how far they were held.
+        let held = conclusion.and_then(|c| level_word(c["level"].as_str()?)).filter(|level| *level != "Allow");
+        if let (Some(level), Some(who)) = (held, conclusion.and_then(|c| c["from"].as_str())) {
+            let words = fill(&tr("From {name}, at {level}"), &[("name", who), ("level", &tr(level))]);
+            out.lines.extend(md::wrap(&[Span::styled(words, t.dim)], width, &indent, &indent));
+        }
+    }
     out.messages.push((first.id.clone(), from, out.lines.len()));
+}
+
+/// A level as the apps name it; none for a word this app doesn't know.
+pub(super) fn level_word(level: &str) -> Option<&'static str> {
+    match level {
+        "allow" => Some("Allow"),
+        "auto" => Some("Auto"),
+        "ask" => Some("Ask"),
+        _ => None,
+    }
+}
+
+/// After the author's name (the first `at` columns) in a conversation between bots: the thread of theirs that asked
+/// (" ↪ From thread Fix login ›"). A click or `o` opens it, where the host says whose it is.
+fn asking_thread(out: &mut Built, e: &Entry, at: usize, width: usize) -> Option<Span<'static>> {
+    let source = e.data["fromThread"].is_object().then(|| super::thread::told_by(&e.data)).flatten()?;
+    let opens = e.asking_thread();
+    let end = if opens.is_some() { " ›" } else { "" };
+    let text = format!("↪ {}{end}", truncate(&source, width.saturating_sub(at + 6)));
+    if let Some((bot, task)) = opens {
+        let click = Click::ThreadAsk { bot: bot.to_owned(), task: task.to_owned() };
+        out.buttons.push((out.lines.len(), u(at + 1), u(w(&text)), click));
+    }
+    Some(Span::styled(format!(" {text}"), theme().dim))
 }
 
 /// A message's reactions, under it: the user's, then the bots', each emoji with who chose it.

@@ -51,9 +51,10 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
 
 @Test func theRulesFooterSaysWhatAComputerNoRuleMatchesGets() throws {
     let network = { (json: String) in try JSONDecoder().decode(NetworkView.Network.self, from: Data(json.utf8)) }
-    #expect(try network(#"{"id":"n","name":"home","defaultAccess":"auto"}"#).rulesFooter.contains("gets Auto"))
+    #expect(try network(#"{"id":"n","name":"home","defaultAccess":"auto"}"#).rulesFooter(listed: false).contains("gets Auto"))
     // A host before the default sends none, and lets such a computer in.
-    #expect(try network(#"{"id":"n","name":"home"}"#).rulesFooter.contains("every computer in the network may message"))
+    #expect(try network(#"{"id":"n","name":"home","defaultAccess":"deny"}"#).rulesFooter(listed: false).contains("gets Deny"))
+    #expect(try network(#"{"id":"n","name":"home"}"#).rulesFooter(listed: false).contains("every computer in the network may message"))
 }
 
 @Test func botsSayWhetherTheNetworkAndCloudAssistantsReachThem() throws {
@@ -116,7 +117,7 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     #expect(groups[2].rows.map(\.levelTitle) == ["Allow", "Ask for every request"])
     #expect(groups[3].network == "n1" && groups[3].rows.map(\.levelTitle) == ["Delivered", "Auto"], "a mailbox row's allow says delivered")
     let rules = try #require(JSONDecoder().decode(NetworkView.self, from: Data(view.utf8)).accessRules)
-    #expect(rules.ownRows.count == 6, "the cloud, session and app rows in one card; the network's are in its own")
+    #expect(rules.listedRows.count == 6, "the cloud, session and app rows in one card; the network's are in its own")
     #expect(rules.hasRules)
     // Only the catch-alls at their defaults: nothing the user set, so the page needn't show for them.
     let defaults = #"{"joined":false,"accessRules":[{"kind":"cloud","rows":[{"from":"cloud:*","to":"*","access":"deny","default":true}]},{"kind":"session","rows":[{"from":"session:*","to":"*","access":"auto","default":true}]}]}"#
@@ -133,4 +134,28 @@ private let work = #"{"id":"network-1a2b","name":"work","computer":"desk","role"
     let view = { (json: String) in try JSONDecoder().decode(NetworkView.self, from: Data(json.utf8)) }
     #expect(try view(#"{"joined":false}"#).sessionWakes == nil, "an older host: no row")
     #expect(try view(#"{"joined":false,"sessionWakes":{"on":true,"at":6}}"#).sessionWakes == Limit(on: true, at: 6))
+}
+
+@Test func aRuleFromOneAppToAnotherNamesBothAndSaysSo() throws {
+    let view = #"{"joined":false,"accessRules":[{"kind":"app","targets":[{"id":"app:z","label":"Zed"}],"rows":[{"from":"app:z","to":"app:c","access":"ask","label":"Zed","toLabel":"Cursor","toKind":"app"},{"from":"app:z","to":"b1","access":"ask","label":"Zed","toLabel":"Cursor"}]}]}"#
+    let rows = try #require(JSONDecoder().decode(NetworkView.self, from: Data(view.utf8)).accessRules?.listedRows)
+    #expect(rows.map(\.text) == ["Zed → Cursor", "Zed → Cursor"])
+    #expect(rows.map(\.goesToApp) == [true, false])
+}
+
+@Test func theDefaultsComeAfterTheRulesAndSayTheLevelTheyComeWith() throws {
+    let view = #"{"joined":true,"networks":[{"id":"n1","name":"home"}],"accessRules":[{"kind":"cloud","rows":[{"from":"cloud:*","to":"*","access":"auto","defaultLevel":"deny"}]},{"kind":"app","targets":[{"id":"app:z","label":"Zed"},{"id":"app:c","label":"Cursor"}],"rows":[{"from":"app:z","to":"*","access":"ask","label":"Zed"},{"from":"app:c","to":"*","access":"auto","label":"Cursor","inherited":true},{"from":"app:*","to":"app:*","access":"allow","toKind":"app","default":true,"defaultLevel":"allow"},{"from":"app:*","to":"*","access":"auto","default":true,"defaultLevel":"auto"}]},{"kind":"computer","network":"n1","rows":[],"defaultAccess":"ask","defaultLevel":"auto"},{"kind":"local","rows":[],"access":"allow","defaultLevel":"allow","detail":"What it covers."}]}"#
+    let network = try JSONDecoder().decode(NetworkView.self, from: Data(view.utf8))
+    let rules = try #require(network.accessRules)
+    #expect(
+        rules.listedRows.map(\.text) == ["Zed → any bot", "Any assistant → any bot", "Any app → Any app", "Any app → any bot"],
+        "an app that follows the default isn't listed")
+    #expect(rules.listedRows.map(\.defaultNote) == [nil, "Default: Deny", "Default", "Default"])
+    #expect(rules.listedRows.map(\.levelTitle) == ["Ask for every request", "Auto", "As the sending app", "Auto"])
+    #expect(rules.local?.note == "Default" && rules.local?.detail == "What it covers.")
+    #expect(rules.networkDefault("n1")?.note == "Default: Auto" && rules.networkDefault("n2") == nil)
+    #expect(network.networks?.first?.rulesFooter(listed: true).contains("no rule matches") == false, "the row says it")
+    // One app alone sends to no other.
+    let one = view.replacingOccurrences(of: #",{"id":"app:c","label":"Cursor"}"#, with: "")
+    #expect(try JSONDecoder().decode(NetworkView.self, from: Data(one.utf8)).accessRules?.listedRows.count == 3)
 }

@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Check the Swift package pins Dependabot can't read: apps/project.yml (XcodeGen).
+
+    tools/check-swift-pins.py            agreement (fails) + newer stable releases on GitHub (warns)
+    tools/check-swift-pins.py --offline  agreement only
+    tools/check-swift-pins.py --offline --staged  agreement of the staged files (the pre-commit hook)
+
+Agreement: a package URL pinned in more than one place (apps/project.yml, every tracked Package.swift) has the same
+requirement everywhere, and the Xcode project's tracked Package.resolved holds every package the project resolves
+(its remote packages and those of its local ones), at each exact pin's version. A mismatch exits 1. Newer releases: for each remote package in apps/project.yml, the highest non-draft, non-prerelease release on
+GitHub, once it is COOLDOWN_DAYS old (as Dependabot's cooldown, docs/guides/dependency-updates.md). A newer one is a
+warning; a network or API error is a warning too, never a failure. GITHUB_TOKEN (or GH_TOKEN) raises the rate limit.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PROJECT = "apps/project.yml"
+RESOLVED = "apps/Codync.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
+COOLDOWN_DAYS = 7
+FIX = ("give it the same version everywhere, then run `xcodegen generate --spec apps/project.yml` and resolve "
+       "the packages again (docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)")
+RESOLVE = ("resolve the packages again (`xcodebuild -resolvePackageDependencies -project apps/Codync.xcodeproj`) "
+           "and commit it (docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)")
+VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")
+# XcodeGen's requirement keys, as the kind Package.swift spells the same requirement with.
+YAML_COMMENT = re.compile(r"\s+#.*$")
+YAML_KINDS = {"exactVersion": "exact", "version": "exact", "from": "from", "majorVersion": "from",
+              "minorVersion": "upToNextMinor", "branch": "branch", "revision": "revision"}
+SWIFT_REQUIREMENT = re.compile(
+    r'(?:(exact|from|branch|revision):\s*"([^"]+)"'
+    r'|\.(exact|upToNextMajor|upToNextMinor|branch|revision)\((?:from:\s*)?"([^"]+)"\)'
+    r'|"([^"]+)"\s*(\.\.<|\.\.\.)\s*"([^"]+)")')
+SWIFT_PACKAGE = re.compile(r'\.package\(\s*(?:name:\s*"[^"]*",\s*)?url:\s*"([^"]+)",\s*([^)]*\)?)')
+
+
+@dataclass(frozen=True)
+class Pin:
+    url: str
+    requirement: str  # "exact 153.0.0", "from 1.0.0", "range 1.0.0..<2.0.0", ...
+    file: str
+    line: int
+
+    @property
+    def key(self):
+        return normalize(self.url)
+
+    @property
+    def version(self):
+        """The version the requirement starts from, when it has one."""
+        match = VERSION.search(self.requirement)
+        return tuple(map(int, match.groups())) if match else None
+
+
+def normalize(url):
+    """One spelling per package: case, a trailing slash and .git don't matter (SwiftPM's identity)."""
+    return re.sub(r"(\.git)?/?$", "", url.strip().lower())
+
+
+def project_pins(text, file=PROJECT):
+    """The remote packages under apps/project.yml's top-level `packages:`."""
+    return project_packages(text, file)[0]
+
+
+def project_packages(text, file=PROJECT):
+    """(remote pins, local package paths relative to apps/) under apps/project.yml's top-level `packages:`.
+
+    A deliberately small reader for that one block (no YAML library on the runners): names at two spaces, their
+    keys at four, trailing ` # comments` dropped. Anything else in the block stops it with a message, rather than
+    being misread.
+    """
+    pins, locals_, current, inside = [], [], None, False
+
+    def close():
+        if current and "github" in current and "url" not in current:
+            current["url"] = f"https://github.com/{current['github']}"
+        if current and "path" in current and "url" not in current:
+            locals_.append(current["path"])
+        elif current and "url" not in current:
+            sys.exit(f"{file}:{current['line']}: package {current['name']} has no url, github or path, which "
+                     "check-swift-pins.py can't read")
+        elif current:
+            kinds = [k for k in current if k in YAML_KINDS or k in ("minVersion", "maxVersion")]
+            if "minVersion" in current and "maxVersion" in current:
+                requirement = f"range {current['minVersion']}..<{current['maxVersion']}"
+            elif len(kinds) == 1 and kinds[0] in YAML_KINDS:
+                requirement = f"{YAML_KINDS[kinds[0]]} {current[kinds[0]]}"
+            else:
+                sys.exit(f"{file}:{current['line']}: package {current['name']} has no single version requirement")
+            pins.append(Pin(current["url"], requirement, file, current["line"]))
+
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        line = YAML_COMMENT.sub("", line)
+        if not line.startswith(" "):
+            close()
+            current, inside = None, line.rstrip() == "packages:"
+            continue
+        if not inside:
+            continue
+        name = re.fullmatch(r"  ([A-Za-z0-9_.-]+):\s*", line)
+        field = re.fullmatch(r"    ([A-Za-z]+):\s*(.+?)\s*", line)
+        if name:
+            close()
+            current = {"name": name[1], "line": number}
+        elif field and current:
+            current[field[1]] = field[2].strip("\"'")
+            if field[1] in YAML_KINDS or field[1] == "minVersion":
+                current["line"] = number
+        else:
+            sys.exit(f"{file}:{number}: unexpected line in packages:, which check-swift-pins.py can't read")
+    close()
+    return pins, locals_
+
+
+def swift_pins(text, file):
+    """The `.package(url:, <requirement>)` lines of a Package.swift."""
+    pins = []
+    for match in SWIFT_PACKAGE.finditer(text):
+        requirement = SWIFT_REQUIREMENT.match(match[2])
+        if not requirement:
+            sys.exit(f"{file}: can't read the requirement of {match[1]}: {match[2]}")
+        if requirement[1] or requirement[3]:
+            kind = requirement[1] or requirement[3]
+            kind = "from" if kind == "upToNextMajor" else kind
+            requirement = f"{kind} {requirement[2] or requirement[4]}"
+        else:
+            requirement = f"range {requirement[5]}{requirement[6]}{requirement[7]}"
+        pins.append(Pin(match[1], requirement, file, text.count("\n", 0, match.start()) + 1))
+    return pins
+
+
+def resolved_versions(text):
+    """URL key → version from a Package.resolved."""
+    return {normalize(p["location"]): p["state"].get("version") for p in json.loads(text).get("pins", [])}
+
+
+def mismatches(pins, resolved, used=frozenset()):
+    """Messages for every package whose pins disagree, or whose exact pin Package.resolved doesn't hold.
+
+    `used`: the files whose pins the Xcode project resolves; Package.resolved (None when it is missing) must hold each
+    of their packages, since Xcode Cloud never resolves packages itself.
+    """
+    problems, by_key = [], {}
+    for pin in pins:
+        by_key.setdefault(pin.key, []).append(pin)
+    needed = [p for p in pins if p.file in used]
+    if resolved is None:
+        if needed:
+            problems.append((needed[0], f"{RESOLVED} is missing; {RESOLVE}"))
+        resolved = {}
+    else:
+        first = {}
+        for pin in needed:
+            first.setdefault(pin.key, pin)
+        for key, pin in first.items():
+            if key not in resolved:
+                problems.append((pin, f"{RESOLVED} has no entry for {pin.url}; {RESOLVE}"))
+    for key, group in sorted(by_key.items()):
+        if len({p.requirement for p in group}) > 1:
+            where = ", ".join(f"{p.file}:{p.line} ({p.requirement})" for p in group)
+            problems.append((group[0], f"{group[0].url} is pinned differently: {where}; {FIX}"))
+        exact = {p.requirement.split(" ", 1)[1] for p in group if p.requirement.startswith("exact ")}
+        if len(exact) == 1 and key in resolved and resolved[key] not in exact:
+            problems.append((group[0], f"{RESOLVED} resolves {group[0].url} to {resolved[key]}, but it is pinned "
+                                       f"to {exact.pop()}; {FIX}"))
+    return problems
+
+
+def latest_stable(releases, now, cooldown_days=COOLDOWN_DAYS):
+    """(newest version past the cooldown, newer ones still inside it) among GitHub releases' JSON.
+
+    Highest version, not the latest published; drafts, prereleases and tags with a suffix (-beta) are skipped.
+    """
+    ready, waiting = None, []
+    for release in releases:
+        match = VERSION.fullmatch(release.get("tag_name", ""))
+        if release.get("draft") or release.get("prerelease") or not match:
+            continue
+        version = tuple(map(int, match.groups()))
+        published = datetime.datetime.fromisoformat(release["published_at"].replace("Z", "+00:00"))
+        if now - published >= datetime.timedelta(days=cooldown_days):
+            ready = max(ready or version, version)
+        else:
+            waiting.append((version, published + datetime.timedelta(days=cooldown_days)))
+    return ready, sorted(w for w in waiting if ready is None or w[0] > ready)
+
+
+def fetch_releases(owner, repo):
+    request = urllib.request.Request(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=100",
+                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "check-swift-pins"})
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        request.add_header("Authorization", f"Bearer {token}")
+    with urllib.request.urlopen(request, timeout=20) as response:
+        return json.load(response)
+
+
+def show(version):
+    return ".".join(map(str, version))
+
+
+def annotate(level, pin, message):
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        print(f"::{level} file={pin.file},line={pin.line}::{message}")
+    print(f"{pin.file}:{pin.line}: {level}: {message}", file=sys.stderr if level == "error" else sys.stdout)
+
+
+def updates(pins, fetch=fetch_releases, now=None):
+    """(pin, message) for each newer stable release or failed check. Never raises for network or API errors."""
+    now = now or datetime.datetime.now(datetime.UTC)
+    found = []
+    for pin in pins:
+        github = GITHUB.fullmatch(pin.url)
+        if not github or not pin.version:
+            found.append((pin, f"{pin.url} ({pin.requirement}) isn't a versioned GitHub package; check it by hand"))
+            continue
+        try:
+            ready, waiting = latest_stable(fetch(github[1], github[2]), now)
+        except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as error:
+            found.append((pin, f"couldn't check {pin.url} for a newer release ({error}); not a failure, check again later"))
+            continue
+        if ready and ready > pin.version:
+            found.append((pin, f"{pin.url}: {show(ready)} is out (pinned {pin.requirement}); upgrade every pin of it "
+                               f"to {show(ready)} (docs/guides/dependency-updates.md#swift-packages-in-appsprojectyml)"))
+        for version, from_day in waiting:
+            if version > pin.version:
+                print(f"{pin.file}:{pin.line}: note: {pin.url} {show(version)} is out, offered from "
+                      f"{from_day:%Y-%m-%d %H:%M} UTC ({COOLDOWN_DAYS}-day cooldown)")
+    return found
+
+
+def tracked(pattern):
+    output = subprocess.run(["git", "ls-files", "--", pattern], cwd=ROOT, capture_output=True, text=True, check=True)
+    return output.stdout.split()
+
+
+def reader(staged):
+    """path → text (None when there is none): the working tree, or with `staged` the index (what the commit holds)."""
+    def from_disk(path):
+        return (ROOT / path).read_text() if (ROOT / path).exists() else None
+
+    def from_index(path):
+        shown = subprocess.run(["git", "show", f":{path}"], cwd=ROOT, capture_output=True, text=True, check=False)
+        return shown.stdout if shown.returncode == 0 else None
+
+    return from_index if staged else from_disk
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--offline", action="store_true", help="only the agreement check, no network")
+    parser.add_argument("--staged", action="store_true", help="read the staged files, not the working tree")
+    args = parser.parse_args(argv)
+    read = reader(args.staged)
+
+    yml, local_paths = project_packages(read(PROJECT) or "")
+    manifests = tracked("*Package.swift")
+    pins = yml + [p for f in manifests for p in swift_pins(read(f) or "", f)]
+    used = {PROJECT} | {f for f in manifests for path in local_paths
+                        if f == (Path("apps") / path / "Package.swift").as_posix()}
+    text = read(RESOLVED)
+    problems = mismatches(pins, resolved_versions(text) if text is not None else None, used)
+    for pin, message in problems:
+        annotate("error", pin, message)
+    if not args.offline:
+        for pin, message in updates(yml):
+            annotate("warning", pin, message)
+    if not problems:
+        print(f"check-swift-pins: {len(pins)} pins agree")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

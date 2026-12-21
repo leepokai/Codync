@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           # gitleaks reads the PR's commits, and the scan diffs against where the PR left its base.
@@ -48,6 +48,10 @@ jobs:
           pipx install semgrep==1.188.0
           pipx install zizmor==1.33.1
           echo "$bin" >> "$GITHUB_PATH"
+      # Our own rules against their fixtures (tools/semgrep/capabilities.*): each must match its `ruleid:` lines and
+      # none of its `ok:` ones.
+      - name: Test the capability rules
+        run: semgrep --test --metrics off --disable-version-check tools/semgrep
       - name: Scan
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -57,7 +61,7 @@ jobs:
           python3 tools/security-scan.py --base "$BASE" --head "$HEAD" --summary "$GITHUB_STEP_SUMMARY" --sarif security-scan.sarif || code=$?
           # 1 is warnings only: the reviewer judges them. 2 is a high finding; anything else, the scan itself broke.
           [ "$code" -le 1 ]
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: security-scan

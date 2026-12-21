@@ -1,7 +1,8 @@
 """ACP fixture recording how a bot's instructions and compactions reach it.
 
 `standard` advertises ACP `systemPrompt`; `reporting` reports compactions with `compaction_update`; `silent` only
-shows them in `usage_update`; `listing` lists a `/compress` command (as Qwen Code does), which compacts showing it only in `usage_update`; `quiet` lists it too but shows nothing of its compaction until the next prompt's usage; `flaky` resumes sessions and fails its first prompt ever (across restarts), as a rate limit does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
+shows them in `usage_update`; `listing` lists a `/compress` command (as Qwen Code does), which compacts showing it only in `usage_update`; `quiet` lists it too but shows nothing of its compaction until the next prompt's usage; `flaky` resumes sessions and fails its first prompt ever (across restarts), as a rate limit does; `resuming` only resumes
+sessions, as an agent that loads its MCP tools upfront and can reopen its session does; `codex` and `claude` answer `initialize` the way those adapters do, so the host asks
 them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
@@ -36,7 +37,9 @@ def compact(session):
     if mode == "claude":
         completed["summary"] = [{"type": "text", "text": f"Summary {compactions}: the user is planning a trip."}]
     update(session, completed)
-    update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
+    # Claude Code measures its context only when the model is next called: its compaction's turn reports no use.
+    if mode != "claude":
+        update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
 
 
 for line in sys.stdin:
@@ -46,7 +49,7 @@ for line in sys.stdin:
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
-        capabilities = {"loadSession": mode in ("claude", "flaky"), "sessionCapabilities": {}}
+        capabilities = {"loadSession": mode in ("claude", "flaky", "resuming"), "sessionCapabilities": {}}
         if mode == "standard":
             capabilities["sessionCapabilities"]["systemPrompt"] = {}
         if mode == "claude":

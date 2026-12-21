@@ -41,6 +41,8 @@ impl Runtime {
 /// Serves ACP on this process's stdin and stdout for `runtime`, started as `bin`, until the client closes stdin; then
 /// every session's process ends.
 pub async fn run(runtime: Runtime, bin: PathBuf) -> anyhow::Result<()> {
+    #[cfg(unix)]
+    crate::shim::record::keep_own();
     match runtime {
         Runtime::Claude => {
             let agent = claude::agent::ClaudeAgent::new(bin);

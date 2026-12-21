@@ -39,20 +39,30 @@ impl ProtocolHandler for Handler {
 /// Answers every request that comes on `conn`, whichever side opened it, until it closes.
 pub(super) async fn take_requests(inner: Weak<Inner>, conn: Connection) {
     let peer = conn.remote_id();
+    let id = conn.stable_id();
     while let Ok((send, recv)) = conn.accept_bi().await {
         // A node dropped without a shutdown answers nothing more.
         let Some(inner) = inner.upgrade() else { return };
         inner.adopt(&conn);
         tokio::spawn(async move {
-            if let Err(e) = serve(&inner, peer, send, recv).await {
+            if let Err(e) = serve(&inner, peer, id, send, recv).await {
                 tracing::debug!(peer = %peer.fmt_short(), error = format!("{e:#}"), "request failed");
             }
         });
     }
 }
 
-async fn serve(inner: &Arc<Inner>, peer: EndpointId, mut send: SendStream, mut recv: RecvStream) -> Result<()> {
+async fn serve(
+    inner: &Arc<Inner>,
+    peer: EndpointId,
+    conn: usize,
+    mut send: SendStream,
+    mut recv: RecvStream,
+) -> Result<()> {
     let request: Request = wire::read(&mut recv).await?;
+    if matches!(request, Request::Call { .. }) {
+        return inner.take_call(peer, conn, request, send).await;
+    }
     let response = inner.answer(peer, request).await;
     wire::answer(&mut send, &response).await
 }
@@ -76,15 +86,19 @@ impl Inner {
         // It answers, so letters that waited for it can go.
         self.clone().flush(peer);
         match request {
-            Request::Hello { roster: theirs, agents } => {
+            Request::Hello { roster: theirs, offer } => {
                 if let Err(e) = self.merge(&theirs) {
                     tracing::warn!(error = format!("{e:#}"), "couldn't save the roster");
                 }
-                self.saw(peer, Some(agents));
-                Response::Hello { roster: self.roster().unwrap_or(roster), agents: self.offered() }
+                self.saw(peer, Some(offer));
+                Response::Hello { roster: self.roster().unwrap_or(roster), offer: self.offer() }
             }
-            Request::Deliver { envelope } => self.take(peer, envelope).await,
-            Request::Join { .. } => unreachable!("handled above"),
+            Request::Deliver { envelope } | Request::DeliverHeld { envelope } => self.take(peer, envelope).await,
+            Request::Cancel { id } => {
+                self.cancel_call(peer, &id);
+                Response::Stored
+            }
+            Request::Join { .. } | Request::Call { .. } => unreachable!("handled above"),
         }
     }
 
@@ -137,7 +151,8 @@ impl Inner {
         // An answer too: it is text from that computer like a request. An answer the app keeps for a
         // session that asked (its mailbox) is only read, like an answer to the app's own agents.
         let held_by_app = reach == Reach::App || (answers && reach.by_app());
-        if access.is_ceiling() && !held_by_app {
+        // The level the sender's turn was held to travels with the letter: it can only make the work stricter.
+        if access.max(envelope.carried()).is_ceiling() && !held_by_app {
             return refuse(format!(
                 "{} can't be held to asking its user, so it doesn't take messages from {}@{}",
                 envelope.to,
@@ -149,7 +164,7 @@ impl Inner {
         let meta = envelope.meta.as_ref().map(ToString::to_string).unwrap_or_default();
         // Two answers to two different letters may well say the same thing ("Done.").
         let said = digest(&[&envelope.body, &meta, envelope.reply_to.as_deref().unwrap_or_default()]);
-        if let Err(reason) = locked(&self.guard).admit(pair.clone(), envelope.hops, said, Instant::now()) {
+        if let Err(reason) = locked(&self.guard).admit(pair.clone(), said, Instant::now()) {
             return refuse(reason);
         }
         // An answer that says how the request ended (`meta`) is the last one past the rules.
@@ -213,7 +228,7 @@ impl Inner {
         let welcome = Response::Welcome { roster: roster.clone() };
         self.save(roster)?;
         drop(guard);
-        self.saw(peer, Some(Vec::new()));
+        self.saw(peer, Some(wire::Offer { agents: Vec::new(), edition: None }));
         tracing::info!(peer = %peer.fmt_short(), "a computer joined the network");
         self.clone().hello_all();
         Ok(welcome)

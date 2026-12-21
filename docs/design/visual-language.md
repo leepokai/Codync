@@ -99,7 +99,8 @@ two cards next to each other read as one family:
 
 ## Controls
 
-- Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices.
+- Icon-only wherever an icon is unambiguous, with a tooltip / accessibility label; words only for answers and choices,
+  and for a failed message's **Try again** link ([ui conventions](ui-conventions.md)).
 - Hover and press are fills (`field`), never outlines or color shifts; disabled is 40 % opacity.
 - Every tap that shows or hides something animates with `Motion` (`layout` for size, `fade` for appearance); nothing
   moves on its own (no pulses, shimmers or loops beyond a spinner while waiting).
@@ -113,6 +114,15 @@ two cards next to each other read as one family:
   ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
+
+## The conversation capsule
+
+A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
+other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
+semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
+Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
+not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 ## Slash commands
 

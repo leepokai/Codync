@@ -27,8 +27,10 @@ pub enum AlertKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AlertSource {
-    /// An answer to the user's own message, in a chat, a thread they started or a room, or work started by it.
+    /// An answer to the user's own message, in the bot's chat or a room, or work started by it.
     Reply,
+    /// A thread's answer or report: it waits in the thread, so only what needs the user sounds below `All`.
+    Thread,
     /// The bot's report of work it did for the user.
     Report,
     /// A workflow's Notification node.
@@ -351,6 +353,12 @@ pub fn notify(
         crate::analytics::capture(hub, crate::analytics::Event::ThreadAlertSkipped, properties);
         return;
     }
+    // A thread's news waits in the thread: what sounds at Important is the bot's answer in its own chat.
+    let source = if bot.in_box() && matches!(source, AlertSource::Reply | AlertSource::Report) {
+        AlertSource::Thread
+    } else {
+        source
+    };
     // A workflow step's alerts are throttled per step, so two steps of one bot both arrive.
     let repeated = match link {
         Some(link) => throttled_in(&WORKFLOW_SENT, (link.step.clone(), kind), ALERT_GAP),

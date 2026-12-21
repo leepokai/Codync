@@ -53,16 +53,18 @@ fn window_title(label: &str) -> &str {
     label.split_once(" · ").map_or(label, |(_, model)| model)
 }
 
-/// A plan thread's heading lines under how it stands: that it only reads and that the OS sandbox holds it; then, on a
-/// plan or a working thread started from one, a line per link (`picked`: the one `l` picked, which `↵` opens).
+/// A plan thread's heading lines under how it stands: that it only reads, and that the OS sandbox holds it where its
+/// host says so; then, on a plan or a working thread started from one, a line per link (`picked`: the one `l` picked,
+/// which `↵` opens).
 fn plan_heading(task: &WorkTask, links: &[PlanLink], picked: Option<usize>) -> Vec<Line<'static>> {
     let t = theme();
     let mut out = vec![];
     if task.is_plan() {
-        out.push(Line::from(vec![
-            Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel)),
-            Span::styled(format!(" · {}", tr(super::super::app::PLAN_HOLD)), t.dim.patch(t.panel)),
-        ]));
+        let mut line = vec![Span::styled(format!("▤ {}", tr("Planning · read only")), t.secondary.patch(t.panel))];
+        if task.sandboxed {
+            line.push(Span::styled(format!(" · {}", tr(super::super::app::PLAN_HOLD)), t.dim.patch(t.panel)));
+        }
+        out.push(Line::from(line));
     }
     for (i, link) in links.iter().enumerate() {
         let on = picked == Some(i);
@@ -86,6 +88,7 @@ fn place(app: &App, task: &WorkTask, room: usize) -> Option<String> {
         Some(match task.folder.as_ref()? {
             Folder::Own => truncate(&tr("Own folder"), room),
             Folder::Path(folder) => md::truncate_path(&tilde(folder, &app.home), room),
+            Folder::Remote(folder) => md::truncate_path(folder, room),
         })
     })
 }
@@ -113,6 +116,8 @@ enum Keys {
     Typing,
     /// What the thread put in the chat is picked: `opens` an artifact, `saves` its file or artifact.
     Picked { opens: bool, saves: bool },
+    /// What the thread asked another bot is picked: `↵` opens their conversation.
+    Conversation,
     /// A link of the heading is picked.
     Link,
     /// The page's, with `tab` when it has such entries.
@@ -174,6 +179,7 @@ fn thread_keys(
             let save = if saves { "f saves · " } else { "" };
             return format!(" {open}{save}↵ shows it in the chat · tab ⇧tab another · esc");
         }
+        Keys::Conversation => return format!(" {} · tab ⇧tab {} · esc", tr("↵ opens"), tr("another")),
         Keys::Link => return format!(" {} · l {} · esc", tr("↵ opens"), tr("another")),
         Keys::Reading { lines } => lines,
     };
@@ -346,11 +352,15 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         Keys::Typing
     } else if s.link.is_some_and(|at| at < links.len()) {
         Keys::Link
-    } else if let Some(e) = app.shared(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
-        let opens = e.artifact().is_some();
-        Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+    } else if let Some(e) = app.pickable(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
+        if e.capsule() {
+            Keys::Conversation
+        } else {
+            let opens = e.artifact().is_some();
+            Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
+        }
     } else {
-        Keys::Reading { lines: !app.shared(&s.bot, &s.thread).is_empty() }
+        Keys::Reading { lines: !app.pickable(&s.bot, &s.thread).is_empty() }
     };
     put(
         buf,
@@ -450,15 +460,19 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
                 picked = Some(out.len());
             }
             out.extend(shared_entry_lines(app, b, e, width));
-        } else if e.kind == Kind::Decision
+        } else if (e.kind == Kind::Decision || e.capsule())
             && let Some(b) = app.bots.get(&s.bot)
         {
-            // A plan thread's own card (its start card, its questions): drawn and answered as the chat's.
+            // A plan thread's own card (its start card, its questions), and what it asked another bot: drawn and
+            // answered as the chat's.
             if !out.is_empty() {
                 out.push(Line::default());
             }
+            if s.pick.as_ref() == Some(&e.id) {
+                picked = Some(out.len());
+            }
             out.extend(shared_entry_lines(app, b, e, width));
-        } else if e.kind == Kind::User && e.data["from"] == "host" {
+        } else if e.told() {
             from_chat(&mut out, e, width, s.full);
             told(&mut out, e, width, s.full);
         } else if e.queued() {
@@ -480,14 +494,58 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
     (out, picked)
 }
 
-/// What the thread was told (its task, a later one that follows it, another thread's message): quoted text, not a
-/// message of the user's. Another thread's says whose it is above it.
+/// What the thread was told (its task, a later one that follows it, the chat's, another thread's or an outside app's
+/// words): quoted text, not a message of the user's, under a line saying whose it is.
 fn told(out: &mut Vec<Line<'static>>, e: &Entry, width: usize, full: bool) {
-    if let Some(title) = e.data["fromThread"]["title"].as_str() {
-        let from = format!("↪ {}", fill(&tr("From thread {name}"), &[("name", title)]));
-        out.push(Line::from(vec![Span::styled(" ▏ ", theme().dim), Span::styled(from, theme().dim)]));
+    let from = told_line(&e.data);
+    if !from.is_empty() {
+        let dim = theme().dim;
+        let text = format!("↪ {}", from.join(" · "));
+        let (first, next) = (Span::styled(" ▏ ", dim), Span::styled(" ▏   ", dim));
+        out.extend(md::wrap(&[Span::styled(text, dim)], width, &[first], &[next]));
     }
     quoted(out, e.text(), width, full);
+}
+
+/// The line over a quote: who wrote it, the level its turn was lowered to, and that the thread hasn't read it (the apps'
+/// `toldLine`); empty for the host's own words, a new brief.
+fn told_line(data: &serde_json::Value) -> Vec<String> {
+    let Some(who) = told_by(data) else { return vec![] };
+    let held = held_line("Held to {level} for this turn", &data["held"]);
+    let unread = match data["status"].as_str() {
+        Some("queued") => Some("Queued"),
+        Some("failed") => Some("Failed to send"),
+        Some("cancelled") => Some("Not sent — stopped"),
+        _ => None,
+    };
+    [Some(who), held, unread.map(|word| tr(word).into_owned())].into_iter().flatten().collect()
+}
+
+/// Who told the thread. A title the host hides never shows.
+pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
+    let from = &data["fromThread"];
+    let app = from["app"]["label"].as_str().or_else(|| data["mcp"]["label"].as_str());
+    let title = from["title"].as_str().filter(|_| from["titleHidden"] != true);
+    Some(match (app, title) {
+        (Some(app), Some(title)) => fill(&tr("From {app}'s thread {name}"), &[("app", app), ("name", title)]),
+        (Some(app), None) => fill(&tr("From {app}"), &[("app", app)]),
+        (None, Some(title)) => fill(&tr("From thread {name}"), &[("name", title)]),
+        (None, None) if from.is_object() => tr("From another thread").into_owned(),
+        (None, None) if data["botReply"] == true => tr("From another bot").into_owned(),
+        (None, None) if data["relay"] == true => tr("From the chat").into_owned(),
+        (None, None) => return None,
+    })
+}
+
+/// `phrase` with the level a turn was really lowered to (`held`, as the host says it) in the pickers' word; none when
+/// it wasn't, or for a word this app doesn't know.
+pub(super) fn held_line(phrase: &str, held: &serde_json::Value) -> Option<String> {
+    let level = match held.as_str()? {
+        "ask" => "Ask",
+        "auto" => "Auto",
+        _ => return None,
+    };
+    Some(fill(&tr(phrase), &[("level", &tr(level))]))
 }
 
 /// The chat's last messages a plan thread opened with (`planContext`, on its first message), folded as what a thread
@@ -916,7 +974,7 @@ mod tests {
         bot(
             &mut app,
             &json!([{"id": "p", "title": "Plan login", "status": "needsYou", "thread": "thread-p", "talk": true,
-                "kind": "plan", "hold": "gate", "sandboxReason": "no sandbox", "started": ["w"], "startCard": true,
+                "kind": "plan", "hold": "sandbox", "started": ["w"], "startCard": true,
                 "planDoc": {"version": 2, "title": "Login", "savedAt": 5}},
             {"id": "w", "title": "Fix login", "status": "working", "thread": "thread-w",
                 "fromPlan": {"task": "p", "version": 2}}]),
@@ -955,10 +1013,8 @@ mod tests {
         let mut plan =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "p".into(), "thread-p".into()) };
         let lines = draw(&app, &plan);
-        // Only the OS sandbox holds a plan now: an older host's other `hold` reads the same, and says no more.
         let read_only = at(&lines, "▤ Planning · read only · The OS sandbox keeps it from changing your files")
             .expect("the read-only line");
-        assert!(at(&lines, "no sandbox").is_none(), "an older host's reason isn't drawn: {lines:?}");
         assert_eq!(at(&lines, "↳ Working · Fix login"), Some(read_only + 1), "its working thread: {lines:?}");
         let keys = lines.iter().find(|line| line.contains("T full")).cloned().unwrap_or_default();
         assert!(keys.contains("P the plan · l picks a link"), "{keys}");
@@ -979,6 +1035,27 @@ mod tests {
     }
 
     #[test]
+    fn a_plan_says_the_os_sandbox_holds_it_only_where_its_host_does() {
+        let heading = |hold: Option<serde_json::Value>| {
+            let mut row = json!({"id": "p", "title": "Plan login", "status": "working", "kind": "plan"});
+            if let Some(hold) = hold {
+                row["hold"] = hold;
+            }
+            plan_heading(&WorkTask::parse(&row).expect("a plan"), &[], None)
+                .iter()
+                .map(Line::to_string)
+                .collect::<Vec<_>>()
+        };
+        let held = heading(Some(json!("sandbox")));
+        assert!(held[0].contains("read only · The OS sandbox keeps it from changing your files"), "{held:?}");
+        // Hosts before 2.64.0 also held plans by the agent's mode, Codync's checks or a copy, or named no hold.
+        for hold in [json!("mode"), json!("gate"), json!("copy"), json!("vault"), json!(7), json!(null)] {
+            assert_eq!(heading(Some(hold.clone())), ["▤ Planning · read only"], "{hold}");
+        }
+        assert_eq!(heading(None), ["▤ Planning · read only"]);
+    }
+
+    #[test]
     fn another_threads_message_says_whose_it_is() {
         let data = json!({"text": "I split auth.rs.", "from": "host", "fromThread": {"taskId": "t7", "title": "Refactor auth"}});
         let row = json!({"id": "e1", "botId": "t", "seq": 1, "turn": 1, "kind": "user", "data": data});
@@ -988,5 +1065,32 @@ mod tests {
         let drawn = text(&out);
         assert!(drawn[0].contains("↪ From thread Refactor auth"), "{drawn:?}");
         assert!(drawn[1].contains("I split auth.rs."), "{drawn:?}");
+    }
+
+    #[test]
+    fn a_quote_says_whose_words_it_is_and_never_a_hidden_title() {
+        let line = |data: serde_json::Value| told_line(&data).join(" · ");
+        let thread = |more: serde_json::Value| {
+            let mut from = json!({"taskId": "t7", "title": "Release note"});
+            from.as_object_mut().expect("an object").extend(more.as_object().expect("an object").clone());
+            from
+        };
+        let cursor = json!({"app": {"label": "Cursor"}});
+        assert_eq!(
+            line(json!({"from": "host", "held": "ask", "fromThread": thread(cursor)})),
+            "From Cursor's thread Release note · Held to Ask for this turn"
+        );
+        let hidden = json!({"app": {"label": "Cursor"}, "titleHidden": true});
+        assert_eq!(line(json!({"from": "host", "fromThread": thread(hidden)})), "From Cursor");
+        assert_eq!(
+            line(json!({"from": "host", "fromThread": thread(json!({"titleHidden": true}))})),
+            "From another thread"
+        );
+        // The message's own level is no lowering, nor is a word this app doesn't know.
+        assert_eq!(line(json!({"level": "ask", "held": "sometimes", "mcp": {"label": "Cursor"}})), "From Cursor");
+        assert_eq!(line(json!({"mcp": {"label": "Cursor"}, "status": "queued"})), "From Cursor · Queued");
+        assert_eq!(line(json!({"from": "host", "relay": true})), "From the chat");
+        assert_eq!(line(json!({"from": "host", "botReply": true})), "From another bot");
+        assert_eq!(line(json!({"from": "host"})), "");
     }
 }

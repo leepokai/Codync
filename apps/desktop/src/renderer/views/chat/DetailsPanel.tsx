@@ -168,6 +168,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                 <PanelPane
                   key={at}
                   pane={pane}
+                  reorder={(next) => setStored(layout.map((p, i) => i === at ? next : p))}
                   views={views}
                   first={at === 0}
                   actions={at > 0 || docked ? undefined : <>

@@ -80,6 +80,7 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
@@ -818,6 +819,7 @@ impl Event {
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
             Self::RoutineNoticeOpened => "routine_notice_opened",

@@ -145,6 +145,10 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    PanelTabsDragged {
+        action: PanelDrag,
+        outcome: PanelDragOutcome,
+    },
     /// A member's line in a group about a task it started there was opened (desktop click).
     GroupTaskOpened {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
@@ -464,6 +468,21 @@ pub enum ChipPlace {
     Text,
     #[serde(other)]
     Other,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDrag {
+    Reorder,
+    Pan,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDragOutcome {
+    Changed,
+    Unchanged,
+    Cancelled,
 }
 
 /// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
@@ -1341,6 +1360,10 @@ mod tests {
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (
+                json!({"event": "panel_tabs_dragged", "app": "desktop", "action": "pan", "outcome": "changed"}),
+                Event::PanelTabsDragged,
+            ),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),

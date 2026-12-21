@@ -138,6 +138,7 @@ export type AnalyticsEvent =
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
   /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
+  | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
   | { event: 'plan_notice_opened'; panel: boolean }

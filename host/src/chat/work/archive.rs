@@ -311,7 +311,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
+            let on = thread.as_ref().map(|c| tasks::runs(hub, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let own_approval = tasks::keeps_own(&task, &own);

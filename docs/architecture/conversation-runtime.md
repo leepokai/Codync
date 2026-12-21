@@ -56,7 +56,7 @@ sessions, so a turn anywhere is keyed by a bot id:
   and artifact cards post in the room), and outside the
   box: no task, no seat ([groups](../features/groups-and-replies.md)). Its session
   [begins as a fork of the chat's](../features/bot-collaboration.md#how-a-conversations-session-begins), a room's too,
-  so it knows that chat and nothing of it is pasted into its turns. Its work tools act on the bot's one box; a task
+  so it knows that chat and nothing of it is pasted into its turns. After a [settled exchange](../features/conversations.md#one-history-a-new-fork-after-settlement), each conversation side forks again on demand. Its work tools act on the bot's one box; a task
   it adds reports back to it, and the bot tells the room ([starting work from a group](../features/groups-and-replies.md#starting-work-from-a-group)).
   Threads and group chats are the bot's side rows (`store::is_side_id`), which no client lists as a bot.
 - **The box of threads without a bot** (`chat/work/plain.rs`): one hidden bot per computer whose threads run an
@@ -66,7 +66,7 @@ sessions, so a turn anywhere is keyed by a bot id:
 
 | Source | Waits for a seat | Its result | The user may write to its thread |
 | --- | --- | --- | --- |
-| The bot (`add_task`, from its own chat or its chat in a group) | Yes | A report: its (bot, thread) conversation's, whose conclusion is a turn of the chat, or in a group, a turn of its chat there, where it speaks up (a conclusion of its own in its own chat when it left the group) | Yes |
+| The bot (`add_task`, from its own chat or its chat in a group) | Yes | For delegated rounds only (a direct follow-up to ended work stays in the thread), a report: its (bot, thread) conversation's, whose conclusion is a turn of the chat, or in a group, a turn of its chat there, where it speaks up (a conclusion of its own in its own chat when it left the group) | Yes |
 | A routine's run | Yes | The routine's message in the chat, with no turn of the bot's | No: read only |
 | The user (`startThread`) | No: starts at once | Stays in the thread | Yes |
 | An outside app over [MCP](../features/mcp-access.md) (`chat/work/external.rs`) | No: a user's thread, marked `startedBy`, its turns held to the app's level (`work::access_of`) | Read by the app (`thread_read`, `thread_wait`), reported nowhere | Yes |

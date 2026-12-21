@@ -1,3 +1,4 @@
+import { RoundReports } from './ConversationCapsule'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
@@ -63,18 +64,26 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'user':
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+          {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
+          <RoundReports entry={entry} />
         </VStack>
       )
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
+          {chat?.conversation ? (
+            <HStack gap={8} className="conversation-speaker">
+              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
+              <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
+            </HStack>
+          ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <AgentBubble entry={entry} openTrace={openTrace} reply={reply} openArtifact={openArtifact} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
+          <RoundReports entry={entry} />
         </VStack>
       )
     case 'permission':

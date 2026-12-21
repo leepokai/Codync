@@ -713,10 +713,12 @@ async fn a_computer_trusted_less_talks_to_a_copy_of_the_bots_chat_held() {
     laptop.wait_for(&lead, relayed("Relayed: reply: first")).await;
     assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork"]);
     assert!(held_to_asking(&desk, "Reviewer"), "held to ask");
-    // It goes on in that fork.
+    // A new exchange still runs at Ask, even though its new fork copies the unrestricted home.
+    desk.wait_for(&reviewer, |e| e["data"]["conclusion"].is_object()).await;
     laptop.call("send", json!({"botId": lead, "text": "DELEGATE reviewer@desk second"})).await;
     laptop.wait_for(&lead, relayed("Relayed: reply: second")).await;
-    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork"]);
+    assert_eq!(opened(&desk, "Reviewer"), ["session/new", "session/fork", "session/fork"]);
+    assert!(held_to_asking(&desk, "Reviewer"));
 }
 
 #[tokio::test]

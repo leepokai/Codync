@@ -102,10 +102,13 @@ impl Hub {
                 // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
                 // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
+                v["runningMode"] = crate::agent::bot::running_mode(self, &on).into();
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
                 v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
+            } else {
+                v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }

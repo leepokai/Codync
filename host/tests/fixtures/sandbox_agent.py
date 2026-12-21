@@ -6,7 +6,8 @@ asking (as an agent in a mode that never asks), and answers `<step>=<what came o
 `connect:<ip>:<port>` opens a connection of its own (`open` | `refused`), `udp:<ip>:<port>` sends a packet, `proxy:<host>` asks
 the proxy its environment names for `host` (`blocked`, or `let` through to wherever it leads),
 `own:<host>` leaves a background workflow running (`own=later`): once `release-own` is in its folder it begins a turn of its own,
-as Claude does when one is done, which asks the proxy for `host` and says `own turn: proxy=<what came of it>`,
+as Claude does when one is done. Once the test acknowledges that turn with `release-connect`, it asks the proxy for
+`host` and says `own turn: proxy=<what came of it>`,
 `tool:<server>.<tool>:<json>` calls one of Codync's tools, `servers` lists the MCP servers it got, `token` says whether
 they carry a token of their own. `~` in a path is the home. Arguments: `modes`: sessions list Codex's presets.
 """
@@ -111,12 +112,18 @@ def say(session, text):
     update(session, {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
 
 
-def own_turn(session, host):
-    while not pathlib.Path("release-own").exists():
+def wait_for_file(name):
+    while not pathlib.Path(name).exists():
         time.sleep(0.05)
+
+
+def own_turn(session, host):
+    wait_for_file("release-own")
     update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "work", "state": "completed"})
     update(session, {"sessionUpdate": "async_task_spawned", "asyncTaskId": "turn", "name": "Claude is working",
                      "taskType": "turn", "description": "Dynamic workflow completed"})
+    say(session, "Starting my own turn. ")
+    wait_for_file("release-connect")
     say(session, f"own turn: proxy={proxy(host)}")
     update(session, {"sessionUpdate": "async_task_state_update", "asyncTaskId": "turn", "state": "completed"})
 

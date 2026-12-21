@@ -11,6 +11,8 @@ mod npm;
 mod real;
 mod uv;
 
+pub use uv::fast_agent_entry_missing;
+
 use crate::LockExt;
 use crate::shell;
 use anyhow::{Context, Result, anyhow, bail};

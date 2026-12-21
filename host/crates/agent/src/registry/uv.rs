@@ -32,13 +32,13 @@ impl<'a> Spec<'a> {
 
     // Both wheels publish the same console script. The wrapper wheel omits fast_agent_acp, so run
     // the implementation's entry point in the installed tool environment (also for cached builds).
-    fn fast_agent(self) -> bool {
+    fn needs_fast_agent_entry_point(self) -> bool {
         self.name == "fast-agent-acp" && self.version == Some("0.10.66")
     }
 
     pub(super) fn command(self, entry: &serde_json::Value, bin: &Path) -> Cmd {
         let mut cmd = installed_cmd(entry, bin);
-        if self.fast_agent() {
+        if self.needs_fast_agent_entry_point() {
             // Isolate the import from the project directory and PYTHONPATH.
             let main = shell::quote("from fast_agent.cli.commands.acp import main; main()");
             cmd.program = format!("{} -I -c {main}", cmd.program);
@@ -72,13 +72,18 @@ pub(super) async fn install(dir: &Path, spec: Spec<'_>) -> Result<(), Failed> {
 
 /// The executable the installed command needs, checked on installation and reuse.
 pub(super) async fn bin(dir: &Path, spec: Spec<'_>) -> Option<PathBuf> {
-    let command = if spec.fast_agent() {
+    let command = if spec.needs_fast_agent_entry_point() {
         dir.join("tool").join(spec.name).join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python" })
     } else {
         let file = if cfg!(windows) { format!("{}.exe", spec.name) } else { spec.name.to_owned() };
         dir.join("bin").join(file)
     };
     tokio::fs::metadata(&command).await.is_ok_and(|m| m.is_file()).then_some(command)
+}
+
+/// The broken fast-agent-acp console script failed to import its wrapper during the ACP handshake.
+pub fn fast_agent_entry_missing(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| cause.to_string().contains("ModuleNotFoundError: No module named 'fast_agent_acp'"))
 }
 
 /// The line of uv's stderr that says what went wrong: its first `error:` line (hints follow it), else its last.

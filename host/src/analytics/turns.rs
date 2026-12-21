@@ -804,13 +804,7 @@ pub(super) fn failure_kind(e: &anyhow::Error) -> (&'static str, Option<&codync_a
         let kind = match f.kind {
             FailureKind::NotSetUp => "not_installed",
             FailureKind::Timeout => "timeout",
-            FailureKind::Exited
-                if e.chain().any(|cause| {
-                    cause.to_string().contains("ModuleNotFoundError: No module named 'fast_agent_acp'")
-                }) =>
-            {
-                "fast_agent_entry_missing"
-            }
+            FailureKind::Exited if codync_agent::registry::fast_agent_entry_missing(e) => "fast_agent_entry_missing",
             FailureKind::Exited => "exited",
             FailureKind::NoModel => "no_model",
             FailureKind::ModeMissing => "mode_missing",

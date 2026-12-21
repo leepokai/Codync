@@ -170,16 +170,25 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     // Dropped chats page their earlier messages again; another host's older threads go.
     mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd).let { s -> if (otherHost) s.forgettingOlderThreads() else s } }
     noteHello(hello)
+    // The hello's stamp may have reset the mirror: publish it before checking what the mirror holds.
+    refresh()
     // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. Load the
     // current roster without moving the event cursor before consuming that stream. After an app or host update
     // the bots held are read again; the conversation stays.
-    if (state.value.bots.isEmpty() || withContext(Dispatchers.IO) { mirror.rosterStale(versions) }) {
+    if (needsRoster(withContext(Dispatchers.IO) { mirror.rosterStale(versions) }, state.value.bots)) {
         val roster = HostClient.bots(active)
         if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Roster: ${roster.size} bots")
         withContext(Dispatchers.IO) { mirror.receiveRoster(roster, versions) }
     }
     mutableState.update { it.copy(rosterLoaded = true) }
 }
+
+/**
+ * Whether a link's hello reads the whole roster: the mirror was read under other versions, or holds no bot the
+ * Bots list shows (a computer whose mirror kept only bot conversations or hidden rows still shows "No bots yet").
+ */
+internal fun needsRoster(stale: Boolean, bots: List<Bot>): Boolean =
+    stale || (roster(bots).isEmpty() && hiddenBots(bots).isEmpty())
 
 /** Drain available catch-up in bounded transactions, without delaying a lone live event. */
 private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Long): Unit = coroutineScope {
@@ -216,7 +225,9 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             hearCalls(batch)
             acknowledgeVisible(readAfter(batch, reading))
             readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
-            if (resync) throw Resync()
+            // A reset started the mirror over at rev 0: subscribe again from there so the catch-up brings its bots
+            // back (this stream was opened at the old cursor and carries none below it).
+            if (resync || startedOver) throw Resync()
         }
     } finally { source.cancel() }
     throw IOException("The event subscription ended.")

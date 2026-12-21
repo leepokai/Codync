@@ -294,7 +294,7 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         decodedIconsRevision = null
         db.delete("bots", null, null)
         dropConversation(db)
-        db.delete("meta", "k IN ('usage','screen','icons','iconsRevision','botThreadStatus','olderThreads')", null)
+        db.delete("meta", "k IN ('usage','screen','icons','iconsRevision','botThreadStatus','olderThreads','versions')", null)
     }
     private fun dropConversation(db: SQLiteDatabase) {
         listOf("entries", "history").forEach { db.delete(it, null, null) }

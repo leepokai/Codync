@@ -125,6 +125,23 @@ class MirrorDatabaseTest {
         assertTrue(mirror.snapshot().entries.isEmpty())
     }
 
+    @Test fun aResetMirrorReadsItsRosterAgain() {
+        val versions = "2.64.3/2.64.3"
+        mirror.setStamp("host", "schema 18")
+        mirror.apply(MirrorEvent.BotChanged(Bot("bot", "Bot", rev = 20)))
+        mirror.receiveRoster(listOf(Bot("bot", "Bot", rev = 20)), versions)
+        assertFalse(mirror.rosterStale(versions))
+        // The host's revision went back below the mirror's cursor: the mirror starts over without its bots.
+        mirror.apply(MirrorEvent.Hello("host", 10, JsonObject(emptyMap()), null))
+        assertTrue(mirror.snapshot().bots.isEmpty())
+        assertTrue(mirror.rosterStale(versions))
+        // Another host database resets the mirror the same way.
+        mirror.receiveRoster(listOf(Bot("bot", "Bot", rev = 20)), versions)
+        assertTrue(mirror.setStamp("other", "schema 18"))
+        assertTrue(mirror.snapshot().bots.isEmpty())
+        assertTrue(mirror.rosterStale(versions))
+    }
+
     @Test fun aNewVersionReadsTheBotsAgainAndKeepsTheConversation() {
         mirror.setStamp("host", "schema 8")
         mirror.apply(MirrorEvent.EntryChanged(entry(9)))

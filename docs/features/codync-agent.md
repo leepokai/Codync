@@ -506,7 +506,8 @@ Which agents are read, how often and what the apps show: [usage limits](usage-li
 without a model turn. `session` starts it, does the handshake, runs the work and stops the process, all under one
 timeout. Two uses: the account's plan windows (`usage/codex.rs`) and `move_to_section`, which files a session in a
 named section of Codex's own apps (made when there is none; `false` from a Codex older than sections), used by
-`agent/bot/codex_section.rs`.
+`agent/bot/codex_section.rs`. A new session or fork joins **Codync** on its first streamed text, thought or tool
+call, with successful turn completion as a fallback. A resumed session stays where the user put it.
 
 ## Surviving a host restart
 

@@ -17,7 +17,7 @@ agents is [the study](codync-sandbox-upstream.md); outside sources' part of the 
   ([how it works](../features/codync-sandbox.md#a-bots-sandbox-setting)); and [3b](#3b-network-allowlist): its network
   choice, the proxy and the card ([how it works](../features/codync-sandbox.md#a-bots-network)).
 - **Next**: outside sources at every level ([their page](external-sandbox.md)).
-- **Decided** by the maintainer: on 2026-12-17 one field, off by default everywhere, a card on a network block, 3a
+- **Decided**: on 2026-12-17 one field, off by default everywhere, a card on a network block, 3a
   before 3b, the outside-PR proposal parked; on 2026-12-20 that #1036 stays as a setting (D9) and how Codync's sandbox
   and an agent's own take turns ([decided 13 to 15](#decided)).
 - **Open**: the [list below](#open-decisions). 3a and 3b follow this page's recommendation on D1, D3, D4,
@@ -30,7 +30,7 @@ Sources of truth: [Codync sandbox](../features/codync-sandbox.md), [plan threads
 
 ## Decided
 
-Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maintainer's decisions of 2026-12-17, 13 to
+Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the decisions of 2026-12-17, 13 to
 15 those of 2026-12-20.
 ("Decided 6" is this list; "D6" is the [open decisions](#open-decisions) list.)
 
@@ -42,7 +42,7 @@ Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maint
    as Claude Code's own sandbox does. The agent's own sandbox is turned off: Seatbelt can't nest inside a
    deny-default profile (tested 2026-12-17: `sandbox-exec` inside it fails with `sandbox_apply: Operation not
    permitted`, exit 71; inside an allow-default profile it works; the outer profile was built by hand from the same
-   vendored base file, not by `macos.rs`). For a bot, the maintainer decided on 2026-12-17 that its Sandbox field
+   vendored base file, not by `macos.rs`). Since 2026-12-17 a bot’s Sandbox field
    may pick the agent's own sandbox instead of Codync's ([decided 9](#decided)); the two are never combined.
 3. **Readable everywhere by default**, except hidden paths (Codync's data folder, credentials). Writable only where
    listed. A **lock list** stays read-only even inside writable roots, including paths that don't exist yet: what
@@ -62,7 +62,7 @@ Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maint
 8. **Windows**: Microsoft's MXC `ProcessContainer` (`mxc-sdk`), modeled on Codex's `codex-rs/mxc-sandbox`, on
    Windows 11 24H2/25H2 with the August 2026 update or later (26H1 and 26H2 builds listed in MXC's
    `os-version-support.md`); older Windows stays `Unsupported` (the SDK's probe decides, not the build number).
-   MXC's Required telemetry to Microsoft: decided off (the owner, 2026-12-13): `MXC_TELEMETRY_COMPONENT_PATH` is
+   MXC's Required telemetry to Microsoft: decided off (2026-12-13): `MXC_TELEMETRY_COMPONENT_PATH` is
    empty in `.cargo/config.toml`, so no build sends it (see [Windows](../features/codync-sandbox.md#windows)).
 9. **One Sandbox field per bot: Off / Codync sandbox / the agent's own sandbox** (formerly open as D8). The last
    appears only for agents that have one (Claude Code, Codex, Gemini CLI, Antigravity). Every choice has one plain line
@@ -78,7 +78,7 @@ Items 1 to 8 are the principles the built sandbox follows; 9 to 12 are the maint
      crate), shows "using <agent>'s own sandbox", and disables the Codync sandbox choice with a one-line reason (turn
      the agent's off first). Codync doesn't edit the agent's settings.
 10. **Off by default** (formerly D6's default): the Codync sandbox is off by default for every bot and every thread,
-    outside apps' and other outside sources' threads included ("統一我的 sandbox 不論是不是外部 app 都預設是關"). This
+    outside apps' and other outside sources' threads included. This
     reverses the earlier "on by default for outside sources" ([sandbox for outside sources](external-sandbox.md) says
     so; with it the user's own no-bot threads aren't sandboxed by default either). Plan threads and `/side` keep their
     read-only sandbox, which is built and isn't this setting (D11). Outside apps' threads below Allow are the

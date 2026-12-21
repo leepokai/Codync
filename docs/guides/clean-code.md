@@ -38,6 +38,10 @@ Rules every change follows, in every part of the repository (host, iOS, desktop,
 
 ## Lint rules
 
+Keep private prompts and conversation excerpts out of documentation, including examples. Describe the behavior,
+constraints and rationale directly. Use invented examples for protocol syntax. The `docs-raw-prompt` check flags
+recognizable attribution markers and pasted chat envelopes without echoing the content. Review unmarked prose manually.
+
 A rule that a tool can check is a lint rule, not a sentence in AGENTS.md: an agent reads the error at the moment it breaks the rule, and the message tells it the fix. When you correct an agent's mistake and could correct it again, add the check instead of the line, and write its message as what to do ("use `LockExt::locked()`"), not only what is wrong.
 
 | Part | Config | Runs in |

@@ -17,6 +17,11 @@ const MAESTRO_MIN_WAIT_MS = 10000
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
   {
+    name: 'docs-raw-prompt',
+    run: docsRawPrompt,
+    message: 'Remove private prompts and chat excerpts from docs. Write the behavior and rationale directly and use synthetic examples.',
+  },
+  {
     name: 'tracing-error-format',
     // `error = %e`, `err = ?e`, and the shorthand `%error` / `?e` as a macro argument.
     pattern: String.raw`(^|[^A-Za-z_])(error|err|e) = (%|\?[A-Za-z_])|[(,]\s*[%?](e|err|error)\s*[,)]`,
@@ -126,6 +131,22 @@ const escapeHidden = (line) => line.replace(/[\u200b\u202a-\u202e\u2060-\u2064\u
 const SECRET_FILES = ['.env', '.env.*', '.dev.vars', '*.pem', '*.p8', '*.p12', '*.pfx', '*.key', '*.ppk', '*.jks', '*.keystore',
   '*.mobileprovision', 'id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'token', '*.token', 'credentials.json', 'service-account*.json']
   .map((name) => `**/${name}`)
+
+// Match explicit attribution and transcript markers. An XML tag in a syntax reference is fine.
+// Report locations only so private text never gets copied into CI output.
+function docsRawPrompt(src) {
+  const markers = [
+    `(owner|maintainer)['’]s (own )?(words|prompt|request)([ :：(*]|$)`,
+    `^[#>*[:space:]-]*(the )?user['’]s (words|prompt)[* ]*[:：]`,
+    '^[>[:space:]]*(user|owner|maintainer)[ ]*[:：][ ]+',
+    '^[>[:space:]]*(使用者|用戶|用户)(說|说|原文|指令)[ ]*[:：]',
+    '^[#>*[:space:]-]*((raw|original|verbatim) (user )?prompt|原始(指令|提示詞|[ ]*prompt)|使用者原話)([ *：:(]|$)',
+    '(owner|maintainer|user)( (said|asked|wrote)[ ]*[:：]?|[ ]*[:：])[ ]*["“「]',
+    '(decided|owner|maintainer)[ ,:()0-9-]*「',
+    '^[>[:space:]]*<(user_message|user_words|task_brief|passed_on)([[:space:]>]|$)',
+  ]
+  return src.grep(markers.join('|'), ['docs/*.md', 'docs/*.mdx', 'docs/*.markdown'], ['-i']).map((hit) => hit.replace(/(:\d+):.*/, '$1'))
+}
 
 /** The bracket headers and quote marks the host's prompts used before `host/src/prompt` (docs/architecture/prompt-format.md). */
 const PROMPT_LEGACY = String.raw`\[Codync[: ]|\[Task\]( [A-Za-z"\\{]|["\\]|$)|«|»|\[The user|\[Your chat|\[Group chat|\[Attached files|\[sent files|\[Selected:|\[codync-network\]|\[Login for|\[Connection setup`

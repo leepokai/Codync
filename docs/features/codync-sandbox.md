@@ -12,8 +12,7 @@ these docs and are unrelated: a worktree's dev sandbox (its own Codync Dev, host
 [dev app](../guides/dev-app.md#worktree-sandboxes), [test stack](../guides/test-stack.md)) and a cloud computer or
 Cloudflare test sandbox (the cloud pages).
 
-The owner asked for one OS sandbox that holds plan threads read only for every agent
-(「我覺得你先按你的計劃和想法先完整的實作一版試試看」). The design study (2026-12-11, the bot's artifact
+The same OS sandbox keeps plan threads read-only across agents. The design study (2026-12-11, the bot's artifact
 "Plan thread 唯讀與 Bot Sandbox 設計") surveyed how Claude Code, Codex, Gemini CLI, Cursor, Antigravity, Copilot and
 Cowork sandbox agents, and measured each option on this Mac mini and Ubuntu 24.04. The principles it was built on are
 the plan's [decided](../plans/codync-sandbox.md#decided) list.
@@ -173,7 +172,7 @@ policy:
   asked to sign in (found by the upstream check's `plan` scenario);
 - network: on (v1 has no switch: the agent must reach its model).
 
-**The agent keeps its own permission profile.** The owner decided (2026-12-13) that agents start and ask only the
+**The agent keeps its own permission profile.** Since 2026-12-13, agents start and ask only the
 official way and Codync never answers an agent's requests on its behalf: a plan thread in the sandbox starts as its
 bot's agent does, in the bot's mode, and its permission requests reach the user as any thread's do (the read-only
 layers and the gate that answered them before are gone). Only the agent's own sandbox is turned off (Claude Code's `sandbox.enabled`, Codex's sandbox through
@@ -267,7 +266,7 @@ once, on one bot or bots sharing an agent's folder) share one baseline per locke
 (`codync_sandbox::Snapshot`), dropped when the last of them ends: a run never takes another run's changes as its own.
 Older kernels without bubblewrap have no plan mode.
 
-**Where it can't hold a plan, there is no plan mode** (the owner's call, 2026-12-14; `sandbox::unavailable_for`):
+**Where it can't hold a plan, there is no plan mode** (2026-12-14; `sandbox::unavailable_for`):
 for an agent whose tools run in a process outside its own, shared by its other runs, which a sandboxed run would
 hand its commands to (`codync_agent::footprint::sandbox_gap`, `reason: agent`); on a computer where the sandbox can't
 run (Windows with the host in session 0, a service or SSH, where agents' Node and PowerShell can't start in the
@@ -303,7 +302,7 @@ can't be checked: the host knows nothing of what they write or start.
 | Cursor | Unverified: its CLI speaks Cursor's own protobuf RPC to Cursor's backend, which the scripted model can't stand in for | — |
 | WorkBuddy, Doubao | Unverified: WorkBuddy ships only inside its desktop app; Doubao isn't in the upstream check ([doubao.md](../upstream-agents/doubao.md)) | — |
 | Auggie, Mistral Vibe, Kiro, Qoder, CodeBuddy, MiniMax Code, Poolside | Unverified, no turn run (no sign-in): their source or bundle runs ACP tools in the agent's own process tree. Poolside with its own sandbox on runs commands in a Docker container through the host's daemon | Read 2026-12-14 (macOS process runs to `session/new` where they got that far) |
-| Amp, Junie, Cortex Code | Gap, never sandboxed (the owner's call: these can hand work to a process outside the sandbox in common setups): Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs); `sandbox_gap` |
+| Amp, Junie, Cortex Code | Gap, never sandboxed (these can hand work to a process outside the sandbox in common setups): Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs); `sandbox_gap` |
 | Factory Droid | Own process tree, no turn run (no sign-in): `exec --output-format acp-daemon` is the same stdio ACP server as `acp` (only a telemetry label differs); commands, hooks, MCP servers and subagents start as its children (`detached`, own process group, still inside the sandbox). Its `droid daemon` (socket) serves only its SDK and terminal UI. `~/.factory` is writable but for its settings, `mcp.json`, hooks, commands, custom droids (`droids`) and helpers (`bin`), and `FACTORY_API_KEY` passes the sandbox's filter. Not held: its computer use (behind a feature flag, off by default) talks to a shared helper over `host.sock` | Read 2026-12-14 (bundle) and run to `session/new` (no children, no listening socket, exits with its stdin) |
 | Any custom-command agent | Unverified: can't be checked | — |
 
@@ -313,8 +312,8 @@ the agent can talk to any server already running there: a Gradle or Kotlin daemo
 port, a dev server. Unix sockets are reachable inside writable folders on macOS, the temporary folders included
 (tmux's `/tmp/tmux-<uid>`, an Amp runner's control socket), and anywhere under Landlock; only the container daemons'
 sockets are hidden (not under Landlock). Something the user started outside the sandbox and that takes work over one
-of these runs that work outside it. The owner chose (2026-12-14) to list agents that do this by design as gaps and to
-state the limit, not to block loopback: that would break local models (Ollama, LM Studio) and local HTTP MCP servers,
+of these runs that work outside it. Since 2026-12-14 these agents are listed as gaps.
+Blocking loopback would break local models (Ollama, LM Studio) and local HTTP MCP servers,
 and Landlock can't do it.
 
 The check also found what an agent writes that its footprint didn't list (it then failed to start in the sandbox):

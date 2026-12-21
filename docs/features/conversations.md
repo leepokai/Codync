@@ -1,23 +1,12 @@
 # Conversations
 
 Every exchange between two sessions is a **conversation**: two bots, a bot and its thread, two threads, or an outside
-party and a bot or thread. **Built** in 2.65.0. Points the owner decided are marked **decided**; the tables that set
+party and a bot or thread. **Built** in 2.65.0. The tables that set
 *today* beside a *proposal* keep what each rule replaced. The details live in [permissions](../architecture/permissions.md)
 (who may tell whom what), [conversation runtime](../architecture/conversation-runtime.md#bots-threads-and-work),
 [work](work.md), [groups and replies](groups-and-replies.md#two-bots-conversations),
 [codync-network](codync-network.md), [usage limits](usage-limits.md#usage-brakes) and
 [prompt format](../architecture/prompt-format.md#append-only).
-
-The owner's words (2026-12-18):
-
-- 「bot to bot 和 thread to bot 還有 thread to thread 的溝通應該要有個共同的名詞共同的實作才對，因為她不單單是一個 fork 的 session，而是兩個不同的
-  session 在互相交互溝通」
-- 「我應該統一成這個對話裡面的某個 agent 會基於 access level 一直保留某個 permission」, 「統一有個 capsule 顯示」
-- 「雖然我現在還是期望盡可能減少溝通，但是我覺得可以用 prompt 來約束，而不是強約束」
-- 「thread fork 出來在 conversation 的部分」才受限; 「bot to bot thread to thread 的結論 summary 要回傳到原本的主聊天的部分」
-- 「我的 bot 主動自己開的 thread 還有 thread 回覆 bot 部分應該也可以這樣使用這個模式達成架構的統一性吧」
-- 「非必要不要做 backward capability」
-- 「我不要給 agent 施加過強的限制……要遵守 a bitter lesson 的教條，隨著 model 能力的提升，過份的人類規則反而形成阻礙」
 
 ## Summary
 
@@ -88,11 +77,9 @@ thread rows                      a thread whose task came from a conversation is
 ## Who talks from where
 
 **Decided**: every side talks from a side session of its own, apart from its home session, and it is always a **fork**
-of the home session, whatever level the other side is at. The drafts started a fresh session below Allow, so a
-less-trusted party never got the home's context; the owner reversed that on 2026-12-18 (「我覺得不需要處理把私聊內容傳給
-不受限制的一方這種事情，就是保持原有的 fork 就好，而且這樣應該也比較能夠 prompt cache hit」), for three reasons:
+of the home session, whatever level the other side is at. This design replaced fresh sessions below Allow on 2026-12-18 for three reasons:
 
-- the owner's call: keeping the private chat's context from a held party isn't worth a second kind of side session;
+- simplicity: keeping the private chat's context from a held party isn't worth a second kind of side session;
 - the bitter lesson: a held side session still runs at its level, and what it shares of the chat is the agent's
   judgement, guided by its prompt, not a fence the host builds;
 - the prompt cache: a fork shares the home session's prefix, which may let the provider reuse cached input.
@@ -215,7 +202,7 @@ Lead's side session to its rule for desk; desk holds Reviewer's to its rule for 
 
 ### When the rules change
 
-**Decided** (「看看怎麼提升兼容到我的新模式」): the level is read at each turn, so raising or lowering a rule applies from
+**Decided**: the level is read at each turn, so raising or lowering a rule applies from
 each open side session's next turn. No Start over, nothing stored to bring in step. Known and accepted: a side session
 raised from Ask to Allow keeps what it was told under Ask in its context and may act on it in its next, freer turn;
 lower a rule rather than raise it when unsure of a computer.
@@ -234,8 +221,7 @@ bots' own (Reviewer ⇄ Scout opened from Reviewer's chat has none), so the floo
 A host before 2.65.0 kept the level on each request instead; the first start after the update makes the strictest one
 its conversation's floor (`store::schema`, schema 19), and the two bots' next direct message opens a new one.
 
-To another computer the level travels in the letter (the wire was this plan's own pick, the owner
-decided only that it travels): `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
+To another computer the level travels in the letter: `Letter::level` (`Envelope.level`, left out at `allow`) is the turn's carried level
 (`Ceilings::carried`, what floors a conversation here). The receiving computer opens its conversation at that floor
 (`Message::level`, `remote::requested`), so its side session is held to `stricter(its rule for the sender now,
 floor)`; `deny` read off a letter counts as `ask`, and a letter carrying a level to a coding agent's session there is
@@ -268,7 +254,7 @@ does the answer to a thread's question (`send_message` to `coordinator`): it goe
 
 ## Conclusions
 
-**Decided** (「結論 summary 要回傳到原本的主聊天的部分」): when a conversation settles, each side of this computer hands
+**Decided**: when a conversation settles, each side of this computer hands
 its home session a conclusion: a bot's private chat, or a thread's own session.
 
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
@@ -286,7 +272,7 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
 
 ### Below Allow: framed, not held
 
-**Decided** (「對保持不限制，我自己想要盡可能減少人類規則」, the bitter lesson): a conclusion from a side session below
+**Decided**: a conclusion from a side session below
 Allow goes home like any other, to a private chat and a thread alike. It wakes its home, which reads it at its own
 mode. What it gets, and nothing more:
 
@@ -319,7 +305,7 @@ in Limits, adjustable (the project's rule for brakes). Every limit that bounds r
 | Limit | Where | Today | Proposal |
 | --- | --- | --- | --- |
 | `botRounds` | `team.rs:730` | brake in Limits, off, 8 when on, local chains only | **rename `conversationRounds`**, still off by default: one brake for the rounds of a chain across every conversation, other computers included; the receiving bot's setting applies to chains reaching it |
-| `guard::MAX_HOPS` = 8 | `crates/network/src/guard.rs:12`, checked by both computers | **hard-coded, not a setting** (`usage-limits.md` § Not brakes) | **delete**; `conversationRounds` covers it as an opt-in brake. No compatibility code: an older peer keeps refusing past 8 until it updates (「非必要不要做 backward capability」) |
+| `guard::MAX_HOPS` = 8 | `crates/network/src/guard.rs:12`, checked by both computers | **hard-coded, not a setting** (`usage-limits.md` § Not brakes) | **delete**; `conversationRounds` covers it as an opt-in brake. No compatibility code: an older peer keeps refusing past 8 until it updates |
 | `threadMessages` | `peer.rs:232` | brake in Limits, off, 20 when on | **delete**; thread ⇄ thread is a conversation, so `conversationRounds` covers it |
 | `groupRounds`, `groupReplies` | `group.rs:276-301` | group's Limits, off | keep: rooms the user made, not conversations (a conversation runs one room round, `group.rs:281`) |
 | Usage brake (`pauseNearLimit`) | `team/limit.rs` | Limits, off, 90 % | keep: usage, not rounds |
@@ -395,7 +381,7 @@ the conversation line, the thread's question row and the quoted line a thread sh
   working (the thinking orb, no word; the terminal writes **Working**),
   **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
   stands as its task does: a message that failed on the way doesn't make it failed.
-- **Level, always drawn** (decided 「都要」): a symbol and a word in `secondary`: Allow `lock.open`, Auto
+- **Level, always drawn** (decided): a symbol and a word in `secondary`: Allow `lock.open`, Auto
   `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
 - **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
   whose words they are and their level ("From Lead on laptop, at Ask").
@@ -424,7 +410,7 @@ them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`,
 
 ## Compatibility
 
-No compatibility layer (「非必要不要做 backward capability」). `MIN_APP` is 2.65.0: the limits' keys and the rows above
+No compatibility layer. `MIN_APP` is 2.65.0: the limits' keys and the rows above
 changed. Peers on other computers need nothing: an older one keeps its own check of 8 handoffs until it updates, and can't
 read a letter that carries a level, which waits for it ([sending on](#sending-on-from-a-held-side-session)). Stored
 values of the limits that went (`botRounds`, `threadMessages`) are dropped by their readers.
@@ -448,21 +434,6 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 
 ## Decided (2026-12-18)
 
-The first draft's questions and the owner's answers:
-
-1. A thread messaged from below Allow: only its side session, forked from it, is held; the thread stays as it is
-   (「thread fork 出來在 conversation 的部分」). Bots the same.
-2. A reply below Allow to what a chat sent: it goes to the chat's side session; the conversation's conclusion comes
-   home under [below Allow](#below-allow-framed-not-held). Conclusions go home for every conversation.
-3. A rule loosened or tightened: applies from the next turn; no Start over, no compatibility work unless needed.
-4. The 8 handoffs between computers: hard-coded today, not a setting; becomes part of the opt-in
-   `conversationRounds` brake.
-5. The bot's own threads asking: they use their conversation with the bot like any other (「對沒錯」).
-6. The capsule draws Allow, Auto and Ask (「都要」).
-7. Handing out a task, reporting, steering and asking are messages of the (bot, thread) conversation.
-8. A conclusion from below Allow wakes its home, a private chat or a thread, at its own mode, framed only
-   (「不限制」, 「我自己想要盡可能減少人類規則」).
-9. `send_message` to `thread:<taskId>` (the conversation's content, with `now`) and `steer_task` (the task's schedule) both stay, each with
-   its own job.
-10. The 8 handoffs between computers become an adjustable setting: `conversationRounds`, off by default, in Limits
-    (「改成一個可以調整的設定」).
+The [session rules](#who-talks-from-where), [permission rules](#permission-rules) and [conclusions](#conclusions)
+apply to every pair of participants. The [capsule](#capsule) shows all three access levels. The optional
+`conversationRounds` setting replaces the fixed cross-computer handoff limit.

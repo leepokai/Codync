@@ -1,3 +1,14 @@
+.mac-chat-button {
+  border-radius: 50%;
+  background: var(--chat-button);
+  color: var(--secondary);
+  display: grid;
+  place-items: center;
+  flex: none;
+  position: relative;
+  overflow: hidden;
+  transition: transform var(--morph), color var(--hover);
+}
 .mac-chat-button::after {
   content: '';
   position: absolute;
@@ -6,9 +17,74 @@
   background: rgba(var(--text-rgb), 0);
   transition: background-color var(--hover);
 }
+.mac-chat-button > * {
+  transition: translate var(--morph);
+}
+.mac-chat-button:hover {
+  color: var(--text);
+}
 .mac-chat-button:hover::after {
   background: rgba(var(--text-rgb), 0.06);
 }
+.mac-chat-button:hover > * {
+  translate: calc(var(--dx) * 1px) calc(var(--dy) * 1px);
+}
+.mac-chat-button:active {
+  transform: scale(0.94);
+  transition: transform var(--press);
+}
 .mac-chat-button:active::after {
   background: rgba(var(--text-rgb), 0.12);
+}
+.mac-chat-button:active > * {
+  translate: calc(var(--dx) * 1.5px) calc(var(--dy) * 1.5px);
+}
+/* Grok Bot's details buttons (open, share, close): the page color, ringed by a soft shadow. */
+.mac-chat-button.ringed {
+  background: var(--background);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--chrome-stroke), 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mac-chat-button:hover > *,
+  .mac-chat-button:active > * {
+    translate: none;
+  }
+  .mac-chat-button:active {
+    transform: none;
+  }
+}
+
+/* The floating composer: messages pass underneath it through a material/gradient fade. */
+.composer-dock {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 4;
+}
+/* Its edge (`.scroll-edge`) reaches 32px above the composer. */
+.composer-fade {
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  top: -32px;
+  bottom: 0;
+}
+.jump-to-latest {
+  position: absolute;
+  bottom: calc(var(--composer-height, 70px) + 10px);
+  left: 50%;
+  z-index: 3;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  box-shadow: var(--shadow-m);
+  opacity: 0;
+  translate: 0 6px;
+  transition: opacity var(--morph), translate var(--morph);
+}
+.jump-to-latest.shown {
+  opacity: 1;
+  translate: none;
 }

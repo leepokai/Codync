@@ -1,7 +1,98 @@
 /* The model's panel (ModelPicker): a rail of agents, the models under a search field, the effort column, and a footer
    of speed, summarizing and permissions. Columns part on hairlines; the rail and the footer take a quiet fill. */
+.model-picker {
+  width: 380px;
+  max-height: var(--available-height);
+  display: flex;
+  flex-direction: column;
+  padding: 0 !important;
+  overflow: hidden;
+}
+/* In a settings card: the agent's login, then what it runs, across the row. */
+.model-picker-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  color: var(--text);
+  text-align: left;
+  font-size: var(--text-callout);
+  border-radius: var(--radius-xs);
+}
+/* What it runs: shares a narrow row with the login's name, each giving way in part, so neither is gone. */
+.model-picker-field-running {
+  flex: 1 1 auto;
+  min-width: 36px;
+}
+/* The row's permission mode: its icon and name, kept whole while the other two give way, up to part of the row. */
+.model-picker-field-mode {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 45%;
+  min-width: 0;
+  color: var(--secondary);
+}
+/* What the place adds under the model's settings: its notes and fields. */
+.model-picker-extra {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 12px 12px;
+}
+/* As tall as what it lists, up to a fixed height: a short list leaves no empty column. In a short window the columns
+   give up height to the footer (the rail and the models scroll), so the panel stays inside it. */
+.model-picker-columns {
+  display: flex;
+  min-height: 0;
+  max-height: 400px;
+}
+.model-picker-rail {
+  flex: none;
+  width: 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  overflow-y: auto;
+  background: var(--group);
+}
+.model-picker-agent {
+  position: relative;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-s);
+  transition: background-color var(--hover);
+}
+/* A login beside the agent's default one: its initials on a badge at the icon's corner. */
+.model-picker-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 14px;
+  padding: 0 2px;
+  border-radius: 4px;
+  background: var(--text);
+  color: var(--background);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 12px;
+  text-align: center;
+}
+.model-picker-add {
+  border: 1px dashed var(--outline);
+}
 .model-picker-add:hover {
   background: none !important;
+  border-color: var(--secondary);
+}
+.model-picker-agent:not(:disabled):hover {
+  background: var(--field);
 }
 /* The agent in use: a short bar at the rail's edge. */
 .model-picker-agent[aria-pressed='true']::after {
@@ -15,32 +106,236 @@
   border-radius: var(--radius-pill);
   background: var(--text);
 }
+.model-picker-models {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+.model-picker-search {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 33px;
+  margin: 10px 12px 0;
+  padding-bottom: 6px;
+  box-shadow: inset 0 -1px var(--chrome-stroke);
+}
+.model-picker-search input {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-callout);
+  color: var(--text);
+}
 .model-picker-search input::placeholder {
   color: var(--tertiary);
 }
+/* Gives up height to a short window down to a few rows; below that the whole column scrolls. */
+.model-picker-list {
+  flex: 0 1 auto;
+  min-height: 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 8px 6px;
+  overflow-y: auto;
+}
+/* The provider of the models under it, where the agent has several. */
+.model-picker-provider {
+  flex: none;
+  padding: 8px 8px 2px;
+}
+.model-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  text-align: left;
+  transition: background-color var(--hover);
+}
+.model-picker-row > * {
+  flex: none;
+}
+.model-picker-row > .truncate {
+  flex: 0 1 auto;
+}
+.model-picker-row:disabled {
+  opacity: 0.45;
+}
+.model-picker-row[data-highlighted],
 .model-picker-row:not([aria-disabled], :disabled):hover,
 .model-picker-row[aria-expanded='true'] {
   background: var(--field);
 }
+.model-picker-space {
+  flex: 1 !important;
+}
+.model-picker-kbd {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--field);
+  font: inherit;
+  font-size: var(--text-caption);
+  color: var(--tertiary);
+}
+.model-picker-empty {
+  padding: 8px;
+}
+/* The effort under the models: its name and level, then the track of steps. */
+.model-picker-effort {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 12px;
+  padding: 10px 0 12px;
+  box-shadow: inset 0 1px var(--chrome-stroke);
+}
+.model-picker-effort-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 4px;
+}
+.model-effort {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  height: 30px;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--field);
+  /* The knob is dragged along it, so the page under it isn't selected or scrolled. */
+  touch-action: none;
+  user-select: none;
+}
 /* The steps up to the one chosen, filled with a fine dot grid. */
 .model-effort-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--inset) + (100% - 2 * var(--inset)) * var(--at));
+  border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  background-image: radial-gradient(circle, rgba(var(--text-rgb), 0.22) 0.8px, transparent 1px);
+  background-size: 4px 4px;
   /* The grid gathers toward the knob and fades out behind it. */
   -webkit-mask-image: linear-gradient(to right, transparent, #000 85%);
   mask-image: linear-gradient(to right, transparent, #000 85%);
+  transition: width var(--layout);
+}
+.model-effort-knob {
+  position: absolute;
+  top: 3px;
+  left: calc(var(--inset) + (100% - 2 * var(--inset)) * var(--at));
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: 50%;
+  /* White in either theme, as a knob reads on its track. */
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  transition: left var(--layout);
+}
+.model-effort-step {
+  position: relative;
+  z-index: 1;
+  width: 18px;
+  display: grid;
+  place-items: center;
+}
+.model-effort-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--tertiary);
 }
 .model-effort-step[aria-checked='true'] .model-effort-dot {
   position: relative;
   z-index: 3;
   background: var(--text);
 }
+/* Another setting of the model: its name, its value, a menu of the others. */
+.model-picker-setting {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 8px 6px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-s);
+  transition: background-color var(--hover);
+}
 .model-picker-setting:hover,
 .model-picker-setting[aria-expanded='true'] {
   background: var(--field);
+}
+.model-picker-footer {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--group);
+}
+/* Shown, not chosen (a fallback runs: the bot's settings stay as they are): the values, then where they change. */
+.model-picker-footer.locked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.model-picker-footer-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.model-picker-speed {
+  flex: none;
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius-s);
+  background: var(--field);
+}
+.model-picker-speed button {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: var(--text-caption);
+  color: var(--secondary);
 }
 .model-picker-speed button[aria-checked='true'] {
   background: var(--composer-fill, var(--background));
   color: var(--text);
   box-shadow: var(--shadow-s);
+}
+/* The footer's menus: summarizing in the middle (between equal margins), permissions at the right end. Only the
+   permissions' label gives way when the panel is narrow. */
+.model-picker-footer-menu {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  color: var(--secondary);
+  transition: background-color var(--hover);
+}
+.model-picker-compaction {
+  flex: none;
+  margin: 0 auto;
+}
+.model-picker-permissions {
+  margin-left: auto;
 }
 .model-picker-compaction + .model-picker-permissions {
   margin-left: 0;
@@ -48,4 +343,59 @@
 .model-picker-footer-menu:not(.static):hover,
 .model-picker-footer-menu[aria-expanded='true'] {
   background: var(--field);
+}
+/* On a fallback or a thread's own pick, the panel's first row, one line: the login it stands in for, why, and the ways
+   back. The text gives way (its time first) down to a few words; buttons that still don't fit (three of a thread's)
+   wrap onto a second line rather than being cut off. */
+.model-picker-status {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: calc(36px * var(--scale));
+  padding: 4px 6px 4px 12px;
+  background: var(--group);
+}
+.model-picker-status-head {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center start;
+  width: 26px;
+  height: 22px;
+}
+.model-picker-status-head .model-picker-badge {
+  right: 0;
+  bottom: -1px;
+}
+.model-picker-status-head.resting > :first-child {
+  opacity: 0.45;
+}
+.model-picker-status-text {
+  flex: 1 1 96px;
+  min-width: 0;
+}
+.model-picker-status-action {
+  flex: none;
+  min-height: calc(24px * var(--scale));
+  padding: 0 10px;
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+/* The chip's marks: ↪ on a fallback, and a small dot once the agent it stands in for is back. */
+.model-picker-mark {
+  display: inline-flex;
+  flex: none;
+}
+.model-picker-back {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-fill);
+}
+/* A login that rests: dimmed in the rail, its reset said on hover. */
+.model-picker-agent.resting > :first-child {
+  opacity: 0.45;
 }

@@ -1,4 +1,3 @@
-import { workflowEdgesStyle, workflowEmptyStyle, workflowViewportStyle, workflowZoomStyle } from '../../styles/shared'
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, IconButton, SearchField } from '../../components/Controls'
 import { prefs, usePref } from '../../lib/prefs'
@@ -409,7 +408,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
 
   return (
     <div
-      className={`${workflowViewportStyle} ${chrome ? '' : ' chrome-hidden'}`}
+      className={`workflow-viewport${chrome ? '' : ' chrome-hidden'}`}
       ref={viewport}
       onContextMenu={onContextMenu}
       tabIndex={0}
@@ -420,8 +419,8 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
       onKeyDown={onKey}
       onKeyUp={onKey}
     >
-      <div className="workflow-world tw:absolute tw:top-0 tw:left-0 tw:w-0 tw:h-0 tw:[transform-origin:0_0]" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` }}>
-        <svg className={workflowEdgesStyle}>
+      <div className="workflow-world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` }}>
+        <svg className="workflow-edges">
           {graph.strokes.map((stroke) => (
             <path key={stroke.id} d={stroke.points.map((point, index) => `${index ? 'L' : 'M'} ${point.x} ${point.y}`).join(' ')} stroke={stroke.color} strokeWidth={stroke.width} fill="none" strokeLinecap="round" strokeLinejoin="round" />
           ))}
@@ -455,11 +454,11 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
           }}
         />
       </div>
-      {marquee ? <div className="workflow-marquee tw:absolute tw:[background:rgba(var(--text-rgb),_0.08)] tw:[box-shadow:inset_0_0_0_1px_var(--accent)] tw:pointer-events-none" style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height }} /> : null}
+      {marquee ? <div className="workflow-marquee" style={{ left: marquee.x, top: marquee.y, width: marquee.width, height: marquee.height }} /> : null}
       {ready && graph.nodes.length === 0 ? (
-        <div className={workflowEmptyStyle}>
+        <div className="workflow-empty">
           <VStack gap={10} align="center">
-            <span className="workflow-empty-mark tw:w-10 tw:h-10 tw:flex tw:items-center tw:justify-center tw:[border-radius:12px] tw:bg-surface tw:text-text"><Icon name="bolt" size={20} /></span>
+            <span className="workflow-empty-mark"><Icon name="bolt" size={20} /></span>
             <Text weight="semibold">{tr('Start with a trigger')}</Text>
             {!readOnly && !scripted ? (
               <Button onClick={() => place('trigger', center())}>
@@ -471,7 +470,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
         </div>
       ) : null}
       {chrome && query !== null ? (
-        <div className="workflow-search tw:absolute tw:top-3 tw:[left:50%] tw:[transform:translateX(-50%)] tw:[width:min(360px,_calc(100%_-_32px))] tw:p-2 tw:bg-panel tw:[border-radius:var(--radius-m)] tw:[box-shadow:var(--shadow-l)]">
+        <div className="workflow-search">
           <SearchField value={query} prompt="Search" onChange={(value) => {
             setQuery(value)
             const text = value.trim().toLowerCase()
@@ -480,9 +479,9 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
           }} />
         </div>
       ) : null}
-      {hint ? <div className="workflow-banner tw:flex tw:items-center tw:gap-2 tw:py-2 tw:px-3.5 tw:bg-surface"><Text size="caption">{hint}</Text></div> : null}
+      {hint ? <div className="workflow-banner"><Text size="caption">{hint}</Text></div> : null}
       {chrome && folded ? (
-        <div className={workflowZoomStyle}>
+        <div className="workflow-zoom">
           <WorkflowTip label="Tools">
             <IconButton title="Tools" systemTip={false} icon="slider.horizontal.3" onClick={() => setFolded(false)} />
           </WorkflowTip>
@@ -500,7 +499,7 @@ export function WorkflowCanvas({ workflowId, graph, readOnly, scripted, ready, s
       {chrome && !folded ? <WorkflowZoom scale={camera.scale} onZoom={zoom} onFit={fit} minimap={minimap} onMinimap={() => setMinimap((open) => !open)} onFold={() => setFolded(true)} /> : null}
       {chrome && !folded && minimap && size.width > 0 ? <WorkflowMinimap graph={graph} camera={camera} viewport={size} heights={heights.current} onJump={(next) => { moved.current = true; setCamera(next) }} /> : null}
       {!chrome ? (
-        <div className="workflow-chrome-back tw:absolute tw:z-3 tw:right-4 tw:bottom-4">
+        <div className="workflow-chrome-back">
           <Button kind="secondary" onClick={toggleChrome}>
             <Icon name="eye" size={14} />
             <span>{tr('Show interface')}</span>

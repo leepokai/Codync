@@ -1,4 +1,3 @@
-import { fieldBoxStyle, memberNameStyle, memberRowStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Limit } from '@shared/limits'
@@ -16,7 +15,6 @@ import { AutoTextArea } from './parts'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
-
 
 /**
  * Change a group chat's name, what it's for and who's in it. Bots are added from a
@@ -64,26 +62,26 @@ export function GroupEditorView({ group }: { group: Bot }) {
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <div className="group-scroll tw:flex-1 tw:min-h-0 tw:overflow-y-auto scroll-edges">
-        <div className="group-form tw:flex tw:flex-col tw:gap-7 tw:[padding:8px_20px_24px]">
-          <div className="group-identity tw:flex tw:flex-col tw:items-center tw:gap-2.5">
+      <div className="group-scroll scroll-edges">
+        <div className="group-form">
+          <div className="group-identity">
             <GroupAvatar members={picked} size={84} />
-            <TextInput className="group-name tw:w-full tw:text-center tw:bg-transparent tw:text-text tw:[resize:none] tw:[font-size:var(--text-title)] tw:font-semibold tw:mt-1.5" value={name} placeholder={defaultName} aria-label={tr('Name')} onChange={(e) => setName(e.target.value)} />
-            <AutoTextArea className="group-about tw:w-full tw:text-center tw:bg-transparent tw:text-text tw:[resize:none] tw:[font-size:var(--text-body)] tw:text-secondary tw:[line-height:1.35]" value={about} placeholder="What this group works on" minRows={1} maxRows={4} onChange={setAbout} />
+            <TextInput className="group-name" value={name} placeholder={defaultName} aria-label={tr('Name')} onChange={(e) => setName(e.target.value)} />
+            <AutoTextArea className="group-about" value={about} placeholder="What this group works on" minRows={1} maxRows={4} onChange={setAbout} />
           </div>
           <VStack>
-            <div className="group-section-title tw:[font-size:var(--text-body)] tw:font-semibold tw:text-secondary tw:pb-1">{tr('Members')}</div>
+            <div className="group-section-title">{tr('Members')}</div>
             {picked.map((bot) => (
-              <div key={bot.id} className={`${memberRowStyle} fade-in`}>
+              <div key={bot.id} className="member-row fade-in">
                 <BotAvatar bot={bot} size={32} animated={false} />
-                <span className={memberNameStyle}>{bot.name}</span>
+                <span className="member-name">{bot.name}</span>
                 <IconButton title={tr('Remove {name}').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => toggle(bot.id)} />
               </div>
             ))}
             {adding ? (
               <>
                 <TextInput
-                  className={`${fieldBoxStyle} fade-in group-search tw:my-1.5 tw:mx-0 tw:bg-surface`}
+                  className="field-box fade-in group-search"
                   autoFocus
                   value={query}
                   placeholder={tr('Search bots')}
@@ -94,27 +92,27 @@ export function GroupEditorView({ group }: { group: Bot }) {
                   }}
                 />
                 {candidates.map((bot) => (
-                  <Action key={bot.id} className={`${memberRowStyle} press fade-in`} aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
+                  <Action key={bot.id} className="member-row press fade-in" aria-label={tr('Add {name}').replaceAll('{name}', () => bot.name)} onClick={() => toggle(bot.id)}>
                     <BotAvatar bot={bot} size={32} animated={false} />
-                    <Text tone="secondary" className={memberNameStyle}>{bot.name}</Text>
+                    <Text tone="secondary" className="member-name">{bot.name}</Text>
                     <Icon name="plus.circle" size={18} color="var(--secondary)" />
                   </Action>
                 ))}
               </>
             ) : candidates.length ? (
-              <Action className={`${memberRowStyle} press`} onClick={() => setAdding(true)}>
-                <span className="member-add-icon tw:grid tw:[place-items:center] tw:w-8">
+              <Action className="member-row press" onClick={() => setAdding(true)}>
+                <span className="member-add-icon">
                   <Icon name="plus" size={16} color="var(--secondary)" />
                 </span>
-                <Text tone="secondary" className={memberNameStyle}>{tr(`Add Member`)}</Text>
+                <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
               </Action>
             ) : null}
-            <Text as="div" size="caption" tone="tertiary" className="group-note tw:[padding:10px_0_0]">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
+            <Text as="div" size="caption" tone="tertiary" className="group-note">{tr(`Everyone answers in turn unless you @mention someone.`)}</Text>
           </VStack>
           {current ? <GroupLimitsSection limits={limits} saved={current} set={(key, limit) => setLimits((l) => ({ ...l, [key]: limit }))} /> : null}
           {error ? <Text size="footnote" tone="danger" className="fade-in">{error}</Text> : null}
           {current ? (
-            <Action className="press group-delete tw:self-start tw:[font-size:var(--text-body)] tw:font-normal tw:text-danger" onClick={() => setConfirmDelete(current)}>
+            <Action className="press group-delete" onClick={() => setConfirmDelete(current)}>
               {tr('Delete group chat')}
             </Action>
           ) : null}

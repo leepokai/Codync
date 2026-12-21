@@ -1,4 +1,3 @@
-import { iconButtonStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import { CardForm, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
@@ -12,8 +11,6 @@ import { fill } from '@shared/fill'
 import { useTr } from '../../lib/use-language'
 import type { CloudComputerModel } from '../../store/cloud-computer'
 import { CloudKeyContent } from './CloudKeySheet'
-
-const cloudProviderMenuStyle = 'cloud-provider-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]'
 
 /** Where New cloud computer is: picking the provider, then its key (when it has none that works), then the name; a
  * later step's provider by its id, read from the model so a key saved meanwhile shows. */
@@ -46,7 +43,7 @@ export function NewCloudComputerSheet({ model, openKey }: { model: CloudComputer
  * computer is made) and its cards; it fades in as the step changes. */
 function StepPage({ model, title, back, trailing, children }: { model: CloudComputerModel; title: string; back?: () => void; trailing?: ReactNode; children: ReactNode }) {
   return (
-    <SheetPage className="cloud-new-sheet tw:w-110 fade-in">
+    <SheetPage className="cloud-new-sheet fade-in">
       <ModalHeader icon={back ? <IconButton title="Back" icon="chevron.left" disabled={model.busy !== null} onClick={back} /> : 'cloud'} title={title} trailing={trailing} />
       <CardForm>{children}</CardForm>
     </SheetPage>
@@ -80,9 +77,9 @@ function ProviderRow({ provider, model, pick, openKey }: { provider: CloudProvid
   const tr = useTr()
   const detail = providerDetail(provider, tr)
   return (
-    <HStack gap={4} className="cloud-provider-row tw:relative tw:[&_>_.cloud-provider-menu]:relative tw:[&_>_.cloud-provider-menu]:z-1">
-      <Action className="cloud-provider-pick tw:flex-1 tw:min-w-0 tw:flex tw:items-center tw:gap-3" disabled={model.busy !== null} onClick={pick}>
-        <span className="cloud-provider-tile tw:flex-none tw:grid tw:[place-items:center] tw:w-7.5 tw:h-7.5 tw:[border-radius:8px] tw:bg-field">
+    <HStack gap={4} className="cloud-provider-row">
+      <Action className="cloud-provider-pick" disabled={model.busy !== null} onClick={pick}>
+        <span className="cloud-provider-tile">
           <ProviderIcon provider={provider.provider} size={16} />
         </span>
         <VStack as="span" gap={1} grow>
@@ -91,10 +88,10 @@ function ProviderRow({ provider, model, pick, openKey }: { provider: CloudProvid
         </VStack>
       </Action>
       {model.busy === `removeKey:${provider.provider}` ? (
-        <span className={cloudProviderMenuStyle}><Spinner /></span>
+        <span className="cloud-provider-menu"><Spinner /></span>
       ) : isReady(provider) ? (
         <DropdownMenu
-          className={`${iconButtonStyle} ${cloudProviderMenuStyle}`}
+          className="icon-button cloud-provider-menu"
           title={tr('More')}
           disabled={model.busy !== null}
           items={() => [
@@ -168,8 +165,8 @@ function ExistingMachines({ model, provider, added }: { model: CloudComputerMode
   return (
     <CardSection title={fill(tr('Existing on {provider}'), { provider: provider.name })} footer={<Text size="caption" tone="secondary">{tr('Adds it as it is: a Codync already on it moves its bots over. If that one was in your account, remove its old computer afterward.')}</Text>}>
       {machines.map((m) => (
-        <HStack key={m.providerId} gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
-          <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+        <HStack key={m.providerId} gap={8} className="settings-row settings-appear">
+          <VStack grow className="settings-stack">
             <Text truncate>{m.name}</Text>
             <Text size="caption" tone="secondary">{tr(machineStateText(m.state))}</Text>
           </VStack>

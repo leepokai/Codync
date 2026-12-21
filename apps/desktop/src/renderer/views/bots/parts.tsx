@@ -1,4 +1,3 @@
-import { swatchStyle } from '../../styles/shared'
 import { TextArea, ToggleAction } from '../../components/Primitives'
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { CharacterAvatar } from '../../components/Avatar'
@@ -63,18 +62,18 @@ export function AutoTextArea({ value, onChange, placeholder, minRows, maxRows, c
 export function AvatarPicker({ shape, color, onShape, onColor }: { shape: string; color: string; onShape: (s: string) => void; onColor: (c: string) => void }) {
   const tr = useTr()
   return (
-    <VStack gap={12} className="avatar-picker tw:w-68">
-      <div className="swatch-row tw:flex tw:flex-wrap tw:justify-center tw:gap-2.5">
+    <VStack gap={12} className="avatar-picker">
+      <div className="swatch-row">
         {AVATAR_SHAPES.map((s) => (
-          <ToggleAction key={s} className={`${swatchStyle} ${s === shape ? 'on' : ''}`} aria-label={tr('{shape} shape').replaceAll('{shape}', () => s)} pressed={s === shape} onClick={() => onShape(s)}>
+          <ToggleAction key={s} className={`swatch ${s === shape ? 'on' : ''}`} aria-label={tr('{shape} shape').replaceAll('{shape}', () => s)} pressed={s === shape} onClick={() => onShape(s)}>
             <CharacterAvatar shape={s} color={color} size={36} />
           </ToggleAction>
         ))}
       </div>
-      <div className="swatch-row tw:flex tw:flex-wrap tw:justify-center tw:gap-2.5">
+      <div className="swatch-row">
         {AVATAR_COLORS.map((c) => (
-          <ToggleAction key={c.id} className={`${swatchStyle} ${c.id === color ? 'on' : ''}`} aria-label={tr(c.label)} pressed={c.id === color} onClick={() => onColor(c.id)}>
-            <span className="swatch-color tw:block tw:w-6.5 tw:h-6.5 tw:rounded-full" style={{ background: c.hex }} />
+          <ToggleAction key={c.id} className={`swatch ${c.id === color ? 'on' : ''}`} aria-label={tr(c.label)} pressed={c.id === color} onClick={() => onColor(c.id)}>
+            <span className="swatch-color" style={{ background: c.hex }} />
           </ToggleAction>
         ))}
       </div>

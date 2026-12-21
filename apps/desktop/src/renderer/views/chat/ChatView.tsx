@@ -1,4 +1,3 @@
-import { chatRowStyle, introCardStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -50,8 +49,6 @@ import { RewindDialog, type RewindTarget } from './RewindDialog'
 import './chat.css'
 import './composer.css'
 import './chat-controls.css'
-
-const introCardHintStyle = 'intro-card-hint tw:pt-1 tw:[line-height:1.5] tw:[&.balanced]:max-w-90 tw:[&.balanced]:[text-wrap:balance]'
 
 /**
  * One endless conversation with a bot or a group chat. Only deliberate messages show here; tool
@@ -165,22 +162,22 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   )
 
   return (
-    <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden" ref={root}>
+    <div className="chat-view" ref={root}>
       {/* Covered by the maximized panel, it leaves the keyboard's reach too. */}
-      <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" inert={panel.covered}>
-        <div className={topChromeStyle}>
-          <div className="scroll-edge top top-fade tw:[grid-area:auto]! tw:absolute tw:[inset:0_0_-32px]" />
+      <div className="conversation" inert={panel.covered}>
+        <div className="top-chrome">
+          <div className="scroll-edge top top-fade" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
           {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} /></>, bar.end) : null}
           {bar.title ? createPortal(<>
-          <Action className={`${titlePillStyle} ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
+          <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
               {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
               {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
               <DevServerTitle summary={devServers} />
               {/* Grok Bot's hint on hover: the pill opens the details. */}
-              <span className="title-pill-chevron tw:flex tw:w-0 tw:[margin-left:-7px] tw:overflow-hidden tw:opacity-0 tw:[transition:width_var(--hover),_margin_var(--hover),_opacity_var(--hover)]">
+              <span className="title-pill-chevron">
                 <Icon name="chevron.right" size={10} weight="semibold" color="var(--secondary)" />
               </span>
             </HStack>
@@ -194,10 +191,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
             <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
           </OpenPanelThread.Provider>
         </OpenConversation.Provider>
-        <div className="composer-dock tw:absolute tw:left-0 tw:right-0 tw:bottom-0 tw:z-4 tw:flex-none" ref={dock}>
-          <div className="scroll-edge bottom composer-fade tw:absolute tw:[z-index:-1] tw:left-0 tw:right-0 tw:[top:-32px] tw:bottom-0" />
+        <div className="composer-dock" ref={dock}>
+          <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? (
-            <div className="composer-update-needed tw:[padding:0_16px_8px]">
+            <div className="composer-update-needed">
               <UpdateNeededCard />
             </div>
           ) : artifactId ? null : (
@@ -219,7 +216,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           )}
         </div>
         {calling ? (
-          <div className="call-overlay tw:absolute tw:top-4 tw:left-0 tw:right-0 tw:z-6 tw:flex tw:justify-center">
+          <div className="call-overlay">
             <CallView botId={botId} onSpeaking={setCallSpeaking} interrupt={interruptCall} onEnd={() => setCalling(false)} />
           </div>
         ) : null}
@@ -271,7 +268,7 @@ function ConnectionSubtitle() {
   })()
   const spoken = tr(description)
   return (
-    <HStack as="span" gap={6} className="title-pill-subtitle tw:text-secondary" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>
+    <HStack as="span" gap={6} className="title-pill-subtitle" title={`${store.hostName} · ${spoken}`} aria-label={`${store.hostName}, ${spoken}`}>
       <IconSlot width={12}>{connecting ? <Spinner size={12} /> : <Icon name={symbol} size={8} weight="medium" />}</IconSlot>
       <Text size="caption" weight="medium" truncate>{store.isAsleep ? spoken : store.connectionLabel}</Text>
     </HStack>
@@ -299,17 +296,17 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const nothing = useCallback(() => {}, [])
   return (
-    <div className="chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden side-chat">
-      <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root}>
-        <div className="conversation-title tw:relative tw:z-4 tw:flex tw:items-center tw:justify-center tw:gap-2 tw:bg-background tw:py-2 tw:px-3.5">
+    <div className="chat-view side-chat">
+      <div className="conversation" ref={root}>
+        <div className="conversation-title">
           {talk ? <ConversationHeader conversation={talk} /> : null}
           <IconButton title="Full conversation" icon="list.bullet" onClick={() => setTrace(true)} />
         </div>
         <Transcript botId={botId} reveal={null} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
-        <div className="composer-dock tw:absolute tw:left-0 tw:right-0 tw:bottom-0 tw:z-4 tw:flex-none" ref={dock}>
-          <div className="scroll-edge bottom composer-fade tw:absolute tw:[z-index:-1] tw:left-0 tw:right-0 tw:[top:-32px] tw:bottom-0" />
+        <div className="composer-dock" ref={dock}>
+          <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? (
-            <div className="composer-update-needed tw:[padding:0_16px_8px]">
+            <div className="composer-update-needed">
               <UpdateNeededCard />
             </div>
           ) : artifactId ? null : (
@@ -391,11 +388,11 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
   if (item.kind === 'separator') {
     return <TimeSeparator date={item.date} />
   }
-  if (item.kind === 'requests') return <div className={`${chatRowStyle} group-start`}><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
-  if (item.kind === 'conversation') return <div className={`${chatRowStyle} notice`}><ConversationCapsule botId={item.entry.botId} entries={item.entries} /></div>
+  if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
+  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule botId={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
-  if (e.kind === 'notice' && e.data.call) return <div className={`${chatRowStyle} notice`}><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
+  if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
   return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
 }
@@ -407,12 +404,12 @@ function GroupIntroCard({ group }: { group: Bot }) {
   const members = store.members(group)
   const names = members.map((m) => m.name)
   return (
-    <div className={introCardStyle}>
+    <div className="intro-card">
       <GroupAvatar members={members} size={72} />
       <Text as="div" size="title2" weight="semibold" tone="text">{group.name}</Text>
       {group.name !== names.join(', ') ? <Text as="div" size="subheadline" tone="secondary">{names.join(' · ')}</Text> : null}
       {group.description ? <Text as="div" size="subheadline" tone="secondary">{group.description}</Text> : null}
-      <Text as="div" size="callout" tone="secondary" className={`${introCardHintStyle} balanced`}>{tr(`Everyone answers in turn. @mention a bot to ask just that one.`)}</Text>
+      <Text as="div" size="callout" tone="secondary" className="intro-card-hint balanced">{tr(`Everyone answers in turn. @mention a bot to ask just that one.`)}</Text>
     </div>
   )
 }
@@ -424,14 +421,14 @@ function IntroCard({ bot }: { bot: Bot }) {
     ? `${store.backendName(bot.backend)} · ${tr('Own folder')}`
     : fill(tr('{agent} in {path}'), { agent: store.backendName(bot.backend), path: bot.cwd })
   return (
-    <div className={introCardStyle}>
+    <div className="intro-card">
       <BotAvatar bot={bot} size={72} />
       <Text as="div" size="title2" weight="semibold" tone="text">{bot.name}</Text>
-      <Text as="div" size="callout" tone="secondary" className="intro-card-path tw:wrap-anywhere">
+      <Text as="div" size="callout" tone="secondary" className="intro-card-path">
         {where}
       </Text>
       {bot.description ? <Text as="div" size="subheadline" tone="secondary">{bot.description}</Text> : null}
-      <Text as="div" size="callout" tone="secondary" className={introCardHintStyle}>{tr(`Tell it what you need. You'll get a notification when it's done or needs you.`)}</Text>
+      <Text as="div" size="callout" tone="secondary" className="intro-card-hint">{tr(`Tell it what you need. You'll get a notification when it's done or needs you.`)}</Text>
     </div>
   )
 }

@@ -47,7 +47,7 @@ function FailedHost({ compact, message }: { compact: boolean; message: string })
 /** The app-icon bot expresses progress or failure without replacing the recovery instructions. */
 function HostBot({ compact, mood }: { compact: boolean; mood: Mood }) {
   return (
-    <div className={`host-state-bot tw:relative tw:mb-1.5 is-${mood}`} aria-hidden>
+    <div className={`host-state-bot is-${mood}`} aria-hidden>
       <CharacterAvatar shape="squircle" color="" tint={rgbHex(palette(useDark()).text)} size={compact ? 32 : 112} mood={mood} />
     </div>
   )
@@ -57,12 +57,12 @@ function HostBot({ compact, mood }: { compact: boolean; mood: Mood }) {
 export function EmptyState({ icon, title, message, action, compact = false }: { icon: string | ReactElement; title: string; message?: string; action?: [string, () => void]; compact?: boolean }) {
   const tr = useTr()
   return (
-    <div className={`empty-state tw:h-full tw:p-8 tw:flex tw:flex-col tw:items-center tw:justify-center tw:gap-2.5 tw:[&.local-recovery_.empty-state-message]:text-left ${compact ? 'local-recovery tw:[&_.host-state-bot]:relative tw:[&_.host-state-bot]:mb-0' : ''}`}>
+    <div className={`empty-state ${compact ? 'local-recovery' : ''}`}>
       {typeof icon === 'string' ? <Icon name={icon} size={compact ? 22 : 36} weight="light" color="var(--tertiary)" /> : icon}
       <Text as="div" size={compact ? 'callout' : 'title3'} weight="semibold" tone="text">{tr(title)}</Text>
-      {message ? <Text as="div" size="callout" tone="secondary" className="empty-state-message tw:max-w-90 tw:text-center">{tr(message)}</Text> : null}
+      {message ? <Text as="div" size="callout" tone="secondary" className="empty-state-message">{tr(message)}</Text> : null}
       {action ? (
-        <Button kind={compact ? 'secondary' : 'primary'} onClick={action[1]} className="empty-state-action tw:mt-1">
+        <Button kind={compact ? 'secondary' : 'primary'} onClick={action[1]} className="empty-state-action">
           {action[0]}
         </Button>
       ) : null}

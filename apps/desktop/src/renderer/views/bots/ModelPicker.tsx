@@ -1,4 +1,3 @@
-import { threadOptionStyle } from '../../styles/shared'
 import { FilterInput, FilterList, Result, Results } from '../../components/FilterList'
 import { Option, Options } from '../../components/Choices'
 import { Action, ToolRow, ToggleAction } from '../../components/Primitives'
@@ -18,33 +17,6 @@ import { CompactionMenu, CustomSizeDialog, compactionShown, type Compaction } fr
 import type { AgentModelsState } from './agent-models'
 import type { Seat } from './seats'
 import './model-picker.css'
-
-const modelPickerBadgeStyle = [
-  'model-picker-badge tw:absolute tw:right-0.5 tw:bottom-0.5 tw:min-w-3.5 tw:py-0 tw:px-0.5 tw:[border-radius:4px]',
-  'tw:bg-text tw:text-background tw:[font-size:8px] tw:font-bold tw:[line-height:12px] tw:text-center',
-].join(' ')
-
-const modelPickerAgentStyle = [
-  'model-picker-agent tw:relative tw:[aspect-ratio:1] tw:grid tw:[place-items:center]',
-  'tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)]',
-  'tw:[&:not(:disabled):hover]:bg-field tw:[&.resting_>_:first-child]:opacity-45',
-].join(' ')
-
-const modelPickerRowStyle = [
-  'model-picker-row tw:data-highlighted:bg-field tw:flex tw:items-center tw:gap-2 tw:min-w-0 tw:min-h-8 tw:py-0',
-  'tw:px-2 tw:[border-radius:var(--radius-s)] tw:text-left tw:[transition:background-color_var(--hover)]',
-  'tw:[&_>_*]:flex-none tw:[&_>_.truncate]:[flex:0_1_auto] tw:disabled:opacity-45',
-].join(' ')
-
-const modelPickerFooterStyle = [
-  'model-picker-footer tw:flex-none tw:flex tw:items-center tw:gap-1 tw:py-2 tw:px-2.5 tw:bg-group',
-  'tw:[&.locked]:flex-col tw:[&.locked]:items-stretch tw:[&.locked]:gap-0.5',
-].join(' ')
-
-const modelPickerFooterMenuStyle = [
-  'model-picker-footer-menu tw:flex tw:items-center tw:gap-1 tw:h-7 tw:min-w-0 tw:py-0 tw:px-1.5',
-  'tw:[border-radius:var(--radius-s)] tw:text-secondary tw:[transition:background-color_var(--hover)]',
-].join(' ')
 
 /** The model setting that is its effort (how hard it thinks), listed in the panel's own column. */
 const isEffort = (o: ModelOption) => /effort|reasoning|thinking/i.test(`${o.id} ${o.name}`)
@@ -158,23 +130,23 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
   return (
     <>
       {trigger === 'chip' ? (
-        <Action ref={anchor} className={threadOptionStyle} title={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Action ref={anchor} className="thread-option" title={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={12} />
-          {status?.fallback ? <span className="model-picker-mark tw:inline-flex tw:flex-none fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
+          {status?.fallback ? <span className="model-picker-mark fade-in"><Icon name="arrow.turn.down.right" size={9} color="var(--secondary)" title={status.line} /></span> : null}
           <Text size="caption" tone="secondary" truncate>{chipText}</Text>
-          {status?.back ? <span className="model-picker-back tw:flex-none tw:w-1.5 tw:h-1.5 tw:rounded-full tw:bg-accent-fill fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
+          {status?.back ? <span className="model-picker-back fade-in" role="img" aria-label={tr('Recovered')} title={status.line} /> : null}
           <Icon name="chevron.down" size={8} color="var(--tertiary)" />
         </Action>
       ) : (
-        <Action ref={anchor} className="model-picker-field tw:flex tw:items-center tw:gap-2 tw:w-full tw:min-w-0 tw:min-h-8 tw:text-text tw:text-left tw:[font-size:var(--text-callout)] tw:[border-radius:var(--radius-xs)]" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
+        <Action ref={anchor} className="model-picker-field" title={`${seatName} · ${running}${modes ? `\n${tr('Permissions')}: ${modes.label}` : ''}`} aria-label={tr('Model')} aria-haspopup="dialog" aria-expanded={open} onClick={toggle}>
           <AgentIcon registry={store.agentRegistry(backend)} size={14} />
           <Text tone="text" truncate>{seatName}</Text>
-          <Text tone="secondary" truncate className="model-picker-field-running tw:[flex:1_1_auto] tw:min-w-9">{running}</Text>
+          <Text tone="secondary" truncate className="model-picker-field-running">{running}</Text>
           {fast?.on ? <Icon name="bolt" size={11} title={tr('Fast mode')} /> : null}
           {/* The mode the panel's footer sets, kept in view however long the model's name: Settings shows where
               permissions are (#1102). */}
           {modes ? (
-            <span className="model-picker-field-mode tw:flex-none tw:flex tw:items-center tw:gap-1 tw:[max-width:45%] tw:min-w-0 tw:text-secondary">
+            <span className="model-picker-field-mode">
               <Icon name={modes.icon} size={11} />
               <Text size="caption" tone="secondary" truncate>{modes.label}</Text>
             </span>
@@ -182,33 +154,33 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
           <Icon name="chevron.down" size={10} color="var(--tertiary)" />
         </Action>
       )}
-      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker tw:p-0! tw:w-95 tw:[max-height:var(--available-height)] tw:flex tw:flex-col tw:overflow-hidden">
+      <AnchoredPanel open={open} onClose={close} anchor={anchor} width={380} className="model-picker">
         {status ? (
-          <div className="model-picker-status tw:flex-none tw:flex tw:flex-wrap tw:items-center tw:[gap:4px_8px] tw:[min-height:calc(36px_*_var(--scale))] tw:[padding:4px_6px_4px_12px] tw:bg-group" title={status.line}>
+          <div className="model-picker-status" title={status.line}>
             {status.head ? (
-              <span className={`model-picker-status-head tw:relative tw:flex-none tw:grid tw:[place-items:center_start] tw:w-6.5 tw:h-5.5 tw:[&_.model-picker-badge]:right-0 tw:[&_.model-picker-badge]:[bottom:-1px] tw:[&.resting_>_:first-child]:opacity-45 ${status.back ? '' : ' resting'}`} role="img" aria-label={status.line}>
+              <span className={`model-picker-status-head${status.back ? '' : ' resting'}`} role="img" aria-label={status.line}>
                 <AgentIcon registry={store.agentRegistry(status.head.backend)} size={16} />
-                {status.head.badge ? <span className={modelPickerBadgeStyle}>{status.head.badge}</span> : null}
+                {status.head.badge ? <span className="model-picker-badge">{status.head.badge}</span> : null}
               </span>
             ) : null}
-            <Text size="caption" tone="secondary" truncate className="model-picker-status-text tw:[flex:1_1_96px] tw:min-w-0">
+            <Text size="caption" tone="secondary" truncate className="model-picker-status-text">
               {status.text}
               {status.detail ? <Text tone="tertiary"> · {status.detail}</Text> : null}
             </Text>
-            {status.actions.map((a) => <Button key={a.title} kind="secondary" className="model-picker-status-action tw:flex-none tw:[min-height:calc(24px_*_var(--scale))] tw:py-0 tw:px-2.5 tw:[font-size:var(--text-caption)] tw:whitespace-nowrap" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
+            {status.actions.map((a) => <Button key={a.title} kind="secondary" className="model-picker-status-action" onClick={() => { close(); a.action() }}>{a.title}</Button>)}
           </div>
         ) : null}
-        <div className="model-picker-columns tw:flex tw:min-h-0 tw:max-h-100" onKeyDown={jump}>
-          <ToolRow vertical className="model-picker-rail tw:flex-none tw:w-11 tw:flex tw:flex-col tw:gap-1 tw:p-1 tw:overflow-y-auto tw:bg-group" aria-label={tr('Agent')}>
+        <div className="model-picker-columns" onKeyDown={jump}>
+          <ToolRow vertical className="model-picker-rail" aria-label={tr('Agent')}>
             {seats.map((s) => (
-              <ToggleAction key={s.key} className={`${modelPickerAgentStyle} ${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} pressed={s.on} disabled={s.disabled} onClick={() => (s.on ? undefined : s.pick())}>
+              <ToggleAction key={s.key} className={`model-picker-agent ${s.note ? ' resting' : ''}`} title={s.note ? `${s.name} · ${s.note}` : s.name} aria-label={s.name} pressed={s.on} disabled={s.disabled} onClick={() => (s.on ? undefined : s.pick())}>
                 <AgentIcon registry={store.agentRegistry(s.backend)} size={18} />
-                {s.badge ? <span className={modelPickerBadgeStyle}>{s.badge}</span> : null}
+                {s.badge ? <span className="model-picker-badge">{s.badge}</span> : null}
               </ToggleAction>
             ))}
             {/* Another agent or login is added (installed, signed in) in Extensions, then shows here. */}
             {openExtensions ? (
-              <Action className={`${modelPickerAgentStyle} model-picker-add tw:[border:1px_dashed_var(--outline)] tw:hover:[border-color:var(--secondary)]`} title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
+              <Action className="model-picker-agent model-picker-add" title={tr(adds === 'login' ? 'Add login profile' : 'Add agent')} aria-label={tr(adds === 'login' ? 'Add login profile' : 'Add agent')}
                 onClick={() => {
                   const activeLogin = seats.find((s) => s.on)?.loginProfile ?? null
                   close()
@@ -218,40 +190,40 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               </Action>
             ) : null}
           </ToolRow>
-          <div className="model-picker-models tw:flex-1 tw:min-w-0 tw:min-h-0 tw:overflow-y-auto tw:flex tw:flex-col">
+          <div className="model-picker-models">
             <FilterList query={query} onQuery={setQuery} selected={value} onPick={(id) => {
               choose(id)
               if (id === custom) setQuery('')
             }}>
-              <label className="model-picker-search tw:flex-none tw:flex tw:items-center tw:gap-2 tw:[height:33px] tw:[margin:10px_12px_0] tw:pb-1.5 tw:[box-shadow:inset_0_-1px_var(--chrome-stroke)] tw:[&_input]:flex-1 tw:[&_input]:min-w-0 tw:[&_input]:[font-size:var(--text-callout)] tw:[&_input]:text-text">
+              <label className="model-picker-search">
                 <Icon name="magnifyingglass" size={12} color="var(--tertiary)" />
                 <FilterInput autoFocus placeholder={tr('Search models')} aria-label={tr('Search models')} />
                 {/* The agent's models are still coming from the computer; or asked for again. */}
                 {models.loading ? <Spinner size={12} /> : <IconButton title={models.failure ? 'Retry model list' : 'Refresh model list'} icon="arrow.clockwise" size={20} onClick={models.reload} />}
               </label>
-              <Results className="model-picker-list tw:[flex:0_1_auto] tw:min-h-24 tw:flex tw:flex-col tw:gap-0.5 tw:[padding:10px_8px_6px] tw:overflow-y-auto" aria-label={tr('Model')}>
+              <Results className="model-picker-list" aria-label={tr('Model')}>
                 {found.map((o, i) => (
                   <Fragment key={o.id}>
-                    {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider tw:flex-none tw:[padding:8px_8px_2px]">{o.provider}</Text> : null}
-                    <Result value={o.id} aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} className={modelPickerRowStyle} disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined}>
+                    {o.provider && o.provider !== found[i - 1]?.provider ? <Text as="div" size="caption" tone="tertiary" truncate className="model-picker-provider">{o.provider}</Text> : null}
+                    <Result value={o.id} aria-label={o.provider ? `${o.name}, ${o.provider}` : undefined} className="model-picker-row" disabled={o.id !== value && isTaken(o.id)} title={o.id !== value && isTaken(o.id) ? tr('Already in this list') : undefined}>
                       <AgentIcon registry={store.agentRegistry(backend)} size={14} />
                       <Text size="callout" tone="text" truncate>{o.name}</Text>
                       {o.id === value ? check : null}
-                      <span className="model-picker-space tw:flex-1!" />
-                      {i < 9 ? <kbd className="model-picker-kbd tw:[padding:1px_5px] tw:[border-radius:4px] tw:bg-field tw:[font:inherit] tw:[font-size:var(--text-caption)] tw:text-tertiary">{shortcut}{i + 1}</kbd> : null}
+                      <span className="model-picker-space" />
+                      {i < 9 ? <kbd className="model-picker-kbd">{shortcut}{i + 1}</kbd> : null}
                     </Result>
                   </Fragment>
                 ))}
                 {custom ? (
-                  <Result value={custom} className={modelPickerRowStyle}>
+                  <Result value={custom} className="model-picker-row">
                     <Icon name="plus" size={11} color="var(--secondary)" />
                     <Text size="callout" tone="text" truncate>{custom}</Text>
-                    <span className="model-picker-space tw:flex-1!" />
+                    <span className="model-picker-space" />
                     <Text size="caption" tone="tertiary">{tr('Model ID')}</Text>
                   </Result>
                 ) : null}
                 {models.loading || (found.length && listed) || custom ? null : (
-                  <Text as="div" size="caption" tone="tertiary" className="model-picker-empty tw:p-2">
+                  <Text as="div" size="caption" tone="tertiary" className="model-picker-empty">
                     {models.failure ?? (listed ? tr('No results') : tr("This agent doesn't advertise a model list. Leave Default or enter a model ID."))}
                   </Text>
                 )}
@@ -260,8 +232,8 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
             {/* Under the models, the effort: its name and level over a track of steps whose knob slides, the steps up
                 to it filled with a fine dot grid; then the model's other settings, each its name and a menu of values. */}
             {effort && effort.values.length > 1 ? (
-              <div className="model-picker-effort tw:flex-none tw:flex tw:flex-col tw:gap-2 tw:my-0 tw:mx-3 tw:[padding:10px_0_12px] tw:[box-shadow:inset_0_1px_var(--chrome-stroke)]">
-                <div className="model-picker-effort-head tw:flex tw:justify-between tw:py-0 tw:px-1">
+              <div className="model-picker-effort">
+                <div className="model-picker-effort-head">
                   <Text size="caption" tone="secondary">{effort.name}</Text>
                   <Text size="caption" tone="text" weight="medium">{effortName}</Text>
                 </div>
@@ -272,7 +244,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               <DropdownMenu
                 key={o.id}
                 title={o.name}
-                className="model-picker-setting tw:flex-none tw:flex tw:items-center tw:gap-2 tw:[margin:0_8px_6px] tw:min-h-7.5 tw:py-0 tw:px-2 tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)]"
+                className="model-picker-setting"
                 items={() => o.values.map((v) => ({ title: v.name, verbatim: true, selected: v.id === chosen(o), action: () => pick(o, v.id) }))}
               >
                 <Text size="caption" tone="secondary" grow truncate>{o.name}</Text>
@@ -280,23 +252,23 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
                 <Icon name="chevron.up.chevron.down" size={9} color="var(--tertiary)" />
               </DropdownMenu>
             ))}
-            {optionsError ? <div className="model-picker-extra tw:flex-none tw:flex tw:flex-col tw:gap-2 tw:[padding:4px_12px_12px]"><Text size="caption" tone="attention">{optionsError}</Text></div> : null}
-            {children ? <div className="model-picker-extra tw:flex-none tw:flex tw:flex-col tw:gap-2 tw:[padding:4px_12px_12px]">{children}</div> : null}
+            {optionsError ? <div className="model-picker-extra"><Text size="caption" tone="attention">{optionsError}</Text></div> : null}
+            {children ? <div className="model-picker-extra">{children}</div> : null}
           </div>
         </div>
         {locked && (fast || modes || compaction) ? (
-          <div className={`${modelPickerFooterStyle} locked`}>
-            <div className="model-picker-footer-row tw:flex tw:items-center tw:gap-1">
+          <div className="model-picker-footer locked">
+            <div className="model-picker-footer-row">
               {fast ? <StaticChip icon={fast.on ? 'bolt' : undefined} label={tr(fast.on ? 'Fast' : 'Standard')} title={`${tr('Fast mode')}: ${tr(fast.on ? 'Fast' : 'Standard')}\n${locked}`} /> : null}
-              {compaction ? <StaticChip icon="arrow.down.right.and.arrow.up.left" label={compactionShown(compaction, tr)} title={`${tr('Summarize long chats')}: ${compactionShown(compaction, tr)}\n${locked}`} className="model-picker-compaction tw:flex-none tw:my-0 tw:mx-auto" /> : null}
-              {modes ? <StaticChip icon={modes.icon} label={modes.label} title={`${tr('Permissions')}: ${modes.label}\n${locked}`} className="model-picker-permissions tw:ml-auto" /> : null}
+              {compaction ? <StaticChip icon="arrow.down.right.and.arrow.up.left" label={compactionShown(compaction, tr)} title={`${tr('Summarize long chats')}: ${compactionShown(compaction, tr)}\n${locked}`} className="model-picker-compaction" /> : null}
+              {modes ? <StaticChip icon={modes.icon} label={modes.label} title={`${tr('Permissions')}: ${modes.label}\n${locked}`} className="model-picker-permissions" /> : null}
             </div>
             <Text size="caption" tone="tertiary">{locked}</Text>
           </div>
         ) : fast || modes || readOnly || compaction ? (
-          <div className={modelPickerFooterStyle}>
+          <div className="model-picker-footer">
             {fast ? (
-              <Options className="model-picker-speed tw:flex-none tw:flex tw:p-0.5 tw:[border-radius:var(--radius-s)] tw:bg-field tw:[&_button]:flex tw:[&_button]:items-center tw:[&_button]:gap-1 tw:[&_button]:h-6 tw:[&_button]:[padding:0_7px] tw:[&_button]:[border-radius:6px] tw:[&_button]:[font-size:var(--text-caption)] tw:[&_button]:text-secondary" value={fast.on ? 'fast' : 'standard'} onValueChange={(v) => fast.set(v === 'fast')} label={tr('Fast mode')}>
+              <Options className="model-picker-speed" value={fast.on ? 'fast' : 'standard'} onValueChange={(v) => fast.set(v === 'fast')} label={tr('Fast mode')}>
                 <Option value="standard">{tr('Standard')}</Option>
                 <Option value="fast">
                   <Icon name="bolt" size={10} />
@@ -305,16 +277,16 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
               </Options>
             ) : null}
             {compaction ? (
-              <CompactionMenu {...compaction} className={`${modelPickerFooterMenuStyle} model-picker-compaction tw:flex-none tw:my-0 tw:mx-auto`}
+              <CompactionMenu {...compaction} className="model-picker-footer-menu model-picker-compaction"
                 onCustom={(text) => { close(); setTyping(text) }}>
                 {(value) => <FooterChip icon="arrow.down.right.and.arrow.up.left" label={value} />}
               </CompactionMenu>
             ) : null}
             {/* The label alone can give way on a narrow footer: the tooltip names the whole mode. */}
             {readOnly ? (
-              <StaticChip icon="lock" label={tr('Read only')} title={`${tr('Permissions')}: ${tr('Read only')}`} className="model-picker-permissions tw:ml-auto" />
+              <StaticChip icon="lock" label={tr('Read only')} title={`${tr('Permissions')}: ${tr('Read only')}`} className="model-picker-permissions" />
             ) : modes ? (
-              <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className={`${modelPickerFooterMenuStyle} model-picker-permissions tw:ml-auto`}>
+              <DropdownMenu items={modes.items} title={`${tr('Permissions')}: ${modes.label}`} className="model-picker-footer-menu model-picker-permissions">
                 <FooterChip icon={modes.icon} label={modes.label} />
               </DropdownMenu>
             ) : null}
@@ -332,7 +304,7 @@ export function ModelPicker({ backend, model, models, set, fast, seats, modes, r
 /** A footer value shown, not chosen here: its icon and value, the whole of it on hover. */
 function StaticChip({ icon, label, title, className = '' }: { icon?: string; label: string; title: string; className?: string }) {
   return (
-    <span className={`${modelPickerFooterMenuStyle} static ${className}`} title={title}>
+    <span className={`model-picker-footer-menu static ${className}`} title={title}>
       {icon ? <Icon name={icon} size={11} /> : null}
       <Text size="caption" tone="secondary" truncate>{label}</Text>
     </span>

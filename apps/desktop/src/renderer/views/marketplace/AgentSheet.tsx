@@ -1,4 +1,3 @@
-import { agentTileStyle, capsuleActionStyle, nodeNoticeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
@@ -28,7 +27,7 @@ type SetupRoute = { kind: 'install' } | { kind: 'node' } | { kind: 'terminal'; m
 /** An agent's registry logo on a rounded tile. */
 export function AgentTile({ registry, icon, tile, radius }: { registry?: string | null; icon: number; tile: number; radius: number }) {
   return (
-    <div className={agentTileStyle} style={{ width: tile, height: tile, borderRadius: radius }}>
+    <div className="agent-tile" style={{ width: tile, height: tile, borderRadius: radius }}>
       <AgentIcon registry={registry} size={icon} />
     </div>
   )
@@ -42,7 +41,7 @@ export function NodeNotice({ onAdd }: { onAdd: () => void }) {
   const store = useStore()
   const tr = useTr()
   return (
-    <div className={`${nodeNoticeStyle} fade-in`}>
+    <div className="node-notice fade-in">
       <Icon name="shippingbox" size={15} color="var(--secondary)" />
       <VStack as="span" gap={2} grow>
         <Text size="subheadline" weight="semibold" tone="text">{tr("Node.js isn't on {name}").replaceAll('{name}', store.hostName)}</Text>
@@ -174,7 +173,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
       disabled={authenticating !== null}
       onClick={action}
       trailing={<>
-        <span className="agent-row-gap tw:min-w-2" />
+        <span className="agent-row-gap" />
         {busy ? <ThinkingOrb size={16} color="var(--secondary)" /> : <Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />}
       </>}
     />
@@ -204,7 +203,7 @@ export function AgentSheet({ initial, recheck = false, signInProfile, showInstal
     }
   }
 
-  const signInDetail = signedIn !== true && auth?.detail ? <Text size="footnote" tone="secondary" className="selectable agent-auth-detail tw:whitespace-pre-wrap">{auth.detail}</Text> : null
+  const signInDetail = signedIn !== true && auth?.detail ? <Text size="footnote" tone="secondary" className="selectable agent-auth-detail">{auth.detail}</Text> : null
   const browserNote = signedIn !== true && auth?.methods.some((m) => m.kind === 'agent')
     ? `Browser sign-ins open on ${host} itself. Away from it? Use Remote screen to finish there.`
     : null
@@ -337,7 +336,7 @@ function AgentKeysForm({ backend, method, saved, back, done }: {
               </VStack>
             ))}
           </CardSection>
-          <VStack gap={6} className="agent-keys-notes tw:py-0 tw:px-1 tw:[font-size:var(--text-caption)] tw:font-normal tw:text-tertiary">
+          <VStack gap={6} className="agent-keys-notes">
             {method.description ? <span>{method.description}</span> : null}
             <span>{fill(tr('Saved on {name} only and given to {other} when it starts.'), { name: store.hostName, other: backend.name })}</span>
             {method.link && URL.canParse(method.link) ? <WebLink title="Get a key" url={method.link} /> : null}
@@ -345,7 +344,7 @@ function AgentKeysForm({ backend, method, saved, back, done }: {
         </VStack>
         {saved.length ? (
           <CardSection>
-            <Action className="market-danger-button tw:text-danger" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
+            <Action className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
               {tr('Remove saved keys')}
             </Action>
           </CardSection>
@@ -365,8 +364,8 @@ function SetupStepRow({ number, title, detail, done, action }: {
 }) {
   const tr = useTr()
   return (
-    <HStack gap={12} className="agent-step-row tw:py-1 tw:px-0" aria-label={`${tr(title)}. ${tr(detail)}${done ? `. ${tr('Done')}` : ''}`}>
-      <span aria-hidden className={`agent-step-number tw:grid tw:[place-items:center] tw:flex-none tw:w-6.5 tw:h-6.5 tw:rounded-full tw:[background:var(--bubble-agent)] tw:[transition:background-color_var(--fade)] tw:[&.done]:bg-accent-fill ${done ? ' done' : ''}`}>
+    <HStack gap={12} className="agent-step-row" aria-label={`${tr(title)}. ${tr(detail)}${done ? `. ${tr('Done')}` : ''}`}>
+      <span aria-hidden className={`agent-step-number${done ? ' done' : ''}`}>
         {done
           ? <Icon name="checkmark" size={10} weight="bold" color="var(--on-accent)" />
           : <Text size="caption" weight="semibold" tone="secondary">{number}</Text>}
@@ -375,9 +374,9 @@ function SetupStepRow({ number, title, detail, done, action }: {
         <Text size="body" weight="medium" tone="text">{title}</Text>
         <Text size="subheadline" tone="secondary" className="selectable">{detail}</Text>
       </VStack>
-      <span className="agent-row-gap tw:min-w-2" />
+      <span className="agent-row-gap" />
       {action ? (
-        <Action className={`${capsuleActionStyle} agent-step-action tw:[padding:7px_14px]`} onClick={action.run}>
+        <Action className="capsule-action agent-step-action" onClick={action.run}>
           {tr(action.label)}
         </Action>
       ) : null}

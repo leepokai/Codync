@@ -38,13 +38,13 @@ export function drawPieces(root: HTMLElement, pieces: DraftPiece[], capsules: Ca
     if (piece.kind === 'text') return document.createTextNode(piece.text)
     const shown = capsuleShows(piece.name, capsules.get(piece.name))
     const capsule = document.createElement('span')
-    capsule.className = 'command-capsule tw:inline tw:[padding:2px_5px] tw:[margin:0_1px] tw:[border-radius:var(--radius-xs)] tw:bg-field tw:text-text tw:font-medium tw:whitespace-nowrap tw:cursor-default tw:[user-select:all]'
+    capsule.className = 'command-capsule'
     capsule.contentEditable = 'false'
     capsule.dataset.command = piece.name
     capsule.dataset.icon = shown.icon
     capsule.title = shown.tooltip
     const slot = document.createElement('span')
-    slot.className = 'command-capsule-icon tw:inline-flex tw:items-center tw:[height:1em] tw:[vertical-align:-0.12em] tw:[margin-right:3px] tw:text-secondary'
+    slot.className = 'command-capsule-icon'
     const name = document.createElement('span')
     name.textContent = shown.name
     capsule.append(slot, name)

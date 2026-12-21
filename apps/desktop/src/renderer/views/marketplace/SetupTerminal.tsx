@@ -43,10 +43,10 @@ export function SetupTerminalView({ backend, method, loginProfile, back }: {
   return (
     <SheetPage>
       <ScreenHeader title={title} onBack={back} />
-      <div className="setup-terminal tw:flex-1 tw:min-h-0 tw:[padding:6px_10px_0] tw:[&_.xterm]:h-full">
-        <div ref={surface} className="setup-terminal-surface tw:w-full tw:h-full" />
+      <div className="setup-terminal">
+        <div ref={surface} className="setup-terminal-surface" />
       </div>
-      <HStack gap={8} className="setup-terminal-status tw:py-2.5 tw:px-4 tw:[font-size:var(--text-caption)] tw:font-normal">
+      <HStack gap={8} className="setup-terminal-status">
         {error ? (
           <Text tone="danger" lines={2}>{error}</Text>
         ) : exitCode === 0 ? null : exitCode !== null ? (

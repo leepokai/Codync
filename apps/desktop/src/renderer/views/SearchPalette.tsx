@@ -6,6 +6,7 @@ import { VStack } from '../components/Stack'
 import { Text } from '../components/Text'
 import { useTr } from '../lib/use-language'
 import { matchItems, type PaletteItem } from './palette-items'
+import './search-palette.css'
 
 const isMac = window.codync.platform === 'darwin'
 const modifier = isMac ? '⌘' : 'Ctrl+'
@@ -43,27 +44,27 @@ function PaletteBody({ items, label, empty, onClose }: { items: PaletteItem[]; l
 
   return (
     <FilterList query={query} onQuery={setQuery} onPick={(key) => pick(results.find((item) => item.key === key))}>
-      <div className="palette tw:flex tw:flex-col tw:[max-height:min(560px,_calc(100vh_-_120px))] tw:bg-surface" onKeyDown={onKey}>
-        <div className="palette-field tw:flex tw:items-center tw:gap-2.5 tw:h-14 tw:py-0 tw:px-5 tw:flex-none tw:[font-size:var(--text-title3)] tw:[&_input]:flex-1 tw:[&_input]:min-w-0">
+      <div className="palette" onKeyDown={onKey}>
+        <div className="palette-field">
           <Icon name="magnifyingglass" size={15} color="var(--secondary)" />
           <FilterInput autoFocus placeholder={tr('Search')} aria-label={tr(label)} spellCheck={false} />
         </div>
-        <Results className="palette-list tw:flex-1 tw:min-h-0 tw:overflow-y-auto tw:[padding:0_8px_8px] tw:flex tw:flex-col tw:gap-0.5" aria-label={tr(label)}>
+        <Results className="palette-list" aria-label={tr(label)}>
           {results.map((item, i) => (
             <Result
               key={item.key}
               value={item.key}
-              className={`palette-row tw:flex tw:items-center tw:gap-3 tw:w-full tw:min-h-14 tw:py-2 tw:px-3 tw:[border-radius:var(--radius-m)] tw:text-left tw:[transition:background-color_var(--hover)] tw:data-highlighted:[background:var(--bubble-user)]`}
+              className="palette-row"
             >
               {item.leading}
               <VStack as="span" gap={2} grow>
                 <Text size="body" tone="text" truncate>{item.title}</Text>
                 {item.subtitle ? <Text size="subheadline" tone="secondary" truncate>{item.subtitle}</Text> : null}
               </VStack>
-              {i < 9 ? <span className="key-cap tw:min-w-4.5 tw:min-h-4.5 tw:grid tw:[place-items:center] tw:[border-radius:var(--radius-xs)] tw:bg-background tw:text-secondary tw:[font-family:var(--mono)] tw:[font-size:var(--text-caption)] palette-key tw:flex-none tw:[font-family:inherit] tw:[font-size:var(--text-callout)] tw:py-0 tw:px-1.5 tw:h-5.5 tw:[border-radius:var(--radius-xs)]">{`${modifier}${i + 1}`}</span> : null}
+              {i < 9 ? <span className="key-cap palette-key">{`${modifier}${i + 1}`}</span> : null}
             </Result>
           ))}
-          {results.length === 0 ? <div className="palette-empty tw:py-7 tw:px-0 tw:text-center tw:text-secondary tw:[font-size:var(--text-body)]">{tr(empty)}</div> : null}
+          {results.length === 0 ? <div className="palette-empty">{tr(empty)}</div> : null}
         </Results>
       </div>
     </FilterList>

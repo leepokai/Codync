@@ -24,7 +24,7 @@ export function personRows(bot: Bot, host: BotStore, tr: Tr): ReactNode[] {
     <Switch key="person" on={bot.rememberPerson} onChange={(on) => host.setMemorySetting(bot, { rememberPerson: on })}>
       Remember things about you
     </Switch>,
-    <p key="person-note" className="memory-muted tw:text-secondary">
+    <p key="person-note" className="memory-muted">
       {tr(bot.rememberingPerson ? 'This bot keeps what you tell it about yourself.' : 'Off: this bot remembers only the work, nothing about you as a person.')}
     </p>,
   ]
@@ -40,7 +40,7 @@ export function codyncRows(bot: Bot, harness: string, host: BotStore, tr: Tr, tu
     <Switch key="codync" on={bot.codyncMemory} onChange={(on) => on ? turnOn() : host.setMemorySetting(bot, { codyncMemory: false })}>
       Codync's memory
     </Switch>,
-    <p key="codync-note" className="memory-muted tw:text-secondary">{note.replaceAll('{name}', () => harness)}</p>,
+    <p key="codync-note" className="memory-muted">{note.replaceAll('{name}', () => harness)}</p>,
   ]
 }
 
@@ -63,7 +63,7 @@ export function DreamSettings({ bot }: { bot: Bot }) {
   const own = backends.find((b) => b.id === bot.backend)
   const minutes = DREAM_IDLE.map((n) => ({ id: n, label: tr('{count} min').replaceAll('{count}', () => String(n)) }))
   const batches = DREAM_BATCH.map((n) => ({ id: n, label: String(n) }))
-  if (!bot.codyncMemory) return <p className="memory-muted tw:text-secondary">{tr("Dreaming is off while Codync's memory is off.")}</p>
+  if (!bot.codyncMemory) return <p className="memory-muted">{tr("Dreaming is off while Codync's memory is off.")}</p>
   const fixed = bot.dreamAgent
   // Picked: the bot's agent and login to start from, on its cheapest model.
   const pick = (backend: string, loginProfile: string | null): Fallback => ({

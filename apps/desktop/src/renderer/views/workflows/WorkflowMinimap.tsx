@@ -21,7 +21,7 @@ export function WorkflowMinimap({ graph, camera, viewport, heights, onJump }: {
   return (
     <Action
       type="button"
-      className="workflow-minimap tw:absolute tw:left-4 tw:bottom-16 tw:w-40 tw:h-25 tw:p-0 tw:bg-panel tw:[border-radius:var(--radius-s)] tw:[box-shadow:var(--shadow-m)] tw:overflow-hidden"
+      className="workflow-minimap"
       aria-label={tr('Minimap')}
       onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect()
@@ -33,9 +33,9 @@ export function WorkflowMinimap({ graph, camera, viewport, heights, onJump }: {
       {rects.map((rect) => {
         const at = minimapPoint(rect, bounds, SIZE)
         const far = minimapPoint({ x: rect.x + rect.width, y: rect.y + rect.height }, bounds, SIZE)
-        return <span key={`${rect.x}-${rect.y}`} className="workflow-minimap-node tw:absolute tw:[border-radius:2px] tw:[background:rgba(var(--text-rgb),_0.35)]" style={{ left: at.x, top: at.y, width: Math.max(far.x - at.x, 2), height: Math.max(far.y - at.y, 2) }} />
+        return <span key={`${rect.x}-${rect.y}`} className="workflow-minimap-node" style={{ left: at.x, top: at.y, width: Math.max(far.x - at.x, 2), height: Math.max(far.y - at.y, 2) }} />
       })}
-      <span className="workflow-minimap-view tw:absolute tw:[border-radius:2px] tw:[background:rgba(var(--text-rgb),_0.35)] tw:bg-transparent tw:[box-shadow:inset_0_0_0_1px_var(--accent)]" style={{ left: frame.x, top: frame.y, width: Math.max(frameSize.x - frame.x, 8), height: Math.max(frameSize.y - frame.y, 8) }} />
+      <span className="workflow-minimap-view" style={{ left: frame.x, top: frame.y, width: Math.max(frameSize.x - frame.x, 8), height: Math.max(frameSize.y - frame.y, 8) }} />
     </Action>
   )
 }

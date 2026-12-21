@@ -1,4 +1,3 @@
-import { networkDotStyle } from '../../styles/shared'
 import type { AccessLevel, Network, NetworkComputer, NetworkRule } from '@shared/network'
 import { Button, CardSection, IconButton } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
@@ -61,9 +60,9 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
           <ComputerRow key={c.name} computer={c} disabled={disabled} promote={() => act.promote(c)} remove={() => act.remove(c)} />
         ))}
         {outside.map((o) => (
-          <HStack key={o.computer.id} gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
-            <span className={networkDotStyle} aria-hidden />
-            <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+          <HStack key={o.computer.id} gap={8} className="settings-row settings-appear">
+            <span className="network-dot" aria-hidden />
+            <VStack grow className="settings-stack">
               <Text>{o.hostName}</Text>
               <Text size="caption" tone="secondary">{`${tr(o.isLoopback ? 'Over SSH' : 'Codync Cloud')} · ${tr('Not in the network')}`}</Text>
             </VStack>
@@ -83,7 +82,7 @@ export function NetworkCard({ net, outside, rulesOf, several, disabled, act }: {
           }
         >
           {of.net.rules.map((rule, i) => (
-            <HStack key={i} gap={4} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
+            <HStack key={i} gap={4} className="settings-row settings-appear">
               <Text grow>{ruleLine(rule, of.net, tr)}</Text>
               <IconButton title="Move up" icon="chevron.up" disabled={disabled || i === 0} onClick={() => act.setRules(of, moved(of.net.rules, i, -1))} />
               <IconButton title="Move down" icon="chevron.down" disabled={disabled || i === of.net.rules.length - 1} onClick={() => act.setRules(of, moved(of.net.rules, i, 1))} />
@@ -111,9 +110,9 @@ function ComputerRow({ computer: c, disabled, promote, remove }: { computer: Net
   const bots = tr(botsTemplate(c)).replaceAll('{count}', String(c.agents.length))
   const detail = [tr(roleTitle(c.role)), tr(presenceTitle(c)), bots].join(' · ')
   return (
-    <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
-      <span className={`${networkDotStyle} ${c.me || c.online ? ' online' : ''}`} aria-hidden />
-      <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+    <HStack gap={8} className="settings-row settings-appear">
+      <span className={`network-dot${c.me || c.online ? ' online' : ''}`} aria-hidden />
+      <VStack grow className="settings-stack">
         <Text>{c.name}</Text>
         <Text size="caption" tone="secondary" truncate title={c.agents.map((a) => a.name).join(', ') || undefined}>{detail}</Text>
       </VStack>

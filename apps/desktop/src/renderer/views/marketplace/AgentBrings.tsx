@@ -94,10 +94,10 @@ export function AgentBrings({ backendId, title = 'What the agent brings', mcp, s
     <>
       <CardSection title={title}>
         {rows.filter(([, items]) => items.length > 0).map(([kind, items]) => (
-          <Action key={kind} className="agent-brings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full tw:min-h-8 tw:text-start" onClick={() => show(kind)}>
-            <span className="agent-brings-icon tw:grid tw:[place-items:center] tw:flex-none tw:w-6.5 tw:h-6.5 tw:rounded-full tw:[background:var(--bubble-agent)] tw:text-text"><Icon name={ICONS[kind]} size={13} /></span>
+          <Action key={kind} className="agent-brings-row" onClick={() => show(kind)}>
+            <span className="agent-brings-icon"><Icon name={ICONS[kind]} size={13} /></span>
             <Text>{tr(kind)}</Text>
-            <span className="agent-brings-count tw:flex-none tw:ml-auto tw:min-w-5.5 tw:[padding:1px_7px] tw:[border-radius:999px] tw:[background:var(--bubble-agent)] tw:text-secondary tw:[font-size:var(--text-caption)] tw:font-semibold tw:tabular-nums tw:text-center tw:[line-height:18px]">{items.length}</span>
+            <span className="agent-brings-count">{items.length}</span>
             <Icon name="chevron.right" size={10} weight="semibold" color="var(--tertiary)" />
           </Action>
         ))}
@@ -108,7 +108,7 @@ export function AgentBrings({ backendId, title = 'What the agent brings', mcp, s
         {shown ? (
           <SheetPage>
             <ModalHeader icon={ICONS[shown[0]]} title={tr(shown[0])} subtitle={String(shown[1].length)} onClose={() => setOpen(null)} />
-            <div className="agent-brings-search tw:[padding:0_20px_12px]"><SearchField value={query} onChange={setQuery} /></div>
+            <div className="agent-brings-search"><SearchField value={query} onChange={setQuery} /></div>
             <CardForm>
               {matches.length === 0 ? <Text tone="secondary">{tr('No matches')}</Text> : null}
               <CardSection>

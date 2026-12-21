@@ -1,4 +1,3 @@
-import { settingsCardStyle } from '../../styles/shared'
 import { TextInput } from '../../components/Primitives'
 import { useCallback, useState } from 'react'
 import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
@@ -59,8 +58,8 @@ export function ComputersView() {
   const addSSH = (host: string) => setEditing({ profile: { ...newSSHProfile(window.codync.hostPort), host }, isNew: true })
 
   return (
-    <div className="settings-computers tw:h-full tw:overflow-y-auto tw:bg-background scroll-edges">
-      <VStack gap={44} className="settings-computers-content tw:[padding:14px_14px_20px]">
+    <div className="settings-computers scroll-edges">
+      <VStack gap={44} className="settings-computers-content">
         {/* With this computer present, the SSH computers sit in its "can use" section. */}
         {managed.filter((store) => !app.local || store === app.local).map((store) => (
           <ManagedComputerCard key={store.computer.id} store={store} ssh={sshState.isSSH(store.computer.id)} />
@@ -171,7 +170,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
   const cloudLine = cloud?.enabled && cloud.lastError ? cloud.lastError : cloud ? tr(cloudStatusLine(cloud)) : ''
 
   const accountLine = (
-    <HStack key="account" gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
+    <HStack key="account" gap={8} className="settings-row settings-appear">
       <Icon name={owner ? 'person.crop.circle.badge.checkmark' : 'person.crop.circle.badge.plus'} size={13} color="var(--secondary)" />
       <Text size="callout" grow>
         {owner
@@ -198,9 +197,9 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
     <VStack gap={16}>
       <CardSection>
         {[
-          <div key="header" className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+          <div key="header" className="settings-row">
             <ComputerBadge computer={store.computer} size={26} />
-            <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+            <VStack grow className="settings-stack">
               <Text size="headline">{name}</Text>
               <Text size="caption" tone="secondary">
                 {`${tr(overSSH ? 'Over SSH' : isMacLabel)} · ${tr(statusText(store))}`}
@@ -226,7 +225,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
           ...(cloud
             ? [
                 <Switch key="cloud" className="settings-appear" on={cloud.enabled} disabled={busy || !manageable || (asksAccount && !cloud.enabled && !account.isReady)} onChange={setReach}>
-                  <span className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+                  <span className="settings-stack">
                     <Text>{tr(`Reach from anywhere`)}</Text>
                     <Text size="caption" tone={cloud.lastError ? 'attention' : 'secondary'}>{cloudLine}</Text>
                   </span>
@@ -254,7 +253,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
                   disabled={busy || !manageable}
                   onChange={(on) => (on ? setConfirmAutoApproval(true) : setApproval('code'))}
                 >
-                  <span className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0 settings-appear">
+                  <span className="settings-stack settings-appear">
                     <Text>{tr(`Skip the 6-digit check`)}</Text>
                     <Text size="caption" tone={autoApproval ? 'attention' : 'secondary'}>
                       {autoApproval ? tr(`Devices on your account get in on their own.`) : tr(`Each new device shows a code you approve here.`)}
@@ -265,7 +264,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
                 ...(cloud?.assistants != null
                   ? [
                       <Switch key="assistants" on={cloud.assistants} disabled={busy || !manageable} onChange={(on) => run(() => app.cloud.setAssistants(store, on))}>
-                        <span className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0 settings-appear">
+                        <span className="settings-stack settings-appear">
                           <Text>{tr(`Cloud assistants`)}</Text>
                           <Text size="caption" tone={cloud.assistants ? 'attention' : 'secondary'}>
                             {cloud.assistants
@@ -291,7 +290,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
           // Hosts before it neither wait for a limit to reset nor send again.
           online && store.autoResend !== undefined ? (
             <Switch key="auto-resend" on={store.autoResend} onChange={(on) => void store.setAutoResend(on).catch((e: unknown) => store.setError(errorText(e)))}>
-              <span className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+              <span className="settings-stack">
                 <Text>{tr('Resend when the limit resets')}</Text>
                 <Text size="caption" tone="secondary">{tr('When every agent of a bot is out of usage, its message waits and goes out again once the first limit resets. Off: it tries the agent that recovers first.')}</Text>
               </span>
@@ -372,12 +371,12 @@ function AccountComputerRow({ computer, olderCopy, onRemove }: { computer: Cloud
   const tr = useTr()
   const status = accountComputerStatus(computer, olderCopy)
   return (
-    <div className={`${settingsCardStyle} settings-appear`}>
-      <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
-        <span className={olderCopy ? 'settings-off tw:opacity-40' : undefined}>
+    <div className="settings-card settings-appear">
+      <div className="settings-row">
+        <span className={olderCopy ? 'settings-off' : undefined}>
           <ComputerBadge computer={{ id: computer.computerId, name: computer.name, signKey: computer.signKey, urls: [], device: computer.device ?? null }} size={22} />
         </span>
-        <div className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+        <div className="settings-stack">
           <Text size="callout" weight="medium" tone={olderCopy ? 'secondary' : undefined}>{computer.name}</Text>
           {computer.cloud ? <Text size="caption" tone="secondary">{placementLine(computer.cloud, tr)}</Text> : null}
           <Text size="caption" tone={status.error ? 'danger' : olderCopy ? 'tertiary' : 'secondary'}>{tr(status.text)}</Text>
@@ -443,23 +442,23 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
   }
 
   const field = (label: string, value: string, set: (v: string) => void, prompt: string) => (
-    <HStack gap={12} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+    <HStack gap={12} className="settings-row">
       <Text tone="text">{label}</Text>
-      <TextInput className="settings-field tw:flex-1 tw:min-w-0 tw:text-right" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
+      <TextInput className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
     </HStack>
   )
 
   return (
     // Return in a field saves (the default action).
-    <VStack className="settings-ssh-editor tw:w-115" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void save()}>
+    <VStack className="settings-ssh-editor" onKeyDown={(e) => e.key === 'Enter' && e.target instanceof HTMLInputElement && void save()}>
       <ModalHeader icon="terminal" title={tr(isNew ? 'Add SSH computer' : 'Edit SSH computer')} trailing={<IconButton title={tr(isNew ? 'Add' : 'Save')} icon="checkmark" onClick={() => void save()} />} />
-      <VStack gap={16} className="settings-ssh-editor-body tw:[padding:4px_20px_20px]">
+      <VStack gap={16} className="settings-ssh-editor-body">
         <CardSection>
           {field('Name', profile.name, (name) => setProfile({ ...profile, name }), tr('Optional'))}
           {field(tr('Host'), profile.host, (host) => setProfile({ ...profile, host }), tr('SSH alias or hostname'))}
           {field(tr('User'), user, setUser, tr('From SSH config'))}
           {field(tr('SSH port'), port, setPort, tr('From SSH config'))}
-          <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+          <div className="settings-row">
             <span>{tr('Key')}</span>
             <Spacer />
             <Text tone="secondary">{profile.identityFile?.split(/[\\/]/).pop() ?? tr(`ssh-agent / SSH config`)}</Text>

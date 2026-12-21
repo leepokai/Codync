@@ -10,7 +10,7 @@ export function DictationEngineMenu() {
   const [engine, setEngine] = usePref(dictationEngine)
   return (
     <DropdownMenu
-      className="press composer-engine tw:w-4.5 tw:[height:25px] tw:grid tw:[place-items:center] tw:flex-none tw:pr-1 tw:text-secondary tw:[transition:color_var(--hover)] tw:hover:text-text"
+      className="press composer-engine"
       title={tr('Dictation engine')}
       items={() => engineOptions().map((e) => ({ title: e.label, selected: e.id === engine, action: () => setEngine(e.id) }))}
     >

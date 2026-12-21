@@ -1,4 +1,3 @@
-import { computerRosterChevronStyle, computerRosterContentStyle, threadRowStyle } from '../styles/shared'
 import { Action } from '../components/Primitives'
 import type { ReactNode } from 'react'
 import { IconButton } from '../components/Controls'
@@ -10,12 +9,12 @@ import './threads-page.css'
 
 /** The chevron at the end of a heading that folds: it turns when `folded`. */
 export function FoldChevron({ folded }: { folded: boolean }) {
-  return <span className={`${computerRosterChevronStyle} ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
+  return <span className={`computer-roster-chevron ${folded ? 'collapsed' : ''}`}><Icon name="chevron.down" size={9} /></span>
 }
 
 /** The rows a heading folds: hidden and out of the tab order while `folded`. */
 export function Folding({ folded, children }: { folded: boolean; children: ReactNode }) {
-  return <div className={`${computerRosterContentStyle} ${folded ? 'collapsed' : ''}`} inert={folded} aria-hidden={folded}>{children}</div>
+  return <div className={`computer-roster-content ${folded ? 'collapsed' : ''}`} inert={folded} aria-hidden={folded}>{children}</div>
 }
 
 /**
@@ -33,13 +32,13 @@ export function ListSectionHeading({ leading, title, mark, folded, onFold, add }
   const chevron = onFold ? <FoldChevron folded={!!folded} /> : null
   const content = <>{leading}<Text tone="text" truncate grow>{title}</Text>{mark}{chevron}</>
   return (
-    <HStack gap={2} className="thread-section-heading tw:pr-1 tw:[&:hover_.thread-section-new]:opacity-100">
+    <HStack gap={2} className="thread-section-heading">
       {onFold ? (
-        <Action className={`${threadRowStyle} thread-section-toggle tw:flex-1 tw:min-w-0`} aria-expanded={!folded} onClick={onFold}>{content}</Action>
+        <Action className="thread-row thread-section-toggle" aria-expanded={!folded} onClick={onFold}>{content}</Action>
       ) : (
-        <div className={`${threadRowStyle} thread-section-toggle tw:flex-1 tw:min-w-0`}>{content}</div>
+        <div className="thread-row thread-section-toggle">{content}</div>
       )}
-      {add ? <IconButton title={add.title} icon="plus" size={24} className="thread-section-new tw:opacity-0 tw:[transition:opacity_var(--hover)] tw:focus-visible:opacity-100" onClick={add.action} /> : null}
+      {add ? <IconButton title={add.title} icon="plus" size={24} className="thread-section-new" onClick={add.action} /> : null}
     </HStack>
   )
 }

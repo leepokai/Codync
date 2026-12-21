@@ -1,4 +1,3 @@
-import { rosterRowStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import { Icon } from '../../components/Icon'
@@ -31,7 +30,7 @@ export function WorkflowPins({ store, onOpen }: {
         <Action
           key={id}
           type="button"
-          className={`${rosterRowStyle} workflow-pin tw:w-full`}
+          className="roster-row workflow-pin"
           onClick={() => onOpen(id)}
           onContextMenu={(event) => {
             event.preventDefault()

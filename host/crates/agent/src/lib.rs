@@ -20,10 +20,12 @@ pub mod mcp_names;
 pub mod models_chain;
 pub mod modes;
 pub mod native;
+pub mod network;
 pub mod node;
 #[cfg(feature = "usage")]
 pub mod opencode;
 pub mod own_memory;
+pub mod own_sandbox;
 pub mod pi;
 pub mod process;
 pub mod project_config;

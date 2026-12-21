@@ -49,7 +49,7 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path, claude: Option<
                     return Some(true);
                 }
             }
-            opencode_configs(env, cwd).find_map(|c| c["experimental"]["idle_compaction"].as_bool())
+            opencode_configs(env, Some(cwd)).find_map(|c| c["experimental"]["idle_compaction"].as_bool())
         }
         _ => None,
     }

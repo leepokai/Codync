@@ -89,7 +89,7 @@ Codync's own empty folders, such as the one it checks Cursor's models in, need n
 
 ## Other agents from the ACP registry
 
-Codync also lists every other agent in the ACP registry, about 40 more. These need no install: Codync installs one the first time a bot uses it, an npm package or a build for your platform, into `~/.codync/agents`, and starts it from there afterwards, offline too (a Python agent runs through `uvx`). Codync refreshes its copy of the registry once a day. If the computer is offline the first time Codync starts, it keeps trying until it has the registry, at least every 10 minutes.
+Codync also lists every other agent in the ACP registry, about 40 more. These need no install: Codync installs one the first time a bot uses it, an npm or Python package or a build for your platform, into `~/.codync/agents`, and starts it from there afterwards, offline too. A Python agent needs [uv](https://docs.astral.sh/uv/) on the computer. Codync refreshes its copy of the registry once a day. If the computer is offline the first time Codync starts, it keeps trying until it has the registry, at least every 10 minutes.
 
 Codync doesn't know these agents' own sign-in commands. If one needs an account, sign in to it on the computer first, or use a sign-in option the agent offers in its setup sheet. Then choose **Set up** (or **Check again**) in that sheet: once the check finds it signed in, you can [pick it for a bot](#login-profiles).
 

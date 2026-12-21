@@ -189,7 +189,7 @@ import kotlinx.coroutines.delay
     }) {
         Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
             bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
-            rewind = rewind, addFallback = { details = DetailsRequest.fallbacks(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+            rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
             openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
             found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
             openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
@@ -308,7 +308,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
 /** The messages: all this phone has, earlier ones from the computer near the top, following the newest. */
 @Composable private fun Transcript(bot: Bot, state: AppState, store: AppStore, connect: ConnectionRequestActions, padding: PaddingValues,
     indicatorTop: Dp, openRoutine: (String) -> Unit, reply: (Entry) -> Unit, selectText: (Entry) -> Unit, rewind: ((Entry) -> Unit)?,
-    addFallback: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
+    openSettings: (Bot) -> Unit, openArtifact: (OpenArtifact) -> Unit,
     openCall: (String) -> Unit, openThread: (String, AnalyticsEvent?) -> Unit, found: String?, revealed: String?, findStep: Int, openQuote: (String) -> Unit,
     openMemberThread: (String, String) -> Unit) {
     // A member's line about a task it started in the group: that member's thread, as a plan notice opens its own; the
@@ -378,7 +378,7 @@ private fun AppState.chatItems(bot: Bot, routineRuns: Boolean) =
                         reply = if (item.entry.isReplyable && state.mismatch == null) { { reply(item.entry) } } else null,
                         selectText = if (state.supportsReplyPart) { { selectText(item.entry) } } else null, connect = connect,
                         rewind = rewind?.takeIf { item.entry.isRewindable }?.let { { it(item.entry) } },
-                        addFallback = addFallback, openArtifact = openArtifact, openQuote = { id ->
+                        openSettings = openSettings, openArtifact = openArtifact, openQuote = { id ->
                             // ponytail: only among the loaded messages, like a card; page back until it is found if
                             // `quote_opened` shows `found: false` often.
                             Analytics.capture(AnalyticsEvent.QuoteOpened(items.any { (it as? ChatItem.Message)?.entry?.id == id }))

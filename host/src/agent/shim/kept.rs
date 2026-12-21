@@ -40,6 +40,9 @@ pub(crate) struct Kept {
     /// The login profile the agent runs on (`login_profiles::Running`), held again by the host that takes it over.
     pub profile: Option<String>,
     pub command: String,
+    /// The sandbox the agent started in, its folders and its servers' token (`sandbox::started_under`); none outside it
+    /// with the computer's own token.
+    pub under: Option<String>,
     /// The agent's `initialize` answer.
     pub init: Value,
     /// What the turn had shown so far, for what the agent says next to land on it: its tool calls' entries by call
@@ -90,7 +93,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 4;
+    const VERSION: u32 = 5;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -119,6 +122,12 @@ impl Durable for Kept {
             3 => {
                 let mut value = value;
                 value["model"] = Value::Null;
+                Ok(value)
+            }
+            // Version 4 didn't keep the sandbox the agent started in: read as none, so an agent that needs one starts again.
+            4 => {
+                let mut value = value;
+                value["under"] = Value::Null;
                 Ok(value)
             }
             _ => crate::store::no_upgrade(Self::KIND, from),
@@ -209,6 +218,8 @@ pub(crate) enum Tie {
     /// A plan thread's agent in the OS sandbox: the next host can't tell it was, nor put back what it changed in the
     /// locked files (Linux).
     Sandbox,
+    /// Its bot's network is limited: the proxy it goes out through (`sandbox::Proxy`) ends with the host.
+    Network,
 }
 
 impl Tie {
@@ -228,6 +239,7 @@ impl Tie {
             Self::NoTask => "no_task",
             Self::Detach => "detach",
             Self::Sandbox => "sandbox",
+            Self::Network => "network",
         }
     }
 }
@@ -414,6 +426,7 @@ mod tests {
             backend: "claude".into(),
             profile: profile.map(str::to_owned),
             command: "claude-agent-acp".into(),
+            under: None,
             init: json!({}),
             tools: HashMap::new(),
             plan_entry: None,
@@ -484,7 +497,11 @@ mod tests {
         let upgraded = upgrade(3, v3);
         assert!(upgraded.pending_limit_notice.is_some() && upgraded.model.is_none());
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let v4 = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
+        let upgraded = upgrade(4, v4);
+        assert!(upgraded.under.is_none() && upgraded.model.is_some());
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v5.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

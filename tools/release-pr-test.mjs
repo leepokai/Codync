@@ -87,8 +87,15 @@ for (const [report, why] of [[null, 'did not finish'], [{ ...afterCodeChange, bl
   check(r.outcome === 'released' && gates(calls) === 2, 'a thread answered and resolved lets the gate pass on its next read: ' + calls)
 }
 {
-  const { r, calls } = await run({ ...base, 'gate:': [notReady, notReady, notReady, notReady, ready], 'fix:': [fixed, fixed, fixed, fixed] })
-  check(r.outcome === 'stopped' && !calls.includes('merge') && gates(calls) === 4, 'stops after 4 rounds without merging')
+  // No cap on rounds: real fixes go on until the gate passes.
+  const { r, calls } = await run({ ...base, 'gate:': [notReady, notReady, notReady, notReady, notReady, ready], 'fix:': [fixed, fixed, fixed, fixed, fixed] })
+  check(r.outcome === 'released' && gates(calls) === 6, 'five rounds of fixes, then the release: ' + calls)
+}
+{
+  // Rounds that only rerun or reply, with no code changed, stop after three in a row.
+  const rerunOnly = { ...fixed, applied: [], rerun: ['run 1'] }
+  const { r, calls } = await run({ ...base, 'gate:': Array(6).fill(notReady), 'fix:': Array(6).fill(rerunOnly) })
+  check(r.outcome === 'stopped' && !calls.includes('merge') && gates(calls) === 4, 'rounds that change nothing stop: ' + calls)
 }
 for (const status of ['timed_out', 'failed']) {
   const { r, calls } = await run({ ...base, 'gate:': [{ ...ready, status }] })

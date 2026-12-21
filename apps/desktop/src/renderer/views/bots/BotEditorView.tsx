@@ -29,6 +29,7 @@ import { LimitsSection } from './Limits'
 import { HomeFolderRow, ProjectsRow, WorktreeModeRow } from './ProjectsRows'
 import { ProjectSettingsRows } from './ProjectSettingsRows'
 import { withProject } from './projects'
+import { SandboxSection } from './SandboxSection'
 import './bots.css'
 import { useTr } from '../../lib/use-language'
 import { CustomIconEditor } from './CustomIconEditor'
@@ -300,6 +301,8 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
             />
           ) : null}
         </CardSection>
+
+        {saved?.sandbox ? <SandboxSection bot={saved} sandbox={saved.sandbox} /> : null}
 
         {saved ? <LimitsSection draft={draft} saved={saved} set={set} /> : null}
 

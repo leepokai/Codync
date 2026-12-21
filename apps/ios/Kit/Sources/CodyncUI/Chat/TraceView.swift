@@ -99,7 +99,7 @@ struct TraceRow: View {
                 }
             }
         case "permission":
-            Label(ToolLabels.title(d) ?? d.title ?? "Approval", systemImage: "hand.raised")
+            Label(Request.networkTitle(d) ?? ToolLabels.title(d) ?? d.title ?? "Approval", systemImage: "hand.raised")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
         default:

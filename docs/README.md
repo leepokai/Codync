@@ -20,7 +20,7 @@ Source review, a passing build, local integration tests and production acceptanc
 | Understand how a bot's chat, threads, event box, seats, locks and reports fit together | [Bots, threads and work](architecture/conversation-runtime.md#bots-threads-and-work), then [work](features/work.md) |
 | Work on the macOS, Linux and Windows desktop app (Electron) | [Desktop app](architecture/desktop-app.md), [desktop styles](guides/desktop-styles.md) |
 | Build, install, restart and run checks | [Development](guides/development.md), [Codync Dev beside production](guides/dev-app.md), [build cache for new worktrees](guides/build-cache.md), [Xcode build cache](guides/xcode-build-cache.md) |
-| Make, review, test and land a code change | [After code change](guides/after-code-change.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
+| Make, review, test and land a code change | [After code change](guides/after-code-change.md), [pull request loops](guides/pr-loops.md), [into dev](guides/clean-code.md#into-dev-through-a-pull-request), [test stack](guides/test-stack.md) |
 | Add or change interface text in any language | [Interface languages](guides/localization.md) |
 | Write or refactor code in any module | [Clean code](guides/clean-code.md), [host logging levels](guides/logging.md) |
 | Change something users see or do (keep the codync.dev manual current) | [User docs](guides/user-docs.md) |
@@ -70,7 +70,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Project agent settings in the chat](features/project-agent-settings.md)
 - [Bot import](features/bot-import.md) (agents from a Grok Bot export file become bots)
 - [codync-agent](features/codync-agent.md) (the crate that knows the coding agents: which are supported and how each is found, installed, started, signed in, driven over ACP and read for usage; known limits)
-- [Codync sandbox](features/codync-sandbox.md) (the OS sandbox around an agent's process tree, built: the `codync-sandbox` crate on macOS (Seatbelt), Linux (bubblewrap, else Landlock) and Windows (MXC), plan threads and `/side` read only, outside apps' threads below Allow; not the worktree dev sandbox)
+- [Codync sandbox](features/codync-sandbox.md) (the OS sandbox around an agent's process tree, built: the `codync-sandbox` crate on macOS (Seatbelt), Linux (bubblewrap, else Landlock) and Windows (MXC), plan threads and `/side` read only, outside apps' threads below Allow, and each bot's Sandbox setting with its folders and network; not the worktree dev sandbox)
 - [Login profiles](features/login-profiles.md) (more than one login per agent, by account or API key; each bot picks its own)
 - [Agent fallbacks](features/agent-fallback.md) (the next agent carries a turn on when the bot's own runs out of usage)
 - [Routines](features/routines.md)
@@ -106,7 +106,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Warm patch and rebase](plans/cold-rebase.md) (changes reach a warm session as notes appended to its next message; one rebase, the agent's own compaction with the latest instructions and MCP servers, folds them in at the first moment the bot is at rest with something to fold and its cache about to expire or gone; the cache's TTL read per turn; built)
 - [Host handoff state](plans/host-handoff-state.md) (the database as the source of truth for what a restarted host takes over: every in-memory field classified, approval cards as stored actions, a kill-and-restart harness; approved, phases 0, 1 and 2 built)
 - [Auto agent routing](plans/agent-auto-routing.md) (a decision model picks, per message, the first agent in the user's order that can handle it; a superset of fallbacks; decided, not built)
-- [Codync sandbox: plan](plans/codync-sandbox.md) (what isn't built: the per-bot Sandbox field, off by default, with Codync's or the agent's own sandbox; its writable folders (3a) and network allowlist proxy (3b); every decision, decided and open, in one list; spikes; parked items), with [how Codex, Gemini CLI and Antigravity sandbox their agents](plans/codync-sandbox-upstream.md) (per command or the whole agent, and what it means for the Bot Sandbox's network allowlist; research)
+- [Codync sandbox: plan](plans/codync-sandbox.md) (what isn't built: outside sources at every level; the per-bot Sandbox field, its writable folders (3a) and network allowlist proxy (3b) are; every decision, decided and open, in one list; spikes; parked items), with [how Codex, Gemini CLI and Antigravity sandbox their agents](plans/codync-sandbox-upstream.md) (per command or the whole agent, and what it means for the Bot Sandbox's network allowlist; research)
 - [Plan threads](plans/plan-threads.md) (a read-only thread that plans with the user and keeps the plan, turned into a working thread when the user agrees; built)
 - [Thread lifecycle and mailbox](plans/thread-lifecycle-and-mailbox.md) (a thread's phases from queued to archive, and a durable inbox/outbox between a thread and its chat; proposed)
 - [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)

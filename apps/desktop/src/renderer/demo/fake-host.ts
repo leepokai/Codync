@@ -1,7 +1,7 @@
 import { AUTO_MODE } from '@shared/agent-mode'
 import { defaultLimits } from '@shared/limits'
 import type { CallError } from '@shared/ipc'
-import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft } from '@shared/models'
+import { isChat, isReplyable, normalizeBot, quoteOf, type Bot, type BotDraft, type Entry, type GroupDraft, type SandboxChange } from '@shared/models'
 import { MAX_THREADS, normalizeWork, wireMaxThreads } from '@shared/work'
 import * as story from './story'
 import * as catalog from './catalog'
@@ -9,6 +9,7 @@ import { DemoMcpClients } from './mcp-clients'
 import { demoModels } from './models'
 import { DemoNetwork } from './network'
 import { demoOnly, demoRefusal } from './notice'
+import { changedSandbox, demoSandbox } from './sandbox'
 
 // An in-memory codync-host for the website demo: the methods the renderer calls, with the
 // host's JSON shapes (host/src/api/), and the events stream (hello, then catch-up in rev
@@ -46,7 +47,8 @@ export class FakeHost {
     for (const b of computer.bots) {
       // Each bot lives in its own folder and works on the demo's project (a git repository), as a host with projects has it.
       const place = b.kind === 'group' ? { cwd: '', limits: defaultLimits() } : { limits: defaultLimits(), ...home(b.id), projects: [story.cwd], projectGitRepos: [true], worktreeMode: 'sideBySide' as const, maxThreads: null, slowNearLimit: false, slowNearLimitPercent: 75, pauseNearLimit: false, pauseNearLimitPercent: 90, agentMessaging: false }
-      this.bots.set(b.id, normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE }))
+      const bot = normalizeBot({ ...b, ...place, createdAt: now - 86_400_000, mode: b.mode ?? AUTO_MODE })
+      this.bots.set(b.id, b.kind === 'group' ? bot : { ...bot, sandbox: demoSandbox(bot) })
     }
     for (const s of computer.entries) this.add({ botId: s.botId, kind: s.kind, data: s.data }, s.id, now - s.at * 60_000, false)
     this.seedThreads(computer.threads ?? [], now)
@@ -224,7 +226,7 @@ export class FakeHost {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
@@ -355,6 +357,13 @@ export class FakeHost {
           this.emitEntry(e)
         }
         this.emitBot(bot)
+        return { bot: this.botJSON(bot) }
+      }
+      case 'botSandbox':
+      case 'setBotSandbox': {
+        const bot = this.bots.get(str('botId'))
+        if (!bot?.sandbox) throw fail('This bot has no sandbox setting.')
+        if (method === 'setBotSandbox') this.emitBot(Object.assign(bot, { sandbox: changedSandbox(bot.sandbox, b.change as SandboxChange) }))
         return { bot: this.botJSON(bot) }
       }
       case 'deleteBot': {
@@ -505,6 +514,7 @@ export class FakeHost {
     const bot = normalizeBot({ ...base, ...(draft as Partial<Bot>), cwd: base.cwd, id, maxThreads, ...brakes, limits })
     if (existing) Object.assign(existing, bot)
     const saved = existing ?? bot
+    if (!existing && !('members' in draft)) saved.sandbox = demoSandbox(saved)
     this.bots.set(saved.id, saved)
     this.emitBot(saved)
     return this.botJSON(saved)

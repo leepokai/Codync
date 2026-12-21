@@ -14,6 +14,8 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
   const calls: string[][] = []
   const order: string[] = []
   const fetched: string[] = []
+  /** `codync-host login on|off` runs, apart from the service commands the update tests follow. */
+  const logins: string[] = []
   const timers = new Map<number, { callback: () => void; ms: number }>()
   let timerId = 0
   const behavior = {
@@ -30,6 +32,9 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     binaryReadable: true,
     binaryEnvironment: identity.environment as string,
     runningEnvironment: identity.environment as string,
+    /** The app's Open at login. */
+    launchAtLogin: false,
+    loginStatus: 0,
   }
   const service = () => {
     if (!behavior.installed) throw new Error('No service')
@@ -65,6 +70,11 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
           callback(null, JSON.stringify({ environment: behavior.binaryEnvironment }), '')
           return
         }
+        if (args[0] === 'login') {
+          logins.push(args[1]!)
+          callback(behavior.loginStatus ? { code: behavior.loginStatus } : null, '', '')
+          return
+        }
         calls.push([...args]); order.push(args[0]!)
         const status = args[0] === 'stop' ? behavior.stopStatus : behavior.installStatus
         callback(status ? { code: status } : null, '', status ? 'service command failed' : '')
@@ -75,6 +85,7 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     '../shared/environment': { hostEnvironmentError },
     '../shared/host-setup': hostSetup,
     './screen': { unregisterScreenAgent: () => { order.push('unregisterScreen') } },
+    './login-item': { launchAtLogin: () => behavior.launchAtLogin },
   }, {
     __dirname: '/app/out/main',
     process: { env: options.devPort ? { CODYNC_PORT: options.devPort } : {}, resourcesPath: '/bundle' },
@@ -96,5 +107,5 @@ export function hostUpdateFixture(options: { environment?: 'main' | 'dev'; platf
     }
     await settle()
   }
-  return { host, prefs: module.prefs, persisted, calls, order, fetched, behavior, tick }
+  return { host, prefs: module.prefs, persisted, calls, order, fetched, logins, behavior, tick }
 }

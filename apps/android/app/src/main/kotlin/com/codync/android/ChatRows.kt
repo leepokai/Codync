@@ -147,9 +147,9 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
 }
 
 /** One chat-visible entry, with what can be done to it. `openTrace` shows its turn's steps (null: none, in a thread's chat). `reply` quotes it in the composer, and `selectText` opens its text
- *  to reply to a part of it (null where the computer's host takes no part); `addFallback` opens a bot's fallbacks; `openArtifact` opens an artifact card's artifact. */
+ *  to reply to a part of it (null where the computer's host takes no part); `openSettings` opens a bot's settings; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
-    openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, addFallback: ((Bot) -> Unit)?,
+    openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
     openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
     openGroupTask: ((GroupTask) -> Unit)? = null, openAsker: ((String, String) -> Unit)? = null) {
     val group = chat?.kind == "group"
@@ -197,12 +197,16 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             }
         } else Box(Modifier.padding(top = 10.dp)) {
             // In a group, the member whose agent failed.
-            val owner = state.bots.firstOrNull { it.id == (entry.data.text("author") ?: entry.botId) && it.kind != "group" }
-            NoticeRow(entry, addFallback?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
+            val owner = noticeOwner(state.bots, entry.data.text("author") ?: entry.botId, chat)
+            NoticeRow(entry, openSettings?.let { add -> owner?.let { { add(it) } } }, continuing = "continue:" + entry.id in state.busy,
                 resendCancel = ResendCancel(cancelResendKey(entry.botId) in state.busy) { store.cancelResend(entry.botId) }) { store.continueChain(entry) }
         }
     }
 }
+
+/** A thread's own id isn't in the bot list. Its settings belong to the parent chat. */
+internal fun noticeOwner(bots: List<Bot>, author: String, chat: Bot?): Bot? =
+    bots.firstOrNull { it.id == author && it.kind != "group" } ?: chat?.takeUnless { it.kind == "group" }
 
 /** What a connection request in the chat opens. */
 internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Unit, val install: (String, MarketConnector) -> Unit)
@@ -525,10 +529,10 @@ internal val Entry.botReactions: Map<String, List<String>> get() =
 /** Cancel on a turn waiting for a usage limit to reset: [busy] while it's under way. */
 private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
 
-/** A line from the computer. `addFallback`, on a failure the bot's fallbacks could have carried, opens them; `continueChain`, on a
+/** A line from the computer. `openSettings`, on a failure its bot's settings fix (a fallback to add, its sandbox), opens them; `continueChain`, on a
  *  chain paused near its usage limit, lets it go on; a turn waiting for a usage limit to reset says when it goes out again,
  *  with Cancel ([resendCancel]), and after that whether it did. */
-@Composable private fun NoticeRow(entry: Entry, addFallback: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
+@Composable private fun NoticeRow(entry: Entry, openSettings: (() -> Unit)?, continuing: Boolean, resendCancel: ResendCancel, continueChain: () -> Unit) {
     val resend = entry.resend
     val modelFallback = entry.modelFallback
     val text = tr(entry.text)
@@ -546,7 +550,8 @@ private class ResendCancel(val busy: Boolean, val cancel: () -> Unit)
                 SelectionContainer { Text(tr(text), style = Type.footnote, color = Palette.text) }
                 WorkThreadLine(entry)
                 resend?.let { ResendLine(it, resendCancel) }
-                if (addFallback != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = addFallback)
+                if (openSettings != null && entry.data["addFallback"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Add a fallback", action = openSettings)
+                if (openSettings != null && entry.data["sandboxSettings"]?.jsonPrimitive?.booleanOrNull == true) SecondaryButton("Open Sandbox settings", action = openSettings)
             }
         }
         modelFallback != null -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

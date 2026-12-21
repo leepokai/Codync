@@ -61,15 +61,21 @@ struct PermissionCard: View {
         }
     }
 
+    private var headlineText: String {
+        guard let network = d.network else { return L10n.tr(headline) }
+        return L10n.fill(L10n.tr("{name} wants to connect to {host}"), ["name": network.bot, "host": network.host])
+    }
+
     private var whereText: String {
-        L10n.fill(L10n.tr("Runs on {name}{path}"), ["name": hostName, "path": d.cwd.map { " · \(($0 as NSString).lastPathComponent)" } ?? ""])
+        if d.network != nil { return "\(hostName) · \(L10n.tr("Not on its allowlist"))" }
+        return L10n.fill(L10n.tr("Runs on {name}{path}"), ["name": hostName, "path": d.cwd.map { " · \(($0 as NSString).lastPathComponent)" } ?? ""])
     }
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             // The choice card's form: the question, where it runs with Details, the request in a well.
             VStack(alignment: .leading, spacing: 4) {
-                Text(L10n.tr(headline)).font(.headline).foregroundStyle(Palette.text)
+                Text(headlineText).font(.headline).foregroundStyle(Palette.text)
                 HStack(spacing: 8) {
                     Text(whereText)
                         .font(.caption)
@@ -92,7 +98,9 @@ struct PermissionCard: View {
                         .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     }
                 }
-                if let title = ToolLabels.title(d) {
+                if d.network != nil {
+                    // The headline says it all: the connection waits for the answer.
+                } else if let title = ToolLabels.title(d) {
                     // A labeled tool: its mark and sentence, then its arguments in the well.
                     HStack(spacing: 8) {
                         ToolMark(data: d, fallback: "terminal", size: 14).frame(width: 18)
@@ -141,13 +149,13 @@ struct PermissionCard: View {
     private var showsParams: Bool { ToolLabels.title(d) != nil && d.toolParams != nil }
 
     private var hasDetail: Bool {
-        !(d.command ?? "").isEmpty || (!showsParams && Request.detail(d.detail) != nil) || !(d.diffs ?? []).isEmpty
-            || (showsParams && (d.toolParams?.count ?? 0) > 4)
+        d.network == nil && (!(d.command ?? "").isEmpty || (!showsParams && Request.detail(d.detail) != nil) || !(d.diffs ?? []).isEmpty
+            || (showsParams && (d.toolParams?.count ?? 0) > 4))
     }
 
-    /// Ordered like Grok Bot: Allow once, Always allow, then Deny.
+    /// Allow once, Allow for this conversation, Always allow, then Deny.
     private var ordered: [PermissionOption] {
-        let rank = ["allow_once": 0, "allow_always": 1, "reject_once": 2, "reject_always": 3]
+        let rank = ["allow_once": 0, "allow_conversation": 1, "allow_always": 2, "reject_once": 3, "reject_always": 4]
         return (d.options ?? []).sorted { (rank[$0.kind] ?? 9) < (rank[$1.kind] ?? 9) }
     }
 

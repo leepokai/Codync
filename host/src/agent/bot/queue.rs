@@ -810,7 +810,7 @@ impl Actor {
         }
     }
 
-    /// Only a live, dequeued turn may consume a boundary. A queued NewSession could cancel a running turn.
+    /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
     fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
         let side = &self.cfg.id;
         let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {

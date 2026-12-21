@@ -141,3 +141,29 @@ test('an approval card pressed the moment it shows counts: Allow starts the serv
     await browser.close()
   }
 })
+
+test('the chat shows the session stand-in without overwriting a more permissive saved mode', async () => {
+  const { browser, page } = await attach()
+  const name = `Permission stand-in e2e ${Date.now()}`
+  const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(teamAgent), mode: 'bypassPermissions', connectors: [], skills: [], notify: false,
+  })
+  try {
+    // This session only offers Read-only and Default. A stale id must never be taken as evidence of Full access.
+    const availableModes = [{ id: 'read-only', name: 'Read-only' }, { id: 'workspace', name: 'Default' }]
+    writeFileSync(join(bot.cwd, 'modes.json'), JSON.stringify({ modes: { currentModeId: 'read-only', availableModes } }))
+    await api(page, 'send', { botId: bot.id, text: 'Hello' })
+    const current = async () => (await api<{ bot: { mode: string; runningMode?: string } }>(page, 'updateBot', { id: bot.id })).bot
+    await expect.poll(async () => (await current()).runningMode, { timeout: 40_000 }).toBe('workspace')
+    expect((await current()).mode).toBe('bypassPermissions')
+    await page.locator('.roster-row', { hasText: name }).click()
+    await page.locator('.composer-dock .thread-option[title="Model"]').click()
+    // Custom commands have no shared catalog. The host's confirmed id is shown as-is.
+    await expect(page.locator('.model-picker .model-picker-permissions')).toContainText('workspace')
+    await page.screenshot({ path: 'test-results/permission-stand-in.png' })
+  } finally {
+    await page.keyboard.press('Escape').catch(() => {})
+    await api(page, 'deleteBot', { botId: bot.id }).catch(() => {})
+    await browser.close()
+  }
+})

@@ -1,6 +1,6 @@
 //! The models an agent offers, read from a session it opens for that alone.
 
-use super::{Started, probe_dir, start_downloaded};
+use super::{Started, agent::start_for_models, probe_dir};
 use crate::LockExt;
 use anyhow::{Result, bail};
 use codync_agent::acp::Incoming;
@@ -57,7 +57,7 @@ impl std::error::Error for TimedOut {}
 pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
-    let Started { acp, mut inbox, report, .. } = start_downloaded(&hub.store, backend, login_profile).await?;
+    let Started { acp, mut inbox, report, .. } = start_for_models(&hub.store, backend, login_profile).await?;
     crate::analytics::agent_server_started(hub, backend, report);
     let result = tokio::time::timeout(Duration::from_mins(1), async {
         let request = acp.request("session/new", json!({"cwd": probe_dir(), "mcpServers": []}));
@@ -192,6 +192,9 @@ mod tests {
         let ran_unused = ran_unused || ran.exists();
         // What its first start on it notes (`auth/used.rs`).
         hub.store.kv_set("agent.used.probe-only-uvx", "1").unwrap();
+        // Usage permits a model refresh, but never a download during a new bot's sign-in check.
+        let check = super::super::start_downloaded(&hub.store, "probe-only-uvx", None).await;
+        let ran_during_check = ran.exists();
         let used = models(&hub, "probe-only-uvx", None).await;
         drop(search_path);
         std::fs::remove_file(data.join("registry.json")).unwrap();
@@ -206,6 +209,8 @@ mod tests {
             assert!(!installed, "{id}: nothing was installed");
         }
         assert!(!ran_unused, "neither npm nor uv ran");
+        assert!(!ran_during_check, "a past launch must not let the sign-in check run uv");
+        assert!(check.is_err_and(|e| e.is::<super::super::agent::NotDownloaded>()));
         assert!(configured.is_err(), "a bot that never started on it hasn't installed it");
         assert!(changed.is_err(), "a session says nothing of the agent a running host's bot is on");
         assert_eq!(used.unwrap()["models"][0]["id"], "default-flash", "a bot runs on it");

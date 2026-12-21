@@ -532,7 +532,10 @@ async fn host_main() -> Result<()> {
             } else if check {
                 update::check().await?
             } else if !worker && service::installed() {
-                tokio::task::spawn_blocking(move || update::spawn_worker(port, force, target.as_deref())).await??;
+                tokio::task::spawn_blocking(move || {
+                    update::spawn_worker(port, force, target.as_deref(), update::Trigger::Cli)
+                })
+                .await??;
                 update::status()?
             } else {
                 update::apply(port, force, worker, target.as_deref()).await?
@@ -694,7 +697,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     agent::auth::seed_used(&hub.store).await;
     hub.start()?;
     network::start(&hub).await;
-    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    let managed = remote::managed::is_managed(&hub.store);
+    let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
+    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());

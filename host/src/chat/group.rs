@@ -109,6 +109,8 @@ impl Asked {
 
 /// One member's turn in a room, queued on its group chat's actor ([`chats`]).
 pub struct GroupTurn {
+    /// A local conversation whose request or reply can survive this host.
+    pub local_conversation: bool,
     pub lane: Lane,
     pub asked: Asked,
     pub prompt: String,
@@ -177,9 +179,14 @@ pub fn start(hub: &Arc<Hub>, group: &BotConfig, lane: Lane) {
 /// that hadn't started. In a conversation it cancels the requests there too.
 pub fn stop(hub: &Hub, group: &str) {
     crate::chat::team::conversation::cancel(hub, group);
-    let Some(dropped) = hub.groups.stop(group) else { return };
-    speak::dropped(hub, group, dropped);
+    let dropped = hub.groups.stop(group);
     let Ok(Some(row)) = hub.store.bot(group) else { return };
+    if let Some(dropped) = dropped {
+        speak::dropped(hub, group, dropped);
+    } else if row.config.conversation.is_none() {
+        // A conversation's actor can be working on a kept turn before this host has run a room turn.
+        return;
+    }
     for member in &row.config.members {
         let _ = hub.send_cmd(&chats::id(group, member), Cmd::CancelGroup { chat: group.to_owned() });
     }
@@ -254,7 +261,19 @@ async fn ask_member(
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
-    let group_turn = GroupTurn { lane: lane.clone(), asked: what, prompt, shown, epoch, fresh, reply, answers };
+    let group_turn = GroupTurn {
+        local_conversation: group.conversation.as_ref().is_some_and(|c| c.peer.is_none())
+            && (kind != TurnKind::Request || !member.is_thread()) // A sibling request is tell_thread.
+            && what.delivers.as_deref().is_none_or(|id| crate::chat::team::restart::local_reply(hub, id)),
+        lane: lane.clone(),
+        asked: what,
+        prompt,
+        shown,
+        epoch,
+        fresh,
+        reply,
+        answers,
+    };
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
         return Ok(Answer::Unheard);
     }

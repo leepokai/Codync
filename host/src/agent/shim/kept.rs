@@ -25,6 +25,8 @@ const UNCLAIMED: Duration = Duration::from_mins(2);
 /// A bot's agent its shim holds: mid-turn, or idle (`prompt` and `turn` `None`).
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub(crate) struct Kept {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub side: Option<crate::agent::bot::SideTurn>,
     pub socket: PathBuf,
     /// The last line of the agent's the host handled, and recorded here: the shim is never told of a later one first.
     pub ack: u64,
@@ -97,7 +99,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 5;
+    const VERSION: u32 = 6;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match (from, value) {
@@ -134,6 +136,7 @@ impl Durable for Kept {
                 row.insert("under".into(), Value::Null);
                 Ok(Value::Object(row))
             }
+            (5, value) => Ok(value), // No earlier actor could keep a conversation delivery.
             (from, _) => crate::store::no_upgrade(Self::KIND, from),
         }
     }
@@ -257,6 +260,15 @@ impl Tie {
 
 /// Reports `keeping` for a turn on `backend`.
 pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
+    report_turn(hub, keeping, backend, None);
+}
+
+pub(crate) fn report_turn(
+    hub: &Hub,
+    keeping: Keeping,
+    backend: Option<&str>,
+    side: Option<&crate::agent::bot::SideTurn>,
+) {
     let idle = matches!(
         keeping,
         Keeping::Left { idle: true } | Keeping::Adopted { idle: true, .. } | Keeping::Stopped { idle: true, .. }
@@ -269,6 +281,14 @@ pub(crate) fn report(hub: &Hub, keeping: Keeping, backend: Option<&str>) {
         Keeping::Unavailable(Unavailable::NoStart) => ("unavailable", Some("no_start")),
     };
     let mut props = Map::from_iter([("outcome".to_owned(), outcome.into()), ("idle".to_owned(), idle.into())]);
+    if let Some(side) = side {
+        use crate::agent::bot::Delivery;
+        let kind = match side.delivery {
+            Delivery::Request(_) => "request",
+            Delivery::Reply(_) => "reply",
+        };
+        props.insert("delivery".into(), kind.into());
+    }
     if let Some(backend) = backend {
         props.insert("backend".to_owned(), backend.into());
     }
@@ -317,8 +337,18 @@ pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
 }
 
 /// The turns the last host left running, until each bot's actor takes its own.
-#[derive(Default, Clone)]
-pub struct Adoptions(Arc<Mutex<HashMap<String, Kept>>>);
+#[derive(Clone)]
+pub struct Adoptions {
+    agents: Arc<Mutex<HashMap<String, Kept>>>,
+    deliveries: Arc<Mutex<HashMap<crate::agent::bot::Delivery, String>>>,
+    ready: watch::Sender<bool>,
+}
+
+impl Default for Adoptions {
+    fn default() -> Self {
+        Self { agents: Arc::default(), deliveries: Arc::default(), ready: watch::channel(false).0 }
+    }
+}
 
 impl Adoptions {
     /// Reads the records the last host left before any actor starts, and has every agent none of them names stopped
@@ -349,11 +379,11 @@ impl Adoptions {
         let sockets = codync_agent::shim::sockets(&dir());
         let orphans: Vec<PathBuf> = sockets.into_iter().filter(|socket| !named.contains(socket)).collect();
         clear(hub.clone(), orphans);
-        *self.0.locked() = kept;
+        *self.agents.locked() = kept;
         let (unclaimed, hub) = (self.clone(), hub.clone());
         tokio::spawn(async move {
             tokio::time::sleep(UNCLAIMED).await;
-            let left: Vec<(String, Kept)> = unclaimed.0.locked().drain().collect();
+            let left: Vec<(String, Kept)> = unclaimed.agents.locked().drain().collect();
             for (bot, kept) in left {
                 forget(&hub.store, &bot);
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
@@ -367,13 +397,35 @@ impl Adoptions {
 
     /// The cards the kept agents' requests wait on, which stay open at start (`Store::expire_pending_but`).
     pub fn cards(&self) -> HashSet<String> {
-        self.0.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
+        self.agents.locked().values().flat_map(|kept| kept.cards.iter().cloned()).collect()
     }
 
     /// `bot`'s kept turn, once. Its row stays until the actor writes its own over it, or lets the agent go: a host that
     /// crashes meanwhile leaves it to the next.
     pub(crate) fn take(&self, bot: &str) -> Option<Kept> {
-        self.0.locked().remove(bot)
+        let kept = self.agents.locked().remove(bot)?;
+        if let Some(side) = &kept.side {
+            self.deliveries.locked().insert(side.delivery.clone(), bot.to_owned());
+        }
+        Some(kept)
+    }
+
+    /// Side actors normally start lazily. Only the ones with a live delivery need to start with this host.
+    pub(crate) fn sides(&self) -> Vec<String> {
+        self.agents.locked().iter().filter(|(_, k)| k.side.is_some()).map(|(bot, _)| bot.clone()).collect()
+    }
+
+    pub(crate) fn recipient(&self, delivery: &crate::agent::bot::Delivery) -> Option<String> {
+        self.deliveries.locked().get(delivery).cloned()
+    }
+
+    pub(crate) fn requests_ready(&self) {
+        self.deliveries.locked().clear();
+        self.ready.send_replace(true);
+    }
+
+    pub(crate) async fn wait_for_requests(&self) {
+        self.ready.subscribe().wait_for(|ready| *ready).await.expect("the hub holds the sender");
     }
 }
 
@@ -437,6 +489,7 @@ mod tests {
 
     fn kept(profile: Option<&str>) -> Kept {
         Kept {
+            side: None,
             socket: PathBuf::from("/tmp/shim.sock"),
             ack: 3,
             running: false,
@@ -525,15 +578,17 @@ mod tests {
         let v3 = stored(include_str!("../../../tests/fixtures/durable/actor/v3.json"));
         let v4 = stored(include_str!("../../../tests/fixtures/durable/actor/v4.json"));
         let v5 = stored(include_str!("../../../tests/fixtures/durable/actor/v5.json"));
-        let unset = v5.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
+        let v6 = stored(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
+        let unset = v6.as_object().unwrap().values().filter(|v| v.is_null() || *v == &json!([])).count();
         assert_eq!(unset, 0, "the current sample sets every field");
 
         // The report's deadline uses this process's monotonic clock and can round to a nearby millisecond.
         let due = crate::store::now_ms() + 60_000;
-        for (version, mut sample) in [(2, v2), (3, v3), (4, v4), (5, v5)] {
+        for (version, mut sample) in [(2, v2), (3, v3), (4, v4), (5, v5), (6, v6)] {
             assert!(sample["pending_report"]["due"].is_i64(), "a Unix millisecond deadline");
             sample["pending_report"]["due"] = due.into();
             let read = read_sample(version, sample.clone());
+            assert_eq!(read.side.is_some(), version == 6);
             let mut written = serde_json::to_value(&read).unwrap();
             let written_due = written["pending_report"]["due"].as_i64().unwrap();
             assert!(written_due.abs_diff(due) <= 1_000, "the report still has its deadline");
@@ -559,6 +614,7 @@ mod tests {
             (3, include_str!("../../../tests/fixtures/durable/actor/v3.json")),
             (4, include_str!("../../../tests/fixtures/durable/actor/v4.json")),
             (5, include_str!("../../../tests/fixtures/durable/actor/v5.json")),
+            (6, include_str!("../../../tests/fixtures/durable/actor/v6.json")),
         ] {
             let mut row: Value = serde_json::from_str(sample).unwrap();
             let fields = row.as_object_mut().unwrap();
@@ -571,7 +627,8 @@ mod tests {
             assert_eq!(read.pending_limit_notice.is_some(), version >= 3);
             assert_eq!(read.last_chunk_unrecognized_limit, version >= 3);
             assert_eq!(read.model.as_deref(), (version >= 4).then_some("gateway/glm-5"));
-            assert_eq!(read.under.as_deref(), (version == 5).then_some("bot false [\"/home/me/app\"]"));
+            assert_eq!(read.under.as_deref(), (version >= 5).then_some("bot false [\"/home/me/app\"]"));
+            assert_eq!(read.side.is_some(), version == 6);
         }
     }
 

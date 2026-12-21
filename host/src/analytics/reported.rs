@@ -201,6 +201,12 @@ pub enum Reported {
     SshConnectProblem {
         problem: SshProblem,
     },
+    /// The desktop app's own update failed: where, a category of what it ran into, and whether the person started it.
+    AppUpdateFailed {
+        stage: AppUpdateStage,
+        error: AppUpdateError,
+        manual: bool,
+    },
     SshKexGap {
         reason: SshKexGap,
     },
@@ -522,6 +528,35 @@ pub enum WindowRecoveryOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum ComputerHeadingTarget {
     Reconnect,
+    #[serde(other)]
+    Other,
+}
+
+/// Where the desktop app's own update failed (`app_update_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateStage {
+    Check,
+    Download,
+    Install,
+    /// Stopping the host before the installer runs.
+    Prepare,
+    #[serde(other)]
+    Other,
+}
+
+/// What the desktop app's update ran into, as a category (`apps/desktop/src/shared/update-failure.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateError {
+    Network,
+    /// The app runs from a disk image or a translocated copy, which Squirrel.Mac can't replace.
+    ReadOnly,
+    Permission,
+    DiskFull,
+    Signature,
+    /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
+    Feed,
     #[serde(other)]
     Other,
 }
@@ -1351,6 +1386,10 @@ mod tests {
                 Event::SshConnectProblem,
             ),
             (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                Event::AppUpdateFailed,
+            ),
             (
                 json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
                 Event::SetupTerminalFailed,

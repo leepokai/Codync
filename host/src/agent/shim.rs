@@ -6,7 +6,7 @@ mod kept;
 
 pub use kept::Adoptions;
 pub(crate) use kept::{
-    Keeping, Kept, OpenSeg, ReplayRecovery, Tie, Unkept, cleared, forget, left_running, report, save, stop,
+    Keeping, Kept, OpenSeg, ReplayRecovery, Tie, Unkept, cleared, forget, left_running, report, report_turn, save, stop,
 };
 
 use crate::hub::Hub;

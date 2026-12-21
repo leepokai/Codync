@@ -434,6 +434,10 @@ pub enum Event {
     /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
     /// with the card still there, which is bug #1118, fixed in 2.64.3).
     StaleSignInCard,
+    /// A new bot's sign-in check before its first message didn't run its agent (`agent`; `reason`: `own_command`, the
+    /// bot runs a command of its own, not the agent's CLI or build; `not_downloaded`, the agent's registry build isn't
+    /// on the computer yet). Until 2.65.0 both ran the agent's CLI or build, downloading a missing build.
+    SignInCheckSkipped,
     /// A bot's agent refused a folder it doesn't trust (Cursor's "Workspace Trust Required"), so a card asks the user
     /// whether it may (`agent`, `place`: `chat` or `thread`). Bug: every untrusted folder failed to start, fixed in
     /// 2.65.0; the turn's failure category is `folder_untrusted`.
@@ -726,6 +730,11 @@ pub enum Event {
     /// Advertising on the local network failed, so a computer in no account can't be found at a new address.
     DiscoveryFailed,
     HostUpdateInstalled,
+    /// An update the host scheduled (automatic, the cloud's, a device's) or ran from a terminal installed or failed,
+    /// and where it stopped (`update::take_finished`).
+    HostUpdateFinished,
+    /// The desktop app's own update (electron-updater) failed: its check, download or install (desktop).
+    AppUpdateFailed,
     /// `networkCreate` or `networkJoin`: this computer is in a network of the user's computers.
     NetworkJoined,
     NetworkChanged,
@@ -986,6 +995,7 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::StaleSignInCard => "stale_sign_in_card",
+            Self::SignInCheckSkipped => "sign_in_check_skipped",
             Self::FolderTrustAsked => "folder_trust_asked",
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",
@@ -1132,6 +1142,8 @@ impl Event {
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",
             Self::DiscoveryFailed => "discovery_failed",
             Self::HostUpdateInstalled => "host_update_installed",
+            Self::HostUpdateFinished => "host_update_finished",
+            Self::AppUpdateFailed => "app_update_failed",
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",

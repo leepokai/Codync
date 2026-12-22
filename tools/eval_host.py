@@ -59,6 +59,22 @@ class Host:
                 pass
         return rows
 
+    def settle(self, bots, wait=900, calm=10):
+        """Waits until none of `bots` (ids) works or waits for the user any more, in its chat, its threads or a talk with
+        another, for `calm` seconds on end: what one says starts the next one's turn a moment later."""
+        busy, last = ("working", "needsYou"), [time.time()]
+
+        def quiet():
+            rows = self.snapshot()
+            for row in (rows.get(bot, {}) for bot in bots):
+                at = [row.get("status"), (row.get("outside") or {}).get("status")]
+                at += [chat.get("status") for chat in row.get("groupChats") or []]
+                if any(status in busy for status in at):
+                    last[0] = time.time()
+            return time.time() - last[0] > calm
+
+        until(quiet, wait, "still at work", every=2)
+
 
 def until(done, wait, what, every=1):
     """Waits until `done()` is true, at most `wait` seconds."""

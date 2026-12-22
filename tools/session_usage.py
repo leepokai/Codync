@@ -83,7 +83,7 @@ def as_folder(path):
 
 
 def cost(call):
-    """The call's input in tokens of plain input, at list multipliers: 0.1 read from the cache, 1.25 written for five
-    minutes, 2 written for an hour."""
-    plain = call.total - call.read - call.write
-    return plain + 0.1 * call.read + 1.25 * (call.write - call.written_1h) + 2 * call.written_1h
+    """The call's input in tokens of plain input, at list multipliers: 0.1 read from the cache (0.05 on the 5.5 models),
+    1.25 written for five minutes, 2 written for an hour."""
+    plain, read = call.total - call.read - call.write, 0.05 if "-5-5" in call.model else 0.1
+    return plain + read * call.read + 1.25 * (call.write - call.written_1h) + 2 * call.written_1h

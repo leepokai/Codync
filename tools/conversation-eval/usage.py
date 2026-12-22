@@ -9,8 +9,8 @@ Run it on a disposable host whose output goes to a file, and keep that host for 
     CODYNC_HOME=/tmp/eval-home host/target/debug/codync-host serve --port 19555 > /tmp/eval-host.log
     tools/conversation-eval/usage.py measure --home /tmp/eval-home --quiet 70
     tools/conversation-eval/usage.py report --home /tmp/eval-home --log /tmp/eval-host.log
-`measure` takes the quiet minutes and about fifteen more. The minutes go into <home>/usage.json as it goes, so a run
-that was cut off goes on with `--resume`.
+`measure` takes the quiet minutes and about fifteen more. What it did goes into <home>/usage.json step by step, so a run
+that was cut off goes on where it was when started again.
 """
 import argparse
 import json
@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import session_usage  # noqa: E402
-from eval_host import Host, until  # noqa: E402
+from eval_host import Host  # noqa: E402
 
 WORDS = ("amber basin cedar delta ember fjord grove harbor inlet jetty kiln ledge meadow north orchard pier quarry ridge "
          "shore timber upland valley willow yard zenith bridge canal depot engine ferry gauge hatch iron joint kettle "
@@ -90,24 +90,11 @@ class Run:
         listed = ", ".join(f"{name} (bot:{bots[name]})" for name in names)
         self.host.send(bots[asker], f"With send_message, ask each of these bots this, word for word: \"{ASK}\" "
                                     f"The bots: {listed}. Then end your turn. When all have answered, tell me the answers.")
-        self.settled(names)
+        self.settled()
 
-    def settled(self, names, wait=900):
-        """Until nothing works any more, for ten seconds on end."""
-        time.sleep(5)
-        calm = [time.time()]
-
-        def quiet():
-            rows = self.host.snapshot().values()
-            if any(r.get("status") in ("working", "needsYou") for r in rows) or self.talking():
-                calm[0] = time.time()
-            return time.time() - calm[0] > 10
-
-        until(quiet, wait, f"still at work: {names}", every=2)
-
-    def talking(self):
-        rows = self.host.snapshot().values()
-        return any(chat.get("status") == "working" for r in rows for chat in r.get("groupChats") or [])
+    def settled(self):
+        """Until none of its bots works any more."""
+        self.host.settle(self.state["bots"].values())
 
 
 def measure(args):
@@ -127,7 +114,7 @@ def measure(args):
         for name in names:
             codex = name == "Cobalt"
             run.read(name, args.parts, args.tokens // (2 if codex else 1), pasted=codex)
-        run.settled(names)
+        run.settled()
     if run.mark("warm"):
         run.ask("Asker", names)
     if "claude" in backends and run.mark("thread"):
@@ -135,11 +122,11 @@ def measure(args):
         run.host.say(run.bot("Foreman", "claude"), (
             f"Hand this to a thread of yours with add_task: \"Read {folder}/part-1.md, part-2.md and part-3.md in full with "
             "your Read tool, one call each, then report the code word of each.\" End your turn after that."))
-        run.settled(["Foreman"])
+        run.settled()
         run.mark("ask the thread")
         run.host.say(run.state["bots"]["Foreman"], (
             "Ask that thread with send_message what the last line of part 3 says. Tell me once it answered."))
-        run.settled(["Foreman"])
+        run.settled()
     if run.mark("quiet"):
         run.save()
     rest = run.state["marks"]["quiet"] + args.quiet * 60 - time.time()
@@ -150,11 +137,11 @@ def measure(args):
     if "claude" in backends and run.mark("ask the thread, cold"):
         run.host.say(run.state["bots"]["Foreman"], (
             "Ask that thread with send_message what the first line of part 1 says. Tell me once it answered."))
-        run.settled(["Foreman"])
+        run.settled()
     if run.mark("own turn"):
         for name in names:
             run.host.say(run.state["bots"][name], "Reply with the word ok alone.")
-        run.settled(names)
+        run.settled()
     run.mark("done")
 
 

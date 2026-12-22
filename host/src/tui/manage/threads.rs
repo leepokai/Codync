@@ -1025,6 +1025,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_question_and_its_answer_in_one_capsule_open_at_the_question() {
+        let mut app = test_app();
+        let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Fix login", "kind": "group",
+            "members": ["a", "thread-1"], "conversation": {"level": "allow"}}})));
+        for (seq, (id, text)) in (1..).zip([("q", "Which branch?"), ("r", "dev.")]) {
+            let said = json!({"id": id, "botId": "c", "seq": seq, "kind": "agent", "turn": seq,
+                "data": {"text": text, "final": true}});
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": said})));
+        }
+        // The row of what it asks its own chat names no message there, the answer's names the question (`ask_chat`).
+        let asked = json!({"text": "Asked A",
+            "conversation": {"id": "c", "name": "A", "lead": "asked", "incoming": false, "status": "completed"}});
+        let answer = json!({"text": "dev.", "from": "host", "relay": true, "conversationAnchor": "q",
+            "conversation": {"id": "c", "name": "A", "incoming": true, "status": "completed"}});
+        for (seq, (id, kind, data)) in (1..).zip([("asked", "notice", asked), ("answer", "user", answer)]) {
+            let entry = json!({"id": id, "botId": "thread-1", "seq": seq, "rev": seq, "kind": kind, "turn": 1,
+                "createdAt": seq, "data": data});
+            app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": seq, "thread": "thread-1", "entry": entry})));
+        }
+        let own = app.bots["a"].work[0].clone();
+        app.open_thread("a", &own);
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        assert_eq!(sheet(&app).pick.as_deref(), Some("asked"), "one capsule, picked by its first message");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("q")));
+    }
+
+    #[tokio::test]
     async fn the_threads_cards_answer_in_the_thread_as_in_the_chat() {
         let mut app = test_app();
         let work = json!([{"id": "i", "title": "Fix login", "status": "needsYou", "thread": "thread-1", "talk": true}]);

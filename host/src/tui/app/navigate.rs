@@ -477,8 +477,9 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Bot, Msg, test_app};
-    use crossterm::event::{KeyCode, KeyEvent};
+    use super::super::{Bot, Click, Msg, test_app};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::{Terminal, backend::TestBackend};
     use serde_json::json;
 
     #[tokio::test]
@@ -628,6 +629,46 @@ mod tests {
         app.show_chat("c", Some("short".into()));
         app.on_key(KeyEvent::from(KeyCode::Char('o')));
         assert!(thread(&app), "nothing to unfold: the same key as before");
+    }
+
+    #[tokio::test]
+    async fn a_chats_capsule_opens_at_the_first_message_its_rows_name_by_key_and_by_click() {
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A"}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Fix login", "kind": "group",
+            "members": ["a", "thread-1"], "conversation": {"level": "allow"}}})));
+        // What the bot handed out names no message, what came of it names the report.
+        let handed = json!({"text": "Handed out Fix login", "conversation": {"id": "c", "name": "Fix login",
+            "lead": "handedOut", "incoming": false, "status": "completed"}});
+        let settled = json!({"text": "Settled with Fix login: Done.", "conversationAnchor": "report",
+            "conclusion": {"conversation": "c", "from": "Fix login", "text": "Done.", "level": "allow"}});
+        let said = |text: &str| json!({"text": text, "final": true});
+        for (chat, seq, id, kind, data) in [
+            ("c", 1, "report", "agent", said("Done.")),
+            ("c", 2, "later", "agent", said("And the tests pass.")),
+            ("a", 1, "handed", "notice", handed),
+            ("a", 2, "settled", "notice", settled),
+        ] {
+            let entry = json!({"id": id, "botId": chat, "seq": seq, "kind": kind, "turn": seq, "data": data});
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": entry})));
+        }
+        app.show_chat("a", None);
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("handed"), "one capsule, picked by its first message");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
+
+        app.show_chat("a", None);
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the chat");
+        let capsule = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Capsule(_))).expect("it").0;
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: capsule.x,
+            row: capsule.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")), "a click too");
     }
 
     #[tokio::test]

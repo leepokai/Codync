@@ -57,7 +57,7 @@ struct ConversationCapsuleRow: View {
             Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text).layoutPriority(1)
             if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])).layoutPriority(2) }
             if let app = capsule.app { Text(verbatim: "· \(app)").layoutPriority(2) }
-            if let topic = capsule.topic { Text(verbatim: "· \(topic)").foregroundStyle(Palette.text) }
+            if let topic = capsule.topic { shrinkingAway(topic) }
             HStack(spacing: 6) {
                 if capsule.working {
                     ThinkingOrb(size: 13, color: Palette.secondary).accessibilityElement().accessibilityLabel(L10n.tr("Working"))
@@ -81,6 +81,16 @@ struct ConversationCapsuleRow: View {
         .padding(.vertical, 7)
         .background(Palette.field, in: .capsule)
         .contentShape(.capsule)
+    }
+
+    /// Cut short, but gone rather than cut to the dot before it: a text alone never gets narrower than that.
+    private func shrinkingAway(_ topic: String) -> some View {
+        let words = Text(verbatim: "· \(topic)").foregroundStyle(Palette.text)
+        return ViewThatFits(in: .horizontal) {
+            words
+            words.frame(minWidth: 0, idealWidth: 30, maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 0, height: 0).accessibilityElement().accessibilityLabel(topic)
+        }
     }
 
     private func chevron(_ name: String) -> some View {

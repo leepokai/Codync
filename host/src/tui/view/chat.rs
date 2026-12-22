@@ -45,16 +45,17 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     };
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
-    // A conversation is named by its two sides already: only what it is held to follows, so they get the rest.
-    let held =
-        b.level.as_deref().and_then(held_word).filter(|_| b.conversation).map(|level| format!(" {} ", tr(level)));
-    let held_width = held.as_deref().map_or(0, |level| u(w(level)) + 2);
+    // What a conversation is held to; no other chat has a level.
+    let held = b.level.as_deref().and_then(held_word);
+    // It is named by its two sides already: only that level follows, so they get the rest.
+    let held_label = held.map(|level| format!(" {} ", tr(level)));
+    let held_width = held_label.as_deref().map_or(0, |label| u(w(label)) + 2);
     let name_room = if b.conversation { sx.saturating_sub(x + 5 + held_width) } else { r.width / 3 };
     x = put(buf, x + 3, r.y, name_room, &title(app, &b, usize::from(name_room)), t.bold) + 2;
     let room = sx.saturating_sub(x + 2);
     if b.conversation {
-        if let Some(level) = held {
-            put(buf, x, r.y, room, &level, t.chip());
+        if let Some(label) = held_label {
+            put(buf, x, r.y, room, &label, t.chip());
         }
     } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
@@ -115,7 +116,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let rule = if typing { t.text } else { t.line };
     hline(buf, r.x, box_top, r.width, rule);
     // Held below Allow, what the user types in a conversation is held too; the bot's own chat never is.
-    if let Some(level) = b.level.as_deref().and_then(held_word).filter(|_| b.conversation) {
+    if let Some(level) = held {
         let held = l10n::fill(&tr("You type at {level} here too"), &[("level", &tr(level))]);
         put(buf, r.x + 2, box_top, r.width.saturating_sub(4), &format!(" {held} · p {} ", tr("Private chat")), t.dim);
     }

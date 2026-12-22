@@ -16,6 +16,7 @@ use super::roster::plain;
 use super::style::{bot_color, spin, theme};
 use super::time::clock;
 use super::usage::when_future;
+use crate::chat::team::conclusion::timeline::{FOLD_CHARS, FOLD_LINES};
 
 #[derive(Default)]
 pub(super) struct Built {
@@ -319,13 +320,14 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                     message_text(out, e, width);
                 }
             } else {
-                let open = e.data["foldable"] != true || app.unfolded.contains(&e.id);
+                let folds = e.data["foldable"] == true;
+                let open = !folds || app.unfolded.contains(&e.id);
                 if open {
                     message_text(out, e, width);
                 } else {
                     out.lines.extend(md::render(&start_of(e.text()), width, 1));
                 }
-                if let Some(key) = fold_key(app, e, open).filter(|_| e.data["foldable"] == true) {
+                if folds && let Some(key) = fold_key(app, e, open) {
                     notice_line(out, key, width);
                 }
             }
@@ -536,10 +538,10 @@ fn call_lines(app: &App, b: &Bot, line: &Entry) -> Vec<String> {
     said.into_iter().map(|(_, text)| text).collect()
 }
 
-/// What a long text shows while it is folded: its first six lines, or 600 characters.
+/// What a long text shows while it is folded: as much of it as one that doesn't fold may have.
 pub(super) fn start_of(text: &str) -> String {
-    let lines = text.lines().take(6).collect::<Vec<_>>().join("\n");
-    match lines.char_indices().nth(600) {
+    let lines = text.lines().take(FOLD_LINES).collect::<Vec<_>>().join("\n");
+    match lines.char_indices().nth(FOLD_CHARS) {
         Some((cut, _)) => format!("{}…", &lines[..cut]),
         None => lines,
     }

@@ -541,9 +541,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_settled_capsule_opens_at_its_conclusion_with_that_card_whole() {
-        use super::super::{Click, Hits};
-        use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
-        use ratatui::layout::Rect;
         let mut app = test_app();
         settled(&mut app, true);
         app.step_pick(-1);
@@ -561,13 +558,6 @@ mod tests {
         assert_eq!(opened(&app).2, (true, true));
         app.on_key(KeyEvent::from(KeyCode::Char('o')));
         assert_eq!(opened(&app).2, (false, false));
-
-        // A click does the same as the key.
-        app.show_chat("a", None);
-        app.hits = Hits { clicks: vec![(Rect::new(0, 0, 9, 1), Click::Capsule("asked".into()))], ..Hits::default() };
-        let kind = MouseEventKind::Down(MouseButton::Left);
-        app.on_mouse(MouseEvent { kind, column: 3, row: 0, modifiers: KeyModifiers::NONE });
-        assert_eq!(opened(&app), there);
     }
 
     #[tokio::test]
@@ -658,7 +648,9 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
 
+        // A click on it as drawn does the same as the key.
         app.show_chat("a", None);
+        app.open_cards.clear();
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
         terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the chat");
         let capsule = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Capsule(_))).expect("it").0;
@@ -668,7 +660,8 @@ mod tests {
             row: capsule.y,
             modifiers: KeyModifiers::NONE,
         });
-        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")), "a click too");
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
+        assert!(app.open_cards.contains("report"), "with its card whole");
     }
 
     #[tokio::test]

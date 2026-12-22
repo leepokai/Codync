@@ -89,6 +89,7 @@
   align-items: center;
   gap: 5px;
   padding: 0 0 0 9px;
+  border-radius: inherit;
   font-size: var(--text-body);
   white-space: nowrap;
 }
@@ -291,6 +292,7 @@
 }
 .details-tab .value-row:has(.detail-note) > :first-child {
   flex: 1 1 100%;
+  max-width: none;
 }
 
 /* The settings form scrolls with the panel, not on its own. */

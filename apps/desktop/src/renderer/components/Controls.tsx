@@ -143,7 +143,8 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. Base UI `Tabs` (← and → move between
- * them); its indicator is the capsule, following the chosen label since the labels are not the same width. */
+ * them, Enter or Space picks: a value on the way would be saved, and could clear what the last one held); its
+ * indicator is the capsule, following the chosen label since the labels are not the same width. */
 export function SegmentedChoice<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
@@ -160,12 +161,12 @@ export function SegmentedChoice<T extends string>({ selection, options, onChange
   )
 }
 
-/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule. */
+/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule; ← and → show the page beside it. */
 export function TabChoice<T extends string>({ label, selection, options, onChange }: { label: string; selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
     <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
-      <BaseTabs.List className="tab-choice" aria-label={tr(label)}>
+      <BaseTabs.List activateOnFocus className="tab-choice" aria-label={tr(label)}>
         {options.map((o) => (
           <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option">
             {tr(o.label)}
@@ -285,26 +286,29 @@ export function Hairline({ className, style }: { className?: string; style?: CSS
   return <Separator className={`hairline ${className ? ` ${className}` : ''}`} style={style} />
 }
 
-/** A row's title with an optional note under it (rows, fields and switches share it). */
-export function RowLabel({ label, detail, labelId, detailId, grow = false }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean }) {
+/** A row's title with an optional note under it (rows, fields and switches share it). `shrink` off keeps the title's
+ * words whole beside a long value. */
+export function RowLabel({ label, detail, labelId, detailId, grow = false, shrink = true }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean; shrink?: boolean }) {
   const tr = useTr()
   const heading = typeof label === 'string' ? tr(label) : label
   const note = detail ? tr(detail) : detail
   return (
-    <VStack as="span" gap={3} grow={grow} shrink>
+    <VStack as="span" gap={3} grow={grow} shrink={shrink}>
       <Text id={labelId} tone="text">{heading}</Text>
       {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
     </VStack>
   )
 }
 
-/** Label on the left, value on the right: the replacement for `LabeledContent`. */
-export function ValueRow({ label, detail, children }: { label: string; detail?: string | null; children?: ReactNode }) {
+/** Label on the left, value on the right: the replacement for `LabeledContent`. Text goes in `value`, where a long one
+ * wraps beside the label (or ends in an ellipsis, `truncate`); controls go in `children`, after the text if any. */
+export function ValueRow({ label, detail, value, truncate = false, children }: { label: string; detail?: string | null; value?: string; truncate?: boolean; children?: ReactNode }) {
+  const text = value === undefined ? null : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>
   return (
-    <div className="value-row">
-      <RowLabel label={label} detail={detail} />
+    <div className={`value-row${truncate ? ' truncated' : ''}`}>
+      <RowLabel label={label} detail={detail} shrink={false} />
       <Spacer min={12} />
-      <HStack as="span" className="value-row-value">{children}</HStack>
+      {text && !children ? text : <HStack as="span" shrink={text !== null} className="value-row-value">{text}{children}</HStack>}
     </div>
   )
 }

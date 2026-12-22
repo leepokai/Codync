@@ -147,8 +147,8 @@ data class NetworkInfo(
     private fun agentName(computer: String, agent: String): String =
         computers.firstOrNull { it.name.equals(computer, ignoreCase = true) }?.agents?.firstOrNull { it.id == agent }?.name ?: agent
 
-    private companion object {
-        const val ANY = "*"
+    companion object {
+        private const val ANY = "*"
     }
 }
 

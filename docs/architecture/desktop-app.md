@@ -6,6 +6,10 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On the desktop, an earlier page keeps the row the reader was at in place, with up to 40 older rows above it
+(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it); a page that
+took the row away entirely falls back to the newest 40 rows and goes to Error tracking (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the
+row's kind as its value).
 
 ## Why
 
@@ -104,6 +108,11 @@ The TUI connects to one host at a time, so it keeps its single roster.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.
 - **Host**: the Mac app bundles `codync-host` in `Contents/Resources`; Linux uses the installed
   host (an AppImage's mount path changes on every launch, so a service can't point into it).
+- **Linux launcher**: `install.sh --app` writes `codync.desktop` (`Icon=codync`, the hicolor icons
+  copied out of the AppImage with `--appimage-extract`, which needs no FUSE) and deletes the
+  `com.pokai.Codync.desktop` older installs wrote. GNOME ties the window to the entry named after
+  its Wayland app ID, which Electron takes from the app's name since `package.json` has no
+  `desktopName`; another name shows Codync twice in the Dock (`tools/install-sh-test.mjs` checks both).
 - **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development.md#windows-signing)) bundles
   `codync-host.exe` and `codync-hostw.exe` in `resources/`. `codync-host install` writes the
   per-user Run key (`HKCU\…\Run\CodyncHost`), which starts `codync-hostw.exe` at sign-in: a

@@ -50,9 +50,9 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
     await asker(page, second).click({ timeout: 30_000 })
     await expect(shownTab(page)).toHaveText(second)
     await onPage(page, 'Bots')
-    const open = await tabs(page)
-    expect(open).toHaveLength(6)
-    expect([open[0], open[1], open[3], open[5]]).toEqual(['Details', 'Memory', first, second])
+    // Both conversations settle on the way, and the tab of a settled one says what it was about (`work_agent.py`: Review).
+    const open = ['Details', 'Memory', 'Review', first, 'Review', second]
+    await expect.poll(() => tabs(page)).toEqual(open)
     await page.screenshot({ path: test.info().outputPath('deep.png') })
 
     // One that is open is shown, not opened twice.

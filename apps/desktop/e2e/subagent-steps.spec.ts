@@ -27,12 +27,7 @@ test('a subagent’s steps sit under its launch, which says what it cost', async
     await expect(live).toContainText('general-purpose · 42.3k tokens · 6 s')
     await expect(live).toContainText('Explore · in background')
     await expect(live.locator('.step-nested')).toHaveText(['ls -la', 'pwd'])
-    const order = await live.evaluate((el) => {
-      const titles = ['Count files', 'ls -la', 'Print working directory', 'pwd', 'Read notes.md']
-      const text = el.textContent ?? ''
-      return titles.map((t) => [t, text.indexOf(t)] as const).sort((a, b) => a[1] - b[1]).map(([t]) => t)
-    })
-    expect(order).toEqual(['Count files', 'ls -la', 'Print working directory', 'pwd', 'Read notes.md'])
+    await expect(live).toContainText(/Count files.*ls -la.*Print working directory.*pwd.*Read notes\.md/s)
     // Handing its report back is the subagent's plumbing, not a step.
     await expect(live).not.toContainText('SubagentHandback')
     await page.screenshot({ path: test.info().outputPath('working-steps.png') })

@@ -170,7 +170,7 @@ and keep the file camp's real requirement: no hidden state.
 | Pattern | Seen in | For Codync |
 |---|---|---|
 | Harness auto-compacts at a threshold | Claude Code (at the model limit, about 967k on 1M models), Codex | The default (Auto), and the safety net |
-| Idle compaction inside the harness | Claude Code 2.1.299+: interactive terminal only, flag-gated off by default | Never active in bot sessions, so the host's idle compaction is the only one |
+| Idle compaction inside the harness | Claude Code 2.1.299+: interactive terminal only, flag-gated off by default | Never active in bot sessions. Hermes can compact an idle chat by itself (read in its source): the host [hears it](../features/context-and-memory.md#a-compaction-at-rest) and doesn't compact the chat again |
 | Summary written while idle, swapped in on return | Claude Code's flag-gated `compact_on_return` mode; its "resume from summary" offer after over 1 hour idle and over 100k tokens | Precedent for host idle compaction and rollover |
 | Host-timed compaction | No product feature found | **Adopted**: at the end of a turn when a bot picks Early, Near the limit or a size; left idle while *Compact while idle* is on, Auto included, before the cache expires or at the user's own time |
 | Handoff to a fresh session | Amp Handoff, an editable draft; Amp calls compaction "lossy" and warns about "stacking summary on top of summary" | **Adopted** as rollover |
@@ -490,9 +490,9 @@ setting changes, and the idle and cold rollovers as usual. Agents that report no
 setting. Checked against each agent's source on 2026-12-08.
 
 Decisions follow the setting in force when they act. A queued compaction runs only if it's still due then (another
-turn may have gone first, or the user changed the setting). When the setting changes, a handoff card it no longer
-calls for is withdrawn (shown as kept, without counting as the user turning the rollover down) and the old
-conversation goes on.
+turn may have gone first, or the user changed the setting). When the setting changes, or *Compact while idle*'s switch,
+time or size, a handoff card no longer called for is withdrawn (shown as kept, without counting as the user turning the
+rollover down) and the old conversation goes on.
 
 Claude Code's own `idleCompaction` never runs in SDK sessions, so Codync compacts the idle chat itself, through
 Claude Code's `/compact`, and always turns Claude Code's off in the session `settings`; a value the user set in their

@@ -45,7 +45,8 @@ size × read + 8K × output + 50K × write ≤ size × write
 8K is a long summary. 50K is what is left after one (the agent's own opening and the summary: Codex goes on with
 about 30K, Claude Code with about 70K). Below 100K a chat is quick and cheap to read again whatever the prices, so
 that is the least. For example, GPT-5.5 reads at 0.1×, writes at 1× and answers at 6× its input price:
-`110K × 0.1 + 48K + 50K = 109K`, just under the 110K of writing it again, so its size is 110K.
+`110K × 0.1 + 48K + 50K = 109K`, just under the 110K of writing it again, so its size is 110K. Where no price is known,
+or nothing says whose cache it is, the size is 100K.
 
 ### Held against real use
 
@@ -90,7 +91,9 @@ a week, how many summaries it takes, and how many of those for a chat nobody cam
 `agents`: what each agent with a route asks for by itself (`asks`: a longer time, no cache), which is why its routes
 lead where they do. `signIns` is there where the sign-in decides the cache: the environment variables that have the
 agent sign in other than on its provider's own plan, in the order it goes by, each with the `access` it leads to.
-Codync looks only at whether one is set, never at a key. An agent that gets the same cache either way (Codex) has none.
+Codync looks only at whether one is set, never at a key, so one set to turn a cloud off (`CLAUDE_CODE_USE_BEDROCK=0`)
+counts as that cloud until the chat's own turns say otherwise. An agent that gets the same cache either way (Codex) has
+none.
 
 The tests in `prompt_caches.rs` hold the file to this: every field spelled right, every entry with a source and a
 date, `null` where nothing is stated, a time and a size worked out for every cache, no route that hides another, none

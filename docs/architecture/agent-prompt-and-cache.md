@@ -186,9 +186,10 @@ reads ~10k from the cache; the restarted session writes ~3k of tools and instruc
 the two warm patches that waited (a connector, a profile change) are in the new opening instead of trailing in the
 history.
 
-The one compaction Codync can't make a rebase is the agent's own automatic one **mid-turn at its context limit**: it
-happens inside the agent, which can't be restarted mid-turn. Codync sends the warm patches again after it, as today,
-and once the turn ends the normal condition applies.
+The compactions Codync can't make a rebase are the agent's own: the automatic one **mid-turn at its context limit**,
+inside an agent that can't be restarted mid-turn, and one an agent runs by itself between turns
+([section 8](#8-idle-compaction-is-the-rebase)). Codync sends the warm patches again after either, and then the normal
+condition applies.
 
 **Why one sequence for all:** a per-agent menu of routes (reopen losslessly here, rebuild there, skip the restart when
 nothing changed) is more code, more tests and more ways to be wrong, for a saving only on the rare session where
@@ -197,22 +198,23 @@ nothing changed. The compaction is lossy, but every agent has one (or the carry)
 ## 7. When the rebase runs: one condition
 
 There is no separate idle rebase and cold fallback: **one condition, checked whenever its inputs change** (a turn
-ends, background work ends, a thread ends, a warm patch is added, the host or computer wakes, a message arrives, the
-idle tick passes `warm_for`). The rebase runs at the first moment all three hold, and before that message's turn when
-a message is what made it hold:
+ends, background work ends, a thread ends, a warm patch is added, the host or computer wakes, a message arrives,
+another turn is about to begin in the chat, the idle tick passes `warm_for` or the user's own time). The rebase runs at
+the first moment all three hold, and before the turn when a message or another turn is what made it hold:
 
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
-   none of the bot's threads working, no agent taken over from the last host still to replace. Held, it is reported
-   once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent doesn't hold it: it is started for it.
+   none of the bot's threads working, no agent taken over from the last host still to replace, no compaction the agent
+   runs by itself. Held, it is reported once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent
+   doesn't hold it: it is started for it.
 2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size
    ([section 8](#8-idle-compaction-is-the-rebase)).
 3. **Its time has come**, each by its own clock:
    - *a warm patch*: the cache about to expire or already cold: past `warm_for` minus five minutes when `warm_for` is
      at least 30 minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl));
    - *the size*: the user's own *Idle time*, else the recommended one: the same five minutes before the cache expires,
-     and for a cache that goes sooner than 30 minutes, once it is cold and a turn is about to begin in the chat.
-     *Why not earlier:* it expires before compacting ahead would pay off, and once it's cold a summary saves nothing
-     until someone needs the chat again.
+     and for a cache not sure to last 30 minutes (a five-minute one, or one with only its longest life known), once it
+     is cold and a turn is about to begin in the chat. *Why not earlier:* a short one expires before compacting ahead
+     would pay off, and once it's cold a summary saves nothing until someone needs the chat again.
 
 **Why one condition covers every case:**
 
@@ -263,9 +265,10 @@ moment costs).
   or servers, and it would compact a session Codync is about to rebase (twice the cost, two summaries deep). Claude
   Code's never runs under Codync's `-p` stream-json anyway (its idle timer needs an attended session, read from the
   2.1.337 binary); OpenCode had an experimental one up to 2.6.6, which Codync keeps off for its process.
-- **An agent that compacts an idle chat all the same is heard.** Hermes does, with no setting against it. Its report,
-  or a context that is suddenly less than half as large, is taken with no turn running too: the chat shows its notice,
-  the new size is saved, and Codync's own compaction holds off, so the chat is compacted once.
+- **An agent that compacts an idle chat all the same is heard.** Hermes can, with no setting against it (read in its
+  source, not yet seen in a run). Its report, or a context that is suddenly less than half as large, is taken with no
+  turn running too: the compaction and the new size are recorded, and Codync's own holds off, so the chat is compacted
+  once ([details](../features/context-and-memory.md#a-compaction-at-rest)).
 - **The user's own agent config wins**: a value the user set for the agent's own idle compaction is the switch's
   value, shown read-only as "From your agent's settings".
 - **Keep-warm pings, off by default.** Some agents (pi, oh-my-pi, Hermes, Devin, Droid) can ping the provider while

@@ -83,8 +83,8 @@ when one condition holds. One check, one code path.
      [idle-compaction size](#compact-while-idle);
    - its time has come. A warm patch's is by the cache: about to expire or already gone, past `warm_for` minus five
      minutes, or past `cold_after` ([live TTL](#live-ttl)). The size's is the user's own idle time, else the
-     recommended one: the same moment before the cache expires, or, for a cache that goes sooner than 30 minutes, the
-     first turn to begin in the chat once it is gone.
+     recommended one: the same moment before the cache expires, or, for a cache not sure to last 30 minutes, the first
+     turn to begin in the chat once it is gone.
 
    The host checks it whenever its inputs change: a turn ends, background work ends, a thread ends, a warm patch is
    added, the host or the computer wakes, a message arrives, another turn is about to begin in the chat, and on the
@@ -127,7 +127,7 @@ already lost another way also counts as cold: a model switch, fast mode on or of
 
 ### At rest
 
-The existing hold set, nothing new:
+The existing hold set, and a compaction of the agent's own:
 
 - the bot's `at_rest()` (minus the turn a message is about to start): no other turn running, nothing queued
   ahead of it, no open approval or question, no group or workflow turn active, no cancel pending;
@@ -139,7 +139,8 @@ The existing hold set, nothing new:
   until it starts again;
 - none of the bot's threads working (`work` tasks in `working` or `needsYou`). Their sessions
   are their own; a rebuilt chat would describe them anew while they still report into the old picture.
-- no adopted agent waiting to be replaced while it holds work (`restart_when_free`).
+- no adopted agent waiting to be replaced while it holds work (`restart_when_free`);
+- no compaction the agent began by itself with no turn running (`agent_compacts`; waited for ten minutes at most).
 
 What a rebase resets, per session (`context::rebase`, a per-session form of `invalidate`):
 
@@ -219,10 +220,10 @@ Compaction and rebase are one operation (2026-12-20). Every compaction Codync tr
 - the idle one, by [the rule](#the-rule).
 
 *Cost*: the extra over a plain compaction is writing tools and system once more (a few thousand tokens), small next
-to the compaction itself, and it folds every pending warm patch. The one compaction Codync can't make a rebase is the
-agent's own automatic one mid-turn at its context limit: it happens inside the agent, which can't be restarted
-mid-turn. After that turn ends, the normal [condition](#the-rule) applies; the warm patches are sent again after it
-as today, and they wait to be folded in.
+to the compaction itself, and it folds every pending warm patch. The compactions Codync can't make a rebase are the
+agent's own: the automatic one mid-turn at its context limit, inside an agent that can't be restarted mid-turn, and
+one it runs by itself [between turns](../features/context-and-memory.md#a-compaction-at-rest). After either, the normal
+[condition](#the-rule) applies; the warm patches are sent again, and they wait to be folded in.
 
 ### The sequence
 

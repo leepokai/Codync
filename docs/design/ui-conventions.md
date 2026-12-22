@@ -307,8 +307,11 @@ A dialog that asks for text (a name, a custom size) is the one custom card left:
 centered card with the field, then one row of filled capsules, Cancel first (equal
 when every label fits its share, else each at its own width plus an equal part of the
 rest), stacked full width (the actions on top, Cancel last) only when the labels don't
-fit side by side. Its type takes a field, so a confirmation can't use it. The desktop
-app and the terminal UI keep their own dialogs.
+fit side by side. Its type takes a field, so a confirmation can't use it. On iOS each
+button keeps one `id` while the dialog is open (its title, unless that changes or
+another button has the same): the screen behind builds the buttons again on every
+render, and one with a new `id` loses the tap on it. The desktop app and the terminal
+UI keep their own dialogs.
 
 ## Appearance preference
 

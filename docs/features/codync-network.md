@@ -476,7 +476,8 @@ words there and the turns its agent starts by itself after background work alike
 the side session's next turn; nothing about the level is stored, so a restart reads the rules again. A rule that can't
 be read (a network left, a row an older host kept without the sender's name) holds as `ask`, and so does `deny` for an
 answer that gets past it. The bot's private chat is never held: an answer below `allow` to what the chat asked goes to
-the bot's side session in that conversation, never into the chat (`team::send_reply`), and the line the chat gets about
+the bot's side session in that conversation (`team::send_reply`), and the chat gets that session's conclusion, or, when
+it submitted none, the answer framed as one. The line the chat gets about
 a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
 opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
 computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at

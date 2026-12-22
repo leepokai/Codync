@@ -543,7 +543,8 @@ impl Actor {
                     self.turn_carried = Some(hold);
                     self.own_row = replies.iter().any(crate::chat::team::BotReply::is_from_here);
                     self.reply_hops = replies.iter().map(crate::chat::team::BotReply::hops).max();
-                    let prompt = crate::chat::team::reply_prompt(&replies, hold.access());
+                    let prompt =
+                        crate::chat::team::reply_prompt(&replies, hold.access(), crate::chat::team::Reads::Chat);
                     let result = self.start_turn(main.clone(), &[], &prompt, false, done_tx).await;
                     let started = result.is_ok();
                     if let Err(e) = result {
@@ -801,7 +802,7 @@ impl Actor {
     /// instead, which then stays as it is ([`work::finished`]).
     pub(super) fn turn_over(&mut self, outcome: Outcome) -> bool {
         self.hub.mark_turn_ended(&self.cfg.id);
-        if self.cfg.is_thread() {
+        let goes_on = if self.cfg.is_thread() {
             let goes_on = work::finished(&self.hub, &self.cfg, outcome);
             if !goes_on {
                 // Its task's next round begins from what runs then.
@@ -811,7 +812,9 @@ impl Actor {
         } else {
             work::turn_over(&self.hub, &self.cfg.id, matches!(outcome, Outcome::Stopped));
             false
-        }
+        };
+        crate::chat::team::conclusion::look_again(&self.hub);
+        goes_on
     }
 
     /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
@@ -855,7 +858,16 @@ impl Actor {
             crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
-            let report = turn.asked.kind == TurnKind::Report;
+            // Its home waits for these words: a task's report, or the answer to what its chat asked.
+            let report = match turn.asked.kind {
+                TurnKind::Report => true,
+                TurnKind::Reply => turn
+                    .asked
+                    .delivers
+                    .as_deref()
+                    .is_some_and(|entry| crate::chat::team::conversation::asked_by_chat(&self.hub, entry)),
+                _ => false,
+            };
             let draft = result
                 .is_ok()
                 .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))

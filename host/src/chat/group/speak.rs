@@ -140,7 +140,6 @@ pub fn question(
 /// Queues `speak` in `group`'s room, starting its turn when none runs.
 fn place(hub: &Hub, group: &str, speak: Speak) {
     let lane = Lane::main(group);
-    team::conclusion::goes_on(hub, &speak.member, group);
     let Some(turn) = hub.groups.speak(&lane, speak) else { return };
     if let Some(hub) = hub.me() {
         super::spawn(&hub, group.to_owned(), lane, turn);
@@ -230,10 +229,10 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             asked
         }),
         Why::Reply(reply) => {
-            let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
+            let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access(), team::Reads::Side);
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
             asked.hold = reply.hold().of_answer();
-            asked.fallback = Some(reply.original().to_owned());
+            asked.fallback = Some(reply.words());
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }

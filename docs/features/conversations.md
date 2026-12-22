@@ -292,7 +292,8 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
 
 - **When it settles.** The host watches state, it imposes no step on the agents: a conversation settles when no
   request in it is open, no side session's turn runs and no card waits. A later message reopens it; it settles again
-  and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation. When the user writes directly
+  and hands on a new conclusion. A delegated task's report settles the (bot, thread) conversation, though the thread may
+  already work on its next task. When the user writes directly
   to an ended task, the answer stays in its thread. It creates no report or fallback conclusion. A new
   `send_message` with `intent:"resume"` from the bot delegates again.
 - **Who writes it.** A side calls `report_conclusion` with private `text` and an optional short public `topic`.
@@ -301,9 +302,17 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
   a closed turn or an arbitrary recipient is refused. Submitting does not send a message, start a turn or
   declare settlement. The host retains the completed side while it waits for its peer and uses its turn's
   level or the current level, whichever is stricter.
+- **Nothing submitted is lost.** What a side submitted waits in the store until its home has it. When the side gets
+  another turn first (its thread asks again, or reports), both go home as one conclusion, in the order they were
+  submitted and at the stricter level. When no turn will take it along (its thread was stopped, the host restarted),
+  it goes home by itself. It goes once: the row it waits in goes in the transaction that queues it for its home.
+  Two limits: a turn that fails or is stopped takes what it submitted with it, and an answer below Allow that a side
+  session was reading when the host stopped is not sent again, unless the next host goes on with that turn.
 - **Missing submission.** Keep ordinary messages as messages. A successful report turn or finished-task
   query can still return the original task report or answer to the coordinator once, at its source level,
-  without inventing a private card. Do not run another turn to get a summary. Direct thread input stays local.
+  without inventing a private card. So does the answer to what a bot's own chat asked another bot below Allow, which a
+  side session reads: the chat gets it as it came, as at Allow. Do not run another turn to get a summary. Direct
+  thread input stays local.
 - **What its home gets.** At Allow: the conclusion **wakes** the home session, a turn of its own, as a task's report
   wakes the chat today (`Cmd::TaskReport`): an idle coordinator that handed out a task hears it finished and goes on
   with the next step without the user. A working home reads it at its next step (as `send_message` to `thread:<taskId>` words arrive today).
@@ -469,7 +478,8 @@ Feature use only, never content; the fields are in [analytics events](../referen
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops
 them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`, `conversation_opened`, `chat_asked` and
 `chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn of a bot's chat started held) and
-`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home).
+`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home). `conversation_settled.submissions`
+adds up to about as many as the accepted `conclusion_submitted`: a gap means submissions that never came home.
 
 ## Compatibility
 
@@ -488,7 +498,10 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 - **A report no conversation takes** (it couldn't be opened, the bot left the group, its side session failed or said
   nothing) is a
   conclusion of its own (`conclusion::report_home`), at the level the report's turn was held to.
-- **A reply a conversation couldn't take** goes to the bot's own chat only when nothing holds it (`speak::reply_home`).
+- **What a side has waiting is one row** (`conversation.ready.<side>`, `conclusion::Said`), which each of its turns adds
+  to. `conclusion::look_again` settles what no turn's end will: at host start and when a thread's turn is over.
+- **A reply a conversation couldn't take** goes to the bot's own chat: at Allow as the reply itself, below it as a
+  conclusion of its own at the reply's level (`team::reply_home`, `conclusion::answer_home`).
 - **An ordinary deliverable conclusion for a thread that has ended** is dropped and counted (`conclusion_lost`, `home_ended`): in the bot's
   chat it could start a turn that answers into a conversation already settled.
 - **One check for the rounds**, on the receiving bot (`team::limit::rounds`).

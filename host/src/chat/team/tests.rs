@@ -1001,6 +1001,73 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
     f.shutdown().await;
 }
 
+/// A thread goes on to its next task before its first report was read: that one comes home all the same, without
+/// waiting for the second, and each comes once.
+#[tokio::test]
+async fn a_report_comes_home_though_its_thread_works_on() {
+    use crate::chat::work::{FromGroup, Report};
+    let f = Fixture::new();
+    working_threads(&f, &[("thread-u", None)]);
+    let talk = conversation::handed(&f.hub, "a", "thread-u", "one").unwrap();
+    let from = FromGroup { id: talk.id, name: talk.name };
+    let reports = |task: &str, text: &str| {
+        let report = Report {
+            task: task.into(),
+            title: task.into(),
+            outcome: Ok(text.into()),
+            hops: 0,
+            worktree: None,
+            told: Vec::new(),
+            level: None,
+        };
+        crate::chat::group::speak::report(&f.hub, "a", &from, report);
+    };
+    let second = |status: &str| {
+        let task = |id: &str, status: &str, order: i64| {
+            json!({"id": id, "title": id, "brief": "x", "status": status, "order": order, "createdAt": 0,
+                "startedAt": 1, "thread": "thread-u"})
+        };
+        f.hub.store.kv_set("work.a", &json!([task("one", "done", 1), task("two", status, 2)]).to_string()).unwrap();
+    };
+    second("working");
+    reports("one", "SPEAK_SILENT FIRST");
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("FIRST"))).await;
+    second("done");
+    reports("two", "SPEAK_SILENT SECOND");
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SECOND"))).await;
+    let heard = f.conclusions_of("a");
+    assert_eq!(heard.iter().filter(|p| p.contains("FIRST")).count(), 1, "{heard:?}");
+    f.shutdown().await;
+}
+
+/// A side submits its conclusion while its peer's next request already waits for it: that one's turn doesn't take its
+/// place. It comes home once, by the end of that turn or, when the host stops first, by the next host's start.
+#[tokio::test]
+async fn a_submission_outlives_the_sides_next_turn_and_a_restart() {
+    for restarts in [false, true] {
+        let f = Fixture::new();
+        let first = f.message("BLOCK one").unwrap();
+        f.until(|| f.prompts().len() == 1).await;
+        let second = f.message("PERMISSION two").unwrap();
+        f.submit(&f.conversation(&first), "b").await;
+        std::fs::write(f.dir.join("b/release"), "").unwrap();
+        // The second's turn waits on its card.
+        f.until(|| f.ended(&first, "completed") && f.prompts().len() == 2).await;
+        assert_eq!(f.conclusions_of("b"), Vec::<String>::new(), "the conversation goes on");
+        let f = if restarts {
+            f.restart().await
+        } else {
+            f.allow(&second).await;
+            f
+        };
+        f.until(|| f.conclusions_of("b").iter().any(|p| p.contains("Private result"))).await;
+        f.until(|| f.idle("b") && f.ended(&second, if restarts { "failed" } else { "completed" })).await;
+        let heard = f.conclusions_of("b");
+        assert_eq!(heard.iter().filter(|p| p.contains("Private result")).count(), 1, "restarts: {restarts}, {heard:?}");
+        f.shutdown().await;
+    }
+}
+
 /// The user's row from Y's app to X's holds what comes back to X's thread, and at Deny closes it: X's thread hears only
 /// that no answer comes, also when the row changed after it asked, or a restart hands the answer on.
 #[tokio::test]
@@ -1111,14 +1178,14 @@ async fn a_reply_is_kept_until_the_turn_that_reads_it_starts() {
     f.shutdown().await;
 }
 
-/// Stop drops a reply still waiting behind its conversation's turn: the sender's own chat hears it, unless the reply is
-/// held, as it came or by a row lowered while it waited. That chat is never held, and the conversation shows the reply.
+/// Stop drops a reply still waiting behind its conversation's turn: the sender's own chat hears it. One that is held,
+/// as it came or by a row lowered while it waited, comes framed as the other side's words, since that chat is never held.
 #[tokio::test]
-async fn stopping_the_conversation_sends_a_waiting_reply_home_unless_it_is_held() {
-    for (came, row, home) in [
-        (Access::Allow, access::Level::Allow, true),
-        (Access::Ask, access::Level::Allow, false),
-        (Access::Allow, access::Level::Ask, false),
+async fn stopping_the_conversation_sends_a_waiting_reply_home_framed_when_it_is_held() {
+    for (came, row, held) in [
+        (Access::Allow, access::Level::Allow, false),
+        (Access::Ask, access::Level::Allow, true),
+        (Access::Allow, access::Level::Ask, true),
     ] {
         let f = Fixture::new();
         f.careful("a");
@@ -1136,9 +1203,13 @@ async fn stopping_the_conversation_sends_a_waiting_reply_home_unless_it_is_held(
         f.stop(&receipt);
         std::fs::write(f.dir.join("a").join("release"), "").unwrap();
         f.until(|| f.hub.store.kv_get(&relaying_key(&notice.id)).is_none()).await;
-        f.until(|| f.idle("a")).await;
-        let heard = f.prompts_of("a").iter().any(|prompt| prompt.contains("late pong"));
-        assert_eq!(heard, home, "{came:?} under {row:?}: {:?}", f.prompts_of("a"));
+        let says = |prompts: Vec<String>| prompts.into_iter().find(|prompt| prompt.contains("late pong"));
+        f.until(|| f.idle("a") && says(f.all_prompts_of("a")).is_some()).await;
+        assert_eq!(says(f.prompts_of("a")).is_none(), held, "{came:?} under {row:?}: {:?}", f.all_prompts_of("a"));
+        if held {
+            let framed = says(f.conclusions_of("a")).expect("as a conclusion");
+            assert!(framed.contains(r#"level="ask""#) && framed.contains("that party's words"), "{framed}");
+        }
         assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
         f.shutdown().await;
     }
@@ -1239,6 +1310,28 @@ async fn a_held_reply_to_the_private_chat_goes_to_its_side_session() {
     assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.until(|| f.hub.runtime(&side).status == BotStatus::Idle).await;
     assert_eq!(answers(&f), in_chat, "no turn of the private chat read it");
+    f.shutdown().await;
+}
+
+/// The private chat asks a bot below Allow, and its side session reads the answer and submits nothing: the chat gets the
+/// answer all the same, in its own words and framed at its level, once.
+#[tokio::test]
+async fn a_held_answer_reaches_the_chat_that_asked_when_its_side_submits_nothing() {
+    let f = Fixture::new();
+    f.careful("a");
+    f.careful("b");
+    access::set_local(&f.hub.store, access::Level::Auto).unwrap();
+    f.sending("a");
+    let receipt = f.message("what is the answer").unwrap();
+    let side = format!("groupchat-{}.a", f.conversation(&receipt));
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("reply: what is the answer"))).await;
+    f.until(|| f.idle("a") && f.hub.runtime(&side).status == BotStatus::Idle).await;
+    let heard = f.conclusions_of("a");
+    assert_eq!(heard.len(), 1, "{heard:?}");
+    let id = receipt["requestId"].as_str().unwrap();
+    assert!(heard[0].contains(&format!("b replied to your send_message request {id}")), "{heard:?}");
+    assert!(heard[0].contains(r#"level="auto""#) && heard[0].contains("that party's words"), "{heard:?}");
+    assert!(!f.hub.ceilings.holds("a"), "the private chat is never held");
     f.shutdown().await;
 }
 

@@ -731,6 +731,11 @@ pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
     }
 }
 
+/// Whether a bot's own chat asked request `entry`, not a side session of its: the chat waits for the answer.
+pub fn asked_by_chat(hub: &Hub, entry: &str) -> bool {
+    record(hub, entry).is_some_and(|request| request.origin.is_none())
+}
+
 /// The outcome of `entry`'s request reached its asker's turn (or the user stopped that turn first).
 pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
     let mut e = hub.store.entry(entry)?;

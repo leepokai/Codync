@@ -974,7 +974,7 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
     release(&host, &bot, "more");
-    // One thread, one conversation: its conclusion carries both reports.
+    // One thread, one conversation: each report comes home as it is told, the first while the thread works on.
     let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
     wait("both reports", async || (reports().await == 2).then_some(())).await;
 }

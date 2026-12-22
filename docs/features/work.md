@@ -177,10 +177,10 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   the thread (**Asked**); it reads failed when it closed unanswered, a host restart included. When the side
   session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never runs, the
   question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked` and
-  `chat_answered`. The answers and the report all go into the conversation: once the thread's task is over and the
-  conversation settles, the bot's chat gets one [conclusion](conversations.md#conclusions), not one a
-  question. A thread the user or an app started has no report there, so its conversation hands the chat no
-  conclusion. A message to a thread waiting on the user's card still queues its words, and its note says they
+  `chat_answered`. The answers and the report all go into the conversation: what the side session submits on a
+  question waits for the report, so the bot's chat gets one [conclusion](conversations.md#conclusions) with both, not
+  one a question. When no report follows (the thread was stopped), it goes home by itself. A thread the user or an app
+  started has no report there, so its conversation hands the chat no conclusion. A message to a thread waiting on the user's card still queues its words, and its note says they
   don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
@@ -463,7 +463,8 @@ the session it has.
 ## Report
 
 When a thread's turn ends, its last message is its task's `result`, the thread's last message in its (bot, thread)
-conversation (`work::deliver`): the bot's side session there reads it, and once that conversation settles its
+conversation (`work::deliver`): the bot's side session there reads it, which settles that conversation though the
+thread may already work on its next task, and its
 conclusion is a turn of the chat (`Cmd::Conclusions`; conclusions that wait together are one turn,
 [conversations](conversations.md#conclusions)). A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room

@@ -1,6 +1,6 @@
 //! Cards belong to the owner's transcript only. The lane retains an opaque marker, never
 //! the private reports. Its last message keeps its position, even after another round starts.
-use super::{Conclusion, conversation, pending_key, settled_key, words, work};
+use super::{Conclusion, conversation, pending_key, settled_key, waiting_key, words, work};
 use crate::LockExt;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Store};
@@ -15,7 +15,8 @@ fn destination(store: &Store, id: &str) -> Option<String> {
     Some(work::side_name(store, &cfg))
 }
 
-/// Commit the delivery, watermark and card together. Updating the same entry for both sides
+/// Commit the delivery, watermark and card together, and take away the row the words waited in, so
+/// they are in one place or the other whenever the host stops. Updating the same entry for both sides
 /// leaves the high-water mark alone. Reactions use this same lock.
 pub(super) fn keep(
     hub: &Hub,
@@ -58,6 +59,7 @@ pub(super) fn keep(
         newest,
         &super::boundary_key(&conclusion.conversation),
         &changes,
+        &[waiting_key(side)],
         &set,
     )?
     else {

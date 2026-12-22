@@ -54,8 +54,32 @@ Android's `MarkdownText.kt` and `is_web_link` in the terminal's `host/src/tui/md
 Links are underlined on desktop, iPhone and Android so they remain recognizable in both light
 and dark themes. Hovering a desktop link shows its destination URL; clicking opens it in the
 default browser. The phones open it with the system (`openURL`, `UriHandler`). Opening one
-reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
-mail link labels only; it has no pointer tooltip or link-opening action.
+reports `link_opened` with `link: markdown` on all three apps, and `link_open_failed` when no app
+took it. The terminal underlines web and mail link labels only; it has no pointer tooltip or
+link-opening action.
+
+On the desktop a link's right-click menu has **Open in Codync**, **Open in browser** and **Copy
+link**. Open in Codync shows the page in a new Browser tab of the details panel beside the reply's
+bot (in a group chat, the member who wrote it: its own chat opens with the panel), or of the
+thread's panel in a thread. It goes through `previewAddress`, as an address typed in the tab, so
+only `http`/`https` pages open there and never the app's own page (`browserTabFor` in
+`BrowserTab.tsx`); it reports `preview_opened` with `from: link`. Where there is no panel (the
+trace) the menu has only the other two.
+
+### Bare web addresses
+
+An address written out bare in a reply (`http://localhost:3000`, `https://example.com/docs`) is a
+link too, on every client, as long as it starts with `http://` or `https://` (no `www.` guesses,
+no mail, no other scheme). Trailing sentence punctuation and closing brackets the address didn't
+open stay outside it (the GFM autolink rule): `see https://x.dev/a.` links `https://x.dev/a`, and
+`https://en.wikipedia.org/wiki/A_(b)` keeps its balanced `)`. Nothing in code or inside a link's
+label becomes a link. Each client uses a ready-made detector inside its inline renderer: linkify-it
+in the desktop's `bare-links.ts` (an address touching a code span, or in an unparsed `[..](..)`'s
+address, stays text), commonmark's autolink extension on Android, `NSDataDetector` over the parsed
+runs on the iPhone (`MarkdownBareLinks.swift`, without rewriting the source) and the `linkify`
+crate in the terminal (underlined, like a link label). One table of cases,
+`docs/reference/fixtures/bare-links.json`, is checked by all four. Opening one reports
+`link_opened` with `link: bare_url`.
 
 A link reference definition (`[label]: destination`) counts on the phones only when the
 parentheses in a bare destination are balanced, as CommonMark has it (commonmark-java 0.32+ on

@@ -27,3 +27,37 @@ test('a Markdown link to a file on the computer reads as plain text', async () =
     await browser.close()
   }
 })
+
+// A web address the bot writes out bare is a link too, without the full stop that ends its sentence; its menu opens it
+// in a Browser tab beside the chat (through `previewAddress`, as a typed address) or in the system browser.
+test('a bare web address in a reply is a link that opens beside the chat', async () => {
+  const { browser, page } = await attach()
+  const name = `Bare link ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/file_link_agent.py')
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await api(page, 'send', { botId, text: 'write the report' })
+    await page.locator('.roster-row', { hasText: name }).click()
+    const address = 'https://codync.dev/robots.txt?via=bare'
+    const reply = page.locator('.md-text', { hasText: 'Or straight to' }).last()
+    await expect(reply).toHaveText(`Or straight to ${address}.`)
+    const link = reply.locator('.md-link')
+    await expect(link).toHaveCount(1)
+    await expect(link).toHaveText(address)
+    await expect(link).toHaveAttribute('href', address)
+
+    await link.click({ button: 'right' })
+    await expect(page.getByRole('menuitem', { name: 'Open in browser' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible()
+    await page.getByRole('menuitem', { name: 'Open in Codync' }).click()
+    await expect(page.locator('.browser-address')).toHaveValue(address)
+    await expect(page.locator('.browser-frame')).toHaveAttribute('src', address)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

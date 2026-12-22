@@ -24,7 +24,9 @@ import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
 import { ConversationCapsule } from './ConversationCapsule'
-import { DetailsPanel, OpenConversation, OpenPanelPlan, showPanelView } from './DetailsPanel'
+import { DetailsPanel, OpenConversation, OpenPanelPlan, showAddress, showPanelView } from './DetailsPanel'
+import { browserTabFor } from './BrowserTab'
+import { OpenPreview } from './open-preview'
 import { ChatLog, useDockHeight } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
@@ -166,6 +168,16 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     if (!openPanelPlan) changePanel({ open: true })
   }
 
+  // A reply's link opens in a Browser tab of the panel the thread shows: its own, or the bot's it sits in.
+  const openPreview = (address: string) => {
+    if (bot.plain) {
+      const tab = browserTabFor(bot.id, address)
+      if (!tab) return
+      setPane(showView([pane], tab)[0] ?? pane)
+    } else if (!showAddress(bot.id, address)) return
+    if (!openPanelPlan) changePanel({ open: true })
+  }
+
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
     if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
@@ -225,6 +237,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   </>
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
+    <OpenPreview.Provider value={openPreview}>
     <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
@@ -344,5 +357,6 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />
     </div>
     </InThread.Provider>
+    </OpenPreview.Provider>
   )
 }

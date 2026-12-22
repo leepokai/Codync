@@ -1296,6 +1296,7 @@
   "Artifact title": "アーティファクトのタイトル",
   "Save as HTML": "HTML として保存",
   "Open in browser": "ブラウザで開く",
+  "Open in Codync": "Codync で開く",
   "Share artifact": "アーティファクトを共有",
   "Couldn't open the artifact": "アーティファクトを開けませんでした",
   "This week": "今週",

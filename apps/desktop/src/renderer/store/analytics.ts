@@ -35,10 +35,12 @@ export function reportMarkdownMarker() {
   analytics.track({ event: 'markdown_marker_shown' })
 }
 
-/** Opens an outbound link in the browser, counted by what it leads to. */
+/** Opens an outbound link in the browser, counted by what it leads to, and as `link_open_failed` when nothing opened it. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })
-  window.codync.app.openExternal(url)
+  void window.codync.app.openExternal(url).then((opened) => {
+    if (!opened) analytics.track({ event: 'link_open_failed', link })
+  })
 }
 
 /** An agent's install or sign-in terminal gave up, and why. */

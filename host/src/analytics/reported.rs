@@ -99,6 +99,10 @@ pub enum Reported {
     LinkOpened {
         link: Link,
     },
+    /// No app opened a link the desktop app handed to the system.
+    LinkOpenFailed {
+        link: Link,
+    },
     ScreenViewed {
         screen: Screen,
     },
@@ -699,6 +703,8 @@ pub enum Link {
     PullRequest,
     /// A web or mail link in a chat reply's Markdown.
     Markdown,
+    /// A web address written out bare in a chat reply.
+    BareUrl,
     #[serde(other)]
     Other,
 }
@@ -847,6 +853,8 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    /// A reply's link, from its menu.
+    Link,
     #[serde(other)]
     Other,
 }
@@ -1326,6 +1334,9 @@ mod tests {
             ),
             (json!({"event": "link_opened", "app": "desktop", "link": "install_command"}), Event::LinkOpened),
             (json!({"event": "link_opened", "app": "desktop", "link": "markdown"}), Event::LinkOpened),
+            (json!({"event": "link_opened", "app": "desktop", "link": "bare_url"}), Event::LinkOpened),
+            (json!({"event": "link_open_failed", "app": "desktop", "link": "bare_url"}), Event::LinkOpenFailed),
+            (json!({"event": "preview_opened", "app": "desktop", "from": "link"}), Event::PreviewOpened),
             (json!({"event": "dev_server_action", "app": "desktop", "action": "open"}), Event::DevServerAction),
             (json!({"event": "voice_note_played", "app": "desktop", "outcome": "played"}), Event::VoiceNotePlayed),
             (

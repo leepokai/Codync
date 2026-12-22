@@ -188,6 +188,10 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class LinkOpened(val link: OutboundLink) : AnalyticsEvent("link_opened") {
         override val properties get() = mapOf("link" to link.json)
     }
+    /** No app on the phone opened a link (no browser or mail app). */
+    data class LinkOpenFailed(val link: OutboundLink) : AnalyticsEvent("link_open_failed") {
+        override val properties get() = mapOf("link" to link.json)
+    }
     data class VoiceCallStarted(val engine: VoiceEngineKind) : AnalyticsEvent("voice_call_started") {
         override val properties get() = mapOf("engine" to engine.json)
     }
@@ -633,7 +637,7 @@ internal enum class PhoneSetting(override val wire: String) : CatalogValue { Pus
 /** What an outbound link leads to (`install_command`: an install command copied; `install_link`: the website link copied). */
 internal enum class OutboundLink(override val wire: String) : CatalogValue {
     Github("github"), Issues("issues"), AppStore("app_store"), Demo("demo"), Tailscale("tailscale"), Privacy("privacy"), InstallCommand("install_command"),
-    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"),
+    InstallLink("install_link"), WhatsNewFilm("whats_new_film"), Docs("docs"), PullRequest("pull_request"), Markdown("markdown"), BareUrl("bare_url"),
 }
 
 internal enum class LayoutList(override val wire: String) : CatalogValue { Bots("bots"), Threads("threads") }

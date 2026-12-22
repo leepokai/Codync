@@ -45,6 +45,7 @@
     "electron-builder": "^26.15.3",
     "electron-vite": "^6.0.0",
     "eslint": "^10.17.0",
+    "linkify-it": "^6.1.2",
     "lucide": "^1.91.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",

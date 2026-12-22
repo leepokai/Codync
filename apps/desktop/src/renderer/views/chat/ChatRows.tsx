@@ -38,6 +38,7 @@ import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
 import { MessageFold, type Fold } from './MessageFold'
 import { groupTaskOf } from '@shared/group-task'
+import { ReplyAuthor } from './open-preview'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }
@@ -311,7 +312,9 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }:
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
-          {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          <ReplyAuthor.Provider value={entry.data.author ?? entry.botId}>
+            {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
+          </ReplyAuthor.Provider>
         </Bubble>
         {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>

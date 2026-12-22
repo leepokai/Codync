@@ -14,6 +14,19 @@ import './browser-tab.css'
 const shown = new Map<string, string>()
 
 /**
+ * A new Browser tab of `botId`'s panel showing `link` (a reply's link, from its menu), or null when it is no address
+ * the tab may show: only what `previewAddress` lets through, never the app's own page, framed in itself with its access.
+ */
+export function browserTabFor(botId: string, link: string): string | null {
+  const address = previewAddress(link, location.origin)
+  if (!address) return null
+  const tab = `browser:${crypto.randomUUID().slice(0, 8)}`
+  shown.set(`${botId}/${tab}`, address)
+  analytics.track({ event: 'preview_opened', from: 'link' })
+  return tab
+}
+
+/**
  * A web page beside the chat: what one of the bot's dev servers serves, or any address typed. Only http and https
  * pages show, each in a sandboxed frame of its own origin that can open no window and can't move the app's page.
  */

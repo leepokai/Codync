@@ -18,6 +18,7 @@ import { RoutinesView } from '../routines/RoutinesView'
 import { LibraryView } from '../library/LibraryView'
 import { DevServersSection } from './DevServersSection'
 import { closeTerminal } from './TerminalTab'
+import { browserTabFor } from './BrowserTab'
 import { ComputerTab } from './ComputerTab'
 import { MultiTab, multiTabViews, PanelPane, type PaneView } from './PanelPane'
 import { ThreadChat } from './ThreadChat'
@@ -41,6 +42,14 @@ const anyTab = (tab: string) => isThreadTab(tab) || isPlanTab(tab) || isConversa
 
 /** Shows `view` of the panel, in the pane that has its tab or as a new tab of the first. */
 export const showPanelView = (view: DetailsTab) => prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), view))
+
+/** Opens `link` in a new Browser tab of `botId`'s panel (a reply's link, from its menu): false, and nothing opened, when
+ * `browserTabFor` refuses it. */
+export function showAddress(botId: string, link: string): boolean {
+  const tab = browserTabFor(botId, link)
+  if (tab) prefs.panelLayout.set(showView(panelLayout(prefs.panelLayout.get(), anyTab), tab))
+  return !!tab
+}
 
 /** The bot's work that has a tab of its own in the panel: a task with a thread, but `except` (the thread the panel
  * sits beside). */

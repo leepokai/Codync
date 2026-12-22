@@ -32,7 +32,8 @@ import { fill } from '@shared/fill'
 import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
+import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showAddress, showPanelView, type DetailsTab } from './DetailsPanel'
+import { OpenPreview } from './open-preview'
 import { conversationTab, threadTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
 import { TraceView } from './TraceView'
@@ -123,6 +124,15 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const group = !!bot && isGroup(bot)
   const openConversation = useCallback((id: string) => (group ? store.setSelection(id) : showDetails(conversationTab(id))), [group, store, showDetails])
 
+  // A reply's link opens in a Browser tab beside its bot's chat: in a group (no panel), the member's own chat it wrote from.
+  const openPreview = useCallback((address: string, author: string) => {
+    const at = group ? author : botId
+    if (!store.bots.has(at) || !showAddress(at, address)) return
+    if (!group) return changePanel({ open: true })
+    store.sidePanels.set(at, { open: true })
+    store.setSelection(at)
+  }, [group, botId, store, changePanel])
+
   // Which chat a conversation that takes the window belongs to: the bot's own.
   const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined
 
@@ -186,11 +196,13 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           </>, bar.title) : null}
         </div>
         {/* An update card takes the composer's place, so there's nothing to reply with. */}
-        <OpenConversation.Provider value={openConversation}>
-          <OpenPanelThread.Provider value={openPanelThread}>
-            <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
-          </OpenPanelThread.Provider>
-        </OpenConversation.Provider>
+        <OpenPreview.Provider value={openPreview}>
+          <OpenConversation.Provider value={openConversation}>
+            <OpenPanelThread.Provider value={openPanelThread}>
+              <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
+            </OpenPanelThread.Provider>
+          </OpenConversation.Provider>
+        </OpenPreview.Provider>
         <div className="composer-dock" ref={dock}>
           <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? (

@@ -1,22 +1,50 @@
-import { memo, type ReactNode } from 'react'
+import { memo, useContext, type ReactNode } from 'react'
 import { isWebLink } from '@shared/links'
+import { previewAddress } from '@shared/panel-layout'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
 import { boldMarkerBesideCode, parseInline, type Inline } from './markdown-inline.ts'
 import { openLink, reportMarkdownMarker } from '../../store/analytics'
 import { Hairline } from '../../components/Controls'
+import { AnchoredMenu, useContextMenu, type MenuItem } from '../../components/Menu'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { OpenPreview, ReplyAuthor } from './open-preview'
 import './markdown.css'
 
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
 // `AttributedString(markdown:)`.
 
 /** Inline Markdown (`markdown-inline.ts`): `code` (tinted), **bold**, *italic*, ~~strike~~, [links](url) when they open on
- * the web or in mail. */
+ * the web or in mail, and bare web addresses. */
 export function inline(text: string, key = 'i'): ReactNode[] {
   const pieces = parseInline(text)
   if (boldMarkerBesideCode(pieces)) reportMarkdownMarker()
   return pieces.map((piece, i) => draw(piece, `${key}${i}`))
+}
+
+/**
+ * A reply's web or mail link: a click opens it in the browser (`link_opened` as `markdown`, or `bare_url` for an address
+ * written out bare); its menu also opens a web page in a Browser tab beside the bot's chat, and copies the address.
+ */
+function LinkAnchor({ url, bare, children }: { url: string; bare: boolean; children: ReactNode }) {
+  const menu = useContextMenu()
+  const openPreview = useContext(OpenPreview)
+  const author = useContext(ReplyAuthor)
+  const open = () => openLink(url, bare ? 'bare_url' : 'markdown')
+  const items = (): MenuItem[] => [
+    // Only what the Browser tab may show: never the app's own page.
+    ...(openPreview && author && previewAddress(url, location.origin) ? [{ title: 'Open in Codync', icon: 'globe', action: () => openPreview(url, author) }] : []),
+    { title: 'Open in browser', icon: 'safari', action: open },
+    { title: 'Copy link', icon: 'link', action: () => window.codync.app.copy(url) },
+  ]
+  return (
+    <>
+      <a href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); open() }} onContextMenu={menu.onContextMenu}>
+        {children}
+      </a>
+      <AnchoredMenu open={menu.open} onClose={menu.close} point={menu.point} items={items} />
+    </>
+  )
 }
 
 function draw(piece: Inline, key: string): ReactNode {
@@ -33,11 +61,7 @@ function draw(piece: Inline, key: string): ReactNode {
     case 'link': {
       const url = piece.url
       // A path or other address on the computer can't open from here: its label stays plain text.
-      return isWebLink(url) ? (
-        <a key={key} href={url} title={url} className="md-link" onClick={(e) => { e.preventDefault(); openLink(url, 'markdown') }}>
-          {children}
-        </a>
-      ) : <span key={key}>{children}</span>
+      return isWebLink(url) ? <LinkAnchor key={key} url={url} bare={!!piece.bare}>{children}</LinkAnchor> : <span key={key}>{children}</span>
     }
   }
 }

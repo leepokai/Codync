@@ -38,7 +38,7 @@ export type Screen =
   | 'workflowEditor'
 
 /** Outbound links, by what they lead to. */
-export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
+export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown' | 'bare_url'
 
 /** What was done in the full-size picture viewer. */
 export type ImageAction = 'zoom' | 'copy_image' | 'copy_name' | 'download'
@@ -109,6 +109,8 @@ export type AnalyticsEvent =
   | { event: 'signed_out' }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
+  /** No app opened a link (`openExternal` answered false): a reply's bare address, since its links became clickable. */
+  | { event: 'link_open_failed'; link: Link }
   /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
    * failed reattaching while the computer was reachable; `gone`: the computer no longer has it). */
   | { event: 'setup_terminal_failed'; reason: SetupTerminalFailure }
@@ -190,7 +192,7 @@ export type AnalyticsEvent =
    * beside it, or `no_tab` when the panel had no tab for it (it showed the empty chooser before 2.59.0). */
   | { event: 'plan_tab_opened'; outcome: 'shown' | 'no_tab' }
   | { event: 'panel_maximized'; on: boolean }
-  | { event: 'preview_opened'; from: 'address' | 'dev_server' }
+  | { event: 'preview_opened'; from: 'address' | 'dev_server' | 'link' }
   | { event: 'list_layout_changed'; list: 'bots' | 'threads'; option: 'folder' | 'bot' | 'computer' | 'status' | 'activity'; on: boolean }
   /** A folded Threads heading showed a coral mark, once per app session: whose thread gave it, and whether bot
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */

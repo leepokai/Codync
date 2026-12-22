@@ -1,0 +1,23 @@
+{
+  "about": "Bare web addresses in a reply's inline Markdown: the links each client's renderer makes, in order, as [label, url]. Read by the desktop (markdown-inline.test.ts), Android (MarkdownLinkTest.kt), iOS (MarkdownBareLinksTests.swift) and the terminal UI (host/src/tui/md.rs, which underlines the label and has no url).",
+  "cases": [
+    { "text": "see https://codync.dev/docs end", "links": [["https://codync.dev/docs", "https://codync.dev/docs"]] },
+    { "text": "Preview running at http://localhost:18186.", "links": [["http://localhost:18186", "http://localhost:18186"]] },
+    { "text": "http://localhost:3000/a?b=1&c=2#d", "links": [["http://localhost:3000/a?b=1&c=2#d", "http://localhost:3000/a?b=1&c=2#d"]] },
+    { "text": "https://a.dev and https://b.dev/x", "links": [["https://a.dev", "https://a.dev"], ["https://b.dev/x", "https://b.dev/x"]] },
+    { "text": "see https://a.dev/x, then go", "links": [["https://a.dev/x", "https://a.dev/x"]] },
+    { "text": "is it https://a.dev/x?", "links": [["https://a.dev/x", "https://a.dev/x"]] },
+    { "text": "(https://a.dev/x)", "links": [["https://a.dev/x", "https://a.dev/x"]] },
+    { "text": "https://en.wikipedia.org/wiki/A_(b)", "links": [["https://en.wikipedia.org/wiki/A_(b)", "https://en.wikipedia.org/wiki/A_(b)"]] },
+    { "text": "(see https://en.wikipedia.org/wiki/A_(b))", "links": [["https://en.wikipedia.org/wiki/A_(b)", "https://en.wikipedia.org/wiki/A_(b)"]] },
+    { "text": "**https://x.dev**", "links": [["https://x.dev", "https://x.dev"]] },
+    { "text": "run `curl http://localhost:3000` first", "links": [] },
+    { "text": "[see https://a.dev](https://b.dev)", "links": [["see https://a.dev", "https://b.dev"]] },
+    { "text": "[docs](https://b.dev) or https://a.dev", "links": [["docs", "https://b.dev"], ["https://a.dev", "https://a.dev"]] },
+    { "text": "ftp://a.dev stays", "links": [] },
+    { "text": "xhttps://a.dev stays", "links": [] },
+    { "text": "https:// alone", "links": [] },
+    { "text": "javascript:alert(1)", "links": [] },
+    { "text": "file:///etc/passwd", "links": [] }
+  ]
+}

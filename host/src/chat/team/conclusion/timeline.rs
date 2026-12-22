@@ -74,9 +74,13 @@ pub(super) fn keep(
     Ok(true)
 }
 
-/// More than six lines or 600 characters: the clients fold it, a message as well as a conclusion.
+/// The most lines and characters of a text that shows whole.
+pub const FOLD_LINES: usize = 6;
+pub const FOLD_CHARS: usize = 600;
+
+/// Past either: the clients fold it, a message as well as a conclusion.
 fn long(text: &str) -> bool {
-    text.lines().take(7).count() > 6 || text.chars().take(601).count() > 600
+    text.lines().nth(FOLD_LINES).is_some() || text.chars().nth(FOLD_CHARS).is_some()
 }
 
 /// The conclusions kept on `e`, as the clients draw them: one card an exchange (`through`), the delivered one first.

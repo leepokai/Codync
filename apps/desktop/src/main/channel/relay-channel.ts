@@ -162,11 +162,10 @@ export class RelayChannel {
     if (on === this.attended) return
     this.attended = on
     if (on) {
-      if (this.calls.size || this.subs.size) this.use()
+      if (this.waiting) this.use()
       return
     }
-    if (this.retry) clearTimeout(this.retry)
-    this.retry = null
+    this.cancelRetry()
     this.socket?.close(1000)
   }
 
@@ -177,10 +176,9 @@ export class RelayChannel {
   wake() {
     if (this.refusal) return
     this.abandon('wake')
-    if (this.retry) clearTimeout(this.retry)
-    this.retry = null
+    this.cancelRetry()
     this.backoff = 0
-    if (this.attended && !this.socket && (this.calls.size || this.subs.size)) this.open()
+    if (this.attended && !this.socket && this.waiting) this.open()
   }
 
   /** Ends everything (signed out). */
@@ -190,6 +188,16 @@ export class RelayChannel {
 
   // MARK: demand
 
+  /** Calls or subscriptions wait on the channel. */
+  private get waiting() {
+    return this.calls.size > 0 || this.subs.size > 0
+  }
+
+  private cancelRetry() {
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = null
+  }
+
   private use() {
     if (this.idle) clearTimeout(this.idle)
     this.idle = null
@@ -198,10 +206,10 @@ export class RelayChannel {
 
   /** Nothing left to wait for: the socket goes after `IDLE`. */
   private settle() {
-    if (this.calls.size || this.subs.size || this.idle || !this.socket) return
+    if (this.waiting || this.idle || !this.socket) return
     this.idle = setTimeout(() => {
       this.idle = null
-      if (this.calls.size || this.subs.size) return
+      if (this.waiting) return
       this.socket?.close(1000)
     }, IDLE)
   }
@@ -334,7 +342,7 @@ export class RelayChannel {
     if (code === 4400) return this.refuse(versionRefused({ version: null, minApp: null }))
     this.drop(this.lost())
     this.state = 'idle'
-    if (this.attended && (this.calls.size || this.subs.size)) this.again()
+    if (this.attended && this.waiting) this.again()
   }
 
   /** Gives up on the socket now, as if it closed: a half-open socket's close event may come late or never. */
@@ -360,7 +368,7 @@ export class RelayChannel {
     const delay = Math.random() * Math.min(30_000, 1000 * 2 ** this.backoff++)
     this.retry = setTimeout(() => {
       this.retry = null
-      if (this.attended && !this.socket && (this.calls.size || this.subs.size)) this.open()
+      if (this.attended && !this.socket && this.waiting) this.open()
     }, delay)
   }
 
@@ -388,8 +396,7 @@ export class RelayChannel {
   private refuse(error: ChannelError, report = true) {
     this.refusal = error
     this.state = 'refused'
-    if (this.retry) clearTimeout(this.retry)
-    this.retry = null
+    this.cancelRetry()
     const socket = this.socket
     this.socket = null
     this.stopTimers()

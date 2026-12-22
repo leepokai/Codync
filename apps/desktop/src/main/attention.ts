@@ -52,17 +52,19 @@ export function watchAttention(window: BrowserWindow) {
     return last
   })
   for (const event of ['show', 'hide', 'minimize', 'restore'] as const) window.on(event as 'show', check)
-  const events = ['lock-screen', 'unlock-screen', 'suspend', 'resume'] as const
+  const events = ['lock-screen', 'unlock-screen', 'suspend'] as const
   for (const event of events) powerMonitor.on(event as 'suspend', check)
-  const woke = () => {
+  // Wake listeners first: a check that finds the window attended again dials, and that socket is already a new one.
+  const resumed = () => {
     for (const cb of wakeListeners) cb()
+    check()
   }
-  powerMonitor.on('resume', woke)
+  powerMonitor.on('resume', resumed)
   const timer = setInterval(check, CHECK_MS)
   window.on('closed', () => {
     setAttended(false)
     clearInterval(timer)
     for (const event of events) powerMonitor.off(event as 'suspend', check)
-    powerMonitor.off('resume', woke)
+    powerMonitor.off('resume', resumed)
   })
 }

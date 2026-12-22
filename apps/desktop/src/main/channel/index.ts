@@ -11,10 +11,10 @@ import { RelayChannel, unreachable, type ChannelError, type Socket } from './rel
 // The renderer's way to account computers over the relay: the same calls and streams as the loopback proxy
 // (`host-proxy.ts`), carried by one `RelayChannel` per computer, and each presence the relay tells one.
 
-type Track = (event: AnalyticsEvent) => void
-
 const channels = new Map<string, RelayChannel>()
 const streams = new Map<string, () => void>()
+/** Set by `registerChannels`. */
+let track: (event: AnalyticsEvent) => void = () => {}
 
 function closeAll() {
   for (const stop of streams.values()) stop()
@@ -23,7 +23,7 @@ function closeAll() {
   channels.clear()
 }
 
-async function channelFor(account: AccountService, track: Track, computerId: string, signKey: string): Promise<RelayChannel> {
+async function channelFor(account: AccountService, computerId: string, signKey: string): Promise<RelayChannel> {
   const base = account.state.cloudURL
   const user = account.state.user
   if (!base || !user) throw { status: 0, message: 'Sign in again to reach your account.' } satisfies ChannelError
@@ -64,7 +64,7 @@ function subscription(path: string): { sub: 'events' | 'term'; body: unknown } |
   return term ? { sub: 'term', body: { term: decodeURIComponent(term[1]!) } } : null
 }
 
-function openStream(account: AccountService, track: Track, sender: WebContents, id: string, computerId: string, signKey: string, path: string) {
+function openStream(account: AccountService, sender: WebContents, id: string, computerId: string, signKey: string, path: string) {
   const send = (channel: string, payload: unknown) => {
     if (!sender.isDestroyed()) sender.send(channel, id, payload, ...streamStamp())
   }
@@ -76,23 +76,24 @@ function openStream(account: AccountService, track: Track, sender: WebContents, 
   if (!sub) return send('host:stream:end', { status: 404, message: 'Not found' })
   let stop: (() => void) | null = null
   streams.set(id, () => stop?.())
-  channelFor(account, track, computerId, signKey).then((channel) => {
+  channelFor(account, computerId, signKey).then((channel) => {
     if (!streams.has(id)) return
     stop = channel.subscribe(sub.sub, sub.body, (event) => send('host:stream:data', JSON.stringify(event)), end)
   }, (error: ChannelError) => end(error))
 }
 
-export function registerChannels(account: AccountService, track: Track) {
+export function registerChannels(account: AccountService, report: (event: AnalyticsEvent) => void) {
+  track = report
   ipcMain.handle('channel:call', async (_e, computerId: string, signKey: string, method: string, body: unknown, timeoutMs: number) => {
     try {
-      const channel = await channelFor(account, track, computerId, signKey)
+      const channel = await channelFor(account, computerId, signKey)
       return { ok: true, value: await channel.call(method, body, timeoutMs) }
     } catch (error) {
       const e = error as Partial<ChannelError>
       return { ok: false, error: typeof e?.status === 'number' ? e : unreachable() }
     }
   })
-  ipcMain.on('channel:stream:open', (e, id: string, computerId: string, signKey: string, path: string) => openStream(account, track, e.sender, id, computerId, signKey, path))
+  ipcMain.on('channel:stream:open', (e, id: string, computerId: string, signKey: string, path: string) => openStream(account, e.sender, id, computerId, signKey, path))
   ipcMain.on('channel:stream:close', (_e, id: string) => {
     const stop = streams.get(id)
     streams.delete(id)

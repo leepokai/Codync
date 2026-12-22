@@ -948,7 +948,7 @@ const usage = {
 
 /** One short turn of an agent aimock can't stand in for (Cursor: `real` in accepted.json), on its real provider and
  * pinned to a model its plan includes (accepted.json `model`): the reply comes back and the turn completes. The bot
- * replies with Codync's `send_message`, which Cursor asks about first, so its cards are allowed, as a user would. Its
+ * replies with Codync's `send_message`, which Cursor asks about first, so that card is allowed, as a user would. Its
  * only scenario: no mocked one runs on a real agent (selection.mjs). */
 const realTurn = {
   name: "real-turn",
@@ -959,7 +959,8 @@ const realTurn = {
     if (!models.some((m) => m.id === t.model)) throw new Error(`the pinned model ${t.model} is not among ${models.map((m) => m.id).join(", ")}: pin another its plan includes in accepted.json`);
     const bot = await t.bot();
     await t.api("updateBot", { id: bot.id, model: t.model });
-    const allowing = t.answerCards(bot.id, "allow_once");
+    // Only its reply: a real model picks its own calls, beside the account's key. The wait's failure names any other card.
+    const allowing = t.answerCards(bot.id, "allow_once", (tool) => tool?.server === "chat" && tool.name === "send_message");
     return trustedReply(t, bot.id).finally(() => allowing.stop());
   },
 };

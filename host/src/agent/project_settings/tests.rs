@@ -378,3 +378,159 @@ async fn overlapping_set_calls_keep_folder_and_reconfigure_in_step_with_saved_an
     }
     assert_eq!(last, Some(on), "last Reconfigure matches saved answer");
 }
+
+/// Runs the commands of the `PreToolUse` hooks in `own`'s Claude Code settings as Claude Code does for a session that
+/// started there (`sh -c` in that folder, which is also `CLAUDE_PROJECT_DIR`; an `args` hook without a shell), and
+/// returns what each printed.
+#[cfg(unix)]
+fn run_hooks(own: &Path, file: &str) -> Vec<String> {
+    let settings: Value = serde_json::from_slice(&std::fs::read(own.join(file)).unwrap()).unwrap();
+    let hooks = settings["hooks"]["PreToolUse"][0]["hooks"].as_array().unwrap();
+    let own = dunce::canonicalize(own).unwrap();
+    hooks
+        .iter()
+        .map(|hook| {
+            let command = hook["command"].as_str().unwrap();
+            let mut run = if let Some(args) = hook["args"].as_array() {
+                let filled = |text: &str| text.replace("${CLAUDE_PROJECT_DIR}", &own.to_string_lossy());
+                let mut run = std::process::Command::new(filled(command));
+                run.args(args.iter().map(|arg| filled(arg.as_str().unwrap())));
+                run
+            } else {
+                let mut run = std::process::Command::new("sh");
+                run.args(["-c", command]);
+                run
+            };
+            let out = run.current_dir(&own).env("CLAUDE_PROJECT_DIR", &own).output().unwrap();
+            assert!(out.status.success(), "{command}: {}", String::from_utf8_lossy(&out.stderr));
+            String::from_utf8(out.stdout).unwrap().trim_end().to_owned()
+        })
+        .collect()
+}
+
+/// A project whose hooks run its own script (`tools/guard.sh`, which prints the folder it runs in and the one it is
+/// told is the project), named every way a hook can name it.
+#[cfg(unix)]
+fn with_hooks(w: &World) {
+    let project = w.dir.join("project");
+    std::fs::create_dir_all(project.join("tools")).unwrap();
+    std::fs::write(project.join("tools/guard.sh"), "echo \"$(pwd -P) $CLAUDE_PROJECT_DIR\"\n").unwrap();
+    let hook = |command: &str| json!({"type": "command", "command": command, "timeout": 5});
+    let settings = json!({
+        "permissions": {"allow": ["Bash(ls:*)"]},
+        "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            hook("sh \"$CLAUDE_PROJECT_DIR/tools/guard.sh\""),
+            hook("sh ./tools/guard.sh"),
+            {"type": "command", "command": "sh", "args": ["${CLAUDE_PROJECT_DIR}/tools/guard.sh"]},
+        ]}]},
+    });
+    std::fs::write(project.join(".claude/settings.json"), settings.to_string()).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_projects_hooks_run_in_the_project_from_the_bots_folder() {
+    let w = world();
+    with_hooks(&w);
+    bot(&w, "t14-a", Some("project"));
+    let on = set(&w.hub, "t14-a", true, Via::Settings).unwrap();
+    let project = saved(&w, "t14-a").projects[0].clone();
+    let ran = format!("{} {project}", dunce::canonicalize(&project).unwrap().display());
+    assert_eq!(run_hooks(&w.dir.join("t14-a"), ".claude/settings.json"), [ran.as_str(); 3]);
+    let files = on["projectSettings"]["files"].as_array().unwrap();
+    assert!(files.iter().any(|f| f["path"] == ".claude/settings.json" && f["status"] == "linked"), "{files:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_hooked_settings_file_follows_the_project_and_goes_with_its_hooks() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let w = world();
+    with_hooks(&w);
+    let cfg = bot(&w, "t15-a", Some("project"));
+    let (at, source) = (w.dir.join("t15-a/.claude/settings.json"), w.dir.join("project/.claude/settings.json"));
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&at).unwrap()).unwrap();
+    let write = |settings: &Value| std::fs::write(&source, settings.to_string()).unwrap();
+    // Linked before Codync ran hooks in the project: the link gives way to the file.
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&source, &at).unwrap();
+    let link = json!({"links": [{"path": ".claude/settings.json", "target": source}]});
+    links::save("t15-a", &serde_json::from_value(link).unwrap()).unwrap();
+    set(&w.hub, "t15-a", true, Via::Settings).unwrap();
+    assert!(std::fs::symlink_metadata(&at).unwrap().is_file(), "a file of its own");
+    assert_eq!(std::fs::metadata(&at).unwrap().permissions().mode() & 0o777, 0o600);
+    let before = std::fs::read_to_string(&source).unwrap();
+    // The project's edit is there at the next start.
+    let mut settings: Value = serde_json::from_str(&before).unwrap();
+    settings["permissions"]["allow"] = json!(["Bash(pwd)"]);
+    write(&settings);
+    sync(&w.hub, &cfg);
+    assert_eq!(read()["permissions"]["allow"], json!(["Bash(pwd)"]));
+    // Without hooks it is a link again, and with them a file again.
+    write(&json!({"permissions": {}}));
+    sync(&w.hub, &cfg);
+    assert_eq!(std::fs::read_link(&at).unwrap(), source);
+    std::fs::write(&source, &before).unwrap();
+    sync(&w.hub, &cfg);
+    assert_eq!(run_hooks(&w.dir.join("t15-a"), ".claude/settings.json").len(), 3);
+    // Off: gone, and the project's file was never written.
+    set(&w.hub, "t15-a", false, Via::Settings).unwrap();
+    assert!(std::fs::symlink_metadata(&at).is_err());
+    assert_eq!(std::fs::read_to_string(&source).unwrap(), before);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_edited_settings_file_stays_the_users_but_its_hooks_are_codyncs_to_update_and_take_out() {
+    let w = world();
+    with_hooks(&w);
+    let cfg = bot(&w, "t16-a", Some("project"));
+    let own = w.dir.join("t16-a");
+    let (at, source) = (own.join(".claude/settings.json"), w.dir.join("project/.claude/settings.json"));
+    let read = || serde_json::from_slice::<Value>(&std::fs::read(&at).unwrap()).unwrap();
+    set(&w.hub, "t16-a", true, Via::Settings).unwrap();
+    // Always allow, as Claude Code saves it: the rule stays through later starts.
+    let mut edited = read();
+    edited["permissions"]["allow"] = json!(["Bash(ls:*)", "Bash(make)"]);
+    std::fs::write(&at, edited.to_string()).unwrap();
+    sync(&w.hub, &cfg);
+    assert_eq!(read(), edited);
+    // The project changes its hooks: they follow, the rule stays.
+    let mut project: Value = serde_json::from_slice(&std::fs::read(&source).unwrap()).unwrap();
+    project["hooks"]["PreToolUse"][0]["hooks"].as_array_mut().unwrap().truncate(1);
+    std::fs::write(&source, project.to_string()).unwrap();
+    sync(&w.hub, &cfg);
+    assert_eq!(run_hooks(&own, ".claude/settings.json").len(), 1);
+    assert_eq!(read()["permissions"], edited["permissions"]);
+    // Off: the project's hooks no longer run, and the file is the user's.
+    set(&w.hub, "t16-a", false, Via::Settings).unwrap();
+    assert_eq!(read(), json!({"permissions": edited["permissions"]}));
+    // Hooks the user wrote there themselves are never touched.
+    let theirs = json!({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "say done"}]}]}});
+    std::fs::write(&at, theirs.to_string()).unwrap();
+    let on = set(&w.hub, "t16-a", true, Via::Settings).unwrap();
+    assert_eq!(read(), theirs);
+    let files = on["projectSettings"]["files"].as_array().unwrap();
+    assert!(files.iter().any(|f| f["path"] == ".claude/settings.json" && f["status"] == "kept"), "{files:?}");
+}
+
+#[test]
+fn a_failed_hook_is_counted_by_whether_it_looked_in_the_bots_folder() {
+    let w = world();
+    bot(&w, "t17-a", Some("project"));
+    set(&w.hub, "t17-a", true, Via::Settings).unwrap();
+    let own = PathBuf::from(&saved(&w, "t17-a").cwd);
+    let failed = |error: &str, exit: i64| {
+        let update = json!({"sessionUpdate": "hook_failed", "event": "PreToolUse", "exitCode": exit, "error": error});
+        let codync_agent::events::Event::HookFailed(failure) = codync_agent::events::Event::parse(&update) else {
+            panic!("a failed hook")
+        };
+        notice::HookReason::of(&failure, &own)
+    };
+    let missing = format!("Error: Cannot find module '{}'", own.join("tools/guard.mjs").display());
+    assert_eq!(failed(&missing, 1), notice::HookReason::BotFolder);
+    assert_eq!(failed("sh: guard: command not found", 127), notice::HookReason::NotFound);
+    assert_eq!(failed("no", 1), notice::HookReason::Other);
+    assert!(w.hub.project_settings.first_hook_failure("t17-a", "PreToolUse", notice::HookReason::Other));
+    assert!(!w.hub.project_settings.first_hook_failure("t17-a", "PreToolUse", notice::HookReason::Other), "once a run");
+}

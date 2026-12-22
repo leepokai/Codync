@@ -4,13 +4,17 @@
 //! (`Item::layer`) or isn't linked. A link the user made is theirs, even one to the same project file: it counts as
 //! linked, but Codync never records or removes it. On Windows without the right to make symlinks (Developer Mode), a
 //! folder is linked by a junction and a file by a copy ([`How::Copy`]), brought up to date on every sync so the next
-//! session still reads the project's file as it is.
+//! session still reads the project's file as it is. So is a settings file with hooks, on every computer
+//! ([`How::Hooks`]): Claude Code would run them in the bot's folder, where the project's scripts aren't.
 
 use anyhow::{Context as _, Result};
 use codync_agent::project_config::{self, Found, Kind};
+use codync_agent::project_hooks;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+
+use crate::update::release::sha256;
 
 /// The lines Codync keeps in the folder's `.git/info/exclude`, so its versions never save the links.
 const EXCLUDE_START: &str = "# codync: project agent settings (managed)";
@@ -39,9 +43,14 @@ pub(super) struct Link {
     pub target: PathBuf,
     #[serde(default, skip_serializing_if = "How::is_link")]
     pub how: How,
-    /// For a [`How::Copy`]: the SHA-256 of what Codync last put there, so a file the user edited since is theirs.
+    /// For a [`How::Copy`] or [`How::Hooks`]: the SHA-256 of what Codync last put there, so a file the user edited
+    /// since is theirs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sum: Option<String>,
+    /// For a [`How::Hooks`]: the SHA-256 of the `hooks` it put there. While a file edited since still holds them, they
+    /// are Codync's to keep up to date and to take out; the rest is the user's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<String>,
 }
 
 /// How a link was made.
@@ -54,6 +63,9 @@ pub(super) enum How {
     /// A copy of a file, where Windows refused a symlink: refreshed on every sync. Never a hard link: an in-place edit
     /// of the project's file would change it too, and once that file is replaced it would read as the user's.
     Copy,
+    /// A Claude Code settings file with hooks: the project's, its hooks run in the project
+    /// ([`project_hooks::in_project`]). Refreshed on every sync.
+    Hooks,
 }
 
 impl How {
@@ -65,15 +77,18 @@ impl How {
 
 /// What is at a recorded link's place.
 enum At {
-    /// Still Codync's, and up to date; for a copy, the sum of what it holds now.
+    /// Still Codync's, and up to date; for a file of its own, the sum of what it holds now.
     Current(Option<String>),
-    /// A copy of Codync's whose project file changed since: made again.
+    /// Codync's, but no longer what the project's file asks for: made again.
     Stale,
+    /// A [`How::Hooks`] the user or the agent edited (an *Always allow* adds its rule there): it holds this now, the
+    /// hooks still Codync's.
+    Edited(Vec<u8>),
 }
 
 impl Link {
     fn new(path: String, target: PathBuf) -> Self {
-        Self { path, target, how: How::Link, sum: None }
+        Self { path, target, how: How::Link, sum: None, hooks: None }
     }
 
     /// The same place and target, however it was made.
@@ -84,22 +99,72 @@ impl Link {
     /// What is at its place in `own`: none once it is gone or the user's.
     fn found(&self, own: &Path) -> Option<At> {
         let at = own.join(&self.path);
-        match self.how {
-            How::Link => is_link_to(&at, &self.target).then_some(At::Current(None)),
-            How::Copy => {
-                if !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
-                    return None;
-                }
-                let now = std::fs::read(&at).ok()?;
-                let sum = crate::update::release::sha256(&now);
-                if std::fs::read(&self.target).is_ok_and(|source| source == now) {
-                    Some(At::Current(Some(sum)))
-                } else {
-                    (self.sum.as_deref() == Some(sum.as_str())).then_some(At::Stale)
-                }
-            }
+        let made = self.with_hooks();
+        if self.how == How::Link {
+            // A link whose project file got hooks since: it needs a file of its own.
+            return is_link_to(&at, &self.target).then(|| if made.is_some() { At::Stale } else { At::Current(None) });
+        }
+        if !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
+            return None;
+        }
+        let now = std::fs::read(&at).ok()?;
+        let sum = sha256(&now);
+        let wanted = match made {
+            Some(text) => Some(text.into_bytes()),
+            // Without hooks anymore, a link does.
+            None if self.how == How::Hooks => None,
+            None => std::fs::read(&self.target).ok(),
+        };
+        if wanted.is_some_and(|wanted| wanted == now) {
+            Some(At::Current(Some(sum)))
+        } else if self.sum.as_deref() == Some(sum.as_str()) {
+            Some(At::Stale)
+        } else {
+            (self.hooks.is_some() && hooks_sum(&now) == self.hooks).then_some(At::Edited(now))
         }
     }
+
+    /// What goes at its place instead of a link: the project's settings file with its hooks run in the project. None
+    /// for a file without hooks.
+    fn with_hooks(&self) -> Option<String> {
+        project_config::item_at(&self.path).filter(|item| item.hooks)?;
+        // A settings file goes by its own name, so the project is what is left of the target without it.
+        let project = self.target.ancestors().nth(Path::new(&self.path).components().count())?;
+        project_hooks::in_project(&std::fs::read_to_string(&self.target).ok()?, project)
+    }
+
+    /// Puts the project's file at `own`'s place for it, noting how.
+    fn make(&mut self, own: &Path) -> Result<()> {
+        let at = own.join(&self.path);
+        if let Some(text) = self.with_hooks() {
+            make_folder(&at)?;
+            write_whole(&at, text.as_bytes()).context("writing the settings with their hooks")?;
+            (self.how, self.sum, self.hooks) = (How::Hooks, Some(sha256(text.as_bytes())), hooks_sum(text.as_bytes()));
+            return Ok(());
+        }
+        (self.how, self.sum) = put(&self.target, &at)?;
+        self.hooks = None;
+        Ok(())
+    }
+
+    /// Brings the hooks of an edited file (`now`) in step with the project's, or takes them out when it isn't
+    /// `wanted` anymore, and leaves the rest of it. Without hooks of Codync's left the file is the user's.
+    fn swap_hooks(&mut self, own: &Path, now: &[u8], wanted: bool) -> Result<()> {
+        let text = if wanted { self.with_hooks() } else { None };
+        let hooks = text.and_then(|text| project_hooks::hooks(text.as_bytes()));
+        if hooks == project_hooks::hooks(now) {
+            return Ok(());
+        }
+        let text = project_hooks::with_hooks(now, hooks).context("the settings aren't JSON")?;
+        write_whole(&own.join(&self.path), text.as_bytes()).context("writing the settings with their hooks")?;
+        self.hooks = hooks_sum(text.as_bytes());
+        Ok(())
+    }
+}
+
+/// The sum of the `hooks` a settings file holds, however the file is laid out.
+fn hooks_sum(settings: &[u8]) -> Option<String> {
+    project_hooks::hooks(settings).map(|hooks| sha256(hooks.to_string().as_bytes()))
 }
 
 impl Record {
@@ -278,12 +343,20 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
         let Some(found) = old.found(own) else {
             continue; // gone, or the user's now
         };
+        let still_wanted = wanted.iter().any(|w| w.is(&old));
         match found {
-            At::Current(sum) if wanted.iter().any(|w| w.is(&old)) => {
+            At::Current(sum) if still_wanted => {
                 old.sum = sum;
                 record.links.push(old);
             }
-            // Not wanted anymore, or a copy behind its project file: removed, and made again below if wanted.
+            At::Edited(now) => {
+                old.swap_hooks(own, &now, still_wanted)
+                    .with_context(|| format!("updating the hooks of {}", old.path))?;
+                if old.hooks.is_some() {
+                    record.links.push(old);
+                }
+            }
+            // Not wanted anymore, or behind its project file: removed, and made again below if wanted.
             _ => remove_link(&at).with_context(|| format!("removing the link {}", old.path))?,
         }
     }
@@ -293,11 +366,12 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
         if record.links.iter().any(|l| l.is(&link)) {
             continue;
         }
-        match put(&link.target, &own.join(&link.path)) {
-            Ok((how, sum)) => {
-                (link.how, link.sum) = (how, sum);
-                record.links.push(link);
-            }
+        // An edited file whose hooks went just now is the user's: never written over.
+        if std::fs::symlink_metadata(own.join(&link.path)).is_ok() {
+            continue;
+        }
+        match link.make(own) {
+            Ok(()) => record.links.push(link),
             Err(error) => {
                 failed.push(error.context(format!("linking {}", link.path)));
                 record.failed.push(link.path);
@@ -332,7 +406,7 @@ fn put_with(source: &Path, at: &Path, link: impl FnOnce(&Path, &Path) -> Result<
     }
     let bytes = std::fs::read(source).context("reading the project's file")?;
     write_whole(at, &bytes).context("copying the file")?;
-    Ok((How::Copy, Some(crate::update::release::sha256(&bytes))))
+    Ok((How::Copy, Some(sha256(&bytes))))
 }
 
 /// Writes `bytes` to `at` whole or not at all: a half-written file left there (a full disk) would read as the bot's
@@ -343,7 +417,12 @@ fn write_whole(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut partial = at.as_os_str().to_owned();
     partial.push(format!(".codync-partial-{}", uuid::Uuid::new_v4()));
     let partial = PathBuf::from(partial);
-    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&partial)?.write_all(bytes);
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    // A settings file can hold secrets (`env`), and the project's own mode doesn't come with a copy.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let written = options.open(&partial)?.write_all(bytes);
     // The file is closed by now: Windows renames no open file.
     written.and_then(|()| std::fs::rename(&partial, at)).inspect_err(|_| {
         // Best effort: the error that matters is the write's or the rename's.
@@ -361,10 +440,12 @@ fn junction(_source: &Path, _at: &Path) -> Result<()> {
     anyhow::bail!("junctions are Windows'")
 }
 
+fn make_folder(at: &Path) -> Result<()> {
+    at.parent().map_or(Ok(()), std::fs::create_dir_all).context("creating the link's folder")
+}
+
 fn make_link(source: &Path, at: &Path) -> Result<()> {
-    if let Some(dir) = at.parent() {
-        std::fs::create_dir_all(dir).context("creating the link's folder")?;
-    }
+    make_folder(at)?;
     #[cfg(unix)]
     std::os::unix::fs::symlink(source, at).context("linking")?;
     #[cfg(windows)]

@@ -61,10 +61,13 @@ pub struct Item {
     pub stands_in_for: Option<&'static str>,
     /// The agent reads it only in a folder the user trusted (Codex's `.codex/config.toml`).
     pub needs_trust: bool,
+    /// It can hold Claude Code hooks, which run where the agent started: an app that brings it elsewhere has them run
+    /// in the project ([`crate::project_hooks`]).
+    pub hooks: bool,
 }
 
 const fn item(path: &'static str, agent: &'static str, kind: Kind, category: Category) -> Item {
-    Item { path, agent, kind, category, layer: None, stands_in_for: None, needs_trust: false }
+    Item { path, agent, kind, category, layer: None, stands_in_for: None, needs_trust: false, hooks: false }
 }
 
 /// Every project file or folder an agent reads from the folder it starts in, in the order they are shown.
@@ -73,8 +76,8 @@ pub const ITEMS: &[Item] = &[
     item(".claude/CLAUDE.md", "claude", Kind::File, Category::Instructions),
     item("CLAUDE.local.md", "claude", Kind::File, Category::Instructions),
     item(".mcp.json", "claude", Kind::McpServers, Category::Mcp),
-    item(".claude/settings.json", "claude", Kind::File, Category::Settings),
-    item(".claude/settings.local.json", "claude", Kind::File, Category::Settings),
+    Item { hooks: true, ..item(".claude/settings.json", "claude", Kind::File, Category::Settings) },
+    Item { hooks: true, ..item(".claude/settings.local.json", "claude", Kind::File, Category::Settings) },
     item(".claude/skills", "claude", Kind::Entries, Category::Skills),
     item(".claude/agents", "claude", Kind::Entries, Category::Agents),
     item(".claude/commands", "claude", Kind::Entries, Category::Commands),

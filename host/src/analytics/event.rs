@@ -434,6 +434,10 @@ pub enum Event {
     LoginProfileSetupFailed,
     /// A server of a project's `.mcp.json` didn't start for a bot's chat (`stage`: `start` | `exit`).
     ProjectMcpFailed,
+    /// A Claude Code hook failed in the chat of a bot that uses its project's settings (`event`: Claude Code's name for
+    /// what it ran on; `reason`: `bot_folder`, it looked for a file in the bot's folder, the bug fixed in 2.65.0;
+    /// `not_found`; `other`; `project_settings::hook_failed`).
+    ProjectHookFailed,
     /// A connector a bot has on went without in its chat (`stage`: `missing`, its command isn't on this computer;
     /// `credentials` | `start`, `codync-host mcp local` couldn't start it; `runtime`: `docker` | `npx` | `uvx` | `dnx`
     /// | `custom`; on `missing`, `program`: `name` | `path` | `drive_relative`, the last a Windows command split with
@@ -1016,6 +1020,7 @@ impl Event {
             Self::ProjectSettingsLinkFailed => "project_settings_link_failed",
             Self::LoginProfileSetupFailed => "login_profile_setup_failed",
             Self::ProjectMcpFailed => "project_mcp_failed",
+            Self::ProjectHookFailed => "project_hook_failed",
             Self::ConnectorUnavailable => "connector_unavailable",
             Self::ConnectorSignInEnded => "connector_sign_in_ended",
             Self::ConnectorHealthChanged => "connector_health_changed",

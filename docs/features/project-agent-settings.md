@@ -4,8 +4,8 @@ A bot's chat runs in its own folder ([bot workspaces](bot-workspaces.md)), and i
 agent reads its native config from the folder it starts in, so since bots moved home the chat stopped seeing what its
 default project keeps for agents: `.mcp.json`, `CLAUDE.md`, `.claude/settings.json`, skills, `AGENTS.md`,
 `.codex/config.toml`. People keep this config native so the same setup works through Codync and over SSH with the
-CLI, so Codync brings the project's own files into the chat, **live** (links, or read when the session starts), never
-as copies that drift. Host code: `host/src/agent/project_settings/`; the agent facts (which files each agent reads,
+CLI, so Codync brings the project's own files into the chat, **live** (links, read when the session starts, or files
+made again at every agent start), never as copies that drift. Host code: `host/src/agent/project_settings/`; the agent facts (which files each agent reads,
 `.mcp.json`'s format) in `host/crates/agent/src/project_config.rs` and `project_mcp.rs`.
 
 The chat stays in the bot's folder and threads keep working in the project; this changes only what the chat's agent
@@ -18,7 +18,7 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 
 | Agent | Project files | How |
 | --- | --- | --- |
-| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json` | a link by the same name in the bot's folder |
+| Claude Code | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json` | a link by the same name in the bot's folder; settings with [hooks](#hooks) are a file that follows the project's |
 | Claude Code | `.claude/skills/*`, `.claude/agents/*`, `.claude/commands/*`, `.claude/rules/*` | one link per entry, so the bot's own entries of other names stay beside them |
 | Claude Code | `.mcp.json` | read at session start; each server handed to the session with Codync's (ACP `mcpServers`) |
 | Codex | `AGENTS.md`, `.codex/config.toml`, `.agents/skills/*` | links; the config only in a trusted folder (below) |
@@ -60,6 +60,30 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
   answer, or of the default project, starts the agent again before its next turn (it resumes its session).
 - **The bot's instructions** say the chat uses its default project's settings, that their paths are relative to the
   project, and that a file of the bot's own of the same name comes first (`chat::context`).
+
+## Hooks
+
+Claude Code runs a hook from the folder its session started in and names that folder in `CLAUDE_PROJECT_DIR`; an
+environment variable or the settings' `env` doesn't change it (tested with 2.1.354). In a bot's chat that is the bot's
+folder, so a hook that runs the project's script (`node "$CLAUDE_PROJECT_DIR/tools/guard.mjs"`) found none, failed at
+every tool call, and what it guards went unguarded. So a `.claude/settings.json` or `.claude/settings.local.json` with
+command hooks isn't linked: Codync writes the project's file into the bot's folder with each command run in the project
+(`codync_agent::project_hooks`): `CLAUDE_PROJECT_DIR` is the project, and a hook that starts in the bot's folder starts
+in the project. Nothing runs that didn't before: the same hooks, once the user allowed the project's settings.
+
+- The file is made again at each sync (before every agent start) when the project's changed, and a link takes its place
+  when the hooks go. An edit of the project's hooks therefore reaches the next agent start, not the running session. It
+  is recorded with the SHA-256 of what Codync wrote, readable by the user only (settings can hold secrets), and settings
+  show it as *Linked*.
+- **An edit in the bot's folder stays there**: an *Always allow* writes its rule into `.claude/settings.local.json`,
+  which is then the bot's own file when the project's has hooks (through a link it lands in the project's). Codync no
+  longer copies the project's other settings over it, but keeps its hooks in step with the project's, and takes them
+  out when the project's settings are turned off, as long as the file still holds the hooks Codync put there.
+- **Limits**: on Windows a hook with `args` gets the project's path but starts in the bot's folder. Hooks written in a
+  skill's or an agent's own file, and hooks of other agents (Codex, Gemini CLI), still run from the bot's folder.
+- A hook that fails in such a chat (any exit code but 0 and 2, which refuses the call) is counted as
+  `project_hook_failed`, with whether it looked for a file in the bot's folder; Claude Code reports it because the
+  session asks for `--include-hook-events`.
 
 ## When a name is already taken: the bot's own comes first
 
@@ -208,4 +232,5 @@ All four show the same things:
 
 `project_settings_set` (`on`, `via`, `files`, `agent`), `project_settings_offered` (`files`),
 `project_settings_migrated` (`count`), `project_settings_link_failed` (`reason`; once per bot and reason a host run),
-`project_mcp_failed` (`stage`: `start` | `exit`). Never paths, file names or server names.
+`project_mcp_failed` (`stage`: `start` | `exit`), `project_hook_failed` (`event`, `reason`: `bot_folder` | `not_found` |
+`other`; once per bot, event and reason a host run). Never paths, file names, server names or commands.

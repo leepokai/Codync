@@ -3,8 +3,9 @@
 //! find the project's `CLAUDE.md`, `.mcp.json`, skills or `.codex/config.toml` by itself. With the user's yes
 //! (`BotConfig::project_settings`), Codync links them into the bot's folder (`links`), trusts it for Codex as the
 //! project is (`trust`), and hands the project's `.mcp.json` servers to the session, run in the project (`mcp`, `run`).
-//! Live, not copied: an edit in the project is what the next session reads (on Windows without Developer Mode, a
-//! file is a copy that every sync, before each agent start, brings up to date: `links`).
+//! Live, not copied: an edit in the project is what the next session reads. Two files are copies that every sync,
+//! before each agent start, brings up to date (`links`): settings with hooks, which are made to run in the project,
+//! and any file on Windows without Developer Mode.
 
 mod cache;
 mod links;
@@ -19,7 +20,7 @@ pub(crate) use trust::codex_provider;
 pub use cache::Cache;
 pub(crate) use cache::snapshot;
 pub(crate) use migrate::migrate;
-pub use notice::mcp_failed;
+pub use notice::{hook_failed, mcp_failed};
 pub use offer::offer;
 
 use crate::LockExt;

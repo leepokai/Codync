@@ -5,6 +5,7 @@
 //! whose config changed since (or never seen) shows the last value it had, or null, and a blocking refresh then
 //! sends the bot again.
 
+use super::notice::HookReason;
 use super::{state, wire};
 use crate::LockExt;
 use crate::analytics::LinkFailure;
@@ -21,6 +22,8 @@ pub struct Cache {
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// The bots whose links failed for a reason this host run, reported once: every agent start syncs again.
     reported: Mutex<HashSet<(String, LinkFailure)>>,
+    /// The bots' hooks that failed this host run, by event and reason, reported once: a hook runs at every tool call.
+    hooks: Mutex<HashSet<(String, String, HookReason)>>,
 }
 
 struct Cached {
@@ -68,11 +71,17 @@ impl Cache {
     pub(super) fn forget(&self, id: &str) {
         self.bots.locked().remove(id);
         self.reported.locked().retain(|(bot, _)| bot != id);
+        self.hooks.locked().retain(|(bot, ..)| bot != id);
     }
 
     /// Whether `id`'s links failing for `reason` is news this host run, noting it.
     pub(super) fn first_failure(&self, id: &str, reason: LinkFailure) -> bool {
         self.reported.locked().insert((id.to_owned(), reason))
+    }
+
+    /// Whether a hook of `id`'s failing on `event` for `reason` is news this host run, noting it.
+    pub(super) fn first_hook_failure(&self, id: &str, event: &str, reason: HookReason) -> bool {
+        self.hooks.locked().insert((id.to_owned(), event.to_owned(), reason))
     }
 }
 

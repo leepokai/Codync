@@ -7,14 +7,14 @@ import { api, attach, openPage, planUnavailable, showView, sidePanel, workBot } 
 // (docs/features/work.md, "Asking and sharing from a thread"): `request_decision` returns at once. The scripted agent
 // host/tests/fixtures/work_agent.py runs `PLAN:save` (saves a plan) and `PLAN:ask` (`request_decision`) in a plan
 // thread, then replies; a task whose brief says `ASK` asks in the bot's chat, then reports.
-const topic = 'Order PLAN:save PLAN:ask'
-
 interface Task { id: string; title: string; status: string; thread?: string | null }
 const work = async (page: Page, botId: string) => (await api<{ bot: { work: Task[] } }>(page, 'updateBot', { id: botId })).bot.work
 
 test('a plan thread with a question card waits under Needs you, shows the card last and takes own words on it', async () => {
   const { browser, page } = await attach()
   const name = `Plan order e2e ${Date.now()}`
+  // Its own title on each run: a burn-in repeats the test in the same app.
+  const topic = `Order ${Date.now()} PLAN:save PLAN:ask`
   try {
     const botId = (await workBot(page, name)).id
     await api(page, 'send', { botId, text: `/plan ${topic}`, clientNonce: `plan-order-${Date.now()}` })

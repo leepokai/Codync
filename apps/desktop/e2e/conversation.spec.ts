@@ -144,6 +144,8 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await expect(link).toBeInViewport()
     await link.click()
     await expect(settled.locator('.round-report')).toContainText('Report line 1:')
+    // To its last line: with the page gone, the rest of it is nowhere else.
+    await expect(settled.locator('.round-report')).toContainText('Report line 40:')
     await animationsDone(settled)
     await expect(settled.getByText('Report line 1:')).toBeInViewport()
     await expect(link).toBeInViewport()

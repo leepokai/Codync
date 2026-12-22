@@ -46,7 +46,11 @@ app's host has answered in between): one still answering after that isn't a serv
 names its path. The app reads its own host binary's hash again before replacing, keeping the last good one, and retries
 an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
-([analytics events](../reference/analytics-events.md)).
+([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
+(`host/src/api/startup.rs`): until its API is ready (store, bots, network) every request gets `503`, and `/health`
+says `{"starting": true}`. The app reads that as a host still starting, not one that doesn't answer: the window stays
+on "Starting the host…", such checks don't count toward the six, and no reinstall is tried; only five minutes of them in a
+row (`STARTING_LIMIT_MS`) show a failure, reported with `reason` `starting`.
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
@@ -196,6 +200,9 @@ it builds in seconds). Packaging stops if the bundled host or the speech helper 
 asking it for every file adds about 5 minutes). `CODYNC_HOST_PROFILE` (`dev-app` or `release`)
 overrides the host's profile: the release workflow's Windows dry runs on PRs into `dev` build
 `dev-app`, since nothing they make ships (its macOS job runs only on tags, manual runs and release PRs into `main`, all on `release`).
+`CODYNC_SCREEN_BUILT=1` leaves the Codync Screen step out of `dist:mac:dev`: `tools/install-dev.sh` sets it, having
+built the helper itself first ([why](../guides/xcode-build-cache.md#how-it-works)). Packaging doesn't check for that
+helper, so setting it by hand can package an older one or none.
 Extra electron-builder flags go after `--`.
 `dist:mac:dev` signs with the team 7FUM8A8H72 development certificate (`CSC_NAME` in
 `package.json`): the Screen launch agent only runs code from that team, and the keychain holds

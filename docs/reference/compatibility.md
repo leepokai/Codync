@@ -46,6 +46,19 @@ installs exactly that version before the app talks to it ("Your cloud computer i
 also holds emergency floors that answer `426 appUpdateRequired` or `426 hostUpdateRequired`
 ([Codync Cloud plan](../plans/codync-cloud.md#cloud-hard-update-雲端強更新-emergencies-only)).
 
+A cloud update that hasn't landed after `HOST_UPDATE_WAIT` (10 minutes) stops reading as under way (#802): every app's
+card drops its spinner for "Your cloud computer didn't update", pointing to Report an issue, the status goes from
+*Updating…* to *Needs update*, and the app reports `cloud_update_stalled` once per wait
+([analytics events](analytics-events.md#onboarding-and-conversion)). The card goes when the computer answers on a new
+enough host. `watchCloudUpdate` on iOS and Android and `CloudUpdateWait` on the desktop keep the state
+(`cloudUpdateStalled`), and each app's `cloudUpdateWaitRuns` says when the 10 minutes run:
+
+- They start over once the link has been connecting again, or the computer offline or asleep, for over 5 s (as while it
+  restarts to update). On iOS they also start over when the app goes to the background, and on the desktop when nobody
+  looks at the window (hidden, or the computer idle), which lets go of a cloud computer's link.
+- Time with the link failed (no network, say) counts, and on Android time in the background. A stall shown or reported
+  after that can be an update that landed meanwhile; the next `hello` clears the card.
+
 The iPhone and desktop apps also treat **undecodable data from a newer host** as *Update this app*: an event
 that stays undecodable after the one rewind, or a `hello` whose other fields can't be decoded
 (its `version` and `minApp` are still read). From an older or equal host it's only logged.

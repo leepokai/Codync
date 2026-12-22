@@ -65,12 +65,13 @@ When a release brings something important, the iPhone and Android apps, the desk
 
 ## When the phone and computer versions don't match
 
-Each side knows the oldest version of the other side it still works with. When one side is too old, you see a notice above that computer's bots and in place of the message box, and the computer's status reads **Needs update**. Your chats stay safe on the computer, and drafts are kept. The notice names the app or computer that needs updating and the minimum version it needs. A cloud computer updates itself; the app reconnects when it finishes. If it still hasn't updated after about 10 minutes, the notice says **Your cloud computer didn't update** and the status reads **Needs update**; the app keeps trying, and if it stays like that, use **Report an issue** in Settings. Once the older side is updated, the notice goes away on its own.
+Each side knows the oldest version of the other side it still works with. When one side is too old, you see a notice above that computer's bots and in place of the message box, and the computer's status reads **Needs update**. Your chats stay safe on the computer, and drafts are kept. The notice names the app or computer that needs updating and the minimum version it needs. A cloud computer updates itself: its status reads **Updating…**, and the app reconnects when it finishes. Once the older side is updated, the notice goes away on its own.
 
 | Notice | What to do |
 | --- | --- |
 | **Update this app** | The app you're using is too old for that computer. On the iPhone, **Update Codync** opens the App Store; if the version you need is still in App Store review, the button stays greyed out until it's available. In the desktop app, use the update button on the notice. |
 | **Update Codync on** and the computer's name | The computer's host is too old for this app. Choose **Update now** on the notice: the computer downloads the new version and restarts into it, usually within a few minutes, and the notice goes away once it's back. A computer doesn't update while a bot is working on it; the notice then says so, and you can try again when the bot is done. A Mac or Windows computer updates this way while the Codync app is open on it. When the computer can't be updated from another device (the app isn't open there, or its Codync is older), the notice says how to do it there: on a Mac, open Codync and check for updates; on Linux, run `codync-host update`. |
+| **Your cloud computer didn't update** | The cloud computer still hasn't updated itself after about 10 minutes with the app open, and its status reads **Needs update**. The app keeps trying. If it stays like this, use **Report an issue** in Settings. |
 
 In the terminal UI, the status line shows **needs update** with the reason, and sending is blocked until you update.
 

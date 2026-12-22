@@ -661,8 +661,6 @@ So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: 
 - An idle compaction that failed isn't tried again until a new message, turn or change. With an
   [idle time](#idle-time-and-chat-size) longer than the cache, one that failed for a waiting change, at the cache's
   time, therefore also takes away the one for the chat's size at the user's time.
-- A [compaction at rest](#a-compaction-at-rest) counts as over once any session of the agent reports one finished, a
-  workflow step's too, so Codync's own can start while the agent's still runs.
 - In the terminal UI, deleting every digit typed for *Idle time* or *Chat size* keeps the last number (←/→ goes back to
   the recommended one), and a 0 is saved as the least allowed. The apps refuse a 0.
 - Memory search is a substring scan, not semantic vectors. A voice call's transcript feeds dreaming from the call's

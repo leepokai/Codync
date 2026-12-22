@@ -256,10 +256,10 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   holds what the call returned. On the desktop an answered card opens to the request and that output (`LivePermission`
   in `ChatRows.tsx`, which looks among the entries of the card's own chat: a [thread](work.md#approvals)'s card shows
   no output, as its calls are in the thread's transcript). The other clients' answered cards show the request alone;
-  there the output is only in the steps. Codex asks about an MCP call without naming it, so its adapter puts the card
-  on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running call of that tool is still
-  without a card, or several are and none has the request's arguments, the card stands alone and never shows the
-  output.
+  there the output is only in the steps, so only while the turn runs. Codex asks about an MCP call without naming it,
+  so its adapter puts the card on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running
+  call of that tool is still without a card, or several are and none has the request's arguments, the card stands alone
+  and never shows the output.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 

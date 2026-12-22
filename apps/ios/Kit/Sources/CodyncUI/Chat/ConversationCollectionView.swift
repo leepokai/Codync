@@ -22,8 +22,8 @@ class ConversationCollectionView: UICollectionView {
     private(set) var updatingViewport = false
     /// The row the reader is opening or closing something in, and its height so far, until other rows come or go.
     var toggled: (row: UIView, height: CGFloat)?
-    /// That row's new height moved the list or its end: whether it still follows is decided again.
-    var toggledRowResized: (() -> Void)?
+    /// That row's new height moved the list or its end: whether it follows from here on.
+    var toggledRowResized: ((_ follows: Bool) -> Void)?
     private var needsViewportFollow = false
     private(set) var scrollingToEnd = false
     private var displayLink: CADisplayLink?
@@ -90,9 +90,11 @@ class ConversationCollectionView: UICollectionView {
     /// row's start is at the top.
     private func followToggledRow() {
         guard let (row, height) = toggled, row.frame.height != height, !movedByReader else { return }
+        let opened = row.frame.height > height
         toggled = (row, row.frame.height)
         if following { contentOffset.y = min(max(contentOffset.y, row.frame.minY - adjustedContentInset.top), endOffset) }
-        toggledRowResized?()
+        // Close to the end isn't at it: brought down that last bit, what opened would lose its start under the title.
+        toggledRowResized?(opened ? following && endOffset - contentOffset.y < 1 : followingAfterInteraction())
     }
 
     override func didMoveToWindow() {

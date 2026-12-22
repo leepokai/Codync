@@ -47,6 +47,8 @@ private struct ToggledRow: View {
 
     var row: CGRect? { list.cellForItem(at: IndexPath(item: 40, section: 0))?.frame }
     var top: CGFloat { list.contentOffset.y + list.adjustedContentInset.top }
+    /// How tall a row can be and still show whole.
+    var room: CGFloat { (list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom).rounded() }
 
     /// The row is `height` tall, and what follows from it has reached the screen's state.
     func settled(at height: CGFloat) async throws {
@@ -63,15 +65,17 @@ private struct ToggledRow: View {
     }
 }
 
-/// Opened at the end of the chat, a long conclusion used to push its own title and capsule off the top.
-@MainActor @Test func whatTheReaderOpensAtTheEndIsReadFromItsStart() async throws {
+/// Opened at the end of the chat, a long conclusion used to push its own title and capsule off the top, also when it was
+/// longer than the room by a line only.
+@MainActor @Test(arguments: [12, 700] as [CGFloat]) func whatTheReaderOpensAtTheEndIsReadFromItsStart(longerBy past: CGFloat) async throws {
     let shown = try Shown()
     defer { shown.window.isHidden = true }
     try await shown.settled(at: 40)
     #expect(abs(shown.list.contentOffset.y - shown.list.endOffset) < 1)
 
-    shown.chat.toggle(to: 1_500)
-    try await shown.settled(at: 1_500)
+    let height = shown.room + past
+    shown.chat.toggle(to: height)
+    try await shown.settled(at: height)
     #expect(abs(try #require(shown.row).minY - shown.top) < 1)
     #expect(!shown.chat.following)
 

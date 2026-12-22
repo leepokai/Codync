@@ -181,6 +181,8 @@ data class AppState(
     val hostUpdate: HostUpdate? = null,
     /** Codync Cloud runs this computer (the account's list says, `AccountStore.refreshCloud`): asleep isn't offline. */
     val cloudHosting: CloudPlacement? = null,
+    /** This cloud computer has been behind this app for longer than its update takes (`watchCloudUpdate`): it stopped updating. */
+    val cloudUpdateStalled: Boolean = false,
     /** The Codync cloud's emergency floor for this app version (`426 appUpdateRequired`), as the account last heard it. */
     val appFloor: String? = null,
     val error: String? = null,
@@ -226,7 +228,7 @@ data class AppState(
     internal val threadOptions: Boolean get() = hello?.get("threadOptions")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
-    /** Whether a routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+    /** Whether a routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
     internal val routineRunsTalk: Boolean get() = hello?.get("routineRunsTalk")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 

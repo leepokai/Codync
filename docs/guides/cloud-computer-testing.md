@@ -135,7 +135,9 @@ set up bots there from each app; its screen from each app (phones: **Screen** in
 **Computer**; desktop: **Screen** on its sidebar heading) shows its Xfce desktop and takes clicks and typing, and a bot
 with *Use the computer* works there; on the desktop, hide the window → the channel closes and the computer can sleep; idle → "Sleeping · wakes when you
 message" → send → it wakes and answers; an app with a newer `minHost` → "Your cloud computer is updating…" →
-back; `APP_FLOOR_*` → *Update this app*; delete snapshots (awake: done; asleep: refused; preparing: off); *Rename…* → the card, the account's
+back (one that stays behind → "Your cloud computer didn't update" after 10 minutes; without a machine,
+`apps/desktop/e2e/cloud-update-stall.spec.ts` walks that card in the desktop's real window with a fixture and a
+shortened wait); `APP_FLOOR_*` → *Update this app*; delete snapshots (awake: done; asleep: refused; preparing: off); *Rename…* → the card, the account's
 computers and the computer's own name follow, in the other apps already connected to it too; a second one on the
 other provider beside it, and neither key removable while its computer exists; at the limit (3) "+" opens with Create
 off and why, its keys still in reach; a key turned down for the plan still lets Create try again, one revoked or

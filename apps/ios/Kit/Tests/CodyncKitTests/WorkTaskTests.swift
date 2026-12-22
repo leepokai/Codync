@@ -989,13 +989,21 @@ private let traditional: @Sendable (String) -> String = { L10n.tr($0, preference
     #expect([75.0, 75.5, 99.9, 100].map(PlanRing.Level.init(percent:)) == [.low, .near, .near, .exhausted])
 }
 
-@Test func aThreadsHeaderOffersTryAgainAfterAFailureAndOnlyRequestsKeepTheirNames() {
+@Test func aThreadsHeaderOffersTryAgainAfterAFailure() {
     let failed = task("a", .failed)
     #expect(WorkSections([failed]).quickAction(for: failed, maxThreads: nil) == .retry)
     let working = task("b", .working)
     #expect(WorkSections([working]).quickAction(for: working, maxThreads: nil) == nil, "Stop is the composer's")
-    #expect(failed.canRename)
-    #expect(task("c", .failed, source: WorkTask.Source(.routine, id: "r")).canRename, "a routine's run, as any thread")
+}
+
+@Test func aRoutinesRunIsRenamedOnlyWhereItsHostRenamesItAndAnotherBotsRequestNever() {
+    // On a host whose routine runs take messages, then on an older one.
+    func renamed(_ source: WorkTask.Source?) -> [Bool] {
+        [true, false].map { task("a", .done, source: source).canRename(routineRunsTalk: $0) }
+    }
+    #expect(renamed(nil) == [true, true], "the bot's own and the user's")
+    #expect(renamed(WorkTask.Source(.routine, id: "r")) == [true, false], "a host before 2.63.0 refuses it")
+    #expect(renamed(WorkTask.Source(.request, id: "bot-2")) == [false, false], "its owner named it")
 }
 
 @Test func aBoxHeldForUsageSaysSo() {

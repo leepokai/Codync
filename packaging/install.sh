@@ -127,12 +127,22 @@ install_linux_app() {
   place "$TMP/$name.AppImage" "$BIN_DIR/codync"
   data=${XDG_DATA_HOME:-$HOME/.local/share}
   [ "$(id -u)" = 0 ] && data=/usr/local/share
+  # The icon the entry names, from the AppImage itself (its runtime extracts without FUSE). Without it the
+  # launcher shows a generic one, so a failure here doesn't stop the install.
+  if (cd "$TMP" && "$BIN_DIR/codync" --appimage-extract 'usr/share/icons/*' >/dev/null 2>&1) &&
+    [ -d "$TMP/squashfs-root/usr/share/icons/hicolor" ]; then
+    mkdir -p "$data/icons" && cp -R "$TMP/squashfs-root/usr/share/icons/hicolor" "$data/icons/"
+  fi
+  # GNOME ties a window to the entry named after its Wayland app ID, which Electron takes from the app's name
+  # (package.json has no desktopName): codync. An entry under another name shows as a second app in the Dock.
   mkdir -p "$data/applications"
-  cat > "$data/applications/com.pokai.Codync.desktop" <<EOF
+  rm -f "$data/applications/com.pokai.Codync.desktop"
+  cat > "$data/applications/codync.desktop" <<EOF
 [Desktop Entry]
 Name=Codync
 Comment=Your coding agents as teammates
 Exec=$BIN_DIR/codync %U
+Icon=codync
 Terminal=false
 Type=Application
 Categories=Development;

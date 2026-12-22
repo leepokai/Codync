@@ -334,7 +334,7 @@ exit1 = note("Process completed with exit code 1.")
 # A job that stopped downloading or installing, before its tests ran, is infrastructure: a rerun may clear it.
 for name in ("Set up job", "Install the emulator and system image", "Install Maestro", "Install the stand-ins' tools",
              "Run actions/checkout@v4", "Run actions/download-artifact@v4", "Run android-actions/setup-android@9fc6c4e",
-             "Run gradle/actions/setup-gradle@ed40850", "Run sdkmanager \"platforms;android-37.0\"",
+             "Run gradle/actions/setup-gradle@ed40850", "Run sdkmanager \"platforms;android-37.2\"",
              "Use Google's Maven Central mirror"):
     assert gate.kind(steps(name), [exit1]) == "infra", name
 # A failed download inside the build step shows only in the annotation tools/ci-gradle.sh leaves.

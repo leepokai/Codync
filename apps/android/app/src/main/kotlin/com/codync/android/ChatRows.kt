@@ -40,7 +40,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -174,13 +173,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                     if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
                 }
             }
-            val foldable = entry.data["foldable"] == JsonPrimitive(true)
-            var expanded by remember(entry.id) { mutableStateOf(false) }
-            Box(if (foldable && !expanded) Modifier.heightIn(max = 144.dp).clipToBounds() else Modifier) {
-                AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
-            }
-            if (foldable) Text(if (expanded) tr("Show less") else tr("Show more"),
-                Modifier.plainButton { expanded = !expanded }.padding(vertical = 6.dp), style = Type.footnote, color = Palette.accent)
+            AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
             RoundReports(entry)
         }
@@ -435,9 +428,9 @@ private val unresolvedReported = mutableSetOf<String>()
                     preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
                 GroupTaskMessage(head, summary)
             }
-        } else if (entry.text.isNotEmpty()) Box(Modifier
+        } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
-            AgentText(entry.text, selectable = false)
+            AgentText(entry.text, selectable = false, foldable = entry.data["foldable"] == JsonPrimitive(true))
         }
         WorkThreadLine(entry, Modifier.padding(start = 4.dp))
     }
@@ -488,11 +481,14 @@ private val unresolvedReported = mutableSetOf<String>()
 
 /**
  * A reply. Holding it opens its menu over a lifted copy, as on iOS, so only that copy is `selectable`:
- * text selection takes the same long press.
+ * text selection takes the same long press. A `foldable` one (long, between bots) folds inside its bubble.
  */
-@Composable private fun AgentText(text: String, selectable: Boolean) {
-    val inset = if (selectable) Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp) else Modifier
-    Box(inset.padding(vertical = 10.dp)) { MarkdownText(text, selectable) }
+@Composable private fun AgentText(text: String, selectable: Boolean, foldable: Boolean = false) {
+    var unfolded by remember { mutableStateOf(false) }
+    val words = @Composable { MarkdownText(text, selectable) }
+    Box(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        if (foldable) MessageFold(unfolded, toggle = { unfolded = !unfolded }, content = words) else words()
+    }
 }
 
 /** A message's reactions: the user's (tapping one takes it back), then the bots', each emoji with the avatars of the

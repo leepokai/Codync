@@ -6,6 +6,10 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On the desktop, an earlier page keeps the row the reader was at in place, with up to 40 older rows above it
+(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it); a page that
+took the row away entirely falls back to the newest 40 rows and goes to Error tracking (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the
+row's kind as its value).
 
 ## Why
 
@@ -42,7 +46,11 @@ app's host has answered in between): one still answering after that isn't a serv
 names its path. The app reads its own host binary's hash again before replacing, keeping the last good one, and retries
 an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
-([analytics events](../reference/analytics-events.md)).
+([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
+(`host/src/api/startup.rs`): until its API is ready (store, bots, network) every request gets `503`, and `/health`
+says `{"starting": true}`. The app reads that as a host still starting, not one that doesn't answer: the window stays
+on "Starting the host…", such checks don't count toward the six, and no reinstall is tried; only five minutes of them in a
+row (`STARTING_LIMIT_MS`) show a failure, reported with `reason` `starting`.
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
@@ -104,6 +112,11 @@ The TUI connects to one host at a time, so it keeps its single roster.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.
 - **Host**: the Mac app bundles `codync-host` in `Contents/Resources`; Linux uses the installed
   host (an AppImage's mount path changes on every launch, so a service can't point into it).
+- **Linux launcher**: `install.sh --app` writes `codync.desktop` (`Icon=codync`, the hicolor icons
+  copied out of the AppImage with `--appimage-extract`, which needs no FUSE) and deletes the
+  `com.pokai.Codync.desktop` older installs wrote. GNOME ties the window to the entry named after
+  its Wayland app ID, which Electron takes from the app's name since `package.json` has no
+  `desktopName`; another name shows Codync twice in the Dock (`tools/install-sh-test.mjs` checks both).
 - **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development.md#windows-signing)) bundles
   `codync-host.exe` and `codync-hostw.exe` in `resources/`. `codync-host install` writes the
   per-user Run key (`HKCU\…\Run\CodyncHost`), which starts `codync-hostw.exe` at sign-in: a
@@ -187,6 +200,9 @@ it builds in seconds). Packaging stops if the bundled host or the speech helper 
 asking it for every file adds about 5 minutes). `CODYNC_HOST_PROFILE` (`dev-app` or `release`)
 overrides the host's profile: the release workflow's Windows dry runs on PRs into `dev` build
 `dev-app`, since nothing they make ships (its macOS job runs only on tags, manual runs and release PRs into `main`, all on `release`).
+`CODYNC_SCREEN_BUILT=1` leaves the Codync Screen step out of `dist:mac:dev`: `tools/install-dev.sh` sets it, having
+built the helper itself first ([why](../guides/xcode-build-cache.md#how-it-works)). Packaging doesn't check for that
+helper, so setting it by hand can package an older one or none.
 Extra electron-builder flags go after `--`.
 `dist:mac:dev` signs with the team 7FUM8A8H72 development certificate (`CSC_NAME` in
 `package.json`): the Screen launch agent only runs code from that team, and the keychain holds

@@ -100,7 +100,9 @@ to make:
 The built-in tool is `chat.send_message`. The host resolves the sender from its authenticated session and uses
 the current turn, room, owner and access rules. The caller must supply both `to` and `text`. It cannot supply a
 sender, permission level or return address. The built-in team server provides discovery through `list_bots`.
-The public MCP interface for outside applications and network mail keeps its own contract.
+An outside party (an app, a coding agent's session, a cloud assistant) calls the same tool through the public MCP
+interface, with only `bot:` and `thread:` recipients ([below](#an-outside-party-and-a-thread)). Network mail keeps its
+own contract.
 
 | Recipient | Route |
 | --- | --- |
@@ -113,6 +115,37 @@ A thread side session can answer only its own open request. `replyTo` identifies
 the recipient, current conversation and open request together. Without the ID only a unique open request to
 that peer is inferred. A wrong or expired ID fails without starting another exchange. A successful queued
 receipt means the host accepted the message. The answer or failure arrives asynchronously.
+
+### An outside party and a thread
+
+`send_message` from outside to `thread:<taskId>` is a message of the one conversation between that party and that
+thread (`control/threads/send.rs`). A task id is a random UUID, so it names the thread without its bot. Who started the
+thread decides who answers:
+
+| The thread | Who answers | `now` | `intent: "resume"` |
+| --- | --- | --- | --- |
+| One the party started (`thread_launch`) | The thread itself: it was born of this conversation, so it is its side. The words go into its work, and what it ends with answers every message sent into it | read at its next step | an ended one works again; without it, refused with that hint |
+| Any other it may see | A side session, a fork of the thread, as for another thread's message. The thread's own work goes on, and the conclusion goes home to it | refused | refused: only the user or whoever started it restarts it |
+
+- **Each party is its own** (decided 2026-12-22): a coding agent's session is a party, so a thread another session
+  started answers from its side session too, though both count as "a session on this computer" for `thread_list` and
+  `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
+  (`access::Sender::parse`).
+- A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
+  as between threads. An ended thread's result is in `thread_read`.
+- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
+  interrupt or choice from the party that started it until that one ends too: that work is someone else's
+  (`threads::not_followed`).
+- The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
+  the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
+  is kept on the task (`Task::asked`), so it outlives a host restart; a side session's running answer doesn't, as a
+  bot's doesn't. Deleting the bot, or taking a thread that waits again out of the box, answers whatever was still owed,
+  as cancelled. A message whose turn turns out to need a mode the thread's agent doesn't have (`cant_hold`, found only
+  as the turn starts) fails by itself.
+- The side session is held to the party's rule for the thread's bot, the rule between the two apps, the thread's own
+  ceiling and the call's `accessLimit` (the conversation's floor).
+- `thread_launch` opens the conversation, with its message as the first. The thread shows a capsule that leads there and
+  follows its task; what the party writes into it stays shown in the thread as a quote.
 
 ### Task delivery and scheduling
 
@@ -384,7 +417,12 @@ tasks. When that information is gone, use a generic thread label.
 A link may include `data.conversationAnchor`, the ID of the actual exchange entry in the destination.
 A grouped capsule opens at its first available anchor. Clients that cannot locate it in accessible history
 still open the conversation. They never use text matching or timestamps to pick a substitute.
-The header keeps the participants and access level. Long messages expand in place. A capsule resolves its
+The header keeps the participants and access level. A bot's final message longer than six lines or 600 characters
+is marked `data.foldable` (`team::conclusion::timeline`) and folds inside its own bubble: cut at 128 points with its
+last lines fading into the bubble's fill, and **Show more** with `chevron.down` at the bubble's foot (`caption`
+medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the height animates (desktop
+`views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
+can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
 host relays use this same entry point. A typed user message always breaks the run.
 

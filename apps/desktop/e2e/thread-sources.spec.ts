@@ -107,6 +107,11 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     // There the question is the thread's, named by its bot and itself; that leads on to the thread.
     const asker = page.locator('.details-panel .side-chat button.asking-thread', { hasText: `Keep redirect ${stamp}` }).first()
     await expect(asker).toContainText('From thread Keep redirect')
+    // The report too, which came once its work was over.
+    const talk = page.locator('.details-panel .side-chat')
+    await expect(talk.locator('.author-label', { hasText: `From thread Keep redirect ${stamp}` })).toHaveCount(2)
+    await expect(talk).not.toContainText('A deleted bot')
+    await page.screenshot({ path: test.info().outputPath('named.png') })
     await asker.click()
     const incoming = page.getByRole('button', { name: `From ${name} Allow`, exact: true })
     await expect(incoming).toBeVisible()

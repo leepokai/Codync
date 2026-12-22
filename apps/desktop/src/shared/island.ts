@@ -24,6 +24,9 @@ export interface IslandBot {
   status: BotStatus | string
   /** Its chat's own status: done and failed follow the chat's turns. */
   chat: BotStatus | string
+  /** Its turn runs in a conversation other than its own chat (another bot's request, a group): `detail`'s last
+   * message is then not what that turn said. */
+  away: boolean
   /** The agent it runs, as the app names it ("Claude Code"). */
   backend: string
   /** Its working folder's name. */
@@ -93,6 +96,8 @@ export type IslandTab = 'auto' | 'bots' | 'message' | 'usage'
 export interface IslandNotice {
   kind: 'finished' | 'failed'
   ref: string
+  /** The turn that ended ran outside its own chat: the notice shows no line of that chat, whose last message is older. */
+  away: boolean
 }
 
 /** How long a bot that just finished stays in the island. */
@@ -139,13 +144,17 @@ export function islandMode(
   return summary.bots.some(isActive) ? 'overview' : 'empty'
 }
 
-/** Bots whose chat just ended its turn since `before` (their chats' last statuses by ref): done or failed. Never an
- * item's end: its report arrives as the bot's message, in a turn of the chat's own. */
-export function transitions(before: ReadonlyMap<string, string>, bots: IslandBot[]): IslandNotice[] {
+/** How a bot stood at the last summary: its chat's status and where its turn ran. */
+export type IslandTurn = Pick<IslandBot, 'chat' | 'away'>
+
+/** Bots whose chat just ended its turn since `before` (by ref): done or failed, and whether that turn ran away from its
+ * own chat. Never an item's end: its report arrives as the bot's message, in a turn of the chat's own. */
+export function transitions(before: ReadonlyMap<string, IslandTurn>, bots: IslandBot[]): IslandNotice[] {
   return bots.flatMap((b): IslandNotice[] => {
-    if (!inTurn(before.get(b.ref) ?? '')) return []
-    if (b.chat === 'idle') return [{ kind: 'finished', ref: b.ref }]
-    if (b.chat === 'failed') return [{ kind: 'failed', ref: b.ref }]
+    const was = before.get(b.ref)
+    if (!was || !inTurn(was.chat)) return []
+    if (b.chat === 'idle') return [{ kind: 'finished', ref: b.ref, away: was.away }]
+    if (b.chat === 'failed') return [{ kind: 'failed', ref: b.ref, away: was.away }]
     return []
   })
 }

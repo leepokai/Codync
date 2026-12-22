@@ -157,8 +157,9 @@ export function Approval({ model, card }: { model: IslandModel; card: IslandPerm
   )
 }
 
-/** A bot that just finished (for a moment) or failed (until dismissed). */
-export function Notice({ model, bot, failed }: { model: IslandModel; bot: IslandBot; failed: boolean }) {
+/** A bot that just finished (for a moment) or failed (until dismissed). `away`: that turn ran outside its own chat,
+ * whose last message and error would be old news here, so neither shows. */
+export function Notice({ model, bot, failed, away }: { model: IslandModel; bot: IslandBot; failed: boolean; away: boolean }) {
   const tr = useTr()
   const swap = useSwap(`${failed}:${bot.ref}`)
   return (
@@ -171,9 +172,9 @@ export function Notice({ model, bot, failed }: { model: IslandModel; bot: Island
             {failed ? (
               <>
                 <div className="island-title">{tr('{name} stopped.').replaceAll('{name}', () => bot.name)}</div>
-                <div className="island-error">{bot.error ?? bot.detail}</div>
+                {away ? null : <div className="island-error">{bot.error ?? bot.detail}</div>}
               </>
-            ) : (
+            ) : away ? null : (
               <div className="island-title truncate">{bot.detail}</div>
             )}
             <div className="island-buttons start">

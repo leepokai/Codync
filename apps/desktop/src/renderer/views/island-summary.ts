@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import type { IslandBot, IslandPermission, IslandSummary } from '@shared/island'
-import { folderName, isGroup, isWorking, type Bot, type Entry } from '@shared/models'
+import { folderName, isGroup, isWorking, isWorkingIn, type Bot, type Entry } from '@shared/models'
 import { outsideStatus } from '@shared/work'
 import { useModels } from '../lib/observable'
 import { refKey } from '../lib/bot-ref'
@@ -58,6 +58,7 @@ function islandBot(store: BotStore, bot: Bot, ref: string, name: string): Island
     color: bot.avatarColor,
     status: outsideStatus(bot),
     chat: bot.status,
+    away: isWorking(bot) && !isWorkingIn(bot, bot.id),
     backend: store.backendName(bot.backend),
     folder: folderName(bot, trNow),
     detail: botDetail(bot),

@@ -10,7 +10,7 @@ export function mount(resets: { count: number }) {
   const model = new IslandModel()
   model.compositionReset = () => void resets.count++
   model.summary = {
-    bots: [{ ref: 'e2e', name: 'Writer', shape: 'blob', color: 'blue', status: 'idle', chat: 'idle', backend: 'Claude Code', folder: 'e2e', detail: '', steps: [], error: null }],
+    bots: [{ ref: 'e2e', name: 'Writer', shape: 'blob', color: 'blue', status: 'idle', chat: 'idle', away: false, backend: 'Claude Code', folder: 'e2e', detail: '', steps: [], error: null }],
     permissions: [],
     usage: [],
   }

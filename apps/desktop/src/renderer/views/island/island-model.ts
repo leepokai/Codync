@@ -1,6 +1,6 @@
 import {
   FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, othersOf, stopsDictation, transitions,
-  type IslandBot, type IslandNotice, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
+  type IslandBot, type IslandNotice, type IslandTurn, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
 import { Observable } from '../../lib/observable'
@@ -41,7 +41,7 @@ export class IslandModel extends Observable {
   private pinned = false
   private hovering = false
   private deferred = new Set<string>()
-  private statuses: Map<string, string> | null = null
+  private statuses: Map<string, IslandTurn> | null = null
   private hoverTimer: ReturnType<typeof setTimeout> | undefined
   private noticeTimer: ReturnType<typeof setTimeout> | undefined
   private shape = { width: 0, height: 0 }
@@ -236,7 +236,7 @@ export class IslandModel extends Observable {
 
   private apply(summary: IslandSummary) {
     const changes = this.statuses ? transitions(this.statuses, summary.bots) : []
-    this.statuses = new Map(summary.bots.map((b) => [b.ref, b.chat]))
+    this.statuses = new Map(summary.bots.map((b) => [b.ref, { chat: b.chat, away: b.away }]))
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.

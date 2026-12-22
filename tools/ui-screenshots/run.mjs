@@ -2,7 +2,7 @@
 // Takes the pictures of a platform's screens before and after this checkout's change, and compares them
 // (docs/guides/ui-screenshots.md):
 //
-//   node tools/ui-screenshots/run.mjs <desktop|android|ios> [--base <commit>] [--out <dir>]
+//   node tools/ui-screenshots/run.mjs <desktop|android|ios> [--base <commit>]
 //
 // "After" is the checkout as it is, uncommitted changes included; "before" is its merge base with origin/dev, checked
 // out beside it, unless --base names another commit. Both are drawn on this computer: pictures of two computers differ.
@@ -22,10 +22,10 @@ const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 
 /** How many bases of a platform the cache keeps. */
 const KEPT = 6
 
-const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' }, out: { type: 'string' } } })
+const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' } } })
 if (!Object.hasOwn(platforms, platform)) throw new Error('run.mjs needs a platform: desktop, android or ios')
 const { sources, except = [], take, drawnBy = () => '' } = await import(`./${platform}.mjs`)
-const out = resolve(values.out ?? join(import.meta.dirname, 'out', platform))
+const out = join(import.meta.dirname, 'out', platform)
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'codync-ui-screenshots', platform)
 const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'HEAD', 'origin/dev')}^{commit}`)
 
@@ -63,6 +63,8 @@ async function basePictures(fresh) {
   return { before: kept }
 }
 
+// The last run's report says nothing about this one, which may end without drawing.
+rmSync(out, { recursive: true, force: true })
 const paths = [...sources, ...except.map((path) => `:(exclude,glob)${path}`)]
 if (!git('diff', '--name-only', base, '--', ...paths) && !git('ls-files', '--others', '--exclude-standard', '--', ...paths)) {
   console.log(`${platforms[platform]} screens: nothing changed that a picture can show`)

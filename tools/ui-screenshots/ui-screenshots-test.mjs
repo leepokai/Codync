@@ -234,6 +234,12 @@ export function take(root, out, head) {
   assert.deepEqual(take(first).taken, ['after'], 'the base\'s pictures are kept')
   assert.deepEqual(readdirSync(join(cacheHome, 'codync-ui-screenshots/desktop')).filter((name) => name.startsWith('.')), [])
 
+  const page = join(tools, 'out/desktop/desktop.html')
+  assert.ok(existsSync(page))
+  write(join(repo, 'app/screen'), 'one')
+  assert.deepEqual(take(first).taken, [])
+  assert.ok(!existsSync(page), 'a change taken back leaves no report of it')
+
   const second = commit('two')
   write(join(repo, 'app/screen'), 'later')
   const beside = take(second, { MEANWHILE: '1' })

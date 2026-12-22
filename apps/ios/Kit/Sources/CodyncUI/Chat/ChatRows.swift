@@ -5,7 +5,6 @@ import SwiftUI
 
 /// One chat-visible entry in a chat, with what can be done to it.
 struct ChatRow: View {
-    @State private var expanded = false
     let entry: Entry
     let groupStart: Bool
     /// The bot or group the chat belongs to.
@@ -38,11 +37,6 @@ struct ChatRow: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var agentBubble: some View {
-        AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
-                    openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
-    }
-
     var body: some View {
         switch entry.kind {
         case "user":
@@ -63,11 +57,8 @@ struct ChatRow: View {
                         if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
                     }
                 }
-                if entry.data.foldable == true {
-                    MessageFold(expanded: $expanded) { agentBubble }
-                } else {
-                    agentBubble
-                }
+                AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
+                            openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? 34 : 0)
                 RoundReports(entry: entry)
@@ -314,6 +305,8 @@ struct AgentBubble: View {
     @Environment(BotStore.self) private var model
     /// In a task's thread a message has Copy alone: reactions are the chat's.
     @Environment(\.workThread) private var thread
+    /// A long message in a conversation between bots, unfolded.
+    @State private var unfolded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -331,9 +324,10 @@ struct AgentBubble: View {
                     } else if let openGroupTask, let link = entry.data.groupTask, let lines = link.lines() {
                         GroupTaskBubble(head: lines.head, summary: lines.summary) { openGroupTask(link) }
                     } else {
-                        MarkdownText(entry.data.text ?? "").equatable()
+                        text
+                            .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-                            .contentShape(Rectangle())
+                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                     }
                 }
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) {
@@ -345,6 +339,12 @@ struct AgentBubble: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.trailing, 40)
+    }
+
+    /// The message's words, a long one folded inside the bubble.
+    @ViewBuilder private var text: some View {
+        let words = MarkdownText(entry.data.text ?? "").equatable()
+        if entry.data.foldable == true { MessageFold(expanded: $unfolded) { words } } else { words }
     }
 
     /// A voice-note bubble's Download row: the player's own action, on the menu.

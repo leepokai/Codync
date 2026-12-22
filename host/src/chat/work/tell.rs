@@ -6,11 +6,12 @@ use super::level as msg_level;
 use super::tasks::{self, Kind, Status, Task};
 use super::thread::{Refused, bots_own, note, post_to, reopen, thread_of};
 use crate::agent::bot::Cmd;
+use crate::analytics::{self, Event};
 use crate::chat::team::{Hold, conversation};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
 use anyhow::{Result, anyhow};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 /// Where words passed on to a thread went (`tell`).
@@ -293,6 +294,15 @@ impl Passed {
         }
     }
 
+    /// Whose words they are, for analytics (`answer_unlinked`'s `from`).
+    fn giver(self) -> &'static str {
+        match self {
+            Self::Told => "chat",
+            Self::Replied { here: true } => "here",
+            Self::Replied { here: false } => "elsewhere",
+        }
+    }
+
     /// How many of a task's kept words (`Task::relayed`) the words passed on among `posted` (transcript entries'
     /// `data`, in order) are: a repeat of the last is kept once.
     pub fn kept<'a>(posted: impl IntoIterator<Item = &'a Value>) -> usize {
@@ -325,13 +335,13 @@ fn pass_on(hub: &Arc<Hub>, task: &mut Task, thread: &BotConfig, words: &Words) -
     }
     // An answer is in its conversation already: only what the bot says there first is copied to theirs.
     let answered = answers.is_some_and(|message| conversation::link_answer(hub, &thread.id, message, &mut data));
-    if answers.is_some() && !answered {
-        super::exchange::unrecorded(hub, "answer");
-    }
     let group = match passed {
         Passed::Told if !answered => super::exchange::incoming(hub, thread, task, &mut data)?,
         _ => None,
     };
+    if answers.is_some() && data.get("conversation").is_none() {
+        analytics::capture(hub, Event::AnswerUnlinked, Map::from_iter([("from".to_owned(), passed.giver().into())]));
+    }
     let posted = post_to(hub, thread, data)?;
     if let Some(group) = group
         && let Err(error) =

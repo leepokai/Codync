@@ -397,6 +397,43 @@ mod tests {
         assert!(docs.relayed.is_empty(), "the host's line is no word of its chat's: {:?}", docs.relayed);
     }
 
+    /// A conversation can be deleted while its answer is on the way: the thread still gets the words, and the event says
+    /// whose they were.
+    #[tokio::test]
+    async fn an_answer_whose_conversation_is_gone_keeps_its_words_and_is_reported() {
+        let hub = boxed("working");
+        let talk = crate::chat::team::conversation::handed(&hub, "b1", "thread-r", "r").expect("opened");
+        let asked = hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &json!({"text": "look"})).expect("asked");
+        let to_asked = |text| Answer { message: Some(&asked.id), ..reply("q1", text) };
+        assert!(answer(&hub, &asker("r"), &to_asked("Rev replied: linked")));
+        assert!(answer(&hub, &asker("r"), &reply("q2", "Rev replied: in no conversation")));
+        hub.delete_bot(&talk.id).expect("deleted");
+        assert!(answer(&hub, &asker("r"), &to_asked("Rev replied: gone")));
+        assert!(answer(&hub, &asker("r"), &Answer { here: false, ..to_asked("Rev replied: gone too") }));
+        // Its bot's own answer starts their conversation again, for a task its chat handed out.
+        let chats = |task: &str| {
+            let (passed, ended, answers) = (Passed::Told, Ended::Refuse, Some(asked.id.as_str()));
+            let words = Words { text: "From the chat", now: false, passed, ended, hold: Hold::FREE, answers };
+            tell::tell_closing(&hub, "b1", task, &words, || Ok(())).expect("told");
+        };
+        chats("r");
+        chats("a");
+
+        let leads = |thread: &str, text: &str| {
+            let heard = hub.store.history(thread, i64::MAX, 20).expect("read");
+            let entry = heard.into_iter().find(|e| e.data["text"] == text).expect("heard");
+            entry.data.get("conversation").is_some()
+        };
+        assert!(leads("thread-r", "Rev replied: linked") && leads("thread-1", "From the chat"));
+        for text in ["Rev replied: in no conversation", "Rev replied: gone", "Rev replied: gone too", "From the chat"] {
+            assert!(!leads("thread-r", text), "{text}");
+        }
+        let events = hub.analytics.take_events();
+        let unlinked = events.iter().filter(|e| e["event"] == "answer_unlinked");
+        let whose: Vec<&Value> = unlinked.map(|e| &e["properties"]["from"]).collect();
+        assert_eq!(whose, ["here", "elsewhere", "chat"], "only those whose conversation is gone");
+    }
+
     /// A task set aside has no thread, and keeps words without their level: one held goes to the chat, held there.
     #[tokio::test]
     async fn a_held_answer_to_a_task_set_aside_goes_to_the_chat() {

@@ -307,21 +307,14 @@ impl Actor {
             command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy, &mut env)?;
         }
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::OwnTurns };
-        let mut started =
+        let started =
             start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await;
-        turbo_launched(&self.hub, analytics::TurboWork::Bot, turbo, &mut started);
-        let conn = match started {
-            Ok(mut conn) => {
-                conn.command.clone_from(&agent_line);
-                // Read off the agent's own line: a sandbox's helper quotes it, or (Windows) carries it apart.
-                conn.trusted = codync_agent::trust::in_command(&agent_line);
-                conn
-            }
-            Err(e) => {
-                tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
-                return Err(e);
-            }
-        };
+        let mut conn = turbo_launched(&self.hub, analytics::TurboWork::Bot, turbo, started).inspect_err(|e| {
+            tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
+        })?;
+        conn.command.clone_from(&agent_line);
+        // Read off the agent's own line: a sandbox's helper quotes it, or (Windows) carries it apart.
+        conn.trusted = codync_agent::trust::in_command(&agent_line);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &agent_line);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)

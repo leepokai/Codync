@@ -142,10 +142,10 @@ impl Agy {
 
     /// Its `turbo_launch` events as `work outcome reason`, read once.
     fn launches(&self) -> Vec<String> {
-        let events = self.hub.analytics.take_events().into_iter().filter(|e| e["event"] == "turbo_launch");
         let said =
-            |e: Value| ["work", "outcome", "reason"].map(|k| e["properties"][k].as_str().unwrap_or("-").to_owned());
-        events.map(|e| said(e).join(" ")).collect()
+            |e: &Value| ["work", "outcome", "reason"].map(|k| e["properties"][k].as_str().unwrap_or("-")).join(" ");
+        let events = self.hub.analytics.take_events();
+        events.iter().filter(|e| e["event"] == "turbo_launch").map(said).collect()
     }
 }
 

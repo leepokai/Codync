@@ -156,7 +156,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         if let Some(policy) = policy {
             command[0] = crate::sandbox::wrap_command(&std::env::current_exe()?, &command[0], policy, &mut env)?;
         }
-        let mut started = crate::agent::bot::start_agent(
+        let started = crate::agent::bot::start_agent(
             &cfg.backend,
             server,
             &command[0],
@@ -166,8 +166,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
             crate::agent::bot::Background::Unreported,
         )
         .await;
-        crate::agent::bot::turbo_launched(hub, TurboWork::Side, turbo, &mut started);
-        started
+        crate::agent::bot::turbo_launched(hub, TurboWork::Side, turbo, started)
     })
     .await;
     let mut conn = match started {
@@ -311,7 +310,7 @@ async fn next_card(cards: Option<&mut Waiting>, agent: &str) -> Outcome {
 /// What that mode asks about is a card the user answers.
 async fn bots_mode(hub: &Hub, cfg: &BotConfig, conn: &Conn, ceiling: Access, sid: &str, session: &Value) -> Result<()> {
     let modes = Modes::from_session(session, &cfg.backend);
-    let agent = crate::agent::fallback::name(&cfg.backend);
+    let agent = || crate::agent::fallback::name(&cfg.backend);
     let mode = match pick(cfg, ceiling, conn.turbo, modes.as_ref()) {
         Pick::Turbo => return Ok(()),
         // Not reached: the flag is only given under a ceiling that allows it, and that is `ceiling`. It fails closed.
@@ -319,7 +318,10 @@ async fn bots_mode(hub: &Hub, cfg: &BotConfig, conn: &Conn, ceiling: Access, sid
         Pick::Under(mode) => mode,
         Pick::NoneCareful => {
             crate::analytics::network_failed(hub, crate::analytics::NetworkStage::Ceiling);
-            bail!("{agent} has no mode careful enough for the level this bot's chat is held to, so it didn't answer.");
+            bail!(
+                "{} has no mode careful enough for the level this bot's chat is held to, so it didn't answer.",
+                agent()
+            );
         }
         Pick::Own { switch, turbo_unflagged } => {
             if turbo_unflagged {
@@ -329,7 +331,8 @@ async fn bots_mode(hub: &Hub, cfg: &BotConfig, conn: &Conn, ceiling: Access, sid
                 Switch::Stay => return Ok(()),
                 Switch::To(mode) | Switch::StandIn(mode) => mode,
                 Switch::Missing => bail!(
-                    "{agent} doesn't have {}, the mode this bot works in, so it didn't answer.",
+                    "{} doesn't have {}, the mode this bot works in, so it didn't answer.",
+                    agent(),
                     cfg.mode.as_deref().unwrap_or_default()
                 ),
             }

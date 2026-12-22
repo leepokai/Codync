@@ -31,11 +31,12 @@ pub(crate) enum Pick<'a> {
 pub(crate) fn pick<'a>(cfg: &BotConfig, access: Access, flagged: bool, modes: Option<&'a Modes>) -> Pick<'a> {
     let wanted = cfg.mode.as_deref();
     let turbo = codync_agent::turbo::is_mode(&cfg.backend, wanted);
-    if turbo && !cfg.plan && flagged {
+    let wants_flag = turbo && !cfg.plan;
+    if wants_flag && flagged {
         return if turbo_allowed_under(cfg, access) { Pick::Turbo } else { Pick::TurboRefused };
     }
     let Some(ceiling) = ceiling_of(access) else {
-        return Pick::Own { switch: switch(modes, wanted), turbo_unflagged: turbo && !cfg.plan };
+        return Pick::Own { switch: switch(modes, wanted), turbo_unflagged: wants_flag };
     };
     modes.and_then(|m| m.under(wanted.filter(|_| !turbo), ceiling)).map_or(Pick::NoneCareful, Pick::Under)
 }
@@ -59,9 +60,9 @@ mod tests {
         Modes::from_session(&session, backend).expect("modes")
     }
 
-    /// An Antigravity bot in Turbo, and what `agy` lists as it opens a session.
-    fn turbo() -> (BotConfig, Modes) {
-        (bot("antigravity", Some(BYPASS)), listed("antigravity", &["default", "auto", "plan"], "default"))
+    /// An Antigravity bot in Turbo, and what `agy` lists as it opens a session in `opening`.
+    fn turbo(opening: &str) -> (BotConfig, Modes) {
+        (bot("antigravity", Some(BYPASS)), listed("antigravity", &["default", "auto", "plan"], opening))
     }
 
     /// The id of the mode a session switches to or stays held in; `None` for no switch.
@@ -74,7 +75,7 @@ mod tests {
 
     #[test]
     fn a_process_with_turbos_flag_runs_as_turbo_only_while_it_may() {
-        let (cfg, modes) = turbo();
+        let (cfg, modes) = turbo("default");
         assert_eq!(pick(&cfg, Access::Allow, true, Some(&modes)), Pick::Turbo);
         assert_eq!(pick(&cfg, Access::Allow, true, None), Pick::Turbo, "whatever the session lists");
         // The flag can't be taken back, so under a ceiling it takes no prompt, even where the agent has a mode careful
@@ -88,7 +89,7 @@ mod tests {
 
     #[test]
     fn turbo_without_the_flag_works_in_the_agents_stand_in_and_says_so() {
-        let (cfg, modes) = turbo();
+        let (cfg, modes) = turbo("default");
         let picked = pick(&cfg, Access::Allow, false, Some(&modes));
         assert!(matches!(picked, Pick::Own { switch: Switch::StandIn(_), turbo_unflagged: true }), "{picked:?}");
         assert_eq!(mode_id(&picked), Some("auto"), "the freest it has");
@@ -98,7 +99,7 @@ mod tests {
 
     #[test]
     fn a_plan_thread_never_inherits_turbos_flag() {
-        let (cfg, modes) = turbo();
+        let (cfg, modes) = turbo("default");
         let plan = BotConfig { plan: true, ..cfg };
         let picked = pick(&plan, Access::Allow, true, Some(&modes));
         assert!(matches!(picked, Pick::Own { turbo_unflagged: false, .. }), "no launch was refused: {picked:?}");
@@ -108,14 +109,13 @@ mod tests {
     /// The ceiling picks the mode, never Turbo's stand-in: the one the session opened in, unless that is freer.
     #[test]
     fn a_ceiling_holds_turbo_to_a_mode_as_careful() {
-        let (cfg, _) = turbo();
         for (opening, access, expected) in [
             ("default", Access::Ask, "default"),
             ("default", Access::Auto, "default"),
             ("auto", Access::Ask, "default"),
             ("auto", Access::Auto, "auto"),
         ] {
-            let modes = listed("antigravity", &["default", "auto", "plan"], opening);
+            let (cfg, modes) = turbo(opening);
             let picked = pick(&cfg, access, false, Some(&modes));
             assert!(matches!(picked, Pick::Under(_)), "opened in {opening}, under {access:?}: {picked:?}");
             assert_eq!(mode_id(&picked), Some(expected), "opened in {opening}, under {access:?}");

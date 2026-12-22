@@ -11,7 +11,7 @@ party ⇄ a bot or thread, and groups. A group is the same as the others, except
 | Term | Meaning |
 |---|---|
 | **home** | A bot's own chat with the user, or a thread's own session |
-| **owner** | Who may speak to a home. The user owns every home. A thread is also owned by whoever started it: its bot (from its chat, a page or a routine), or the outside party. A bot's forks act for it |
+| **owner** | Of a task: the user, and whoever handed it out, which is its bot (from its chat, a page or a routine) or an outside party. A bot's forks act for it |
 | **fork** | A copy of a home that talks for it, for one round (today's side session) |
 | **page** | What one set of participants said to each other over time. A group the user made is its own page, even when a page of the same bots exists |
 | **round** | One talk on a page, from its first words until nobody has a turn left to take |
@@ -20,11 +20,12 @@ party ⇄ a bot or thread, and groups. A group is the same as the others, except
 
 ## Five rules
 
-1. **Who talks.** A home takes words only from its owner. Everyone else talks with its fork.
+1. **Who talks.** Only the user speaks to a home. Everyone else talks with its fork, and a thread's work changes
+   through its task.
 2. **Where.** One page for each set of participants, with one open round on it. Everyone on it reads the same.
 3. **How others are reached.** `send_message` wakes whom it names. Each turn answers the question that started it.
-4. **How results come back.** To where they were started. The fork there decides what its home hears and when, and a
-   home always gets the outcome of what it started.
+4. **How results come back.** To where they were started. The fork there decides what its home hears and when. Whoever
+   opened a talk always gets its outcome, and one matter reaches a home one way.
 5. **What stays behind.** One record per round. A conclusion is part of it, so nothing is told twice.
 
 Whatever differs is in [one list](#what-stays-different), each with its reason. Agents get guidance, not limits ([guide,
@@ -32,22 +33,50 @@ don't fence](../architecture/overview.md#guide-agents-dont-fence-them)).
 
 ## 1. Who talks
 
-`now` means the same in every tool: **the home itself reads this at once.** Without it, words meet the fork.
+`send_message` always reaches a fork, whoever sends it and whoever it is for. So besides what the user types there, a
+thread's home reads only its work and what its own forks bring home. (The host's own notes stay, such as one that two
+threads work in the same files.)
 
-| Words to a thread | Without `now`, from anyone | With `now`, from an owner |
-|---|---|---|
-| It works | Its fork answers, the thread goes on | It reads them at its next step |
-| It ended or failed | A fork of its session answers, the work stays ended | It works again and reports again |
-| It was stopped | A fork of its session answers | Refused: it stays stopped |
-| It is a plan thread | Its fork answers | It reads them and plans on |
+**Work has three tools**, for the task's owner:
 
-- A task that hasn't started has no session yet, so what an owner sends it goes into its brief, with or without `now`.
-  Anyone else hears that it hasn't started.
-- `now` from anyone but an owner is refused, as today. No bot owns another bot's chat, so it can't use `now` on one.
-- The brief, a new brief and stop are the owner's too: `add_task`, and `steer_task` with `first`, `start` (today's
-  `now`), `replace` and `stop`. An outside party has `thread_launch` and `thread_steer` for its own threads.
-- Words with `now` are a message on the page like any other, marked as read by the thread itself.
-- A correction sent without `now` reaches the fork, which judges whether its home must know.
+| Tool | For |
+|---|---|
+| `add_task` | New work |
+| `update_task {task, text, title?}` | New words for work that exists |
+| `steer_task` | When it runs: `first`, `start` (today's `now`) or `stop`. It takes no words, so `replace` and `brief` go |
+
+What the new words do depends on the task alone:
+
+| The task | Its new words |
+|---|---|
+| Waits | Become part of its brief |
+| Works | Are read at its thread's next step, and it goes on in the same session |
+| Ended or failed, or its bot stopped it | Have the same thread take up the work again, once one is free, and report again |
+| Was stopped by the user | Are refused, with the reason |
+
+- An outside party has the same three for the threads it started: `thread_launch`, `thread_update` and `thread_steer`.
+- A plan thread takes new words too, and plans on.
+- Two tasks become one with `update_task` on one and `stop` on the other. Nothing merges them, and what the stopped one
+  had half done isn't moved. A task that waited for the stopped one starts on its own, as today.
+
+**How a change goes.** A clear one goes straight into `update_task`. When the chat has to know more first, it asks the
+thread with `send_message`: the forks talk while the thread keeps working, the chat's fork brings the conclusion home,
+and the chat decides, or asks the user where it is theirs to decide. Then it calls `update_task`. Which of the two is
+the bot's judgement, not a rule. A fork may call it itself when its chat, or the user on that page, had already decided
+that, as with `add_task`. A change sent as talk by mistake isn't lost: the thread's fork answers that it has to come as
+the task, and has its bot put it there when the user was the one who asked.
+
+**A task's title follows its work.** Today only the user can rename a thread, and a new brief keeps the old title.
+
+- `update_task` takes a title for when the old one no longer fits. When the user changes the work by typing in the
+  thread, the thread renames itself with `set_name`, which in a thread means its title (threads are refused it today). A
+  small correction the title still covers changes nothing. This is guidance, with no rule in the host.
+- A name the user gave stays: neither the thread nor its bot can rename over it.
+- The task stays one row in the list. Its brief stays as it was handed out, with the later words listed under it, who
+  said them and when. Every client shows both in the task's details. The apps show neither today beyond the thread's own
+  transcript, and a task that hasn't started has no page at all.
+- The list, the capsule, the page's header, the record and the report all read that one title. Today the report and a
+  page's stored name keep a copy of it.
 
 ## 2. Where
 
@@ -86,7 +115,7 @@ don't fence](../architecture/overview.md#guide-agents-dont-fence-them)).
 | What comes back | Who reads it |
 |---|---|
 | An answer, also a late one | The asker's fork, on the page it asked from |
-| A report of finished work | The fork of whoever handed it out, on the page it was handed out from. For a home's work that is the page with the thread |
+| A report of finished work | The fork of whoever handed it out, on the page it was handed out from (for a home's work, the page with the thread), and on the page of any question that waits for it |
 | A follow-up, the user's answer to a card | Whoever set it: the fork on that page, or the home itself |
 | What the watchdog saw | The fork that asked or handed out the work; in a talk the user opened, the user |
 
@@ -94,34 +123,49 @@ All of it takes one way in: it joins the open round, or opens one. Follow-ups an
 `request_decision`) work on every page, not only in chats. A card also shows in the bot's chat, as a thread's does
 today.
 
-**Longer work.** When the turn that answers a question starts something for it, the question stays `waiting`. If that is
-a question to someone else, whoever asked waits along. If it is a task, a card or a follow-up, nobody has a turn left:
-whoever asked gets one with what was said so far ("under way"), and the round settles. What comes back opens a round,
-the fork answers there, and the answer goes to whoever asked. A computer that is offline works the same. A thread's task
-isn't over while a question of its own is waiting: if "under way" closed the question, the thread would end and report
-before its answer came.
+**Longer work.** When the turn that answers a question starts or updates something for it, the question stays
+`waiting`. If that is a question to someone else, whoever asked waits along. If it is a task, a card or a follow-up,
+nobody has a turn left: whoever asked gets one with what was said so far ("under way"), and the round settles. What comes
+back opens a round, the fork answers there, and the answer goes to whoever asked. A computer that is offline works the
+same. A thread's task isn't over while a question of its own is waiting: if "under way" closed the question, the thread
+would end and report before its answer came.
 
-**What the home hears:**
+**One matter reaches a home one way.** A conclusion is something to know. `update_task` is something to do. So a
+thread's fork takes home no change to its work: that comes as the task, once it is decided. Otherwise the thread would
+hear it twice, and the first time before its chat, or the user, had decided.
+
+**The outcome goes to whoever opened the talk**, in the original words when its fork submitted nothing. The other side
+submits only what its home needs and won't get otherwise:
+
+| Talk | Who takes what home |
+|---|---|
+| A chat asks its thread | The chat gets the conclusion. The thread gets an update at most |
+| A thread asks its chat | The thread gets the answer as its conclusion. The chat adds no `update_task` for the same thing, unless the work itself changes |
+| A report | The chat that handed out the work |
+| Two bots, or two threads | Whoever asked gets the conclusion. The other takes home only what it needs to know |
+
+What a fork submits is guidance. The host only makes sure that the outcome arrives, and when:
 
 - A conclusion goes home as soon as the fork submits it. The home reads it at its next turn of any kind, or at once with
-  `now`. Another call is another conclusion.
-- The outcome of what a home started always reaches it, in the original words when its fork submitted nothing. A thread
-  that waits for it goes on with it right away.
-- Of a talk someone else opened it gets the record, with whatever its fork submitted.
-- A conclusion doesn't reopen ended work: the thread reads it when an owner has it go on.
+  `now`, which only `report_conclusion` has. Another call is another conclusion.
+- A thread that waits for an outcome goes on with it right away.
+- A conclusion doesn't take up ended work again: the thread reads it the next time it works.
 
 ## 5. What stays behind
 
-One record per round: the page's address, who took part, the topic, the state of what was asked, the conclusions, and
-how many messages came after the reader's own last words. It is the same record in four places:
+One record per round: the page's address, who took part, the topic, the state of what was asked (for a report, of the
+work: done, failed or stopped), the conclusions, and how many messages came after the reader's own last words. It is the
+same record in four places:
 
 | Place | Shows |
 |---|---|
-| A chat or a thread | One capsule per round, with who, the topic and the state. No conclusion text; tapping it opens the page there |
+| A chat or a thread | One capsule per round, with who, the topic, the state and the level. No conclusion text; tapping it opens the page there. It moves to the newest spot when a conclusion or an outcome arrives; anything else updates it in place |
 | The page | The divider of the round, and the conclusion where it was submitted |
 | The next round's opening | The last five records, so an old decision isn't known to some members only |
-| A home's next turn | The records it hasn't read, with their conclusions. Never a conclusion and a second line about the same round |
+| The next thing a home reads | The records it hasn't read, with their conclusions. Never a conclusion and a second line about the same round |
 
+- A record never arrives on its own: it comes with the next thing its home reads. An update that follows from a talk
+  brings that talk's record along, so the two are one item.
 - A home reads a page with `search_history`, whose `where` takes what `to` takes. Only those on a page can read it,
   under the same level rules.
 - Each turn of a home opens with one list of what is going on: its tasks and its open talks. `work_status` returns the
@@ -146,11 +190,11 @@ The same for a talk and for a task:
 | Difference | Reason |
 |---|---|
 | Whoever isn't allowed a message sees only that it is there; a fork runs at the strictest of the rules, the opener's level and what it read | Security |
-| A stricter round's record shows no topic, and its conclusions go home framed. A bot's chat is never held | Security |
-| Stricter words don't go into the brief of a task that hasn't started | Security: the whole thread would read them unheld |
+| What a home reads of a stricter round has no topic, and its conclusions come framed. The user sees both. A bot's chat is never held | Security |
+| Stricter words never become work: a fork held to a level can't hand out, update or steer it, or set a follow-up, as today | Security: it would run later without that level |
 | An outside party, and a bot on another computer, each have a page of their own with whoever asks them | Data isolation: the user's rules are per pair |
 | A thread an outside app started can't reach its bot's groups | Data isolation: the user let the app talk to that bot, not to the group |
-| Stopped work stays stopped. The brakes in Limits hold. A routine is retried as the user set it | The user's choice |
+| What the user stopped, only the user takes up again. A name the user gave stays. The brakes in Limits hold. A routine is retried as the user set it | The user's choice |
 | A routine's result is shown in the chat as it is | The user's choice: they asked for that message |
 | Naming nobody, the user still wakes one member; a bot wakes nobody | The user's choice: they are never left without an answer |
 | A group's record lights no dot | The user's choice: they read it there |
@@ -158,6 +202,7 @@ The same for a talk and for a task:
 | A home is woken with the original words when its fork failed | Physical limit: nobody was left to judge |
 | A turn longer than ten minutes lets the next one speak; it isn't stopped | Physical limit: an agent can hang |
 | An agent that can't fork starts a new session with the newest messages | Physical limit |
+| A task that hasn't started can't be asked, and one whose session is gone can't be taken up again. Both answers say so | Physical limit: there is no session |
 | A thread can't hand out work | A recommendation, not security: one list of work per bot, and reports one level deep |
 
 Members of a group stay bots of one computer. That isn't part of this plan.
@@ -165,7 +210,7 @@ Members of a group stay bots of one computer. That isn't part of this plan.
 ## Before it starts
 
 1. The one-tool change (`send_message` for bots, threads and outside parties, branch `codync/message-bot-send-message`)
-   is merged. This plan uses its names.
+   is merged. This plan uses its names, and takes `now` and `intent` out of `send_message` again.
 2. 2.65.0 is released. This ships as 2.66.0, and no release is cut from `dev` between the first and the last pull
    request.
 3. The user approved a mockup of every client. No product code before that.
@@ -194,6 +239,11 @@ here, and your answer then goes to whoever asked.
 Your own chat hears only what you hand it with report_conclusion: one call for each thing it should know, as soon as you
 know it. now: true makes it read that at once; leave it out when it can wait. When work your chat handed out is done,
 work_status shows whether it was the last piece, which is usually worth now.
+Whoever started this talk takes its outcome home. If that wasn't your side, hand yours only what it needs to know and
+won't hear otherwise.
+A change to a task is never a conclusion: it goes into the task with update_task, once it is decided. Call that yourself
+when your chat, or the user here, had decided it; else take the question home. Asked to change your own work, say what it
+would take: your bot puts it into your task once it is decided. When the user asked you here, it is: have your bot do it.
 Ask only what you need, and reply "(pass)" when you have nothing to add.
 ```
 
@@ -201,14 +251,17 @@ Ask only what you need, and reply "(pass)" when you have nothing to add.
 
 | Item | Change |
 |---|---|
-| `send_message` | `to` takes one or several addresses and answers with each one's state. `now` as in [rule 1](#1-who-talks). `intent` and `coordinator` go; `replyTo` stays for letters and outside parties |
-| `steer_task` | `now` becomes `start` |
-| `report_conclusion` | Takes `now`, works on every page, may be called again |
+| `send_message` | Always a fork: `now`, `intent` and `coordinator` go. `to` takes one or several addresses and answers with each one's state. `replyTo` stays for letters and outside parties |
+| `update_task` | New: `task`, `text`, `title`. For an outside party `thread_update`, in the cloud connector too |
+| `steer_task` | `first`, `start` (today's `now`), `stop`. `replace` and `brief` go |
+| `set_name` | In a thread, its title |
+| `report_conclusion` | Takes `now`, the only tool that does. Works on every page, may be called again |
 | `follow_up`, `request_decision` | Work on every page |
 | `search_history` | `where`: `here`, or what `to` takes |
 | `work_status`, `list_bots` | Tasks and open talks in one list; every row has its address, and the bot's groups are listed |
-| Messages | `data.round {id, n}`; `data.request.to` is a list with a state each; `data.readBy: "home"` for words with `now` |
+| Messages | `data.round {id, n}`; `data.request.to` is a list with a state each |
 | Page row | `conversation.rounds`: the open and recent records |
+| Work row | `titleBy: "user"` when the user named it, `stoppedBy` on a stopped one. A new method answers a task's brief and its later words |
 
 The one set of states replaces the request statuses, the question outcomes and the capsule's own words, in the tools and
 on every client. `minApp` and `minHost` rise with the release ([compatibility](../reference/compatibility.md)); there is
@@ -218,7 +271,9 @@ no compatibility layer. Letters between computers keep their format.
 
 Two tables. `rounds`: page, number, opener, level, state, topic, conclusions, and per participant what it read and was
 told. `questions`: who asked, from which round, whom, the state with its reason, and the question the asking turn was
-itself answering. A task, card or follow-up keeps the question it was started for. The upgrade:
+itself answering. A task keeps the questions it was started or updated for, a card or follow-up the one it was set for.
+A task's later words become one list, each with who said it and when, and a stop keeps who made it: today there are two
+lists without either (`notes`, `relayed`), and a stop doesn't say whose it was. The upgrade:
 
 - turns waiting conclusions into records, still waking;
 - lets requests under way end or be sent again by today's restart rules;
@@ -231,6 +286,8 @@ itself answering. A task, card or follow-up keeps the question it was started fo
 
 - **Four ways to ask or answer a thread**: `ask_chat`, `thread_reply`, `peer` and `query_thread`, and the rule that a
   thread's fork may only answer
+- **Words that go straight into a thread's session**: `now` and `intent` on `send_message`, `replace` on `steer_task`,
+  and refusing new words while the user writes in that thread or while no thread is free
 - **Conclusions waiting for the round to settle**: the drafts, replacing one, refusing a changed one, and waking a home
   for every one
 - **A question holding a round open** until the work behind it is done (`conversation::busy`)
@@ -257,8 +314,8 @@ In [conversations](../features/conversations.md), until each part is built the p
 | `MAX_LATE_TURNS`, `MAX_TURNS` stay ([round limits](../features/conversations.md#round-limits)) | Gone. The ten-minute wait stays |
 
 It also replaces how a group picks who answers and how members reach each other in [groups and
-replies](../features/groups-and-replies.md), and how a thread is told and asked in [talking to a
-thread](../features/work.md#talking-to-a-thread).
+replies](../features/groups-and-replies.md), how a thread is told and asked in [talking to a
+thread](../features/work.md#talking-to-a-thread), and `replace` in [steering](../features/work.md#steering).
 
 ## Pull requests
 
@@ -266,7 +323,7 @@ thread](../features/work.md#talking-to-a-thread).
 |---|---|---|
 | 1 | **Rounds** for two bots: one open round per page, questions with their state, the level on the round, the opening, Stop, watchdog and restart, the upgrade, the real-agent test tool | The cycle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
 | 2 | **Records**: conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
-| 3 | **Words to a thread**: talk with its fork, `now` for its owner, `start`, the brief of a task that waits; siblings, outside parties and the cloud connector | A thread's own session holds only its owners' words and its fork's conclusions |
+| 3 | **Threads and their work**: talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
 | 4 | **What comes back**: reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone |
 | 5 | **Several recipients and groups**: lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
 | 6 | Prompts tuned with real agents, the user manual, the website and its demo, dashboards, the version and store notes | The real-agent criteria hold |
@@ -278,8 +335,10 @@ Each carries its own tests, docs and events, and leaves `dev` working.
 New: `round_opened`, `round_settled` (replaces `conversation_settled`), `question_ended` (its state, whether it went
 through "under way"), `record_delivered` (`quiet`, `now`, `original`, `failed`), `stray_mention` (a bot wrote @member
 and didn't message it), `group_answered` (how the first member was picked, how many passed, how many answered).
-`message_routed` gains the number of recipients and `now`, `conclusion_submitted` gains `now`. `conclusion_lost` counts
-only real losses. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at zero.
+`work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, and
+whether it follows a talk with that thread that already gave its home a conclusion. `message_routed` gains the number of
+recipients, `conclusion_submitted` gains `now`, `thread_renamed` gains who did it. `conclusion_lost` counts only real
+losses. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at zero.
 
 ## Real-agent tests
 
@@ -291,10 +350,12 @@ already installed on the maintainer's computer, in a sandbox, 20 runs each on Cl
 | Writes @ without messaging | At most 1 of 40, and no work stalls |
 | Messages a member by the address it was given | At least 38 of 40 without `list_bots`, never the wrong one |
 | Five tasks: only the last wakes the chat | At least 18 of 20 exactly once; the records are there in the rest |
-| Wrong direction found halfway | `now` in at least 18 of 20 |
-| A chat corrects its thread | With `now` in at least 18 of 20, and the thread follows it in all of those |
-| The same correction sent without `now` | The fork hands it to the thread with `now` in at least 18 of 20 |
-| A plain question to a working thread | Without `now` in at least 18 of 20 |
+| Wrong direction found halfway | The conclusion has `now` in at least 18 of 20 |
+| A clear change to a task | `update_task` without a talk first in at least 18 of 20, and the thread follows it in all of those |
+| A plain question to a working thread | `send_message` in at least 18 of 20 |
+| A change the chat has to ask about first | The thread reads it exactly once, and never before the chat decided, in at least 19 of 20 |
+| A change sent as talk by mistake | It still reaches the task as an update in at least 18 of 20 |
+| What the work is changes | `update_task` brings a title, or the thread renames itself when the user typed it there, in at least 18 of 20; a small correction leaves the title in at least 18 of 20 |
 | "Under way", then the answer | The real answer reaches whoever asked in at least 19 of 20 |
 | Loops | No run past 12 turns without the user |
 | One member answers first | One answer to a simple question in at least 18 of 20; "thanks" wakes at most 2 members |
@@ -329,7 +390,7 @@ With each turn at the measured 96k (a thread's session is about as large, 237k a
 | Case | Today | After |
 |---|---|---|
 | One plain task | 2 turns, 190k | 2 turns, or 1 when nothing has to be said |
-| A task with two questions and a correction | 4 turns, 380k | 6 turns, 580k: a question's answer is read by the thread's fork first; a correction with `now` costs no turn |
+| A task with two questions and a correction | 4 turns, 380k | 6 turns, 580k: a question's answer is read by the thread's fork first; `update_task` costs no turn of its own |
 | One question to a bot | 2 turns, 190k | 3 turns, 290k |
 | Three members, nobody named | 3 turns | 1 when one answers, 3 with one more and a wrap-up |
 
@@ -342,7 +403,8 @@ the prompt changes (more in the brief, fewer questions), not the path.
 | Risk | Seen by | Answer |
 |---|---|---|
 | All work done and nobody tells the user | Share of `original`, wake rate | The capsule and its dot; then the prompt |
-| A correction is sent without `now` | Time from sent to read | The fork's judgement; then the prompt |
+| A change is sent as talk | Talks with a thread that end in an update of the same task | The thread's fork says it has to come as the task; then the prompt |
+| A thread hears a change twice, or before it was decided | The real-agent check; updates after a talk that already gave the thread a conclusion | The forks' guidance |
 | A home gets "under way" and never the answer | Questions `waiting` with nothing running for them: zero | Worked out again at host start and on the watchdog's beat |
 | A long round's forks know their home only as it was | Age of a round's forks | Rounds end sooner now: work, cards and offline computers hold none |
 | More usage | Turns per user message against the numbers above | The prompt |

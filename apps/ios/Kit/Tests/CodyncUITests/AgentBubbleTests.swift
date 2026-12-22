@@ -6,10 +6,9 @@ import Testing
 /// A bot's reply keeps its bubble, light and dark, a long one folded inside it too.
 @MainActor @Test(arguments: [ColorScheme.light, .dark], [false, true])
 func aReplySitsInItsBubble(scheme: ColorScheme, foldable: Bool) throws {
-    let suite = "AgentBubbleTests.\(UUID().uuidString)"
+    let (storage, suite) = context()
     defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-    let storage = SharedStore.Context(accountID: UUID().uuidString, suite: suite)
-    let store = BotStore(computer: Computer(id: "bubble", name: "Mac", signKey: ""), storage: storage) { _ in throw HostError.unreachable }
+    let store = BotStore(computer: randomComputer("Mac"), storage: storage) { _ in FakeRemote(.connecting) }
     defer { store.retire() }
     var data = EntryData(text: "Checked the connection. The saved route works.")
     data.final = true
@@ -19,8 +18,8 @@ func aReplySitsInItsBubble(scheme: ColorScheme, foldable: Bool) throws {
     let image = try #require(renderer.cgImage)
 
     // Between the bubble's edge and its words, halfway down.
-    let fill = UIColor(Palette.bubbleAgent).resolvedColor(with: UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light))
-    #expect(try color(of: image, x: 5, y: image.height / 2) == color(of: fill))
+    let fill = UIColor(Palette.bubbleAgent).resolvedColor(with: UITraitCollection(userInterfaceStyle: UIUserInterfaceStyle(scheme)))
+    #expect(try color(of: image, x: 5, y: image.height / 2) == fill.cgColor.components?.map { UInt8(($0 * 255).rounded()) })
 }
 
 /// The pixel at (`x`, `y`) of `image`, as 8-bit sRGB.
@@ -30,10 +29,4 @@ private func color(of image: CGImage, x: Int, y: Int) throws -> [UInt8] {
                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
     context.draw(image, in: CGRect(x: -x, y: y - image.height + 1, width: image.width, height: image.height))
     return pixel
-}
-
-private func color(of color: UIColor) -> [UInt8] {
-    var (r, g, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
-    color.getRed(&r, green: &g, blue: &b, alpha: &a)
-    return [r, g, b, a].map { UInt8(($0 * 255).rounded()) }
 }

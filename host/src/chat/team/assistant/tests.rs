@@ -873,15 +873,11 @@ async fn a_caller_from_before_the_rename_still_gets_its_message_through() {
     f.shutdown().await;
 }
 
-/// A thread this session started answers each of its messages when it ends; one another session started answers from
-/// its side session, as a task for a client that takes them.
-#[tokio::test]
-async fn a_threads_answers_come_back_as_a_bots_do() {
-    use codync_network::AgentKind::ClaudeCode;
-    let f = Fixture::new();
-    let hub = &f.hub;
+/// Claude Code's session `s1` here, with two threads of bot `a` that work: `mine`, which it started, and `theirs`,
+/// which another session did.
+async fn with_threads(hub: &Arc<Hub>) -> Caller {
     allow(hub, "session:*").await;
-    let claude = session(ClaudeCode, "s1");
+    let claude = session(AgentKind::ClaudeCode, "s1");
     let me = local_call(hub, &claude, None, "whoami", &json!({}), Shape::Result).await.unwrap();
     let mine = format!("session:{}", me["address"].as_str().unwrap());
     let bot = hub.store.bot("a").unwrap().unwrap().config;
@@ -894,18 +890,28 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
     };
     let tasks = [task("mine", &mine), task("theirs", "session:other")];
     hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
-    let _busy = (hub.attach_bot_for_test("thread-mine"), hub.attach_bot_for_test("thread-theirs"));
-    let send = async |to: &str, shape| {
-        local_call(hub, &claude, None, SEND, &json!({"to": format!("thread:{to}"), "text": "look"}), shape)
-            .await
-            .unwrap()
-    };
+    claude
+}
 
-    let first = send("mine", Shape::Result).await;
-    let second = send("mine", Shape::Result).await;
+/// `caller` writes `text` to the thread of `task`.
+async fn to_thread(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shape: Shape) -> Value {
+    local_call(hub, caller, None, SEND, &json!({"to": format!("thread:{task}"), "text": text}), shape).await.unwrap()
+}
+
+/// A thread this session started answers each of its messages when it ends; one another session started answers from
+/// its side session, as a task for a client that takes them.
+#[tokio::test]
+async fn a_threads_answers_come_back_as_a_bots_do() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let claude = with_threads(hub).await;
+    let _busy = (hub.attach_bot_for_test("thread-mine"), hub.attach_bot_for_test("thread-theirs"));
+
+    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
     assert!(first["entryId"].is_string() && first["requestId"] != second["requestId"], "{first} {second}");
     crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
-    let key = crate::network::sessions::session_key(ClaudeCode, "s1");
+    let key = claude.key();
     let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap()).expect("a letter");
     assert_eq!(
         (letter(&second).status, letter(&second).from.as_str()),
@@ -915,7 +921,7 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
     assert!(letter(&first).body.contains(second["requestId"].as_str().unwrap()), "it leads to the newest one's");
     assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
 
-    let task = send("theirs", Shape::Task).await;
+    let task = to_thread(hub, &claude, "theirs", "look", Shape::Task).await;
     assert_eq!(task["resultType"], "task", "{task}");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
     let done = loop {
@@ -928,5 +934,29 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     };
     assert!(done["result"].to_string().contains("look"), "{done}");
+    f.shutdown().await;
+}
+
+/// The bot goes while its threads still owe this session answers: each comes, saying how it ended, whether the thread
+/// itself was to answer or its side session.
+#[tokio::test]
+async fn deleting_the_bot_answers_what_its_threads_still_owed() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let claude = with_threads(hub).await;
+    let _busy = (hub.attach_bot_for_test("thread-mine"), hub.attach_bot_for_test("thread-theirs"));
+    let mine = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let theirs = to_thread(hub, &claude, "theirs", "BLOCK look", Shape::Result).await;
+    let key = claude.key();
+    let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
+    assert!(letter(&mine).is_none() && letter(&theirs).is_none());
+    hub.delete_bot("a").unwrap();
+    f.until(|| letter(&mine).is_some() && letter(&theirs).is_some()).await;
+    for (sent, why) in [(&mine, "deleted with its bot"), (&theirs, "before its side session answered")] {
+        let letter = letter(sent).unwrap();
+        assert_eq!(letter.status, Some(RequestStatus::Cancelled), "{letter:?}");
+        assert!(letter.body.contains(why), "{letter:?}");
+    }
+    assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
     f.shutdown().await;
 }

@@ -747,11 +747,15 @@ pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<
     Ok(out)
 }
 
-/// A deleted bot's box goes with it.
-pub(super) fn forget(store: &Store, bot: &str) {
-    if let Err(error) = store.kv_delete(&key(bot)) {
+/// A deleted bot's box goes with it. Answers its tasks as they were: taken under the box's lock, so what ends one now
+/// and this never both tell of it.
+pub(super) fn forget(hub: &Hub, bot: &str) -> Vec<Task> {
+    let _g = hub.work.boxes.locked();
+    let tasks = load(&hub.store, bot);
+    if let Err(error) = hub.store.kv_delete(&key(bot)) {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't drop a bot's work");
     }
+    tasks
 }
 
 /// How long an ended task can still be recalled.

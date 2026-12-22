@@ -129,7 +129,9 @@ test("another bot's thread, and a group member's, open beside the chat they are 
     await expect.poll(() => tabs(page)).toEqual(['Details'])
     await page.locator('.roster-row', { hasText: answers }).click()
     await expect(shownTab(page)).toHaveText(title)
-    expect(await tabs(page)).toEqual(beside)
+    // Not by the conversation's name: it is what it is about once that is known.
+    const again = await tabs(page)
+    expect([again.length, again.at(-1)]).toEqual([beside.length, title])
 
     // A group: its Details hold its bots, the member's thread opens beside them.
     const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: room, kind: 'group', members: [owner.id, other.id] })

@@ -37,7 +37,7 @@ fun AppStore.reconnect(): Job = contextScope.launch { connectionJob?.cancelAndJo
 
 /** The computer's current roster, asked for outright (a link to a bot this phone hasn't seen yet). */
 internal suspend fun AppStore.loadRoster() {
-    val bots = HostClient.bots(ready())
+    val bots = readReportedRoster(ready())
     withContext(Dispatchers.IO) { requireNotNull(database).receive(bots) }
     refresh()
 }
@@ -191,7 +191,7 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
 
 /** The computer's whole roster, read without moving the event cursor (bot writes keep the newer rev), under [versions]. */
 private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: String) {
-    val roster = HostClient.bots(active)
+    val roster = readReportedRoster(active)
     if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Roster: ${roster.size} bots")
     withContext(Dispatchers.IO) { requireNotNull(database).receiveRoster(roster, versions) }
     mutableState.update { it.copy(rosterLoaded = true) }

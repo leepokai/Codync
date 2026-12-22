@@ -42,8 +42,12 @@ reads the new `hello` and the notice goes away on its own.
 
 **Codync Cloud computers** never ask the user to update the host: every app sends
 `Codync-App: <platform>/<version>; minHost=<version>` to the cloud, and a cloud computer below an app's `minHost`
-installs exactly that version before the app talks to it ("Your cloud computer is updating…", seconds). The cloud
-also holds emergency floors that answer `426 appUpdateRequired` or `426 hostUpdateRequired`
+installs exactly that version before the app talks to it ("Your cloud computer is updating…", seconds). An update
+that hasn't landed after `HOST_UPDATE_WAIT` (10 minutes) of waiting with the link up and the app in front (time
+reconnecting, asleep or, on iOS, in the background doesn't count) stops reading as under way: every app's card drops
+its spinner for "Your cloud computer didn't update", pointing to Report an issue, and the status reads **Needs
+update** (#802; `cloudUpdateStalled`, watched by `watchCloudUpdate` on iOS and Android and `CloudUpdateWait` on the
+desktop). The cloud also holds emergency floors that answer `426 appUpdateRequired` or `426 hostUpdateRequired`
 ([Codync Cloud plan](../plans/codync-cloud.md#cloud-hard-update-雲端強更新-emergencies-only)).
 
 The iPhone and desktop apps also treat **undecodable data from a newer host** as *Update this app*: an event

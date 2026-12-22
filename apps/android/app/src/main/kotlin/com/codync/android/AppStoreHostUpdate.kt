@@ -32,9 +32,17 @@ internal val AppState.canUpdateHost get() =
     hello?.get("canUpdate")?.jsonPrimitive?.booleanOrNull == true && (connection as? LinkState.Failed)?.refusal == null
 
 /**
- * Marks a cloud computer's update stalled once [awaiting] (behind this app, waiting for the cloud to move it) has held
- * for [HOST_UPDATE_WAIT_MS]: the cloud's update takes seconds, so one that never lands stops reading as under way
- * (#802). A computer that comes back, or drops the link while it restarts, starts the wait again.
+ * The wait for a cloud computer's update runs ([watchCloudUpdate]): it is behind this app, and the link isn't on its
+ * way back (a computer that restarts to update drops it, and one asleep isn't updating), so time spent reconnecting
+ * never counts towards a stall.
+ */
+internal val AppState.cloudUpdateWaitRuns: Boolean get() =
+    awaitsCloudUpdate && connection !is LinkState.Connecting && connection !is LinkState.ComputerOffline
+
+/**
+ * Marks a cloud computer's update stalled once [awaiting] ([cloudUpdateWaitRuns]) has held for [HOST_UPDATE_WAIT_MS]:
+ * the cloud's update takes seconds, so one that never lands stops reading as under way (#802). A computer that comes
+ * back, or drops the link while it restarts, starts the wait again.
  */
 internal suspend fun watchCloudUpdate(awaiting: Flow<Boolean>, setStalled: (Boolean) -> Unit) {
     awaiting.distinctUntilChanged().collectLatest { waits ->

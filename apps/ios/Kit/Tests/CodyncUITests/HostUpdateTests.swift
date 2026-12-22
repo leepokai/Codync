@@ -149,10 +149,11 @@ import Testing
     store.setActive(true)
     #expect(await until { store.isCloudUpdating })
     #expect(store.connectionLabel == "Updating…")
+    #expect(store.cloudUpdateWaitRuns)
 
     var stalled: [Bool] = []
     let watch = Task { @MainActor in
-        await BotStore.stallAfter(.milliseconds(50), Observations { store.awaitsCloudUpdate }) { stalled.append($0) }
+        await BotStore.stallAfter(.milliseconds(50), Observations { store.cloudUpdateWaitRuns }) { stalled.append($0) }
     }
     defer { watch.cancel() }
     #expect(await until { stalled == [false, true] })
@@ -170,4 +171,24 @@ import Testing
     #expect(await until { store.mismatch == nil })
     #expect(await until { stalled.last == false })
     #expect(!store.isCloudUpdateStalled)
+}
+
+/// Time in the background or reconnecting never counts towards a stalled cloud update (#802).
+@MainActor @Test func aCloudUpdateWaitsOnlyWhileTheLinkHolds() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.ready(.relay))
+    await fake.setHello(helloJSON(version: "2.2.0"))
+    let store = BotStore(computer: randomComputer("Cloud"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
+    defer { store.retire() }
+    store.cloudHosting = CloudHosting(provider: "boat", providerName: "Boat", region: "EU", state: .running)
+    store.setActive(true)
+    #expect(await until { store.cloudUpdateWaitRuns })
+    store.connection = .connecting
+    #expect(store.awaitsCloudUpdate && !store.cloudUpdateWaitRuns)
+    store.connection = .computerOffline(lastSeen: nil)
+    #expect(!store.cloudUpdateWaitRuns)
+    store.connection = .online
+    store.isActive = false
+    #expect(store.awaitsCloudUpdate && !store.cloudUpdateWaitRuns)
 }

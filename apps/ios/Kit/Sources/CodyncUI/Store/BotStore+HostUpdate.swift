@@ -87,9 +87,19 @@ extension BotStore {
         return hello?.canUpdate == true ? .available(last: hostUpdate) : .unavailable
     }
 
-    /// Keeps `cloudUpdateStalled` in step with how long `awaitsCloudUpdate` has held (#802).
+    /// The wait for a cloud update runs (`watchCloudUpdate`): behind this app, this app in front, and the link not on its
+    /// way back (a computer that restarts to update drops it, and one asleep isn't updating), so time spent in the
+    /// background or reconnecting never counts towards a stall.
+    var cloudUpdateWaitRuns: Bool {
+        switch connection {
+        case .connecting, .computerOffline: false
+        default: awaitsCloudUpdate && isActive
+        }
+    }
+
+    /// Keeps `cloudUpdateStalled` in step with how long `cloudUpdateWaitRuns` has held (#802).
     func watchCloudUpdate() {
-        let awaiting = Observations { [weak self] in self?.awaitsCloudUpdate ?? false }
+        let awaiting = Observations { [weak self] in self?.cloudUpdateWaitRuns ?? false }
         cloudUpdateWatch = Task { [weak self] in
             await Self.stallAfter(.seconds(Self.hostUpdateWait), awaiting) { stalled in
                 guard let self, self.cloudUpdateStalled != stalled else { return }

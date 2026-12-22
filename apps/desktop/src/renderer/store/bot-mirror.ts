@@ -185,7 +185,7 @@ export class BotMirror extends Observable {
       (files) => analytics.track({ event: 'draft_files_restore_failed', files }),
       () => this.setError(trNow("Couldn't keep the draft's files on this device. They're still here; keep this window open until you send them.")))
     this.loadCache()
-    this.subscribe(() => this.cloudUpdateWait.note(this.awaitsCloudUpdate))
+    this.subscribe(() => this.cloudUpdateWait.note(this.cloudUpdateWaitRuns))
   }
 
   // MARK: drafts (text and files together)
@@ -324,6 +324,13 @@ export class BotMirror extends Observable {
   /** A Codync Cloud computer older than this app's `minHost`: the cloud updates it on its own (this app's `Codync-App` header asks for it). */
   get awaitsCloudUpdate() {
     return this.mismatch?.kind === 'updateHost' && this.cloudHosting !== null
+  }
+
+  /** The wait for a cloud update runs (`cloudUpdateWait`): behind this app, and the link isn't on its way back (a computer
+   *  that restarts to update drops it, and one asleep isn't updating), so time spent reconnecting never counts. */
+  get cloudUpdateWaitRuns() {
+    const link = this.connection.kind
+    return this.awaitsCloudUpdate && link !== 'connecting' && link !== 'computerOffline'
   }
 
   /** The cloud is moving this computer to the host this app needs, and that hasn't taken longer than it should. */

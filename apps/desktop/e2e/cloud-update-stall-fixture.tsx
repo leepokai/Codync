@@ -13,7 +13,7 @@ import { mountOverlay } from './overlay'
 
 /** The fields of the mirror this fixture moves by hand, as the transport would. */
 interface Driven {
-  hostVersion: { version: string } | null
+  hostVersion: { version: string }
   connection: { kind: string }
   cloudUpdateStalled: boolean
   cloudUpdateWait: CloudUpdateWait
@@ -56,10 +56,10 @@ export function mount(waitMs: number) {
   ), 'flex-direction:column;gap:12px;padding:24px')
 }
 
-/** The computer answers on `version`, or (null) drops the link while it restarts. */
+/** The computer answers on `version`, or (null) drops the link while it restarts, keeping the version it last said. */
 export function setHost(version: string | null) {
   const driven = mirror as unknown as Driven
-  driven.hostVersion = version ? { version } : null
+  if (version) driven.hostVersion = { version }
   driven.connection = { kind: version ? 'online' : 'connecting' }
   driven.changed()
 }

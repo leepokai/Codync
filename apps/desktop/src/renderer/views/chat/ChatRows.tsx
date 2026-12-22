@@ -38,7 +38,7 @@ import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
 import { MessageFold, type Fold } from './MessageFold'
 import { groupTaskOf } from '@shared/group-task'
-import { ReplyAuthor } from './open-preview'
+import { ReplyAuthor } from './reply-author'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
   return { emoji: QUICK_REACTIONS, chosen: entry.data.reactions ?? [], toggle: (e) => store.react(entry, e) }

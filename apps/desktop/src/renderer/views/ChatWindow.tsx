@@ -29,7 +29,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenBot, OpenExtensions, OpenNetwork, OpenThread, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, OpenNetwork, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -314,15 +314,6 @@ function ChatSplitView() {
     if (ref && task) setPicked({ ref, taskId: task.id })
     setPage('threads')
   }
-  /** Task `taskId` of the bot `ref` names, on the Threads page. */
-  const openTask = useCallback(async (ref: BotRef, taskId: string) => {
-    const found = await app.store(ref.computerId)?.findThread(ref.botId, taskId) ?? false
-    if (found) {
-      setPicked({ ref, taskId })
-      setPage('threads')
-    }
-    return found
-  }, [app])
   /** A bot's chat, on the Bots page. */
   const openBot = (ref: BotRef) => {
     app.select(ref)
@@ -624,7 +615,6 @@ function ChatSplitView() {
   return (
     <OpenExtensions.Provider value={openExtensions}>
     <OpenBot.Provider value={openBot}>
-    <OpenThread.Provider value={openTask}>
     <OpenNetwork.Provider value={openNetwork}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
@@ -790,7 +780,6 @@ function ChatSplitView() {
       <SignInCodeDialog />
     </div>
     </OpenNetwork.Provider>
-    </OpenThread.Provider>
     </OpenBot.Provider>
     </OpenExtensions.Provider>
   )

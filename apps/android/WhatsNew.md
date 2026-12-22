@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- 聊天和 thread 的模型標籤改寫模型名稱和推理強度，例如「Opus · High」。
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
 - 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
@@ -42,6 +43,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈，會說明沒有升級和去哪裡回報。
 - 機器人回覆中直接寫出的網址（例如 http://localhost:3000）現在可以點開。
 ### en-US
+- The model chip in chats and threads now names the model and its effort, such as Opus · High.
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
 - Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.

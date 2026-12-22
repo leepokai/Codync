@@ -71,6 +71,8 @@ pub enum SettleWhy {
     BackgroundStopped,
     /// What it ran detached ended.
     DetachedEnded,
+    /// A rewind of its bot's chat took back the question it asked, so no answer comes (#847).
+    QuestionTakenBack,
     /// Its agent came to its idle stop with no other phase: a bug, settled rather than left working.
     Invalid,
 }
@@ -167,7 +169,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
     let asked = hub.work.questions.locked().contains_key(thread);
     decide(Facts {
         settling: task.settling.is_some(),
-        needs_user: rt.status == BotStatus::NeedsYou,
+        needs_user: super::tasks::thread_asks_user(hub, thread),
         asked,
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.

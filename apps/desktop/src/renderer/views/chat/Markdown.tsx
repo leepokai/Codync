@@ -8,7 +8,8 @@ import { Hairline } from '../../components/Controls'
 import { AnchoredMenu, useContextMenu, type MenuItem } from '../../components/Menu'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
-import { OpenPreview, ReplyAuthor } from './open-preview'
+import { OpenBeside } from './panel-opener'
+import { ReplyAuthor } from './reply-author'
 import './markdown.css'
 
 // The Mac's Markdown for messages: the blocks from `markdown-blocks.ts`, with inline styling like
@@ -28,12 +29,12 @@ export function inline(text: string, key = 'i'): ReactNode[] {
  */
 function LinkAnchor({ url, bare, children }: { url: string; bare: boolean; children: ReactNode }) {
   const menu = useContextMenu()
-  const openPreview = useContext(OpenPreview)
+  const beside = useContext(OpenBeside)
   const author = useContext(ReplyAuthor)
   const open = () => openLink(url, bare ? 'bare_url' : 'markdown')
   const items = (): MenuItem[] => [
     // Only what the Browser tab may show: a web page, never mail or the app's own page.
-    ...(openPreview && author && linkPreview(url, location.origin) ? [{ title: 'Open in Codync', icon: 'globe', action: () => openPreview(url, author) }] : []),
+    ...(beside && author && linkPreview(url, location.origin) ? [{ title: 'Open in Codync', icon: 'globe', action: () => void beside.browser(author, url) }] : []),
     { title: 'Open in browser', icon: 'safari', action: open },
     { title: 'Copy link', icon: 'link', action: () => window.codync.app.copy(url) },
   ]

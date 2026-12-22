@@ -161,14 +161,18 @@ jobs:
         run: tools/ci-e2e-flows.sh --all --shard "$SHARD" --results "$RUNNER_TEMP/maestro-results.jsonl"
       # The failed flows on the checks page, without opening the log; also when the job was cut off.
       - name: Summary
+        id: summary
         if: always()
         env:
           TITLE: iPhone simulator · ${{ matrix.shard }} of ${{ strategy.job-total }}
           JOB_STATUS: ${{ job.status }}
           ARTIFACT: ios-e2e-shard-${{ matrix.shard }}
-        run: node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          node tools/ci-e2e-summary.mjs --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+          if grep -qs '"ok":false' "$RUNNER_TEMP/maestro-results.jsonl"; then echo "failed=true" >> "$GITHUB_OUTPUT"; fi
+      # Also when a flow failed only its first try: nothing else shows what made it fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !success() }}
+        if: ${{ !success() || steps.summary.outputs.failed == 'true' }}
         with:
           name: ios-e2e-shard-${{ matrix.shard }}
           # Maestro's report per flow (its commands, the screen when one failed), the host's log and the app's crash

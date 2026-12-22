@@ -329,13 +329,16 @@ jobs:
             if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then tools/ci-e2e-account.sh --results "$RUNNER_TEMP/maestro-results.jsonl"; fi
       # The failed flows on the checks page, without opening the log; also when the emulator died or the job timed out.
       - name: Summary
+        id: summary
         if: always()
         env:
           TITLE: Android emulator · ${{ matrix.name }}
           JOB_STATUS: ${{ job.status }}
           ARTIFACT: android-e2e-shard-${{ matrix.id }}
           BURN_IN: ${{ matrix.burnIn && '1' || '' }}
-        run: node tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          node tools/ci-e2e-summary.mjs ${BURN_IN:+--burn-in} --title "$TITLE" --job-status "$JOB_STATUS" --maestro "$RUNNER_TEMP/maestro-results.jsonl" --artifact "$ARTIFACT" >> "$GITHUB_STEP_SUMMARY"
+          if grep -qs '"ok":false' "$RUNNER_TEMP/maestro-results.jsonl"; then echo "failed=true" >> "$GITHUB_OUTPUT"; fi
       # Not in the script above: a cancelled or failed job never finishes it, and its account would stay in Clerk.
       - name: Delete the test account
         if: always() && matrix.id == '1'
@@ -343,8 +346,9 @@ jobs:
           CODYNC_CLERK_SECRET_KEY: ${{ secrets.CODYNC_CLERK_SECRET_KEY }}
         run: |
           if [ -n "$CODYNC_CLERK_SECRET_KEY" ]; then node apps/desktop/tools/ci-account-cleanup.mjs "ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-android"; fi
+      # Also when a flow failed only its first try: nothing else shows what made it fail.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ failure() || steps.summary.outputs.failed == 'true' }}
         with:
           name: android-e2e-shard-${{ matrix.id }}
           # Maestro's folder per run (each flow's commands, its screenshots, the screen when it failed), the emulator's

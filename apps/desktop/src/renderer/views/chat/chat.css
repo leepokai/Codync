@@ -2,7 +2,9 @@
   position: relative;
   display: flex;
   height: 100%;
-  overflow: hidden;
+  /* Not `hidden`, which a script can still scroll: bringing a tab into view while the panel slides in from past the
+     edge would move the conversation with it. */
+  overflow: clip;
 }
 .conversation {
   /* Chat text follows the selected size without an extra platform offset. */

@@ -372,7 +372,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         &thread_keys(
             live,
             s.pr(task).is_some(),
-            task.is_some() && app.renames(),
+            task.is_some_and(|t| app.renames(t)),
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
             PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
@@ -921,9 +921,13 @@ mod tests {
         assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
-        // A routine's run takes messages as any thread does.
-        let run = draw(&app, &ThreadSheet::new("a".into(), "r".into(), "thread-2".into()));
+        // A routine's run takes messages as any thread does, and is renamed where the host renames one.
+        let of_run = ThreadSheet::new("a".into(), "r".into(), "thread-2".into());
+        let run = draw(&app, &of_run);
         assert!(at(&run, "Message this thread").is_some(), "{run:?}");
+        assert!(at(&run, "R renames").is_none(), "a host before 2.63.0 refuses it: {run:?}");
+        app.routine_runs_talk = true;
+        assert!(at(&draw(&app, &of_run), "R renames").is_some());
 
         // What its agent runs in the background: one line over the composer, as a chat's capsule.
         bot(

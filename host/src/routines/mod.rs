@@ -268,7 +268,7 @@ impl Routines {
         self.hooks_rev.send_modify(|v| *v += 1);
         for (routine, category) in paused {
             let text = format!("Paused routine: {} · {UNREADABLE_SCHEDULE}", routine.name);
-            let notice = json!({"text": text, "routineId": routine.id, "style": "error"});
+            let notice = json!({"text": text, "routineId": routine.id, "style": crate::agent::bot::NoticeStyle::Error});
             hub.add_entry(&Lane::main(&routine.bot_id), EntryKind::Notice, 0, &notice);
             let p = json!({"error": category});
             crate::analytics::capture(

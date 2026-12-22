@@ -169,15 +169,12 @@ impl Trigger {
 /// empty list entry (`1,,2`) is skipped, and a list or range of times (`0 9,18 * * *`) runs once in a repeated
 /// (fall-back) hour like a single time. Croner 5 rejects the first two and runs a list in both passes by default.
 fn parse_cron(expression: &str) -> Result<Cron, CronError> {
-    let fields: Vec<String> = expression
+    let fields = expression
         .split_whitespace()
         .map(|field| field.split(',').filter(|entry| !entry.is_empty()).collect::<Vec<_>>().join(","))
-        .collect();
-    CronParser::builder()
-        .sloppy_ranges(true)
-        .fixed_time_rule(FixedTimeRule::NoWildcard)
-        .build()
-        .parse(&fields.join(" "))
+        .collect::<Vec<_>>()
+        .join(" ");
+    CronParser::builder().sloppy_ranges(true).fixed_time_rule(FixedTimeRule::NoWildcard).build().parse(&fields)
 }
 
 const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

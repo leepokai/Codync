@@ -119,25 +119,25 @@ fn last_named(store: &Store, cfg: &BotConfig) -> Option<Asker> {
     let tasks = tasks::load(store, cfg.owner());
     let task = tasks::display_task(&tasks, &cfg.id).cloned();
     let task = task.or_else(|| super::archive::last_of(store, cfg.owner(), &cfg.id))?;
-    Some(Asker {
-        to_chat: false,
-        app: task.started_by.as_ref().map(super::peer::app),
-        task_id: task.id,
-        title: task.title,
-        bot_id: cfg.owner().to_owned(),
-    })
+    Some(on_task(cfg, task, false))
 }
 
 /// The thread `cfg` as a message names it.
 fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
     let task = super::task_of(&hub.store, cfg)?;
-    Some(Asker {
-        to_chat: !task.source.is_user() && !super::direct(hub, cfg),
+    let to_chat = !task.source.is_user() && !super::direct(hub, cfg);
+    Some(on_task(cfg, task, to_chat))
+}
+
+/// The thread `cfg` with its `task`.
+fn on_task(cfg: &BotConfig, task: tasks::Task, to_chat: bool) -> Asker {
+    Asker {
+        to_chat,
         app: task.started_by.as_ref().map(super::peer::app),
         task_id: task.id,
         title: task.title,
         bot_id: cfg.owner().to_owned(),
-    })
+    }
 }
 
 /// Routine run `task_id` of `bot_id` as the thread that asked: what a request a host before 2.64.3 left open names

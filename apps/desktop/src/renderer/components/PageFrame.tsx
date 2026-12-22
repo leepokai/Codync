@@ -65,7 +65,5 @@ export function ScrollPage({ as = 'div', className, gap, align, ...rest }: {
 } & Omit<ComponentPropsWithRef<'div'>, 'className' | 'style'>) {
   // The element only changes the tag; the props are a div's either way.
   const Tag = as as 'div'
-  return gap === undefined
-    ? <Tag className={`${className} scroll-edges`} {...rest} />
-    : <Tag className={`vstack ${className} scroll-edges`} style={{ gap, alignItems: align }} {...rest} />
+  return <Tag className={`${gap === undefined ? '' : 'vstack '}${className} scroll-edges`} style={{ gap, alignItems: align }} {...rest} />
 }

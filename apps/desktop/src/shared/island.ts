@@ -147,6 +147,8 @@ export function islandMode(
 /** How a bot stood at the last summary: its chat's status and where its turn ran. */
 export type IslandTurn = Pick<IslandBot, 'chat' | 'away'>
 
+export const turnOf = (bot: IslandBot): IslandTurn => ({ chat: bot.chat, away: bot.away })
+
 /** Bots whose chat just ended its turn since `before` (by ref): done or failed, and whether that turn ran away from its
  * own chat. Never an item's end: its report arrives as the bot's message, in a turn of the chat's own. */
 export function transitions(before: ReadonlyMap<string, IslandTurn>, bots: IslandBot[]): IslandNotice[] {

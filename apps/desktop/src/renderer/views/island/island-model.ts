@@ -1,5 +1,5 @@
 import {
-  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, othersOf, stopsDictation, transitions,
+  FINISHED_MS, focusOf, inTurn, isActive, islandFrame, islandMode, islandRect, othersOf, stopsDictation, transitions, turnOf,
   type IslandBot, type IslandNotice, type IslandTurn, type IslandPermission, type IslandScreen, type IslandSummary, type IslandTab,
 } from '@shared/island'
 import { VOICE_SHORTCUT_KEYS, type VoiceKey, type VoiceShortcut } from '@shared/voice-shortcut'
@@ -236,7 +236,7 @@ export class IslandModel extends Observable {
 
   private apply(summary: IslandSummary) {
     const changes = this.statuses ? transitions(this.statuses, summary.bots) : []
-    this.statuses = new Map(summary.bots.map((b) => [b.ref, { chat: b.chat, away: b.away }]))
+    this.statuses = new Map(summary.bots.map((b) => [b.ref, turnOf(b)]))
     this.update(() => {
       this.summary = summary
       // Answered and expired cards leave the put-off set.

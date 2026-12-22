@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotStatus } from './models.ts'
 import {
-  focusOf, hitRect, hits, inTurn, isActive, islandFrame, islandMode, islandRect, notchOf, othersOf, stopsDictation, transitions,
+  focusOf, hitRect, hits, inTurn, isActive, islandFrame, islandMode, islandRect, notchOf, othersOf, stopsDictation, transitions, turnOf,
   type IslandBot, type IslandNotice, type IslandPermission, type IslandSummary, type IslandTab,
 } from './island.ts'
 
@@ -11,7 +11,7 @@ const bot = (ref: string, status: BotStatus, background = false, away = false): 
   ref, name: ref, shape: 'blob', color: 'blue', status: background && !inTurn(status) ? 'working' : status, chat: status, away, backend: 'Claude Code', folder: 'site', detail: '', steps: [], error: null,
 })
 /** The statuses the island remembers from its last summary. */
-const turns = (bots: IslandBot[]) => new Map(bots.map((b) => [b.ref, { chat: b.chat, away: b.away }]))
+const turns = (bots: IslandBot[]) => new Map(bots.map((b) => [b.ref, turnOf(b)]))
 const card = (entryId: string): IslandPermission => ({
   ref: 'c/a', entryId, bot: { name: 'a', shape: 'blob', color: 'blue', backend: 'Claude Code' }, headline: 'Wants to run a command', title: 'ls', options: [], answering: null,
 })

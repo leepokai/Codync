@@ -406,10 +406,13 @@ public struct ChatView: View {
         }
     }
 
+    /// Both sides of a conversation between bots.
+    private var sides: [ConversationSide]? { bot?.sides { model.bots[$0]?.name } }
+
     var title: some View {
         HStack(spacing: 7) {
             Group {
-                if let sides = bot?.sides(botName: { model.bots[$0]?.name }) {
+                if let sides {
                     ConversationTitle(sides: sides)
                 } else {
                     if let bot {
@@ -427,7 +430,7 @@ public struct ChatView: View {
 
     /// The title in one piece: a conversation's two sides, or the name.
     private var fullName: String {
-        bot?.sides(botName: { model.bots[$0]?.name })?.map(\.name).joined(separator: " ⇄ ") ?? bot?.name ?? ""
+        sides?.map(\.name).joined(separator: " ⇄ ") ?? bot?.name ?? ""
     }
 
     /// From a conversation opened on its own (a notification) to the bot's own chat; nil when another page opened it.

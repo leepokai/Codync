@@ -79,29 +79,31 @@ pub(super) fn sees_title(store: &Store, viewer: &Task, other: &Task) -> bool {
 
 /// How thread `viewer` may name its sibling thread `other` ([`visible_title`]); none unless both are threads of one
 /// bot's box, including tasks that have ended.
-pub fn seen_title(hub: &Hub, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
+pub fn seen_title(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
+    seen(store, viewer, other).map(|(title, _)| title)
+}
+
+/// [`seen_title`], and whether it stands in for a title `viewer` may not see. A thread whose task can't be read counts
+/// as hidden.
+fn seen(store: &Store, viewer: &BotConfig, other: &BotConfig) -> Option<(String, bool)> {
     let (true, true) = (viewer.in_box(), other.in_box()) else { return None };
-    let tasks = tasks::load(&hub.store, viewer.owner());
-    let (Some(mine), Some(theirs)) = (tasks::display_task(&tasks, &viewer.id), tasks::display_task(&tasks, &other.id))
-    else {
-        return Some("Thread".into());
+    let (Some(mine), Some(theirs)) = (super::shown_task(store, viewer), super::shown_task(store, other)) else {
+        return Some(("Thread".into(), true));
     };
-    Some(visible_title(&hub.store, mine, theirs))
+    Some((visible_title(store, &mine, &theirs), !sees_title(store, &mine, &theirs)))
 }
 
 /// `from`, the thread `author` a message of `conversation` names ([`FROM`]), as the clients may show it: where the
 /// thread it talks with may not see its title, the stand-in marked `titleHidden`, as the conversation's names have it.
 pub fn hide_title(store: &Store, conversation: &BotConfig, author: &str, from: &mut Value) {
-    let Some(owner) = from["botId"].as_str() else { return };
-    let tasks = tasks::load(store, owner);
-    // A thread's task leaves the box for the archive, and says who started it there too.
-    let task =
-        |id: &str| tasks::display_task(&tasks, id).cloned().or_else(|| super::archive::last_of(store, owner, id));
     let other = conversation.members.iter().find(|m| *m != author);
-    if let (Some(viewer), Some(theirs)) = (other.and_then(|m| task(m)), task(author))
-        && !sees_title(store, &viewer, &theirs)
+    // A bot sees its own threads' titles: nothing to look up for work it handed out.
+    let Some(other) = other.filter(|m| from["botId"] != m.as_str()) else { return };
+    let thread = |id: &str| super::thread_reply::author_thread(store, id);
+    if let (Some(viewer), Some(cfg)) = (thread(other), thread(author))
+        && let Some((title, true)) = seen(store, &viewer, &cfg)
     {
-        from["title"] = visible_title(store, &viewer, &theirs).into();
+        from["title"] = title.into();
         from["titleHidden"] = true.into();
     }
 }
@@ -837,6 +839,7 @@ mod tests {
 
     #[tokio::test]
     async fn refusals_and_delivered_messages_redact_hidden_thread_titles() {
+        use crate::chat::team::conversation;
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         // Add an ended local thread (`z`) and another app's working thread (`y`).
         let mut tasks = tasks::load(&hub.store, "b1");
@@ -868,9 +871,9 @@ mod tests {
         assert_eq!(sent.name, "Linear thread y", "nor the told one's to the teller");
         // Their conversation is named as each may see the other.
         let (e, y) = (config(&hub, "thread-e"), config(&hub, "thread-y"));
-        assert_eq!(seen_title(&hub, &y, &e).as_deref(), Some("App thread e"));
-        assert_eq!(seen_title(&hub, &e, &y).as_deref(), Some("Linear thread y"));
-        assert_eq!(seen_title(&hub, &e, &config(&hub, "thread-1")).as_deref(), Some("OAuth"), "allThreads");
+        assert_eq!(seen_title(&hub.store, &y, &e).as_deref(), Some("App thread e"));
+        assert_eq!(seen_title(&hub.store, &e, &y).as_deref(), Some("Linear thread y"));
+        assert_eq!(seen_title(&hub.store, &e, &config(&hub, "thread-1")).as_deref(), Some("OAuth"), "allThreads");
 
         // The page of their conversation names each side the same way: nothing of a title the other may not see.
         let talk = BotConfig { members: vec!["thread-e".into(), "thread-y".into()], ..bot("talk", "x", "/tmp") };
@@ -889,5 +892,14 @@ mod tests {
         let row = ("y".to_owned(), Some("thread-y".to_owned()), 5, json!(gone).to_string());
         hub.store.archive_tasks("b1", &[row]).expect("archived");
         assert_eq!(shown("thread-y", "y", "Secret roadmap")["titleHidden"], true);
+
+        // Nor does anything else about the conversation carry it: its sides, what it is called about, a card of it.
+        let about = Some(crate::store::Conversation { origin: Some("y".into()), ..Default::default() });
+        let talk = BotConfig { conversation: about, kind: crate::store::BotKind::Group, ..talk };
+        hub.store.save_bot(&talk).expect("saved");
+        let page = conversation::wire(&hub, &talk);
+        assert_eq!(page["counterparts"]["thread-e"], "Linear thread y", "{page}");
+        assert!(!page.to_string().contains("Secret roadmap"), "{page}");
+        assert_eq!(conversation::named_side(&hub.store, "talk", "thread-y").as_deref(), Some("Linear thread y"));
     }
 }

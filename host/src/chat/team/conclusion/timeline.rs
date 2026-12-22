@@ -10,12 +10,6 @@ fn key(entry: &Entry) -> String {
     format!("conversation.cards.{}.{}", entry.bot_id, entry.id)
 }
 
-/// What the card of a conclusion that goes to `id` calls it.
-pub(super) fn destination(store: &Store, id: &str) -> Option<String> {
-    let cfg = store.bot(id).ok().flatten().filter(|row| !row.deleted)?.config;
-    Some(work::side_name(store, &cfg))
-}
-
 /// Commit the delivery, watermark and card together. Updating the same entry for both sides
 /// leaves the high-water mark alone. Reactions use this same lock.
 pub(super) fn keep(
@@ -35,7 +29,7 @@ pub(super) fn keep(
     let mut changes = Vec::new();
     if delivery != super::Delivery::Original
         && let Some(mut anchor) = hub.store.exchange_anchor(&conclusion.conversation, newest)?
-        && let Some(name) = destination(&hub.store, home)
+        && let Some(name) = conversation::named_side(&hub.store, &conclusion.conversation, home)
     {
         let k = key(&anchor);
         let mut cards: Vec<Value> =
@@ -89,6 +83,10 @@ fn cards(store: &Store, e: &Entry) -> Vec<Value> {
     cards.sort_by_key(|card| (card["through"].as_i64(), card["delivery"] == "history"));
     for card in &mut cards {
         card["foldable"] = card["text"].as_str().is_some_and(long).into();
+        // Named as its conversation names it now, not as it was when the card was made.
+        if let Some(name) = card["home"].as_str().and_then(|home| conversation::named_side(store, &e.bot_id, home)) {
+            card["to"] = name.into();
+        }
     }
     cards
 }
@@ -146,7 +144,7 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
         v["data"]["text"] = if answer.is_empty() { words::EMPTY.into() } else { answer.into() };
         if let Some(home) = e.data["author"].as_str()
             && local(&talk, home)
-            && let Some(name) = destination(store, home)
+            && let Some(name) = conversation::named_side(store, &e.bot_id, home)
             && !report.trim().is_empty()
             && e.data["sideReply"] != true
             && e.data["hasReports"] != true

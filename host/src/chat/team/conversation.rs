@@ -49,21 +49,17 @@ pub fn wire(hub: &Hub, conversation: &BotConfig) -> Value {
     let mut v = json!(kept);
     let side = conversation.members.first().map_or("", String::as_str);
     v["level"] = Level::of(level(hub, conversation, side)).word().into();
-    let threads = conversation.members.iter().filter_map(|id| {
-        let cfg = hub.store.bot(id).ok().flatten()?.config;
-        let (task, title) = cfg.in_box().then(|| work::conversation_task(&hub.store, &cfg)).flatten()?;
-        Some(json!({"id": id, "taskId": task, "title": title, "botId": cfg.owner()}))
+    let sides: Vec<BotConfig> = conversation.members.iter().filter_map(|id| side_of(&hub.store, id)).collect();
+    let threads = sides.iter().filter_map(|cfg| {
+        let (task, _) = cfg.in_box().then(|| work::conversation_task(&hub.store, cfg)).flatten()?;
+        let title = side_title(&hub.store, conversation, cfg);
+        Some(json!({"id": cfg.id, "taskId": task, "title": title, "botId": cfg.owner()}))
     });
     v["threads"] = threads.collect();
     let mut counterparts = serde_json::Map::new();
     for viewer in &conversation.members {
-        if let Some(id) = conversation.members.iter().find(|m| *m != viewer)
-            && let Ok(Some(row)) = hub.store.bot(id)
-            && !row.deleted
-        {
-            let other = &row.config;
-            let title = seen_from(hub, viewer, Side::Bot(other)).0;
-            counterparts.insert(viewer.clone(), title.into());
+        if let Some(other) = sides.iter().find(|cfg| cfg.id != *viewer) {
+            counterparts.insert(viewer.clone(), side_title(&hub.store, conversation, other).into());
         }
     }
     v["counterparts"] = Value::Object(counterparts);
@@ -271,12 +267,34 @@ fn other_name(hub: &Hub, side: Side<'_>) -> String {
     }
 }
 
+/// The side `id` of a conversation, when it is still there: a bot, or a thread, parked with its archived tasks or not.
+fn side_of(store: &Store, id: &str) -> Option<BotConfig> {
+    let bot = || store.bot(id).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
+    work::thread_reply::author_thread(store, id).or_else(bot)
+}
+
+/// `side` of `conversation` as everything about that conversation names it: a thread as the other side may see it.
+fn side_title(store: &Store, conversation: &BotConfig, side: &BotConfig) -> String {
+    let viewer = conversation.members.iter().find(|m| **m != side.id).and_then(|m| side_of(store, m));
+    let seen = viewer.and_then(|viewer| work::peer::seen_title(store, &viewer, side));
+    seen.unwrap_or_else(|| work::side_name(store, side))
+}
+
+/// [`side_title`] of the side `id`, for a card or a capsule of a conversation that may be gone.
+pub(crate) fn named_side(store: &Store, conversation: &str, id: &str) -> Option<String> {
+    let side = side_of(store, id)?;
+    Some(match get(store, conversation) {
+        Some(talk) => side_title(store, &talk, &side),
+        None => work::side_name(store, &side),
+    })
+}
+
 /// `other` as the capsule in `chat` names it, and the outside app whose thread it is. A thread names a sibling as it
 /// may see it (`work::peer`).
 fn seen_from(hub: &Hub, chat: &str, other: Side<'_>) -> (String, Option<String>) {
     let Side::Bot(cfg) = other else { return (other_name(hub, other), None) };
     let viewer = hub.store.bot(chat).ok().flatten().map(|row| row.config);
-    let seen = viewer.and_then(|viewer| work::peer::seen_title(hub, &viewer, cfg));
+    let seen = viewer.and_then(|viewer| work::peer::seen_title(&hub.store, &viewer, cfg));
     let app = work::external::of_thread(&hub.store, cfg).map(|by| by.label);
     (seen.unwrap_or_else(|| other_name(hub, other)), app)
 }
@@ -289,7 +307,8 @@ fn title(first: &str, second: &str) -> String {
 /// not see another app's title, `work::peer`): the first as the second sees it, the second as the first does.
 fn pair_title(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> String {
     if let Side::Bot(o) = other
-        && let (Some(first), Some(second)) = (work::peer::seen_title(hub, o, bot), work::peer::seen_title(hub, bot, o))
+        && let (Some(first), Some(second)) =
+            (work::peer::seen_title(&hub.store, o, bot), work::peer::seen_title(&hub.store, bot, o))
     {
         return title(&first, &second);
     }

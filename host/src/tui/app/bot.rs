@@ -159,8 +159,8 @@ pub struct Bot {
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
     pub counterparts: std::collections::HashMap<String, String>,
-    /// A conversation's sides that are threads, which no list shows, with the bot of each.
-    pub threads: std::collections::HashMap<String, String>,
+    /// A conversation's sides that are threads, which no list shows, with the bot and the title of each.
+    pub threads: std::collections::HashMap<String, (String, String)>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -319,7 +319,7 @@ impl AgentModel {
 impl Bot {
     /// The bot of the side `id` of this conversation: itself, or a thread's.
     pub fn side_bot<'a>(&'a self, id: &'a str) -> &'a str {
-        self.threads.get(id).map_or(id, String::as_str)
+        self.threads.get(id).map_or(id, |(bot, _)| bot)
     }
 
     /// Whether the sides are of two bots, so a thread's title alone doesn't say whose it is. A group's members always are.
@@ -333,7 +333,8 @@ impl Bot {
     pub fn sides(&self, name: impl Fn(&str) -> Option<String>) -> Option<[String; 2]> {
         let first = self.members.first()?;
         if let Some((_, peer)) = &self.peer {
-            return Some([name(first)?, peer.clone()]);
+            let own = name(first).or_else(|| self.threads.get(first).map(|(_, title)| title.clone()))?;
+            return Some([own, peer.clone()]);
         }
         Some([self.counterparts.get(self.members.get(1)?)?.clone(), self.counterparts.get(first)?.clone()])
     }
@@ -382,7 +383,12 @@ impl Bot {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|t| Some((t["id"].as_str()?.to_owned(), t["botId"].as_str()?.to_owned())))
+                .filter_map(|t| {
+                    Some((
+                        t["id"].as_str()?.to_owned(),
+                        (t["botId"].as_str()?.to_owned(), t["title"].as_str()?.to_owned()),
+                    ))
+                })
                 .collect(),
             counterparts: v["conversation"]["counterparts"]
                 .as_object()

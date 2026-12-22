@@ -10,8 +10,7 @@ const read = (path) => readFileSync(join(import.meta.dirname, '..', path), 'utf8
 /** Each token's [light, dark] in a Palette source: `pattern` captures its name, light and dark. */
 const tokens = (source, pattern) => Object.fromEntries([...source.matchAll(pattern)].map(([, name, light, dark]) => [name, [light, dark]]))
 
-const swift = read('apps/ios/Kit/Sources/CodyncKit/Design/Theme.swift')
-const ios = tokens(swift.slice(swift.indexOf('enum Palette {'), swift.indexOf('enum AvatarPalette')), /static let (\w+) = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)/g)
+const ios = tokens(read('apps/ios/Kit/Sources/CodyncKit/Design/Theme.swift'), /static let (\w+) = Color\(light: 0x(\w{6}), dark: 0x(\w{6})\)/g)
 const android = tokens(read('apps/android/design/src/main/kotlin/com/codync/android/design/Palette.kt'), /val (\w+): Color .*? pair\(0x(\w{6}), 0x(\w{6})\)/g)
 const web = Object.fromEntries([...read('web/app/components/live-phone/data.ts').matchAll(/^ {2}(\w+): "#(\w{6})",$/gm)].map(([, name, hex]) => [name, hex]))
 

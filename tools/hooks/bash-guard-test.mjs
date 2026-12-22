@@ -1,6 +1,6 @@
 // Self-check for the Bash guard hook: node tools/hooks/bash-guard-test.mjs
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -181,11 +181,18 @@ check(r.status === 2 && r.stderr.includes('stop-port.mjs'), `hook blocks with th
 r = call('git commit --no-verify -m x')
 check(r.status === 2 && r.stderr.includes('pre-commit'), `hook blocks --no-verify: ${r.status} ${r.stderr}`)
 r = call('gh pr checks 12 --watch')
-check(r.status === 2 && r.stderr.includes('pr-gate.py <pr> --watch'), `hook blocks CI polling with the fix: ${r.status} ${r.stderr}`)
+check(r.status === 2 && r.stderr.includes('pr-gate.py" <pr> --watch'), `hook blocks CI polling with the fix: ${r.status} ${r.stderr}`)
 r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'sleep 60', run_in_background: true } }), encoding: 'utf8' })
 check(r.status === 0, `hook passes a background sleep: ${r.status} ${r.stderr}`)
 r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'cargo test', timeout: 600000 } }), encoding: 'utf8' })
-check(r.status === 2 && r.stderr.includes('tools/run-long.py --limit'), `hook blocks a long foreground call with the fix: ${r.status} ${r.stderr}`)
+check(r.status === 2 && r.stderr.includes('tools/run-long.py" --limit'), `hook blocks a long foreground call with the fix: ${r.status} ${r.stderr}`)
+// From a folder that isn't the checkout (a bot's own), each tool a message names is still there.
+for (const [command, name, timeout] of [['pkill -f x', 'stop-port.mjs'], ['gh run watch 1', 'pr-gate.py'], ['cargo test', 'run-long.py', 600_000], ['xcodebuild -scheme iOS build', 'xcodebuild.sh']]) {
+  r = spawnSync(process.execPath, [hook], { cwd: tmpdir(), input: JSON.stringify({ tool_name: 'Bash', tool_input: { command, timeout } }), encoding: 'utf8' })
+  const path = r.stderr.match(/"(\/[^"]+|[A-Z]:[^"]+)"/)?.[1]
+  check(r.status === 2 && path?.endsWith(name) && existsSync(path), `names ${name} by a path that exists: ${r.stderr}`)
+}
+check(!holdsTooLong(`python3 "/a checkout/tools/run-long.py" --limit 900 -- 'cargo test'`, { timeout: 300_000 }) && !holdsTooLong('python3 "/a checkout/tools/pr-gate.py" 12 --watch', { timeout: 300_000 }), 'knows both waiting scripts by a quoted full path')
 r = call('ls')
 check(r.status === 0, `hook passes other commands: ${r.status}`)
 

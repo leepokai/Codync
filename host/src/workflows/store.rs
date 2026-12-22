@@ -127,13 +127,7 @@ pub fn save_script(
         return Ok(Saved::Unchanged { revision: summary["revision"].as_i64().unwrap_or(base) });
     }
     if let Some(incoming) = triggers {
-        let kept: Vec<_> = incoming.nodes.iter().filter(|n| n.kind == NodeKind::Trigger).cloned().collect();
-        if !kept.is_empty() {
-            graph.nodes.retain(|n| n.kind != NodeKind::Trigger);
-            for (index, node) in kept.into_iter().enumerate() {
-                graph.nodes.insert(index, node);
-            }
-        }
+        graph.set_triggers(incoming.nodes.clone());
     }
     let now = now_ms();
     if let Some(script) = script {

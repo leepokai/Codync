@@ -1,7 +1,7 @@
 //! The lock around a sweep and a person's action, and the methods the API calls.
 
 use super::graph::Problem;
-use super::model::{Graph, StepStatus};
+use super::model::{Graph, StepStatus, default_graph};
 use super::outline::{self, EditMode};
 use super::run;
 use super::store::{self, Saved};
@@ -68,22 +68,13 @@ impl Workflows {
         owner: Option<&str>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        let graph = match (triggers, graph) {
-            (Some(triggers), Some(mut graph)) => {
-                let kept: Vec<_> = triggers
-                    .nodes
-                    .into_iter()
-                    .filter(|n| n.kind == crate::workflows::model::NodeKind::Trigger)
-                    .collect();
-                if !kept.is_empty() {
-                    graph.nodes.retain(|n| n.kind != crate::workflows::model::NodeKind::Trigger);
-                    for (index, node) in kept.into_iter().enumerate() {
-                        graph.nodes.insert(index, node);
-                    }
-                }
+        let graph = match triggers {
+            Some(triggers) => {
+                let mut graph = graph.unwrap_or_else(default_graph);
+                graph.set_triggers(triggers.nodes);
                 Some(graph)
             }
-            (_, graph) => graph,
+            None => graph,
         };
         let id = store::create(&hub.store, title, graph, script, owner)
             .inspect_err(|error| count_refusal(hub, script, error))?;
@@ -457,7 +448,7 @@ fn summary(hub: &Hub, id: &str) -> Result<Value> {
 }
 
 /// Counts a script the host didn't take, by the kind of its problem only.
-fn count_refusal(hub: &Hub, script: Option<&str>, error: &anyhow::Error) {
+pub(super) fn count_refusal(hub: &Hub, script: Option<&str>, error: &anyhow::Error) {
     if script.is_some() {
         count_problem(hub, error.downcast_ref::<Problem>().map_or("other", |problem| problem.kind));
     }

@@ -289,6 +289,18 @@ pub struct Graph {
     pub strokes: Vec<Stroke>,
 }
 
+impl Graph {
+    /// Puts the triggers among `nodes` in the place of its own. When there are none, its own stay.
+    pub fn set_triggers(&mut self, nodes: Vec<Node>) {
+        let mut given: Vec<_> = nodes.into_iter().filter(|node| node.kind == NodeKind::Trigger).collect();
+        if !given.is_empty() {
+            self.nodes.retain(|node| node.kind != NodeKind::Trigger);
+            given.append(&mut self.nodes);
+            self.nodes = given;
+        }
+    }
+}
+
 /// What a node accepts and what it emits. Annotations have neither.
 pub fn ports(kind: NodeKind) -> (&'static [PortType], &'static [PortType]) {
     match kind {

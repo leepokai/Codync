@@ -23,7 +23,7 @@ export function PlanThreadNotice({ entry, text }: { entry: Entry; text: string }
   const beside = useContext(OpenBeside)
   const plan = entry.data.planThread
   const open = plan && beside ? () => {
-    void beside.thread(entry.botId, plan.id).then((found) => analytics.track({ event: 'plan_notice_opened', found }))
+    void beside.thread(entry.botId, plan.id).then((panel) => analytics.track({ event: 'plan_notice_opened', panel }))
   } : undefined
   return <PlanNotice icon="list.bullet.clipboard" text={text} open={open} />
 }

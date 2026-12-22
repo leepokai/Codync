@@ -359,6 +359,9 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
+A click or tap on a capsule, and on the thread named in the conversation it opens, opens over or beside where the user is:
+on the desktop as tabs of the panel ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
+
 Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
 time and sender, including a thread's source where available. The last message of each settled exchange anchors
 the local sides' **Conclusion** cards. Each names its destination and shows the level at settlement.

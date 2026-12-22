@@ -204,7 +204,7 @@ One thing has one word: on screen, in the user manual, in what a bot is told, in
 | lane | Destination of a turn: a bot's own chat or a group's | |
 | session | What the agent remembers right now of a chat or a thread: its ACP context. Each chat and thread has one at a time and keeps going when it gets a new one ([when](../features/context-and-memory.md#transcript-context-and-memory)); its transcript stays. A group has none. Codex's own word for a session is thread | conversation, thread |
 | steps | What a bot thinks and which tools it calls inside one turn | thinking details |
-| trace | Full chat, steps included (on screen: Full conversation) | transcript for the same thing |
+| trace | In code only: what a chat keeps but doesn't show as messages (steps, what a turn wrote but didn't send, a `(pass)`) | transcript for the same thing |
 | details | The panel beside a chat: details, library, memory, settings | |
 | library | A chat's artifacts and shared files | |
 | working folder | The folder a bot works in. A **project** is one the user picked; an **own folder** is the one Codync gives a bot without a project | workspace |

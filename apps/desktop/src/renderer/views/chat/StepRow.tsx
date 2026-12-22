@@ -1,100 +1,47 @@
 import { useState } from 'react'
-import { isWorkingIn, type Entry, type EntryData } from '@shared/models'
-import { CardSection, Disclosure } from '../../components/Controls'
+import type { Entry, EntryData } from '@shared/models'
+import { Disclosure } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
-import { ModalHeader, SheetPage } from '../../components/Overlay'
 import { HStack, IconSlot, VStack } from '../../components/Stack'
 import { Text, type Tone } from '../../components/Text'
 import { ThinkingOrb, type OrbState } from '../../components/ThinkingOrb'
 import type { Weight } from '../../lib/fonts'
-import { useStore } from '../../store/context'
-import { useScreenViewed } from '../../store/analytics'
 import { MarkdownText } from './Markdown'
 import { CodeBox, DiffView, ParamRows } from './PermissionCard'
 import { ToolMark } from './ToolMark'
 import { ComputerTag } from './ComputerTag'
 import { toolComputer, toolParams, toolTitle } from './tool-labels'
-import { useFollowEnd } from './follow-end'
-import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turns'
-import './trace.css'
+import { subagentLine } from './steps'
+import './step-row.css'
 import { useTr } from '../../lib/use-language'
-
-/**
- * "Full conversation": everything the agent did (narration, thinking, tool calls with output
- * and diffs, plans) grouped by turn.
- */
-export function TraceView({ botId }: { botId: string }) {
-  const store = useStore()
-  const bot = store.bots.get(botId)
-  return <TracePage entries={store.allEntries(botId)} working={!!bot && isWorkingIn(bot, botId)} />
-}
-
-/** The same sheet for any transcript (`entries`), a chat's or a thread's; `working`: its last turn still runs. */
-export function TracePage({ entries: all, working }: { entries: Entry[]; working: boolean }) {
-  const tr = useTr()
-  useScreenViewed('trace')
-  const sorted = traceTurns(all)
-  // The running turn's thoughts start unfolded.
-  const running = runningTurn(all, working)
-  const follow = useFollowEnd()
-  return (
-    <SheetPage>
-      <ModalHeader title={tr(`Full conversation`)} />
-      <div ref={follow.ref} className="chat-scroll" onScroll={follow.onScroll}>
-        <VStack gap={14} className="trace-content">
-          {sorted.length === 0 ? <Text tone="tertiary">{tr(`Nothing yet.`)}</Text> : null}
-          {sorted.map(([turn, entries]) => (
-            <VStack key={turn} gap={8}>
-              <Text as="div" size="compactSecondary" weight="semibold" tone="text" truncate className="trace-turn-title">
-                {entries.find((e) => e.kind === 'user')?.data.text ?? tr('Turn {turn}').replaceAll('{turn}', () => String(turn))}
-              </Text>
-              <CardSection>
-                {nestedSteps(entries).map(({ entry, depth }) => (
-                  <Nested key={entry.id} depth={depth}>
-                    <TraceRow entry={entry} unfolded={turn === running} />
-                  </Nested>
-                ))}
-              </CardSection>
-            </VStack>
-          ))}
-        </VStack>
-      </div>
-    </SheetPage>
-  )
-}
 
 /** A step a subagent took, indented under the call that launched it. ponytail: one indent for any depth; Claude's
  * subagents launch none of their own. */
 export function Nested({ depth, children }: { depth: number; children: React.ReactNode }) {
-  return depth > 0 ? <div className="trace-nested">{children}</div> : children
+  return depth > 0 ? <div className="step-nested">{children}</div> : children
 }
 
 /** An icon centered on the first line of caption text beside it. */
 function Label({ icon, weight, tone, children }: { icon: React.ReactNode; weight?: Weight; tone?: Tone; children: React.ReactNode }) {
   return (
     <HStack as="span" align="flex-start" gap={6}>
-      <HStack as="span" className="trace-label-icon">{icon}</HStack>
-      <Text size="caption" weight={weight} tone={tone} className="trace-label-text">{children}</Text>
+      <HStack as="span" className="step-label-icon">{icon}</HStack>
+      <Text size="caption" weight={weight} tone={tone} className="step-label-text">{children}</Text>
     </HStack>
   )
 }
 
-/** The running turn's thoughts start `unfolded`, so its reasoning reads as it comes in. */
-export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean }) {
+/** One of the running turn's steps: narration, a thought (unfolded, so its reasoning reads as it comes in), a tool call
+ * that opens to its arguments, diffs and output, or the plan. */
+export function StepRow({ entry }: { entry: Entry }) {
   const tr = useTr()
-  const [expanded, setExpanded] = useState(unfolded)
+  const [expanded, setExpanded] = useState(true)
   const d = entry.data
   switch (entry.kind) {
-    case 'user':
-      return (
-        <Label icon={<Icon name="person.fill" size={11} color="var(--secondary)" />} tone="text">
-          {d.text ?? ''}
-        </Label>
-      )
     case 'agent':
       return (
         <VStack gap={4}>
-          <Text size="caption2" weight="semibold" tone="tertiary">{d.final ? tr(`Reply`) : tr(`Said`)}</Text>
+          <Text size="caption2" weight="semibold" tone="tertiary">{tr(`Said`)}</Text>
           <MarkdownText text={d.text ?? ''} />
         </VStack>
       )
@@ -110,7 +57,7 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
             </HStack>
           }
         >
-          <Text as="div" size="footnote" tone="secondary" className="selectable trace-thought">{d.text ?? ''}</Text>
+          <Text as="div" size="footnote" tone="secondary" className="selectable step-thought">{d.text ?? ''}</Text>
         </Disclosure>
       )
     case 'tool':
@@ -133,21 +80,13 @@ export function TraceRow({ entry, unfolded }: { entry: Entry; unfolded: boolean 
                 />
               }
             >
-              <span className={item.status === 'completed' ? 'trace-plan-done' : undefined}>{item.content}</span>
+              <span className={item.status === 'completed' ? 'step-plan-done' : undefined}>{item.content}</span>
             </Label>
           ))}
         </VStack>
       )
-    case 'permission':
-      return (
-        <Label icon={<Icon name="hand.raised" size={11} color="var(--secondary)" />} tone="secondary">
-          {toolTitle(d, tr) ?? d.title ?? tr('Approval')}
-        </Label>
-      )
-    case 'notice':
-      return <Text size="footnote" tone="tertiary">{tr(d.text ?? '')}</Text>
     default:
-      return <Text size="footnote" tone="tertiary">{d.text ?? ''}</Text>
+      return null
   }
 }
 
@@ -156,7 +95,7 @@ const toolIcon = (kind?: string) =>
 
 const toolOrb = (kind?: string): OrbState => ({ search: 'searching', fetch: 'connecting', edit: 'shaping' } as const)[kind ?? ''] ?? 'working'
 
-export function ToolRow({ data }: { data: EntryData }) {
+function ToolRow({ data }: { data: EntryData }) {
   const tr = useTr()
   const [expanded, setExpanded] = useState(false)
   const params = toolParams(data)

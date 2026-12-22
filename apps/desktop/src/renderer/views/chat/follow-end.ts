@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type UIEvent } from 'react'
-import { scrolledToEnd } from './trace-turns'
+import { scrolledToEnd } from './steps'
 
 /** A scroll box that opens at the end and follows new content there until the reader scrolls up; `toEnd` brings it
  * back (a message the reader sends). */

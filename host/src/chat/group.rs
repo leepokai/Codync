@@ -757,7 +757,7 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Ho
 }
 
 /// A member's final text is a pass (the room doesn't see it). The clients' step filters mirror this exact set
-/// (`Entry+WorkingSteps.swift`, `trace-turns.ts`), so it stays narrower than a routine's [`ends_in_pass`].
+/// (`Entry+WorkingSteps.swift`, `steps.ts`), so it stays narrower than a routine's [`ends_in_pass`].
 pub fn is_pass(text: &str) -> bool {
     let t = text.trim().trim_matches(|c: char| c == '"' || c == '.' || c == '*').to_lowercase();
     t.is_empty() || t == PASS || t == "pass"

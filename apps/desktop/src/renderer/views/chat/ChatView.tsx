@@ -3,7 +3,7 @@ import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } f
 import { createPortal } from 'react-dom'
 import { draftOf, isGroup, isWorking, isWorkingIn, type Bot, type BotDraft, type Entry, type ReplyQuote } from '@shared/models'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
-import { IconButton, Spinner } from '../../components/Controls'
+import { Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Sheet } from '../../components/Overlay'
 import { HStack, IconSlot } from '../../components/Stack'
@@ -35,8 +35,7 @@ import { WindowBarSlots } from '../WindowBar'
 import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
 import { conversationTab, threadTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
-import { TraceView } from './TraceView'
-import { workingSteps } from './trace-turns'
+import { workingSteps } from './steps'
 import { useReading } from './reading'
 import { GroupEditorView } from '../bots/GroupEditorView'
 import { BotTemplateView } from '../bots/BotTemplateView'
@@ -51,14 +50,13 @@ import './composer.css'
 import './chat-controls.css'
 
 /**
- * One endless conversation with a bot or a group chat. Only deliberate messages show here; tool
- * calls and thinking live in the "Full conversation" sheet. Replying to a message quotes it in the composer.
+ * One endless conversation with a bot or a group chat. Only deliberate messages show here; what a bot does on the way
+ * shows in the working line while its turn runs. Replying to a message quotes it in the composer.
  */
 export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const tr = useTr()
   const store = useStore()
   const bot = store.bots.get(botId) ?? null
-  const [showTrace, setShowTrace] = useState(false)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
   const [rewinding, setRewinding] = useState<RewindTarget | null>(null)
   const cancelReply = useCallback(() => setReplyTo(null), [])
@@ -105,8 +103,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       }),
     [toggleDetails],
   )
-
-  const openTrace = useCallback(() => setShowTrace(true), [])
 
   const showDetails = useCallback((tab: DetailsTab) => {
     showPanelView(tab)
@@ -169,7 +165,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           <div className="scroll-edge top top-fade" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} /></>, bar.end) : null}
+          {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
           {bar.title ? createPortal(<>
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
@@ -227,9 +223,6 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
       <Sheet open={callLine !== null} onClose={() => setCallLine(null)} width={620} height={560}>
         {callLine ? <CallConversationView botId={botId} lineId={callLine} /> : null}
       </Sheet>
-      <Sheet open={showTrace} onClose={() => setShowTrace(false)} width={620} height={560}>
-        <TraceView botId={botId} />
-      </Sheet>
       <Sheet open={templateDraft !== null} onClose={() => setTemplateDraft(null)}>
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>
@@ -277,9 +270,9 @@ function ConnectionSubtitle() {
 
 /**
  * A chat in the panel: the bot's own beside one of its threads, or a conversation between two bots. Its messages and
- * its message box, with its sheets (Full conversation, a call's conversation) and its artifacts. What opens elsewhere
- * (a routine, an agent's settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact. `home`: from a
- * conversation back to the bot's own chat.
+ * its message box, with the sheet of a call's conversation and its artifacts. What opens elsewhere (a routine, an agent's
+ * settings) waits for the chat itself. `openArtifact`: the chat outside shows the artifact. `home`: from a conversation
+ * back to the bot's own chat.
  */
 export function SideChat({ botId, openArtifact, home }: { botId: string; openArtifact?: (artifactId: string) => void; home?: () => void }) {
   const store = useStore()
@@ -291,17 +284,13 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
   const talk = bot?.conversation ? bot : null
   useReading(store, botId, true)
   const [replyTo, setReplyTo] = useState<ReplyQuote | null>(null)
-  const [trace, setTrace] = useState(false)
   const [line, setLine] = useState<string | null>(null)
   const [artifactId, setArtifactId] = useState<string | null>(null)
   const nothing = useCallback(() => {}, [])
   return (
     <div className="chat-view side-chat">
       <div className="conversation" ref={root}>
-        <div className="conversation-title">
-          {talk ? <ConversationHeader conversation={talk} /> : null}
-          <IconButton title="Full conversation" icon="list.bullet" onClick={() => setTrace(true)} />
-        </div>
+        {talk ? <div className="conversation-title"><ConversationHeader conversation={talk} /></div> : null}
         <Transcript botId={botId} reveal={null} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
         <div className="composer-dock" ref={dock}>
           <div className="scroll-edge bottom composer-fade" />
@@ -319,7 +308,6 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
         </div>
         {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} close={() => setArtifactId(null)} /> : null}
       </div>
-      <Sheet open={trace} onClose={() => setTrace(false)} width={620} height={560}><TraceView botId={botId} /></Sheet>
       <Sheet open={line !== null} onClose={() => setLine(null)} width={620} height={560}>{line ? <CallConversationView botId={botId} lineId={line} /> : null}</Sheet>
     </div>
   )

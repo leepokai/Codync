@@ -18,11 +18,6 @@ While the bot works, a line under the last message shows what it's doing and for
 
 To see more, turn on **Show thinking details** in Settings, under **Chat**. It's off by default and only changes the device you set it on. With it on, the line ends in an arrow. Tap or click it to unfold this turn's steps right in the chat: its thinking, what it said along the way, the tools and MCP tools it called and its plan. Each tool call reads as what it does, such as **Add task: Fix login** or **GitHub · Create pull request**, with the icon of what it acts on: Codync's own tools use the app's icons for tasks, threads, bots, workflows and so on, and another service's tool shows that service's logo, or the MCP icon when Codync doesn't know it. Tap a tool to see what it was given (keys and passwords are hidden) and its output or diff. A long turn scrolls inside the line, which keeps showing the newest step. On the terminal UI, turn it on from `Ctrl-K` (**Show thinking details**), then press `>` or click the line. Each new turn starts folded, and the steps leave with the line when the bot finishes.
 
-Everything else the agent did (its narration, thinking, tool calls, diffs and plans) is in **Full conversation**:
-
-- **iPhone, Android and desktop:** choose the list icon at the top of the chat to open **Full conversation**.
-- **Terminal UI:** `t` opens the trace pane, `T` opens it full screen, and `o` shows the last turn's steps.
-
 On desktop, hover over a message and click **Copy** beside **Reply**. To copy just part of a message, select the words and right-click. For pictures, open **More message actions** to copy the image or its name. On iPhone and Android, touch and hold a message for **Copy**.
 
 When a Claude Code bot hands part of its work to a subagent, the subagent's steps sit indented under the step that started it, here and in a task's thread. Once the subagent is done, that step also shows its type, the tokens it used and how long it took, such as **general-purpose · 42.3k tokens · 6 s**; one that runs in the background reads **in background** instead. Other agents don't say which subagent did what, so their steps stay in one list.

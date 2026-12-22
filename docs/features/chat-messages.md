@@ -204,7 +204,7 @@ summaries shown (`--thinking-display summarized`, through `claudeCode.options.ex
 `agent/bot/launch.rs`). Whether Claude thinks stays the user's Claude Code setting; when it does, a
 short thought's summary arrives in one piece when the thinking ends, a long one's in parts.
 
-A Claude Code bot's subagents show in the steps (the unfolded pill, Full conversation and a task's thread alike):
+A Claude Code bot's subagents show in the steps (the unfolded pill and a task's thread alike):
 each subagent's tool calls sit indented under the call that launched it, and that call carries a quiet second line
 with the subagent's type, the tokens it used and how long it ran once it finished
 (`general-purpose · 42.3k tokens · 6 s`), or `in background` for one launched in the background, which reports no
@@ -249,16 +249,16 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
+On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
+`tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
+14 lines), and the working line keeps the count of steps so far.
+
+Once a turn is over no client shows its steps, except the terminal on a task's thread page. The host keeps them all the
+same, with what the turn wrote but didn't send and each `(pass)`.
+
 On desktop, hovering over a text message or focusing its action row exposes Copy beside the reaction and reply actions.
 More appears for extra actions such as copying an image or its name and deleting a failed message.
 Right-click still copies a selection. The phones keep Copy in the long-press menu.
-Full conversation contains narration, all
-thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
-On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
-`tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last
-14 lines), `t` opens Full conversation, and the working line keeps the count of steps so far;
-once the turn ends, its last message's `↳ N steps` line counts them the same way.
 
 ## Motion and scrolling
 

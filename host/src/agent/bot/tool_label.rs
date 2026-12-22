@@ -1,7 +1,7 @@
 //! A tool call in words: which MCP server and tool an agent's title names, whichever way it wrote it, the sentence
 //! the apps show for it (in English; the apps translate it through their `{token}` phrases) and the kind of symbol
-//! they draw beside it. One label serves the working line, the steps, Full conversation, the approval card and the
-//! push: docs/features/chat-messages.md, "Tool calls".
+//! they draw beside it. One label serves the working line, the steps, the approval card and the push:
+//! docs/features/chat-messages.md, "Tool calls".
 
 use super::own_tool::OwnCall;
 use codync_agent::mcp_names::Renamed;

@@ -2,7 +2,7 @@
 
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeMap;
 
 use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
 use super::super::l10n::{fill, tr};
@@ -26,36 +26,6 @@ pub(super) struct Built {
     pub(super) messages: Vec<(String, usize, usize)>,
     /// The lines (first, end) that hold what a message says, the text find in the conversation searches.
     pub(super) texts: Vec<(usize, usize)>,
-    /// Drawn on a task's thread page, which has no trace pane: a card leaves out the `t` that shows more there.
-    pub(super) thread: bool,
-}
-
-struct TurnInfo {
-    steps: usize,
-    files: BTreeSet<String>,
-    /// The turn's last message to the user: the steps line goes under it.
-    last_message: Option<String>,
-}
-
-fn turn_info(entries: &[&Entry]) -> HashMap<i64, TurnInfo> {
-    let mut m: HashMap<i64, TurnInfo> = HashMap::new();
-    for e in entries {
-        let ti = m.entry(e.turn).or_insert_with(|| TurnInfo { steps: 0, files: BTreeSet::new(), last_message: None });
-        // Counted as the working line counts them while the turn runs.
-        ti.steps += usize::from(e.is_working_step());
-        match e.kind {
-            Kind::Tool => {
-                for d in e.data["diffs"].as_array().into_iter().flatten() {
-                    if let Some(p) = d["path"].as_str() {
-                        ti.files.insert(p.to_owned());
-                    }
-                }
-            }
-            Kind::Agent if e.is_final() => ti.last_message = Some(e.id.clone()),
-            _ => {}
-        }
-    }
-    m
 }
 
 /// A folder trust card's line (`market::folder_trust`): what it asks, then the keys that answer it, or its answer.
@@ -101,7 +71,6 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     let t = theme();
     let mut out = Built::default();
     let entries = app.chat(&b.id);
-    let info = turn_info(&entries);
     if entries.is_empty() {
         intro(&mut out, app, b, width);
         return out;
@@ -109,11 +78,11 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
     if !app.history_complete(&b.id) {
         out.lines.push(Line::from(Span::styled(" ↑ older messages load when you scroll up", t.dim)));
     }
-    // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace.
+    // A bot's messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown.
     for item in group(&entries, super::super::routine_runs::shown()) {
         match item {
             Item::Entry(e) => {
-                entry_lines(&mut out, app, b, e, &info, width);
+                entry_lines(&mut out, app, b, e, width);
             }
             Item::Conversation(run) => conversation_line(&mut out, app, b, &run, width),
             Item::Runs { last, count } => {
@@ -205,13 +174,13 @@ fn group_task_text(e: &Entry) -> Option<String> {
 /// What a thread put in `b`'s chat (a card, a file, an artifact, a sign-in), drawn as the chat draws it, for the
 /// thread's own transcript.
 pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) -> Vec<Line<'static>> {
-    let mut out = Built { thread: true, ..Built::default() };
-    entry_lines(&mut out, app, b, e, &HashMap::new(), width);
+    let mut out = Built::default();
+    entry_lines(&mut out, app, b, e, width);
     out.lines
 }
 
 /// One chat entry.
-fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i64, TurnInfo>, width: usize) {
+fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, width: usize) {
     let t = theme();
     // In a group each reply is its author's; elsewhere the bot's own.
     let listed = |id: &serde_json::Value| app.bots.get(id.as_str().unwrap_or_default());
@@ -315,17 +284,6 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             }
             reactions(out, app, e);
             out.messages.push((e.id.clone(), from, out.lines.len()));
-            if let Some(ti) = info.get(&e.turn).filter(|ti| ti.steps > 0 && ti.last_message.as_ref() == Some(&e.id)) {
-                let files = if ti.files.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · {} file{} changed", ti.files.len(), if ti.files.len() == 1 { "" } else { "s" })
-                };
-                out.lines.push(Line::from(Span::styled(
-                    format!("   ↳ {} step{}{files} · o opens them", ti.steps, if ti.steps == 1 { "" } else { "s" }),
-                    t.dim,
-                )));
-            }
         }
         // Pickable waiting too: Work's `↵` on a task that needs you picks its card, which brings it on screen.
         Kind::Permission => {

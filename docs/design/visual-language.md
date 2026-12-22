@@ -170,7 +170,7 @@ skill's id, not its title; so does a skill later in a sent bubble) ([command cap
 
 ## Tool calls
 
-A tool call in the steps, Full conversation and an approval is one line: a symbol, then a sentence of what it does
+A tool call in the steps and an approval is one line: a symbol, then a sentence of what it does
 (**Add task: Fix login**, **GitHub · Create pull request**), then its state (the orb while it runs, an ink check, a
 `danger` cross). A Codync tool's symbol is the one the app already uses for the feature it acts on (Threads'
 checklist for a task, the custom Bots, Workflows and codync-network marks …); only a tool whose feature has no

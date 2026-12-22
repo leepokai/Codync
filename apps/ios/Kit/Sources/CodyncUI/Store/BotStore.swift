@@ -395,7 +395,7 @@ public final class BotStore {
     /// The box of threads that run without a bot: a hidden bot of the host's own, listed only on the Threads tab.
     public var plainBox: Bot? { bots.values.first(where: \.plain) }
 
-    /// Everything in a bot's or group's chat this device has, oldest first (trace included).
+    /// Everything in a bot's or group's chat this device has, oldest first (steps included).
     /// A chat as the views read it. A message taken back (`unqueue`) stays only in `entries`, for `upsert`'s rev guard
     /// against a late response.
     public func chat(_ botId: String) -> [Entry] { (entries[botId] ?? []).filter { $0.data.removed != true } }

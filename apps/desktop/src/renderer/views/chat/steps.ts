@@ -1,26 +1,10 @@
 import { compactCount } from '../../../shared/compact-count.ts'
 import type { Entry, Subagent } from '../../../shared/models.ts'
 
-/** A bot's entries grouped by turn, oldest turn first, each turn's entries in their order. */
-export function traceTurns(entries: Entry[]): [number, Entry[]][] {
-  const turns = new Map<number, Entry[]>()
-  for (const e of entries) {
-    const turn = turns.get(e.turn)
-    if (turn) turn.push(e)
-    else turns.set(e.turn, [e])
-  }
-  return [...turns.entries()].sort((a, b) => a[0] - b[0])
-}
-
-/** The turn running now while the bot works in this chat; a queued message already holds the next turn. */
-export function runningTurn(entries: Entry[], working: boolean): number | undefined {
-  if (!working) return undefined
-  return entries.reduce((t, e) => (e.data.status === 'queued' ? t : Math.max(t, e.turn)), -1)
-}
-
-/** What the running turn has done so far, in order: the steps the working indicator unfolds. */
+/** What the running turn has done so far, in order: the steps the working indicator unfolds. The running turn is the
+ * newest one; a queued message already holds the next. */
 export function workingSteps(entries: Entry[]): Entry[] {
-  const turn = runningTurn(entries, true)
+  const turn = entries.reduce((t, e) => (e.data.status === 'queued' ? t : Math.max(t, e.turn)), -1)
   return entries.filter((e) => e.turn === turn && isWorkingStep(e))
 }
 

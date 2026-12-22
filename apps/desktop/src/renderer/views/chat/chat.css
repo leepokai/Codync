@@ -99,11 +99,6 @@
   overflow-y: auto;
   overflow-anchor: none;
 }
-/* The scrolling body of the trace sheet, under its header. */
-.chat-scroll {
-  flex: 1;
-  overflow-y: auto;
-}
 /* Half a point at every resolution (the shared hairline is 1 px at 1x). */
 .chat-hairline {
   height: 0.5px;

@@ -202,6 +202,8 @@ async function sandbox() {
   let app = null
   let cloud = null
   let stopping = false
+  // 1 once Check in couldn't be paused.
+  let failure = 0
   const stop = (code) => {
     stopping = true
     // Still starting the local cloud: exiting stops it (local-cloud.mjs).
@@ -209,8 +211,16 @@ async function sandbox() {
     hostProcess.kill()
     app?.stop()
     cloud.stop()
-    // A failure stays one: the app it stops ends after it, with 0.
-    if (process.exitCode !== 1) process.exitCode = code
+    process.exitCode = failure || code
+  }
+  /** Whether the host answers, asked up to `tries` times more, half a second apart, unless the sandbox is stopping. */
+  const hostAnswers = async (tries) => {
+    while (!stopping) {
+      if (await answers(port)) return true
+      if (tries-- === 0) return false
+      await delay(500)
+    }
+    return false
   }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stop(130))
   const mode = sandboxCloudMode({ cloud: flags.cloud, localCloud: flags['local-cloud'], changesCloud: changesCloud(root), windows })
@@ -247,23 +257,22 @@ async function sandbox() {
     console.error(`The sandbox host stopped (exit ${code}). See ${log}`)
     stop(1)
   })
-  for (let tries = 0; !(await answers(port)); tries++) {
+  if (!(await hostAnswers(60))) {
     if (stopping) return
-    if (tries === 60) {
-      console.error(`The sandbox host didn't answer within 30 seconds. See ${log}`)
-      return stop(1)
-    }
-    await delay(500)
+    console.error(`The sandbox host didn't answer within 30 seconds. See ${log}`)
+    return stop(1)
   }
   // Beside the rest of the start: the host makes the lead bot once it knows this computer's agents, on a first start
   // after a download. A sandbox that can't pause it stops, or it would run on this computer's own agent login.
   pauseCheckIn({ port, home }).then(
     (wasOn) => wasOn && console.log("The lead bot's Check in is paused: in a sandbox it would run on this computer's own agent login."),
     async (e) => {
-      // A host that stopped, by this run or on its own, says so above.
-      if (stopping || !(await answers(port))) return
+      // A host that stopped says so above, once it has ended: its connections close first. A busy one answers late.
+      await hostAnswers(20)
+      if (stopping) return
       console.error(`Couldn't pause the lead bot's Check in, which would run on this computer's own agent login: ${e.message}`)
-      stop(1)
+      failure = 1
+      stop(failure)
     },
   )
 

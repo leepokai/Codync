@@ -16,9 +16,10 @@ const skip = process.platform === 'win32' && 'the programs a sandbox starts are 
 
 /** The part of a host that pausing a routine touches, as the real one has it: bots, their routines and the event stream
  *  on loopback, and its store. `make` adds a bot with one routine, which is the *Check in* when it's the first lead's;
- *  `stopped` lists the tasks it was asked to stop. */
+ *  `stopped` lists the tasks it was asked to stop; `busy` leaves that many health checks unanswered. */
 function standInHost() {
   const [bots, routines, stopped] = [[], [], []]
+  let unanswered = 0
   let checkIn = null
   const unsaved = new Map()
   const streams = new Set()
@@ -48,7 +49,7 @@ function standInHost() {
   }
   const server = createServer(async (request, response) => {
     const { pathname } = new URL(request.url, 'http://host')
-    if (pathname === '/health') return response.end('{}')
+    if (pathname === '/health') return unanswered > 0 ? unanswered-- : response.end('{}')
     if (request.headers.authorization !== `Bearer ${TOKEN}`) return response.writeHead(401).end('invalid token')
     if (pathname === '/events') {
       response.write([{ type: 'hello' }, ...bots.map(told)].map(line).join(''))
@@ -63,6 +64,7 @@ function standInHost() {
   return {
     methods,
     stopped,
+    busy: (checks) => { unanswered = checks },
     /** Listens on `port`, 0 for a free one; resolves to it. */
     listen: (port) => once(server.listen(port, '127.0.0.1'), 'listening').then(() => server.address().port),
     close() {
@@ -197,12 +199,24 @@ test('the Check in goes by the id its host keeps, not by its name or by which bo
   assert.deepEqual({ checkIn: checkIn.enabled, own: own.enabled, stopped: host.stopped }, { checkIn: false, own: true, stopped: ['check-in-run'] })
 })
 
-test("a sandbox that can't pause Check in stops and says so", { skip }, async (t) => {
+test("a sandbox that can't pause Check in stops and says so, on a busy host too", { skip }, async (t) => {
   const host = standInHost()
   const { child, output } = await startSandbox(t, worktree(t), host)
   delete host.methods.setRoutineEnabled
+  host.busy(2)
   host.make({ id: 'lead', lead: true }, { id: 'check-in', name: 'Check in', enabled: true })
   await soon('the sandbox stopping', () => child.exitCode !== null)
   assert.equal(child.exitCode, 1)
   assert.match(await output, /Couldn't pause the lead bot's Check in/)
+})
+
+test('a sandbox whose host is stopped from outside ends without a failure', { skip }, async (t) => {
+  const [checkout, host] = [worktree(t), standInHost()]
+  const { child, output } = await startSandbox(t, checkout, host)
+  // As `tools/stop-port.mjs --sandbox` does at the end of a task, here while the lead is yet to be made.
+  process.kill(JSON.parse(readFileSync(join(checkout.data, 'sandbox.json'), 'utf8')).hostPid)
+  host.close()
+  await soon('the sandbox ending', () => child.exitCode !== null)
+  assert.equal(child.exitCode, 0)
+  assert.doesNotMatch(await output, /Couldn't pause/)
 })

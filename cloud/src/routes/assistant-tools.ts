@@ -72,7 +72,8 @@ const TOOLS = [
       "into its work: a running turn makes it wait unless now, one that ended works again only with intent resume, and its " +
       "result answers you. Any other thread you may see answers from a side session while its own work goes on: you can't " +
       "steer or restart it. To answer a letter from check_inbox, set replyTo to its id, to to bot:<its from> and computer to " +
-      "the computer it waits on.",
+      "the computer it waits on. A letter from thread:<taskId> is that thread's answer: to write again, set to to its from " +
+      "as it is, without replyTo.",
     inputSchema: {
       type: "object",
       properties: {

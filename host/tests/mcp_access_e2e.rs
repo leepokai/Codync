@@ -274,6 +274,41 @@ async fn an_app_shown_without_its_own_row_shows_what_it_inherits_and_saving_it_b
     assert_eq!(app["access"], "deny", "{app}");
 }
 
+/// An app writes into its own Bypass thread and holds that one message to Ask: the message says its turn was lowered, as
+/// the clients show it, and the next one, not held, doesn't.
+#[tokio::test]
+async fn a_message_an_app_holds_lower_in_its_own_thread_says_its_turn_was_lowered() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    let (token, _) = app(&host, "AppX", "allow").await;
+    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
+    let launch = json!({"message": "Fix", "botId": bot, "mode": "bypassPermissions", "approval": "allow"});
+    let thread = tool("thread_launch", launch).await["thread"].clone();
+    let id = thread["taskId"].as_str().expect("a task id").to_owned();
+    for (words, more) in [("one", json!({"accessLimit": "ask"})), ("two", json!({}))] {
+        task(&host, &bot, &id, |t| t["status"] == "done").await;
+        tool("send_message", to(&thread, words, with(&json!({"intent": "resume"}), more))).await;
+    }
+    let done = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("two"));
+    let ended = task(&host, &bot, &id, done).await;
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": ended["thread"], "limit": 50})).await;
+    let entries = entries["entries"].as_array().expect("entries");
+    let held = |words: &str| {
+        entries.iter().find(|e| e["data"]["text"] == words).expect("the app's message")["data"]["held"].clone()
+    };
+    assert_eq!((held("one"), held("two")), (json!("ask"), Value::Null));
+
+    // The capsule names the app once, and in their conversation what the thread came to is the thread's.
+    let link = entries.iter().find(|e| e["data"]["conversation"].is_object()).expect("a capsule");
+    let link = &link["data"]["conversation"];
+    assert_eq!((&link["name"], &link["app"]), (&json!("AppX"), &Value::Null), "{link}");
+    let talk = host.call("history", json!({"botId": link["id"]})).await;
+    let reports = talk["entries"].as_array().expect("entries").iter().filter(|e| e["data"]["exchange"] == "report");
+    let from: Vec<_> =
+        reports.map(|e| (&e["data"]["fromThread"]["taskId"], &e["data"]["fromThread"]["botId"])).collect();
+    assert_eq!(from, vec![(&json!(id), &json!(bot)); 3], "{talk}");
+}
+
 /// Gives an app access with `allThreads` so it can see and message other threads on the bot.
 async fn app_all_threads(host: &Host, label: &str, access: &str) -> (String, Value) {
     let body = json!({"label": label, "access": access, "scopes": ["threads", "allThreads"]});

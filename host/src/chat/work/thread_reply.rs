@@ -7,7 +7,7 @@
 //! chat does for work of the bot's own and its routines; a thread the user or an app started is theirs, so the answer
 //! stays in the two bots' conversation.
 
-use super::tasks;
+use super::tasks::{self, Task};
 use super::tell::{self, Ended, Passed, Words};
 use crate::LockExt;
 use crate::access::Level;
@@ -87,24 +87,30 @@ pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
 }
 
 /// Names the thread `author` on the message `data` it wrote in a conversation (`data.fromThread`): no client lists a
-/// thread among the bots. Nothing for a bot.
+/// thread among the bots, also once its task ended (what it came to is said then). Nothing for a bot.
 pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
     let cfg = hub.store.bot(author).ok().flatten().map(|row| row.config);
-    if let Some(thread) = cfg.filter(|cfg| cfg.is_thread() && !cfg.is_group_chat()).and_then(|cfg| named(hub, &cfg)) {
+    if let Some(thread) = cfg.filter(|cfg| cfg.is_thread() && !cfg.is_group_chat()).and_then(|cfg| {
+        let task = tasks::display_task(&tasks::load(&hub.store, cfg.owner()), &cfg.id)?.clone();
+        Some(asker(hub, &cfg, task))
+    }) {
         data[super::peer::FROM] = serde_json::json!(thread);
     }
 }
 
 /// The thread `cfg` as a message names it.
 fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
-    let task = super::task_of(&hub.store, cfg)?;
-    Some(Asker {
+    Some(asker(hub, cfg, super::task_of(&hub.store, cfg)?))
+}
+
+fn asker(hub: &Hub, cfg: &BotConfig, task: Task) -> Asker {
+    Asker {
         to_chat: !task.source.is_user() && !super::direct(hub, cfg),
         app: task.started_by.as_ref().map(super::peer::app),
         task_id: task.id,
         title: task.title,
         bot_id: cfg.owner().to_owned(),
-    })
+    }
 }
 
 /// Routine run `task_id` of `bot_id` as the thread that asked: what a request a host before 2.64.3 left open names

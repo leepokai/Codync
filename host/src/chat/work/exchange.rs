@@ -74,7 +74,7 @@ fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task) -> R
             name: &by.label,
             incoming: true,
             lead: None,
-            app: Some(&by.label),
+            app: None,
             text: &task.title,
         };
         task.capsule = conversation::link(hub, &thread.id, hub.store.max_turn(&thread.id), &link);

@@ -384,7 +384,12 @@ tasks. When that information is gone, use a generic thread label.
 A link may include `data.conversationAnchor`, the ID of the actual exchange entry in the destination.
 A grouped capsule opens at its first available anchor. Clients that cannot locate it in accessible history
 still open the conversation. They never use text matching or timestamps to pick a substitute.
-The header keeps the participants and access level. Long messages expand in place. A capsule resolves its
+The header keeps the participants and access level. A bot's final message longer than six lines or 600 characters
+is marked `data.foldable` (`team::conclusion::timeline`) and folds inside its own bubble: cut at 128 points with its
+last lines fading into the bubble's fill, and **Show more** with `chevron.down` at the bubble's foot (`caption`
+medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the height animates (desktop
+`views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
+can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
 host relays use this same entry point, and so do the answers to what it asked: another thread's, another bot's (here
 or on another computer) and its own chat's. An answer's capsule opens at the question it answers. A typed user message

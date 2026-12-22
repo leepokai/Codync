@@ -42,6 +42,16 @@ and `tertiary` are the ink at about 70% and 50%; hairlines are the ink at 8% (`b
 the line around a text field); hover and chosen fills are the ink at 5–8% (`field`). The primary button is an ink
 pill (`accent-fill`) with the ground's color as its text.
 
+The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same values in both) is starker: light
+ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink `#f2f2f2`. The
+user's bubble is `#e2e2e2` / `#363636`, an agent's cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws the light
+values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary` and `codeBackground`; the
+website's `tertiary` isn't checked and is lighter than the phones' (`#9b9b9b`, theirs `#767676`).
+
+Known limit: in dark mode a code block's fill (`codeBackground`, `#111111`) in an agent's reply lies straight on the
+`#0a0a0a` ground, since the reply has no bubble. That is about 1.05:1, so the block's edge barely shows; its text
+(`#f2f2f2`, about 17:1) reads clearly.
+
 ## Type
 
 The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled by the user's text size; on the desktop body 14, callout and menus 13, caption 12, section titles 16–18, page titles 20, body weight 430):

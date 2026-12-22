@@ -44,6 +44,9 @@ It never touches the main checkout, /Applications, a worktree outside those fold
 it can't decide on is left and said. Exits 1 when a step failed.
 """
 
+# A Mac's own python3 is 3.9, which can't evaluate `str | None`.
+from __future__ import annotations
+
 import argparse
 import functools
 import json

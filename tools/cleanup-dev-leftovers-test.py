@@ -299,8 +299,12 @@ with tempfile.TemporaryDirectory() as scratch:
         assert own_mod.after_merge_step(own, own_mod.main_checkout()) == "removed" and not own.exists()
 
 if sys.platform != "darwin":
-    print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
+    print("cleanup-dev-leftovers: decision checks pass (Apple's Python, process listing and the scratch repo are macOS only)")
     sys.exit(0)
+
+# A Mac with no newer Python runs the script on Apple's (3.9), started as apps/desktop/tools/dev.mjs does.
+apple = subprocess.run(["/usr/bin/python3", "-I", str(ROOT / "tools/cleanup-dev-leftovers.py"), "--help"], capture_output=True, text=True)
+assert apple.returncode == 0, apple.stderr
 
 # A process's name is its program's, even past the 16 characters macOS keeps of `comm`.
 with tempfile.TemporaryDirectory() as bin_dir:

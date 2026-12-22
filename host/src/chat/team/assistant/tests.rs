@@ -938,6 +938,45 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
     f.shutdown().await;
 }
 
+/// A full mailbox drops its oldest unread letter for the answer a thread's end leaves there. When that letter was the
+/// request of another thread, which hears so under the box's lock, the box is still free afterwards.
+#[tokio::test]
+async fn a_threads_end_answers_into_a_full_mailbox_and_leaves_the_box_free() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let me = local_call(hub, &claude, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    let bot = hub.store.bot("a").unwrap().unwrap().config;
+    let asks = BotConfig { id: "thread-asks".into(), thread_of: Some("a".into()), ..bot };
+    hub.store.save_bot(&asks).unwrap();
+    let mut tasks: Value = serde_json::from_str(&hub.store.kv_get("work.a").unwrap()).unwrap();
+    tasks.as_array_mut().unwrap().push(json!({"id": "asks", "title": "asks", "brief": "x", "status": "working",
+        "order": 2, "createdAt": 0, "startedAt": 1, "thread": "thread-asks", "source": {"kind": "user"}}));
+    hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
+    let _asks = hub.attach_bot_for_test("thread-asks");
+    hub.team.start_turn("thread-asks", 0);
+    let to = Message { to: me["address"].as_str().unwrap(), text: "is it done?", reply_to: None };
+    crate::chat::team::send(hub, "a", "thread-asks", to).await.unwrap();
+    let key = claude.key();
+    let session = hub.network.sessions.by_key(&hub.store, &key).unwrap();
+    for _ in 0..99 {
+        crate::chat::team::mailbox::post(hub, &session, Mail::new(None, "someone", "a letter", None)).unwrap();
+    }
+    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+
+    // On a thread of its own: a box left locked would keep this test from ever ending.
+    let (hub2, runtime) = (hub.clone(), tokio::runtime::Handle::current());
+    let (done, stopped) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _in = runtime.enter();
+        let _ = done.send(crate::chat::work::stop(&hub2, "a", Some("mine")).is_ok());
+    });
+    let stopped = stopped.recv_timeout(std::time::Duration::from_secs(20));
+    assert_eq!(stopped, Ok(true), "the thread's end never came back from answering its app");
+    assert!(reply(hub, &key, sent["requestId"].as_str().unwrap()).is_some(), "its answer is in the mailbox");
+    f.shutdown().await;
+}
+
 /// The thread's agent turns out, as a turn starts, to have no mode careful enough for a message: this session hears that
 /// it failed, not what the thread comes to without it, and the one it sent meanwhile still has its turn.
 #[tokio::test]

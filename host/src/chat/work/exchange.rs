@@ -98,16 +98,19 @@ pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mu
     }
 }
 
-/// `task`, a thread of `bot`'s an app started, ended: what it came to is its answer in their conversation, and to each
-/// message the app sent into it since its last end (`asked`).
-pub(super) fn app_answered(hub: &Hub, bot: &str, task: &Task, asked: &[Asked]) {
+/// How `task`, a thread an app started, ended, as the app hears it.
+fn app_outcome(task: &Task) -> (RequestStatus, &str) {
     let result = task.result.as_deref().unwrap_or_default();
-    let (status, words) = match task.status {
+    match task.status {
         Status::Done => (RequestStatus::Completed, result),
         Status::Failed => (RequestStatus::Failed, result),
         _ => (RequestStatus::Cancelled, "The thread was stopped before it finished. Partial work may have happened."),
-    };
-    crate::chat::team::assistant::thread_answered(hub, asked, &task.id, status, words);
+    }
+}
+
+/// `task`, a thread of `bot`'s an app started, ended: what it came to is its answer in their conversation.
+pub(super) fn app_ended(hub: &Hub, bot: &str, task: &Task) {
+    let (_, words) = app_outcome(task);
     let thread = task.thread.as_deref().and_then(|id| hub.store.bot(id).ok().flatten()).map(|row| row.config);
     let (Some(thread), Some(by)) = (thread, task.started_by.as_ref()) else { return };
     let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
@@ -116,6 +119,14 @@ pub(super) fn app_answered(hub: &Hub, bot: &str, task: &Task, asked: &[Asked]) {
     if let Err(error) = kept {
         tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't record how an app's thread ended");
     }
+}
+
+/// What `task` came to as it ended ([`app_ended`]) answers each message its app sent into it since its last end
+/// (`asked`). Never under the box's lock: a letter a full mailbox drops for one is answered to its sender, which takes
+/// that lock.
+pub(super) fn app_answered(hub: &Hub, task: &Task, asked: &[Asked]) {
+    let (status, words) = app_outcome(task);
+    crate::chat::team::assistant::thread_answered(hub, asked, &task.id, status, words);
 }
 
 /// No turn of `thread` could be held to its messages `entries`, so its agent never had them: the app that sent one into

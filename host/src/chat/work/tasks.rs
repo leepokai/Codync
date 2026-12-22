@@ -709,16 +709,37 @@ fn decode(json: &str) -> Vec<Task> {
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
-    let _g = hub.work.boxes.locked();
-    change_held(hub, bot, change)
+    let (out, over) = {
+        let _g = hub.work.boxes.locked();
+        changed(hub, bot, change)?
+    };
+    // Off the box's lock: a full mailbox drops a letter for one of these, whose sender hears so and takes the lock.
+    answer_apps(hub, &over);
+    Ok(out)
 }
 
-/// [`change`] for a caller that holds the box's lock.
+/// [`change`] for a caller that holds the box's lock, and ends no thread an app started.
 pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
+    let (out, over) = changed(hub, bot, change)?;
+    answer_apps(hub, &over);
+    Ok(out)
+}
+
+/// The threads an app started that a change ended, each with the messages the app still waited on.
+type Over = Vec<(Task, Vec<super::external::Asked>)>;
+
+fn answer_apps(hub: &Hub, over: &Over) {
+    for (task, asked) in over {
+        super::exchange::app_answered(hub, task, asked);
+    }
+}
+
+/// [`change`] under the box's lock, which the caller holds: what it gives, and whom to answer once the lock is free.
+fn changed<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<(T, Over)> {
     let mut tasks = load(&hub.store, bot);
     let before: HashMap<String, Status> = tasks.iter().map(|t| (t.id.clone(), t.status)).collect();
     let out = change(&mut tasks)?;
-    let (mut moved, mut over) = (Vec::new(), Vec::new());
+    let (mut moved, mut over) = (Vec::new(), Over::new());
     for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
         if task.status.ended() && task.started_by.is_some() {
             let asked = std::mem::take(&mut task.asked);
@@ -741,10 +762,10 @@ pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<
         };
         crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
     }
-    for (task, asked) in over {
-        super::exchange::app_answered(hub, bot, &task, &asked);
+    for (task, _) in &over {
+        super::exchange::app_ended(hub, bot, task);
     }
-    Ok(out)
+    Ok((out, over))
 }
 
 /// A deleted bot's box goes with it. Answers its tasks as they were: taken under the box's lock, so what ends one now

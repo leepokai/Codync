@@ -450,6 +450,26 @@ be:
 `~/.gemini/GEMINI.md`, Hermes Agent's `~/.hermes/memories`). Whether a bot keeps its harness's memory on is the
 host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
 
+## The agent's own MCP servers
+
+`own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
+the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
+`configured(id, env, cwd)` reads the names in its config files where they go by name, and `turn_off` applies the
+switch:
+
+| Agent | How | What stays |
+|---|---|---|
+| Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
+| Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG` | none |
+| OpenCode, Kilo | each configured server, in the inline config | none |
+| Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
+| Grok, Mistral Vibe | variables | the ones in their own `config.toml` |
+| oh-my-pi | nothing to do: over ACP it starts none of its own | none |
+| Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
+
+The other agents weren't checked. Codync's use: [a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches)
+(`agent/own_servers.rs` in the host).
+
 ## Accounts
 
 `accounts.rs`: more than one login to the same agent, so two bots run on two accounts at once. An account is a

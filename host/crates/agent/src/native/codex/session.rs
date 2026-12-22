@@ -642,9 +642,7 @@ fn decision(picked: Option<&str>) -> &'static str {
 /// gives it, and the client switches it to the mode it wants (`session/set_mode`).
 fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
     let mut config = codex_config();
-    for (name, server) in input::mcp_servers(&params["mcpServers"]) {
-        config.insert(format!("mcp_servers.{name}"), server);
-    }
+    add_servers(&mut config, &params["mcpServers"]);
     let mut out = json!({"cwd": params["cwd"], "config": config});
     // Inside the app's sandbox Codex runs none of its own (Seatbelt can't nest).
     if crate::footprint::outer_sandbox() && !config.contains_key("sandbox_mode") {
@@ -662,6 +660,17 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
         }
     }
     out
+}
+
+/// Adds Codync's MCP `servers` to the `config` overrides: in the `mcp_servers` table of a client that sent one, which
+/// would replace them otherwise (Codex applies the overrides in no set order).
+fn add_servers(config: &mut Map<String, Value>, servers: &Value) {
+    for (name, server) in input::mcp_servers(servers) {
+        match config.get_mut("mcp_servers").and_then(Value::as_object_mut) {
+            Some(table) => table.insert(name, server),
+            None => config.insert(format!("mcp_servers.{name}"), server),
+        };
+    }
 }
 
 /// The config the client gave this adapter in `CODEX_CONFIG` (a JSON object), as `config` overrides.
@@ -745,6 +754,17 @@ mod tests {
         }
         let resumed = thread_params(Start::Resume("t1"), &params, true);
         assert_eq!((resumed["threadId"].as_str(), resumed["excludeTurns"].as_bool()), (Some("t1"), Some(false)));
+    }
+
+    #[test]
+    fn codyncs_servers_join_a_table_the_client_sent() {
+        let servers = json!([{"name": "chat", "command": "/bin/codync", "args": [], "env": []}]);
+        let mut config = Map::new();
+        config.insert("mcp_servers".into(), json!({"tracker": {"enabled": false}}));
+        add_servers(&mut config, &servers);
+        assert_eq!(config.len(), 1, "no key beside the table to be replaced by it: {config:?}");
+        assert_eq!(config["mcp_servers"]["tracker"], json!({"enabled": false}));
+        assert_eq!(config["mcp_servers"]["chat"]["command"], "/bin/codync");
     }
 
     #[test]

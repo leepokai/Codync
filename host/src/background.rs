@@ -1,28 +1,11 @@
-//! Background services started alongside the host API, and whether the host starts agents on its own clock.
+//! Background services started alongside the host API.
 
-use crate::environment::Environment;
 use crate::remote::{claim, managed, relay};
-use crate::{hub::Hub, market, screen, service, update, usage, voice};
+use crate::{hub::Hub, market, screen, update, usage, voice};
 use codync_agent::registry;
-use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::task::JoinSet;
-
-/// Whether the host starts agents on its own clock, with nobody asking: the lead's check-in, dreaming on a bot gone
-/// quiet or once a day, compacting an idle chat. A test's host doesn't, so a test never starts one on the user's own
-/// login. What someone asked for runs there too: a routine they made, *Run now*, a new session's dream. A test of the
-/// clock itself turns it on (`CODYNC_BUILT_IN_SCHEDULES=on`), its bots on a scripted agent first.
-pub fn built_in_schedules() -> bool {
-    std::env::var("CODYNC_BUILT_IN_SCHEDULES").is_ok_and(|value| value == "on")
-        || !tests_host(Environment::current(), &service::data_dir(), &service::home())
-}
-
-/// Whether a host of `environment` on `data` is a test's: a development build on data of its own (a worktree's sandbox,
-/// an end-to-end test's), not the installed Codync Dev's.
-fn tests_host(environment: Environment, data: &Path, home: &Path) -> bool {
-    environment == Environment::Dev && data != home.join(environment.data_folder())
-}
 
 /// Starts the host's background work, the host listening on `bind`. Answers the tasks that run the computer's agent CLIs, for [`stop_agent_checks`].
 pub fn start(hub: &Arc<Hub>, bind: std::net::IpAddr) -> JoinSet<()> {
@@ -38,6 +21,11 @@ pub fn start(hub: &Arc<Hub>, bind: std::net::IpAddr) -> JoinSet<()> {
     if !hub.built_in_schedules() {
         tracing::info!(
             "a test's host: no check-in, dreaming or idle compaction on its own clock (CODYNC_BUILT_IN_SCHEDULES=on runs them)"
+        );
+    }
+    if !crate::test_host::users_mcp_servers() {
+        tracing::info!(
+            "a test's host: agents get Codync's MCP servers alone (CODYNC_USER_MCP_SERVERS=on adds the user's own)"
         );
     }
     tokio::spawn({
@@ -130,16 +118,6 @@ async fn remark_agent_skills(hub: Arc<Hub>) {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn only_a_development_build_on_data_of_its_own_is_a_tests_host() {
-        let tests = |environment, data| tests_host(environment, Path::new(data), Path::new("/home/ann"));
-        assert!(tests(Environment::Dev, "/home/ann/.codync-dev-fix-login"), "a worktree's sandbox");
-        assert!(tests(Environment::Dev, "/tmp/codync-routines-e2e-1"), "an end-to-end test's");
-        assert!(!tests(Environment::Dev, "/home/ann/.codync-dev"), "the installed Codync Dev");
-        assert!(!tests(Environment::Main, "/home/ann/.codync"));
-        assert!(!tests(Environment::Main, "/srv/codync"), "a released Codync the user keeps elsewhere");
-    }
 
     #[tokio::test]
     async fn a_list_an_older_host_saved_reaches_the_apps_with_its_skill_marked() {

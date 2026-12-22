@@ -56,7 +56,9 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
-    json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
+    let mut options = json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}});
+    crate::agent::own_servers::claude_options(&mut options);
+    options
 }
 
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;

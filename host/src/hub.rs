@@ -266,7 +266,7 @@ impl Hub {
             || self.terms.busy()
     }
 
-    /// Whether this host starts agents on its own clock (`background::built_in_schedules`).
+    /// Whether this host starts agents on its own clock (`test_host::built_in_schedules`).
     pub fn built_in_schedules(&self) -> bool {
         self.built_in_schedules.load(Ordering::Relaxed)
     }
@@ -324,7 +324,7 @@ impl Hub {
             connected: Mutex::default(),
             cloud_synced: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
-            built_in_schedules: AtomicBool::new(crate::background::built_in_schedules()),
+            built_in_schedules: AtomicBool::new(crate::test_host::built_in_schedules()),
             adoptions: crate::agent::shim::Adoptions::default(),
             cloud: crate::remote::cloud::Cloud::default(),
             screen,

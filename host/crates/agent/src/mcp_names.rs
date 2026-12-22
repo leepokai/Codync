@@ -45,12 +45,8 @@ pub async fn avoid_clashes(
     home: Option<PathBuf>,
     prefix: &str,
 ) -> Renamed {
-    let files = config_files(agent, Path::new(cwd), home);
-    let taken = match agent {
-        Agent::Codex => codex_taken,
-        Agent::Pi => pi_taken,
-    };
-    match tokio::task::spawn_blocking(move || taken(&files)).await {
+    let cwd = PathBuf::from(cwd);
+    match tokio::task::spawn_blocking(move || taken(agent, &cwd, home)).await {
         Ok(taken) => rename(servers, &taken, prefix),
         Err(e) => {
             tracing::warn!(error = format!("{e:#}"), "couldn't read the agent's MCP server names");
@@ -81,6 +77,15 @@ fn rename(servers: &mut Value, taken: &HashSet<String>, prefix: &str) -> Renamed
         renamed.insert(name, free);
     }
     renamed
+}
+
+/// The server names `agent`'s config for `cwd` has, disabled ones too; `home` as for [`avoid_clashes`].
+pub(crate) fn taken(agent: Agent, cwd: &Path, home: Option<PathBuf>) -> HashSet<String> {
+    let files = config_files(agent, cwd, home);
+    match agent {
+        Agent::Codex => codex_taken(&files),
+        Agent::Pi => pi_taken(&files),
+    }
 }
 
 /// The files the agent layers its MCP config from.

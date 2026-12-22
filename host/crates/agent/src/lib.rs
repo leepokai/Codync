@@ -26,6 +26,7 @@ pub mod node;
 pub mod opencode;
 pub mod own_memory;
 pub mod own_sandbox;
+pub mod own_servers;
 pub mod pi;
 pub mod process;
 pub mod project_config;

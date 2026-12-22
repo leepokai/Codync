@@ -978,6 +978,9 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     wait("the first report", async || (reports().await == 1).then_some(())).await;
     release(&host, &bot, "more");
     wait("both reports", async || (reports().await == 2).then_some(())).await;
+    let chat = history(&host, &bot).await;
+    let named: Vec<&str> = chat.iter().filter_map(|e| e["data"]["conclusion"]["from"].as_str()).collect();
+    assert_eq!(named, ["Slow", "More"], "each under its own task's title");
 }
 
 #[tokio::test]

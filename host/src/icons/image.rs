@@ -50,7 +50,6 @@ fn svg(bytes: &[u8]) -> Result<DynamicImage> {
             resolve_data: Box::new(|_, _, _, _| None),
             resolve_string: Box::new(|_, _, _| None),
         },
-        ..Default::default()
     };
     let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default(), &resolvers)
         .context("Choose a valid PNG, JPEG, WebP or SVG image")?;

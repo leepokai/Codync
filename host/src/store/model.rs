@@ -52,7 +52,7 @@ pub enum BotKind {
     Group,
 }
 
-/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `message_bot` request opened.
+/// What makes a group the conversation of two bots (`chat::team::conversation`): one a `send_message` request opened.
 /// It isn't listed with the bots; each side's chat links to it.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Conversation {

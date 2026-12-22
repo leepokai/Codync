@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::acp::UnmatchedApproval;
 use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::{FirstDownload, Installed, Launch};
 use serde::Serialize;
@@ -197,6 +198,29 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
         TurnOutcome::Failed => "failed",
         TurnOutcome::Incomplete => "incomplete",
     }
+}
+
+/// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
+pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
+    capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
+}
+
+/// When the host ended the calls of a subagent that its agent never ends itself (Devin).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepsClosed {
+    /// As the agent said their subagent ended.
+    WithSubagent,
+    /// As they came, after that.
+    Late,
+    /// Only with the turn, their subagent's end never heard: their spinners ran until then, the bug (#867).
+    WithTurn,
+}
+
+/// `subagent_steps_closed`: how many calls of a subagent the host ended because its agent left them open, and when.
+/// Never what they are.
+pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: usize) {
+    capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
 }
 
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.

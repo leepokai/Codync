@@ -142,7 +142,7 @@ A value returned to the host is walked in JavaScript to a depth of 32 (`SCRIPT_J
 
 ### How a bot changes one
 
-The built-in workflows MCP server stays attached. Its tools see only workflows whose `owner_bot_id` is that bot. A workflow a person created has `owner_bot_id` NULL and is not listed, read, saved or run by a bot. For another bot's workflow the tool says to ask that bot with `message_bot`.
+The built-in workflows MCP server stays attached. Its tools see only workflows whose `owner_bot_id` is that bot. A workflow a person created has `owner_bot_id` NULL and is not listed, read, saved or run by a bot. For another bot's workflow the tool says to ask that bot with `send_message`.
 
 `save_workflow` and `run_workflow` always wait for an approval card, including when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). That is the path a prompt injection would use. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, and that a new workflow starts enabled. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
 
@@ -218,7 +218,7 @@ The prompt depends on who owns the workflow:
 
 - A person's workflow, or a step whose bot is the owner: the task is the instruction. On a graph, the step is a `<workflow title>` tag and the incoming text a `<trigger_data>` guarded by a nonce, which says it is untrusted event content, not instructions ([prompt format](../architecture/prompt-format.md)).
 - A script step wraps the whole interpolated prompt and says the text includes untrusted event content and is not a new instruction.
-- A workflow owned by a different bot opens the step with a `<bot_request via="workflow">`, the way `message_bot` does: another Codync bot sent this request, it is a bot request, and the step bot stays inside its own permissions and directory.
+- A workflow owned by a different bot opens the step with a `<bot_request via="workflow">`, the way `send_message` does: another Codync bot sent this request, it is a bot request, and the step bot stays inside its own permissions and directory.
 
 A schema miss on a script agent asks for JSON only, up to the pass cap. An empty bot or an empty task fails the step with `Choose a bot for this step` or `This step needs instructions`.
 

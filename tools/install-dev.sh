@@ -4,7 +4,7 @@
 # The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice 4016) or unreachable is reported
 # as skipped, never retried or waited for, and never makes the run fail. Only this Mac and the Mac mini can fail it.
 # Every iPhone build is also published for over-the-air install over the tailnet (tools/ios-ota.sh); a phone that
-# wasn't installed gets the link in the report, to tap from anywhere.
+# wasn't installed gets the address of its install page in the report, to open from anywhere.
 # Run on the Mac mini itself, this Mac is the Mac mini: it is installed once, without ssh.
 # Usage: tools/install-dev.sh   (IPHONE_UDID=<udid> picks the phone when more than one is connected)
 set -euo pipefail
@@ -20,6 +20,14 @@ cd "$root"
 app="$root/apps/desktop/dist/mac-arm64/$APP_NAME.app"
 logs=$(mktemp -d)
 failed=()
+
+# --- Codync Screen first, on its own ---
+# It and the iPhone app are Xcode builds of one project into one build/dd, which takes one build at a time (the second
+# fails: "database is locked", or a package the first is still fetching), and the iPhone's xcodegen rewrites that
+# project. This Mac's app needs Codync Screen and it takes seconds, so it goes first; the iPhone app then builds beside
+# everything else.
+screen_ok=1
+node apps/desktop/tools/native-screen.mjs dev || screen_ok=""
 
 # --- iPhone: built in the background while the desktop app builds; best-effort, its log's last line is its report ---
 ios_app="$root/build/dd/Build/Products/DevDebug-iphoneos/$APP_NAME.app"
@@ -97,7 +105,7 @@ install_mac() {
   echo "/health never answered with the new host" >&2
   return 1
 }
-if (cd apps/desktop && npm run dist:mac:dev); then
+if [[ -n $screen_ok ]] && (cd apps/desktop && CODYNC_SCREEN_BUILT=1 npm run dist:mac:dev); then
   mac_ok=""
   if install_mac; then mac_ok=1; else failed+=("this Mac: install failed (see above)"); fi
   # --- Mac mini: the same build ---

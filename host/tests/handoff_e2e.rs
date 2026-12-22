@@ -1,6 +1,6 @@
-//! What a restarted host takes over from the last one (docs/plans/host-handoff-state.md): the messages queued behind a
-//! turn, a stop the user asked for, and a thread's mode as its bot has it, whether the last host stopped cleanly or
-//! crashed.
+//! What a restarted host takes over from the last one (docs/plans/host-handoff-state.md): the calls made as it starts,
+//! the messages queued behind a turn, a stop the user asked for, and a thread's mode as its bot has it, whether the last
+//! host stopped cleanly or crashed.
 
 #![cfg(unix)]
 use common::host::Host;
@@ -48,6 +48,30 @@ async fn idle(host: &Host, bot: &str) {
         common::bot(&host.snapshot().await, bot)["status"] == "idle"
     })
     .await;
+}
+
+/// A call made from the moment the next host's port is bound is answered once that host is ready. A kept agent's Codync
+/// servers (`codync-host mcp`, of the version the agent started with) call again only while nothing listens, so an
+/// earlier refusal fails the agent's tool call.
+#[tokio::test]
+async fn a_call_made_while_the_next_host_starts_is_answered() {
+    let mut host = Host::start().await;
+    let hello =
+        reqwest::Client::new().post(format!("{}/api/hello", host.base)).bearer_auth(&host.token).json(&json!({}));
+    let mut asked = None;
+    host.restart_on_same_port(|_| {
+        asked = Some(tokio::spawn(async move {
+            loop {
+                match hello.try_clone().expect("its body is in memory").send().await {
+                    Err(e) if e.is_connect() => tokio::time::sleep(Duration::from_millis(1)).await,
+                    answer => return answer,
+                }
+            }
+        }));
+    })
+    .await;
+    let answer = asked.expect("asked between the hosts").await.expect("it doesn't panic").expect("an answer");
+    assert_eq!(answer.status(), 200);
 }
 
 /// A message queued behind a running turn as the host stops, cleanly or crashed, runs after that turn, which the next

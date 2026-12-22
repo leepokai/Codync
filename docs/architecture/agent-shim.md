@@ -214,7 +214,9 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   takes it writes its own, so a host that crashes during the take-over leaves it to the next.
 
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
-listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
+listening before a call fails (`mcp::host_call`), and a host that is still starting holds the calls it gets until its
+API is ready (`api::startup`), so a tool call made during the restart lands on the new host. The second half is the
+host's, as an agent an update left running still calls through the earlier version's servers.
 
 `turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
 an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no

@@ -90,7 +90,7 @@ describe("discovery and sign-in", () => {
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
     expect(tools).toEqual([
       "list_computers", "whoami", "list_bots", "send_message", "check_inbox", "set_name", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
-      "thread_send", "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
+      "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
       "routine_run", "workflow_list", "workflow_run",
     ]);
     const init2 = (await rpc(token, "initialize", { protocolVersion: "2025-06-18" })).body.result;
@@ -243,7 +243,25 @@ describe("mailboxes", () => {
     await answers(ws, { ok: false, error: "unknown tool: send_message" });
     await answers(ws, { ok: false, error: "unknown tool: message_bot" });
     expect((await older).error).toBe("desk's Codync is too old for send_message: update Codync on desk, then try again.");
-    // Only an agent has an old form.
+    // A thread, by the bot its list names: with what the old tool called now, and never restarted unasked.
+    const list = { threads: [{ botId: "b1", taskId: "t1", endedAt: null }, { botId: "b1", taskId: "t2", endedAt: 5 }], next: "9" };
+    const thread = callTool(token, "send_message", { to: "thread:t1", text: "hi", now: true, clientRequestId: "k", accessLimit: "ask" });
+    await answers(ws, { ok: false, error: "unknown tool: send_message" });
+    expect(await answers(ws, { ok: true, result: list })).toMatchObject({ tool: "thread_list", args: { limit: 50 } });
+    expect(await answers(ws, { ok: true, result: { entryId: "e1" } })).toMatchObject({
+      tool: "thread_send", args: { botId: "b1", taskId: "t1", message: "hi", mode: "steer", clientRequestId: "k", accessLimit: "ask" },
+    });
+    expect((await thread).result).toEqual({ entryId: "e1" });
+    const over = callTool(token, "send_message", { to: "thread:t2", text: "hi" });
+    await answers(ws, { ok: false, error: "unknown tool: send_message" });
+    await answers(ws, { ok: true, result: list });
+    expect((await over).error).toContain('intent "resume"');
+    const gone = callTool(token, "send_message", { to: "thread:t3", text: "hi" });
+    await answers(ws, { ok: false, error: "unknown tool: send_message" });
+    await answers(ws, { ok: true, result: list });
+    expect(await answers(ws, { ok: true, result: { threads: [], next: null } })).toMatchObject({ args: { cursor: "9" } });
+    expect((await gone).error).toContain("not_found");
+    // Only an agent or a thread has an old form.
     const user = callTool(token, "send_message", { to: "user", text: "hi" });
     await answers(ws, { ok: false, error: "unknown tool: send_message" });
     expect((await user).error).toContain("too old for send_message");
@@ -258,6 +276,11 @@ describe("mailboxes", () => {
       tool: "send_message", args: { to: "bot:b1", text: "hi" },
     });
     expect((await sent).result).toEqual({ requestId: "r1" });
+    // Its saved thread_send goes on as it is: every computer takes it.
+    const args = { botId: "b1", taskId: "t1", message: "hi", mode: "steer" };
+    const thread = callTool(token, "thread_send", { ...args, computer: "desk" });
+    expect(await answers(ws, { ok: true, result: { entryId: "e1" } })).toMatchObject({ tool: "thread_send", args });
+    expect((await thread).result).toEqual({ entryId: "e1" });
     ws.ws.close();
   });
 

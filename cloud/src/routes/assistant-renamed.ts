@@ -1,10 +1,18 @@
-// `send_message` was `message_bot` (`botId`, `message`) before 2.65.0. The cloud, each computer and each assistant's saved
-// tool list are updated at different times, so both names work here, though only the new one is listed:
-// - an assistant that saved the tool list before the rename still calls the old name (`current`);
-// - a computer whose Codync is older than the rename only knows the old name (`forOldHost`).
+// `send_message` was two tools before 2.65.0: `message_bot` (`botId`, `message`) and `thread_send` (`botId`, `taskId`,
+// `message`, `mode`). The cloud, each computer and each assistant's saved tool list are updated at different times, so the
+// old names work here too, though only the new one is listed:
+// - an assistant that saved the tool list before the rename still calls an old name: `message_bot` is translated here
+//   (`current`), and `thread_send` goes on as it is, which every computer takes;
+// - a computer whose Codync is older than the rename only knows the old names (`forOldHost`, `threadForOldHost`).
+
+import type { Answer } from "../host-calls";
 
 export const SEND = "send_message";
 const MESSAGE_BOT = "message_bot";
+/** Taken from saved tool lists, never listed. */
+export const THREAD_SEND = "thread_send";
+/** Pages of 50 threads looked through for one on an older computer. */
+const PAGES = 5;
 
 export type Call = { tool: string; args: Record<string, unknown> };
 
@@ -21,4 +29,35 @@ export function forOldHost(tool: string, args: Record<string, unknown>): Call | 
   const { to, text, ...rest } = args;
   if (tool !== SEND || typeof to !== "string" || !to.startsWith("bot:")) return null;
   return { tool: MESSAGE_BOT, args: { ...rest, botId: to.slice("bot:".length), message: text } };
+}
+
+/** A message to a thread as such a computer takes it (`null`: it isn't one), or why it isn't sent. Its `thread_send` needs
+ * the thread's bot, which its `thread_list` names (`call` asks that computer), and started an ended thread again unasked. */
+export async function threadForOldHost(
+  tool: string,
+  args: Record<string, unknown>,
+  call: (sent: Call) => Promise<Answer>,
+): Promise<Call | { refused: string } | null> {
+  const { to, text, now, intent, replyTo, ...rest } = args;
+  if (tool !== SEND || typeof to !== "string" || !to.startsWith("thread:")) return null;
+  if (replyTo !== undefined) return { refused: "no thread waits for an answer from you: leave replyTo out" };
+  const taskId = to.slice("thread:".length);
+  let cursor: unknown;
+  for (let page = 0; page < PAGES; page++) {
+    const listed = await call({ tool: "thread_list", args: { limit: 50, ...(cursor ? { cursor } : {}) } });
+    if (!listed.ok) return listed.error?.startsWith("unknown tool") ? null : { refused: listed.error ?? "Refused" };
+    const { threads = [], next } = listed.result as { threads?: Record<string, unknown>[]; next?: unknown };
+    const thread = threads.find((t) => t.taskId === taskId);
+    if (thread) {
+      const ended = thread.endedAt != null;
+      if (ended && intent !== "resume") {
+        return { refused: 'that thread has ended: to have it work again with this message, send it with intent "resume"' };
+      }
+      if (!ended && intent !== undefined) return { refused: "that thread hasn't ended: leave intent out" };
+      return { tool: THREAD_SEND, args: { ...rest, botId: thread.botId, taskId, message: text, ...(now === true ? { mode: "steer" } : {}) } };
+    }
+    if (!next) break;
+    cursor = next;
+  }
+  return { refused: "no such thread you may see (code: not_found)" };
 }

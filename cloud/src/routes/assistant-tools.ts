@@ -10,6 +10,11 @@ const COMPUTER = {
   type: "string",
   description: "Which of the user's computers, by name from list_computers. Needed only when several are online.",
 };
+const LIMIT = {
+  type: "string",
+  enum: ["readOnly", "ask", "auto", "full"],
+  description: "Act at most at this level for this call: it can narrow what the user gave cloud assistants, never widen it.",
+};
 
 const TOOLS = [
   {
@@ -60,20 +65,27 @@ const TOOLS = [
     name: SEND,
     title: "Send a message",
     description:
-      "Send a self-contained request to one of the user's Codync bots. It runs in that bot's conversation with you on the " +
-      "user's computer, with the bot's tools, folder and permissions, and this returns as soon as it is queued. " +
-      "The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks (the Tasks extension), " +
-      "it gets a task that ends with the bot's reply instead. To answer a letter from check_inbox, set " +
-      "replyTo to its id, to to bot:<its from> and computer to the computer it waits on.",
+      "Send a self-contained message to one of the user's Codync bots or to a thread. To a bot it is a request that runs in " +
+      "the bot's conversation with you on the user's computer, with its tools, folder and permissions, and this returns as " +
+      "soon as it is queued. The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks " +
+      "(the Tasks extension), it gets a task that ends with the reply instead. To a thread you started (thread_launch) it goes " +
+      "into its work: a running turn makes it wait unless now, one that ended works again only with intent resume, and its " +
+      "result answers you. Any other thread you may see answers from a side session while its own work goes on: you can't " +
+      "steer or restart it. To answer a letter from check_inbox, set replyTo to its id, to to bot:<its from> and computer to " +
+      "the computer it waits on.",
     inputSchema: {
       type: "object",
       properties: {
         to: {
           type: "string",
-          description: "bot:<id>, with the bot's id from list_bots; with computer set to the computer that listed it when several are online.",
+          description: "bot:<id>, with the bot's id from list_bots, or thread:<taskId>, from thread_list or thread_launch; with computer set to the computer that listed it when several are online.",
         },
         text: { type: "string", description: "The task, relevant context, file paths and the expected result." },
-        replyTo: { type: "string", description: "When answering a letter from check_inbox: its id." },
+        replyTo: { type: "string", description: "When answering a letter from check_inbox: its id. Not for a thread." },
+        now: { type: "boolean", description: "Only for a thread you started that is working: it reads this at its next step instead of after its turn." },
+        intent: { type: "string", enum: ["resume"], description: "Only for a thread you started that ended: resume has it work again, from this message." },
+        clientRequestId: { type: "string", description: "Only for a thread: the same id again sends nothing more." },
+        accessLimit: { ...LIMIT, description: `Only for a thread. ${LIMIT.description}` },
         computer: COMPUTER,
       },
       required: ["to", "text"],
@@ -137,11 +149,6 @@ const THREAD = {
   taskId: { type: "string", description: "taskId from thread_list or thread_launch." },
   computer: COMPUTER,
 };
-const LIMIT = {
-  type: "string",
-  enum: ["readOnly", "ask", "auto", "full"],
-  description: "Act at most at this level for this call: it can narrow what the user gave cloud assistants, never widen it.",
-};
 const READS = { readOnlyHint: true, openWorldHint: false };
 const WRITES = { readOnlyHint: false, idempotentHint: false, openWorldHint: false };
 
@@ -201,19 +208,6 @@ const WORKER_TOOLS = [
         computer: COMPUTER,
       },
       required: ["message"],
-    },
-    annotations: WRITES,
-  },
-  {
-    name: "thread_send",
-    title: "Write to a thread",
-    description:
-      "Write to a thread as a message in it: it waits behind a running turn (queue), or steer hands it to that turn now. " +
-      "If your MCP client handles tasks, a message the thread will work on returns a task that ends with it.",
-    inputSchema: {
-      type: "object",
-      properties: { ...THREAD, message: { type: "string" }, mode: { type: "string", enum: ["queue", "steer"] }, clientRequestId: { type: "string" }, accessLimit: LIMIT },
-      required: ["botId", "taskId", "message"],
     },
     annotations: WRITES,
   },

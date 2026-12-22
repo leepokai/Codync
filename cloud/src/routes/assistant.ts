@@ -8,7 +8,7 @@
 import type { Answer } from "../host-calls";
 import { accountDeleted, assistantView, register, rename, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
-import { type Call, current, forOldHost } from "./assistant-renamed";
+import { type Call, current, forOldHost, THREAD_SEND, threadForOldHost } from "./assistant-renamed";
 import * as tasks from "./assistant-tasks";
 import type { Computer } from "./assistant-tasks";
 import { ALL_TOOLS, type Assistant, FAN_OUT, INBOX_WAIT_MAX_SECS } from "./assistant-tools";
@@ -139,7 +139,7 @@ export async function mcp(c: Ctx): Promise<Response> {
       const asked = msg.params?.arguments ?? {};
       if (typeof asked !== "object" || Array.isArray(asked)) return json(failure(id, -32602, "arguments must be an object"));
       const { tool: name, args } = current(msg.params?.name, asked as Record<string, unknown>);
-      if (typeof name !== "string" || !ALL_TOOLS.some((t) => t.name === name)) return json(failure(id, -32602, `Unknown tool: ${name}`));
+      if (typeof name !== "string" || !(name === THREAD_SEND || ALL_TOOLS.some((t) => t.name === name))) return json(failure(id, -32602, `Unknown tool: ${name}`));
       try {
         // A token issued before the account was deleted still verifies until it expires: it gets nothing.
         if (await accountDeleted(c.env, who.user)) return json(failure(id, -32001, "This Codync account was deleted."));
@@ -314,7 +314,8 @@ async function ask(
   const unknown = (a: Answer, name: string) => !a.ok && !!a.error?.startsWith(`unknown tool: ${name}`);
   let a = await call({ tool, args });
   // Asked again under the tool's old name: a computer that doesn't know the tool has done nothing with the call.
-  const old = unknown(a, tool) ? forOldHost(tool, args) : null;
+  const old = unknown(a, tool) ? forOldHost(tool, args) ?? (await threadForOldHost(tool, args, call)) : null;
+  if (old && "refused" in old) throw new ToolError(old.refused);
   if (old) a = await call(old);
   // A task is named for the client with its computer, so the task methods find their way back.
   const result = a.result as { resultType?: unknown; taskId?: unknown } | undefined;

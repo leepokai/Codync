@@ -257,12 +257,12 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 
 - A task keeps words passed on for a session that starts it again, and those have no level. So held words are never
   kept: a working thread only gets the message, and a held answer to a task set aside goes to its bot's chat.
-- An agent with no mode careful enough fails the turn today (`sync_mode_under`), and a thread's failed start ends its
+- An agent with no mode careful enough fails the turn today (`Actor::none_careful`), and a thread's failed start ends its
   task (`start_failed` → `end_task`). A message must never fail the recipient's task. So the host checks before it
   delivers (`Modes::under` on the agent's known modes) and refuses with `cant_hold`. Found only at the turn's start (a
   fallback agent, modes not read yet), the message fails, the sender hears so, and the recipient's task goes on.
 - **Fallback agents**: the ceiling comes from the stamped levels, so a fallback step runs under it or is skipped
-  (`ModeMissing`), as today. A turn held to Auto on an agent without Auto runs at Ask, with today's notice.
+  (`ModeMissing`), as today. A turn held to Auto on an agent without Auto runs at Ask, and its message says so (`held`).
 - **Turbo**: Antigravity's launch flag can't be lowered, so a held turn on it restarts its process first
   (`enforce_turn_turbo_boundary`), as for a network ceiling today.
 

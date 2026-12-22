@@ -1,3 +1,4 @@
+import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useRef } from 'react'
 import type { IslandBot, IslandPermission } from '@shared/island'
 import { CharacterAvatar } from '../../components/Avatar'
@@ -72,7 +73,7 @@ export function Overview({ model }: { model: IslandModel }) {
   const steps = focus.steps.length ? focus.steps : [{ title: focus.detail, kind: 'other' }]
   return (
     <div className="island-row-cards">
-      <button className={`island-card island-focus ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
+      <Action className={`island-card island-focus ${others.length ? '' : 'alone'}`} onClick={() => model.openBot(focus.ref)} title={tr('Open conversation')}>
         <span key={focus.ref} className={`island-swap-slot ${swap}`}>
           <BigCharacter bot={focus} size={70} mood={moodOf(focus)} badge={badgeOf(focus)} />
           <span className="island-focus-text">
@@ -85,11 +86,11 @@ export function Overview({ model }: { model: IslandModel }) {
             ))}
           </span>
         </span>
-      </button>
+      </Action>
       {others.length ? (
         <div ref={pills} className="island-card island-pills">
           {others.map((b) => (
-            <button
+            <Action
               key={b.ref}
               data-flip={b.ref}
               className={`island-pill ${arrivals.has(b.ref) ? 'island-swap' : ''}`}
@@ -102,7 +103,7 @@ export function Overview({ model }: { model: IslandModel }) {
                 <StatusDot bot={b} />
               </span>
               <span className="truncate">{b.name}</span>
-            </button>
+            </Action>
           ))}
         </div>
       ) : null}
@@ -205,7 +206,7 @@ export function Message({ model }: { model: IslandModel }) {
         </span>
         <div className="island-message-body">
           <div className="island-agent">
-            <button
+            <Action
               key={bot.ref}
               className={`island-chip ${swap}`}
               style={{ background: withAlpha(avatarColor(bot.color), 0.16), color: `color-mix(in srgb, ${avatarColor(bot.color)} 55%, white)` }}
@@ -215,17 +216,17 @@ export function Message({ model }: { model: IslandModel }) {
               <CharacterAvatar customIcon={bot.customIcon} shape={bot.shape} color={bot.color} size={18} mood={moodOf(bot)} dark />
               {bot.name}
               <Icon name="chevron.down" size={8} weight="bold" scaled={false} />
-            </button>
+            </Action>
             <span className="island-agent-subtitle">{`${bot.backend} · ${bot.folder}`}</span>
           </div>
-          <form
+          <EntryForm
             className="island-field"
             onSubmit={(e) => {
               e.preventDefault()
               model.send()
             }}
           >
-            <input
+            <TextInput
               autoFocus
               aria-label={tr('Message {name}').replaceAll('{name}', () => bot.name)}
               placeholder={tr('Message {name}…').replaceAll('{name}', () => bot.name)}
@@ -239,14 +240,14 @@ export function Message({ model }: { model: IslandModel }) {
             {dictation.listening ? (
               <RecordingPill startedAt={dictation.startedAt} sample={() => dictation} onStop={() => dictation.finish()} color="#ffffff" />
             ) : dictation.available ? (
-              <button type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(model.draft)}>
+              <Action type="button" className="island-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(model.draft)}>
                 <Icon name="mic" size={12} weight="medium" scaled={false} />
-              </button>
+              </Action>
             ) : null}
-            <button type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim()}>
+            <Action type="submit" className="island-send" aria-label={tr('Send')} title={tr('Send')} disabled={!model.draft.trim()}>
               <Icon name="arrow.up" size={12} weight="bold" scaled={false} />
-            </button>
-          </form>
+            </Action>
+          </EntryForm>
           {hint ? <span className="island-hint">{tr(hint)}</span> : null}
         </div>
       </div>

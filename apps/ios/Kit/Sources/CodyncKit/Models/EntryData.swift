@@ -85,6 +85,7 @@ public struct EntryData: Codable, Hashable, Sendable {
     /// notice: info | error
     public var style: String?
     /// notice: a request between two bots, opening their conversation.
+    public var conversationAnchor: String?
     public var conversation: ConversationLink?
     public var heading: String?
     /// The bot that wrote it (a group shows who spoke).
@@ -120,6 +121,8 @@ public struct EntryData: Codable, Hashable, Sendable {
     public var held: String?
     /// notice: what a conversation settled on.
     public var conclusion: Conclusion?
+    public var foldable: Bool?
+    public var reports: [RoundReport]?
     /// notice: what was said on a realtime call, oldest first.
     public var transcript: [CallLine]?
     /// agent: an artifact card, the bot's artifact as published then (the newest version shows).

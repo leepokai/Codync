@@ -34,8 +34,8 @@ const bots: SeedBot[] = [
   { id: 'ship', kind: 'group', members: ['pacer', 'scout', 'reviewer'], name: 'Ship room', description: 'Getting weeklyTotals out', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
   // Conversations, reached from their capsules: two bots, a bot and the thread it handed work to, and two threads.
   { id: 'scout-pacer', kind: 'group', members: ['scout', 'pacer'], conversation: { peer: null, level: 'allow', threads: [] }, name: 'Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
-  { id: 'relay-notes', kind: 'group', members: ['relay', 'thread-notes'], conversation: { peer: null, level: 'allow', threads: [{ id: 'thread-notes', taskId: 'task-thread-notes', title: 'Draft the 1.4 release notes', botId: 'relay' }] }, name: 'Relay ⇄ Draft the 1.4 release notes', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
-  { id: 'chart-sync', kind: 'group', members: ['thread-chart', 'thread-plan-sync'], conversation: { peer: null, level: 'allow', threads: [{ id: 'thread-chart', taskId: 'task-thread-chart', title: 'Add a weekly pace chart', botId: 'scout' }, { id: 'thread-plan-sync', taskId: 'task-thread-plan-sync', title: 'Offline sync', botId: 'scout' }] }, name: 'Add a weekly pace chart ⇄ Offline sync', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'relay-notes', kind: 'group', members: ['relay', 'thread-notes'], conversation: { topic: 'Release 1.4', peer: null, level: 'allow', threads: [{ id: 'thread-notes', taskId: 'task-thread-notes', title: 'Draft the 1.4 release notes', botId: 'relay' }] }, name: 'Relay ⇄ Draft the 1.4 release notes', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'chart-sync', kind: 'group', members: ['thread-chart', 'thread-plan-sync'], conversation: { topic: 'Sync and chart units', peer: null, level: 'allow', threads: [{ id: 'thread-chart', taskId: 'task-thread-chart', title: 'Add a weekly pace chart', botId: 'scout' }, { id: 'thread-plan-sync', taskId: 'task-thread-plan-sync', title: 'Offline sync', botId: 'scout' }] }, name: 'Add a weekly pace chart ⇄ Offline sync', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
 ]
 
 export const cwd = CWD
@@ -54,7 +54,12 @@ const user = (id: string, botId: string, at: number, text: string, quoting?: See
   id, botId, kind: 'user', at,
   data: { text, status: 'sent', ...(quoting ? { replyTo: { id: quoting.id, author: quoting.data.author ?? botId, text: quoting.data.text ?? '' } } : {}) },
 })
-const reply = (id: string, botId: string, author: string, at: number, text: string): SeedEntry => ({ id, botId, kind: 'agent', at, data: { text, final: true, author } })
+const reply = (id: string, botId: string, author: string, at: number, text: string, reports?: EntryData['reports']): SeedEntry => ({
+  id, botId, kind: 'agent', at, data: {
+    text, final: true, author, reports,
+    fromThread: bots.find(bot => bot.id === botId)?.conversation?.threads.find(thread => thread.id === author),
+  },
+})
 /** A message of a conversation as a chat that is a side of it shows it, and what the conversation settled on. */
 const linked = (id: string, botId: string, at: number, conversation: ConversationLink): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conversation } })
 const settled = (id: string, botId: string, at: number, conclusion: Conclusion): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conclusion } })
@@ -110,7 +115,10 @@ const entries: SeedEntry[] = [
   linked('s5c', 'scout', 56, { id: 'scout-pacer', name: 'Pacer', status: 'completed' }),
   settled('s5d', 'scout', 55, { conversation: 'scout-pacer', from: 'Pacer', text: 'The pace math matches, and the New Year fix covers weeklyTotals too.', level: 'allow' }),
   reply('c1', 'scout-pacer', 'scout', 56, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),
-  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.'),
+  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.', [
+    { home: 'scout', through: 2, to: 'Scout', level: 'allow', text: 'The pace calculation is ready to ship.' },
+    { home: 'pacer', through: 2, to: 'Pacer', level: 'allow', text: 'Keep the year boundary covered in the weekly totals tests.' },
+  ]),
   reply('s6', 'scout', 'scout', 55, 'I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `"2026-W53"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.'),
 
   // Reviewer looks it over.
@@ -130,12 +138,17 @@ const entries: SeedEntry[] = [
   linked('l6', 'relay', 34, { id: 'relay-notes', name: 'Draft the 1.4 release notes', status: 'completed', lead: 'handedOut' }),
   settled('l7', 'relay', 31, { conversation: 'relay-notes', from: 'Draft the 1.4 release notes', text: 'The draft is in docs/release-1.4.md: weekly totals first, the New Year week fix second.', level: 'allow' }),
   reply('n1', 'relay-notes', 'relay', 34, 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.'),
-  reply('n2', 'relay-notes', 'thread-notes', 31, 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.'),
+  reply('n2', 'relay-notes', 'thread-notes', 31, 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.', [
+    { home: 'relay', to: 'Relay', level: 'allow', through: 2, delivery: 'home', text: 'The 1.4 draft is ready for review.' },
+  ]),
   reply('l8', 'relay', 'relay', 31, 'The 1.4 notes are drafted in `docs/release-1.4.md`: weekly totals first, then the New Year week fix.'),
 
   // Two of Scout's threads settle who changes what.
   reply('k1', 'chart-sync', 'thread-chart', 37, 'I renamed `weeklyTotals().time` to `seconds` for the chart. Does the sync read it?'),
-  reply('k2', 'chart-sync', 'thread-plan-sync', 36, 'No, sync only sends raw runs. Go ahead.'),
+  reply('k2', 'chart-sync', 'thread-plan-sync', 36, 'No, sync only sends raw runs. Go ahead.', [
+    { home: 'thread-chart', to: 'Add a weekly pace chart', level: 'allow', through: 2, delivery: 'home', text: 'Use seconds in the chart. No sync changes needed.' },
+    { home: 'thread-plan-sync', to: 'Offline sync', level: 'allow', through: 2, delivery: 'home', text: 'Sync still sends raw runs.' },
+  ]),
 
   // Ship room.
   user('g1', 'ship', 22, 'Is weeklyTotals ready to ship? One short sentence each.'),

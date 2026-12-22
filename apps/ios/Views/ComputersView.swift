@@ -410,7 +410,7 @@ private struct ComputerNotificationsRow: View {
                             picker
                         }
                     }
-                    Text(L10n.tr(level.summary))
+                    Text(L10n.tr(level.detail))
                         .font(.footnote)
                         .foregroundStyle(Palette.secondary)
                         .fixedSize(horizontal: false, vertical: true)

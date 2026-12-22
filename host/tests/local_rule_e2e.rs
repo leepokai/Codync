@@ -204,8 +204,8 @@ async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
     let asker = task(host, &mika, "Asker", "working", |_| true).await;
     host.reply(&mika, "ADD Target|HOLD:target").await;
     let target = task(host, &mika, "Target", "working", |t| t["thread"].is_string()).await;
-    let tell = json!({"botId": asker["thread"], "name": "tell_thread",
-        "arguments": {"thread": target["id"], "text": "AWAIT:cut"}});
+    let tell = json!({"botId": asker["thread"], "name": "send_message",
+        "arguments": {"to": format!("thread:{}", target["id"].as_str().expect("target task id")), "text": "AWAIT:cut"}});
     host.call("chatCall", tell).await;
     release(host, &mika, "asker");
     wait("the held turn", async || {

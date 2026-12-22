@@ -176,11 +176,23 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat", "steer_task") => with(I::Task, "Steer task", "Steer task: {title}", "{title}", task("task")),
         ("chat", "recall_task") => with(I::Task, "Recall task", "Recall task: {title}", "{title}", task("task")),
         ("chat", "work_status") => Some((I::Task, "Check tasks".into())),
-        ("chat", "tell_thread") => {
-            with(I::Thread, "Message thread", "Message thread: {title}", "{title}", task("thread"))
-        }
-        ("chat", "ask_chat") => Some((I::Question, "Ask the main chat".into())),
-        ("chat" | "team" | "codync", "message_bot") => Some(asking(server, arg("botId"), names)),
+        ("chat", "report_conclusion") => Some((I::Task, "Report conclusion".into())),
+        ("chat", "send_message") => match input["to"].as_str() {
+            Some("coordinator") => Some((I::Question, "Ask the coordinator".into())),
+            Some(to) if to.starts_with("thread:") => {
+                let id = &to["thread:".len()..];
+                with(
+                    I::Thread,
+                    "Message thread",
+                    "Message thread: {title}",
+                    "{title}",
+                    Some(names.task_title(id).unwrap_or_else(|| id.to_string())),
+                )
+            }
+            Some(to) if to.starts_with("bot:") => Some(asking(server, Some(to["bot:".len()..].to_string()), names)),
+            _ => Some((I::Message, "Send message".into())),
+        },
+        ("codync", "message_bot") => Some(asking(server, arg("botId"), names)),
         ("chat", "request_decision") => Some((I::Decision, "Ask you to choose".into())),
         ("chat", "send_file") => with(I::File, "Send file", "Send file: {name}", "{name}", file("path")),
         ("chat", "publish_artifact") => {
@@ -196,7 +208,6 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat" | "codync", "set_name") => with(I::Rename, "Rename", "Rename to {name}", "{name}", arg("name")),
         ("chat", "set_fallbacks") => Some((I::Fallbacks, "Set fallback agents".into())),
         ("chat", "react") => Some((I::React, "React".into())),
-        ("chat", "send_message") => Some((I::Message, "Send message".into())),
         ("team" | "manage" | "codync", "list_bots" | "list_team") => Some((I::Bot, "List bots".into())),
         ("manage", "create_bot") => with(I::Bot, "Create bot", "Create bot: {name}", "{name}", arg("name")),
         ("manage", "update_bot") => {
@@ -382,11 +393,11 @@ mod tests {
     fn codyncs_tools_read_as_sentences_with_their_arguments() {
         assert_eq!(of("mcp__chat__add_task", &json!({"title": "Fix login"})).0.title, "Add task: Fix login");
         assert_eq!(of("mcp__chat__add_task", &json!({})).0.title, "Add task");
-        assert_eq!(of("mcp__chat__tell_thread", &json!({"thread": "i1"})).0.title, "Message thread: Fix login");
-        assert_eq!(of("mcp__chat__tell_thread", &json!({"thread": "i9"})).0.title, "Message thread: i9");
-        let asked = of("mcp__team__message_bot", &json!({"botId": "b2"})).0;
+        assert_eq!(of("mcp__chat__send_message", &json!({"to": "thread:i1"})).0.title, "Message thread: Fix login");
+        assert_eq!(of("mcp__chat__send_message", &json!({"to": "thread:i9"})).0.title, "Message thread: i9");
+        let asked = of("mcp__chat__send_message", &json!({"to": "bot:b2"})).0;
         assert_eq!((asked.title.as_str(), asked.icon), ("Ask Scout for help", ToolIcon::Bot));
-        let far = of("mcp__team__message_bot", &json!({"botId": "Scout@mini"})).0;
+        let far = of("mcp__chat__send_message", &json!({"to": "bot:Scout@mini"})).0;
         assert_eq!((far.title.as_str(), far.icon), ("Ask Scout on mini for help", ToolIcon::Network));
         assert_eq!(of("mcp__workflows__run_workflow", &json!({})).0.icon, ToolIcon::Workflow);
         assert_eq!(

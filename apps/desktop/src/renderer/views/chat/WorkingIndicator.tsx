@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { needsYou, type Bot, type Entry } from '@shared/models'
 import { Reveal } from '../../components/Controls'
@@ -34,9 +35,9 @@ export function WorkingIndicator({ bot, steps }: { bot: Bot; steps: Entry[] }) {
     <VStack align="flex-start" className="agent-inset">
       <div className={open ? 'working expanded' : 'working'}>
         {details ? (
-          <button className="working-toggle" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>
+          <Action className="working-toggle" onClick={() => setExpanded((x) => !x)} aria-expanded={open} title={tr(open ? 'Hide steps' : 'Show steps')}>
             {status}
-          </button>
+          </Action>
         ) : (
           status
         )}

@@ -8,16 +8,15 @@ import com.codync.android.design.MenuItem
 import com.codync.android.design.ReactionPick
 
 /**
- * What a message's long-press menu holds past its copy items: the reactions on top, then Reply, Show what it did and
+ * What a message's long-press menu holds past its copy items: the reactions on top, then Reply and
  * Rewind to here (each when the row offers it). A message's text copies with [textCopyItem], followed by Select Text ([textItems]); a
  * picture in it with [imageCopyItems], in the same place.
  */
-internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)?, val trace: (() -> Unit)?,
+internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)?,
     val selectText: (() -> Unit)? = null, val rewind: (() -> Unit)? = null) {
     /** `copy` first, then the rest; `leave` runs before an item that goes elsewhere (the viewer closes itself). */
     fun items(copy: List<MenuItem>, leave: () -> Unit = {}): List<MenuItem> = copy + listOfNotNull(
         reply?.let { MenuItem("Reply", icon = "arrowshape.turn.up.left") { leave(); it() } },
-        trace?.let { MenuItem("Show what it did", icon = "list.bullet") { leave(); it() } },
         rewind?.let { rewind -> rewindItem { leave(); rewind() } })
 
     /** A message's text: `copy`, Select Text (to reply to a part of it) when the row offers it, then `more` and the rest. */
@@ -25,12 +24,12 @@ internal class MessageMenu(val reactions: ReactionPick?, val reply: (() -> Unit)
         selectText?.let { MenuItem("Select Text", icon = "character.cursor.ibeam", action = it) }) + more)
 
     companion object {
-        fun of(entry: Entry, store: AppStore, reply: (() -> Unit)?, trace: (() -> Unit)?, selectText: (() -> Unit)? = null,
+        fun of(entry: Entry, store: AppStore, reply: (() -> Unit)?, selectText: (() -> Unit)? = null,
             rewind: (() -> Unit)? = null) =
-            MessageMenu(reactionPick(entry, store), reply, trace, selectText.takeIf { offersSelectText(entry, replyable = reply != null) }, rewind)
+            MessageMenu(reactionPick(entry, store), reply, selectText.takeIf { offersSelectText(entry, replyable = reply != null) }, rewind)
 
         /** A message of a thread's own transcript: its copy items alone, no reactions, reply or steps. */
-        val copyOnly = MessageMenu(reactions = null, reply = null, trace = null)
+        val copyOnly = MessageMenu(reactions = null, reply = null)
 
         /** Select Text goes where Reply does, on a message with text of its own (an artifact card's is only its title). */
         fun offersSelectText(entry: Entry, replyable: Boolean) = replyable && entry.text.isNotBlank() && entry.artifact == null

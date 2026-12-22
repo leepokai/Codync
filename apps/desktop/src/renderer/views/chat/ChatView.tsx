@@ -1,8 +1,9 @@
+import { Action } from '../../components/Primitives'
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { draftOf, isGroup, isWorking, isWorkingIn, type Bot, type BotDraft, type Entry, type ReplyQuote } from '@shared/models'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
-import { Spinner } from '../../components/Controls'
+import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Sheet } from '../../components/Overlay'
 import { HStack, IconSlot } from '../../components/Stack'
@@ -168,9 +169,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           <div className="scroll-edge top top-fade" />
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} />, bar.end) : null}
+          {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} /></>, bar.end) : null}
           {bar.title ? createPortal(<>
-          <button className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
+          <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
               {bot && !bot.conversation ? isGroup(bot) ? <GroupAvatar members={store.members(bot)} size={22} /> : <BotAvatar bot={bot} size={22} /> : null}
               {bot?.conversation ? <ConversationHeader conversation={bot} /> : <Text size="body" weight="medium" tone="text" truncate>{bot?.name ?? ''}</Text>}
@@ -181,13 +182,13 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
               </span>
             </HStack>
             {store.shownConnection.kind !== 'online' || store.mismatch ? <ConnectionSubtitle /> : null}
-          </button>
+          </Action>
           </>, bar.title) : null}
         </div>
         {/* An update card takes the composer's place, so there's nothing to reply with. */}
         <OpenConversation.Provider value={openConversation}>
           <OpenPanelThread.Provider value={openPanelThread}>
-            <Transcript botId={botId} reveal={reveal} openTrace={openTrace} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
+            <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
           </OpenPanelThread.Provider>
         </OpenConversation.Provider>
         <div className="composer-dock" ref={dock}>
@@ -297,8 +298,11 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
   return (
     <div className="chat-view side-chat">
       <div className="conversation" ref={root}>
-        {talk ? <div className="conversation-title"><ConversationHeader conversation={talk} /></div> : null}
-        <Transcript botId={botId} reveal={null} openTrace={() => setTrace(true)} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
+        <div className="conversation-title">
+          {talk ? <ConversationHeader conversation={talk} /> : null}
+          <IconButton title="Full conversation" icon="list.bullet" onClick={() => setTrace(true)} />
+        </div>
+        <Transcript botId={botId} reveal={null} onReply={store.mismatch ? undefined : setReplyTo} openRoutine={nothing} openAgent={nothing} openArtifact={openArtifact ?? setArtifactId} openCall={setLine} />
         <div className="composer-dock" ref={dock}>
           <div className="scroll-edge bottom composer-fade" />
           {store.mismatch ? (
@@ -325,7 +329,7 @@ export function SideChat({ botId, openArtifact, home }: { botId: string; openArt
 type Reveal = { taskId: string }
 
 /** The chat's messages: every loaded one (`ChatLog`), without what voice calls carried and what waits for the bot. */
-const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { botId: string; reveal: Reveal | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
+const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { botId: string; reveal: Reveal | null; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   const store = useStore()
   const bot = store.bots.get(botId) ?? null
   const live = !!bot && isWorkingIn(bot, botId) && !store.isOffline
@@ -338,8 +342,22 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
   const chatOf = useCallback((list: Entry[]) => buildChat(showingRoutineRuns(outsideQueue(hidingCalls(list), working), routineRuns)), [working, routineRuns])
   const all = useMemo(() => chatOf(entries), [chatOf, entries])
   const steps = useMemo(() => workingSteps(entries), [entries])
+  const jump = store.conversationJump
   // `reveal`: a task's card loads older pages until the chat has it.
   const [revealed, setRevealed] = useState<{ entryId: string } | null>(null)
+  useEffect(() => {
+    if (jump?.botId !== botId || !entries.length) return
+    let active = true
+    void (async () => {
+      const found = () => store.allEntries(botId).some((entry) => entry.id === jump.entryId)
+      for (let page = 0; active && !found() && page < 5 && store.canLoadOlder(botId); page++) await store.loadOlder(botId)
+      if (active && store.conversationJump === jump) {
+        if (found()) setRevealed({ entryId: jump.entryId })
+        store.jumpToExchange(botId)
+      }
+    })()
+    return () => { active = false }
+  }, [jump, botId, !!entries.length])
   useEffect(() => {
     if (!reveal) return
     let current = true
@@ -360,13 +378,13 @@ const Transcript = memo(function Transcript({ botId, reveal, openTrace, onReply,
       loadOlder={() => store.loadOlder(botId)}
       revealed={revealed}
       intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
-      row={(item) => <Row item={item} chat={bot} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
+      row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
       working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
     />
   )
 })
 
-function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { item: ChatItem; chat: Bot | null; openTrace: () => void; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
+function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifact, openCall }: { item: ChatItem; chat: Bot | null; onReply?: (quote: ReplyQuote) => void; onRewind?: (entry: Entry) => void; openRoutine: (id: string | null) => void; openAgent: (botId: string) => void; openArtifact: (artifactId: string) => void; openCall: (lineId: string) => void }) {
   if (item.kind === 'separator') {
     return <TimeSeparator date={item.date} />
   }
@@ -376,7 +394,7 @@ function Row({ item, chat, openTrace, onReply, onRewind, openRoutine, openAgent,
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>
 
-  return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} openTrace={openTrace} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
+  return <ChatRow entry={e} groupStart={item.kind === 'entry' && item.groupStart} chat={chat} onReply={onReply} onRewind={onRewind} openAgent={openAgent} openArtifact={openArtifact} />
 }
 
 /** The start of an empty group chat: who's in it and how the room works. */

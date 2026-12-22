@@ -1,10 +1,8 @@
 # Warm patch and rebase
 
 **Status: built, all five phases** ([phases](#phases); decided 2026-12-19; the whole design approved 2026-12-20, explained with its reasons and
-worked examples in [agent prompt and cache](../architecture/agent-prompt-and-cache.md)). The maintainer named the terms on 2026-12-19, asked for every scenario
-where they apply, every agent Codync runs, and the cache's time to live (TTL) read live per turn instead of guessed,
-and decided the [questions](#decisions) the plan raised. The same day they replaced the per-agent routes with one
-action, the rebase, run by one condition: the bot at rest, something to fold, and its cache about to expire or gone.
+worked examples in [agent prompt and cache](../architecture/agent-prompt-and-cache.md)). The [decisions](#decisions) cover each agent and the live cache lifetime (TTL).
+The rebase has one trigger across agents: the bot at rest, something to fold, and its cache about to expire or gone.
 
 ## Words
 
@@ -136,7 +134,7 @@ The existing hold set, nothing new:
   does (a dev server, alive or orphaned), so the rebase never stops a user's dev server (#1343). An agent behind a
   launcher of its own (`cmd` → `node` → `codex.exe`) whose MCP servers have all gone still counts as busy and waits
   until it starts again;
-- none of the bot's threads working (`work` tasks in `working` or `needsYou`): the maintainer's rule. Their sessions
+- none of the bot's threads working (`work` tasks in `working` or `needsYou`). Their sessions
   are their own; a rebuilt chat would describe them anew while they still report into the old picture.
 - no adopted agent waiting to be replaced while it holds work (`restart_when_free`).
 
@@ -210,7 +208,7 @@ once, even at the price of a cache write.
 
 ### Every compaction is a rebase
 
-Compaction and rebase are one operation (maintainer, 2026-12-20). Every compaction Codync triggers runs the
+Compaction and rebase are one operation (2026-12-20). Every compaction Codync triggers runs the
 [sequence below](#the-rebase), whoever starts it:
 
 - the user's manual compaction (the button, or `/compact` typed in the chat);
@@ -505,7 +503,7 @@ events](../reference/analytics-events.md), the upstream pages. The bot's new fie
 
 ## Decisions
 
-The maintainer decided on 2026-12-19:
+Decisions of 2026-12-19:
 
 1. **A tool given while the cache is warm: C.** Agents that defer MCP tools behind tool search take it now (the agent
    restarts into the same session before its next turn): Claude Code always, Codex when its model supports
@@ -516,14 +514,14 @@ The maintainer decided on 2026-12-19:
    Code appends its own notice of new deferred tools after a restart with a new `--mcp-config`, keeping the prefix),
    that notice is the warm patch: Codync sends no `connectors` warm patch for a change that only adds or removes
    tools there, so the news isn't said twice. Text changes (grants, a computer online, profile, instructions,
-   settings) still go as Codync's warm patches (maintainer, 2026-12-20).
+   settings) still go as Codync's warm patches (2026-12-20).
 2. **One action, one condition** (replacing the per-agent routes and "rebuild only when cold"): the rebase is the
    agent's own compaction with the latest prompt and servers, or a fresh session with a summary where it has no
    compact command, the same for every agent. It runs at the first moment one condition holds: the bot at rest,
    something to fold (a warm patch other than memory, or a large context), and the cache about to expire or already
    gone. No separate fallback: the same check, run on every change and every message, covers a missed moment.
 3. *(Dropped 2026-12-20.)* It said a rebase always rebuilds the prompt while the agent's own compaction at its limit
-   is not one. The maintainer then made **every compaction Codync triggers a rebase** ([below](#every-compaction-is-a-rebase)),
+   is not one. Now **every compaction Codync triggers is a rebase** ([below](#every-compaction-is-a-rebase)),
    so there is no "compact without rebuilding" state left to decide.
 4. **Two new per-bot settings** ([settings](#settings)): *Compact while idle* switches the rebase, on by default; the
    agents' own keep-warm pings, off by default. The user's own agent config comes first.

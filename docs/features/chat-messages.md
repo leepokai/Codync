@@ -74,7 +74,7 @@ U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/cod
 ## Messages are sent, not streamed
 
 - Every bot gets the built-in `chat` MCP server (`codync-host mcp chat`,
-  `host/src/chat/outbox.rs`) with `send_message {text, reply_to?}` and `send_file {path, name?, text?, reply_to?}` (`text`: the message a voice note plays in, [file attachments](file-attachments.md#a-voice-note-inside-its-message); `reply_to`: a message the bubble quotes, [bots quote too](groups-and-replies.md#bots-quote-too)). In the bot's own chat, each call is one chat bubble, added to the turn's lane at once as an `agent` entry with
+  `host/src/chat/outbox.rs`) with `send_message {to:"user", text, quote?}` and `send_file {path, name?, text?, reply_to?}` (`text`: the message a voice note plays in, [file attachments](file-attachments.md#a-voice-note-inside-its-message); `reply_to`: a message the bubble quotes, [bots quote too](groups-and-replies.md#bots-quote-too)). In the bot's own chat, each call is one chat bubble, added to the turn's lane at once as an `agent` entry with
   `final: true`. A turn can send several.
 - The agent's own reply text (`agent_message_chunk`) stays in the trace when the turn sent
   text through `send_message`. A turn that sent nothing (an agent that ignores the tool, or has no MCP) falls back to
@@ -86,7 +86,7 @@ U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/cod
   reply; a files-only turn uses its filename for the completion summary. See
   [file attachments](file-attachments.md#files-from-a-bot). Artifact cards (`publish_artifact`) are final entries the
   same way; see [artifacts](artifacts.md).
-- Bot requests (`message_bot`) and routines reject `send_message` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
+- Bot requests (`send_message` to `bot:<id>`) and routines reject `send_message` to `user` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
   (`chat/team.rs`, `routines`). A bot's chat in a group takes `send_message` like its own chat: each message posts in
   the room as the bot, and the room reads the messages sent, or the final reply when none was
   ([groups](groups-and-replies.md)); `send_file` and artifact cards post in the room the same way.
@@ -118,7 +118,7 @@ U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/cod
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
-- Each bot request (`message_bot`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
+- Each bot request (`send_message` to `bot:<id>`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
   in a row in one conversation as one line, which opens
   [their conversation](bot-collaboration.md#what-the-host-stores).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
@@ -240,8 +240,11 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation remains available through a message's Show what it did (its touch-and-hold
-menu on the iPhone and Android, its actions on the desktop). It contains narration, all
+Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
+On desktop, hovering over a text message or focusing its action row exposes Copy beside the reaction and reply actions.
+More appears for extra actions such as copying an image or its name and deleting a failed message.
+Right-click still copies a selection. The phones keep Copy in the long-press menu.
+Full conversation contains narration, all
 thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
 On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
 `tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last

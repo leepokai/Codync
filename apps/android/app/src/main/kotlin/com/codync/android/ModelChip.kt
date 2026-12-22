@@ -84,7 +84,7 @@ import java.io.IOException
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
                 fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
                 seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
-                mode = draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
+                mode = if (draft.mode == bot.mode) bot.runningMode ?: draft.mode else draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
                 compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it },
                 status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
                 locked = if (step == null) null else LOCKED_SETTINGS, botId = bot.id)

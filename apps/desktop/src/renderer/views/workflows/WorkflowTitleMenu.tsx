@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef, useState } from 'react'
 import { Icon } from '../../components/Icon'
 import { AnchoredMenu, type MenuItem } from '../../components/Menu'
@@ -42,7 +43,7 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
   ]
   return (
     <>
-      <button
+      <Action
         ref={button}
         type="button"
         className="workflow-title"
@@ -55,7 +56,7 @@ export function WorkflowTitleMenu({ title, versions, previewId, pinned, onRename
       >
         <Text weight="medium" truncate>{title}</Text>
         <Icon name="chevron.down" size={11} weight="semibold" color="var(--secondary)" />
-      </button>
+      </Action>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={button} items={items} />
     </>
   )

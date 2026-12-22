@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import type { Bot, BotDraft } from '@shared/models'
 import { AGENT_MESSAGING, GROUP, NEAR_USAGE, PAUSE, SLOW, WITHOUT_YOU, shown, type Limit, type LimitSpec } from '@shared/limits'
 import { fill } from '@shared/fill'
@@ -90,7 +91,7 @@ function ThreadsAtOnce({ draft, saved, set }: { draft: BotDraft; saved: Bot; set
       </ValueRow>
       <Reveal show={current !== null}>
         <ValueRow label="At most">
-          <input
+          <TextInput
             className="field-box threads-input"
             inputMode="numeric"
             aria-label={tr('At most')}

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { devServerAddress, devServerAddressTitle, devServerClick, devServerMenuRows, devServerValue, type DevServer, type DevServerMenuRow, type DevServerSummary } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
@@ -64,11 +65,11 @@ function Row({ bot, server, showLogs }: { bot: Bot; server: DevServer; showLogs:
   const items = () => menuItems(bot, server, onThisComputer, store, showLogs)
   return (
     <HStack className="dev-server-row">
-      <button className="dev-server-open" title={tooltip(server, tr)} onClick={clicked}>
+      <Action className="dev-server-open" title={tooltip(server, tr)} onClick={clicked}>
         <Text truncate className="dev-server-name">{server.name}</Text>
         {server.status === 'starting' ? <Spinner size={11} /> : null}
         <Text tabular truncate tone={server.status === 'failed' ? 'danger' : 'secondary'}>{tr(devServerValue(server))}</Text>
-      </button>
+      </Action>
       <IconButton
         className="dev-server-more"
         title={tr('More actions for {name}').replaceAll('{name}', () => server.name)}

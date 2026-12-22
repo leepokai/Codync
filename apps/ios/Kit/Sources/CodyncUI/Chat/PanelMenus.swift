@@ -18,8 +18,6 @@ struct PanelMenus: View {
     let catalog: AgentModels?
     /// Shown, not chosen here (a fallback runs): where they change.
     var locked: String?
-    /// The list that names the mode while `locked`: the bot's own agent's.
-    var ownModes: AgentModels?
 
     var body: some View {
         if let locked, compaction != nil || mode != nil {
@@ -30,7 +28,7 @@ struct PanelMenus: View {
                         CompactionValue(selection: compaction.wrappedValue, own: bot?.agentCompactSize).fixedSize()
                         Spacer(minLength: 0)
                     }
-                    if let mode { ModeValue(mode: mode.wrappedValue, catalog: ownModes) }
+                    if let mode { ModeValue(mode: mode.wrappedValue, catalog: catalog) }
                 }
                 Text(L10n.tr(locked)).font(.caption).foregroundStyle(Palette.secondary)
             }

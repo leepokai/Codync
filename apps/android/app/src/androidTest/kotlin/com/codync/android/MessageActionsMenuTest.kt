@@ -54,7 +54,7 @@ class MessageActionsMenuTest {
         bubble.performTouchInput { longClick() }
         compose.onNodeWithContentDescription("👍").assertIsDisplayed().assertIsNotSelected()
         compose.onNodeWithText("Reply").assertIsDisplayed()
-        compose.onNodeWithText("Show what it did").assertIsDisplayed()
+        compose.onNodeWithText("Show what it did").assertDoesNotExist()
         compose.onNodeWithText("Copy").performClick()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         val clipboard = InstrumentationRegistry.getInstrumentation().targetContext.getSystemService(ClipboardManager::class.java)

@@ -74,7 +74,6 @@ import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
 
-
 /** Opens the bot the tray or a notification names (`computerId/botId`). */
 function openRef(app: AppModel, key: string) {
   const ref = parseRef(key)

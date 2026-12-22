@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { callConversation, withCallEntries, type CallMessage } from '@shared/calls'
 import type { Entry } from '@shared/models'
 import { useEffect, useRef } from 'react'
@@ -21,12 +22,12 @@ export function CallLineRow({ entry, open }: { entry: Entry; open: () => void })
   const tr = useTr()
   const title = tr(entry.data.text || 'Voice chat')
   return (
-    <button className="press call-line-row" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
+    <Action className="press call-line-row" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
       <Icon name="waveform" size={10} color="var(--secondary)" />
       <Text size="footnote" tone="text" truncate>{title}</Text>
       <Text size="footnote" tone="secondary" tabular>{callLength(entry.data.callSeconds)}</Text>
       <Icon name="chevron.right" size={10} color="var(--tertiary)" />
-    </button>
+    </Action>
   )
 }
 

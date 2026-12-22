@@ -14,17 +14,17 @@ private fun hex(value: Long) = Color(0xFF000000 or value)
 private fun pair(light: Long, dark: Long) = hex(if (LocalDark.current) dark else light)
 
 /**
- * Black and white: a pure black (or white) ground, grey bubbles, and color that comes only
+ * Black and white: a charcoal (or white) ground, grey bubbles, and color that comes only
  * from the bots; amber marks "needs you" and red marks errors. Mirrors CodyncKit `Palette`.
  */
 object Palette {
-    val background: Color @Composable @ReadOnlyComposable get() = pair(0xFFFFFF, 0x0A0A0A)
-    val surface: Color @Composable @ReadOnlyComposable get() = pair(0xF4F4F4, 0x141414)
+    val background: Color @Composable @ReadOnlyComposable get() = pair(0xFFFFFF, 0x212121)
+    val surface: Color @Composable @ReadOnlyComposable get() = pair(0xF9F9F9, 0x171717)
     val bubbleAgent: Color @Composable @ReadOnlyComposable get() = pair(0xF0F0F0, 0x1C1C1C)
-    val bubbleUser: Color @Composable @ReadOnlyComposable get() = pair(0xE2E2E2, 0x363636)
+    val bubbleUser: Color @Composable @ReadOnlyComposable get() = pair(0xF4F4F4, 0x303030)
     val border: Color @Composable @ReadOnlyComposable get() = pair(0xE6E6E6, 0x262626)
-    val text: Color @Composable @ReadOnlyComposable get() = pair(0x141414, 0xF2F2F2)
-    val secondary: Color @Composable @ReadOnlyComposable get() = pair(0x6B6B6B, 0x9A9A9A)
+    val text: Color @Composable @ReadOnlyComposable get() = pair(0x0D0D0D, 0xFFFFFF)
+    val secondary: Color @Composable @ReadOnlyComposable get() = pair(0x5D5D5D, 0xCDCDCD)
     val tertiary: Color @Composable @ReadOnlyComposable get() = pair(0x767676, 0x929292)
     /** The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it shows on a card and on the page alike. */
     val field: Color @Composable @ReadOnlyComposable get() = text.copy(alpha = .06f)
@@ -41,7 +41,7 @@ object Palette {
     val dotFailed: Color @Composable @ReadOnlyComposable get() = pair(0xC4503E, 0xE07A66)
     /** A bot that needs you, in widgets and task cards: readable amber in both modes. */
     val attention: Color @Composable @ReadOnlyComposable get() = pair(0x936000, 0xECAF52)
-    val codeBackground: Color @Composable @ReadOnlyComposable get() = pair(0xF4F4F4, 0x111111)
+    val codeBackground: Color @Composable @ReadOnlyComposable get() = pair(0xF9F9F9, 0x111111)
     val added: Color @Composable @ReadOnlyComposable get() = pair(0x2E7D32, 0x8FD18B)
     val removed: Color @Composable @ReadOnlyComposable get() = pair(0xC62828, 0xF0A7A7)
     /** A pull request's state, on its symbol only (`PullChip`): GitHub's colors, so it reads at a glance. */

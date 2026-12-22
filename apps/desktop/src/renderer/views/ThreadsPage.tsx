@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
 import { agentOf, groupParts, NO_BOT_GROUP, OWN_FOLDER_GROUP, plansFoldKey, statusGroupTitle, taskLine, threadSections, type ThreadGroup, type ThreadRowOf, type WorkTask } from '@shared/work'
@@ -121,11 +122,11 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
     const line = (r: ThreadRowOf<RosterItem>) => row(r, group.kind === 'routine' ? relativeTime.separator(r.task.createdAt, tr) : r.task.title, false)
     return <>
       {plans.length ? <div className="thread-plans" role="group" aria-label={tr('Plans')}>
-        <button className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
+        <Action className="thread-plans-toggle" aria-expanded={!plansFolded} onClick={() => setFolded(toggled(folded, plansKey))}>
           <Text size="caption" tone="tertiary">{tr('Plans')}</Text>
           {plansMark ? <span className="thread-mark"><ThreadStatusMark mark={plansMark.mark} /></span> : null}
           <FoldChevron folded={plansFolded} />
-        </button>
+        </Action>
         <Folding folded={plansFolded}><div className="thread-group-rows">{plans.map(line)}</div></Folding>
       </div> : null}
       {threads.map(line)}
@@ -186,9 +187,9 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
           {label('Recent')}
           {shownRecent.map((r) => row(r))}
           {recent.length > shownRecent.length ? (
-            <button className="thread-row thread-more" onClick={() => setMore(true)}>
+            <Action className="thread-row thread-more" onClick={() => setMore(true)}>
               <Text tone="tertiary">{tr('Show more')}</Text>
-            </button>
+            </Action>
           ) : null}
         </section>
       ) : null}

@@ -10,25 +10,29 @@ const file = resolve(root, '../../docs/reference/fixtures/ui-story.json')
 const load = async (path) => (await runnerImport(join(root, path), { root, configFile: false, logLevel: 'error', resolve: { alias: { '@shared': join(root, 'src/shared') } } })).module
 
 /** Every method a phone reads with, once per thing it can ask it about. */
-const questions = ({ bots, threads, plans, files }, { connectors, skills, workflows }) => [
-  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'routineSchedule', 'screenStatus', 'skills', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
+const questions = ({ bots, threads, plans, files, notes, hooks }, { connectors, skills, offered, workflows, runs }) => [
+  ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
   ...bots.map(({ id }) => ['history', { botId: id }]),
-  ['memoryFile', { file: 'MEMORY.md' }],
-  ...threads.map((threadId) => ['threadEntries', { threadId }]),
+  ...['MEMORY.md', ...notes].map((file) => ['memoryFile', { file }]),
+  ...threads.flatMap((threadId) => [['threadEntries', { threadId }], ['refreshThreadPr', { threadId }]]),
   ...plans.map((taskId) => ['readPlan', { taskId }]),
+  ...hooks.map(({ botId, id }) => ['routineWebhook', { botId, id }]),
   ...connectors.map((id) => ['connectorDetails', { id }]),
   ...skills.map((id) => ['skillDetails', { id }]),
+  ...offered.map((source) => ['skillDetails', { source }]),
   ...workflows.flatMap((id) => [['workflow', { id }], ['workflowRuns', { id }], ['workflowRun', { id }]]),
+  ...runs.map((runId) => ['workflowRun', { runId }]),
   ...files,
 ]
 
-/** The attachments, shared files and artifacts in the chats, each as the call that reads it. */
+/** The attachments, shared files, artifacts and voice calls in the chats, each as the call that reads it. */
 const filesOf = (entries) => entries.flatMap(({ data }) => [
   ...(data.attachments ?? []).map(({ id }) => ['readUpload', { uploadId: id }]),
   ...(data.files ?? []).map(({ id }) => ['readFile', { fileId: id }]),
   ...(data.artifact ? [['readArtifact', { artifactId: data.artifact.id }]] : []),
+  ...(data.call ? [['callEntries', { callId: data.call }]] : []),
 ])
 
 async function said(host) {
@@ -52,9 +56,16 @@ export async function story() {
       const bots = events.flatMap((event) => (event.type === 'bot' ? [event.bot] : []))
       const ids = async (method) => (await host.call(method, {}))
       const tasks = bots.flatMap((bot) => bot.work)
+      const memories = await Promise.all(bots.filter((bot) => bot.kind !== 'group').map(({ id }) => host.call('memory', { botId: id })))
+      const workflows = (await ids('workflows')).workflows.map(({ id }) => id)
       const asked = questions(
-        { bots, threads: tasks.flatMap((task) => task.thread ?? []), plans: tasks.filter((task) => task.planDoc).map((task) => task.id), files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))) },
-        { connectors: (await ids('connectors')).items.map(({ id }) => id), skills: (await ids('skills')).items.map(({ id }) => id), workflows: (await ids('workflows')).workflows.map(({ id }) => id) },
+        {
+          bots, threads: tasks.flatMap((task) => task.thread ?? []), plans: tasks.filter((task) => task.planDoc).map((task) => task.id), files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))),
+          notes: [...new Set(memories.flatMap(({ files }) => files.bot.files.map(({ name }) => name)))],
+          hooks: (await ids('routines')).routines.filter(({ botId, triggers }) => bots.some(({ id }) => id === botId) && triggers.some(({ type }) => type === 'webhook')),
+        },
+        // One run is told in full: the one waiting for the user.
+        { connectors: (await ids('connectors')).items.map(({ id }) => id), skills: (await ids('skills')).items.map(({ id }) => id), offered: (await ids('marketSkills')).items.map(({ source }) => source), workflows, runs: workflows.length ? [(await ids('workflowRun')).run.id] : [] },
       )
       const answers = []
       for (const [method, body] of asked) answers.push({ method, body, result: await host.call(method, body) })

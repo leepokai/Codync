@@ -1829,9 +1829,14 @@ mod turbo_tests {
         fixture
     }
 
+    /// `update` as the agent says it of `session`.
+    fn says_of(session: &str, update: &Value) -> Incoming {
+        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": session, "update": update})))
+    }
+
     /// `update` as the agent says it of the chat's session.
     fn says(update: &Value) -> Incoming {
-        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": SID, "update": update})))
+        says_of(SID, update)
     }
 
     /// The agent sends `update` of the chat's session while no turn runs in it.
@@ -1886,12 +1891,17 @@ mod turbo_tests {
 
         hears(actor, compaction("in_progress")).await;
         assert!(actor.agent_compacts(), "Codync's own waits for it");
+        actor.on_incoming(Some(says_of("step", &compaction("completed")))).await;
+        assert_eq!(actor.conversation("step").compactions, 1);
+        assert!(actor.agent_compacts(), "the step's ended, the chat's still runs");
+        let said = compaction_notices(actor).len();
         hears(actor, compaction("completed")).await;
+        assert!(!actor.agent_compacts());
         hears(actor, holds(30_000)).await;
         let c = actor.conversation(SID);
         assert_eq!((c.compactions, c.used), (1, 30_000));
-        assert_eq!(actor.conversation("step").compactions, 0, "not the step's");
-        assert_eq!(compaction_notices(actor).len(), 1, "said in the chat");
+        assert_eq!(actor.conversation("step").compactions, 1, "not the step's");
+        assert_eq!(compaction_notices(actor).len(), said + 1, "said in the chat");
     }
 
     #[tokio::test]

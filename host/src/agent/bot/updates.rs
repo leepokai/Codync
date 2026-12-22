@@ -237,12 +237,14 @@ impl Actor {
         match event {
             Event::Compaction(compaction) => {
                 let at_rest = self.turn_in(sid).is_none();
+                let chats = self.session_id.as_deref() == Some(sid);
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
-                    if compaction.done {
-                        conn.own_compaction = None;
-                    } else if at_rest {
+                    if !compaction.done && at_rest {
                         conn.own_compaction = Some(Instant::now());
+                    } else if compaction.done && chats {
+                        // Not a workflow step's, in a session of its own: the chat's may still run then.
+                        conn.own_compaction = None;
                     }
                 }
                 // Claude's adapter carries the summary on one of its completed updates.

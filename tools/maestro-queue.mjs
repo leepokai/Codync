@@ -62,11 +62,21 @@ function freeLanes(runs, count) {
   return lanes
 }
 
-/** Whether the run's process is gone: none has its pid, or one that started at another time does (pids come round again). */
-function gone({ pid, started }) {
+/** Whether a process has this pid. */
+function exists(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    // EPERM: another user's.
+    return error.code === 'EPERM'
+  }
+}
+
+/** Whether the process that has the run's pid started at another time than the run: pids come round again. */
+function someoneElse({ pid, started }) {
   const ps = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' } })
-  // A `ps` that couldn't look says nothing about the run.
-  return ps.status === 1 || (ps.status === 0 && Math.abs(Date.parse(ps.stdout.trim()) - started) > 10_000)
+  return ps.status === 0 && Math.abs(Date.parse(ps.stdout.trim()) - started) > 10_000
 }
 
 /** `work` with the queue to itself: another process looking meanwhile waits for it. */
@@ -106,8 +116,15 @@ export async function takeTurn({ sandbox, phones, label }, { limit = phoneLimit,
     db.prepare('DELETE FROM runs WHERE id = ?').run(id)
     db.close()
   }
+  // The runs seen to be who they say, so a waiting run starts a `ps` once for each and not at every look.
+  const known = new Set([id])
+  const gone = (run) => {
+    if (!exists(run.pid) || (!known.has(run.id) && someoneElse(run))) return true
+    known.add(run.id)
+    return false
+  }
   const look = () => alone(db, () => {
-    for (const run of readRuns(db)) if (run.id !== id && gone(run)) db.prepare('DELETE FROM runs WHERE id = ?').run(run.id)
+    for (const run of readRuns(db)) if (gone(run)) db.prepare('DELETE FROM runs WHERE id = ?').run(run.id)
     const runs = readRuns(db)
     if (!nextRuns(runs, limit()).includes(id)) return { waiting: waitsFor(runs, id, limit()) }
     const lanes = freeLanes(runs, phones.length)

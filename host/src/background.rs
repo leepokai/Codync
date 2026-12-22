@@ -10,9 +10,9 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 
 /// Whether the host starts agents on its own clock, with nobody asking: the lead's check-in, dreaming on a bot gone
-/// quiet or once a day, compacting an idle chat. A test's host doesn't, so a test never starts one on the user's own
-/// login. What someone asked for runs there too: a routine they made, *Run now*, a new session's dream. A test of the
-/// clock itself turns it on (`CODYNC_BUILT_IN_SCHEDULES=on`), its bots on a scripted agent first.
+/// quiet or once a day, compacting an idle chat. A test's host doesn't. What someone asked for runs there too: a routine
+/// they made, a test run of a routine, a new session's dream. A test of the clock itself turns it on
+/// (`CODYNC_BUILT_IN_SCHEDULES=on`), its bots on a scripted agent first.
 pub fn built_in_schedules() -> bool {
     std::env::var("CODYNC_BUILT_IN_SCHEDULES").is_ok_and(|value| value == "on")
         || !tests_host(Environment::current(), &service::data_dir(), &service::home())

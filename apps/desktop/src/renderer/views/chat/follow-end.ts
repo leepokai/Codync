@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, type UIEvent } from 'react'
-import { scrolledToEnd } from './steps'
 
 /** A scroll box that opens at the end and follows new content there until the reader scrolls up; `toEnd` brings it
  * back (a message the reader sends). */
@@ -17,4 +16,9 @@ export function useFollowEnd() {
     atEnd.current = true
   }
   return { ref, onScroll, toEnd }
+}
+
+/** Scrolled to (within a few pixels of) the end: new content keeps it there. */
+export function scrolledToEnd(el: { scrollHeight: number; scrollTop: number; clientHeight: number }) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 8
 }

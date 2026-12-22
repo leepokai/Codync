@@ -69,8 +69,3 @@ function isPass(text = ''): boolean {
   const t = text.trim().replace(/^[".*]+|[".*]+$/g, '').toLowerCase()
   return t === '' || t === '(pass)' || t === 'pass'
 }
-
-/** Scrolled to (within a few pixels of) the end: new steps keep it there. */
-export function scrolledToEnd(el: { scrollHeight: number; scrollTop: number; clientHeight: number }) {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 8
-}

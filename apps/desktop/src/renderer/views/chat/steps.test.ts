@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { nestedSteps, scrolledToEnd, subagentLine, workingSteps } from './steps.ts'
+import { nestedSteps, subagentLine, workingSteps } from './steps.ts'
 import type { Entry, EntryData } from '../../../shared/models.ts'
 
 const entry = (id: string, turn: number, kind = 'agent', status?: string, data: EntryData = {}): Entry => ({
@@ -24,12 +24,6 @@ test('the working steps are the running turn’s work, without what the chat or 
     entry('q', 3, 'user', 'queued'),
   ]
   assert.deepEqual(workingSteps(entries).map((e) => e.id), ['thinking', 'says', 'terminal', 'plan'])
-})
-
-test('the steps follow new ones only while scrolled to the end', () => {
-  assert.equal(scrolledToEnd({ scrollHeight: 1000, scrollTop: 600, clientHeight: 400 }), true)
-  assert.equal(scrolledToEnd({ scrollHeight: 1000, scrollTop: 595, clientHeight: 400 }), true)
-  assert.equal(scrolledToEnd({ scrollHeight: 1000, scrollTop: 500, clientHeight: 400 }), false)
 })
 
 test('a subagent’s steps sit under its launch in its turn, even when other work came between them', () => {

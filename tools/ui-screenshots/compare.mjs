@@ -1,7 +1,4 @@
-#!/usr/bin/env node
-// Compares the pictures of the apps' screens before and after a change (docs/guides/ui-screenshots.md):
-//
-//   node tools/ui-screenshots/compare.mjs --before <dir> --after <dir> --out <dir> [--platform desktop]
+// Compares the pictures of the apps' screens before and after a change, for run.mjs (docs/guides/ui-screenshots.md).
 //
 // A folder holds `<theme>/<screen>.png` (`dark/chat-group.png`); two pictures of one path are compared, and any pixel
 // that differs counts: both sides are drawn by the same browser or device, so a change nobody made is a picture that
@@ -11,16 +8,13 @@
 //   before/, after/  the pictures that changed (added ones in after/, removed ones in before/)
 // A difference is no failure: most are meant, so someone looks (docs/guides/after-code-change.md#ui-screenshots).
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { parseArgs } from 'node:util'
 import { PNG } from './png.mjs'
-import { headline, html } from './report.mjs'
+import { html } from './report.mjs'
 
 /** The pictures under `dir`, as `<theme>/<screen>`. */
-const pictures = (dir) =>
-  existsSync(dir) ? readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4).replaceAll('\\', '/')).sort() : []
+const pictures = (dir) => readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.png')).map((f) => f.slice(0, -4).replaceAll('\\', '/')).sort()
 
 const read = (dir, name) => readFileSync(join(dir, `${name}.png`))
 
@@ -87,10 +81,4 @@ export function compare({ before, after, out, platform, commits = {}, note }) {
   writeFileSync(join(out, 'report.json'), `${JSON.stringify(report, null, 2)}\n`)
   writeFileSync(page(out, platform), html(report, (side, name) => read(join(out, side), name)))
   return report
-}
-
-if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { values } = parseArgs({ options: { before: { type: 'string' }, after: { type: 'string' }, out: { type: 'string' }, platform: { type: 'string', default: 'desktop' } } })
-  if (!values.before || !values.after || !values.out) throw new Error('compare.mjs needs --before, --after and --out')
-  console.log(`${headline(compare(values))}. ${page(values.out, values.platform)}`)
 }

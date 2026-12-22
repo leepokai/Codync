@@ -85,13 +85,13 @@ export async function picture(page: Page, name: string) {
   await page.mouse.move(0, 0)
   await settled(page)
   await page.evaluate(async () => {
-    const icons = () => [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
-    for (const icon of icons()) {
+    const icons = [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
+    for (const icon of icons) {
       // Drawn smaller or larger than it is laid out (on that canvas): a size, and so a file name, of its own.
       const drawn = icon.getBoundingClientRect().width
       if (Math.abs(drawn - icon.offsetWidth) > 0.1) icon.style.maskImage = icon.style.maskImage.replace('")', `-${drawn.toFixed(2)}")`)
     }
-    const files = new Set(icons().flatMap((icon) => /"(.+)"/.exec(icon.style.maskImage)?.[1] ?? []))
+    const files = new Set(icons.flatMap((icon) => /"(.+)"/.exec(icon.style.maskImage)?.[1] ?? []))
     await Promise.all([...files].map(async (src) => {
       const image = new Image()
       image.src = src

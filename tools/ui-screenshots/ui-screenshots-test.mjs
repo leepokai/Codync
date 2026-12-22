@@ -5,7 +5,7 @@
 //   node tools/ui-screenshots/ui-screenshots-test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { compare } from './compare.mjs'
@@ -105,7 +105,7 @@ else if (line.includes('mutation')) answer('nothing', '{}')
 else if (args[1] === 'graphql') answer('mine', '{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"comments":{"nodes":[]}}}}}')
 else if (args[0] === 'api' && line.includes('--paginate')) answer('comments', '[[]]')
 `)
-execFileSync('chmod', ['+x', join(bin, 'gh')])
+chmodSync(join(bin, 'gh'), 0o755)
 function run(script, args, answers = {}, env = {}) {
   const dir = folder()
   for (const [name, text] of Object.entries(answers)) if (typeof text === 'string') write(join(dir, name), text)

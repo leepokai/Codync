@@ -36,14 +36,14 @@ export function offerHostUpdate(update: HostUpdate | null, canUpdate: boolean, n
  * computer that comes back, or drops the link while it restarts, starts the wait again.
  */
 export class CloudUpdateWait {
-  #waits: boolean | null = null
+  /** The e2e fixture shortens it. */
+  wait = HOST_UPDATE_WAIT
+  #waits = false
   #timer: ReturnType<typeof setTimeout> | null = null
   readonly #onStalled: (stalled: boolean) => void
-  readonly #wait: number
 
-  constructor(onStalled: (stalled: boolean) => void, wait = HOST_UPDATE_WAIT) {
+  constructor(onStalled: (stalled: boolean) => void) {
     this.#onStalled = onStalled
-    this.#wait = wait
   }
 
   note(waits: boolean) {
@@ -51,7 +51,7 @@ export class CloudUpdateWait {
     this.#waits = waits
     this.stop()
     this.#onStalled(false)
-    if (waits) this.#timer = setTimeout(() => this.#onStalled(true), this.#wait)
+    if (waits) this.#timer = setTimeout(() => this.#onStalled(true), this.wait)
   }
 
   stop() {

@@ -162,7 +162,7 @@ export class BotMirror extends Observable {
   protected saveTimer: ReturnType<typeof setTimeout> | null = null
   /** This cloud computer has been behind this app for longer than its update takes (`cloudUpdateWait`). */
   protected cloudUpdateStalled = false
-  protected cloudUpdateWait = new CloudUpdateWait((stalled) => {
+  protected readonly cloudUpdateWait = new CloudUpdateWait((stalled) => {
     if (stalled === this.cloudUpdateStalled) return
     this.cloudUpdateStalled = stalled
     if (stalled) analytics.track({ event: 'cloud_update_stalled' })

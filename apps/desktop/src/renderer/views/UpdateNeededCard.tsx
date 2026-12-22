@@ -23,7 +23,7 @@ export function UpdateNeededCard() {
   const host = store.hostName
   // The cloud updates a cloud computer on its own: this app's version asks for it.
   if (store.isCloudUpdating) return <UpdateNotice title={updateNeededText.title(mismatch, host, true)} detail={updateNeededText.detail(mismatch, host, null, false, true)} button={null} updating />
-  if (store.isCloudUpdateStalled && mismatch.kind === 'updateHost') return <UpdateNotice title={updateNeededText.cloudStalledTitle()} detail={updateNeededText.cloudStalled(mismatch.minimum)} button={null} />
+  if (store.isCloudUpdateStalled) return <UpdateNotice title={updateNeededText.cloudStalledTitle()} detail={updateNeededText.cloudStalled(mismatch.minimum)} button={null} />
   const offer = mismatch.kind === 'updateHost' ? store.hostUpdateOffer : null
   // This app updates itself (its download and restart, as in Settings); on macOS and Windows this
   // computer's own host is put back on the app's bundled copy. Any other computer that can update

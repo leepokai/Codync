@@ -8,7 +8,7 @@ type Fixture = typeof import('./cloud-update-stall-fixture.tsx')
 test("a cloud computer's update that never lands stops reading as updating (#802)", async () => {
   const { browser, page } = await attach()
   const host = (version: string | null) => page.evaluate(async ([path, v]) => {
-    const { setHost } = await import(path!) as Fixture
+    const { setHost } = await import(path) as Fixture
     setHost(v)
   }, [fixture, version] as const)
   try {
@@ -39,11 +39,7 @@ test("a cloud computer's update that never lands stops reading as updating (#802
     await expect(card).toHaveCount(0)
     await expect(status).toHaveText('Connected')
   } finally {
-    await page.evaluate(async (path) => {
-      ;(window as unknown as { unmountStall?: () => void }).unmountStall?.()
-      const { unmount } = await import(path) as Fixture
-      unmount()
-    }, fixture)
+    await page.evaluate(() => (window as unknown as { unmountStall?: () => void }).unmountStall?.())
     await browser.close()
   }
 })

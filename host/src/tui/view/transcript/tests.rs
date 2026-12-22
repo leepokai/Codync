@@ -139,7 +139,7 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
     let open = render(&app, "sent");
     assert_eq!(open.lines.len(), 1, "who, never what");
     assert_eq!(line(&open), " · Messaged Owen · Working ›");
-    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(a))] if a == "c"));
+    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(to))] if to.conversation == "c"));
     assert_eq!(open.messages.len(), 1);
     assert_eq!(line(&render(&app, "completed")), " · Messaged Owen ›");
     let failed = render(&app, "failed");

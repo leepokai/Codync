@@ -48,7 +48,7 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, group};
+pub use chat_items::{Exchange, Item, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;

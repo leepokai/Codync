@@ -4,7 +4,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use super::super::app::{App, Bot, Click, Entry, Item, Kind, Status, group};
+use super::super::app::{App, Bot, Click, Entry, Exchange, Item, Kind, Status, group};
 use super::super::l10n::{fill, tr};
 use super::super::md::{self, truncate, width as w};
 use super::avatar::{Mood, large, person};
@@ -584,8 +584,8 @@ fn conversation_line(out: &mut Built, app: &App, lane: &str, owner: &str, run: &
     let links: Vec<&serde_json::Value> =
         run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
     let conclusion = Some(&last.data["conclusion"]).filter(|c| c.is_object());
-    let id = last.conversation();
-    let talk = id.and_then(|id| app.bots.get(id));
+    let to = Exchange::of(run);
+    let talk = to.as_ref().and_then(|to| app.bots.get(&to.conversation));
     let t = theme();
     gap(out);
     let from = out.lines.len();
@@ -645,10 +645,10 @@ fn conversation_line(out: &mut Built, app: &App, lane: &str, owner: &str, run: &
     line.extend(application.map(|app| Span::styled(app, t.secondary)));
     line.extend(state.map(|state| Span::styled(state, tone)));
     line.extend(level.map(|level| Span::styled(level, t.secondary)));
-    if let Some(id) = id {
+    if let Some(to) = to {
         line.push(Span::styled(" ›", t.dim));
         let wide = u(line.iter().map(|s| w(&s.content)).sum());
-        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(id.to_owned())));
+        out.buttons.push((out.lines.len(), 3, wide, Click::Conversation(to)));
     }
     line.insert(0, Span::styled(mark, tone));
     out.lines.push(Line::from(line));

@@ -1825,8 +1825,9 @@ mod tests {
         // Its question card, in its bot's chat, and the thread waiting on it between turns.
         let data = json!({"decision": true, "status": "pending", "question": "Ship?", "choices": ["Ship", "Wait"],
             "asker": "tool", "thread": {"id": "thread-847", "title": "Work"}, "task": "i1", "author": "b-847"});
-        let card = hub.add_entry(&crate::store::Lane::main(&cfg.id), crate::store::EntryKind::Notice, 1, &data);
-        let card = card.expect("the card");
+        let card = hub
+            .add_entry(&crate::store::Lane::main(&cfg.id), crate::store::EntryKind::Notice, 1, &data)
+            .expect("the card");
         hub.set_runtime("thread-847", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(stands(), (json!("needsYou"), BotStatus::NeedsYou), "its card waits");
         // A rewind of the bot's chat takes the card back; the thread's actor isn't told, so its status stays.

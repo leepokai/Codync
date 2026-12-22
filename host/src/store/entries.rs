@@ -501,8 +501,7 @@ impl Store {
     /// Whether a card of thread `thread` waits on the user ([`WAITING_CARD`]): in its bot's chat, marked with it
     /// (`work::TaskMark`), or in its own (a plan thread's).
     pub fn thread_card_waits(&self, thread: &str) -> Result<bool> {
-        let cards = self.waiting_where("(bot_id = ?1 OR json_extract(data, '$.thread.id') = ?1)", [thread])?;
-        Ok(!cards.is_empty())
+        Ok(!self.waiting_where("(bot_id = ?1 OR json_extract(data, '$.thread.id') = ?1)", [thread])?.is_empty())
     }
 
     /// Chat-visible messages (the user's, final replies) in `bot_id`'s chat that

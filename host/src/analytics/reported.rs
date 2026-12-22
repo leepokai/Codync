@@ -674,7 +674,6 @@ pub enum AccessPage {
     Other,
 }
 
-/// Which time the GitHub star sheet asked.
 /// A secret the desktop app keeps at rest (`sealed-file`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -695,6 +694,7 @@ pub enum NotKept {
     Other,
 }
 
+/// Which time the GitHub star sheet asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Ask {

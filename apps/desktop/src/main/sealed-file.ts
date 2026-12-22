@@ -26,8 +26,9 @@ function report(kind: SecretKind, reason: SecretNotKept) {
   notKept(kind, reason)
 }
 
-/** Deletes a secret's file (logged when it can't be). */
-async function discard(path: string, kind: SecretKind) {
+/** Reports a secret that can't be kept and deletes its file (logged when it can't be). */
+async function discard(path: string, kind: SecretKind, reason: SecretNotKept) {
+  report(kind, reason)
   try {
     await fs.rm(path, { force: true })
   } catch (error) {
@@ -45,8 +46,7 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
     return null
   }
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-    report(kind, 'no_encryption')
-    await discard(path, kind)
+    await discard(path, kind, 'no_encryption')
     return null
   }
   let unsealed: Awaited<ReturnType<typeof safeStorage.decryptStringAsync>>
@@ -55,8 +55,7 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
   } catch (error) {
     // Not sealed with this install's key: one an older version wrote in the clear, or a key that has changed.
     console.error(`could not unseal ${described[kind]}, deleting it`, error)
-    report(kind, 'unreadable')
-    await discard(path, kind)
+    await discard(path, kind, 'unreadable')
     return null
   }
   // Sealed with an older key: sealed again with the current one; the secret still counts if that fails.
@@ -67,8 +66,7 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
 /** Seals and saves the secret; without the OS's encryption it isn't kept, and any older copy is deleted. */
 export async function writeSealed(path: string, text: string, kind: SecretKind) {
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
-    report(kind, 'no_encryption')
-    return discard(path, kind)
+    return discard(path, kind, 'no_encryption')
   }
   const data = await safeStorage.encryptStringAsync(text)
   await fs.mkdir(dirname(path), { recursive: true })

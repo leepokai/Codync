@@ -23,8 +23,9 @@ failed=()
 
 # --- Codync Screen first, on its own ---
 # It and the iPhone app are Xcode builds of one project into one build/dd, which takes one build at a time (the second
-# fails: "database is locked"), and the iPhone's xcodegen rewrites that project. This Mac's app needs Codync Screen and it
-# takes seconds, so it goes first; the iPhone app then builds beside everything else.
+# fails: "database is locked", or a package the first is still fetching), and the iPhone's xcodegen rewrites that
+# project. This Mac's app needs Codync Screen and it takes seconds, so it goes first; the iPhone app then builds beside
+# everything else.
 screen_ok=1
 node apps/desktop/tools/native-screen.mjs dev || screen_ok=""
 

@@ -142,6 +142,7 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
         }],
         services: Vec::new(),
     };
+    f.hub.run_built_in_schedules();
     f.hub.update_usage(|usage| *usage = used(40.0));
     assert!(!check_in_waits(&f.hub, &routine, &lead, &scheduled));
     f.hub.update_usage(|usage| *usage = used(90.0));
@@ -151,6 +152,18 @@ async fn check_ins_wait_while_the_plan_is_nearly_used_up() {
     assert!(check_in_waits(&f.hub, &routine, &lead, &scheduled));
     assert!(!check_in_waits(&f.hub, &routine, &lead, &test), "a test run the user asked for still runs");
     assert!(!check_in_waits(&f.hub, "another", &lead, &scheduled), "the user's own routines still run");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_tests_host_checks_in_only_when_asked() {
+    let f = Fixture::new();
+    let lead = make(&f.hub, f.cfg(NAME)).unwrap();
+    let routine = f.hub.routines.list(&lead)["routines"][0]["id"].as_str().unwrap().to_owned();
+    let (scheduled, test) = (json!({"source": "schedule"}), json!({"source": "test"}));
+    assert!(check_in_waits(&f.hub, &routine, &lead, &scheduled));
+    assert!(!check_in_waits(&f.hub, &routine, &lead, &test), "a run someone asked for");
+    assert!(!check_in_waits(&f.hub, "another", &lead, &scheduled), "a routine someone made");
     f.shutdown().await;
 }
 

@@ -113,6 +113,12 @@ impl Host {
         self.restart_on(between, None).await;
     }
 
+    /// [`Self::restart`] with `env` on top of what it started with.
+    pub async fn restart_with(&mut self, env: &[(&str, &OsStr)]) {
+        self.env.extend(env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+        self.restart(|_| {}).await;
+    }
+
     /// [`Self::restart`] on the same port, as an installed host comes back: what a kept agent's Codync servers
     /// (`codync-host mcp … --port`) call still reaches it. Only where that matters: another test may take the port.
     pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&std::path::Path)) {

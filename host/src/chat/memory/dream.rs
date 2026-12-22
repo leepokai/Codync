@@ -21,6 +21,8 @@ pub const BATCH: u32 = 15;
 const MESSAGE_CHARS: usize = 4_000;
 /// How often an idle bot checks whether its daily time review is due.
 const REVIEW_CHECK: Duration = Duration::from_hours(1);
+/// How long a bot stays quiet before a run where the host's clock starts none: longer than any host runs.
+const NEVER: Duration = Duration::from_hours(24 * 365);
 
 /// How often a bot dreams: its own settings, else the defaults.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,23 +156,25 @@ fn bookmark(store: &Store, bot: &str) -> i64 {
 /// Starts the bot's dreamer. It runs once the bot has been quiet for its [`Pace`]'s idle time after the user's
 /// turns, or right away when a batch of them is waiting, once a day for the time review, and when a MEMORY.md it
 /// sees changed since the last run put it in order (one a run changed but left nearly full or with lines under no heading, until a run changes nothing). A run that failed for want of a sign-in
-/// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. It also
+/// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. On a test's
+/// host ([`Hub::built_in_schedules`]) time alone starts none: only a batch or a [`DreamEvent::Flush`] does. It also
 /// names an unnamed bot. It stops when the bot actor drops the sender; what it hasn't read waits for the next one.
 pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<DreamEvent> {
     let (tx, mut rx) = mpsc::unbounded_channel::<DreamEvent>();
     tokio::spawn(async move {
         let mut pace = Pace::read(&hub.store, &bot_id);
         let mut waiting = waiting(&hub.store, &bot_id, pace);
-        let idle = tokio::time::sleep(pace.idle);
+        let by_clock = hub.built_in_schedules();
+        let quiet_until = |pace: Pace, retry_at: Option<Instant>| {
+            let after = Instant::now() + if by_clock { pace.idle } else { NEVER };
+            retry_at.map_or(after, |at| at.max(after))
+        };
+        let idle = tokio::time::sleep_until(quiet_until(pace, None));
         tokio::pin!(idle);
         let mut failures = failure(&hub.store, &bot_id).map_or(0, |f| f.failures);
         let mut retry_at: Option<Instant> = None;
         // Failed for want of a sign-in or an installed agent: no run until a turn shows the agent works.
         let mut parked = false;
-        let quiet_until = |pace: Pace, retry_at: Option<Instant>| {
-            let after = Instant::now() + pace.idle;
-            retry_at.map_or(after, |at| at.max(after))
-        };
         loop {
             let due = !parked
                 && dreams(&hub.store, &bot_id)
@@ -201,7 +205,7 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                     }
                 },
                 () = &mut idle, if due => true,
-                () = tokio::time::sleep(REVIEW_CHECK), if !due => false,
+                () = tokio::time::sleep(REVIEW_CHECK), if by_clock && !due => false,
             };
             if !run {
                 continue;
@@ -605,6 +609,7 @@ mod tests {
     use super::{dated, messages};
     use crate::store::{Entry, EntryKind};
     use serde_json::json;
+    use std::time::Duration;
 
     fn entry(kind: EntryKind, data: serde_json::Value) -> Entry {
         Entry {
@@ -720,7 +725,6 @@ mod tests {
     #[test]
     fn a_bot_sets_its_own_pace_within_bounds() {
         use super::Pace;
-        use std::time::Duration;
         let default = Pace::of(None);
         assert_eq!((default.idle, default.batch, default.read_limit()), (Duration::from_mins(20), 15, 45));
         let mut cfg: crate::store::BotConfig =
@@ -808,6 +812,29 @@ mod tests {
         assert!(dated("Dentist on Oct 21"));
         assert!(!dated("Prompt is too long: Provided 10,389 tokens"));
         assert!(!dated("Has 2 cats"));
+    }
+
+    /// The run of a bot gone quiet comes from the host's own clock, which a test's host leaves off. What was said is too
+    /// small to learn from, so a run only moves the bookmark past it and starts no agent.
+    #[tokio::test(start_paused = true)]
+    async fn a_quiet_bot_dreams_by_itself_unless_its_host_is_a_tests() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        for tests_host in [false, true] {
+            let hub = hub();
+            if !tests_host {
+                hub.run_built_in_schedules();
+            }
+            hub.store.save_bot(&bot("b", "Ann", "/work")).expect("saved");
+            let said = hub.add_entry(&crate::store::Lane::main("b"), EntryKind::User, 1, &json!({"text": "ok"}));
+            let said = said.expect("said").seq;
+            let dreamer = super::spawn_dreamer(hub.clone(), "b".into());
+            tokio::time::sleep(Duration::from_hours(48)).await;
+            assert_eq!(super::bookmark(&hub.store, "b"), if tests_host { 0 } else { said });
+            // A new session asks for one, wherever it is.
+            assert!(dreamer.send(super::DreamEvent::Flush).is_ok());
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert_eq!(super::bookmark(&hub.store, "b"), said);
+        }
     }
 
     /// While the bot's agent rests at its usage limit (a turn found it there), a run waits instead of trying the agent,

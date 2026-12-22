@@ -58,8 +58,12 @@ impl Actor {
     /// to fold, and the cache about to expire or gone, with *Compact while idle* on and not already tried on these
     /// inputs. When it holds, the rebase goes first in the queue (a `Message`'s turn waits behind it) and the attempt
     /// is recorded before it starts; when only the bot's work holds it, `rebase` says so once. A rollover that is due
-    /// goes first: its new session is rendered fresh. Whether it queued one.
+    /// goes first: its new session is rendered fresh. Nobody asked for one that comes with time alone (`IdleTick`,
+    /// `Wake`), so a test's host starts none (`Hub::built_in_schedules`). Whether it queued one.
     pub(super) async fn check_rebase(&mut self, cause: RebaseCause) -> bool {
+        if matches!(cause, RebaseCause::IdleTick | RebaseCause::Wake) && !self.hub.built_in_schedules() {
+            return false;
+        }
         let Some(sid) = self.session_id.clone().filter(|_| self.rebases()) else { return false };
         if !self.can_rebase() || self.compacting.is_some() || self.queue.iter().any(|q| matches!(q, Queued::Rebase(_)))
         {

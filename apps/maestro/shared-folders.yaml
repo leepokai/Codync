@@ -4,9 +4,8 @@
 # docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there, with PROJECT_DIR, a git repository, as
 # its project:
 #   project=$(mktemp -d) && git -C "$project" init -q
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags bot-settings \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$project" apps/maestro
+#   node tools/maestro-run.mjs --flows shared-folders.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/instructions_agent.py" -e PROJECT_DIR="$project" -e ADD_DIR="$project"
 appId: com.pokai.Codync.ios.dev
 tags:
   - bot-settings

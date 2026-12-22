@@ -1,7 +1,6 @@
 # A / after a space mid-text lists only the bot's skills, and a tap puts `/<skill id> ` in place of it. Run it like
 # `side-question` (a signed-in, paired phone and a worktree's sandbox; the flow makes its own bot and skill there):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows skill-mid-text.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - composer

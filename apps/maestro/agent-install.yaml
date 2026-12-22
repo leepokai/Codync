@@ -4,7 +4,7 @@
 # npm can't install globally (no global folder to write to; CI's host, tools/ci-e2e-host.sh, runs so), so the install
 # fails at once and nothing is installed:
 #   npm_config_prefix=/nonexistent/codync-e2e npm run dev -- --cdp
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags agent-install apps/maestro
+#   node tools/maestro-run.mjs --flows agent-install.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - agent-install

@@ -3,9 +3,8 @@
 # thread, the answer there links back to the named bot, and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
 # card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows thread-sources.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-sources

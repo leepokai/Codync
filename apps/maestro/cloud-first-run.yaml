@@ -6,7 +6,8 @@
 # phone signed in with `npm run phone-account` to an account with no computer and pointed at that cloud (as
 # cloud-key.yaml says), and INSTABOX_KEY, a key its InstaBox takes. Each run makes a cloud computer: run the phones one
 # after another, or on accounts of their own, and apart from `smoke`, whose welcome flow clears the sign-in:
-#   SIMCTL_CHILD_CODYNC_CLOUD_URL=<url> maestro --device <udid> test --include-tags cloud-first-run -e INSTABOX_KEY=<key> apps/maestro
+#   SIMCTL_CHILD_CODYNC_CLOUD_URL=<url> INSTABOX_KEY=<key> node tools/maestro-run.mjs --flows cloud-first-run.yaml --phones ios
+# maestro-run: -e INSTABOX_KEY=<key>
 # maestro-run: not in CI: creates a real cloud computer with a provider key.
 appId: com.pokai.Codync.ios.dev
 tags:

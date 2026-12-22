@@ -1,9 +1,8 @@
 # A subagent's steps on the phones: in Full conversation each subagent's calls sit indented under the call that launched
 # it, which reads its kind, tokens and time ("general-purpose · 42.3k tokens · 6 s"), or "in background". The phone must
 # already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags subagents \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e SUBAGENT_AGENT="$PWD/host/tests/fixtures/subagent_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows subagent-steps.yaml
+# maestro-run: -e SUBAGENT_AGENT="$PWD/host/tests/fixtures/subagent_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - subagents

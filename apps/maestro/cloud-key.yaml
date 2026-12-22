@@ -12,7 +12,8 @@
 # another, or on accounts of their own.
 # Run it apart from `smoke`, whose welcome flow clears the sign-in.
 # One flow for iPhone and Android (docs/guides/test-stack.md):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags codync-cloud -e BOAT_KEY=<key> apps/maestro
+#   BOAT_KEY=<key> node tools/maestro-run.mjs --flows cloud-key.yaml
+# maestro-run: -e BOAT_KEY=<key>
 # maestro-run: not in CI: needs a real provider key.
 appId: com.pokai.Codync.ios.dev
 tags:

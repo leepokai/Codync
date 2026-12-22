@@ -6,9 +6,8 @@
 # undoes the pairing, and from `voice-server`, which needs the computer without an OpenAI key (the server's run is its
 # own):
 #   node tools/maestro-run.mjs --flows dictation-send.yaml
-#   (by hand: node apps/maestro/dictation-send-server.mjs <sandbox port> "$(cat ~/.codync-dev-<sandbox name>/token)" &
-#    then maestro … --include-tags dictation -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py" apps/maestro)
 # maestro-run: setup dictation-send-server.mjs
+# maestro-run: -e ECHO_AGENT="$PWD/host/tests/fixtures/mode_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - dictation

@@ -2,9 +2,8 @@
 # Backspace takes it out whole, and a message naming one later in the text goes as plain `/<id>` text; typed in full at
 # the start, the agent's skill is a chip too (Backspace takes it whole) and goes as typed
 # (docs/features/marketplace.md, "Commands"). Run it like skill-mid-text.yaml, with the stand-in agent's full path:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags composer \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/commands_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows agent-skill-mid-text.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/commands_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - composer

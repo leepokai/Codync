@@ -4,9 +4,8 @@
 # its URL, so the flow checks there that only the web one is. The phone must already be signed in and paired with the
 # host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), so run it apart from `welcome`; the flow makes
 # its own bot there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags markdown \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FILE_LINK_AGENT="$PWD/host/tests/fixtures/file_link_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows markdown-link.yaml
+# maestro-run: -e FILE_LINK_AGENT="$PWD/host/tests/fixtures/file_link_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - markdown

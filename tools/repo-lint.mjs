@@ -43,6 +43,12 @@ export const CHECKS = [
     message: 'A Maestro flow never waits for a notice that shows for a moment ("Copied" lasts 1.5 s, less than one screen read on a busy CI phone): check what the action did instead, such as pasting what was copied (docs/guides/test-stack.md#flaky-specs).',
   },
   {
+    name: 'maestro-by-hand',
+    pattern: '^#.*[^[:alnum:]./-]maestro (--[a-z]|test |…)',
+    paths: ['apps/maestro/*.yaml'],
+    message: 'A flow\'s header starts it with `node tools/maestro-run.mjs --flows <file>.yaml`, never with `maestro` itself: that one is another version, waits for nobody and shares its ports and home folder with the runs beside it (docs/guides/test-stack.md#several-runs-at-once). What the flow needs goes on a `# maestro-run:` line, such as `# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`.',
+  },
+  {
     name: 'maestro-short-wait',
     run: (src) => maestroShortWaits(src),
     message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,

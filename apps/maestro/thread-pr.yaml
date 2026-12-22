@@ -3,9 +3,8 @@
 # alone; its label names the number and state), as its row on Threads does, and a tap opens it in the browser. The phone must already be
 # signed in and paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes), whose computer
 # has `gh` signed in; the flow makes its own bot there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-pr \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows thread-pr.yaml
+# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - thread-pr

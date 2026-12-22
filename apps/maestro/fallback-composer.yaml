@@ -1,9 +1,8 @@
 # The model chip in a bot's message box while it runs on a fallback: it shows that agent, its panel opens on a status row
 # saying why with Switch back, shows the bot's own Permissions read-only, and a model picked there becomes the bot's own (`setChatModel`), the
 # agent it ran on first among its fallbacks. Run it as `fallback-banner` is (same bot, same `-e`):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags fallbacks \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows fallback-composer.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - fallbacks

@@ -2,9 +2,8 @@
 # its Kimi Code signed out, Codex carrying on. Both phones, already paired to the host, showing Simplified Chinese: the
 # iPhone from its system language in the launch argument below, Android from its launch intent's `appLanguage` extra
 # (both for that launch only):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags language \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
-#     -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py" apps/maestro
+#   node tools/maestro-run.mjs --flows fallback-banner-language.yaml
+# maestro-run: -e FIXTURE_AGENT="$PWD/host/tests/fixtures/relay_agent.py"
 appId: com.pokai.Codync.ios.dev
 tags:
   - language

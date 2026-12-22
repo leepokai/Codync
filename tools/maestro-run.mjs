@@ -18,8 +18,8 @@
 // - Each phone gets a Maestro process of its own, with its own port, home folder (sessions, driver files) and output
 //   folder in ~/.maestro/tests, so phones side by side share nothing. It is the Maestro tools/maestro.json names.
 // - Every flow gets the sandbox's HOST_PORT and HOST_TOKEN, and the stand-in agents its header names
-//   (`-e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every flow of a
-//   run, so flows naming the same variable for different scripts (FIXTURE_AGENT) go in runs of their own.
+//   (`# maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"`): one Maestro `-e` holds one value for every
+//   flow of a run, so flows naming the same variable for different scripts (FIXTURE_AGENT) go in runs of their own.
 // - Flows that clear the app's state (`clearState: true`: welcome, continue-without-account, sign-in-cancel, …) sign the
 //   phone out and unpair it, which every other flow needs: they run last, in a run of their own.
 // - Flows whose header says `# maestro-run: alone` (they read state of the host's that the other phone's flows change,

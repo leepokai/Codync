@@ -177,6 +177,12 @@ try {
     '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
   ].join('\n'))
   check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)
+  for (const byHand of ['maestro --device "<udid>" test --include-tags tasks apps/maestro', 'X=1 maestro test apps/maestro']) {
+    write('apps/maestro/a.yaml', `# Runs it:\n#   ${byHand}\nappId: x\n`)
+    check(names().includes('maestro-by-hand'), `flags a header with ${byHand}: ${names()}`)
+  }
+  write('apps/maestro/a.yaml', '# Runs it:\n#   node tools/maestro-run.mjs --flows a.yaml --phones ios\n# maestro-run: alone. It tests what it says.\nappId: x\n')
+  check(!names().includes('maestro-by-hand'), `lets the runner's command pass: ${names()}`)
   rmSync(join(repo, 'apps/maestro/a.yaml'))
   // A tool test's git with the caller's GIT_* variables (a hook's point at the real repository), or an identity written
   // into a git config, fails; a cleared environment and a per-command identity pass.

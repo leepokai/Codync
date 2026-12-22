@@ -1,8 +1,7 @@
 # The model panel of an agent with models of two providers (#1092, #734): each provider's name heads its models, and the
 # chip says the provider where another one has a model of the same name. The phone must already be signed in and paired
 # with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes); the flow makes its own bot there:
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags model-chip \
-#     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" apps/maestro
+#   node tools/maestro-run.mjs --flows model-providers.yaml
 appId: com.pokai.Codync.ios.dev
 tags:
   - model-chip

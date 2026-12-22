@@ -1252,6 +1252,21 @@ mod tests {
     }
 
     #[test]
+    fn a_loop_and_a_catch_run_with_the_names_they_make() {
+        let applied = saved(
+            r#"
+  const replies = [];
+  for (const word of ["x", "y"]) { replies.push(await agent("b", word)); }
+  for (let i = 0; i < replies.length; i++) { await agent("c", i + " " + replies[i]); }
+  try { JSON.parse("{"); } catch (e) { await output({ target: "notify", text: e.name }); }"#,
+        );
+        assert_eq!(
+            scripted(&applied.script, ""),
+            ["b: x", "b: y", "c: 0 from b", "c: 1 from b", "notify: SyntaxError"]
+        );
+    }
+
+    #[test]
     fn the_script_of_a_canvas_makes_the_calls_the_canvas_makes() {
         for written in DRAWN.into_iter().chain(NOT_DRAWN) {
             let canvas = canvas(written);

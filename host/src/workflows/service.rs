@@ -532,6 +532,7 @@ mod tests {
             let save = |base, script: &str| hub.workflows.save_script(hub, id, base, Some(script), None);
             assert!(hub.workflows.create(hub, "secret", None, Some(&too_long), None, None).is_err());
             assert!(save(1, "secret").is_err());
+            assert!(save(1, &body("secret();")).is_err());
             save(1, &dynamic).unwrap();
             // Off the canvas already: there is nothing more to lose.
             save(2, &format!("{dynamic}\n")).unwrap();
@@ -540,7 +541,7 @@ mod tests {
         });
         let failed = sent.iter().filter(|e| e["event"] == "workflow_script_save_failed");
         let problems: Vec<_> = failed.map(|e| e["properties"]["problem"].as_str().unwrap_or("")).collect();
-        assert_eq!(problems, ["limit", "other", "condition_left_canvas", "left_canvas"]);
+        assert_eq!(problems, ["limit", "other", "unavailable", "condition_left_canvas", "left_canvas"]);
         assert!(!format!("{sent:?}").contains("secret"), "{sent:?}");
     }
 

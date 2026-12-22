@@ -150,7 +150,7 @@ A value returned to the host is walked in JavaScript to a depth of 32 (`SCRIPT_J
 
 ### Parsing is not the sandbox
 
-`check` rejects source whose bracket depth outside strings and comments is above 64 (`SCRIPT_PARSE_DEPTH`), then parses on an 8 MiB thread. The static walk visits `for`, `for...in`, `for...of`, `try` and `switch` bodies, so `eval` inside them is rejected at save. That walk is a filter. The limits above are the sandbox. A script that passes the walk can still be stopped by the loop limit, the wall clock or the memory cap.
+`check` rejects source whose bracket depth outside strings and comments is above 64 (`SCRIPT_PARSE_DEPTH`), then parses on an 8 MiB thread. The static walk visits `for`, `for...in`, `for...of`, `try` and `switch` bodies, so `eval` inside them is rejected at save. A script can use the names it makes itself: what it declares (destructured or not), a loop's variable, a function's parameters and what `catch` caught. That walk is a filter. The limits above are the sandbox. A script that passes the walk can still be stopped by the loop limit, the wall clock or the memory cap.
 
 ### How a bot changes one
 

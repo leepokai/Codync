@@ -866,6 +866,36 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_script_can_use_the_names_it_makes() {
+        for statements in [
+            r#"for (const word of ["x"]) { await agent("a", word); }"#,
+            r#"for (const [at, word] of ["x"].entries()) { await agent("a", at + word); }"#,
+            r#"for (const key in { x: 1 }) { await agent("a", key); }"#,
+            r#"for (let i = 0, end = i + 2; i < end; i++) { await agent("a", String(i)); }"#,
+            r#"for (var i = 0; i < 2; i++) { await agent("a", String(i)); } await agent("a", String(i));"#,
+            r#"try { await agent("a", "Go."); } catch (e) { await agent("a", e.message); }"#,
+            r#"const { title, by: [first] } = JSON.parse(args.input); await agent("a", title + first);"#,
+            r#"await Promise.all([{ word: "x" }].map(({ word }) => agent("a", word)));"#,
+        ] {
+            assert_eq!(saved(statements).source, "script", "{statements}");
+        }
+    }
+
+    #[test]
+    fn a_loop_does_not_let_a_script_use_what_it_does_not_have() {
+        let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
+        for (statements, name) in [
+            (r#"for (const word of ["x"]) { await agent("a", words); }"#, "words"),
+            (r#"for (word of ["x"]) { await agent("a", word); }"#, "word"),
+            (r#"for (const Date of ["x"]) { await agent("a", Date); }"#, "Date"),
+            (r#"try { await agent("a", "Go."); } catch { await agent("a", e.message); }"#, "e"),
+        ] {
+            let err = prepare(&body(statements), &graph, "", &|_| BotState::Ok).err().map(|e| e.to_string());
+            assert_eq!(err, Some(format!("This script uses \"{name}\", which isn't available")), "{statements}");
+        }
+    }
+
+    #[test]
     fn a_deeply_nested_script_is_rejected() {
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let inner = format!("{}1{}", "[".repeat(80), "]".repeat(80));

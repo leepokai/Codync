@@ -1,18 +1,20 @@
 //! Parse a workflow script with boa and decide whether it is still a canvas.
 
 use super::draw::{self, Step};
-use crate::workflows::graph::BotState;
+use crate::workflows::graph::{BotState, Problem};
 use crate::workflows::limits::{
     MAX_DESCRIPTION, MAX_PHASE_TITLE, MAX_PHASES, MAX_SCRIPT_BYTES, MAX_TITLE, SCRIPT_PARSE_DEPTH,
 };
 use anyhow::{Result, bail};
-use boa_ast::declaration::{Binding, Declaration, ExportDeclaration, LexicalDeclaration};
+use boa_ast::declaration::{Binding, Declaration, ExportDeclaration, LexicalDeclaration, VariableList};
 use boa_ast::expression::access::{PropertyAccess, PropertyAccessField};
 use boa_ast::expression::literal::{Literal, ObjectLiteral, PropertyDefinition};
 use boa_ast::expression::{Call, Expression, Identifier};
 use boa_ast::function::FormalParameterList;
+use boa_ast::operations::bound_names;
 use boa_ast::property::PropertyName;
 use boa_ast::statement::Statement;
+use boa_ast::statement::iteration::{ForLoop, ForLoopInitializer, IterableLoopInitializer};
 use boa_ast::{ModuleItem, StatementListItem};
 use boa_interner::{Interner, Sym};
 use boa_parser::{Parser, Source};
@@ -210,6 +212,11 @@ fn brackets_fit(script: &str) -> bool {
     true
 }
 
+/// What a script uses without having it.
+fn unavailable(name: &str) -> anyhow::Error {
+    Problem { kind: "unavailable", message: format!("This script uses \"{name}\", which isn't available") }.into()
+}
+
 struct Forbid<'a> {
     interner: &'a Interner,
     declared: HashSet<String>,
@@ -222,7 +229,7 @@ impl Forbid<'_> {
     fn module(&mut self, module: &boa_ast::Module) -> Result<()> {
         for item in module.items().items() {
             match item {
-                ModuleItem::ImportDeclaration(_) => bail!("This script uses \"import\", which isn't available"),
+                ModuleItem::ImportDeclaration(_) => return Err(unavailable("import")),
                 ModuleItem::ExportDeclaration(export) => self.export(export)?,
                 ModuleItem::StatementListItem(_) => bail!("This script couldn't be read"),
             }
@@ -244,7 +251,7 @@ impl Forbid<'_> {
                 self.params(fun.parameters())?;
                 self.items(fun.body().statements())
             }
-            _ => bail!("This script uses \"export\", which isn't available"),
+            _ => Err(unavailable("export")),
         }
     }
 
@@ -277,21 +284,41 @@ impl Forbid<'_> {
         for item in items {
             match item {
                 StatementListItem::Statement(statement) => self.stmt(statement)?,
-                StatementListItem::Declaration(Declaration::Lexical(lex)) => {
-                    let list = lex.variable_list();
-                    for var in list.as_ref() {
-                        if let Some(init) = var.init() {
-                            self.expr(init)?;
-                        }
-                        if let Binding::Identifier(id) = var.binding() {
-                            self.declared.insert(self.text(id.sym()));
-                        }
-                    }
-                }
-                StatementListItem::Declaration(_) => bail!("This script uses \"Function\", which isn't available"),
+                StatementListItem::Declaration(Declaration::Lexical(lex)) => self.variables(lex.variable_list())?,
+                StatementListItem::Declaration(_) => return Err(unavailable("Function")),
             }
         }
         Ok(())
+    }
+
+    fn variables(&mut self, list: &VariableList) -> Result<()> {
+        for var in list.as_ref() {
+            if let Some(init) = var.init() {
+                self.expr(init)?;
+            }
+            self.declare(bound_names(var));
+        }
+        Ok(())
+    }
+
+    /// The code after a declaration can use the names it makes.
+    fn declare(&mut self, names: Vec<Identifier>) {
+        for name in names {
+            self.declared.insert(self.text(name.sym()));
+        }
+    }
+
+    /// The variable of a `for...of` or `for...in`, when the loop makes it itself.
+    fn loop_variable(&mut self, initializer: &IterableLoopInitializer) {
+        match initializer {
+            IterableLoopInitializer::Var(var) => self.declare(bound_names(var)),
+            IterableLoopInitializer::Let(name) | IterableLoopInitializer::Const(name) => {
+                self.declare(bound_names(name));
+            }
+            IterableLoopInitializer::Identifier(_)
+            | IterableLoopInitializer::Access(_)
+            | IterableLoopInitializer::Pattern(_) => {}
+        }
     }
 
     fn stmt(&mut self, statement: &Statement) -> Result<()> {
@@ -316,15 +343,18 @@ impl Forbid<'_> {
             Statement::ForLoop(loop_) => self.for_loop(loop_),
             Statement::ForInLoop(loop_) => {
                 self.expr(loop_.target())?;
+                self.loop_variable(loop_.initializer());
                 self.stmt(loop_.body())
             }
             Statement::ForOfLoop(loop_) => {
                 self.expr(loop_.iterable())?;
+                self.loop_variable(loop_.initializer());
                 self.stmt(loop_.body())
             }
             Statement::Try(node) => {
                 self.items(node.block().statement_list().statements())?;
                 if let Some(catch) = node.catch() {
+                    self.declare(catch.parameter().map(bound_names).unwrap_or_default());
                     self.items(catch.block().statement_list().statements())?;
                 }
                 if let Some(finally) = node.finally() {
@@ -349,25 +379,12 @@ impl Forbid<'_> {
         }
     }
 
-    fn for_loop(&mut self, loop_: &boa_ast::statement::iteration::ForLoop) -> Result<()> {
-        if let Some(init) = loop_.init() {
-            match init {
-                boa_ast::statement::iteration::ForLoopInitializer::Expression(expr) => self.expr(expr)?,
-                boa_ast::statement::iteration::ForLoopInitializer::Var(var) => {
-                    for item in var.0.as_ref() {
-                        if let Some(init) = item.init() {
-                            self.expr(init)?;
-                        }
-                    }
-                }
-                boa_ast::statement::iteration::ForLoopInitializer::Lexical(lex) => {
-                    for item in lex.declaration().variable_list().as_ref() {
-                        if let Some(init) = item.init() {
-                            self.expr(init)?;
-                        }
-                    }
-                }
-            }
+    fn for_loop(&mut self, loop_: &ForLoop) -> Result<()> {
+        match loop_.init() {
+            Some(ForLoopInitializer::Expression(expr)) => self.expr(expr)?,
+            Some(ForLoopInitializer::Var(var)) => self.variables(&var.0)?,
+            Some(ForLoopInitializer::Lexical(lex)) => self.variables(lex.declaration().variable_list())?,
+            None => {}
         }
         if let Some(condition) = loop_.condition() {
             self.expr(condition)?;
@@ -382,14 +399,7 @@ impl Forbid<'_> {
     /// and memory limits on the script process are.
     fn walk_stmt_loose(&mut self, statement: &Statement) -> Result<()> {
         match statement {
-            Statement::Var(var) => {
-                for item in var.0.as_ref() {
-                    if let Some(init) = item.init() {
-                        self.expr(init)?;
-                    }
-                }
-                Ok(())
-            }
+            Statement::Var(var) => self.variables(&var.0),
             Statement::Throw(throw) => self.expr(throw.target()),
             Statement::WhileLoop(loop_) => {
                 self.expr(loop_.condition())?;
@@ -406,7 +416,7 @@ impl Forbid<'_> {
     fn expr(&mut self, expr: &Expression) -> Result<()> {
         match expr {
             Expression::Identifier(id) => self.ident(*id),
-            Expression::RegExpLiteral(_) => bail!("This script uses \"RegExp\", which isn't available"),
+            Expression::RegExpLiteral(_) => Err(unavailable("RegExp")),
             Expression::ArrayLiteral(array) => {
                 for item in array.as_ref().iter().flatten() {
                     self.expr(item)?;
@@ -447,18 +457,14 @@ impl Forbid<'_> {
                 Ok(())
             }
             Expression::Parenthesized(inner) => self.expr(inner.expression()),
-            Expression::This => bail!("This script uses \"globalThis\", which isn't available"),
+            Expression::This => Err(unavailable("globalThis")),
             _ => Ok(()),
         }
     }
 
     fn fn_body(&mut self, params: &FormalParameterList, body: &[StatementListItem]) -> Result<()> {
         let saved = self.declared.clone();
-        for param in params.as_ref() {
-            if let Binding::Identifier(id) = param.variable().binding() {
-                self.declared.insert(self.text(id.sym()));
-            }
-        }
+        self.declare(bound_names(params));
         self.items(body)?;
         self.declared = saved;
         Ok(())
@@ -482,7 +488,7 @@ impl Forbid<'_> {
             && self.text(id.sym()) == "Math"
             && self.text(*field) == "random"
         {
-            bail!("This script uses \"Math.random\", which isn't available");
+            return Err(unavailable("Math.random"));
         }
         Ok(())
     }
@@ -499,7 +505,7 @@ impl Forbid<'_> {
                 self.agents.push((bot, schema));
             }
             if name == "workflow" || name == "budget" {
-                bail!("This script uses \"{name}\", which isn't available");
+                return Err(unavailable(&name));
             }
         }
         self.expr(call.function())?;
@@ -512,12 +518,12 @@ impl Forbid<'_> {
     fn ident(&mut self, id: Identifier) -> Result<()> {
         let name = self.text(id.sym());
         if FORBIDDEN.contains(&name.as_str()) || name == "workflow" || name == "budget" {
-            bail!("This script uses \"{name}\", which isn't available");
+            return Err(unavailable(&name));
         }
         if self.declared.contains(&name) || ALLOWED.contains(&name.as_str()) {
             return Ok(());
         }
-        bail!("This script uses \"{name}\", which isn't available");
+        Err(unavailable(&name))
     }
 
     fn text(&self, sym: Sym) -> String {

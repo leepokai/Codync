@@ -73,7 +73,7 @@ async fn bound(
             let base = args["baseRevision"].as_i64().context("`baseRevision` is required")?;
             // Everything is checked before the card: the user is never asked for a save that then fails.
             let title = args["title"].as_str().unwrap_or("Workflow");
-            let triggers = asked_triggers(hub, args)?.as_ref().map(triggers_line).unwrap_or_default();
+            let triggers = asked_triggers(hub, args)?.unwrap_or_default();
             confirm(
                 hub,
                 thread,
@@ -150,7 +150,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
             if let Some(id) = args["id"].as_str() {
                 require_owner(hub, bot, id)?;
                 let base = args["baseRevision"].as_i64().context("`baseRevision` is required")?;
-                let triggers = asked_triggers(hub, args)?.as_ref().map(triggers_line).unwrap_or_default();
+                let triggers = asked_triggers(hub, args)?.unwrap_or_default();
                 confirm(
                     hub,
                     bot,
@@ -165,7 +165,7 @@ async fn owned(workflows: &Workflows, hub: &Arc<Hub>, bot: &str, name: &str, arg
                 )
                 .await
             } else {
-                let triggers = triggers_line(&asked_triggers(hub, args)?.unwrap_or_else(default_graph));
+                let triggers = asked_triggers(hub, args)?.unwrap_or_else(|| triggers_line(&default_graph()));
                 confirm(
                     hub,
                     bot,
@@ -278,9 +278,11 @@ fn required<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
     args[key].as_str().filter(|s| !s.is_empty()).with_context(|| format!("`{key}` is required"))
 }
 
-/// The triggers of a save the user isn't asked for yet. Refusing them counts as refusing the save does.
-fn asked_triggers(hub: &Hub, args: &Value) -> Result<Option<Graph>> {
-    triggers_of(args).inspect_err(|error| count_refusal(hub, args["script"].as_str(), error))
+/// What the card says of the triggers of a save the user isn't asked for yet. Refusing them counts as refusing the save
+/// does.
+fn asked_triggers(hub: &Hub, args: &Value) -> Result<Option<String>> {
+    let given = triggers_of(args).inspect_err(|error| count_refusal(hub, args["script"].as_str(), error))?;
+    Ok(given.as_ref().map(triggers_line))
 }
 
 /// The triggers a save gives the workflow, checked as the save checks them.
@@ -409,10 +411,9 @@ mod tests {
             "workflow": id});
         bot(&hub, thread);
         for caller in ["dev", "thread-1"] {
-            let args = json!({"id": id, "baseRevision": 1, "script": news()});
+            let mut args = json!({"id": id, "baseRevision": 1, "script": news()});
             let (detail, _) = asked(&hub, caller, args.clone()).await;
             assert!(!detail.contains("Triggers:"), "{detail}");
-            let mut args = args;
             args["triggers"] = json!([daily()]);
             let (detail, _) = asked(&hub, caller, args).await;
             assert!(detail.contains("Triggers: Every day at 09:00 · UTC\n"), "{detail}");

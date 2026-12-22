@@ -1148,10 +1148,9 @@ pub fn start_script(
 #[cfg(test)]
 mod tests {
     use super::{Call, interpret, rewrite, run_open, script_request};
-    use crate::workflows::graph::{BotState, validate};
     use crate::workflows::model::NodeKind;
-    use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, body, canvas};
-    use crate::workflows::script::{generate, prepare};
+    use crate::workflows::script::generate;
+    use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, canvas, saved, saved_over};
     use crate::workflows::walk::tests::calls;
     use std::collections::HashMap;
 
@@ -1231,13 +1230,10 @@ mod tests {
   }
   await output({ target: "notify", text: r });"#,
         ] {
-            let script = body(statements);
-            let blank = crate::workflows::model::default_graph();
-            let applied = prepare(&script, &blank, "", &|_| BotState::Ok).unwrap();
-            validate(&applied.graph, &|_| BotState::Ok).unwrap();
-            assert_eq!(applied.source, "graph", "{script}");
+            let applied = saved(statements);
+            assert_eq!(applied.source, "graph", "{statements}");
             for said in ["ship", "hold", ""] {
-                assert_eq!(calls(&applied.graph, said), scripted(&script, said), "{said:?}: {script}");
+                assert_eq!(calls(&applied.graph, said), scripted(&applied.script, said), "{said:?}: {statements}");
             }
         }
     }
@@ -1249,11 +1245,9 @@ mod tests {
             (r#"approval("Send it?")"#, "approval: Send it?"),
             (r#"output({ target: "notify", text: a })"#, "notify: ship"),
         ] {
-            let script = body(&format!(r#"const a = await agent("a", args.input); return {returned};"#));
-            let blank = crate::workflows::model::default_graph();
-            let applied = prepare(&script, &blank, "", &|_| BotState::Ok).unwrap();
-            assert_eq!(applied.source, "script", "{script}");
-            assert_eq!(scripted(&applied.script, "ship"), ["a: go", made], "{script}");
+            let applied = saved(&format!(r#"const a = await agent("a", args.input); return {returned};"#));
+            assert_eq!(applied.source, "script", "{returned}");
+            assert_eq!(scripted(&applied.script, "ship"), ["a: go", made], "{returned}");
         }
     }
 
@@ -1268,7 +1262,7 @@ mod tests {
             for said in ["ship now", "ship", "hold"] {
                 assert_eq!(scripted(&script, said), calls(&canvas, said), "{written}, {said:?}: {script}");
             }
-            let applied = prepare(&script, &canvas, "", &|_| BotState::Ok).unwrap();
+            let applied = saved_over(&script, &canvas);
             assert_eq!(applied.source == "graph", DRAWN.contains(&written), "{written}: {script}");
         }
     }

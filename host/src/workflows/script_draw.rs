@@ -2,9 +2,9 @@
 //! is written.
 
 use super::parse::{string_lit, text};
-use super::{edge, field_map, json_str, node, order_edge, side_edge};
+use super::{edge, field_map, json_str, node, order_edge, side_edge, triggers_only};
 use crate::workflows::graph::loop_edges;
-use crate::workflows::model::{Branch, Edge, Graph, Node, NodeKind, Point, default_graph, field_str, new_id};
+use crate::workflows::model::{Branch, Edge, Graph, NodeKind, Point, default_graph, field_str, new_id};
 use boa_ast::StatementListItem;
 use boa_ast::declaration::{Binding, Declaration, LexicalDeclaration};
 use boa_ast::expression::Expression;
@@ -82,6 +82,11 @@ struct Block {
 }
 
 impl Block {
+    /// The lines that bring `reads` from the step before, when it hands them on.
+    fn handed_on(&self, reads: &[Text]) -> Option<&Text> {
+        self.handed.iter().find(|handed| handed.reads == reads).map(|handed| &handed.lines)
+    }
+
     /// Goes on after both sides of a condition. A name they gave a text holds what each side hands on.
     fn join(&mut self, yes: &Self, no: &Self) {
         (self.after, self.handed) = (After::Sides, Vec::new());
@@ -90,9 +95,8 @@ impl Block {
             if yes_texts == texts && no_texts == texts {
                 continue;
             }
-            let from_yes = yes.handed.iter().find(|handed| handed.reads == *yes_texts);
-            let from_no = no.handed.iter().find(|handed| handed.reads == *no_texts);
-            let lines = from_yes.zip(from_no).map(|(yes, no)| [yes.lines.as_slice(), &no.lines].concat());
+            let ends = yes.handed_on(yes_texts).zip(no.handed_on(no_texts));
+            let lines = ends.map(|(yes, no)| [yes.as_slice(), no].concat());
             *texts = vec![lines.clone().unwrap_or_default()];
             self.handed.extend(lines.map(|lines| Handed { reads: texts.clone(), lines }));
         }
@@ -116,8 +120,7 @@ pub fn steps(body: &[StatementListItem], interner: &Interner, hints: &[String]) 
 
 /// How many of `steps` are calls in the script.
 pub fn calls(steps: &[Step]) -> usize {
-    let called = |kind| matches!(kind, NodeKind::Agent | NodeKind::Approval | NodeKind::Output);
-    steps.iter().filter(|step| called(step.kind)).count()
+    steps.iter().filter(|step| matches!(step.kind, NodeKind::Agent | NodeKind::Approval | NodeKind::Output)).count()
 }
 
 impl Draw<'_> {
@@ -355,8 +358,8 @@ impl Draw<'_> {
         fields: Map<String, Value>,
         reads: Vec<Text>,
     ) -> Option<usize> {
-        let handed = block.handed.iter().find(|handed| handed.reads == reads);
-        let mut inputs = handed.map_or_else(|| reads.concat(), |handed| handed.lines.clone());
+        let handed = block.handed_on(&reads);
+        let mut inputs = handed.cloned().unwrap_or_else(|| reads.concat());
         match block.after {
             // A schedule or a webhook starts only what its trigger leads to.
             After::Start if !inputs.contains(&Input::Args) => inputs.push(Input::Start),
@@ -429,21 +432,19 @@ fn flatten<'e>(sum: &'e Expression, parts: &mut Vec<&'e Expression>) {
 
 /// The canvas of `steps`. One that was on `previous` keeps its id and place.
 pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
-    let mut nodes: Vec<Node> =
-        previous.nodes.iter().filter(|n| n.kind == NodeKind::Trigger || n.kind.is_annotation()).cloned().collect();
+    let Graph { mut nodes, mut edges, strokes } = triggers_only(previous);
     if !nodes.iter().any(|n| n.kind == NodeKind::Trigger) {
         nodes.splice(0..0, default_graph().nodes);
     }
     let triggers: Vec<String> = nodes.iter().filter(|n| n.kind == NodeKind::Trigger).map(|n| n.id.clone()).collect();
     let mut ids: Vec<String> = Vec::new();
-    let mut edges = Vec::new();
-    let mut column = 0.0;
+    let mut x = 80.0;
     for step in steps {
         let old = previous.nodes.iter().find(|n| step.hint.as_ref() == Some(&n.id) && n.kind == step.kind);
         let (id, at) = old.map_or_else(
             || {
-                column += 1.0;
-                (new_id(), Point { x: 480.0 + (column - 1.0) * 400.0, y: 80.0 })
+                x += 400.0;
+                (new_id(), Point { x, y: 80.0 })
             },
             |node| (node.id.clone(), node.at),
         );
@@ -468,5 +469,5 @@ pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
             edges.push(line.clone());
         }
     }
-    Graph { nodes, edges, strokes: previous.strokes.clone() }
+    Graph { nodes, edges, strokes }
 }

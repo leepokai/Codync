@@ -68,15 +68,11 @@ impl Workflows {
         owner: Option<&str>,
     ) -> Result<Value> {
         let _gate = self.gate.locked();
-        let graph = match triggers {
-            Some(triggers) => {
-                let mut graph = graph.unwrap_or_else(default_graph);
-                graph.set_triggers(triggers.nodes);
-                Some(graph)
-            }
-            None => graph,
-        };
-        let id = store::create(&hub.store, title, graph, script, owner)
+        let mut graph = graph.unwrap_or_else(default_graph);
+        if let Some(triggers) = triggers {
+            graph.set_triggers(triggers.nodes);
+        }
+        let id = store::create(&hub.store, title, Some(graph), script, owner)
             .inspect_err(|error| count_refusal(hub, script, error))?;
         self.changed();
         emit(hub, "graph", &id, &json!({}));
@@ -455,8 +451,7 @@ pub(super) fn count_refusal(hub: &Hub, script: Option<&str>, error: &anyhow::Err
 }
 
 fn count_problem(hub: &Hub, problem: &'static str) {
-    let mut props = serde_json::Map::new();
-    props.insert("problem".into(), problem.into());
+    let props = serde_json::Map::from_iter([("problem".to_owned(), problem.into())]);
     crate::analytics::capture(hub, crate::analytics::Event::WorkflowScriptSaveFailed, props);
 }
 

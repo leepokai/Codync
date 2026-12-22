@@ -83,9 +83,9 @@ pub fn current(title: &str, graph: &Graph, stored: &str) -> String {
     };
     // Of the scripts that were drawn, only the host's own had a `let`, for its condition. Others had just the `if`.
     let by_host = stored.contains("\n  let ");
-    let stale = match prepare(stored, graph, stored, &|_| BotState::Ok) {
-        Ok(drawn) if drawn.source == "graph" => {
-            (by_host || !stored.contains("if (")) && given(&drawn.graph) < given(graph)
+    let stale = match parse::check(stored, &|_| BotState::Ok).map(|checked| checked.kind) {
+        Ok(Kind::Static(steps)) => {
+            (by_host || !stored.contains("if (")) && given(&draw::assemble(graph, &steps)) < given(graph)
         }
         _ => by_host,
     };
@@ -610,13 +610,14 @@ pub(super) mod tests {
     }
 
     /// What a save of `script` over `canvas` stores: always a graph the host takes.
-    fn saved_over(script: &str, canvas: &Graph) -> Applied {
+    pub fn saved_over(script: &str, canvas: &Graph) -> Applied {
         let applied = prepare(script, canvas, "", &|_| BotState::Ok).unwrap();
         crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
         applied
     }
 
-    fn saved(statements: &str) -> Applied {
+    /// What a new workflow stores for a script that runs `statements`.
+    pub fn saved(statements: &str) -> Applied {
         saved_over(&body(statements), &crate::workflows::model::default_graph())
     }
 

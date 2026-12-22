@@ -577,6 +577,37 @@ async fn a_session_that_ended_in_the_agent_is_closed_and_loaded_again() {
     host.wait_for(&bot, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["text"] == "still here").await;
 }
 
+/// A kept agent whose state broke while it sat idle (its files gone) refuses every new session: the bot starts it
+/// again once and the message goes through, instead of failing every turn until someone stops the process.
+#[tokio::test]
+async fn a_kept_agent_that_broke_while_idle_starts_again_for_the_next_session() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Broken", "tests/fixtures/broken_idle_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "hello"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    let pongs =
+        |entries: &[Value]| entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["text"] == "pong").count();
+    let failed = |e: &Value| e["data"]["text"].as_str().is_some_and(|t| t.starts_with("The agent failed"));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let entries = loop {
+        let entries = host.entries(&bot).await;
+        if pongs(&entries) == 2 || entries.iter().any(failed) {
+            break entries;
+        }
+        assert!(Instant::now() < deadline, "the second message got no answer: {entries:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(pongs(&entries), 2, "the second message is answered, not failed: {entries:?}");
+    let starts = std::fs::read_to_string(common::folder(&host.home, "Broken").join("starts")).expect("read starts");
+    assert_eq!(starts.lines().count(), 2, "the broken process was started again once");
+}
+
 #[tokio::test]
 async fn reasoning_is_per_bot_and_applies_with_default_and_legacy_models() {
     if common::python_missing() {

@@ -576,13 +576,23 @@ button.bubble-quote:focus-visible {
   flex: none;
 }
 
-.conversation-preview {
-  width: 100%;
-  max-height: 144px;
+/* A long message between bots, folded inside its bubble: its first lines fade out into the bubble's fill, and
+   unfolding grows the bubble to the whole message in one motion. */
+.message-fold {
   overflow: hidden;
+  max-height: max-content;
+  interpolate-size: allow-keywords;
+  transition: max-height var(--layout);
 }
-.conversation-expanded { display: contents; }
-.conversation-expand { color: var(--accent); }
+.message-fold.folded {
+  max-height: 128px;
+  -webkit-mask-image: linear-gradient(to bottom, #000 50%, transparent);
+  mask-image: linear-gradient(to bottom, #000 50%, transparent);
+}
+.message-fold-toggle {
+  display: flex;
+  padding-top: 4px;
+}
 .conversation-speaker {
   max-width: 100%;
 }

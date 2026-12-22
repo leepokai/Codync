@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { menuCommand, picture, test, visit } from './demo.ts'
+import { menuCommand, picture, settled, test, visit } from './demo.ts'
 
 // The main screens, each opened from the window as it starts: the Ship room's chat. One line a screen: how a person
 // gets there, ending at something only that screen shows. A new page, panel or dialog of the app gets its line here
@@ -166,7 +166,13 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.getByRole('menuitem', { name: 'Browse other folders', exact: true }).click()
   },
   workflows: rail('workflows'),
-  workflow: tall(rail('workflows'), 1200, 2700),
+  workflow: tall(async (page) => {
+    await rail('workflows')(page)
+    // The canvas fits itself once, as it opens, which may be before a card has grown to hold what the host answers.
+    await expect(page.getByText('Every Monday at 9:00 AM')).toBeVisible()
+    await settled(page)
+    await button(page, 'Zoom to fit').click()
+  }, 1200, 2700),
   computers: tall(rail('computers'), 1600),
   network: tall(rail('network'), 1400),
   'network-rule': async (page) => {

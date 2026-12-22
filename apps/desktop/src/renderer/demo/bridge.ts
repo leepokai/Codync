@@ -3,7 +3,6 @@ import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
 import { demoOnly } from './notice'
 import { draftFilesDatabase } from '../store/draft-files'
-import * as screens from './screens'
 import { macBook, macMini } from './story'
 import { version as released } from '../../../package.json'
 
@@ -16,8 +15,9 @@ const LOCAL_URL = 'http://demo.invalid'
 const MINI_URL = 'http://mini.demo.invalid'
 /** Built for the UI screenshots (vite.demo.config.ts), not for the website. */
 const screenshots = import.meta.env.MODE === 'screenshots'
-const version = screenshots ? screens.VERSION : released
-const more = screenshots ? screens : null
+// Written out, so the website's build leaves the file out.
+const more = import.meta.env.MODE === 'screenshots' ? await import('./screens') : null
+const version = more?.VERSION ?? released
 /** Where a screenshot starts when not in the chats (`?start=`): the first run's pages, or a computer without a host. */
 const start = screenshots ? new URLSearchParams(location.search).get('start') : null
 const [local, mini] = more?.computers ?? [macBook, macMini]

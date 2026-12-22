@@ -8,7 +8,7 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 
 | Ecosystem | Folders | Commit and title prefix |
 |---|---|---|
-| npm | `/apps/desktop`, `/web`, `/web/lint`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
+| npm | `/apps/desktop`, `/web`, `/web/lint`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream`, `/tools/ui-screenshots` | `build(deps)`, `build(deps-dev)` |
 | bun | `/marketing/app-store-screenshots` | `build(deps)`, `build(deps-dev)` |
 | cargo | `/host` (the whole workspace), `/apps/screen-linux` | `build(deps)` |
 | gradle | `/apps/android` (`gradle/libs.versions.toml`, the build scripts and the Gradle wrapper) | `build(deps)` |

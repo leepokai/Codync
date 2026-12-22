@@ -66,20 +66,27 @@ export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host'
 /** What picking an item of the menu bar sends the window. */
 export const menuCommand = (page: Page, command: WindowCommand) => page.evaluate((detail) => dispatchEvent(new CustomEvent('menu-command', { detail })), command)
 
-/** Takes the picture `<name>.png` of the whole window. */
-export async function picture(page: Page, name: string) {
-  // Nothing under the pointer: a hovered row looks different.
-  await page.mouse.move(0, 0)
+/** Lets everything that is still to happen happen: what is due within a second, then whatever that moves. */
+export async function settled(page: Page) {
+  await page.clock.runFor(1000)
   await page.evaluate(async () => {
-    const icons = () => [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
-    const places = () => icons().map((icon) => Object.values(icon.getBoundingClientRect().toJSON()).join()).join('\n')
-    // Nothing moves any more: the workflow canvas has its final zoom.
+    const places = () => [...document.querySelectorAll('span[data-symbol]')].map((icon) => Object.values(icon.getBoundingClientRect().toJSON()).join()).join('\n')
     for (let still = 0, before = places(); still < 5;) {
       await new Promise(requestAnimationFrame)
       const now = places()
       still = now === before ? still + 1 : 0
       before = now
     }
+  })
+}
+
+/** Takes the picture `<name>.png` of the whole window. */
+export async function picture(page: Page, name: string) {
+  // Nothing under the pointer: a hovered row looks different.
+  await page.mouse.move(0, 0)
+  await settled(page)
+  await page.evaluate(async () => {
+    const icons = () => [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
     for (const icon of icons()) {
       // Drawn smaller or larger than it is laid out (on that canvas): a size, and so a file name, of its own.
       const drawn = icon.getBoundingClientRect().width

@@ -51,6 +51,8 @@ A pull request into main (a release) also needs the iPhone's macOS checks, which
 and the upstream agent check on every agent (RELEASE_CHECKS): until each has passed on the head commit, the gate isn't settled. A `fix:` pull request into dev
 likewise needs its Prove check (.github/workflows/prove.yml). `proven` says that check saw the PR's tests fail without
 its fix (never for a PR that edits the check itself, PROVE_PATHS); --require-proven isn't ready without it.
+`pictures` lists the platforms whose screens the pull request changes with nobody having said why yet
+(docs/guides/after-code-change.md#ui-screenshots). It never holds the merge: most changes are meant, and someone looks.
 `infra_failing` names the failing checks (and their job ids) whose job stopped downloading or installing, before its tests ran (kind()):
 the only failures a rerun may clear. `earlier_failures` lists the red jobs of the head's earlier run attempts, each
 with its kind, which a rerun turned green: `statusCheckRollup` shows only the latest attempt. Neither changes the
@@ -86,6 +88,9 @@ VERDICT = re.compile(r"(?i)^\s*(fixed in `?[0-9a-f]{7,40}\b|false positive\s*:\s
 OUTSIDE = "<!-- greptile_outside_diff -->"
 # One finding of the outside-diff comment: its severity badge, then "**title** `path:line` <a href=permalink>".
 OUTSIDE_ITEM = re.compile(r'^- <img alt="(P\d)".*?`([^`\n]+):(\d+)`\s*<a href="(https://github\.com/[^"]+/blob/[^"]+)"', re.M)
+# The first line of the comment CI lists changed screens in, and of the one that says why they changed
+# (tools/ui-screenshots/report.mjs, marker()): each platform with the digest of its changes.
+PICTURES = re.compile(r"\A<!-- ui-screenshots(-explained)?((?: [a-z]+:[0-9a-f]{12})*) -->")
 MIN_SCORE = 4
 SENSITIVE_SCORE = 5
 # How long after our `@greptileai review` for the head no answer at all counts as out of credits.
@@ -384,6 +389,20 @@ def unhandled(threads, comments):
     return sorted(thread_findings(threads) + outside_findings(comments), key=lambda f: f["severity"] or "P1")
 
 
+def unexplained(comments):
+    """The platforms whose screens changed with no comment saying why these very changes were made."""
+    changed, explained = set(), set()
+    for c in comments:
+        if not (found := PICTURES.match(c["body"])):
+            continue
+        ci_wrote = bot(c["user"]["login"]) == "github-actions"
+        if found[1] and not ci_wrote:
+            explained |= set(found[2].split())
+        elif not found[1] and ci_wrote:
+            changed = set(found[2].split())
+    return sorted(platform.split(":")[0] for platform in changed - explained)
+
+
 def sensitive(paths):
     """The changed paths that make a pull request sensitive (SENSITIVE)."""
     return [p for p in paths if any(fnmatch.fnmatchcase(p, g) for g in SENSITIVE)]
@@ -633,7 +652,7 @@ def state(pr, expected, require_proven=False, require_score=False, final=False):
          "greptile": {**greptile(comments, head), "out_of_credits": None, "note": None}, "codex_pending": codex_pending(comments),
          "waited_out": waited_out(runs, now),
          "sensitive": touched, "min_score": min_score(view["baseRefName"], touched),
-         "unhandled": unhandled(threads, comments)}
+         "unhandled": unhandled(threads, comments), "pictures": unexplained(comments)}
     # Only when it can decide something: the notice may lie pages back in the repository's comments.
     if finished(s) and not approved and not s["greptile"]["current"]:
         pushes = [e["createdAt"] for p in pulls for e in p["timelineItems"]["nodes"]]
@@ -796,6 +815,8 @@ def gate_line(s, code, details, rerun):
             parts.append(f"waiting={waiting_on(s)}")
         if s["deferred"]:
             parts.append(f"deferred={quoted(','.join(s['deferred']))}")
+        if s.get("pictures"):
+            parts.append(f"pictures=unexplained:{','.join(s['pictures'])}")
     parts.append(f"details={details}")
     if code in (2, 3):
         parts.append(f"rerun={quoted(rerun)}")

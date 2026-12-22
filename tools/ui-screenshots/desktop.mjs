@@ -1,0 +1,40 @@
+// The desktop app's pictures: the renderer on made-up data in Chromium (apps/desktop/e2e/screenshots). Half a minute a side.
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { join } from 'node:path'
+
+/** What can change a picture, and (`except`) what in there can't. */
+export const sources = ['apps/desktop', 'apps/ios/Kit/Sources/CodyncUI/Resources/Announcements', 'web/public/demo/desktop/symbols']
+export const except = ['apps/desktop/src/main', 'apps/desktop/src/preload', 'apps/desktop/e2e/*.ts', '**/*.test.ts']
+
+/** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, lends its browser. */
+export function take(root, out, head) {
+  const app = join(root, 'apps/desktop')
+  const suite = join(app, 'e2e/screenshots/playwright.config.ts')
+  if (!existsSync(suite)) return
+  const run = (command, args, env) => {
+    try {
+      execFileSync(command, args, { cwd: app, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
+    } catch (error) {
+      // Playwright says so of each picture, and writing them is the point.
+      console.error([error.stdout, error.stderr].join('\n').replace(/^.*A snapshot doesn't exist at .*\n/gm, ''))
+      throw new Error(`${command} ${args.join(' ')} failed in ${app}`)
+    }
+  }
+  const modules = join(app, 'node_modules')
+  const lent = join(head, 'apps/desktop')
+  const lock = (dir) => readFileSync(join(dir, 'package-lock.json'), 'utf8')
+  if (!existsSync(modules)) {
+    if (root !== head && lock(app) === lock(lent)) symlinkSync(join(lent, 'node_modules'), modules)
+    else run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
+  }
+  if (root === head) run('npx', ['playwright', 'install', '--only-shell', 'chromium'])
+  // Both sides are drawn by one browser: a newer one is no change of the app's.
+  else for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
+    if (lock(app) === lock(lent)) break
+    rmSync(join(modules, name), { recursive: true, force: true })
+    symlinkSync(join(lent, 'node_modules', name), join(modules, name))
+  }
+  run('npx', ['vite', 'build', '--config', 'vite.demo.config.ts', '--mode', 'screenshots', '--logLevel', 'warn'])
+  run('npx', ['playwright', 'test', '--config', suite], { CODYNC_SCREENSHOTS_DIR: out })
+}

@@ -212,6 +212,17 @@ assert gate.unhandled([], [comment(f"{gate.OUTSIDE}\nsomething new")])[0]["url"]
 assert gate.unhandled([], [comment(outside["body"], "someone")]) == []
 
 
+# Screens CI found changed are named until a person says why these very changes were made; the newest pictures count.
+CI_USER = "github-actions[bot]"
+listed = comment("<!-- ui-screenshots desktop:0123456789ab android:ba9876543210 -->\n### Desktop", CI_USER)
+assert gate.unexplained([]) == [] == gate.unexplained([comment("<!-- ui-screenshots -->\nNo screen changed.", CI_USER)])
+assert gate.unexplained([listed]) == ["android", "desktop"]
+assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->\nWhy", ME)]) == ["android"]
+assert gate.unexplained([listed, comment("<!-- ui-screenshots-explained desktop:aaaaaaaaaaaa android:ba9876543210 -->", ME)]) == ["desktop"]
+assert gate.unexplained([comment(listed["body"], ME), listed, comment("<!-- ui-screenshots-explained desktop:0123456789ab -->", CI_USER)]) == ["android", "desktop"]
+assert gate.unexplained([comment("quoted: <!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]) == []
+
+
 def codex(status, login="chatgpt-codex-connector[bot]"):
     return comment('<!-- codex-review-state:v1 {"code_review":{"status":"%s"}} -->' % status, login)
 
@@ -618,6 +629,8 @@ s = gated()
 assert s["ready"] and s["greptile"]["out_of_credits"] == {
     "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
 assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
+s = gated(comments=[comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)])
+assert s["ready"] and s["pictures"] == ["desktop"]
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
@@ -740,6 +753,11 @@ for change, code_want, want in (({}, 0, "GATE ready pr=934 head=aaaaaaa ci=pass 
     gate.judge(s)
     code, out, *_ = watched([s])
     assert code == code_want and out.startswith(want), out
+# Changed screens nobody has explained are named in the line, and the gate passes all the same.
+s = {**base, "pr": 934, "head": head, "failing": [], "failing_jobs": [], "pictures": ["android", "desktop"]}
+gate.judge(s)
+code, out, *_ = watched([s])
+assert code == 0 and " pictures=unexplained:android,desktop details=" in out, out
 # --hold: a settled verdict waits once for an event (a reviewer's answer), then is checked again; the hold also caps an
 # unsettled wait.
 clock = [0.0]

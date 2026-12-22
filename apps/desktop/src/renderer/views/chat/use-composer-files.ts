@@ -59,12 +59,13 @@ export function useComposerFiles(enabled: boolean, key: string) {
       if (action === 'text') return
       if (action === 'files') e.preventDefault()
       const field = e.currentTarget
-      // Where the field will put the text (none: it can't, and the text is lost).
+      // Whether the text reached the field: read where it was pasted once the field's own paste has run, right after
+      // this event (no caret: the field couldn't take it).
       const caret = action === 'both' ? selectionOffsets(field) : undefined
-      void pastedFiles(window.codync.app.readClipboardFiles, [...e.clipboardData.files]).then((picked) => {
-        const files = append(picked)
-        const kept = caret === undefined ? undefined : caret !== null && pastedTextKept(editorText(field), caret.start, text)
-        trackFilesPasted(picked.length, files, kept)
+      const textKept = new Promise<boolean | undefined>((done) => queueMicrotask(() =>
+        done(caret === undefined ? undefined : caret !== null && pastedTextKept(editorText(field), caret.start, text))))
+      void Promise.all([pastedFiles(window.codync.app.readClipboardFiles, [...e.clipboardData.files]), textKept]).then(([picked, kept]) => {
+        trackFilesPasted(picked.length, append(picked), kept)
       })
     },
   }

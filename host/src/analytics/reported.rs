@@ -898,12 +898,12 @@ pub enum ThreadSource {
     Other,
 }
 
-/// Where a paste into a message box came from (`composer_files_pasted`): the field's own paste, or a + menu's Paste.
+/// Where a paste into a desktop message box came from (`composer_files_pasted`): its field (the phones' + menu has
+/// no desktop counterpart).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PasteSource {
     Field,
-    Menu,
     #[serde(other)]
     Other,
 }

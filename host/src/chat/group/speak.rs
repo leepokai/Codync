@@ -159,8 +159,8 @@ pub(super) fn dropped(hub: &Hub, group: &str, speaks: Vec<Speak>) {
 
 /// `speak` won't be heard in `group` (`outcome`): its reports go to the member's own chat, and the group gets each
 /// task's line; its follow-up runs in the member's own chat when it left the group, else it is cancelled. A request
-/// is cancelled; a reply goes to the member's own chat unless it is held (`team::reply_home`); a question closes
-/// unanswered, and its thread hears so.
+/// is cancelled; a reply goes to the member's own chat (`team::reply_home`); a question closes unanswered, and its
+/// thread hears so.
 fn fall_back(hub: &Hub, group: &str, speak: Speak, outcome: Outcome) {
     let home = outcome == Outcome::Left || matches!(speak.why, Why::Reports(_) | Why::Reply(_));
     captured(hub, speak.kind(), outcome, home, 0);

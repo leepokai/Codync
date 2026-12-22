@@ -79,7 +79,8 @@ pub struct Asked {
     pub hops: u8,
     /// What this computer's rules allow the sender of the text it works on: what holds the turn.
     pub hold: Hold,
-    /// A report's turn: the report as it came, for a request that still waits when the turn says nothing.
+    /// A report's or a reply's turn: the words as they came, for the one who waits for them when the turn says or
+    /// submits nothing.
     pub fallback: Option<String>,
     /// A request's turn: the request it takes up.
     pub request: Option<String>,

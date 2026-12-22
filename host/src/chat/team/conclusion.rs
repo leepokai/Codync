@@ -18,7 +18,7 @@ use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, MutexGuard};
 pub use words::{messages, outward};
 
 /// How much of a conclusion the chat's line shows.
@@ -197,9 +197,6 @@ enum Delivery {
     History,
     Original,
 }
-
-/// Held while what a side has waiting ([`WAITING`]) or its draft (`submission`) changes hands.
-pub type Unsettled = Mutex<()>;
 
 /// Where what a side's turns ended with waits until its home has it ([`Said`]). In the store alone: the end of another
 /// side's turn may be what settles it, or the next host.

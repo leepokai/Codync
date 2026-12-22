@@ -20,9 +20,7 @@ bots fill it. The numbers in this page are the defaults the user turns on; the r
 
 A user runs a "lead" bot that hands work to other bots on the same computer with `message_bot`. Each request held
 one of the lead's 16 slots until its recipient finished the whole job. Long jobs pinned those slots, and the lead was
-refused while nothing was actually waiting. The user asked for a higher limit, and the owner asked for a full design:
-"所以原本佔格子的這個我覺得可以幫我處理一下我覺得要完整 design 一下現在的 message 功能 畢竟還有 hop 限制這些畢竟 user
-的用量可能很大幫我思考一下".
+refused while nothing was actually waiting. The design addresses both slot occupancy and the cost of long message chains.
 
 Sources of truth this builds on. Read them first; this page says only what changes:
 [bot collaboration](../features/bot-collaboration.md) (§ How a message runs, § Limits),

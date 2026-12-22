@@ -4,8 +4,7 @@
 > answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
 
 **Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
-dev server changes are still proposed. The owner asked for a design of a thread's lifecycle and of its inbox and
-outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
+dev server changes are still proposed. Remaining decisions are under
 [open questions](#open-questions).
 
 **What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it

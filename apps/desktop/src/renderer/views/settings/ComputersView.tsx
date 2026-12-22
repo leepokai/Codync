@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useCallback, useState } from 'react'
 import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
@@ -443,7 +444,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
   const field = (label: string, value: string, set: (v: string) => void, prompt: string) => (
     <HStack gap={12} className="settings-row">
       <Text tone="text">{label}</Text>
-      <input className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
+      <TextInput className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
     </HStack>
   )
 

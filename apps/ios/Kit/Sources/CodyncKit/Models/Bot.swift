@@ -132,6 +132,7 @@ public struct Bot: Codable, Identifiable, Hashable, Sendable {
     public var startedAt: Int64?
     /// Where the running turn talks: the bot's own chat, or a group.
     public var workingChat: String?
+    public var runningMode: String?
     /// The fallback it runs on; nil on its own agent.
     public var agentStep: AgentStep?
     /// Agents of its chain resting now.
@@ -248,6 +249,8 @@ public extension Bot {
         public var level: String?
         /// The members that are threads, which no list shows.
         public var threads: [Side]?
+        public var counterparts: [String: String]?
+        public var topic: String?
 
         public init(peer: Peer? = nil, level: String? = nil, threads: [Side]? = nil) {
             self.peer = peer
@@ -384,6 +387,7 @@ extension Bot {
         activity = try c.decodeIfPresent(String.self, forKey: .activity) ?? ""
         startedAt = try c.decodeIfPresent(Int64.self, forKey: .startedAt)
         workingChat = try c.decodeIfPresent(String.self, forKey: .workingChat)
+        runningMode = try c.decodeIfPresent(String.self, forKey: .runningMode)
         agentStep = try? c.decodeIfPresent(AgentStep.self, forKey: .agentStep)
         resting = (try? c.decodeIfPresent([AgentRest].self, forKey: .resting)) ?? []
         agentCommands = (try? c.decodeIfPresent([AgentCommand].self, forKey: .agentCommands)) ?? []

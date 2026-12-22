@@ -142,28 +142,35 @@
 .file-card-progress:active {
   transition: none;
 }
-.file-card-progress::-webkit-slider-runnable-track {
+.seek-control {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  touch-action: none;
+}
+.seek-track {
+  width: 100%;
   height: 4px;
   border-radius: 2px;
   background: linear-gradient(to right, var(--text) calc(var(--played) * 100%), color-mix(in srgb, var(--tertiary) 30%, transparent) 0);
 }
-.file-card-progress::-webkit-slider-thumb {
+.file-card-progress .seek-thumb {
   appearance: none;
   width: 12px;
   height: 12px;
-  margin-top: -4px;
+  top: 50%;
   border-radius: 50%;
   background: var(--text);
   opacity: 0;
   transition: opacity 0.15s;
 }
-.file-card-progress:hover::-webkit-slider-thumb,
-.file-card-progress:active::-webkit-slider-thumb {
+.file-card-progress:hover .seek-thumb,
+.file-card-progress:active .seek-thumb {
   opacity: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .file-card-progress,
-  .file-card-progress::-webkit-slider-thumb { transition: none; }
+  .file-card-progress .seek-thumb { transition: none; }
 }
 /* The play button's 36 px target overflows the file icon's 24 px slot, so names line up across cards. The slot
    keeps its size while the sound loads. */

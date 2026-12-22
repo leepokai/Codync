@@ -75,6 +75,14 @@ const CARD_PAGES = 5
  * `rev`, then live). Port of kit's `BotStore`.
  */
 export class BotStore extends BotSync {
+  conversationJump: { botId: string; entryId: string } | null = null
+
+  jumpToExchange(botId: string, entryId?: string) {
+    this.conversationJump = entryId ? { botId, entryId } : null
+    this.changed()
+  }
+
+
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))

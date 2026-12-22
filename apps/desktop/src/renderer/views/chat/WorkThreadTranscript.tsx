@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { canRecall } from '@shared/recall'
 import type { Entry } from '@shared/models'
@@ -86,12 +87,12 @@ export function Folded({ label, text }: { label: string; text: string }) {
   const [open, setOpen] = useState(false)
   return (
     <div className="work-thread-told">
-      <button className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action className="work-thread-told-label" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Text size="subheadline" tone="secondary">{tr(label)}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}>
           <Icon name="chevron.right" size={8} weight="semibold" />
         </span>
-      </button>
+      </Action>
       <Reveal show={open}>
         <Text as="div" size="footnote" tone="secondary" className="selectable work-thread-told-text">{text}</Text>
       </Reveal>

@@ -165,7 +165,7 @@ its build ([model selection](marketplace.md#model-selection)).
   |---|---|---|
   | `Download` | the entry has an archive for this platform | fetched over HTTPS only (10 minutes at most), checked against the entry's `sha256` when it gives one, unpacked into `<data dir>/agents/<id>/<version>`, then marked `.installed` |
   | `Npx` | it has an npm package (the registry's `npx` distribution) and `npm` is found | `npm install --prefix <data dir>/agents/<id>/<version> -- <package>` (20 minutes at most), then marked `.installed` with the package; started as its launcher in `node_modules/.bin` (a `.cmd` on Windows), the command npx would pick: the package's only one, else the one named after it |
-  | `Uvx` | it has a Python package (the registry's `uvx` distribution) and `uv` is found | `uv tool install --compile-bytecode -- <name>==<version>` (compiled now, not on the first start) with `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` in `<data dir>/agents/<id>/<version>` (`tool`, `bin`; 20 minutes at most, on the Python uv picks, downloading one if needed, as uvx did), then marked `.installed` with the package; started as `bin/<name>` (`.exe` on Windows), the command uvx runs |
+  | `Uvx` | it has a Python package (the registry's `uvx` distribution) and `uv` is found | `uv tool install --compile-bytecode -- <name>==<version>` (compiled now, not on the first start) with `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR` in `<data dir>/agents/<id>/<version>` (`tool`, `bin`; 20 minutes at most, on the Python uv picks, downloading one if needed, as uvx did), then marked `.installed` with the package; started as `bin/<name>` (`.exe` on Windows), the command uvx runs. [fast-agent 0.10.66](../upstream-agents/fast-agent.md) uses the installed environment's Python directly because two packages supply conflicting launchers |
 
   Windows on ARM takes the x64 archive when the entry has no ARM one (Windows 11 runs it). One npm install, one uv
   install and one archive download run at a time (a lock each). A build is installed once, the first time it is
@@ -506,7 +506,8 @@ Which agents are read, how often and what the apps show: [usage limits](usage-li
 without a model turn. `session` starts it, does the handshake, runs the work and stops the process, all under one
 timeout. Two uses: the account's plan windows (`usage/codex.rs`) and `move_to_section`, which files a session in a
 named section of Codex's own apps (made when there is none; `false` from a Codex older than sections), used by
-`agent/bot/codex_section.rs`.
+`agent/bot/codex_section.rs`. A new session or fork joins **Codync** on its first streamed text, thought or tool
+call, with successful turn completion as a fallback. A resumed session stays where the user put it.
 
 ## Surviving a host restart
 

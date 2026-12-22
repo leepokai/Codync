@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -343,9 +344,9 @@ function AgentKeysForm({ backend, method, saved, back, done }: {
         </VStack>
         {saved.length ? (
           <CardSection>
-            <button className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
+            <Action className="market-danger-button" onClick={() => void save(Object.fromEntries(vars.map((v) => [v.name, ''])))}>
               {tr('Remove saved keys')}
-            </button>
+            </Action>
           </CardSection>
         ) : null}
         {error ? <CardSection><ErrorText text={error} /></CardSection> : null}
@@ -375,9 +376,9 @@ function SetupStepRow({ number, title, detail, done, action }: {
       </VStack>
       <span className="agent-row-gap" />
       {action ? (
-        <button className="capsule-action agent-step-action" onClick={action.run}>
+        <Action className="capsule-action agent-step-action" onClick={action.run}>
           {tr(action.label)}
-        </button>
+        </Action>
       ) : null}
     </HStack>
   )

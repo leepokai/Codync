@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { CardSection, ValueRow } from '../../components/Controls'
-import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
 import { fill } from '@shared/fill'
@@ -44,17 +43,18 @@ export function AgentSource({ backendId, installed }: { backendId: string; insta
   return (
     <CardSection title="Where it comes from" footer={footer}>
       {cli ? (
-        <ValueRow label={tr('CLI')} detail={cli.path}>
-          <Text tone="secondary">{[cli.version ?? tr('Version unknown'), cli.addedBy === 'codync' ? tr('Added by Codync') : fill(tr('Your own, on {name}'), { name: host })].join(' · ')}</Text>
-        </ValueRow>
+        <ValueRow
+          label={tr('CLI')}
+          detail={cli.path}
+          value={[cli.version ?? tr('Version unknown'), cli.addedBy === 'codync' ? tr('Added by Codync') : fill(tr('Your own, on {name}'), { name: host })].join(' · ')}
+        />
       ) : null}
       {build ? (
         <ValueRow
           label={tr('ACP build')}
           detail={build.downloaded ? tr('Downloaded by Codync from the ACP registry') : tr('From the ACP registry. Codync downloads it the first time it runs.')}
-        >
-          <Text tone="secondary">{build.version ? `${build.id} ${build.version}` : build.id}</Text>
-        </ValueRow>
+          value={build.version ? `${build.id} ${build.version}` : build.id}
+        />
       ) : null}
     </CardSection>
   )

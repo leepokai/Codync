@@ -644,7 +644,7 @@ impl Actor {
                         );
                         continue;
                     }
-                    if let Err(error) = crate::chat::group::refresh(&self.hub, &mut turn, self.side()) {
+                    if let Err(error) = self.prepare_group(&mut turn) {
                         tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
                         continue;
                     }
@@ -694,10 +694,14 @@ impl Actor {
                 continue;
             }
             let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
+            let typed =
+                |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::direct_input(&e.data));
+            let first_typed = typed(entry_id);
             let first_hold = self.entries_hold(std::slice::from_ref(entry_id));
             let mut batch = Vec::new();
             while let Some(Queued::User { lane: l, entry_id: next_id, .. }) = self.queue.front()
                 && *l == lane
+                && typed(next_id) == first_typed
                 && self.entries_hold(std::slice::from_ref(next_id)) == first_hold
             {
                 if let Some(Queued::User { entry_id, text, .. }) = self.queue.pop_front() {
@@ -810,6 +814,27 @@ impl Actor {
         }
     }
 
+    /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
+    fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
+        let side = &self.cfg.id;
+        let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {
+            crate::chat::team::conclusion::next_exchange(&self.hub.store, &turn.lane.chat, side)?
+        } else {
+            None
+        };
+        turn.fresh |= exchange.is_some();
+        crate::chat::group::refresh(&self.hub, turn, self.side())?;
+        if let Some((key, boundary)) = exchange {
+            self.forget_session();
+            self.network.forget();
+            self.forget_parked();
+            self.drop_handoff();
+            self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
+            self.hub.store.kv_set(&key, &boundary)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
         if let Some(turn) = self.active_group.take() {
             // How far into its chain the turn was, for its conclusion to carry on.
@@ -831,8 +856,32 @@ impl Actor {
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
             let report = turn.asked.kind == TurnKind::Report;
-            let ended = crate::chat::team::conclusion::Ended { said, hops, report, card_open, waiting: &waiting };
-            crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            let draft = result
+                .is_ok()
+                .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))
+                .flatten();
+            let explicit = draft.as_ref().map(|d| d.text.as_str());
+            let original = turn.asked.fallback.as_deref().filter(|_| result.is_ok());
+            let ended = crate::chat::team::conclusion::Ended {
+                said: original,
+                explicit,
+                topic: draft.as_ref().and_then(|d| d.topic.as_deref()),
+                hops,
+                report,
+                card_open,
+                waiting: &waiting,
+            };
+            let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
+                && crate::chat::team::conclusion::query_ended(
+                    &self.hub,
+                    side,
+                    group,
+                    turn.asked.delivers.as_deref(),
+                    &ended,
+                );
+            if !query {
+                crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
+            }
             // The answer goes back at what held this turn, which may have read stricter words than the question's, and
             // however long the turn took: the room stops waiting for a long one.
             if let Some(question) = &turn.asked.question {
@@ -842,6 +891,11 @@ impl Actor {
                     None => work::ask_chat::unheard(&self.hub, question),
                 }
             }
+            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
+                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
+            } else {
+                result
+            };
             let _ = turn.reply.send(result);
         }
     }
@@ -1007,6 +1061,7 @@ mod turbo_tests {
         let epoch = fixture.actor.hub.groups.start_test_epoch(&lane);
         let (tx, _rx) = tokio::sync::oneshot::channel();
         GroupTurn {
+            local_conversation: false,
             lane,
             asked: Asked {
                 kind: TurnKind::Request,

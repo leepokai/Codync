@@ -47,6 +47,7 @@ pub struct Bot {
     pub login_profile: Option<String>,
     pub cwd: String,
     pub managed_workspace: bool,
+    pub running_mode: Option<String>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -157,6 +158,7 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    pub counterparts: std::collections::HashMap<String, String>,
     /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
     pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
@@ -352,7 +354,15 @@ impl Bot {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
-            name: s("name"),
+            name: v["conversation"]["topic"]
+                .as_str()
+                .map_or_else(|| s("name"), |topic| format!("{topic} · {}", s("name"))),
+            counterparts: v["conversation"]["counterparts"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect(),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
             shape: v["avatarShape"].as_str().unwrap_or("blob").to_owned(),
@@ -360,6 +370,7 @@ impl Bot {
             login_profile: v["loginProfile"].as_str().map(str::to_owned),
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
+            running_mode: v["runningMode"].as_str().map(str::to_owned),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]

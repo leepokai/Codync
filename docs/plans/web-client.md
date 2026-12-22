@@ -2,8 +2,7 @@
 
 Status (2026-12-14): proposed, nothing built. Use Codync from a browser without installing an app: the browser is only
 a client, and reaches a host over the relay's end-to-end encrypted channel, either the user's own computer or a
-[Codync Cloud](codync-cloud.md) computer. The owner asked for the recommended option at each choice below; those are
-written as decisions, and what is still open is under [Open questions](#open-questions).
+[Codync Cloud](codync-cloud.md) computer. The recommended options are marked as decisions. What is still open is under [Open questions](#open-questions).
 
 Running the whole host inside the browser (an emulated Linux such as unkernel) is not the product path: agents need a
 real machine, their logins, files and processes, and a tab that closes stops them. It stays a separate idea for a

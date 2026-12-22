@@ -1,3 +1,4 @@
+import { TextArea } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { DropdownMenu, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -103,7 +104,7 @@ export function ScreenViewer({ store, watching }: { store: BotStore; watching: s
       <ModalHeader icon="display" title={store.hostName} subtitle={subtitle} trailing={trailing} />
       <div ref={stage} className="screen-viewer-stage">
         <video ref={video} className="screen-viewer-video" autoPlay muted playsInline hidden={!session?.video} />
-        <textarea ref={keys} className="screen-viewer-keys" aria-label={tr('Keyboard for the remote screen')} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1}
+        <TextArea ref={keys} className="screen-viewer-keys" aria-label={tr('Keyboard for the remote screen')} autoComplete="off" autoCorrect="off" spellCheck={false} tabIndex={-1}
           data-captures-keys={interactive && live ? '' : undefined} />
         {paused && available ? <ScreenPrompt kind="paused" onClick={() => setPaused(false)} /> : <ScreenStatus store={store} session={session} available={available} canControl={canControl} />}
       </div>

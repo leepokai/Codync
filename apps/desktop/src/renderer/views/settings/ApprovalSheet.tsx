@@ -11,7 +11,6 @@ import { spacedCode } from '../../lib/account-copy'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 
-
 /**
  * A device asks for access through the account (spec §4.2 B). The code is the only thing that
  * tells a real request from a cloud swapping keys, so it's big and Approve is never the default.

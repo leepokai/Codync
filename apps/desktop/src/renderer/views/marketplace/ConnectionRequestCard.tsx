@@ -18,7 +18,6 @@ import { pluginsFor } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { ThreadLine } from '../chat/PermissionCard'
 
-
 /** A request's card in the chat: a folder to trust, or a connector, app, login, secret or agent to set up. */
 export function ConnectionRequestCard({ entry }: { entry: Entry }) {
   const request = entry.data.connectionRequest as unknown as ConnectionRequest

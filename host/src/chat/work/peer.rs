@@ -77,11 +77,14 @@ pub(super) fn sees_title(hub: &Hub, viewer: &Task, other: &Task) -> bool {
 }
 
 /// How thread `viewer` may name its sibling thread `other` ([`visible_title`]); none unless both are threads of one
-/// bot's box working on a task.
+/// bot's box, including tasks that have ended.
 pub fn seen_title(hub: &Hub, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
     let (true, true) = (viewer.in_box(), other.in_box()) else { return None };
     let tasks = tasks::load(&hub.store, viewer.owner());
-    let (mine, theirs) = (tasks::of_thread(&tasks, &viewer.id)?, tasks::of_thread(&tasks, &other.id)?);
+    let (Some(mine), Some(theirs)) = (tasks::display_task(&tasks, &viewer.id), tasks::display_task(&tasks, &other.id))
+    else {
+        return Some("Thread".into());
+    };
     Some(visible_title(hub, mine, theirs))
 }
 
@@ -686,15 +689,17 @@ mod tests {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
         hub.ceilings.hold("thread-e", crate::chat::team::Hold::thread(Access::Ask, Access::Allow));
         hub.team.start_turn("thread-e", 0);
+        hub.set_runtime("thread-e", |r| r.status = crate::hub::BotStatus::Working);
         let call = |bot: &str, name: &str, arguments: Value| {
             let b = json!({"botId": bot, "name": name, "arguments": arguments});
             crate::api::dispatch(&hub, &crate::api::devices::Caller::Local, "chatCall", b)
         };
         call("thread-e", STATUS, json!({})).await.expect("its siblings listed");
-        let sent = call("thread-e", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("no actor here");
+        let sent =
+            call("thread-e", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("no actor here");
         assert!(sent.to_string().contains("isn't running"), "it got past the ceiling: {sent:#}");
         hub.ceilings.set("b1", Access::Ask);
-        let chat = call("b1", TELL, json!({"thread": "a", "text": "hi"})).await.expect_err("held");
+        let chat = call("b1", "send_message", json!({"to": "thread:a", "text": "hi"})).await.expect_err("held");
         assert!(chat.downcast_ref::<Refused>().is_none(), "{chat:#}");
     }
 

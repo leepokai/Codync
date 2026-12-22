@@ -1,6 +1,6 @@
 # Computer use and remote screen, split
 
-Proposed 2026-12-12; the maintainer asked for all of it on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. **Built**, all phases but publishing the crate ([decision 4](#decisions)); how it works now is in [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md), and this page stays as the record of why. Before it, one helper, Codync Screen, did two different jobs on Linux and macOS, and the host tied them together with one switch. This plan pulled them apart:
+Proposed 2026-12-12; approved in full on 2026-12-19. Phase 0 (the spike) ran that day: [what it found](#phase-0-what-the-spike-found) changed the portal part below. **Built**, all phases but publishing the crate ([decision 4](#decisions)); how it works now is in [computer use](../features/computer-use.md) and [remote screen](../features/remote-screen.md), and this page stays as the record of why. Before it, one helper, Codync Screen, did two different jobs on Linux and macOS, and the host tied them together with one switch. This plan pulled them apart:
 
 - **A. Computer use**: bots control the computer. Light: one screenshot at a time, click and type, the focused field, a window or accessibility tree.
 - **B. Remote screen**: people view and control the computer from a phone or the desktop app. Heavy: live capture, H.264 encoding, WebRTC (GStreamer and PipeWire on Linux, ScreenCaptureKit and VideoToolbox on macOS).
@@ -339,7 +339,7 @@ Clicks are in frame pixels in every row: (540, 330) on the 200 % monitor reached
 
 ## Decisions
 
-Settled on 2026-12-19. The maintainer decided 1 and 2; 3 and 4 follow this plan's recommendation.
+Settled on 2026-12-19. Items 1 and 2 are explicit decisions. Items 3 and 4 follow the recommendations.
 
 1. **macOS stays as it is**, behavior, permissions and Codync Screen's part of the code: computer use needs Remote screen on there. The host's shared driver code still moves into the crate. Every other system is split as far as it goes.
 2. **`codync-screen` keeps the GNOME/KDE portal session**, so nobody approves again, and Remote screen's switch no longer stops bots there. [Why not the host](#gnome-and-kde).

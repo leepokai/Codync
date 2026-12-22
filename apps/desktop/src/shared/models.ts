@@ -61,6 +61,7 @@ export interface Bot {
   threadMode: string | null
   threadFastMode: boolean | null
   threadCompaction: CompactionThreshold | null
+  runningMode?: string | null
   /** The fallback the bot is on right now; null on its own agent. */
   agentStep: AgentStep | null
   /** Agents of its chain (its own included) resting now; one whose `until` passed isn't. */
@@ -215,7 +216,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     id: raw.id,
     kind: raw.kind ?? 'agent',
     members: raw.members ?? [],
-    conversation: raw.conversation ? { peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
+    conversation: raw.conversation ? { topic: raw.conversation.topic, counterparts: raw.conversation.counterparts, peer: raw.conversation.peer ?? null, level: raw.conversation.level ?? null, threads: raw.conversation.threads ?? [] } : null,
     name: raw.name ?? 'Bot',
     description: raw.description ?? '',
     avatarColor: raw.avatarColor ?? 'blue',
@@ -238,6 +239,7 @@ export function normalizeBot(raw: Partial<Bot> & { id: string }): Bot {
     threadMode: raw.threadMode ?? null,
     threadFastMode: raw.threadFastMode ?? null,
     threadCompaction: raw.threadCompaction ?? null,
+    runningMode: raw.runningMode ?? null,
     agentStep: raw.agentStep ?? null,
     agentCommands: raw.agentCommands ?? [],
     sideUnavailable: raw.sideUnavailable ?? null,
@@ -582,6 +584,8 @@ export interface ConnectionRequest {
 /** A group that is the conversation between two sides (bots or threads): not in any list, reached from its capsule.
  * `peer` is the other side when it isn't on this computer, `label` its name apart from `place`, the computer it is on. */
 export interface Conversation {
+  topic?: string | null
+  counterparts?: Record<string, string>
   peer: { id: string; name: string; label?: string; place?: string } | null
   /** The level its side session here runs at now: allow | auto | ask. */
   level: string | null
@@ -644,6 +648,8 @@ export interface HandoffCard {
 
 /** notice: another agent of the bot's chain carried on, or (`back`) the bot's own is back. */
 export interface AgentSwitch {
+  /** The host's short reason or return translation key for automatic moves. */
+  label?: string
   from: string
   to: string
   back: boolean
@@ -698,8 +704,11 @@ export interface ToolLabel {
 }
 
 export interface EntryData {
+  conversationAnchor?: string
   conversation?: ConversationLink
   conclusion?: Conclusion
+  foldable?: boolean
+  reports?: { delivery?: 'home' | 'history'; home: string; to: string; text: string; level?: string | null; through: number }[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */

@@ -138,6 +138,7 @@
     "event:bot.bot.rememberingPerson": "bool",
     "event:bot.bot.resting": "array",
     "event:bot.bot.rev": "number",
+    "event:bot.bot.runningMode": "string",
     "event:bot.bot.sandbox": "object",
     "event:bot.bot.sandbox.domains": "array",
     "event:bot.bot.sandbox.folders": "array",

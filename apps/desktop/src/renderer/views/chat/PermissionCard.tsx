@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
@@ -12,7 +13,6 @@ import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permi
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
-
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
 export const permissionHeadline = (toolKind?: string) => {
@@ -52,7 +52,6 @@ export function ThreadLine({ entry }: { entry: Entry }) {
   const thread = entry.data.thread
   return thread ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{tr('Work')} · {thread.title}</Text> : null
 }
-
 
 /**
  * An approval in the chat. While it waits: what the agent wants and where it runs, the request itself in a well, its
@@ -132,10 +131,10 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
             <HStack gap={8} className="approval-card-meta">
               <Text size="caption" tone="tertiary" truncate grow>{where}</Text>
               {hasMore ? (
-                <button className="approval-card-details" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+                <Action className="approval-card-details" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
                   <Text size="caption" weight="medium" tone="secondary">{hiddenParams > 0 ? `${tr('Details')} · ${hiddenParams}` : tr('Details')}</Text>
                   <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-                </button>
+                </Action>
               ) : null}
             </HStack>
             <ThreadLine entry={entry} />
@@ -221,7 +220,7 @@ function AnswerRows({ options, answering, respond, label }: {
   return (
     <VStack gap={2} className="decision-options">
       {options.map((o, i) => (
-        <button
+        <Action
           key={o.optionId}
           className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
           disabled={answering !== null}
@@ -229,7 +228,7 @@ function AnswerRows({ options, answering, respond, label }: {
         >
           <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
           <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
-        </button>
+        </Action>
       ))}
     </VStack>
   )
@@ -290,12 +289,12 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
   return (
-    <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <Action className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
       <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-    </button>
+    </Action>
   )
 }
 
@@ -311,13 +310,13 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
   return (
     <div className="agent-inset">
-      <button className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
         <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-      </button>
+      </Action>
       <Reveal show={open}>
         <div className="request-run-list">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>
       </Reveal>

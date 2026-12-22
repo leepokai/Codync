@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { artifactFrameURL, type Artifact } from '@shared/artifacts'
 import type { MenuItem } from '../../components/Menu'
@@ -45,7 +46,7 @@ export function TitleField({ initial, className, done }: { initial: string; clas
     done(title && title !== initial ? title : null)
   }
   return (
-    <input
+    <TextInput
       className={className}
       autoFocus
       value={draft}

@@ -5,6 +5,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BotConversationTest {
+    @Test fun `same bot thread labels depend on the viewing lane`() {
+        val room = talk().copy(conversation = BotConversation(counterparts = mapOf("miles" to "#1425 docs", "t" to "Tests")))
+        val relay = notice("""{"from":"host","conversation":{"id":"c","name":"Bot","status":"completed"}}""").copy(kind = "user")
+        assertEquals("c", relay.conversationId)
+        assertEquals("#1425 docs", says(relay, talk = room).name)
+        assertEquals("Tests", says(relay.copy(botId = "t"), talk = room).name)
+        assertNull(link("completed").copy(kind = "user").conversationId)
+    }
+
     private fun notice(data: String) =
         Entry("n", 1, "miles", rev = 1, kind = "notice", data = WireJson.parseToJsonElement(data) as JsonObject)
     private fun link(status: String, more: String = "") = notice("""{"conversation":{"id":"c","name":"Dex","status":"$status"$more}}""")

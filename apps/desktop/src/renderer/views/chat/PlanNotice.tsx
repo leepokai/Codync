@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext } from 'react'
 import type { Entry } from '@shared/models'
 import { Icon } from '../../components/Icon'
@@ -13,10 +14,10 @@ import { openPlanThread } from './plan-notice-open'
 export function PlanNotice({ icon, text, open }: { icon: string; text: string; open?: () => void }) {
   if (!open) return <Text as="div" size="footnote" tone="secondary" className="chat-notice">{text}</Text>
   return (
-    <button className="chat-plan-notice" onClick={open}>
+    <Action className="chat-plan-notice" onClick={open}>
       <Icon name={icon} size={10} />
       <Text size="footnote" tone="secondary" truncate>{text}</Text>
-    </button>
+    </Action>
   )
 }
 

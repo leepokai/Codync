@@ -79,6 +79,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// A sent message starting with a `/command` found no bot to read its commands from, so its bubble drew them as text
     /// (once a thread's: its entry carries the thread's id). Where the bubble was; never the text.
     case commandBubbleUnresolved(BubblePlace)
+    case switchNoticeTruncated
     /// The bot of the open chat was deleted elsewhere (another device, the computer): the chat closes instead of
     /// staying on as an empty page.
     case openChatBotDeleted
@@ -487,6 +488,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .hiddenSectionToggled: "hidden_section_toggled"
         case .botUnhidden: "bot_unhidden"
         case .skillChipRemoved: "skill_chip_removed"
+        case .switchNoticeTruncated: "switch_notice_truncated"
         case .commandBubbleUnresolved: "command_bubble_unresolved"
         case .openChatBotDeleted: "open_chat_bot_deleted"
         case .detailsPageOutOfView: "details_page_out_of_view"
@@ -608,6 +610,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case let .hiddenSectionToggled(open): return ["open": .bool(open)]
         case let .botUnhidden(source): return ["source": .string(source.rawValue)]
         case let .skillChipRemoved(place, deleted): return ["place": .string(place.rawValue), "deleted": .string(deleted.rawValue)]
+        case .switchNoticeTruncated: return [:]
         case let .commandBubbleUnresolved(place): return ["where": .string(place.rawValue)]
         case let .linkOpened(link): return ["link": .string(link.rawValue)]
         case let .voiceCallStarted(engine): return ["engine": .string(engine.rawValue)]

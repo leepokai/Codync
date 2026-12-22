@@ -19,7 +19,6 @@ import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turn
 import './trace.css'
 import { useTr } from '../../lib/use-language'
 
-
 /**
  * "Full conversation": everything the agent did (narration, thinking, tool calls with output
  * and diffs, plans) grouped by turn.

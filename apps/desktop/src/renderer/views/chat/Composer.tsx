@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { artifactDraftKey, artifactQuote, type Artifact } from '@shared/artifacts'
 import { isGroup, isWorkingIn, type Bot, type ReplyQuote } from '@shared/models'
@@ -278,13 +279,13 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
               />
             ) : dictation.available ? (
               <HStack as="span" gap={0} className="composer-mic-group">
-                <button className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
+                <Action className="press composer-mic" aria-label={tr('Dictate')} title={tr('Dictate')} onClick={() => dictation.start(draft)}>
                   <Icon name="mic" size={13} weight="medium" />
-                </button>
+                </Action>
                 <DictationEngineMenu />
               </HStack>
             ) : null}
-            <button
+            <Action
               className={trailing === 'interrupt' ? 'press composer-send interrupt' : 'press composer-send'}
               disabled={!enabled}
               aria-label={label}
@@ -302,7 +303,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
                   <Icon name={name} size={name === 'stop.fill' ? 12 : name === 'waveform' ? 15 : 14} weight="bold" />
                 </span>
               ))}
-            </button>
+            </Action>
             </div>
           </div>
         </div>
@@ -333,9 +334,9 @@ export function ComposerFiles({ files, remove }: { files: OutgoingFile[]; remove
 export function AddFilesButton({ pick }: { pick: () => void }) {
   const tr = useTr()
   return (
-    <button className="press composer-add" aria-label={tr('Add files')} title={tr('Add files')} onClick={pick}>
+    <Action className="press composer-add" aria-label={tr('Add files')} title={tr('Add files')} onClick={pick}>
       <Icon name="plus" size={13} weight="medium" color="var(--text)" />
-    </button>
+    </Action>
   )
 }
 

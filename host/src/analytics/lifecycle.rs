@@ -226,20 +226,18 @@ pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
     capture(hub, Event::AlertSkipped, p);
 }
 
-/// `alert_pushed`: a notification went to a phone, sounding or held silent by its level. Held until the relay
+/// `alert_pushed`: a notification went to a phone. Held until the relay
 /// accepts that phone's notification (`push::post_batch`).
 pub fn alert_pushed(
     hub: &Hub,
     kind: crate::remote::push::AlertKind,
     source: crate::remote::push::AlertSource,
     level: crate::store::NotificationLevel,
-    silent: bool,
 ) -> Option<super::Pending> {
     let mut p = Map::new();
     p.insert("kind".into(), serde_json::json!(kind));
     p.insert("source".into(), serde_json::json!(source));
     p.insert("level".into(), serde_json::json!(level));
-    p.insert("silent".into(), silent.into());
     super::prepare(hub, Event::AlertPushed, p)
 }
 

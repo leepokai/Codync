@@ -95,7 +95,7 @@ Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `st
 | Brake | Wire | Default | What it does |
 | --- | --- | --- | --- |
 | **Slow down near usage limit** | `slowNearLimit`, `slowNearLimitPercent` | off, 75% | Past the percent of the agent a new thread starts on, the bot runs one thread at a time ([the usage guard](work.md#the-usage-guard)). Event `usage_guard`. |
-| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `tell_thread`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
+| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `send_message` to `thread:<taskId>`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
 
 Every other brake is one entry of the row's `limits` map, `{<key>: {on, at}}` (`host/src/store/limits.rs`:
 `LimitKey`, its `Scale`, `Limits`). A row carries every key the host has, off at its default until set; a key from a
@@ -105,7 +105,7 @@ only what changed; `hub::validate` refuses a number off its scale (min to max in
 | Brake (key) | Lives on | Default, range | What it prevents | Code | Event when it acts |
 | --- | --- | --- | --- | --- | --- |
 | **Hold background work near usage limit** (`backgroundNearLimit`) | bot | off, 75%; 50–95% by 5 | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups spending the last of the plan: past the percent they wait for a later turn | `usage::background_waits`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | `background_waited` (`work`: `dream`, `check_in`); `watchdog_flagged` `reason: near_limit` |
-| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `message_bot` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
+| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `send_message` to `bot:<id>` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
 | **Limit conversation rounds** (`conversationRounds`) | bot | off, 8; 2–50 by 2 | A chain of messages going on without end, in any conversation: bot ⇄ bot here and with other computers, bot ⇄ thread (`add_task`, an ended thread told to go on) and thread ⇄ thread. A message that would reach the bot (or one of its threads) past this many handoffs without the user is refused; the setting of the bot a chain reaches holds, on its own computer (a letter from elsewhere is refused there, and its sender hears why) | `team::limit::rounds`: `team::reserve`, `team::tell_thread`, `work::next_hop`, `team::remote::requested` | `conversation_rounds_limited` (`limit`) |
 | **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
 | **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
@@ -147,7 +147,7 @@ are gone: **Limit conversation rounds** covers both, opt-in. A computer from bef
 8 handoffs until it updates.
 
 Other input from outside this computer doesn't reach the brakes' queues: a bot working on another computer's text is
-under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `message_bot`
+under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `send_message` to `bot:<id>`
 carries the level on ([ceilings](codync-network.md#ceilings-auto-and-ask)). The
 host-wide cap of 64 waiting bot requests is gone: only this computer's own bots fill that queue, and each one's
 **Limit waiting requests to bots** covers it. A thread's header ring still turns amber past 75% (`usage::ring`'s

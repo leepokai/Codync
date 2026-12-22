@@ -853,7 +853,7 @@ const citations = {
   latency: { latency: 100, chunkSize: 5 },
   model: (request, { mark, after }) => {
     if (!mark.endsWith("-SENT")) return { content: MARKED };
-    return toolResult(after) ? { content: "sent" } : mcpCall(request, "chat", "send_message", { text: MARKED });
+    return toolResult(after) ? { content: "sent" } : mcpCall(request, "chat", "send_message", { to: "user", text: MARKED });
   },
   async run(t, mark) {
     for (const how of ["WRITTEN", "SENT"]) {

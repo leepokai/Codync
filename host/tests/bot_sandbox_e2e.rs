@@ -502,6 +502,13 @@ async fn a_turn_a_threads_agent_begins_itself_asks_about_a_domain() {
     })
     .await;
     std::fs::write(project.join("release-own"), "").expect("let its own turn begin");
+    // CONNECT travels separately from ACP. Wait for the host to process the turn's first message:
+    // before it handles the spawn, the proxy must refuse unlisted domains without a card.
+    common::eventually("the host to see the agent's own turn", Duration::from_secs(20), async || {
+        place.thread_said(&bot).await.contains("Starting my own turn.")
+    })
+    .await;
+    std::fs::write(project.join("release-connect"), "").expect("let the agent connect");
     // Its card shows in the bot's own chat, as a thread's cards do.
     let card = network_card(&place, &bot, "own.invalid").await;
     place.host.call("respondPermission", json!({"entryId": card, "optionId": "once"})).await;

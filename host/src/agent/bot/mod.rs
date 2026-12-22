@@ -50,6 +50,8 @@ mod rebase;
 mod recall;
 mod rewind;
 mod session;
+mod side_turn;
+pub(crate) use side_turn::{Delivery, SideTurn};
 mod sign_in;
 mod start_failure;
 mod steer;
@@ -77,7 +79,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, mode_request};
+pub(crate) use modes::{antigravity_cli_usable, configured_mode, mode_request, running_mode};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
@@ -450,12 +452,13 @@ struct Actor {
     #[handoff(derived = "their kv rows, read on first use")]
     run_sessions: HashMap<String, String>,
     /// Where the current (or last) turn talks; entries go there.
-    #[handoff(derived = "the bot's own chat, the only one a turn resumes in")]
+    #[handoff(derived = "the kept side's conversation, otherwise the bot's own chat")]
     lane: Lane,
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    #[handoff(live = "a room turn ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
+    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
+    #[handoff(durable)]
     active_group: Option<GroupTurn>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
@@ -835,7 +838,10 @@ impl Actor {
         // A side session is held from the start, between its turns too (what its agent asks outside a turn).
         self.hold_turn();
         self.reopen_card();
-        if let Some(lane) = interrupted {
+        if let Some(record) = kept.as_ref().filter(|k| k.side.is_some()) {
+            self.hub.adoptions.wait_for_requests().await;
+            self.take_side(record, &done_tx).await;
+        } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
         } else if let Some(kept) = kept.as_ref().filter(|kept| kept.prompt.is_none()) {
             self.take_idle(kept).await;
@@ -984,7 +990,11 @@ impl Actor {
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
         // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        let conversation = self.side_hold().is_some();
+        if kind == EntryKind::Agent && conversation {
+            data["sideReply"] = true.into();
+        }
+        let held = if conversation { held.without_row() } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }

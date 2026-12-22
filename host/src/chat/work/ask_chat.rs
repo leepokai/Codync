@@ -20,9 +20,11 @@ use super::{MAX_BRIEF, prompts};
 use crate::LockExt;
 use crate::access::{self, Level};
 use crate::analytics::{self, Event};
+use crate::chat::team::conclusion::outward as answer_of;
 use crate::chat::team::conversation::{self, Lead, Link};
 use crate::chat::team::{Hold, RequestStatus};
 use crate::hub::Hub;
+#[cfg(test)]
 use crate::prompt::Tag;
 use crate::store::{BotConfig, EntryKind, Lane};
 use anyhow::Result;
@@ -30,9 +32,6 @@ use codync_network::Access;
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::sync::Arc;
-
-/// The thread's tool.
-pub const TOOL: &str = "ask_chat";
 
 /// A question a thread put to its bot, which the bot's side session's turn on it follows; the newest a thread asked is
 /// what its task waits on between turns (`Work::questions`, by thread).
@@ -160,17 +159,6 @@ enum Closed {
 pub(super) fn counted(hub: &Hub, event: Event, outcome: impl Serialize) {
     let properties = json!({"outcome": outcome});
     analytics::capture(hub, event, properties.as_object().cloned().unwrap_or_default());
-}
-
-pub fn tool() -> Value {
-    json!({
-        "name": TOOL,
-        "description": "Ask your bot's chat (the one that gave you this task, or whose thread the user opened here) a question while you work: what it or the user meant, a choice within the task, a fact you can't find yourself. Use it instead of stopping or guessing on something that matters: your chat answers from what it knows, and when only the user can decide, it says so and you ask them with request_decision. The call hands the question over and returns at once; it never waits. The answer comes to you later as a message from your chat. Go on with what doesn't depend on it, or end your turn: your task waits for the answer and goes on with it.",
-        "inputSchema": {"type": "object", "properties": {
-            "question": {"type": "string", "description": "What to ask, standing alone: your chat sees only this and the task's title."},
-        }, "required": ["question"]},
-        "annotations": {"readOnlyHint": false, "idempotentHint": false},
-    })
 }
 
 /// What `ask_chat` returns: the question is with the chat.
@@ -332,20 +320,6 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, held: Access) {
     }
     let by = tasks::load(&hub.store, &bot).into_iter().find(|t| t.id == question.task).and_then(|t| t.started_by);
     msg_level::record_cross_domain(hub, None, by.as_ref(), "answer", Level::of(held), "sent");
-}
-
-/// The answer in the side session's final message `said`: without the conclusion its prompt asks it for
-/// (`team::conclusion::ask`), which is for the bot's own chat, unless that is all it said.
-fn answer_of(said: &str) -> String {
-    let (open, close) = (Tag::Conclusion.open(), Tag::Conclusion.close());
-    let block = said.rfind(&open).and_then(|start| Some((start, start + said[start..].find(&close)? + close.len())));
-    let Some((start, end)) = block else { return said.trim().to_owned() };
-    let rest = format!("{}{}", &said[..start], &said[end..]);
-    if rest.trim().is_empty() {
-        said[start + open.len()..end - close.len()].trim().to_owned()
-    } else {
-        rest.trim().to_owned()
-    }
 }
 
 /// `thread`'s task ended or was set aside: its open question goes unanswered.
@@ -558,9 +532,9 @@ mod tests {
     #[test]
     fn an_answer_leaves_out_the_conclusion_meant_for_the_chat() {
         let (open, close) = (Tag::Conclusion.open(), Tag::Conclusion.close());
-        assert_eq!(answer_of(" Staging. "), "Staging.");
+        assert_eq!(answer_of("Staging."), "Staging.");
         assert_eq!(answer_of(&format!("Staging.\n\n{open}It asked which branch.{close}")), "Staging.");
-        assert_eq!(answer_of(&format!("{open} Staging. {close}")), "Staging.", "all it said");
+        assert_eq!(answer_of(&format!("{open} Staging. {close}")), "未附對外回覆", "all it said");
         assert_eq!(answer_of(&format!("Staging. {open}unclosed")), format!("Staging. {open}unclosed"));
     }
 

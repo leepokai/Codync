@@ -1,3 +1,4 @@
+import { rendererControls } from './tools/renderer-controls.mjs'
 // Rules an agent would otherwise have to remember from CLAUDE.md. Each message says what to do instead.
 import { defineConfig } from 'eslint/config'
 import tseslint from 'typescript-eslint'
@@ -130,7 +131,9 @@ export default defineConfig([
   },
   {
     files: ['src/renderer/**/*.{ts,tsx}'],
+    plugins: { codync: { rules: { 'renderer-controls': rendererControls } } },
     rules: {
+      'codync/renderer-controls': 'error',
       'no-restricted-imports': ['error', { patterns: rendererImports }],
       'no-restricted-globals': ['error', ...rendererGlobals],
       'no-restricted-properties': ['error', ...rendererProperties],

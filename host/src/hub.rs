@@ -22,6 +22,7 @@ mod agent_flip;
 mod auto_resend;
 mod bot_thread_status;
 mod bots;
+pub(crate) mod cut_off;
 mod dot;
 mod groups;
 mod lead;
@@ -254,16 +255,6 @@ pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
 }
 
 impl Hub {
-    /// Whether something runs that a host restart would cut off: a turn, a thread whose task waits between turns, a
-    /// terminal. A bot's own chat whose card waits between turns is not: a choice left open doesn't hold back updates.
-    pub fn busy(&self) -> bool {
-        self.runtime
-            .locked()
-            .iter()
-            .any(|(id, r)| r.turn_runs() || (r.status == BotStatus::NeedsYou && crate::store::is_side_id(id)))
-            || self.terms.busy()
-    }
-
     pub fn new(store: Store, host_id: String, identity: Identity, token: String, port: u16) -> Arc<Self> {
         #[cfg(test)]
         crate::agent::init_runtime();

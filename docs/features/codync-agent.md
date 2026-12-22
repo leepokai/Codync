@@ -339,7 +339,10 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 
 `Event::Other` is why a newer adapter never breaks reading: an unknown kind is still delivered. Claude's adapter adds
 two things to a tool call (`events/claude.rs`): `parent`, the `Agent` call whose subagent made it, and `subagent`,
-what a subagent's launch reports (its type, model, and once done its tokens, tool calls and time).
+what a subagent's launch reports (its type, model, and once done its tokens, tool calls and time). Devin's
+(`events/devin.rs`) names the subagent itself on each of its calls, `made_by`, and reports that subagent's start and end
+as a `subagent` in an update of the subagent's own id, which is no call's: such a call never gets an end of its own
+([Devin CLI](../upstream-agents/devin.md)).
 
 ## Signing in
 

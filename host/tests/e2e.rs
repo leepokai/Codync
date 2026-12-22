@@ -228,6 +228,51 @@ async fn turn_with_approval_reaches_a_final_reply() {
     assert_eq!(common::bot(&synced, &bot)["unread"], 1);
 }
 
+/// Devin's mirror never closes a subagent's calls; the subagent's own end closes them, mid-turn (#867).
+#[tokio::test]
+async fn a_devin_subagents_steps_end_with_it() {
+    if Command::new(common::python()).arg("--version").output().is_err() {
+        eprintln!("skipping: Python not available");
+        return;
+    }
+    let host = start_host().await;
+    let agent = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/devin_subagent_agent.py");
+    let bot = json!({
+        "name": "Devin", "backend": "custom", "command": common::python_agent(&agent),
+        "cwd": host.home.to_string_lossy(),
+    });
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().unwrap().to_owned();
+    host.call("send", json!({"botId": bot, "text": "go"})).await;
+    // The turn waits on this card: what its steps show now is what the user sees while it runs.
+    let card = host.wait_for(&bot, |e| e["kind"] == "permission" && e["data"]["status"] == "pending").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().unwrap();
+    let status_of = |id: &str| {
+        let entry = entries.iter().find(|e| e["kind"] == "tool" && e["data"]["toolCallId"] == id);
+        entry.map_or(Value::Null, |e| e["data"]["status"].clone())
+    };
+    let statuses: Vec<(&str, Value)> =
+        ["read:0#6c25fe", "exec:1#9a01", "read:2#77c3", "grep:0#e1f2", "read:3#b7d0", "build"]
+            .map(|id| (id, status_of(id)))
+            .into();
+    assert_eq!(
+        statuses,
+        vec![
+            ("read:0#6c25fe", json!("completed")),
+            ("exec:1#9a01", json!("completed")),
+            // Reported only after its subagent ended: never spins.
+            ("read:2#77c3", json!("completed")),
+            ("grep:0#e1f2", json!("failed")),
+            // Its subagent started again under the same id and hasn't ended.
+            ("read:3#b7d0", json!("pending")),
+            // The turn's own call isn't a subagent's: it runs until it really ends.
+            ("build", json!("in_progress")),
+        ]
+    );
+    host.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
+    host.wait_for(&bot, |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+}
+
 #[tokio::test]
 async fn a_deleted_bots_card_leaves_the_groups_badge() {
     // Issue #366: the card sits in the group's chat, which outlives the bot that asked.

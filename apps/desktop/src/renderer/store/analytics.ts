@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { Link, Screen, SetupTerminalFailure } from '@shared/analytics'
+import type { ApprovalRow, Link, Screen, SetupTerminalFailure } from '@shared/analytics'
 import { AnalyticsQueue } from '../lib/analytics-queue'
 
 /** This window's app-level analytics; `AppModel` connects it to this computer's host once it answers. */
@@ -35,10 +35,10 @@ export function reportMarkdownMarker() {
   analytics.track({ event: 'markdown_marker_shown' })
 }
 
-/** Which settled approval line: one request's own, or the folded line of several that ended alike. */
-export type ApprovalRow = 'single' | 'grouped'
-
 let approvalOutcomeOverflowReported = false
+
+/** Whether `approval_outcome_overflow` went out this app session, so lines stop measuring. */
+export const approvalOutcomeOverflowSent = () => approvalOutcomeOverflowReported
 
 /** `approval_outcome_overflow`, once per app session: a settled approval line's content ran past the line. */
 export function reportApprovalOutcomeOverflow(row: ApprovalRow) {

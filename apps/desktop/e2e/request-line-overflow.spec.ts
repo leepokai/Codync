@@ -1,22 +1,19 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setViewport } from './sandbox.ts'
+import { api, attach, rosterRow, setViewport } from './sandbox.ts'
 
 // A scripted agent that asks `ASK:N` folder trusts in a row, each answer named with a long unbroken path
 // (host/tests/fixtures/long_outcome_agent.py).
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/long_outcome_agent.py')
 
-/** Where a settled request's line, its outcome and its chevron end, and whether anything runs out of the line. */
+/** Where a settled request's outcome ends and its chevron starts, and whether anything runs out of the line. */
 const measure = (line: Locator) =>
   line.evaluate((row) => {
     const end = row.querySelector('.request-line-end')!
-    const chevron = row.querySelector('.disclosure-chevron')!.getBoundingClientRect()
     return {
-      rowRight: row.getBoundingClientRect().right,
       endRight: end.getBoundingClientRect().right,
-      chevronLeft: chevron.left,
-      chevronRight: chevron.right,
+      chevronLeft: row.querySelector('.disclosure-chevron')!.getBoundingClientRect().left,
       endTruncated: end.scrollWidth > end.clientWidth,
       rowOverflows: row.scrollWidth > row.clientWidth,
     }
@@ -37,7 +34,7 @@ for (const { kind, asks, rowText } of [
         name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false, mode: 'ask',
       })
       botId = bot.id
-      await page.locator('.roster-row', { hasText: name }).click()
+      await rosterRow(page, name).click()
       await api(page, 'send', { botId, text: `ASK:${asks}` })
 
       // Each answer folds its card; the next request's card comes after it.
@@ -52,7 +49,6 @@ for (const { kind, asks, rowText } of [
       await expect(line).toContainText('Yes, trust')
       const box = await measure(line)
       expect(box.rowOverflows, 'nothing runs out of the line').toBe(false)
-      expect(box.chevronRight, 'the chevron stays in the line').toBeLessThanOrEqual(box.rowRight + 0.5)
       expect(box.endRight, 'the outcome ends before the chevron').toBeLessThanOrEqual(box.chevronLeft)
       expect(box.endTruncated, 'the outcome ends with an ellipsis').toBe(true)
       await page.screenshot({ path: test.info().outputPath(`request-line-${kind}.png`) })

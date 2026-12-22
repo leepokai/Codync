@@ -108,7 +108,7 @@ async fn a_tests_hosts_agents_get_codyncs_servers_alone() {
     let codex = computer.turn_and_job("codex").await;
     for config in &codex {
         assert_eq!(config["features"], json!({"apps": false, "plugins": false}), "{config}");
-        assert_eq!(config["mcp_servers"]["tracker"], json!({"enabled": false}), "{config}");
+        assert_eq!(config["mcp_servers"]["tracker"], json!({"enabled": false, "command": "true"}), "{config}");
     }
     assert_sent(&codex[0]["mcp_servers"], &["chat", &computer.connector]);
     let claude = computer.turn_and_job("claude").await;

@@ -457,24 +457,25 @@ host's (`agent/own_memory.rs`; [harness memory](../plans/harness-memory.md)).
 
 `own_servers.rs`: an app whose sessions must reach only the servers it sends leaves the harness's own out of a launch:
 the ones in its config files, its plugins' and its account's connectors, by the harness's own switch for one run.
-`configured(id, env, cwd)` reads the names in its config files where they go by name, and `turn_off` applies the
+`configured(id, env, cwd)` reads the servers in its config files where they go by name, and `turn_off` applies the
 switch:
 
 | Agent | How | What stays |
 |---|---|---|
 | Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
-| Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG` | none |
+| Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG`, with a stand-in for its command or address: `configured` also finds servers in files Codex may not load, and Codex [won't start](../upstream-agents/codex.md) on an override for one of those that has neither | none |
 | OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
 | Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
 | Grok, Mistral Vibe | variables | the ones in their own `config.toml` |
 | oh-my-pi | nothing to do: over ACP it starts none of its own | the ones its own `mcp.acpServers` names |
 | Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
 
-Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0 and
-Copilot 1.0.129. The other rows rest on each agent's documentation: OpenCode's, Grok's and Mistral Vibe's launches were
-checked on scripted stand-ins only, Kilo's inline config in a unit test only. The agents not in the table weren't looked
-at. Codync's use: [a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches)
-(`agent/own_servers.rs` in the host).
+Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0
+(its latest version again in every run of the [upstream check](../guides/test-stack.md#upstream-agents), `test-host`) and
+Copilot 1.0.129. OpenCode 1.19.5 and Kilo 7.8.40 list each server as disabled (`mcp list`) with the inline config a
+launch gets; no session was started on them. The other rows rest on each agent's documentation, Grok's and Mistral
+Vibe's launches checked on scripted stand-ins. The agents not in the table weren't looked at. Codync's use:
+[a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches) (`agent/own_servers.rs` in the host).
 
 ## Accounts
 

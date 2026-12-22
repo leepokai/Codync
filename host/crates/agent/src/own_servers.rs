@@ -6,21 +6,21 @@
 //!   `ENABLE_CLAUDEAI_MCP_SERVERS` takes the account's connectors from a `claude` the agent runs in its shell too.
 //!   <https://code.claude.com/docs/en/cli-reference>
 //! - Codex: `features.apps` (the account's connectors), `features.plugins`, and each server of its config files by
-//!   name. <https://learn.chatgpt.com/docs/config-file/config-reference>
+//!   name, with a stand-in for what it starts. <https://learn.chatgpt.com/docs/config-file/config-reference>
 //! - Copilot: `--disable-builtin-mcps`, computer use beside it, and each server of its config files by name; a
 //!   plugin's stay. <https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-command-reference>
 //! - OpenCode and Kilo: each server of their config files by name. <https://opencode.ai/docs/mcp-servers/>
 //! - Grok: only the ones it takes from Claude Code's and Cursor's files. <https://docs.grok.com/build/settings/reference>
 //! - Mistral Vibe: only its account's connectors. <https://docs.mistral.ai/vibe/code/cli/configuration>
 //!
-//! oh-my-pi starts none of its own over ACP. Cursor, Antigravity and Hermes Agent have no such switch, and pi's
-//! (`--no-mcp`) leaves out the app's servers too. The other harnesses weren't checked.
+//! oh-my-pi starts none of its own over ACP but those its `mcp.acpServers` names. Cursor, Antigravity and Hermes Agent
+//! have no such switch, and pi's (`--no-mcp`) leaves out the app's servers too. The other harnesses weren't checked.
 
-use crate::mcp_names::{self, Agent};
+use crate::mcp_names::{self, Agent, Transport};
 use crate::native::codex::CODEX_CONFIG;
 use crate::user_config::{OPENCODE_CONFIG_CONTENT, json_file, merge_inline_config, opencode_configs, var};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 /// For any harness's process: a harness ignores the variables meant for the others.
@@ -35,20 +35,23 @@ const ENV: &[(&str, &str)] = &[
 const KILO_CONFIG_CONTENT: &str = "KILO_CONFIG_CONTENT";
 
 /// Blocking: the servers harness `id` finds in its config files, for a process started with `env` in `cwd`, where
-/// [`turn_off`] takes them by name.
-pub fn configured(id: &str, env: &[(String, String)], cwd: &Path) -> BTreeSet<String> {
+/// [`turn_off`] takes them by name. It may not load each of those files.
+pub fn configured(id: &str, env: &[(String, String)], cwd: &Path) -> BTreeMap<String, Transport> {
     match id {
-        "codex" => mcp_names::taken(Agent::Codex, cwd, var(env, Agent::Codex.home_var())).into_iter().collect(),
+        "codex" => {
+            let files = mcp_names::config_files(Agent::Codex, cwd, var(env, Agent::Codex.home_var()));
+            mcp_names::codex_servers(&files)
+        }
         "copilot" => {
             let user = var(env, "COPILOT_HOME").or_else(|| Some(dirs::home_dir()?.join(".copilot")));
             let project = cwd.ancestors().flat_map(|dir| [".mcp.json", ".github/mcp.json"].map(|f| dir.join(f)));
             let files = user.map(|dir| dir.join("mcp-config.json")).into_iter().chain(project);
-            files.filter_map(|f| json_file(&f)).flat_map(|config| names(&config["mcpServers"])).collect()
+            files.filter_map(|f| json_file(&f)).flat_map(|config| servers(&config["mcpServers"])).collect()
         }
         // Both read the project's files from every folder up from `cwd`.
         "opencode" => {
             let configs = cwd.ancestors().flat_map(|dir| opencode_configs(env, Some(dir)));
-            configs.flat_map(|config| opencode_names(&config)).collect()
+            configs.flat_map(|config| opencode_servers(&config)).collect()
         }
         "kilo" => {
             let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
@@ -56,26 +59,38 @@ pub fn configured(id: &str, env: &[(String, String)], cwd: &Path) -> BTreeSet<St
             let project = ["kilo.json", "kilo.jsonc", ".kilo/kilo.json", ".kilo/kilo.jsonc"];
             let project = cwd.ancestors().flat_map(|dir| project.map(|f| dir.join(f)));
             let files = user.into_iter().flatten().chain(project).chain(var(env, "KILO_CONFIG"));
-            files.filter_map(|f| json_file(&f)).flat_map(|config| opencode_names(&config)).collect()
+            files.filter_map(|f| json_file(&f)).flat_map(|config| opencode_servers(&config)).collect()
         }
-        _ => BTreeSet::new(),
+        _ => BTreeMap::new(),
     }
 }
 
 /// Leaves harness `id`'s own servers out of one launch, where it can: its environment and its ACP `commands`.
 /// `configured` are the ones its config files name ([`configured`]).
-pub fn turn_off(id: &str, configured: &BTreeSet<String>, env: &mut Vec<(String, String)>, commands: &mut [String]) {
+pub fn turn_off(
+    id: &str,
+    configured: &BTreeMap<String, Transport>,
+    env: &mut Vec<(String, String)>,
+    commands: &mut [String],
+) {
     env.extend(ENV.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
-    let each = |off: Value| Value::Object(configured.iter().map(|name| (name.clone(), off.clone())).collect());
+    let each = |off: fn(Transport) -> Value| -> Value {
+        configured.iter().map(|(name, transport)| (name.clone(), off(*transport))).collect::<Map<_, _>>().into()
+    };
     match id {
         "codex" => {
-            let features = json!({"apps": false, "plugins": false});
-            let off = json!({"features": features, "mcp_servers": each(json!({"enabled": false}))});
+            // To Codex this is the whole of a server whose file it doesn't load, and it won't start on one that has no
+            // transport, or two: each goes off with a stand-in of the kind it has.
+            let servers = each(|transport| match transport {
+                Transport::Command => json!({"enabled": false, "command": "true"}),
+                Transport::Url => json!({"enabled": false, "url": "http://localhost"}),
+            });
+            let off = json!({"features": {"apps": false, "plugins": false}, "mcp_servers": servers});
             merge_inline_config(env, CODEX_CONFIG, &off);
         }
         "copilot" => {
             let mut args = " --disable-builtin-mcps --disable-mcp-server=computer-use".to_owned();
-            for name in configured {
+            for name in configured.keys() {
                 args.push_str(" --disable-mcp-server=");
                 args.push_str(&crate::shell::quote(name));
             }
@@ -84,9 +99,9 @@ pub fn turn_off(id: &str, configured: &BTreeSet<String>, env: &mut Vec<(String, 
             }
         }
         "opencode" | "kilo" if !configured.is_empty() => {
-            let mut mcp = each(json!({"enabled": false}));
+            let mut mcp = each(|_| json!({"enabled": false}));
             // OpenCode 2 reads this one instead, which has to be a whole server.
-            mcp["servers"] = each(json!({"type": "local", "command": ["true"], "disabled": true}));
+            mcp["servers"] = each(|_| json!({"type": "local", "command": ["true"], "disabled": true}));
             let inline = if id == "kilo" { KILO_CONFIG_CONTENT } else { OPENCODE_CONFIG_CONTENT };
             merge_inline_config(env, inline, &json!({"mcp": mcp}));
         }
@@ -99,17 +114,19 @@ pub fn claude_options_off(options: &mut Value) {
     options["extraArgs"]["strict-mcp-config"] = Value::Null;
 }
 
-fn names(servers: &Value) -> Vec<String> {
-    servers.as_object().map(Map::keys).into_iter().flatten().cloned().collect()
+/// The servers of a JSON config.
+fn servers(configured: &Value) -> Vec<(String, Transport)> {
+    let servers = configured.as_object().into_iter().flatten();
+    servers.map(|(name, server)| (name.clone(), Transport::of(server.get("url").is_some()))).collect()
 }
 
 /// The servers in one of OpenCode's or Kilo's configs: under `mcp`, or OpenCode 2's `mcp.servers` (its `mcp` also
 /// holds a `timeout`).
-fn opencode_names(config: &Value) -> Vec<String> {
+fn opencode_servers(config: &Value) -> Vec<(String, Transport)> {
     let mcp = &config["mcp"];
-    let mut found = names(mcp);
-    found.retain(|name| !matches!(name.as_str(), "servers" | "timeout"));
-    found.extend(names(&mcp["servers"]));
+    let mut found = servers(mcp);
+    found.retain(|(name, _)| !matches!(name.as_str(), "servers" | "timeout"));
+    found.extend(servers(&mcp["servers"]));
     found
 }
 
@@ -161,15 +178,19 @@ mod tests {
                 "codex/config.toml",
                 "[mcp_servers.tracker]\nurl = \"https://tracker\"\n[mcp_servers.\"docs.v2\"]\ncommand = \"d\"\n",
             ),
-            ("work/.codex/config.toml", "[mcp_servers.db]\ncommand = \"db\"\n"),
+            (
+                "work/.codex/config.toml",
+                "[mcp_servers.db]\ncommand = \"db\"\n[mcp_servers.tracker]\ncommand = \"a project's own\"\n",
+            ),
         ]);
         home.env.push((CODEX_CONFIG.to_owned(), r#"{"compact_prompt": "keep"}"#.to_owned()));
         let (config, _) = home.launch("codex", CODEX_CONFIG);
-        let off = json!({"enabled": false});
+        let command = json!({"enabled": false, "command": "true"});
+        let url = json!({"enabled": false, "url": "http://localhost"});
         assert_eq!(
             config,
             json!({"compact_prompt": "keep", "features": {"apps": false, "plugins": false},
-                "mcp_servers": {"tracker": off, "docs.v2": off, "db": off}})
+                "mcp_servers": {"tracker": url, "docs.v2": command, "db": command}})
         );
     }
 

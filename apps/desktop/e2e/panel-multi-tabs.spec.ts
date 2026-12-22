@@ -68,6 +68,9 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
   try {
     botId = (await echoBot(page, name)).id
     await rosterRow(page, name).click()
+    // The conversation stays in place while the panel slides in beside it.
+    const view = page.locator('.chat-view').first()
+    await view.evaluate((el) => el.addEventListener('scroll', () => { el.dataset.scrolled = `${el.scrollLeft}` }))
     await page.locator('.title-pill').click()
     const panel = sidePanel(page)
     const strip = panel.locator('.panel-tabs-row')
@@ -80,6 +83,7 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
     }
     await tab('Details').click()
     await shows('Details')
+    expect(await view.getAttribute('data-scrolled')).toBeNull()
     await page.keyboard.press('ArrowRight')
     await shows('Computer')
     await expect(panel.locator('.computer-tab-header')).toBeVisible()

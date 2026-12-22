@@ -61,7 +61,14 @@ export function usePanelTabs(pane: PanelPane, reorder: (next: PanelPane) => void
   useLayoutEffect(() => {
     const row = bar.current?.querySelector<HTMLElement>('.panel-tabs-row')
     if (!row || held || active < 0) return
-    const reveal = () => row.children[active]?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    // By hand: `scrollIntoView` also scrolls the chat view, to reach a panel that still slides in from past its edge.
+    const reveal = () => {
+      const tab = row.children[active]?.getBoundingClientRect()
+      if (!tab) return
+      const strip = row.getBoundingClientRect()
+      if (tab.left < strip.left) row.scrollLeft -= strip.left - tab.left
+      else if (tab.right > strip.right) row.scrollLeft += tab.right - strip.right
+    }
     reveal()
     const observer = new ResizeObserver(reveal)
     observer.observe(row)

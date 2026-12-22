@@ -86,7 +86,7 @@ quotes itself.
   group); its session goes on across room turns so it remembers the room, and starts over after 60
   room turns (`MAX_TURNS`), between them (never under an overdue reply still running). A turn whose session is
   new (that one, or a reload that failed, or a new agent) reads the room's recent lines, not only those
-  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. In a two-bot conversation every new session of it is [a fork of the member's own
+  since it last spoke. Removing the member from the group, deleting the member or deleting the group deletes it. In a two-bot conversation it starts over with every [round](conversations.md#rounds), as [a fork of the member's own
   chat](bot-collaboration.md#how-a-conversations-session-begins).
   It carries the bot's own chat instructions (`context::render_bot`) with the `GROUP` paragraph in place of the
   own chat's "Other conversations" one: it is the bot's chat in one group, beside its own chat; how turns read; who
@@ -142,15 +142,16 @@ only this computer's one when the other side is elsewhere (then `peer`, which au
 It isn't `hidden`; its unread doesn't count toward badge totals, its waiting cards do. It is never returned for
 `createBot` with the same two members: the user's own group of them is another chat.
 
-Everything a group does works in it (composer, attachments, reply, reactions, `@`, cards), with these differences:
+Everything a group does works in it (composer, attachments, reply, reactions, `@`, cards), but it runs in
+[rounds](conversations.md#rounds), not in room turns:
 
-- A request wakes only its recipient. @-mentions between the bots call no one.
-- Your message is answered in one round: those you @-mention, otherwise both in turn. With a `peer`, only this
+- A question wakes only whom it asks. @-mentions between the bots call no one.
+- Your message is answered once: by those you @-mention, otherwise by both in turn. With a `peer`, only this
   computer's bot reads it.
-- Nothing waiting is dropped when you write: whoever is speaking finishes, your turn is next, then the requests and
+- Nothing waiting is dropped when you write: whoever is speaking finishes, your turn is next, then the questions and
   reports that hadn't started.
-- **Stop** also cancels its open requests, and each asker is told.
-- A bot answers with `send_message` to `bot:<id>`, and the host sends its last words when it doesn't.
+- **Stop** also ends its open questions, and whoever asked is told.
+- A bot answers with its last message there, or with `send_message` to `bot:<id>`.
 
 Deleting either bot deletes the conversation.
 

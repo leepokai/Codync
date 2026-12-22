@@ -174,6 +174,9 @@ pub struct Turn {
     reads: Vec<String>,
     /// What its home is owed of them if it hands on nothing.
     owed: Option<Said>,
+    /// The strictest of what it reads there, which holds the rest of its round. The rules are no part of it: every
+    /// turn reads them as they are then.
+    held: Level,
     /// It began ([`started`]).
     begun: bool,
 }

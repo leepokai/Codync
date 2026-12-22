@@ -70,7 +70,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 
 | Tag | Holds | Trust |
 |---|---|---|
-| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) what other bots asked it in [their conversations](../features/bot-collaboration.md) since its chat last heard, the requests' own words as data | ours |
+| `codync_note kind` | Codync's own word: the per-turn reminders, the event box, a resume after a restart, worktree notes, (`forked_chat`) that a conversation's session began as a copy of the bot's chat, and (`conversations`) how its chat takes a [conclusion](../features/conversations.md#conclusions) of one of its conversations | ours |
 | `user_message id` (+ `replying_to`) | A user message in the bot's own chat (its skill notes, `replying_to`, `attachments` inside it), and the message it replies to; a `/side` question | data |
 | `task_brief title turn` | A task's brief as its thread is told it (`turn`: `first`, `next`, `resumed`, `earlier`, `opened`) | data (a bot wrote it) |
 | `user_words when` | The user's own words: that led to a task (`asked`), said since (`since`), written to its thread (`in_thread`, in a report), said on a call (`on_call`) | data |
@@ -78,7 +78,8 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question` `task title` | A thread asking its bot, in their conversation | data |
 | `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
-| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `send_message` to `bot:<id>` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `bot_reply from request outcome`, `bot_request from via` | What became of a `send_message` to `bot:<id>` (`replied`; `passed`: nothing to add; `under_way`: work it handed out for it still runs, and its answer comes later; `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `record round topic state` | An earlier [round](../features/conversations.md#rounds) of a conversation, as a side enters the next one: what was asked and what became of it, and what each side handed on. The topic is left out where the turn may not read all of that | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |

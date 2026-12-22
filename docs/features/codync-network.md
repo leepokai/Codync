@@ -462,21 +462,20 @@ fork of its chat (at every level, the user's decision: the shared prefix keeps t
 computer may hear of the chat). **Every turn of that side session is held** to the level this computer's rules give
 the sender, read again at each turn (`team::conversation::level`, `Actor::side_hold`): requests, answers, the user's own
 words there and the turns its agent starts by itself after background work alike. A rule raised or lowered applies from
-the side session's next turn; nothing about the level is stored, so a restart reads the rules again. A rule that can't
+the side session's next turn; the rule's level is never stored, so a restart reads the rules again. A rule that can't
 be read (a network left, a row an older host kept without the sender's name) holds as `ask`, and so does `deny` for an
 answer that gets past it. The bot's private chat is never held: an answer below `allow` to what the chat asked goes to
-the bot's side session in that conversation, never into the chat (`team::send_reply`), and the line the chat gets about
-a held request doesn't quote it. A held side session may message this computer's bots and threads: the conversation it
-opens keeps its level as a floor (`Conversation::floor`), so the words never reach a freer session. A letter to another
-computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer opens its conversation at
-that floor (`Message::level`, `remote::requested`), so its side session is held to the stricter of its own rule for
-the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
+the bot's side session in that conversation, never into the chat (`rounds::ask`), and the line the chat gets about
+a held request doesn't quote it. A held side session may message this computer's bots and threads: the
+[round](conversations.md#the-one-rule) its words join or open is held to its level, so they never reach a freer session.
+A letter to another computer carries the level too (`Letter::level`, `ceilings.carried`): the receiving computer holds
+the round the letter joins to it (`Message::level`, `remote::requested`), so its side session is held to the stricter of
+its own rule for the sender and the level the letter carries, which can only make it stricter. Such a letter goes as its own request
 (`deliverHeld`, codync-network 0.6), which a computer from before 2.65.0 can't read: it waits in the outbox as for a
 computer that is away, and goes once that computer updates, so it is never taken unheld. A held turn's message to a
 coding agent's session or a cloud assistant is refused, here and on another computer: neither can be held to a level.
-When the conversation settles,
-the side session's conclusion wakes the chat at the chat's own mode, marked as the sender's words
-([conclusions](bot-collaboration.md#how-a-message-runs)).
+When the round is over, what the side session handed on wakes the chat at the chat's own mode, marked as the sender's
+words ([conclusions](conversations.md#conclusions)).
 
 | | `allow` | `auto` | `ask` |
 |---|---|---|---|

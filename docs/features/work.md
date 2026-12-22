@@ -160,7 +160,7 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   (`{asked: true, note}`). It goes to the bot's side session in the conversation its task came from (a task started
   in a two-bot conversation asks there), else in the (bot, thread) conversation `add_task` opened, opened here for a
   thread an outside app started (`team::conversation::handed`). That side session, a fork of the bot's
-  chat, answers from what it knows: its final message is the answer (`ask_chat::answered`), which goes to the thread
+  chat, answers from what it knows: its final message is the answer (`ask_chat::told`), which goes to the thread
   as urgent words with `now:true` do, at its next step or as a turn of its own. There is no `answer_thread` any more:
   replying is answering. The side session can't put a card in front of the user: what only the user can decide, it
   says so in its answer and the thread asks them on its own card ([below](#asking-and-sharing-from-a-thread)).
@@ -170,17 +170,19 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   still open. A thread may ask again before an answer came: the newest question is the one it waits for, and an
   earlier one's late answer still reaches it as words. An answer to a task that ended is refused (`ended`). For a
   task the chat handed out and a thread an outside app started; the wait goes when its task ends or is
-  set aside, and with the host process. An app's question carries its level, and the side session's turn is held
-  to it; the bot's own chat never is ([permissions](../architecture/permissions.md#who-talks-to-whom)). The question is
-  a message of the conversation, at the level its turn carried (`ask_chat::say`), and its
+  set aside, and outlives a host restart, which has the question [asked again or gone on
+  with](conversations.md#restart-and-the-handoff). An app's question carries its level, and the side session's turn is
+  held to it; the bot's own chat never is ([permissions](../architecture/permissions.md#who-talks-to-whom)). The question
+  is a message of the conversation, at the level its turn carried, in the [round](conversations.md#rounds) that is open
+  there or a new one, and its
   [capsule](conversations.md#capsule) is in the bot's chat (**Asked by**, with the app's name for an app's thread) and in
-  the thread (**Asked**); it reads failed when it closed unanswered, a host restart included. When the side
+  the thread (**Asked**); it reads failed or cancelled when it closed unanswered. When the side
   session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never runs, the
-  question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked` and
-  `chat_answered`. The answers and the report all go into the conversation: once the thread's task is over and the
-  conversation settles, the bot's chat gets one [conclusion](conversations.md#conclusions), not one a
-  question. A thread the user or an app started has no report there, so its conversation hands the chat no
-  conclusion. A message to a thread waiting on the user's card still queues its words, and its note says they
+  question closes and its thread is told to go on without it (`ask_chat::told`). Counted in `chat_asked` and
+  `chat_answered`. The answers and the report all go into the conversation. A question's round is over once it is
+  answered, since the thread's work holds none, so the bot's chat hears of it only what the side session hands on
+  ([conclusions](conversations.md#conclusions)); of the report it always hears. A thread the user or an app started has
+  no report there. A message to a thread waiting on the user's card still queues its words, and its note says they
   don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
@@ -463,21 +465,21 @@ the session it has.
 ## Report
 
 When a thread's turn ends, its last message is its task's `result`, the thread's last message in its (bot, thread)
-conversation (`work::deliver`): the bot's side session there reads it, and once that conversation settles its
-conclusion is a turn of the chat (`Cmd::Conclusions`; conclusions that wait together are one turn,
-[conversations](conversations.md#conclusions)). A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
+conversation (`work::deliver`): the bot's side session there reads it, in the [round](conversations.md#rounds) that is
+open there or a new one. Once that is over, what the side session handed on, or else the report as it came, is a turn of
+the chat (`Cmd::Conclusions`; conclusions that wait together are one turn, [conversations](conversations.md#conclusions)).
+A report on work the side session handed out to answer somebody's question goes into that answer instead. A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
 ([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
-couldn't be opened, the bot left the group, or its side session's turn there failed, said nothing or
-never ran) comes home as a
-conclusion of its own (`team::conclusion::report_home`): the chat shows `Settled with <title>: …`, and its turn reads
+couldn't be opened, the bot left the group, or its side session's turn there never ran, failed or was stopped) comes
+home as a conclusion of its own (`team::conclusion::report_home`): the chat shows `Settled with <title>: …`, and its turn reads
 the report's words (`"<title>" finished in the background: …` or `"<title>" did not finish: …`) at the level its
 thread's turn was held to, framed and never held, as any conclusion. The bot's reply is an ordinary message; a turn
 on a conclusion that carries a report of its own work alerts as a report the user waits for (`AlertSource::Report`,
 which sounds at the Important level), one on other conversations' conclusions as a continuation; `(pass)` stays
 silent. Since the report comes by itself, the bot is told not to set a
 [follow-up](follow-ups.md#not-for-the-bots-own-tasks) to wait for a task, and one it sets while its tasks are under
-way says so in its answer. A report is kept on the task until its conversation took it, or its conclusion is kept: a
+way says so in its answer. A report is kept on the task until the turn that read it ended, or its conclusion is kept: a
 host restart before then sends it again, through the conversation. A conclusion waits in the store until a turn of
 the chat read it to its end: a Stop keeps one still queued for its turn (a bot ⇄ bot conversation's too), and one
 whose turn was stopped or failed is read with the chat's next conclusions or at the next host start, so what the
@@ -791,8 +793,8 @@ two tools of these names (the chat's are unchanged):
   memory, which keeps a thread's context small.
 - `send_message({to:"thread:<taskId>", text})` → `{thread, note}`: sends a message to a **working** thread (a turn running,
   background work, or waiting on a card or the chat). One that waits to start, or is done, failed or
-  stopped, refuses, and nothing is sent. Otherwise it is a request of the two threads' conversation
-  (`team::tell_thread`, opened by `conversation::between` with the message's level as its floor):
+  stopped, refuses, and nothing is sent. Otherwise it is a question on the two threads' conversation
+  (`team::tell_thread`), whose level holds the [round](conversations.md#rounds) it joins or opens:
   - **The thread told answers from its side session** there, `groupchat-<conversation>.<thread>`, built from the
     thread's own setup (its agent, mode and folder; still its bot's side row, `thread_of` the bot) and always a fork of
     the thread's own session (`fork.rs` takes the session to fork from the side's member, the thread). It hears the
@@ -800,15 +802,14 @@ two tools of these names (the chat's are unchanged):
     and its reply is the answer. The thread's own turn goes on untouched: nothing is posted to its session then, so
     nothing waits for its turn or stops it. Its side session has a thread's `chat` tools minus the box's and the
     thread's own talk (`mcp::ChatOf::ThreadSide`), no `routines`, and `send_message` to `bot:<id>` only to answer there.
-  - **The teller waits for the answer** as for another bot's (`thread_reply::sent` / `waits`; its row reads
+  - **The teller waits for the answer** as for another bot's (`rounds::waits`; its row reads
     `awaiting: bot`) and goes on with it in its own session, as words (`<bot_reply>`, "… answered your message
     ("…")"). One whose task ended or was stopped meanwhile takes it nowhere else: neither the bot's chat nor anyone
     is told. When the thread told stops, gives way or ends first, the request is cancelled, so the teller hears no
-    answer comes, and the thread's side sessions stop (`work::told_over`). A host restart ends an open one
-    `interrupted` (the side session's turn isn't picked up again).
-  - **The thread told gets the conclusion** once the conversation settles (the side session's turn over, no request
-    open: a thread that is only one side of a talk keeps no conversation open while it works, unlike a bot's own
-    thread with its bot): as words in its own session (`work::conclude`, `data.concluded`, its prompt a
+    answer comes, and the thread's side sessions stop (`work::told_over`). A host restart asks an open one again, or has
+    the side session's turn go on once ([restart](conversations.md#restart-and-the-handoff)).
+  - **The thread told gets what its side session hands on** once the round is over (the thread's own work holds none):
+    as words in its own session (`work::conclude`, `data.concluded`, its prompt a
     `<conclusion from level>`), kept with the task, read at its next step and never stopping its turn. A thread whose
     task ended takes none: the conclusion is dropped (`conclusion_lost` `why: home_ended`), so nothing reopens a task
     for it and nothing loops.
@@ -830,7 +831,7 @@ threads without a bot, which don't talk to each other at all (`peer::takes_part`
 
 Each thread works at its domain level (`work::level::domain_on_owner`, combined with its turn's carried ceiling): an
 app's thread at its app's row for the bot (and its own level), any local thread at Allow. Any working thread of the bot
-can message any other (`send_message` to `thread:<taskId>`): the message carries the sender's level, which is the conversation's floor, and
+can message any other (`send_message` to `thread:<taskId>`): the message carries the sender's level, which holds its round, and
 the recipient's side session that answers it runs at that level and what the recipient acts as
 (`conversation::level`), never the recipient's own session, which isn't held (refused `cant_hold` when the recipient's
 agent has no mode that can hold that ceiling). Between two local threads this computer's own row of the
@@ -1065,8 +1066,8 @@ box too, its threads having both under the computer lock and the team lock. The 
 answers a request as a turn of its own. A run or a request an older host left running in the chat is settled at the
 first start after the update: a run becomes a box run that lost its thread (`routines::from_the_chat`, then
 `sources::settle_runs`: `interrupted`, retried or offered a retry by its routine's rules), its chat turn isn't
-resumed and its session is let go; a request that was running fails as interrupted and one still waiting is sent
-again, into the box (`team::restart`). Rooms keep their own path.
+resumed and its session is let go; a request goes on or ends as the [move into
+rounds](conversations.md#restart-and-the-handoff) says. Rooms keep their own path.
 
 ## Memory
 

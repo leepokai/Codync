@@ -422,11 +422,11 @@ Each phase is its own PR into `dev`, through after-code-change.
      with 7 tool calls writes 30 actor rows (and 2 turn rows); a quiet 5 s turn writes 6. Every write is one row by key;
      nothing scans a table.
    - Windows has no shim: its agents stop with the host and their turns resume, as before.
-   **(c) Built: local bot-to-bot requests and replies**: [unified conversations](../features/conversations.md) now
-   run these on a side session. Keep the request or reply identity and hold in the actor row. Restore its sender's
-   wait before replay, without sending the prompt or delivering the reply twice. Check the rule and floor again,
-   refusing a changed hold in either direction. Keep ordinary chats' and threads' `Inflight.hold` and `RowLowered`
-   checks. Other room turns and remote waits keep their existing restart behavior.
+   **(c) Built: the turns of a conversation's sides**, all of them since [rounds](../features/conversations.md#rounds)
+   (2.66.0): what each is for, whom it answers and how far it got are in the `rounds` and `questions` tables, so the
+   actor row keeps only the page and the hold. A changed hold stops the agent, in either direction, and the turn goes on
+   once in its session ([restart](../features/conversations.md#restart-and-the-handoff)). Ordinary chats' and threads'
+   `Inflight.hold` and `RowLowered` checks stay. Other room turns keep their existing restart behavior.
    In one local exchange at Ask, SQLite triggers counted four inserts or updates of a side actor row across the
    request and reply, including one up to the first prompt and none in the next five quiet seconds. Before (c)
    these turns had no actor row (`Tie::NotResumable`).

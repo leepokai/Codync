@@ -15,7 +15,7 @@ use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
 use crate::store::rounds::{Back, Cause, Question, Reason, Running, Said, Via};
 use crate::store::{BotConfig, EntryKind, INTERRUPTED, Lane};
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Result, anyhow};
 use serde_json::json;
 use std::sync::Arc;
 use tokio::sync::oneshot;
@@ -25,7 +25,17 @@ type Ends = oneshot::Receiver<Result<Option<String>>>;
 
 impl Turn {
     pub(super) const fn new(why: Why, question: Option<String>, token: u64) -> Self {
-        Self { why, question, token, cut_off: false, round: 0, reads: vec![], owed: None, begun: false }
+        Self {
+            why,
+            question,
+            token,
+            cut_off: false,
+            round: 0,
+            reads: vec![],
+            owed: None,
+            held: Level::Allow,
+            begun: false,
+        }
     }
 
     /// As its side's fork on `page` takes it up, and what its end comes to. `hops`: how far into its chain it is.
@@ -177,7 +187,8 @@ pub enum Ready {
     Over,
 }
 
-/// Readies `turn` as `side`'s fork takes it up: what it reads there, and what holds it. `session`: the fork has one.
+/// Readies `turn` as `side`'s fork takes it up: what it reads there, and what holds it, by the rules as they are now and
+/// by what it reads. `session`: the fork has one.
 pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Result<Ready> {
     let page = turn.lane.chat.clone();
     let talk = conversation::get(&hub.store, &page).ok_or_else(|| anyhow!("the conversation was deleted"))?;
@@ -186,7 +197,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
     let state = round.side(side);
     let of = turn.page.as_mut().ok_or_else(|| anyhow!("not a page's turn"))?;
     of.round = round.n;
-    let hold = conversation::hold(hub, &talk, side);
+    let rules = conversation::hold(hub, &talk, side);
     if of.cut_off {
         let cut = state.turn.as_ref().filter(|running| session && !running.cut);
         let cut = cut.ok_or_else(|| anyhow!(INTERRUPTED))?;
@@ -194,15 +205,15 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             hub.routines.resume_follow_up(side, chain);
         }
         turn.prompt = note(NoteKind::Restart, &opening::cut_off(cut.why));
-        (turn.asked.hops, turn.asked.hold, turn.shown) = (cut.hops, hold, state.read);
+        (turn.asked.hops, turn.asked.hold, turn.shown) = (cut.hops, rules, state.read);
         return Ok(Ready::Runs { afresh: false });
     }
     let afresh = state.turns == 0 && session;
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, whole: afresh || !session };
     let open = hub.store.open_questions()?;
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
-    let (lead, hops, hold) = match &of.why {
-        Why::User => (opening::Lead::User, 0, hold),
+    let (lead, hops, brings) = match &of.why {
+        Why::User => (opening::Lead::User, 0, Hold::FREE),
         Why::Question => {
             let Some(question) = question else {
                 analytics::capture(hub, Event::BotRequestStoppedStarting, serde_json::Map::new());
@@ -212,7 +223,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 Back::Own { thread, .. } => work::ask_chat::row(hub, thread),
                 _ => codync_network::Access::Allow,
             };
-            (opening::Lead::Asked(question), question.hops, hold.joined(Hold::FREE.with_row(row)))
+            (opening::Lead::Asked(question), question.hops, Hold::FREE.with_row(row))
         }
         Why::Answers => {
             let read = ask::to_read(&hub.rounds.locked(), &open, side, &page, of.question.as_deref());
@@ -222,7 +233,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             of.reads = read.iter().map(|q| q.id.clone()).collect();
             let replies: Vec<BotReply> = read.iter().map(|q| BotReply::of(hub, q, side)).collect();
             let hops = replies.iter().map(BotReply::hops).max().unwrap_or(0);
-            let hold = replies.iter().fold(hold, |hold, reply| hold.joined(reply.hold().of_answer()));
+            let brings = replies.iter().fold(Hold::FREE, |hold, reply| hold.joined(reply.hold().of_answer()));
             // What a home asked about its thread's finished work is its to hear, whether its fork hands it on or not,
             // unless that was for somebody else.
             let finished = read.iter().zip(&replies);
@@ -232,7 +243,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 (words, level.min(q.held))
             });
             of.owed = Said::of(answers.join("\n\n"), level, hops);
-            (opening::Lead::Answers { replies, question }, hops, hold)
+            (opening::Lead::Answers { replies, question }, hops, brings)
         }
         Why::Reports(tasks) => {
             let reports = reports(hub, side, tasks);
@@ -240,16 +251,16 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 return Ok(Ready::Over);
             }
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
-            let hold = reports.iter().fold(hold, |hold, r| hold.joined(Hold::message(r.access())));
+            let brings = reports.iter().fold(Hold::FREE, |hold, r| hold.joined(Hold::message(r.access())));
             // Whoever asked for the work hears what came of it; else its home does, whatever its fork hands on.
             if question.is_none() {
                 of.owed = Said::of(came(&reports), strictest(&reports), hops);
             }
-            (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, hold)
+            (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, brings)
         }
         Why::FollowUp(id) => {
             let Some(prompt) = hub.routines.begin_follow_up(hub, side, id)? else { return Ok(Ready::Over) };
-            (opening::Lead::Work { prompt, question }, 0, hold)
+            (opening::Lead::Work { prompt, question }, 0, Hold::FREE)
         }
         Why::Background => {
             // What it was for is over already.
@@ -257,10 +268,12 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
                 return Ok(Ready::Over);
             }
             let hops = question.map_or(0, |question| question.hops);
-            (opening::Lead::Work { prompt: note(NoteKind::ReportDue, opening::RESTED), question }, hops, hold)
+            let prompt = note(NoteKind::ReportDue, opening::RESTED);
+            (opening::Lead::Work { prompt, question }, hops, Hold::FREE)
         }
     };
-    let said = opening::said(hub, &told, &lead, hold)?;
+    let said = opening::said(hub, &told, &lead, rules.joined(brings))?;
+    of.held = Level::of(brings.joined(said.read).without_row());
     turn.asked.lead = Some(said.lead);
     turn.asked.hops = hops;
     turn.asked.hold = said.hold;
@@ -277,22 +290,23 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
 pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
     let page = turn.lane.chat.clone();
     let talk = conversation::get(&hub.store, &page).ok_or_else(|| anyhow!("the conversation was deleted"))?;
-    ensure!(turn.page.as_ref().is_some_and(|of| !of.cut_off), INTERRUPTED);
+    let of = turn.page.as_mut().filter(|of| !of.cut_off).ok_or_else(|| anyhow!(INTERRUPTED))?;
     let me = side_of(hub, &talk, side)?;
     let round = hub.store.open_round(&page)?.ok_or_else(|| anyhow!("the round is over"))?;
     let state = round.side(side);
     let told = opening::Told { talk: &talk, round: &round, me: &me, state: &state, whole: true };
     let lead = turn.asked.lead.clone().unwrap_or_default();
     let said = opening::said(hub, &told, &opening::Lead::Made(lead), turn.asked.hold)?;
+    of.held = of.held.min(Level::of(said.read.without_row()));
     turn.prompt = said.prompt;
     turn.shown = said.shown;
-    turn.asked.hold = turn.asked.hold.joined(said.hold);
+    turn.asked.hold = said.hold;
     turn.fresh = true;
     Ok(())
 }
 
-/// The agent of `side`'s fork has the prompt of `turn`: the round says who speaks, held at least as strictly from now
-/// on, its question is taken up and the answers it reads are heard, all in one write.
+/// The agent of `side`'s fork has the prompt of `turn`: the round says who speaks, held from now on to what that reads,
+/// its question is taken up and the answers it reads are heard, all in one write.
 pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let page = turn.lane.chat.clone();
     // Another agent that stands in takes the same turn on.
@@ -304,7 +318,7 @@ pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
         follow_up: (of.why.cause() == Cause::FollowUp).then(|| hub.routines.follow_up_chain(side)).flatten(),
         ..Running::of(of.why.cause(), of.question.clone(), turn.asked.hops)
     };
-    let (level, shown, cut) = (Level::of(turn.asked.hold.without_row()), turn.shown, of.cut_off);
+    let (level, shown, cut) = (of.held, turn.shown, of.cut_off);
     let owed = of.owed.take();
     let (round, asked, reads) = (of.round, of.question.clone().filter(|_| of.why == Why::Question), of.reads.clone());
     let _pages = hub.rounds.locked();

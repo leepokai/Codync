@@ -89,14 +89,15 @@ pub(super) struct Words {
     pub lead: String,
     /// The newest message it shows (its `seq`).
     pub shown: i64,
-    /// What holds the turn that reads it.
+    /// What holds the turn that reads it, and how much of that is by the messages of this round it reads.
     pub hold: Hold,
+    pub read: Hold,
     pub whole: bool,
     /// The user's newest message, which a turn on their words answers.
     pub answers: Vec<String>,
 }
 
-/// The prompt of a turn of `told`'s side for `lead`, held to `hold` before what it reads there.
+/// The prompt of a turn of `told`'s side for `lead`, held to `hold` before the messages it reads there.
 pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> Result<Words> {
     let Told { talk, round, me, state, .. } = *told;
     let whole = told.whole || !state.opened;
@@ -117,7 +118,8 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
         (whole || !mine) && !(closed && !mine && e.data["author"].is_string()) && !lead.says(e)
     });
     let (now, earlier): (Vec<&Entry>, Vec<&Entry>) = lines.iter().partition(|e| e.seq > round.since);
-    let hold = group::raised(hub, now.into_iter(), hold);
+    let read = group::raised(hub, now.into_iter());
+    let hold = hold.joined(read);
     group::count_withheld(hub, earlier.iter().filter(|e| !group::covers(Some(hold), e)).count());
 
     let lead = lead.words(hub, talk, me, hold);
@@ -155,6 +157,7 @@ pub(super) fn said(hub: &Hub, told: &Told<'_>, lead: &Lead<'_>, hold: Hold) -> R
         lead,
         shown,
         hold,
+        read,
         whole,
         answers: user.map(|e| e.id.clone()).into_iter().collect(),
     })

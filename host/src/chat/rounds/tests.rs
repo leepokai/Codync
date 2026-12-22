@@ -654,6 +654,27 @@ async fn held_words_hold_the_round_they_are_said_in_and_are_withheld_from_a_free
 }
 
 #[tokio::test]
+async fn a_rule_the_user_changes_holds_from_the_next_turn_of_the_same_round() {
+    let talk = Talk::new();
+    let hub = &talk.hub;
+    let rule = PeerRule::Sender { from: "session:codex-1".into() };
+    let session = Side::Peer { id: "session:k", name: "codex-1", rule: &rule };
+    let page = conversation::between(hub, &setup(hub, "a"), session).unwrap();
+    for level in [Level::Ask, Level::Allow, Level::Auto] {
+        crate::access::change(&hub.store, |rows| {
+            *rows = vec![crate::access::Row::new("session:codex-1", "*", level)];
+            Ok(())
+        })
+        .unwrap();
+        user_says(hub, &page, &json!({"text": "Go on."})).unwrap();
+        let (side, turn) = talk.begins(&page.id);
+        assert_eq!((turn.asked.hold.access(), talk.round(&page.id).n), (level.ceiling(), 1));
+        talk.ends(&side, &turn, Ok(Some("Done.")), false);
+    }
+    assert_eq!(talk.round(&page.id).level, Level::Allow, "nothing held was read there");
+}
+
+#[tokio::test]
 async fn the_next_host_asks_again_what_hadnt_started_and_goes_on_once_with_a_turn_it_finds_cut_off() {
     let talk = Talk::new();
     let page = &talk.page;

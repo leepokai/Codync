@@ -54,7 +54,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Chat messages](features/chat-messages.md)
 - [Folder trust](features/folder-trust.md) (an agent that refuses an untrusted folder, Cursor: the card that asks, and what is remembered)
 - [Group chats and replies](features/groups-and-replies.md)
-- [Conversations](features/conversations.md): every exchange between two sessions (two bots, a bot and its thread, two threads, an outside party): side sessions held to one level, conclusions handed home, round limits as guidance, one capsule on every client
+- [Conversations](features/conversations.md): every exchange between two sessions (two bots, a bot and its thread, two threads, an outside party): one page a pair, its rounds and questions, side sessions held to a level, conclusions handed home, a host restart, one capsule on every client
 - [Bot-to-bot collaboration](features/bot-collaboration.md)
 - [codync-network](features/codync-network.md) (your computers' network: bots message bots on the user's other computers)
 - [Remote computers](features/remote-computers.md) (a bot works in a folder, a shell and on the screen of another of the user's computers; calls between hosts, grants)

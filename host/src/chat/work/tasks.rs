@@ -418,7 +418,8 @@ pub(super) struct Task {
     /// It waited near the usage limit already (`usage_guard` `held` counts it once).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub usage_held: bool,
-    /// A host restart already sent it back to waiting once: the next one fails it.
+    /// It goes on after a break: a host restart sent it back to waiting once, or a message in its thread reopened it.
+    /// The next restart fails it.
     #[serde(default)]
     pub restarted: bool,
     /// The host asked its thread for its report and waits for it ([`phase::Phase::Settling`]).

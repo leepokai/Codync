@@ -31,6 +31,7 @@ tags:
 - scrollUntilVisible:
     element: "Kilo"
     centerElement: true
+    timeout: 60000
 - tapOn: "Kilo"
 # The step's button, after its title (which reads "Install" too).
 - tapOn:

@@ -125,8 +125,9 @@ before its answer came.
 
 ## 5. What stays behind
 
-One record per round: the page's address, who took part, the topic, the state of what was asked, the conclusions, and
-how many messages came after the reader's own last words. It is the same record in four places:
+One record per round: the page's address, who took part, the topic, the state of what was asked (for a report, of the
+work: done, failed or stopped), the conclusions, and how many messages came after the reader's own last words. It is the
+same record in four places:
 
 | Place | Shows |
 |---|---|

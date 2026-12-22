@@ -122,7 +122,7 @@ test('What scrolls fades out under the header of every page, light and dark, and
 
     // A thread whose task ended: its report in the conversation it came from carries its title.
     const title = `Tidy the docs ${stamp}`
-    await typeMessage(page, `ADD ${title}|${'say what changed. '.repeat(40)}`)
+    await api(page, 'send', { botId: sender, text: `ADD ${title}|${'say what changed. '.repeat(40)}` })
     const signed = async () => {
       for (const id of await links(sender)) {
         const { entries } = await api<{ entries: Entry[] }>(page, 'history', { botId: id, limit: 50 })
@@ -160,7 +160,8 @@ test('What scrolls fades out under the header of every page, light and dark, and
     expect(fade!.y, 'nothing fades the end of the page').toBeGreaterThanOrEqual(box!.y - 1)
     await artifact.getByRole('button', { name: 'Close artifact', exact: true }).click()
 
-    // The search's results under its field.
+    // The search's results under its field, in a window short enough for them to scroll.
+    await setViewport(cdp, 1280, 320)
     await page.locator('aside.sidebar .sidebar-header-action[aria-label="Search"]').click()
     await expectScrollEdge(page, page.locator('.palette-list'), page.locator('.palette'), 'search')
     await page.keyboard.press('Escape')

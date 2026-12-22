@@ -793,15 +793,14 @@ test("a rewind that takes a thread's waiting card out of the chat leaves no Need
     await expect(bot.locator('[data-dot]')).toHaveAttribute('data-dot', 'needsYou')
     await expect(capsule(page)).toContainText(/Work ·\s*Needs you/)
     const details = await openDetailsFromCapsule(page)
-    const asking = row(details, 'Threads', 'Ask then rest')
-    await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
+    await expect(row(details, 'Threads', 'Ask then rest')).toHaveAttribute('data-work-status', 'needsYou')
 
     // Rewound to the message that added the task: the card goes, and with it what needed the user (#847). The thread,
     // which rested on the answer, hears that none comes, goes on without one and reports.
     await rewindToAdd(page, botId, 'Ask then rest')
     await expect(card).toHaveCount(0)
     await expect(page.locator('.transcript')).toContainText('Relayed: Report without an answer')
-    await expect(asking).toHaveAttribute('data-work-status', 'done')
+    await expect(row(details, 'Recent', 'Ask then rest')).toHaveAttribute('data-work-status', 'done')
     await expect(capsule(page)).toHaveCount(0)
     await expect(bot.locator('[data-dot]')).toHaveCount(0)
   } finally {

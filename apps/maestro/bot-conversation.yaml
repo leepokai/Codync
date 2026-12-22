@@ -28,7 +28,7 @@ onFlowComplete:
     timeout: 15000
 - extendedWaitUntil:
     visible: ".*Conclusion → .*"
-    timeout: 20000
+    timeout: 35000
 - takeScreenshot: conversation-report
 - tapOn: "Ask everyone.*"
 - inputText: "anything else?"

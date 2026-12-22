@@ -49,10 +49,10 @@ onFlowComplete:
     timeout: 30000
 - extendedWaitUntil:
     visible: ".*Held to Ask for this turn.*"
-    timeout: 30000
+    timeout: 60000
 - extendedWaitUntil:
     visible: "Allow"
-    timeout: 30000
+    timeout: 90000
 - assertNotVisible: "Always.*"
 - takeScreenshot: thread-sources-held
 # The card's, not the level on the capsule above.

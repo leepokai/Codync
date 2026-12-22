@@ -36,7 +36,7 @@ tags:
     timeout: 15000
 - extendedWaitUntil:
     visible: ".*didn't trust this folder.*"
-    timeout: 15000
+    timeout: 30000
 - tapOn: "Ask .*"
 - inputText: "Again"
 - tapOn: "Send"

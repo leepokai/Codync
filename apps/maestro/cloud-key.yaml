@@ -91,7 +91,7 @@ env:
 # Without keys, every provider says where it runs and what it costs.
 - extendedWaitUntil:
     visible: "EU · From \\$20 a month"
-    timeout: 10000
+    timeout: 25000
 - assertVisible: "US · Free plan available"
 - runFlow:
     when:

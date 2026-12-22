@@ -39,7 +39,7 @@ onFlowComplete:
       - tapOn: "Send"
       - extendedWaitUntil:
           visible: "Enjoying .*"
-          timeout: 10000
+          timeout: 30000
       - takeScreenshot: review-invitation
       - tapOn: "Not Now"
       - assertNotVisible: "Enjoying .*"

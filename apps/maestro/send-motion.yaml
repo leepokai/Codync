@@ -36,7 +36,7 @@ onFlowComplete:
     timeout: 60000
 - extendedWaitUntil:
     notVisible: "Queue a message for.*"
-    timeout: 60000
+    timeout: 90000
 - tapOn: "Ask .*"
 - inputText: "sent at the end"
 # Maestro's typing hides the iPhone keyboard; the next touch brings it back and lifts the composer, so the field is

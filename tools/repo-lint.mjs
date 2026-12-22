@@ -13,6 +13,8 @@ import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 const MAESTRO_TRANSIENT = ['Copied', "Couldn't copy image"]
 /** The shortest `extendedWaitUntil` for something to show. */
 const MAESTRO_MIN_WAIT_MS = 10000
+/** The commands that don't act on the phone. Maestro counts a wait's timeout from the last one that did. */
+const MAESTRO_LOOKS = ['extendedWaitUntil', 'assertVisible', 'assertNotVisible', 'takeScreenshot']
 
 /** The checks. `grep` ones list `path:line:text` matches of `pattern` in `paths`; `run` ones return findings. */
 export const CHECKS = [
@@ -51,7 +53,7 @@ export const CHECKS = [
   {
     name: 'maestro-short-wait',
     run: (src) => maestroShortWaits(src),
-    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
+    message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms of its own: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. Right after another wait its timeout is that one's plus its own time: Maestro counts both from the last action before them. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
   },
   {
     name: 'suppress-reason',
@@ -338,25 +340,30 @@ const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event list
 /** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
 const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 
-/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS`, not
- * `optional`, with no `wait-ok:` reason in its block or on the line above. */
+/** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS` after the
+ * waits right before it, not `optional`, with no `wait-ok:` reason in its block or on the line above. */
 const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   const lines = src.read(file).split('\n')
   const indent = (line) => line.length - line.trimStart().length
+  // How long the waits since the last action may have taken.
+  let waited = 0
   return lines.flatMap((line, i) => {
+    const command = line.match(/^\s*-\s+(\w+)/)?.[1]
+    if (command && !MAESTRO_LOOKS.includes(command)) waited = 0
     const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
     if (!start) return []
-    const own = start[1].length + (start[2]?.length ?? 0)
+    const column = start[1].length + (start[2]?.length ?? 0)
     const block = []
     for (const next of lines.slice(i + 1)) {
-      if (next.trim() && indent(next) <= own) break
+      if (next.trim() && indent(next) <= column) break
       block.push(next)
     }
-    const timeout = block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)
-    const short = timeout && Number(timeout[1]) < MAESTRO_MIN_WAIT_MS
+    const timeout = Number(block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)?.[1])
+    const own = timeout - waited
+    waited = Math.max(waited, timeout || 0)
     const shows = block.some((b) => /^\s*visible:/.test(b))
     const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
-    return short && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout[1]}`] : []
+    return own < MAESTRO_MIN_WAIT_MS && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout}${own < timeout ? `, ${Math.max(own, 0)} of its own` : ''}`] : []
   })
 })
 

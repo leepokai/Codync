@@ -47,7 +47,7 @@ onFlowComplete:
 - extendedWaitUntil:
     visible:
       id: "thread-usage"
-    timeout: 10000
+    timeout: 20000
 - assertNotVisible:
     id: "thread-quick-action"
 - takeScreenshot: thread-header-ring

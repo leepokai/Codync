@@ -32,7 +32,7 @@ tags:
     timeout: 20000
 - extendedWaitUntil:
     visible: "Start a cloud computer"
-    timeout: 15000
+    timeout: 35000
 - tapOn: "Start a cloud computer"
 - extendedWaitUntil:
     visible: "Provider"

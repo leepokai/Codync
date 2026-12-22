@@ -168,13 +168,19 @@ try {
   check(names().includes('maestro-short-wait') && !names().includes('maestro-transient-text'), `flags a 5 s wait for something to show: ${names()}`)
   write('apps/maestro/a.yaml', '- extendedWaitUntil: # the menu\n    visible: "Menu"\n    timeout: 5000\n')
   check(names().includes('maestro-short-wait'), `a comment without wait-ok: excuses nothing: ${names()}`)
+  // Maestro counts a wait from the last action: the second of two shares the first one's time.
+  const waits = (between, second) => `- tapOn: "Menu"\n- extendedWaitUntil:\n    visible: "One"\n    timeout: 30000\n${between}- extendedWaitUntil:\n    visible: "Two"\n    timeout: ${second}\n`
+  for (const [between, second, flagged] of [['', 30000, true], ['- assertVisible: "Three"\n- takeScreenshot: one\n', 35000, true], ['', 40000, false], ['- tapOn: "One"\n', 30000, false]]) {
+    write('apps/maestro/a.yaml', waits(between, second))
+    check(names().includes('maestro-short-wait') === flagged, `a ${second} ms wait after one of 30000 ms${between ? ' and more' : ''}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
     '- extendedWaitUntil:\n    notVisible: "Close"\n    timeout: 5000',
     '- extendedWaitUntil: # wait-ok: the sheet closes itself\n    visible: "Gone"\n    timeout: 2000',
     '- assertVisible: ".*Copy path.*"',
-    '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
+    '- tapOn: "Copy path"\n- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
   ].join('\n'))
   check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)
   for (const byHand of ['maestro --device "<udid>" test --include-tags tasks apps/maestro', 'X=1 maestro test apps/maestro']) {

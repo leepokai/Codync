@@ -40,7 +40,7 @@ onFlowComplete:
     timeout: 30000
 - extendedWaitUntil:
     visible: "Relayed: .*"
-    timeout: 30000
+    timeout: 60000
 - assertNotVisible: "Finished: ${output.title}"
 - takeScreenshot: group-task-lines
 - tapOn: "Started: ${output.title}"

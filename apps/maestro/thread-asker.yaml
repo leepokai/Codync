@@ -29,7 +29,7 @@ onFlowComplete:
     timeout: 20000
 - extendedWaitUntil:
     visible: ".*From another bot.*"
-    timeout: 20000
+    timeout: 40000
 - takeScreenshot: thread-asker-thread
 # The line may be under the header once the answer is in: back to the transcript's start.
 - swipe:

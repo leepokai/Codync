@@ -319,7 +319,7 @@ onFlowComplete:
     timeout: 10000
 - extendedWaitUntil:
     visible: "Allow"
-    timeout: 10000
+    timeout: 20000
 - takeScreenshot: tasks-thread-card
 # Target the approval, not the conversation's permission level.
 - tapOn:

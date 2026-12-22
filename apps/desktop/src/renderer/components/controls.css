@@ -433,6 +433,12 @@
 .value-row-value {
   color: var(--secondary);
 }
+/* A path or a host name has nowhere to break: without this it runs over what is beside it. */
+.value-row-text,
+.detail-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* A stepper's number, as wide as two digits so the buttons hold still. */
 .stepper-value {
   min-width: 2ch;

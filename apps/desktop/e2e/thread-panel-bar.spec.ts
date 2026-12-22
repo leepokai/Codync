@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, holdTask, openPage, setPref, sidePanel, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, holdTask, openPage, setPref, shoot, sidePanel, withPrefs, workBot } from './sandbox.ts'
 
 /** The buttons at the window bar's end, by name, in order. */
 const barButtons = (page: Page) => page.locator('.window-bar-end button').evaluateAll((all) => all.map((b) => b.getAttribute('aria-label') ?? b.getAttribute('title')))
@@ -66,7 +66,7 @@ test("a thread's panel puts its buttons in the window's bar as a bot's chat does
   }
 })
 
-test("a panel's tabs share its width, narrow ones hide their close button, and + stays in sight", async ({}, info) => {
+test("a panel's tabs scroll and reorder independently with + in sight", async ({}, info) => {
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
   const name = `Panel tabs e2e ${Date.now()}`
@@ -89,31 +89,57 @@ test("a panel's tabs share its width, narrow ones hide their close button, and +
         const plus = (await panel.getByRole('button', { name: 'Open a view', exact: true }).first().boundingBox())!
         expect(plus.x + plus.width).toBeLessThanOrEqual(box.x + box.width)
         const widths = await row.locator('.panel-tab').evaluateAll((all) => all.map((t) => t.getBoundingClientRect().width))
-        expect(Math.min(...widths)).toBeGreaterThanOrEqual(55)
+        expect(Math.min(...widths)).toBeGreaterThanOrEqual(112)
         // Each as wide as the others.
         expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1)
-        // Wide enough for all, none scrolls out.
-        if (width === 620) expect(await row.evaluate((r) => r.scrollWidth <= r.clientWidth)).toBe(true)
-        // Narrow, a tab shows its close button only while shown or hovered; the one shown keeps it.
-        if (width === 440) {
-          const shown = row.locator('.panel-tab.on .panel-tab-close')
-          const other = row.locator('.panel-tab:not(.on)').nth(1)
-          await expect(shown).toBeVisible()
-          await expect(other.locator('.panel-tab-close')).toBeHidden()
-          await other.hover()
-          await expect(other.locator('.panel-tab-close')).toBeVisible()
-          await page.mouse.move(0, 0)
-        }
+        expect(await row.evaluate((r) => r.scrollWidth > r.clientWidth)).toBe(true)
+        await expect(row.locator('.panel-tab.on .panel-tab-close')).toBeVisible()
         await page.screenshot({ path: info.outputPath(`${where}-tabs-${width}.png`) })
       }
     }
     await page.locator('.roster-row', { hasText: name }).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     await check('bot')
+    const row = sidePanel(page).locator('.panel-tabs-row').first()
+    const box = (await row.boundingBox())!
+    const y = box.y + box.height / 2
+    const offset = () => row.evaluate((el) => el.scrollLeft)
+    const order = () => row.locator('.panel-tab').evaluateAll((els) => els.map((el) => el.getAttribute('data-panel-tab')))
+    await page.keyboard.down('Alt')
+    await page.mouse.move(box.x + 160, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 30, y, { steps: 5 })
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    await expect.poll(offset).toBeGreaterThan(80)
+    expect(await order()).toEqual(tabs)
+    await page.mouse.wheel(-600, 0)
+    await expect.poll(offset).toBe(0)
+    await page.mouse.move(box.x + 40, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 200, y, { steps: 5 })
+    await expect.poll(order).not.toEqual(tabs)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+    await expect.poll(order).toEqual(tabs)
+    await page.mouse.move(box.x + 40, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 3, y, { steps: 10 })
+    await expect.poll(order).toEqual([...tabs.slice(1), tabs[0]])
+    await page.mouse.up()
+    await expect(row.getByRole('tab', { selected: true })).toHaveText('Details')
+    await expect(row.getByRole('tab', { selected: true })).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')[0]?.tabs)).toEqual([...tabs.slice(1), tabs[0]])
+    await shoot(row, info.outputPath('sorted.png'))
+
     await openPage(page, 'Threads')
     await page.locator(`[data-thread-row="${title}"]`).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     await check('thread')
+    await expect.poll(order).toEqual([...tabs.slice(1), tabs[0]])
+    await page.getByRole('button', { name: 'Split panel', exact: true }).click()
+    await expect(sidePanel(page).locator('.panel-tabs-row')).toHaveCount(2)
+    await expect.poll(order).toEqual([...tabs.slice(1), tabs[0]])
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     await restore()

@@ -80,6 +80,7 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
@@ -447,8 +448,7 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided;
-    /// `silent`: that level held its sound).
+    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided).
     AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
     /// needed" already went (both arrived before 2.62.0; `kind`: `done`; `reason`: `cardWaits`).
@@ -819,6 +819,7 @@ impl Event {
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
             Self::RoutineNoticeOpened => "routine_notice_opened",

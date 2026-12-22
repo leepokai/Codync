@@ -285,26 +285,30 @@ export function Hairline({ className, style }: { className?: string; style?: CSS
   return <Separator className={`hairline ${className ? ` ${className}` : ''}`} style={style} />
 }
 
-/** A row's title with an optional note under it (rows, fields and switches share it). */
-export function RowLabel({ label, detail, labelId, detailId, grow = false }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean }) {
+/** A row's title with an optional note under it (rows, fields and switches share it). `shrink` off keeps the title's
+ * words whole beside a long value. */
+export function RowLabel({ label, detail, labelId, detailId, grow = false, shrink = true }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean; shrink?: boolean }) {
   const tr = useTr()
   const heading = typeof label === 'string' ? tr(label) : label
   const note = detail ? tr(detail) : detail
   return (
-    <VStack as="span" gap={3} grow={grow} shrink>
+    <VStack as="span" gap={3} grow={grow} shrink={shrink}>
       <Text id={labelId} tone="text">{heading}</Text>
       {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
     </VStack>
   )
 }
 
-/** Label on the left, value on the right: the replacement for `LabeledContent`. */
-export function ValueRow({ label, detail, children }: { label: string; detail?: string | null; children?: ReactNode }) {
+/** Label on the left, value on the right: the replacement for `LabeledContent`. Plain text goes in `value`, where a long
+ * one wraps beside the label (or ends in an ellipsis, `truncate`); a control goes in `children`. */
+export function ValueRow({ label, detail, value, truncate = false, children }: { label: string; detail?: string | null; value?: string; truncate?: boolean; children?: ReactNode }) {
   return (
     <div className="value-row">
-      <RowLabel label={label} detail={detail} />
+      <RowLabel label={label} detail={detail} shrink={false} />
       <Spacer min={12} />
-      <HStack as="span" className="value-row-value">{children}</HStack>
+      {value === undefined
+        ? <HStack as="span" className="value-row-value">{children}</HStack>
+        : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>}
     </div>
   )
 }

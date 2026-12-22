@@ -226,6 +226,9 @@ pub enum Event {
     /// A bot's idle agent stayed because something it started runs detached (`agent::bot::lifecycle`), once per
     /// process; Claude Code's git watcher counted as that until 2.63.0.
     AgentIdleHeld,
+    /// A bot's session started without one of its projects: its agent takes no other folders, or the project is
+    /// gone (`agent::bot::session`, #803): `agent`, `reason`.
+    ProjectFolderWithheld,
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
     OpencodeLoginsImported,
@@ -895,6 +898,7 @@ impl Event {
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
             Self::AgentIdleHeld => "agent_idle_held",
+            Self::ProjectFolderWithheld => "project_folder_withheld",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
             Self::ScreenPeerRefused => "screen_peer_refused",

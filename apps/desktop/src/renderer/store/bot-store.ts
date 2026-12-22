@@ -23,7 +23,7 @@ import {
 import { normalizePullRequest, type PullRequest } from '@shared/pull-request'
 import type { CallLine } from '@shared/calls'
 import { localEntryId } from '@shared/threads'
-import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup } from '@shared/work'
+import { OLD_MAX_THREADS, type ThreadModel, type ThreadOptions, type ThreadSetup, type WorkTask } from '@shared/work'
 import { normalizePlanText, type PlanText } from '@shared/plans'
 import type { Login } from '@shared/fallbacks'
 import type { HostClient } from '../client/host-client'
@@ -495,7 +495,18 @@ export class BotStore extends BotSync {
       .catch((e: unknown) => this.setError(errorText(e)))
   }
 
-  /** Whether the Threads page can show `botId`'s thread `taskId`: in the bot's work, else found among the older threads;
+  /** The thread of task `taskId` and its bot, whichever that is: in its work, or among the older threads held. */
+  threadOf(taskId: string): { bot: Bot; task: WorkTask } | undefined {
+    for (const bot of this.bots.values()) {
+      const task = bot.work.find((t) => t.id === taskId && t.thread)
+      if (task) return { bot, task }
+    }
+    const older = this.olderThreads.shown.find((t) => t.id === taskId && t.thread)
+    const bot = older && this.bots.get(older.botId)
+    return bot ? { bot, task: older } : undefined
+  }
+
+  /** Whether `botId`'s thread `taskId` can be shown: in the bot's work, else found among the older threads;
    * one that is gone says so. */
   async findThread(botId: string, taskId: string): Promise<boolean> {
     if (this.bots.get(botId)?.work.some((t) => t.id === taskId)) return true

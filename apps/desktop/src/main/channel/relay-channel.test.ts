@@ -312,3 +312,68 @@ test('a wake with nothing waiting, or with nobody looking, opens nothing', () =>
   assert.deepEqual(dropped, [])
   ch.close()
 })
+
+test('a wake in the middle of a handshake starts over on a new socket, and the old one changes nothing after', async () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays, dropped, refused } = channel()
+    const answer = ch.call('hello', {}, 600_000)
+    relays[0]!.answersHello = false
+    relays[0]!.push({ t: 'presence', online: true })
+    assert.equal(ch.state, 'connecting')
+    ch.wake()
+    assert.deepEqual(dropped, ['wake'])
+    assert.equal(relays.length, 2)
+    // What the abandoned socket still says, its late close as a refusal included, reaches nobody.
+    relays[0]!.push({ t: 'presence', online: false })
+    relays[0]!.emit('close', { code: 4001 })
+    assert.equal(refused(), 0)
+    assert.equal(ch.state, 'connecting')
+    // Nor do the old socket's handshake limit, heartbeat or a leftover backoff touch the new one.
+    mock.timers.tick(14_000)
+    assert.equal(relays.length, 2)
+    assert.equal(relays[1]!.closedWith, null)
+    relays[1]!.push({ t: 'presence', online: true })
+    assert.equal(ch.state, 'ready')
+    relays[1]!.answer({ id: 1, ok: { name: 'Codync Cloud' } })
+    assert.deepEqual(await answer, { name: 'Codync Cloud' })
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})
+
+test('a wake while the computer is asleep keeps the waiting call and dials once', async () => {
+  const { ch, relays, dropped } = channel()
+  const answer = ch.call('hello', {}, 5000)
+  relays[0]!.push({ t: 'presence', online: false, waking: 1 })
+  assert.equal(ch.state, 'waking')
+  ch.wake()
+  assert.deepEqual(dropped, ['wake'])
+  assert.equal(relays.length, 2)
+  relays[1]!.push({ t: 'presence', online: true })
+  await tick()
+  relays[1]!.answer({ id: 1, ok: {} })
+  assert.deepEqual(await answer, {})
+  ch.close()
+})
+
+test('a silent socket is dialed again once, after the backoff', () => {
+  mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] })
+  try {
+    const { ch, relays, dropped } = channel()
+    // eslint-disable-next-line no-restricted-syntax -- the test watches the dials: the call is left pending
+    void ch.call('hello', {}, 600_000).catch(() => {})
+    mock.timers.tick(45_000)
+    assert.deepEqual(dropped, ['silent'])
+    relays[0]!.emit('close', { code: 1006 })
+    mock.timers.tick(1000)
+    assert.equal(relays.length, 2)
+    mock.timers.tick(10_000)
+    assert.equal(relays.length, 2)
+    assert.deepEqual(dropped, ['silent'])
+    ch.close()
+  } finally {
+    mock.timers.reset()
+  }
+})

@@ -77,7 +77,7 @@ import kotlinx.coroutines.delay
         Box(Modifier.weight(1f).fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp).clip(RoundedRectangle(12.dp))) {
             if (!renderError) TerminalSurface(Modifier.fillMaxSize(), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
                 { renderError = true; store.closeSetupTerminal(owner); renderer = null },
-                openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
+                openLink = { uri -> val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
                 copy = { clipboard.setSensitiveText("Agent setup terminal", it) }, created = { renderer = it })
         }
         // The keys a phone keyboard lacks. A sign-in prints a long link and then asks for the code its page shows: one

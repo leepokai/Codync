@@ -1,6 +1,6 @@
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openPage, setViewport, sidePanel, useEnglish, withPrefs, workAgent } from './sandbox.ts'
+import { api, attach, frames, openPage, setViewport, sidePanel, useEnglish, withPrefs, workAgent } from './sandbox.ts'
 
 useEnglish()
 
@@ -31,7 +31,7 @@ const ask = (page: Page, from: Row, to: string, text: string) =>
 async function openTalk(page: Page, thread: string, other: string): Promise<Locator> {
   await openPage(page, 'Threads')
   await page.locator(`[data-thread-row="${thread}"]`).click()
-  const capsule = page.locator('.thread-chat:visible .conversation-capsule', { hasText: other }).last()
+  const capsule = page.locator('.detail:not([hidden]) .conversation-capsule:not(.side-panel *)', { hasText: other }).last()
   // It answers from an agent process of its own: 2 s, and past 20 s on a loaded Mac.
   await expect(capsule).toContainText(/2 messages with|Settled/, { timeout: 60_000 })
   await expect(capsule.locator('.party-mark')).toHaveCount(1)
@@ -41,9 +41,14 @@ async function openTalk(page: Page, thread: string, other: string): Promise<Loca
 
 const sides = (talk: Locator) => talk.locator('.conversation-sides > .hstack')
 const speaker = (talk: Locator, title: string) => talk.locator('.author-label', { hasText: title }).first()
-const color = (label: Locator) => label.locator('.text, span').first().evaluate((el) => getComputedStyle(el).color)
+const color = (label: Locator) => label.locator('[style*="color"]').first().evaluate((el) => getComputedStyle(el).color)
 
-test('two threads of one bot, a bot and its thread, and threads of two bots are told apart by their titles', async () => {
+/** Every tab at `width`, its narrowest and its usual one. */
+const fixTabs = (page: Page, width: number) => sidePanel(page).evaluate((el, px) => el.querySelectorAll<HTMLElement>('.panel-tab').forEach((t) => {
+  Object.assign(t.style, { flex: `0 0 ${px}px`, minWidth: `${px}px`, maxWidth: `${px}px` })
+}), width)
+
+test('two threads of one bot, a bot and its thread, and the thread of one bot with another bot are told apart', async () => {
   test.setTimeout(300_000)
   const { browser, page } = await attach()
   const cdp = await page.context().newCDPSession(page)
@@ -72,17 +77,18 @@ test('two threads of one bot, a bot and its thread, and threads of two bots are 
     const [left, right] = [(await sides(talk).nth(0).boundingBox())!, (await sides(talk).nth(1).boundingBox())!]
     expect(Math.abs(left.y + left.height / 2 - right.y - right.height / 2)).toBeLessThan(2)
     expect(Math.abs(left.width - right.width)).toBeLessThan(3)
-    // The conversation's tab says who with, the other thread's opened from it is that thread's, under its bot's avatar.
+    // The conversation's tab says what it is about once a side said (the fixture's "Review"), who with until then. The
+    // other thread's, opened from it, is under its bot's avatar.
     const tab = (text: string) => sidePanel(page).locator('.panel-tab', { hasText: text })
-    await expect(tab(`⇄ ${second}`)).toHaveCount(1)
+    await expect(tab('Review')).toHaveCount(1, { timeout: 60_000 })
     await talk.locator('button.thread-name', { hasText: second }).first().click()
     const opened = sidePanel(page).locator('.panel-tab.on')
     await expect(opened).toHaveText(second)
     await expect(opened.locator('.party-mark')).toBeVisible()
     await expect(opened.locator('.panel-tab-name')).toBeVisible()
     for (const width of [112, 132]) {
-      await sidePanel(page).evaluate((el, px) => el.querySelectorAll<HTMLElement>('.panel-tab').forEach((t) => { t.style.flex = `0 0 ${px}px`; t.style.minWidth = t.style.maxWidth = `${px}px` }), width)
-      const [own, conversation] = [opened.locator('.panel-tab-name'), tab(`⇄ ${second}`).locator('.panel-tab-name')]
+      await fixTabs(page, width)
+      const [own, conversation] = [opened.locator('.panel-tab-name'), tab('Review').locator('.panel-tab-name')]
       for (const name of [own, conversation]) expect((await name.boundingBox())!.width).toBeGreaterThan(40)
       await page.screenshot({ path: test.info().outputPath(`tabs-${width}.png`) })
     }
@@ -98,16 +104,25 @@ test('two threads of one bot, a bot and its thread, and threads of two bots are 
     await expect(tab(`⇄ ${owner}`)).toHaveCount(1)
     await page.screenshot({ path: test.info().outputPath('own.png') })
 
-    // Two bots' page: each thread says whose it is, small, after its title.
+    for (const width of [112, 132]) {
+      await fixTabs(page, width)
+      expect((await tab(`⇄ ${owner}`).locator('.panel-tab-name').boundingBox())!.width).toBeGreaterThan(40)
+    }
+
+    // A page with two bots: the thread says whose it is, small, after its title, each side under its own bot's avatar.
     await ask(page, a, `bot:${bots[1]}`, 'is it safe?')
-    const c = await working(page, bots[1]!, `Check the redirect ${stamp}`)
-    await ask(page, c, `bot:${bots[0]}`, 'who owns it?')
     talk = await openTalk(page, first, reviewer)
     await expect(talk.locator('.conversation-sides .party-mark')).toHaveCount(2)
     await expect(speaker(talk, first)).toHaveText(`${first}${owner}`)
-    await expect(speaker(talk, c.title)).toHaveText(`${c.title}${reviewer}`, { timeout: 60_000 })
-    expect(await color(speaker(talk, first))).not.toBe(await color(speaker(talk, c.title)))
-    await page.screenshot({ path: test.info().outputPath('two-bots.png') })
+    await expect(speaker(talk, reviewer)).toHaveText(reviewer)
+    expect(await color(speaker(talk, first))).not.toBe(await color(speaker(talk, reviewer)))
+    await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 860, deviceScaleFactor: 2, mobile: false })
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      await frames(page, 4)
+      await page.screenshot({ path: test.info().outputPath(`two-bots-${scheme}.png`) })
+    }
+    await page.emulateMedia({ colorScheme: null })
   } finally {
     await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})

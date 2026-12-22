@@ -25,7 +25,7 @@ import { buildChat, type ChatItem } from './chat-items'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { SideChat } from './ChatView'
 import { ConversationCapsule } from './ConversationCapsule'
-import { DetailsPanel, OpenPanelPlan } from './DetailsPanel'
+import { DetailsPanel } from './DetailsPanel'
 import { OpenBeside, panelOpener } from './panel-opener'
 import { panelKind } from './panel-views'
 import { ChatLog } from './ChatLog'
@@ -124,11 +124,13 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const plan = isPlan(task)
   // The plan's version the Plan tab shows: null for the latest.
   const [planVersion, setPlanVersion] = useState<number | null>(null)
-  // Shown as a tab of a bot's panel, the thread opens its plan as a tab of that panel, which has no Plan view of its own.
-  const openPanelPlan = useContext(OpenPanelPlan)
+  // What it names opens in the panel it is a tab of (its plan too), else in its own.
+  const outer = useContext(OpenBeside)
+  const own = useMemo(() => panelOpener(store, tabs.show, kind.shared ? bot.id : null), [store, tabs, kind.shared, bot.id])
+  const beside = outer ?? own
   const openPlan = (version: number | null) => {
-    if (openPanelPlan) {
-      openPanelPlan(task.id, version)
+    if (outer?.plan) {
+      outer.plan(task.id, version)
       return
     }
     setPlanVersion(version)
@@ -140,9 +142,6 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   useEffect(() => {
     if (hasPlan && !panel.planShown) openPlan(null)
   }, [hasPlan])
-  // What it names opens in the panel it is a tab of, else in its own.
-  const outer = useContext(OpenBeside)
-  const beside = outer ?? panelOpener(store, tabs.show, bot.plain ? null : bot.id)
   const openTask = (taskId: string) => void beside.thread(bot.id, taskId)
   // A failure the bot's settings fix (a fallback to add, its sandbox) opens them in the panel it shows in.
   const openAgent = beside.settings(bot.id)

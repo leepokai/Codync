@@ -38,3 +38,23 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: "${output.title}, ${output.asker}"
     timeout: 20000
+# From the Threads tab: Back in a conversation opened in a thread returns to that thread.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.title}.*"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.title}.*"
+- extendedWaitUntil:
+    visible: ".*From.*${output.bot.name}.*"
+    timeout: 20000
+- tapOn: ".*From.*${output.bot.name}.*"
+- extendedWaitUntil:
+    visible: "${output.title}, ${output.asker}"
+    timeout: 20000
+- tapOn: "Back"
+- extendedWaitUntil:
+    visible: ".*From.*${output.bot.name}.*"
+    timeout: 20000

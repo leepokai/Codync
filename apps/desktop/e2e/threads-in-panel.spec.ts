@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, setViewport, sidePanel, typeMessage, useEnglish, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, openPage, rosterRow, setViewport, sidePanel, typeMessage, useEnglish, withPrefs, workBot } from './sandbox.ts'
 
 useEnglish()
 
@@ -35,7 +35,7 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
     const name = `Deep ${stamp}`
     const { id } = await workBot(page, name)
     bots.push(id)
-    await page.locator('.roster-row', { hasText: name }).click()
+    await rosterRow(page, name).click()
     await typeMessage(page, `ADD ${second}|HOLD:deep`)
     await expect.poll(async () => (await api<{ bot: { work: { title: string; status: string }[] } }>(page, 'updateBot', { id })).bot.work.find((t) => t.title === second)?.status, { timeout: 30_000 }).toBe('working')
     await typeMessage(page, `ADD ${first}|CHATQ:Keep it?; PEERQ:${second}; HOLD:deep`)
@@ -116,7 +116,7 @@ test("another bot's thread, and a group member's, open beside the chat they are 
     await api(page, 'send', { botId: owner.id, text: `ADD ${title}|BOTQ:${other.id} is it safe?; HOLD:deep` })
 
     // In the other bot's chat: the thread is not this bot's.
-    await page.locator('.roster-row', { hasText: answers }).click()
+    await rosterRow(page, answers).click()
     await page.locator('.transcript .conversation-capsule').first().click({ timeout: 30_000 })
     await asker(page, title).click()
     await expect(shownTab(page)).toHaveText(title)
@@ -124,10 +124,10 @@ test("another bot's thread, and a group member's, open beside the chat they are 
     await onPage(page, 'Bots')
     const beside = await tabs(page)
     // It is that chat's tab: the owner's panel hasn't it, and it is still there on coming back.
-    await page.locator('.roster-row', { hasText: asks }).click()
+    await rosterRow(page, asks).click()
     await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
     await expect.poll(() => tabs(page)).toEqual(['Details'])
-    await page.locator('.roster-row', { hasText: answers }).click()
+    await rosterRow(page, answers).click()
     await expect(shownTab(page)).toHaveText(title)
     // Not by the conversation's name: it is what it is about once that is known.
     const again = await tabs(page)
@@ -138,7 +138,7 @@ test("another bot's thread, and a group member's, open beside the chat they are 
     bots.push(group.id)
     const task = `Docs ${stamp}`
     await api(page, 'send', { botId: group.id, text: `@${asks}\nADD ${task}|HOLD:deep` })
-    await page.locator('.roster-row', { hasText: room }).click()
+    await rosterRow(page, room).click()
     await page.locator('.group-task-line', { hasText: task }).click({ timeout: 30_000 })
     await expect(shownTab(page)).toHaveText(task)
     await expect(sidePanel(page).getByText(`From group ${room}`)).toBeVisible()

@@ -123,12 +123,17 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
       const keeps = keepsTab(store, kind)
       return panelLayout(kind.shared ? withOwnTabs(panelLayout(prefs.panelLayout.get(), keeps), own) : own.length ? own : kind.start, keeps)
     }
-    const set = (next: PanelLayout, change: Partial<SidePanelState> = {}) => {
+    const set = (next: PanelLayout, rest: Partial<SidePanelState> = {}) => {
       const { kind } = now.current
-      if (kind.shared) prefs.panelLayout.set(sharedViews(next, panelLayout(prefs.panelLayout.get(), keepsTab(store, kind))))
+      if (kind.shared) {
+        const was = panelLayout(prefs.panelLayout.get(), keepsTab(store, kind))
+        const shared = sharedViews(next, was)
+        // Most clicks only touch this conversation's own tabs: nothing for the other panels to hear, or to save.
+        if (JSON.stringify(shared) !== JSON.stringify(was)) prefs.panelLayout.set(shared)
+      }
       // A group's panel without a tab of its own is its details again.
       const bare = kind.start.length > 0 && !next.some((p) => p.tabs.some(isOwnTab))
-      panels.set(key, { ...change, panes: bare ? [] : next })
+      change({ ...rest, panes: bare ? [] : next })
     }
     return {
       read,
@@ -143,8 +148,7 @@ export function useSidePanel(view: RefObject<HTMLElement | null>, id: string | n
         const layout = read()
         const has = layout.some((p) => p.tabs.includes(tab))
         const { openers } = panels.get(key)
-        change({ open: true })
-        set(showView(layout, tab, at, from), { openers: has && from === undefined ? openers : opened(openers, tab, from) })
+        set(showView(layout, tab, at, from), { open: true, openers: has && from === undefined ? openers : opened(openers, tab, from) })
       },
       /** Closes `tab` of pane `at`, back to the one it was opened from. */
       close(tab: string, at: number) {

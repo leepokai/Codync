@@ -40,18 +40,15 @@ export function multiTabs(tabs: readonly string[]): { id: string; view: MultiVie
 }
 
 /** The tab of a task's thread: it opens beside the bot's views, from a row of Details. */
-export type ThreadTab = `thread:${string}`
-export const threadTab = (taskId: string): ThreadTab => `thread:${taskId}`
+export const threadTab = (taskId: string) => `thread:${taskId}`
 export const isThreadTab = (tab: string) => tab.startsWith('thread:')
 
 /** The tab of a plan thread's plan, opened beside that thread's tab by its `v<n>` button or a `Plan saved` row. */
-export type PlanTab = `plan:${string}`
-export const planTab = (taskId: string): PlanTab => `plan:${taskId}`
+export const planTab = (taskId: string) => `plan:${taskId}`
 export const isPlanTab = (tab: string) => tab.startsWith('plan:')
 
 /** The tab of a conversation between the panel's bot and another, opened from its row in the chat. */
-export type ConversationTab = `conversation:${string}`
-export const conversationTab = (id: string): ConversationTab => `conversation:${id}`
+export const conversationTab = (id: string) => `conversation:${id}`
 export const isConversationTab = (tab: string) => tab.startsWith('conversation:')
 
 /** A tab that belongs to the conversation the panel sits beside (a thread, its plan, a conversation), not to every bot's

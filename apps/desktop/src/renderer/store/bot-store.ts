@@ -501,18 +501,19 @@ export class BotStore extends BotSync {
       const task = bot.work.find((t) => t.id === taskId && t.thread)
       if (task) return { bot, task }
     }
-    const older = this.olderThreads.shown.find((t) => t.id === taskId && t.thread)
+    const older = this.olderThreads.held(taskId)
     const bot = older && this.bots.get(older.botId)
-    return bot ? { bot, task: older } : undefined
+    return bot && older.thread ? { bot, task: older } : undefined
   }
 
-  /** Whether `botId`'s thread `taskId` can be shown: in the bot's work, else found among the older threads;
+  /** Whether `botId`'s thread `taskId` can be shown (`threadOf`): in a bot's work, else found among the older threads;
    * one that is gone says so. */
   async findThread(botId: string, taskId: string): Promise<boolean> {
-    if (this.bots.get(botId)?.work.some((t) => t.id === taskId)) return true
+    if (this.threadOf(taskId)) return true
     try {
-      const found = this.hello?.threadKeepDays !== undefined && await this.olderThreads.find(taskId, async (before) =>
+      if (this.hello?.threadKeepDays !== undefined) await this.olderThreads.find(taskId, async (before) =>
         (await this.ready()).call('olderThreads', { botId, ...(before === undefined ? {} : { before }) }))
+      const found = !!this.threadOf(taskId)
       if (!found) this.setError(trNow('That thread is no longer here'))
       return found
     } catch (e) {

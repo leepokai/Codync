@@ -10,6 +10,9 @@ export interface PanelOpener {
   conversation: (id: string) => void
   /** Bot `botId`'s Settings, when the panel is that bot's. */
   settings: (botId: string) => (() => void) | undefined
+  /** The plan of the plan thread shown as a tab of the panel: the latest (`version` null) or one version. Without it
+   * (nothing here is a tab) the thread opens its plan in its own panel. */
+  plan?: (taskId: string, version: number | null) => void
 }
 
 /**

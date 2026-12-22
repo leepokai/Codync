@@ -91,3 +91,14 @@ test("on Linux a secret sealed with the key every install shares isn't kept, nor
   assert.equal(files.has('/data/session.bin'), false)
   assert.deepEqual(reports, ['session:no_encryption'])
 })
+
+test("a key the OS refuses for this run keeps nothing new, and leaves the sealed copy for the next run", async () => {
+  reset()
+  files.set('/data/session.bin', Buffer.from('v1:token'))
+  key = 'refused'
+  assert.equal(await readSealed('/data/session.bin', 'session'), null)
+  assert.equal(files.get('/data/session.bin')?.toString('utf8'), 'v1:token', 'it unseals once the key is back')
+  await writeSealed('/data/key.bin', 'seed', 'device_key')
+  assert.equal(files.has('/data/key.bin'), false)
+  assert.deepEqual(reports, ['session:no_encryption', 'device_key:no_encryption'])
+})

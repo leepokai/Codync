@@ -59,6 +59,12 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
   try {
     unsealed = await safeStorage.decryptStringAsync(sealed)
   } catch (error) {
+    // The key is held back for this run (a Keychain prompt denied, a locked keyring): the copy stays for the next one.
+    if (error instanceof Error && error.message.includes('temporarily unavailable')) {
+      console.error(`could not unseal ${described[kind]} in this run`, error)
+      report(kind, 'no_encryption')
+      return null
+    }
     // Not sealed with this install's key: one an older version wrote in the clear, or a key that has changed.
     console.error(`could not unseal ${described[kind]}, deleting it`, error)
     await discard(path, kind, 'unreadable')
@@ -74,8 +80,12 @@ export async function writeSealed(path: string, text: string, kind: SecretKind) 
   if (!(await safeStorage.isAsyncEncryptionAvailable())) {
     return discard(path, kind, 'no_encryption')
   }
-  const data = await safeStorage.encryptStringAsync(text)
-  if (sharedKey(data)) return discard(path, kind, 'no_encryption')
+  // Sealing fails while the OS holds its key back (a Keychain prompt denied): the secret then lasts this run only.
+  const data = await safeStorage.encryptStringAsync(text).catch((error: unknown) => {
+    console.error(`could not seal ${described[kind]}`, error)
+    return null
+  })
+  if (!data || sharedKey(data)) return discard(path, kind, 'no_encryption')
   await fs.mkdir(dirname(path), { recursive: true })
   await fs.writeFile(path, data, { mode: 0o600 })
 }

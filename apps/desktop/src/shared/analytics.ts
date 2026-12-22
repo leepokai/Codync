@@ -60,7 +60,7 @@ export type ConnectFailure = 'install' | 'sign_in' | 'verify' | 'other'
 export type SignInProvider = 'apple' | 'google' | 'github'
 /** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
 export type SecretKind = 'session' | 'device_key'
-/** Why a secret wasn't kept: this computer has no OS encryption for it, or its saved copy couldn't be unsealed (deleted). */
+/** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
 export type SecretNotKept = 'no_encryption' | 'unreadable'
 
 /** Why a sign-in ended without an account. */

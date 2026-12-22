@@ -93,7 +93,7 @@ pub(super) struct ToThread {
 impl FromOutside {
     /// The message to a bot; an option only a thread takes is refused, never ignored.
     pub(super) fn to_bot(&self) -> Result<team::Message<'_>> {
-        let to = self.to.strip_prefix("bot:").filter(|id| !id.trim().is_empty() && id.trim() == *id);
+        let to = self.to.strip_prefix("bot:").filter(|id| exact(id));
         let Some(to) = to else {
             anyhow::bail!(
                 "send_message takes to \"bot:<id>\" (from list_bots) or \"thread:<taskId>\" (from thread_list)"
@@ -111,7 +111,7 @@ impl FromOutside {
 
     /// The message to a thread.
     pub(super) fn into_thread(self) -> Result<ToThread> {
-        let task = thread_named(&self.to).filter(|id| !id.trim().is_empty() && id.trim() == *id);
+        let task = thread_named(&self.to).filter(|id| exact(id));
         let task = task.ok_or_else(|| anyhow::anyhow!("to: \"thread:<taskId>\", with a taskId from thread_list"))?;
         ensure!(!self.text.trim().is_empty(), "`text` is required");
         ensure!(self.reply_to.is_none(), "no thread waits for an answer from you: leave replyTo out");
@@ -127,6 +127,11 @@ impl FromOutside {
             text: self.text,
         })
     }
+}
+
+/// Whether a recipient's `id` is there, with no space around it.
+fn exact(id: &str) -> bool {
+    !id.trim().is_empty() && id.trim() == id
 }
 
 /// The task `to` names, when it names a thread: what decides which rules an outside call goes by

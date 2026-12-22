@@ -305,12 +305,13 @@ async fn session_call(
     let mut principal = super::control::clients::local(&hub.store, token, &asker.handle)
         .map_err(|refusal| super::control::refused_token(hub, tool, args, refusal))?;
     let app = token.is_some_and(|t| !t.is_empty());
+    let worker = super::control::has(tool, args);
     if app {
         // Its worker calls are refused (and kept) by `control::call`; its messages here, before any of their paths.
-        if !super::control::has(tool, args) && principal.approved == Level::Deny {
+        if !worker && principal.approved == Level::Deny {
             bail!("This app may not use Codync's tools here: the user can change its access in Codync.");
         }
-        if tool == SEND && !super::control::has(tool, args) && !principal.approved.sends() {
+        if tool == SEND && !worker && !principal.approved.sends() {
             bail!("This app may only read here: messages need Ask or more.");
         }
         asker.sender = principal.sender.clone();
@@ -328,7 +329,7 @@ async fn session_call(
         principal.label.clone_from(&asker.handle);
         principal.session = Some(key.clone());
     }
-    let result = if super::control::has(tool, args) {
+    let result = if worker {
         super::control::call(hub, &principal, tool, args, shape).await?
     } else {
         let done = run(hub, &asker, tool, args).await?;
@@ -592,7 +593,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, message: Message<'_>) -> Result<
     let (source, name) = (asker.id.as_str(), asker.name.as_str());
     let rule = crate::store::PeerRule::Sender { from: asker.sender.word() };
     let from = hub.network.handle_of(&target.id).unwrap_or_else(|| target.id.clone());
-    let to = Recipe { to: &target, name: &target.name, from: &from, floor: Access::Allow, text: message };
+    let to = Question { to: &target, name: &target.name, from: &from, floor: Access::Allow, text: message };
     let request = ask(hub, &asker.inbox(), Side::Peer { id: source, name, rule: &rule }, &to, |request| {
         request_prompt(&asker.who, name, source, request, access, message)
     })?;
@@ -603,7 +604,7 @@ async fn message(hub: &Arc<Hub>, asker: &Asker, message: Message<'_>) -> Result<
 }
 
 /// Whom an outside party asks, and what.
-struct Recipe<'a> {
+struct Question<'a> {
     /// The bot asked, or the thread.
     to: &'a BotConfig,
     /// As the asker's requests list it.
@@ -621,10 +622,10 @@ fn ask(
     hub: &Arc<Hub>,
     inbox: &Inbox,
     party: Side<'_>,
-    asked: &Recipe<'_>,
+    asked: &Question<'_>,
     prompt: impl FnOnce(&str) -> String,
 ) -> Result<String> {
-    let Recipe { to, name, from, floor, text } = *asked;
+    let Question { to, name, from, floor, text } = *asked;
     let request = uuid::Uuid::new_v4().to_string();
     let back = Back::Assistant { request: request.clone() };
     let mut lifetime = MessageLifetime::new(hub, &request, text, back, name, 1);
@@ -661,7 +662,7 @@ pub(super) fn ask_thread(
 ) -> Result<String> {
     let (id, name, rule) = party(hub, by)?;
     let floor = by.limit.unwrap_or(Level::Allow).ceiling();
-    let to = Recipe { to: &told.thread, name: &told.title, from: &thread_address(task), floor, text };
+    let to = Question { to: &told.thread, name: &told.title, from: &thread_address(task), floor, text };
     ask(hub, inbox, Side::Peer { id: &id, name: &name, rule: &rule }, &to, |_| told.lead.clone())
 }
 

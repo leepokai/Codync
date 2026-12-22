@@ -506,7 +506,8 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its status ([`change`]).
+    /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its
+    /// status ([`change`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capsule: Option<String>,
 }
@@ -720,7 +721,8 @@ pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<
     let (mut moved, mut over) = (Vec::new(), Vec::new());
     for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
         if task.status.ended() && task.started_by.is_some() {
-            over.push((task.clone(), std::mem::take(&mut task.asked)));
+            let asked = std::mem::take(&mut task.asked);
+            over.push((task.clone(), asked));
         }
         let Some(capsule) = task.capsule.clone() else { continue };
         // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.

@@ -135,10 +135,9 @@ fn to_own(hub: &Arc<Hub>, p: &Principal, sending: &Sending, key: Option<&str>) -
             hub.assistant.started(&request);
         }
         out["requestId"] = request.into();
-        out["note"] =
-            "Sent into the thread. When it ends, its result comes to your inbox (check_inbox), with replyTo = \
-                       this requestId; thread_wait and thread_read follow it meanwhile."
-                .into();
+        let note = "Sent into the thread. When it ends, its result comes to your inbox (check_inbox), with replyTo = \
+                    this requestId; thread_wait and thread_read follow it meanwhile.";
+        out["note"] = note.into();
     }
     if sending.now
         && out["queued"] == true

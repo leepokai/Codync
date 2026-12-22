@@ -834,9 +834,15 @@ async fn an_outside_agent_writes_only_to_what_it_can_list() {
     }
     refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes to \"bot:<id>\"");
     // What only a thread takes is refused for a bot, never ignored.
-    for more in ["now", "intent", "clientRequestId", "accessLimit"] {
+    let only_thread = [
+        ("now", json!(true)),
+        ("intent", json!("resume")),
+        ("clientRequestId", json!("r1")),
+        ("accessLimit", json!("ask")),
+    ];
+    for (more, value) in only_thread {
         let mut args = json!({"to": "bot:b", "text": "hi"});
-        args[more] = if more == "now" { true.into() } else { json!(if more == "intent" { "resume" } else { "ask" }) };
+        args[more] = value;
         refused(&call(hub, "user_1", SEND, &args).await, "only for a thread");
     }
     assert_eq!(f.finals("b"), [""; 0]);

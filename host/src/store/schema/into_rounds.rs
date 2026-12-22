@@ -535,10 +535,12 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         reason,
         detail: request.detail.clone(),
         for_question: None,
-        via: match () {
-            () if finished => Via::Finished,
-            () if is_side_id(&request.to) => Via::ToThread,
-            () => Via::ToBot,
+        via: if finished {
+            Via::Finished
+        } else if is_side_id(&request.to) {
+            Via::ToThread
+        } else {
+            Via::ToBot
         },
         lead: (request.status == RequestStatus::Queued).then_some(lead),
         hops: request.hops,

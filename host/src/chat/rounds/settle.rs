@@ -142,14 +142,13 @@ pub fn stop(hub: &Hub, page: &str) {
             tracing::warn!(page, error = format!("{error:#}"), "couldn't read what waits on a stopped page");
             Vec::new()
         });
-        let (waiting, unheard): (Vec<Question>, Vec<Question>) = open
+        let (mut ended, unheard): (Vec<Question>, Vec<Question>) = open
             .into_iter()
             .filter(|q| {
                 let from = q.from.as_ref().is_some_and(|from| from.page == page);
                 if q.waits() { q.page == page } else { from }
             })
             .partition(Question::waits);
-        let mut ended: Vec<Question> = waiting;
         let ends: Vec<_> = ended
             .iter()
             .map(|q| {

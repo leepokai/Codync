@@ -126,7 +126,9 @@ fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
 /// two. One a letter carries waits for its network, which sends it as it comes up (`team::remote::left`), as what came
 /// of a question from another computer does.
 fn ask_again(hub: &Hub, question: &Question) {
-    let end = |reason, why: &str| drop(ask::end(hub, &question.id, &End::failed(reason, why)));
+    let end = |reason, why: &str| {
+        ask::end(hub, &question.id, &End::failed(reason, why));
+    };
     if question.letter.is_some() {
         ask::took(hub, &question.id, true);
         return;

@@ -132,7 +132,7 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
             fail(hub);
         }
         Why::Reports(tasks) => {
-            hand_home(hub, &due.side, page, due.question.as_deref(), &reports(hub, &due.side, tasks))
+            hand_home(hub, &due.side, page, due.question.as_deref(), &reports(hub, &due.side, tasks));
         }
         Why::FollowUp(id) => {
             fail(hub);

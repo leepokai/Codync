@@ -496,7 +496,7 @@ pub(crate) fn answering(hub: &Hub, chat: &str, to: &str, reply_to: Option<&str>)
     };
     let peer = page.conversation.as_ref().and_then(|c| c.peer.as_ref());
     let asked_by = |q: &Question| match (&q.back, peer) {
-        (Back::Computer { .. } | Back::Mailbox { .. }, Some(peer)) | (Back::Thread(_), Some(peer)) => {
+        (Back::Computer { .. } | Back::Mailbox { .. } | Back::Thread(_), Some(peer)) => {
             [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name)
         }
         // A thread asks under its bot's address.

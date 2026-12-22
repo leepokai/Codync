@@ -6,6 +6,7 @@
 
 use super::{Conversation, HOUR_MS, MINUTE_MS, Threshold};
 use crate::cache_ttl::CacheTtl;
+use serde::Serialize;
 
 /// How long before its cache may expire a conversation is compacted.
 const BEFORE_EXPIRY_MS: i64 = 5 * MINUTE_MS;
@@ -71,23 +72,14 @@ impl When {
 }
 
 /// Whose choice the size of an idle compaction is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum SizeFrom {
     /// The user's, for this.
     Own,
     /// The user's *Summarize long chats* ([`Threshold`]): nothing summarizes the conversation sooner than they asked.
     Summarize,
     Recommended,
-}
-
-impl SizeFrom {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Own => "own",
-            Self::Summarize => "summarize",
-            Self::Recommended => "recommended",
-        }
-    }
 }
 
 /// What decides when one conversation is compacted while idle: the bot's settings, and what is known of its cache.
@@ -102,10 +94,10 @@ pub struct Idle {
 }
 
 impl Idle {
-    /// The recommended settings for a cache that lasts `ttl`, with *Summarize long chats* at `threshold`.
-    #[cfg(test)]
-    pub(super) fn recommended(threshold: Threshold, ttl: CacheTtl) -> Self {
-        Self { compaction: IdleCompaction::RECOMMENDED, threshold, ttl, pays_from: super::LARGE }
+    /// On at the recommended time and size, for a cache that lasts `ttl` and pays for a compaction from `pays_from` on,
+    /// with *Summarize long chats* at `threshold`.
+    pub fn recommended(threshold: Threshold, ttl: CacheTtl, pays_from: u64) -> Self {
+        Self { compaction: IdleCompaction::RECOMMENDED, threshold, ttl, pays_from }
     }
 
     /// Whether the user chose the time.
@@ -147,23 +139,25 @@ impl Idle {
         time_is_up && self.large(c, now)
     }
 
-    /// Whether `c` is compacted now if changes wait to be folded into its opening: its cache is about to expire (past
-    /// its lower bound, read at most an hour, less five minutes, for a cache kept at least half an hour) or gone (past
-    /// its upper bound). An unknown cache never is.
+    /// Whether `c` is compacted now if changes wait to be folded into its opening: at the recommended time whatever the
+    /// user chose, in the last minutes of its cache or once that is surely gone, back or not.
     pub fn due_for_changes(&self, c: &Conversation, now: i64) -> bool {
-        let expiring = |away| matches!(When::recommended(self.ttl), When::Idle(after) if away >= after);
-        self.away(c, now).is_some_and(|away| self.ttl.cold(away) || expiring(away))
+        let Some(after) = self.changes_after() else { return false };
+        self.away(c, now).is_some_and(|away| away >= after)
     }
 
-    /// Whether a change may wait for a compaction to fold it in: on, and the cache ends within the hour, as far as it
-    /// is waited for. Where it doesn't, the change applies now.
+    /// Whether a change may wait for a compaction to fold it in: on, and that comes within the hour. Where it doesn't,
+    /// the change applies now.
     pub fn folds_changes(&self) -> bool {
-        self.compaction != IdleCompaction::Off
-            && match When::recommended(self.ttl) {
-                When::Idle(_) => true,
-                When::Return(after) => after <= LONGEST_WAIT_MS,
-                When::Unknown => false,
-            }
+        self.compaction != IdleCompaction::Off && self.changes_after().is_some_and(|after| after <= LONGEST_WAIT_MS)
+    }
+
+    /// How long the chat is idle before its waiting changes are folded in; none where nothing tells when its cache goes.
+    fn changes_after(&self) -> Option<i64> {
+        match When::recommended(self.ttl) {
+            When::Idle(after) | When::Return(after) => Some(after),
+            When::Unknown => None,
+        }
     }
 
     /// Whether `c` is past the size, and compacting it again would help (the loop guard). A size of the user's own can
@@ -195,7 +189,7 @@ impl Idle {
 mod tests {
     use super::*;
     use crate::cache_ttl::Source;
-    use crate::compaction::DAY_MS;
+    use crate::compaction::{DAY_MS, LARGE};
 
     const HOUR: CacheTtl = CacheTtl { warm_for: HOUR_MS, cold_after: Some(HOUR_MS), source: Source::Usage };
     const FIVE: CacheTtl = CacheTtl { warm_for: 5 * MINUTE_MS, cold_after: Some(5 * MINUTE_MS), source: Source::Usage };
@@ -209,7 +203,7 @@ mod tests {
     }
 
     fn idle(ttl: CacheTtl) -> Idle {
-        Idle::recommended(Threshold::Off, ttl)
+        Idle::recommended(Threshold::Off, ttl, LARGE)
     }
 
     fn own(ttl: CacheTtl, after: Option<i64>, size: Option<u64>) -> Idle {

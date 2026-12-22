@@ -1,7 +1,7 @@
 //! How the bot form shows *Compact while idle*'s time and size: the value, and under it why the recommended one is or
 //! what the user's own costs.
 
-use codync_mem::compaction::Sizes;
+use codync_mem::compaction::{Sizes, Threshold};
 
 use super::super::app::{IdleChoices, IdlePart};
 use crate::tui::l10n::{fill, tr};
@@ -50,7 +50,7 @@ pub(super) fn help(choices: &IdleChoices, part: IdlePart, sizes: Option<&Sizes>)
 }
 
 fn size_label(tokens: u64) -> String {
-    format!("{}K", tokens / 1000)
+    super::compaction_label(Threshold::Tokens(tokens), None)
 }
 
 /// Whole hours as hours, else minutes.

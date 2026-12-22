@@ -8,7 +8,7 @@ use super::{Actor, Adapter};
 use crate::store::{BotConfig, Store};
 use codync_mem::cache_ttl::{CacheTtl, Source};
 use codync_mem::compaction::LARGE;
-use codync_mem::prompt_caches::{self, Access, PromptCache};
+use codync_mem::prompt_caches::{self, PromptCache};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -70,35 +70,9 @@ fn learned(before: CacheTtl, usage: &Value, pause_ms: Option<i64>, same_prefix: 
     before.learn(pause_ms, read, input, same_prefix)
 }
 
-/// `ttl` as the idle stop and idle compaction time themselves by ([`Actor::held_ttl`]).
-pub(super) fn held(ttl: CacheTtl) -> CacheTtl {
-    CacheTtl { warm_for: ttl.warm_for.min(CacheTtl::ONE_HOUR), ..ttl }
-}
-
 /// Claude Code's own settings of its cache's TTL ([`claude_setting`]).
 const CLAUDE_SETTINGS: [&str; 3] =
     ["FORCE_PROMPT_CACHING_5M", "CLAUDE_CODE_PROMPT_CACHE_TTL", "ENABLE_PROMPT_CACHING_1H"];
-
-/// How an agent whose cache depends on its sign-in signs in, by the variables its process starts with, in the order
-/// it takes them; with none of them, on its provider's own plan.
-const SIGN_INS: [(&str, &str, Access); 8] = [
-    ("claude", "CLAUDE_CODE_USE_BEDROCK", Access::Bedrock),
-    ("claude", "CLAUDE_CODE_USE_VERTEX", Access::Vertex),
-    ("claude", "CLAUDE_CODE_USE_FOUNDRY", Access::Foundry),
-    ("claude", "ANTHROPIC_API_KEY", Access::Api),
-    ("codex", "CODEX_API_KEY", Access::Api),
-    ("codex", "OPENAI_API_KEY", Access::Api),
-    ("gemini", "GOOGLE_GENAI_USE_VERTEXAI", Access::Vertex),
-    ("gemini", "GEMINI_API_KEY", Access::Api),
-];
-
-/// How `agent` signs in, by which variables `sets` says it starts with (their names alone); none for an agent whose
-/// sign-in says nothing of its cache.
-fn access(agent: &str, sets: impl Fn(&str) -> bool) -> Option<Access> {
-    let mut known = SIGN_INS.iter().filter(|(of, ..)| *of == agent).peekable();
-    known.peek()?;
-    Some(known.find(|(_, name, _)| sets(name)).map_or(Access::Subscription, |(.., access)| *access))
-}
 
 /// What is known of a session on `model` before its turns say: Claude Code's own setting, else what the provider
 /// documents for the agent (`adapter`'s, or `cfg`'s own), its sign-in and its model.
@@ -111,16 +85,24 @@ fn starting(store: &Store, cfg: &BotConfig, adapter: Adapter, model: Option<&str
     // The variables its process starts with (saved for the agent, or its login profile's), or the host's own it
     // inherits: on the default login only, a login profile's process starts without those.
     let backend = cfg.backend.as_str();
-    let profile = crate::agent::login_profiles::of_bot(store, backend, cfg);
-    let names: Vec<&str> = SIGN_INS.iter().map(|(_, name, _)| *name).chain(CLAUDE_SETTINGS).collect();
-    // Read from the saved names first: a value is read only for a name the user saved, and never a key's.
-    let saved = crate::agent::auth::launch_sets(store, backend, profile, &names);
+    let mut names: Vec<&str> = prompt_caches::sign_in_variables(agent).collect();
+    if adapter == Adapter::Claude {
+        names.extend(CLAUDE_SETTINGS);
+    }
+    // Read from the saved names first: a value is read only for a name the user saved, and never a key's. Nothing is
+    // read for an agent whose model alone says whose cache it is.
+    let (profile, saved) = if names.is_empty() {
+        (None, Vec::new())
+    } else {
+        let profile = crate::agent::login_profiles::of_bot(store, backend, cfg);
+        (profile, crate::agent::auth::launch_sets(store, backend, profile, &names))
+    };
     let sets = |name: &str| saved.contains(&name) || (profile.is_none() && std::env::var_os(name).is_some());
     let value = |name: &str| {
         let own = saved.contains(&name).then(|| crate::agent::auth::launch_value(store, backend, profile, name));
         own.and_then(|v| v.ok().flatten()).or_else(|| profile.is_none().then(|| std::env::var(name).ok()).flatten())
     };
-    let provider = prompt_caches::find(agent, access(agent, sets), model);
+    let provider = prompt_caches::find(agent, prompt_caches::access(agent, sets), model);
     let set = (adapter == Adapter::Claude).then(|| claude_setting(value)).flatten();
     let mut ttl = set.or_else(|| provider.map(PromptCache::ttl)).unwrap_or_else(CacheTtl::unknown);
     if crate::agent::warming::pings(store, cfg) {
@@ -219,18 +201,20 @@ impl Actor {
         last > 0 && self.cache_in(chat, session).ttl.cold(crate::store::now_ms() - last)
     }
 
-    /// The TTL the idle stop and idle compaction time themselves by: a bound past an hour (up to a day for Codex) holds no
-    /// agent process and puts off no compaction that long.
+    /// The TTL the idle stop times itself by: a bound past an hour (up to a day for Codex) holds no agent process that
+    /// long.
     pub(super) fn held_ttl(&self) -> CacheTtl {
-        held(self.cache_ttl())
+        let ttl = self.cache_ttl();
+        CacheTtl { warm_for: ttl.warm_for.min(CacheTtl::ONE_HOUR), ..ttl }
     }
 
     /// The account went onto usage credits (Claude Code's `isUsingOverage`), where the main conversation's TTL is five
     /// minutes: the session's TTL says so at once, before its turn's usage confirms it.
     pub(super) fn note_overage(&self, info: &Value) {
         let Some(sid) = self.session_id.clone() else { return };
-        let start = known(&self.hub.store, &self.cfg, self.adapter(), None);
-        if info["isUsingOverage"] != true || start.ttl.source == Source::Setting {
+        if info["isUsingOverage"] != true
+            || known(&self.hub.store, &self.cfg, self.adapter(), None).ttl.source == Source::Setting
+        {
             return;
         }
         // On credits now: what any earlier turn wrote no longer holds for the next one.
@@ -340,22 +324,6 @@ mod tests {
     fn save(store: &Store, ttl: CacheTtl, model: Option<&str>) {
         let record = Record { ttl, prefix: String::new(), model: model.map(str::to_owned) };
         store.kv_set(&ttl_key("b", "s1"), &serde_json::to_string(&record).expect("json")).expect("kv");
-    }
-
-    #[test]
-    fn a_sign_in_is_read_off_the_names_its_process_starts_with() {
-        let with = |agent: &str, names: &[&str]| access(agent, |name| names.contains(&name));
-        assert_eq!(with("claude", &[]), Some(Access::Subscription));
-        assert_eq!(with("claude", &["ANTHROPIC_API_KEY"]), Some(Access::Api));
-        assert_eq!(
-            with("claude", &["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK"]),
-            Some(Access::Bedrock),
-            "the cloud it is told to use, whatever key is there"
-        );
-        assert_eq!(with("codex", &["OPENAI_API_KEY"]), Some(Access::Api));
-        assert_eq!(with("codex", &["ANTHROPIC_API_KEY"]), Some(Access::Subscription), "another agent's");
-        assert_eq!(with("gemini", &["GEMINI_API_KEY"]), Some(Access::Api));
-        assert_eq!(with("opencode", &["ANTHROPIC_API_KEY"]), None, "its model says whose cache it is");
     }
 
     #[test]

@@ -32,7 +32,7 @@ export function parseTypedMinutes(text: string, { min, max }: IdleAdvice['minute
 }
 
 /** What a time, or a size, of the user's own costs, in the host's words; null where nothing. */
-const timeNote = (advice: IdleAdvice, minutes: number) => advice.time.past.filter((p) => minutes >= p.minutes).at(-1)?.note ?? null
+const timeNote = (advice: IdleAdvice, minutes: number) => advice.time.past.findLast((p) => minutes >= p.minutes)?.note ?? null
 const sizeNote = ({ size: { under } }: IdleAdvice, tokens: number) => (tokens < under.tokens ? under.note : null)
 
 const recommended = (value: string, tr: Tr) => fill(tr('Recommended · {value}'), { value })

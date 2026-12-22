@@ -141,7 +141,8 @@ mod tests {
                 "time": {"text": "25 minutes", "reason": "Kept for 30", "past": [{"minutes": 31, "note": "Maybe"}]},
                 "size": {"tokens": 100_000, "reason": "Pays off", "under": {"tokens": 100_000, "note": "Too small"}},
                 "minutes": {"min": 5, "max": 1440, "presets": [30, 60, 120]}}});
-        bot.as_object_mut().expect("a bot").extend(fields.as_object().expect("fields").clone());
+        let Value::Object(fields) = fields else { panic!("fields") };
+        bot.as_object_mut().expect("a bot").extend(fields);
         app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
         app.selected = Some("b".into());
         app.edit_bot();

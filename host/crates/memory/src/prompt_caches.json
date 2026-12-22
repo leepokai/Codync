@@ -713,8 +713,7 @@
     { "agents": [ "claude" ], "access": "bedrock", "cache": "claude-bedrock" },
     { "agents": [ "claude" ], "access": "vertex", "cache": "claude-vertex" },
     { "agents": [ "claude" ], "access": "foundry", "cache": "claude-foundry" },
-    { "agents": [ "codex" ], "access": "subscription", "cache": "gpt-chatgpt" },
-    { "agents": [ "codex" ], "access": "api", "cache": "gpt-30m" },
+    { "agents": [ "codex" ], "cache": "gpt-chatgpt" },
     { "agents": [ "gemini" ], "access": "subscription", "cache": "gemini-code-assist" },
     { "agents": [ "gemini" ], "access": "api", "cache": "gemini" },
     { "agents": [ "gemini" ], "access": "vertex", "cache": "gemini-vertex" },
@@ -783,27 +782,50 @@
     {
       "id": "claude",
       "asks": "An hour on a Claude plan, within its included usage; five minutes with a key, on usage credits, or on another cloud. Its own settings change that, and Codync reads those first.",
+      "signIns": [
+        { "variable": "CLAUDE_CODE_USE_BEDROCK", "access": "bedrock" },
+        { "variable": "CLAUDE_CODE_USE_VERTEX", "access": "vertex" },
+        { "variable": "CLAUDE_CODE_USE_FOUNDRY", "access": "foundry" },
+        { "variable": "ANTHROPIC_API_KEY", "access": "api" }
+      ],
       "sources": [
         {
           "url": "https://code.claude.com/docs/en/prompt-caching",
           "quote": "Unless you choose a TTL yourself, Claude Code requests the one-hour TTL only on a Claude subscription within your plan's included usage."
+        },
+        {
+          "url": "https://code.claude.com/docs/en/authentication",
+          "quote": "Cloud provider credentials, when CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX, or CLAUDE_CODE_USE_FOUNDRY is set."
+        },
+        {
+          "url": "https://code.claude.com/docs/en/authentication",
+          "quote": "If you have an active Claude subscription but also have ANTHROPIC_API_KEY set in your environment, Claude Code uses the API key once you approve it."
         }
       ],
       "checked": "2026-12-22"
     },
     {
       "id": "codex",
-      "asks": "No time. A ChatGPT sign-in is billed differently from a key.",
+      "asks": "No time: OpenAI's own stands, for a ChatGPT plan as with a key. Only what writing costs differs.",
       "sources": [ { "url": "https://learn.chatgpt.com/docs/pricing", "quote": "Codex credit billing has no separate cache-write charge." } ],
       "checked": "2026-12-22"
     },
     {
       "id": "gemini",
       "asks": "Creates no cache of its own: Google's automatic one with a key, none stated on a Google account.",
+      "signIns": [ { "variable": "GOOGLE_GENAI_USE_VERTEXAI", "access": "vertex" }, { "variable": "GEMINI_API_KEY", "access": "api" } ],
       "sources": [
         {
           "url": "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/token-caching.md",
           "quote": "the Code Assist API does not support cached content creation at this time"
+        },
+        {
+          "url": "https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/core/contentGenerator.ts",
+          "quote": "if (process.env['GOOGLE_GENAI_USE_VERTEXAI'] === 'true')"
+        },
+        {
+          "url": "https://github.com/google-gemini/gemini-cli/blob/main/packages/core/src/core/contentGenerator.ts",
+          "quote": "if (process.env['GEMINI_API_KEY'])"
         }
       ],
       "checked": "2026-12-22"

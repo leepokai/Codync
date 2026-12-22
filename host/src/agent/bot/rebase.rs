@@ -13,6 +13,7 @@ use crate::analytics::{self, IdleBy, RebaseCause, RebaseHeld, RebaseOutcome, Reb
 use crate::chat::{context, handoff, memory};
 use crate::prompt::PatchKind;
 use crate::store::{Lane, now_ms};
+use codync_mem::cache_ttl::CacheTtl;
 use codync_mem::compaction::{self as rules, Cache, Conversation, Idle, When};
 use tokio::sync::mpsc;
 
@@ -34,13 +35,31 @@ impl Rebase {
     }
 }
 
-/// Whose time and size `idle` compacts `c` by.
-fn idle_by(idle: &Idle, c: &Conversation) -> IdleBy {
-    let minutes = match idle.when() {
-        When::Idle(ms) | When::Return(ms) => Some(ms / 60_000),
-        When::Unknown => None,
-    };
-    IdleBy { own_time: idle.own_time(), minutes, size: idle.size(c.size).1 }
+impl RebaseCause {
+    /// Whether it is a turn about to begin in the chat, which the rebase goes before.
+    pub(super) fn returning(self) -> bool {
+        match self {
+            Self::Message | Self::ThreadEnd | Self::NextTurn => true,
+            Self::Manual
+            | Self::Threshold
+            | Self::IdleTick
+            | Self::TurnEnd
+            | Self::BackgroundEnd
+            | Self::Patch
+            | Self::Wake => false,
+        }
+    }
+}
+
+/// Whose time and size `idle` compacts `c` by; none for a time that never comes.
+fn idle_by(idle: &Idle, c: &Conversation) -> Option<IdleBy> {
+    let (When::Idle(ms) | When::Return(ms)) = idle.when() else { return None };
+    Some(IdleBy { own_time: idle.own_time(), minutes: ms / 60_000, size: idle.size(c.size).1 })
+}
+
+/// How conversation `c`'s cache stands `now`, where it lasts `ttl`.
+fn cache_of(c: &Conversation, ttl: CacheTtl, now: i64) -> Cache {
+    if c.last_turn != 0 && ttl.cold(now - c.last_turn) { Cache::Cold } else { Cache::Warm }
 }
 
 /// A wall-clock gap between two of the actor's ticks (300 ms apart) past this is the computer waking from sleep, or the
@@ -88,8 +107,8 @@ impl Actor {
         if !size && patches.is_empty() {
             return false;
         }
-        let by = size.then(|| idle_by(&idle, &c));
-        let rebase = Rebase { cause, cache: self.cache_now(), patches, size, idle: by };
+        let by = if size { idle_by(&idle, &c) } else { None };
+        let rebase = Rebase { cause, cache: cache_of(&c, idle.ttl, now), patches, size, idle: by };
         if let Some(held) = self.rebase_held(cause).await {
             if !std::mem::replace(&mut c.rebase_held, true) {
                 self.save_conversation(&sid, &c);
@@ -184,7 +203,7 @@ impl Actor {
     /// Whether the condition can rebase this session: the bot's own chat, and an agent that can reopen its session
     /// after compacting (or has no compact command, so a new session follows).
     fn folds(&self) -> bool {
-        self.rebases() && (self.compact_command().is_none() || self.reopens())
+        self.rebases() && (self.reopens() || self.compact_command().is_none())
     }
 
     /// Whether a tool given to this chat waits while its session's cache is warm, told as a warm patch meanwhile:
@@ -249,11 +268,10 @@ impl Actor {
         self.compact_command().is_some_and(|command| typed_compact(self.adapter(), &command, text))
     }
 
-    /// The cache as it stands now, for a rebase that doesn't wait for the condition (the user's, the threshold's).
+    /// The cache as it stands now, for a rebase that doesn't wait for the condition (the user's).
     pub(super) fn cache_now(&self) -> Cache {
         let c = self.session_id.as_deref().map(|sid| self.conversation(sid)).unwrap_or_default();
-        let away = now_ms() - c.last_turn;
-        if c.last_turn != 0 && self.cache_ttl().cold(away) { Cache::Cold } else { Cache::Warm }
+        cache_of(&c, self.cache_ttl(), now_ms())
     }
 
     /// A rebase's compaction turn ended (`ok`: it went through): the agent stops, and the session's records start over

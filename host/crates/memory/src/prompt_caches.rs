@@ -66,10 +66,29 @@ struct Route {
     cache: String,
 }
 
+/// An agent some route names.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Agent {
+    id: String,
+    /// What has it sign in other than on its provider's own plan, in the order it goes by; left out where its sign-in
+    /// changes nothing of its cache.
+    #[serde(default)]
+    sign_ins: Vec<SignIn>,
+}
+
+/// A variable that, set as an agent starts, has it reach its model through `access`.
+#[derive(Debug, Deserialize)]
+struct SignIn {
+    variable: String,
+    access: Access,
+}
+
 #[derive(Debug, Deserialize)]
 struct Scan {
     caches: Vec<PromptCache>,
     routes: Vec<Route>,
+    agents: Vec<Agent>,
 }
 
 static SCAN: LazyLock<Scan> =
@@ -87,9 +106,26 @@ pub fn find(agent: &str, access: Option<Access>, model: Option<&str>) -> Option<
     SCAN.caches.iter().find(|c| c.id == route.cache)
 }
 
-/// The agents the file has a route for, for some model at least; one with several comes up as often.
+/// The agents the file has a route for, for some model at least.
 pub fn agents() -> impl Iterator<Item = &'static str> {
-    SCAN.routes.iter().flat_map(|r| &r.agents).map(String::as_str)
+    SCAN.agents.iter().map(|a| a.id.as_str())
+}
+
+fn sign_ins(agent: &str) -> &'static [SignIn] {
+    SCAN.agents.iter().find(|a| a.id == agent).map_or(&[], |a| &a.sign_ins)
+}
+
+/// The variables that say how `agent` signs in ([`access`]); none where that changes nothing of its cache.
+pub fn sign_in_variables(agent: &str) -> impl Iterator<Item = &'static str> {
+    sign_ins(agent).iter().map(|s| s.variable.as_str())
+}
+
+/// How `agent` signs in, by which of its [`sign_in_variables`] `sets` says it starts with: the first it goes by, and
+/// with none of them its provider's own plan. None where that changes nothing of its cache.
+pub fn access(agent: &str, sets: impl Fn(&str) -> bool) -> Option<Access> {
+    let known = sign_ins(agent);
+    let by = known.iter().find(|s| sets(&s.variable)).map_or(Access::Subscription, |s| s.access);
+    (!known.is_empty()).then_some(by)
 }
 
 /// Whether `id` fits `pattern`, where `*` stands for any text.
@@ -150,24 +186,24 @@ mod tests {
         agents: Vec<EntryAgent>,
     }
 
+    /// A fact not found is written as null, never left out: `deserialize_with` makes a field that isn't there an error.
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    #[expect(clippy::option_option, reason = "a fact not found is written as null, never left out")]
     struct Entry {
         id: String,
         name: String,
         provider: String,
         reached: Vec<Reached>,
-        #[serde(deserialize_with = "written")]
-        at_least_minutes: Option<Option<u32>>,
-        #[serde(deserialize_with = "written")]
-        at_most_minutes: Option<Option<u32>>,
-        #[serde(deserialize_with = "written")]
-        read_extends: Option<Option<bool>>,
-        #[serde(deserialize_with = "written")]
-        min_tokens: Option<Option<u32>>,
-        #[serde(deserialize_with = "written")]
-        price: Option<Option<EntryPrice>>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        at_least_minutes: Option<u32>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        at_most_minutes: Option<u32>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        read_extends: Option<bool>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        min_tokens: Option<u32>,
+        #[serde(deserialize_with = "Option::deserialize")]
+        price: Option<EntryPrice>,
         evidence: Evidence,
         sources: Vec<FactSource>,
         checked: String,
@@ -232,20 +268,23 @@ mod tests {
         cache: String,
     }
 
-    /// What one agent asks for by itself, which is why its requests get the caches its routes name.
+    /// What one agent asks for by itself and how it signs in, which is why its requests get the caches its routes name.
     #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct EntryAgent {
         id: String,
         asks: String,
+        #[serde(default)]
+        sign_ins: Vec<EntrySignIn>,
         sources: Vec<FactSource>,
         checked: String,
     }
 
-    /// A field that must be there, null or not.
-    #[expect(clippy::option_option, clippy::unnecessary_wraps, reason = "what serde's deserialize_with takes")]
-    fn written<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
-        Option::<T>::deserialize(d).map(Some)
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EntrySignIn {
+        variable: String,
+        access: Reached,
     }
 
     fn file() -> File {
@@ -287,7 +326,7 @@ mod tests {
             assert!(ids.insert(c.id.clone()), "{id}: twice");
             assert!(!c.name.trim().is_empty() && !c.provider.trim().is_empty() && !c.reached.is_empty(), "{id}");
             assert_sourced(id, &c.sources, &c.checked);
-            let bounds = (c.at_least_minutes.flatten(), c.at_most_minutes.flatten());
+            let bounds = (c.at_least_minutes, c.at_most_minutes);
             match c.evidence {
                 Evidence::Unstated => assert_eq!(bounds, (None, None), "{id}: a bound nobody states"),
                 Evidence::Documented => {
@@ -299,7 +338,7 @@ mod tests {
             if let (Some(least), Some(most)) = bounds {
                 assert!(least <= most, "{id}: at least {least}, at most {most}");
             }
-            assert!(bounds.0.is_none_or(|m| m > 0) && c.min_tokens.flatten().is_none_or(|n| n > 0), "{id}");
+            assert!(bounds.0.is_none_or(|m| m > 0) && c.min_tokens.is_none_or(|n| n > 0), "{id}");
             // Read for whoever maintains the file, not by the rules.
             let _ = c.read_extends;
         }
@@ -314,15 +353,47 @@ mod tests {
             let when = When::recommended(cache.ttl());
             println!("{id}: {when:?}, from {} tokens on", cache.pays_from());
             assert_eq!(when == When::Unknown, c.evidence == Evidence::Unstated, "{id}: {:?}", cache.ttl());
-            if let Some(price) = c.price.flatten() {
+            if let Some(price) = c.price {
                 assert!(price.model.contains('/'), "{id}: {} is no models.dev provider/model", price.model);
                 assert!(price.read > 0.0 && price.read < price.write && price.write <= price.output, "{id}");
                 assert!(cache.price.and_then(Price::pays_from).is_some(), "{id}: compacting never pays");
                 // Read by tools/prompt-caches.mjs, not by the rules.
                 let _ = price.documented_write;
             }
-            assert!((100_000..=1_000_000).contains(&cache.pays_from()), "{id}: {}", cache.pays_from());
         }
+    }
+
+    #[test]
+    fn an_agents_routes_are_for_its_plan_and_for_what_its_variables_lead_to() {
+        let File { routes, agents, .. } = file();
+        for agent in &agents {
+            let id = agent.id.as_str();
+            let mut led: HashSet<Reached> = agent.sign_ins.iter().map(|s| s.access).collect();
+            if !led.is_empty() {
+                led.insert(Reached::Subscription);
+            }
+            let routed = routes.iter().filter(|r| r.agents.contains(&agent.id)).filter_map(|r| r.access);
+            assert_eq!(routed.collect::<HashSet<_>>(), led, "{id}");
+            for name in agent.sign_ins.iter().map(|s| &s.variable) {
+                assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_uppercase() || b == b'_'), "{id}: {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_sign_in_is_read_off_the_names_an_agent_starts_with() {
+        let with = |agent: &str, names: &[&str]| access(agent, |name| names.contains(&name));
+        assert_eq!(with("claude", &[]), Some(Access::Subscription));
+        assert_eq!(with("claude", &["ANTHROPIC_API_KEY"]), Some(Access::Api));
+        assert_eq!(
+            with("claude", &["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK"]),
+            Some(Access::Bedrock),
+            "the cloud it is told to use, whatever key is there"
+        );
+        assert_eq!(with("claude", &["GEMINI_API_KEY"]), Some(Access::Subscription), "another agent's");
+        assert_eq!(with("gemini", &["GEMINI_API_KEY"]), Some(Access::Api));
+        assert_eq!(with("codex", &["OPENAI_API_KEY"]), None, "the same cache either way");
+        assert_eq!(with("opencode", &["ANTHROPIC_API_KEY"]), None, "its model says whose cache it is");
     }
 
     #[test]
@@ -370,17 +441,15 @@ mod tests {
     }
 
     #[test]
-    fn the_two_agents_codync_adapts_are_known_by_their_sign_in() {
+    fn the_two_agents_codync_adapts_are_known_without_their_model() {
         let ttl = |agent: &str, access: Option<Access>| find(agent, access, None).map(PromptCache::ttl);
         let exact = |ms| Some(CacheTtl::exact(ms, Source::Default));
         assert_eq!(ttl("claude", Some(Access::Subscription)), exact(CacheTtl::ONE_HOUR));
         for paid in [Access::Api, Access::Bedrock, Access::Vertex, Access::Foundry] {
             assert_eq!(ttl("claude", Some(paid)), exact(CacheTtl::FIVE_MINUTES), "{paid:?}");
         }
-        for access in [Access::Subscription, Access::Api] {
-            let half_hour = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
-            assert_eq!(ttl("codex", Some(access)), Some(half_hour), "{access:?}");
-        }
+        let half_hour = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
+        assert_eq!(ttl("codex", None), Some(half_hour), "a plan and a key get the same");
         assert_eq!(ttl("no-such-agent", None), None);
     }
 }

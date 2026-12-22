@@ -503,9 +503,12 @@ impl Actor {
             self.turn_carried = None;
             self.own_row = false;
             self.hold_turn();
-            // A turn that comes back to the chat waits for a rebase that is due, as a message does below. A call's
-            // opening doesn't: someone is on the line.
+            // A turn that comes back to the chat waits for a rebase that is due. The user's own `/compact` is that rebase,
+            // and a call's opening doesn't wait: someone is on the line.
             let returns = match self.queue.front() {
+                Some(Queued::User { lane, text, .. }) if *lane == main && !self.is_compact(text) => {
+                    Some(RebaseCause::Message)
+                }
                 Some(Queued::BotReply(_) | Queued::Watchdog(_) | Queued::FollowUp(_)) => Some(RebaseCause::NextTurn),
                 // A thread's end (its report is a conclusion) may also free the bot's own chat for it.
                 Some(Queued::Conclusions) => Some(RebaseCause::ThreadEnd),
@@ -695,13 +698,8 @@ impl Actor {
             // Messages sent while the agent worked go out together as its next turn
             // without crossing a bot request or reply, another lane, or a different message level: each gets its own
             // turn so a user's waiting message and an outside app's never open one turn together.
-            let Some(Queued::User { lane, text, .. }) = self.queue.front() else { continue };
-            let (lane, compacts) = (lane.clone(), self.is_compact(text));
-            // A message the rebase condition holds for waits for it; the user's own `/compact` is the rebase itself.
-            if lane == main && !compacts && self.check_rebase(RebaseCause::Message).await {
-                continue;
-            }
-            let Some(Queued::User { entry_id, .. }) = self.queue.front() else { continue };
+            let Some(Queued::User { lane, entry_id, .. }) = self.queue.front() else { continue };
+            let lane = lane.clone();
             let typed =
                 |id: &str| self.cfg.in_box() && self.hub.store.entry(id).is_some_and(|e| work::direct_input(&e.data));
             let first_typed = typed(entry_id);
@@ -1477,9 +1475,7 @@ mod turbo_tests {
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
 
         // Once its cache is gone, the reopen takes the servers as they are now.
-        let ttl = CacheTtl::exact(1, codync_mem::cache_ttl::Source::Setting);
-        let record = json!({"ttl": ttl, "prefix": ""}).to_string();
-        hub.store.kv_set(&format!("cache.{}.{SID}", fixture.actor.cfg.id), &record).expect("a TTL");
+        caches_for(&fixture.actor, 1);
         let mut c = fixture.actor.conversation(SID);
         c.last_turn = now_ms() - 60_000;
         fixture.actor.save_conversation(SID, &c);
@@ -1758,7 +1754,7 @@ mod turbo_tests {
         assert!(actor.check_rebase(RebaseCause::Wake).await, "past both, missed while the computer slept");
         let Some(Queued::Rebase(rebase)) = actor.queue.front() else { panic!("the rebase goes first") };
         assert!(rebase.size && rebase.patches.is_empty(), "for its size alone");
-        let own = crate::analytics::IdleBy { own_time: true, minutes: Some(120), size: SizeFrom::Own };
+        let own = crate::analytics::IdleBy { own_time: true, minutes: 120, size: SizeFrom::Own };
         assert_eq!(rebase.idle, Some(own));
 
         actor.next_in_queue(&done_tx).await;
@@ -1809,10 +1805,34 @@ mod turbo_tests {
         assert_eq!(fixture.actor.conversation(SID).compactions, 1);
     }
 
+    /// A bot at rest after its first turn.
+    async fn rested(name: &str) -> TurboFixture {
+        crate::agent::init_runtime();
+        let dir = fixture_dir(name);
+        let mut cfg = turbo_cfg(name, &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        fixture
+    }
+
+    /// `update` as the agent says it of the chat's session.
+    fn says(update: &Value) -> Incoming {
+        Incoming::Update(codync_agent::events::Update::parse(&json!({"sessionId": SID, "update": update})))
+    }
+
     /// The agent sends `update` of the chat's session while no turn runs in it.
     async fn hears(actor: &mut Actor, update: Value) {
-        let update = codync_agent::events::Update::parse(&json!({"sessionId": SID, "update": update}));
-        actor.on_incoming(Some(Incoming::Update(update))).await;
+        actor.on_incoming(Some(says(&update))).await;
+    }
+
+    fn compaction(status: &str) -> Value {
+        json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status})
+    }
+
+    fn holds(used: u64) -> Value {
+        json!({"sessionUpdate": "usage_update", "used": used, "size": 1_000_000})
     }
 
     /// The chat's notices that its context was summarized.
@@ -1823,18 +1843,10 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn a_compaction_the_agent_runs_at_rest_holds_codyncs_own_and_leaves_nothing_for_it() {
-        crate::agent::init_runtime();
-        let dir = fixture_dir("idle-agents-own");
-        let mut cfg = turbo_cfg("idle-agents-own", &dir, None, false);
-        cfg.mode = Some("default".into());
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let mut fixture = Box::pin(rested("idle-agents-own")).await;
         let actor = &mut fixture.actor;
         a_rebase_can_come(actor);
         left(actor, 150_000, 56);
-        let compaction =
-            |status: &str| json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status});
 
         hears(actor, compaction("in_progress")).await;
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "one is running");
@@ -1847,7 +1859,7 @@ mod turbo_tests {
         assert_eq!(notices.len(), 1, "the chat says so, once");
         assert_eq!(notices[0]["byHost"], false);
         // It reports what the summary left with no turn running either.
-        hears(actor, json!({"sessionUpdate": "usage_update", "used": 30_000, "size": 1_000_000})).await;
+        hears(actor, holds(30_000)).await;
         assert_eq!(actor.conversation(SID).used, 30_000);
         actor.rebase_input();
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "small again: nothing left to compact");
@@ -1855,23 +1867,15 @@ mod turbo_tests {
 
     #[tokio::test]
     async fn the_chats_compaction_is_its_own_while_a_workflow_step_runs_in_another_session() {
-        crate::agent::init_runtime();
-        let dir = fixture_dir("idle-beside-step");
-        let mut cfg = turbo_cfg("idle-beside-step", &dir, None, false);
-        cfg.mode = Some("default".into());
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let mut fixture = Box::pin(rested("idle-beside-step")).await;
         let actor = &mut fixture.actor;
         left(actor, 150_000, 10);
         (actor.turn, actor.turn_session) = (Some(9), Some("step".to_owned()));
-        let compaction =
-            |status: &str| json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status});
 
         hears(actor, compaction("in_progress")).await;
         assert!(actor.agent_compacts(), "Codync's own waits for it");
         hears(actor, compaction("completed")).await;
-        hears(actor, json!({"sessionUpdate": "usage_update", "used": 30_000, "size": 1_000_000})).await;
+        hears(actor, holds(30_000)).await;
         let c = actor.conversation(SID);
         assert_eq!((c.compactions, c.used), (1, 30_000));
         assert_eq!(actor.conversation("step").compactions, 0, "not the step's");
@@ -1881,19 +1885,12 @@ mod turbo_tests {
     #[tokio::test]
     async fn an_agent_that_compacts_at_rest_and_only_says_the_new_size_is_heard_too() {
         // Hermes: no compaction of its is ever reported, only a chat that holds less.
-        crate::agent::init_runtime();
-        let dir = fixture_dir("idle-agents-size");
-        let mut cfg = turbo_cfg("idle-agents-size", &dir, None, false);
-        cfg.mode = Some("default".into());
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
-        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let mut fixture = Box::pin(rested("idle-agents-size")).await;
         let actor = &mut fixture.actor;
         a_rebase_can_come(actor);
-        let holds = |used: u64| json!({"sessionUpdate": "usage_update", "used": used, "size": 1_000_000});
         hears(actor, holds(150_000)).await;
         left(actor, 150_000, 56);
-        assert!(compaction_notices(actor).is_empty());
+        assert!(compaction_notices(actor).is_empty(), "a chat that grew");
 
         hears(actor, holds(40_000)).await;
         let c = actor.conversation(SID);

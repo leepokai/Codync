@@ -663,13 +663,6 @@ pub enum RebaseCause {
     NextTurn,
 }
 
-impl RebaseCause {
-    /// Whether it is a turn about to begin in the chat, which the rebase goes before.
-    pub fn returning(self) -> bool {
-        matches!(self, Self::Message | Self::ThreadEnd | Self::NextTurn)
-    }
-}
-
 /// How a rebase folded the conversation in (`rebase`'s `via`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -710,8 +703,8 @@ pub enum RebaseOutcome {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdleBy {
     pub own_time: bool,
-    /// How long the chat was to sit idle; none where nothing tells how long its cache lasts.
-    pub minutes: Option<i64>,
+    /// How long the chat was to sit idle.
+    pub minutes: i64,
     pub size: codync_mem::compaction::SizeFrom,
 }
 
@@ -749,7 +742,7 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
     if let Some(IdleBy { own_time, minutes, size }) = r.idle {
         p["time"] = (if own_time { "own" } else { "recommended" }).into();
         p["idle_minutes"] = minutes.into();
-        p["size_from"] = size.as_str().into();
+        p["size_from"] = json!(size);
     }
     capture(hub, Event::Rebase, p.as_object().cloned().unwrap_or_default());
 }
@@ -1122,7 +1115,7 @@ mod tests {
             via: RebaseVia::Compact,
             patches: &patches,
             size: true,
-            idle: Some(IdleBy { own_time: true, minutes: Some(120), size: SizeFrom::Recommended }),
+            idle: Some(IdleBy { own_time: true, minutes: 120, size: SizeFrom::Recommended }),
             outcome: RebaseOutcome::Done,
         };
         rebase(&hub, &ran);

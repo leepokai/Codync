@@ -25,15 +25,16 @@ impl Hub {
         // Null where Codync doesn't summarize the chat. The sizes it may take: none until the agent tells its window.
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
+        let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
+        v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // *Compact while idle* sits beside it, and goes where it goes.
-        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg, row.session_id.as_deref()));
+        let session = row.session_id.as_deref();
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg, session, window));
         for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
             v[key] = value;
         }
         // *Keep the cache warm*: only for agents that send pings of their own.
         (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
-        let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
-        v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();

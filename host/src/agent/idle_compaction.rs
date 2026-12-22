@@ -42,7 +42,7 @@ fn own(store: &Store, cfg: &BotConfig) -> Option<bool> {
 }
 
 /// Whether Codync compacts the bot's idle chats: the user's own agent config, else the bot's switch.
-pub fn on(store: &Store, cfg: &BotConfig) -> bool {
+fn on(store: &Store, cfg: &BotConfig) -> bool {
     own(store, cfg).unwrap_or(cfg.idle_compaction)
 }
 
@@ -58,20 +58,21 @@ pub fn setting(store: &Store, cfg: &BotConfig) -> IdleCompaction {
 /// What the apps show of it: `idleCompaction` (on or off), `idleCompactionFrom` (`agent` where the user's own agent
 /// config decides), `idleCompactionVia` (the agent's own command Codync runs, or null where it lists none and Codync
 /// starts a new session with a summary), `idleCompactionAfter` and `idleCompactionSize` (the user's own time in minutes
-/// and size in tokens, null for the recommended ones), and `idleCompactionAdvice` ([`advice`]). `session`: the chat's.
-pub fn wire(store: &Store, cfg: &BotConfig, session: Option<&str>) -> [(&'static str, Value); 6] {
+/// and size in tokens, null for the recommended ones), and `idleCompactionAdvice` ([`advice`]). `session`: the chat's;
+/// `window`: its agent's context window, once it told it.
+pub fn wire(store: &Store, cfg: &BotConfig, session: Option<&str>, window: Option<u64>) -> [(&'static str, Value); 6] {
     let own = own(store, cfg);
     let via = crate::agent::bot::compact_command(store, cfg);
     // On a fallback the session is another agent's: what it learned says nothing of the bot's own.
     let session = session.filter(|_| !crate::agent::bot::on_fallback(store, &cfg.id));
-    let window = crate::agent::bot::context_window(store, cfg).unwrap_or(0);
+    let cache = crate::agent::bot::known_cache(store, cfg, session);
     [
         ("idleCompaction", own.unwrap_or(cfg.idle_compaction).into()),
         ("idleCompactionFrom", own.map_or(Value::Null, |_| "agent".into())),
         ("idleCompactionVia", via.into()),
         ("idleCompactionAfter", cfg.idle_compaction_after.into()),
         ("idleCompactionSize", cfg.idle_compaction_size.into()),
-        ("idleCompactionAdvice", json!(advice(cfg, crate::agent::bot::known_cache(store, cfg, session), window))),
+        ("idleCompactionAdvice", json!(advice(cfg, cache, window.unwrap_or(0)))),
     ]
 }
 
@@ -141,9 +142,7 @@ pub struct Minutes {
 fn advice(cfg: &BotConfig, cache: KnownCache, window: u64) -> Advice {
     let (text, reason) = time_advice(cache);
     let pays_from = cache.pays_from();
-    let recommended =
-        Idle { compaction: IdleCompaction::RECOMMENDED, threshold: cfg.compaction, ttl: cache.ttl, pays_from };
-    let (tokens, from) = recommended.size(window);
+    let (tokens, from) = Idle::recommended(cfg.compaction, cache.ttl, pays_from).size(window);
     // Near the limit of a window its agent hasn't told yet.
     let follows = window == 0 && cfg.compaction == Threshold::NearLimit;
     let size_reason = if follows || from == SizeFrom::Summarize {
@@ -206,7 +205,7 @@ fn time_advice(cache: KnownCache) -> (String, String) {
 /// the first it surely is.
 fn past(ttl: CacheTtl) -> Vec<Past> {
     let from = |ms: i64, note: &str| Past {
-        minutes: u64::try_from((ms + MINUTE_MS - 1) / MINUTE_MS).unwrap_or_default(),
+        minutes: u64::try_from(whole(ms, MINUTE_MS, Bound::Most)).unwrap_or_default(),
         note: note.into(),
     };
     let unsure = (ttl.cold_after != Some(ttl.warm_for))
@@ -222,14 +221,18 @@ enum Bound {
     Most,
 }
 
+/// How many whole `unit`s `time` is.
+fn whole(time: i64, unit: i64, bound: Bound) -> i64 {
+    if bound == Bound::Most { (time + unit - 1) / unit } else { time / unit }
+}
+
 /// `ms` in words the apps have translated: whole hours from two hours on, else minutes.
 fn words(ms: i64, bound: Bound) -> String {
-    let whole = |of: i64, unit: i64| if bound == Bound::Most { (of + unit - 1) / unit } else { of / unit };
-    let minutes = whole(ms, MINUTE_MS);
+    let minutes = whole(ms, MINUTE_MS, bound);
     match minutes {
         1 => "1 minute".into(),
         60 => "1 hour".into(),
-        120.. => format!("{} hours", whole(minutes, 60)),
+        120.. => format!("{} hours", whole(minutes, 60, bound)),
         _ => format!("{minutes} minutes"),
     }
 }
@@ -277,7 +280,7 @@ mod tests {
     #[test]
     fn the_switch_or_the_users_own_config_decides_and_codync_runs_the_agents_own_command() {
         let store = store();
-        let shown = |cfg: &BotConfig| wire(&store, cfg, None).map(|(_, v)| v)[..3].to_vec();
+        let shown = |cfg: &BotConfig| wire(&store, cfg, None, None).map(|(_, v)| v)[..3].to_vec();
         assert_eq!(shown(&bot("claude", true)), [json!(true), Value::Null, json!("/compact")]);
         assert_eq!(shown(&bot("codex", false)), [json!(false), Value::Null, json!("/compact")], "said while off too");
         assert_eq!(shown(&bot("gemini", true)), [json!(true), Value::Null, Value::Null], "a new session instead");
@@ -367,7 +370,7 @@ mod tests {
         let (unsure, gone) = (true, false);
         assert_eq!(costs(cache("claude", Access::Subscription).ttl), [(60, gone)]);
         assert_eq!(costs(cache("codex", Access::Subscription).ttl), [(30, unsure), (24 * 60, gone)]);
-        assert_eq!(costs(CacheTtl::unknown()), [(0, unsure)], "any time may be too late");
+        assert_eq!(costs(CacheTtl::unknown()), [(5, unsure)], "any time the user can pick may be too late");
 
         let claude = cache("claude", Access::Subscription);
         let shown = advice(&bot("claude", true), claude, 1_000_000);
@@ -398,7 +401,7 @@ mod tests {
         let own =
             BotConfig { idle_compaction_after: Some(90), idle_compaction_size: Some(150_000), ..bot("claude", true) };
         assert_eq!(setting(&store, &own), IdleCompaction::On { after: Some(90 * MINUTE_MS), size: Some(150_000) });
-        let shown = wire(&store, &own, None);
+        let shown = wire(&store, &own, None, None);
         assert_eq!((shown[3].1.clone(), shown[4].1.clone()), (json!(90), json!(150_000)));
         assert!(hidden().iter().zip(&shown).all(|(hid, seen)| hid.0 == seen.0 && hid.1.is_null()));
     }

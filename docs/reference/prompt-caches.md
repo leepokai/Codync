@@ -68,26 +68,29 @@ matters (Claude on a plan and Claude with a key are two).
 text). The first that fits wins. An agent and model have a route only where the agent's own docs or source make it
 certain; the others stay unknown, and Codync learns their time from their turns.
 
-`agents`: what each agent with a route asks for by itself (a longer time, no cache), which is why its routes lead
-where they do.
+`agents`: what each agent with a route asks for by itself (`asks`: a longer time, no cache), which is why its routes
+lead where they do. `signIns` is there where the sign-in decides the cache: the environment variables that have the
+agent sign in other than on its provider's own plan, in the order it goes by, each with the `access` it leads to.
+Codync looks only at whether one is set, never at a key. An agent that gets the same cache either way (Codex) has none.
 
 The tests in `prompt_caches.rs` hold the file to this: every field spelled right, every entry with a source and a
-date, `null` where nothing is stated, a time and a size worked out for every cache, and no route that hides another.
+date, `null` where nothing is stated, a time and a size worked out for every cache, no route that hides another, and
+none for a sign-in no variable leads to.
 
 ## Checking the facts again
 
 Once a month, and when a provider announces a change. Google has announced one: from 2027-01-12 Gemini 4 keeps its
 cache at least five minutes after each read.
 
-1. `node tools/prompt-caches.mjs` reads every quoted page and the prices again (about five seconds) and lists what
-   needs a person or an agent:
+1. `node tools/prompt-caches.mjs` reads every quoted page and the prices again and lists what needs a person or an
+   agent:
    - a quote that is no longer on its page: find what the page says now;
    - a page that can't be read: open it in a browser;
    - new prices: step 3 saves them;
    - a model that left models.dev: name another of the same maker;
    - entries whose pages stated no time, and the measured one: read them, as only that shows whether they do by now.
 2. Correct `prompt_caches.json` by hand: the value, the quote and `checked`. For a new agent, provider or way to sign
-   in, add a cache and its route, and the agent under `agents`.
+   in, add a cache and its route, and the agent or its variable under `agents`.
 3. `node tools/prompt-caches.mjs --write` saves the new prices, dates every entry that still holds and lays the file
    out.
 4. `cargo test -p codync-mem prompt_caches -- --nocapture` checks the file and prints what it now leads to for each

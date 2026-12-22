@@ -269,7 +269,7 @@ mod tests {
 
     /// *Compact while idle* on at the recommended time and size.
     fn idle(threshold: Threshold, ttl: CacheTtl) -> Idle {
-        Idle { compaction: IdleCompaction::RECOMMENDED, threshold, ttl, pays_from: LARGE }
+        Idle::recommended(threshold, ttl, LARGE)
     }
 
     fn own(threshold: Threshold, ttl: CacheTtl, after: Option<i64>, size: Option<u64>) -> Idle {

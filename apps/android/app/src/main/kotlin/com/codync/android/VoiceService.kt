@@ -161,14 +161,14 @@ class VoiceService : Service() {
         if (id != null) store?.finishVoice(id)
         val engine = session?.engine; session = null
         if (receivers) unregisterReceiver(noisy)
-        runCatching { manager.unregisterAudioDeviceCallback(devices) }
-        runCatching { manager.unregisterAudioRecordingCallback(recording) }
+        val _ = runCatching { manager.unregisterAudioDeviceCallback(devices) }
+        val _ = runCatching { manager.unregisterAudioRecordingCallback(recording) }
         // A UI end or account retirement can destroy this service first. Keep
         // the route and audio focus until its recorder worker has joined.
         scope.launch {
             try { engine?.awaitEnd() }
             finally {
-                runCatching { releaseRoute() }
+                val _ = runCatching { releaseRoute() }
                 if (currentId == id) currentId = null
                 scope.cancel()
             }

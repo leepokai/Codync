@@ -31,7 +31,7 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
                 require(offset + chunk.size <= file.size) { "The selected file changed during upload." }
                 val done = offset + chunk.size == file.size
                 require(done || chunk.isNotEmpty()) { "The selected file changed during upload." }
-                call("upload", buildJsonObject {
+                val _ = call("upload", buildJsonObject {
                     put("botId", botId); taskId?.let { put("taskId", it) }; put("uploadId", id); put("name", file.name)
                     put("offset", offset); put("data", Base64.getEncoder().encodeToString(chunk)); put("done", done)
                 }, 60_000)
@@ -158,7 +158,7 @@ class HostFiles(private val call: suspend (String, JsonObject, Long) -> JsonElem
         var offset = 0
         do {
             val end = minOf(offset + CHUNK_BYTES, data.size)
-            call("upload", buildJsonObject {
+            val _ = call("upload", buildJsonObject {
                 put("botId", botId); put("uploadId", id); put("name", name); put("offset", offset)
                 put("data", Base64.getEncoder().encodeToString(data.copyOfRange(offset, end))); put("done", end == data.size)
             }, 60_000)

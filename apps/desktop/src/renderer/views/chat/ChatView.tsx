@@ -113,7 +113,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const showDetails = panel.tabs.show
   // A thread, a plan or a conversation between bots opens beside the chat, a group's too.
   const beside = useMemo(() => {
-    const opener = panelOpener(store, showDetails, kind.shared ? botId : null)
+    const opener = panelOpener(store, showDetails, { bot: botId, shared: kind.shared })
     return group ? { ...opener, browser: (author: string, link: string) => browserBesideMember(store, author, link) } : opener
   }, [store, showDetails, kind.shared, botId, group])
 

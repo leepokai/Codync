@@ -20,7 +20,9 @@ export function firstBareLink(text: string, held: RegExp): BareLink | null {
   for (const m of finder.match(text) ?? []) {
     if (held.test(m.raw) || held.test(text[m.lastIndex] ?? '') || held.test(text[m.index - 1] ?? '')) continue
     if (text.startsWith('](', m.index - 2)) continue
-    return { index: m.index, end: m.lastIndex, url: m.url, text: m.raw }
+    // GFM also leaves out a trailing `:`, `*`, `_` or `~` (`see https://x.dev: it…`), which linkify-it keeps.
+    const raw = m.raw.replace(/[:*_~]+$/, '')
+    return { index: m.index, end: m.index + raw.length, url: m.url.slice(0, m.url.length - (m.raw.length - raw.length)), text: raw }
   }
   return null
 }

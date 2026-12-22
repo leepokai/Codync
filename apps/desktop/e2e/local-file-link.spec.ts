@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, keepPrefs } from './sandbox.ts'
+import { api, attach, keepPrefs, openDetails, taskRow, workBot } from './sandbox.ts'
 
 // #779: a bot names a report it wrote as an ordinary Markdown link to its absolute path. Nothing on the computer opens
 // from a chat (files reach it through send_file), so the label shows as plain text rather than a link that does nothing.
@@ -93,6 +93,43 @@ test('a bare web address in a group opens beside the chat of the member that wro
   } finally {
     await restore()
     for (const botId of ids.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// In a thread the link opens in a Browser tab of the panel the thread is a tab of, its address kept for that panel's bot
+// (a thread's replies are signed with the thread's own id).
+test('a bare web address in a thread opens in a Browser tab of its panel', async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const restore = await keepPrefs(page, ['panelLayout'])
+  const name = `Bare thread ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await workBot(page, name)).id
+    await page.locator('.roster-row', { hasText: name }).click()
+    await api(page, 'send', { botId, text: 'ADD Quick look|nothing to wait for' })
+    await expect.poll(async () => (await api<{ bot: { work: { title: string; status: string }[] } }>(page, 'updateBot', { id: botId })).bot.work
+      .find((t) => t.title === 'Quick look')?.status, { timeout: 30_000 }).toBe('done')
+    const details = await openDetails(page, 'Details')
+    await taskRow(details, 'Quick look').locator('.work-row-open').click()
+    const thread = details.locator('.thread-chat')
+    const box = thread.getByRole('textbox', { name: 'Message this thread' })
+    const address = 'https://codync.dev/robots.txt?via=thread'
+    await box.fill(`see ${address}`)
+    await box.press('Enter')
+    // The thread answers each message `Thread <the message>: <notes>`.
+    const link = thread.locator('.md-text', { hasText: 'Thread see' }).last().locator('.md-link')
+    await expect(link).toHaveText(address, { timeout: 30_000 })
+    await link.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Open in Codync' }).click()
+    await expect(details.locator('.browser-address')).toHaveValue(address)
+  } finally {
+    await restore()
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
     await browser.close()
   }
 })

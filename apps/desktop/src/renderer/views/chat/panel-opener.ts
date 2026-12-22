@@ -16,9 +16,9 @@ export interface PanelOpener {
   /** The plan of the plan thread shown as a tab of the panel: the latest (`version` null) or one version. Without it
    * (nothing here is a tab) the thread opens its plan in its own panel. */
   plan?: (taskId: string, version: number | null) => void
-  /** A reply's web link in a new Browser tab, for bot `botId` (the reply's): false, and nothing opened, when
-   * `browserTabFor` refuses it (only http and https pages, never the app's own). */
-  browser: (botId: string, link: string) => boolean
+  /** A reply's web link in a new Browser tab of the panel: false, and nothing opened, when `browserTabFor` refuses it
+   * (only http and https pages, never the app's own). `writer`: the bot whose reply it is (a group's member). */
+  browser: (writer: string, link: string) => boolean
 }
 
 /**
@@ -28,22 +28,26 @@ export interface PanelOpener {
  */
 export const OpenBeside = createContext<PanelOpener | null>(null)
 
-/** What opens in a panel through `show`, from its tab `from` (none: from the conversation beside it). `owner`: the bot
- * whose views the panel has. */
-export const panelOpener = (store: BotStore, show: (tab: string, from?: string) => void, owner: string | null, from?: string): PanelOpener => ({
-  thread: async (botId, taskId) => {
-    const found = await store.findThread(botId, taskId)
-    if (found) show(threadTab(taskId), from)
-    return found
-  },
-  conversation: (id) => show(conversationTab(id), from),
-  settings: (botId) => (botId === owner ? () => show('settings', from) : undefined),
-  browser: (botId, link) => {
-    const tab = browserTabFor(botId, link)
-    if (tab) show(tab, from)
-    return tab !== null
-  },
-})
+/** What opens in a panel through `show`, from its tab `from` (none: from the conversation beside it). `panel.bot`: the
+ * bot whose panel it is, whose views it has when they are the `shared` ones. */
+export const panelOpener = (store: BotStore, show: (tab: string, from?: string) => void, panel: { bot: string; shared: boolean }, from?: string): PanelOpener => {
+  const owner = panel.shared ? panel.bot : null
+  return {
+    thread: async (botId, taskId) => {
+      const found = await store.findThread(botId, taskId)
+      if (found) show(threadTab(taskId), from)
+      return found
+    },
+    conversation: (id) => show(conversationTab(id), from),
+    settings: (botId) => (botId === owner ? () => show('settings', from) : undefined),
+    // The tab's address is kept for the panel's bot, whose Browser tab reads it.
+    browser: (_writer, link) => {
+      const tab = browserTabFor(panel.bot, link)
+      if (tab) show(tab, from)
+      return tab !== null
+    },
+  }
+}
 
 /** A group's panel has no Browser: a reply's link opens beside the chat of the member `botId` that wrote it. */
 export function browserBesideMember(store: BotStore, botId: string, link: string): boolean {

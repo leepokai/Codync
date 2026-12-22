@@ -6,6 +6,7 @@
     { "text": "http://localhost:3000/a?b=1&c=2#d", "links": [["http://localhost:3000/a?b=1&c=2#d", "http://localhost:3000/a?b=1&c=2#d"]] },
     { "text": "https://a.dev and https://b.dev/x", "links": [["https://a.dev", "https://a.dev"], ["https://b.dev/x", "https://b.dev/x"]] },
     { "text": "see https://a.dev/x, then go", "links": [["https://a.dev/x", "https://a.dev/x"]] },
+    { "text": "Thread see https://a.dev/x: same session", "links": [["https://a.dev/x", "https://a.dev/x"]] },
     { "text": "is it https://a.dev/x?", "links": [["https://a.dev/x", "https://a.dev/x"]] },
     { "text": "(https://a.dev/x)", "links": [["https://a.dev/x", "https://a.dev/x"]] },
     { "text": "https://en.wikipedia.org/wiki/A_(b)", "links": [["https://en.wikipedia.org/wiki/A_(b)", "https://en.wikipedia.org/wiki/A_(b)"]] },

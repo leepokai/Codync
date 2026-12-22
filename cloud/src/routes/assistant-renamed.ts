@@ -11,6 +11,8 @@ export const SEND = "send_message";
 const MESSAGE_BOT = "message_bot";
 /** Taken from saved tool lists, never listed. */
 export const THREAD_SEND = "thread_send";
+/** What only a thread takes: an older computer's `message_bot` would run the request without a word about them. */
+const THREAD_ONLY = ["now", "intent", "clientRequestId", "accessLimit"];
 /** Pages of 50 threads looked through for one on an older computer. */
 const PAGES = 5;
 
@@ -23,11 +25,14 @@ export function current(tool: unknown, args: Record<string, unknown>): { tool: u
   return { tool: SEND, args: { ...rest, to: typeof botId === "string" ? `bot:${botId.trim()}` : botId, text: message } };
 }
 
-/** The call as a computer from before the rename takes it; `null` when the tool wasn't renamed or it names no agent
- * such a computer could write to. */
-export function forOldHost(tool: string, args: Record<string, unknown>): Call | null {
+/** The call as a computer from before the rename takes it (`null`: the tool wasn't renamed, or it names no agent such a
+ * computer could write to), or why it isn't sent, as a newer computer refuses it. */
+export function forOldHost(tool: string, args: Record<string, unknown>): Call | { refused: string } | null {
   const { to, text, ...rest } = args;
   if (tool !== SEND || typeof to !== "string" || !to.startsWith("bot:")) return null;
+  if (THREAD_ONLY.some((option) => rest[option] != null)) {
+    return { refused: "now, intent, clientRequestId and accessLimit are only for a thread: leave them out for a bot" };
+  }
   return { tool: MESSAGE_BOT, args: { ...rest, botId: to.slice("bot:".length), message: text } };
 }
 

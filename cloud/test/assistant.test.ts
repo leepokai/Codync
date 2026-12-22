@@ -238,6 +238,12 @@ describe("mailboxes", () => {
     const refused = callTool(token, "send_message", { to: "bot:b1", text: "hi" });
     await answers(ws, { ok: false, error: "b1 isn't open to you" });
     expect((await refused).error).toBe("b1 isn't open to you");
+    // Nor is one the old tool would take without an option it doesn't know: it would run with no word of it.
+    for (const option of [{ accessLimit: "read" }, { now: true }, { intent: "resume" }, { clientRequestId: "k" }]) {
+      const dropped = callTool(token, "send_message", { to: "bot:b1", text: "hi", ...option });
+      await answers(ws, { ok: false, error: "unknown tool: send_message" });
+      expect((await dropped).error).toContain("only for a thread");
+    }
     // One too old for either says so.
     const older = callTool(token, "send_message", { to: "bot:b1", text: "hi" });
     await answers(ws, { ok: false, error: "unknown tool: send_message" });

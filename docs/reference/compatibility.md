@@ -107,7 +107,7 @@ computer, and the tool list an assistant or an open session saved. A call under 
 
 | Who is behind | What happens |
 |---|---|
-| The computer (before 2.65.0) | It refuses the Cloudflare Worker's `send_message` as an unknown tool, and the Worker asks once more (`cloud/src/routes/assistant-renamed.ts`): to a bot as `message_bot`; to a thread as `thread_send`, after finding the thread's bot in that computer's `thread_list`. That computer's own rules hold: its thread takes the words itself, whoever started it |
+| The computer (before 2.65.0) | It refuses the Cloudflare Worker's `send_message` as an unknown tool, and the Worker asks once more (`cloud/src/routes/assistant-renamed.ts`): to a bot as `message_bot`, refusing what only a thread takes (`accessLimit`, `now`, `intent`, `clientRequestId`), which the old tool would drop without a word; to a thread as `thread_send`, after finding the thread's bot in that computer's `thread_list`. That computer's own rules hold: its thread takes the words itself, whoever started it |
 | The assistant's saved tool list | The Worker takes `message_bot` as `send_message` and passes `thread_send` on as it is (same file) |
 | A coding agent's session open since before the update, or the cloud | The host takes both as `send_message` (`host/src/chat/team/assistant/renamed.rs`). `mode: "steer"` is `now`. `thread_send` restarted an ended thread unasked, so there it stands for `intent: "resume"` |
 

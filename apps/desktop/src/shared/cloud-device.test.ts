@@ -4,7 +4,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { loadMainModule } from './test-support/main-module.ts'
 
-// The key files, in memory; `safeStorage` is unavailable, so a file holds the seed as base64url text.
+// The key files, in memory, sealed by a stand-in for the OS's encryption.
 const files = new Map<string, Buffer>()
 const missing = () => Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
 const fs = {
@@ -15,7 +15,12 @@ const fs = {
   rm: async (file: string) => { files.delete(file) },
 }
 const calls: string[] = []
-const safeStorage = { isEncryptionAvailable: () => false }
+const seal = (text: string) => Buffer.from(`sealed:${text}`)
+const safeStorage = {
+  isAsyncEncryptionAvailable: async () => true,
+  encryptStringAsync: async (text: string) => seal(text),
+  decryptStringAsync: async (data: Buffer) => ({ result: data.toString('utf8').replace(/^sealed:/, ''), shouldReEncrypt: false }),
+}
 const sealedFile = loadMainModule<typeof import('../main/sealed-file.ts')>('sealed-file', { 'node:fs': { promises: fs }, 'node:path': path, electron: { safeStorage } }, { Buffer })
 const { revokeThisDevice, dropDeviceKey } = loadMainModule<typeof import('../main/cloud.ts')>('cloud', {
   'node:crypto': crypto, 'node:fs': { promises: fs }, 'node:path': path,
@@ -38,7 +43,7 @@ test("signing out revokes only this install's device, then its key goes", async 
   assert.deepEqual(calls, [], 'no key here: nothing to revoke')
 
   const keyFile = `/data/device-key-${crypto.createHash('sha256').update('user').digest('hex').slice(0, 16)}.bin`
-  files.set(keyFile, Buffer.from(seed))
+  files.set(keyFile, seal(seed))
   await revokeThisDevice('https://cloud.test', 'jwt', 'user')
   assert.deepEqual(calls, ['GET /v1/devices Bearer jwt', 'DELETE /v1/devices/mine Bearer jwt'])
 

@@ -1,22 +1,76 @@
 import { promises as fs } from 'node:fs'
 import { dirname } from 'node:path'
 import { safeStorage } from 'electron'
+import type { SecretKind, SecretNotKept } from '../shared/analytics'
 
-/** Secrets at rest: sealed with the OS keychain when it's available, owner-only either way. */
+/**
+ * Secrets at rest, sealed with the OS's encryption (Keychain, DPAPI, the Linux secret service) and owner-only.
+ * Without that encryption nothing is kept: a secret is never written in the clear, and one an older version left in the
+ * clear is deleted, so this install signs in again after a restart.
+ */
 
-/** The file's text, or null when it's missing or unreadable (logged as `what`). */
-export async function readSealed(path: string, what: string): Promise<string | null> {
+const described: Record<SecretKind, string> = { session: 'the saved account session', device_key: 'the cloud device key' }
+
+let notKept: (kind: SecretKind, reason: SecretNotKept) => void = () => {}
+const reported = new Set<string>()
+
+/** Where a secret that couldn't be kept is reported, once per run, kind and reason. */
+export function onSecretNotKept(report: (kind: SecretKind, reason: SecretNotKept) => void) {
+  notKept = report
+}
+
+function report(kind: SecretKind, reason: SecretNotKept) {
+  const key = `${kind}:${reason}`
+  if (reported.has(key)) return
+  reported.add(key)
+  notKept(kind, reason)
+}
+
+/** Deletes a secret's file (logged when it can't be). */
+async function discard(path: string, kind: SecretKind) {
   try {
-    const sealed = await fs.readFile(path)
-    return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(sealed) : sealed.toString('utf8')
+    await fs.rm(path, { force: true })
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`could not read ${what}`, error)
-    return null
+    console.error(`could not delete ${described[kind]}`, error)
   }
 }
 
-export async function writeSealed(path: string, text: string) {
-  const data = safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(text) : Buffer.from(text)
+/** The secret, or null when it's missing, unreadable or can't be kept here (an unreadable or unsealed file is deleted). */
+export async function readSealed(path: string, kind: SecretKind): Promise<string | null> {
+  let sealed: Buffer
+  try {
+    sealed = await fs.readFile(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`could not read ${described[kind]}`, error)
+    return null
+  }
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+    report(kind, 'no_encryption')
+    await discard(path, kind)
+    return null
+  }
+  let unsealed: Awaited<ReturnType<typeof safeStorage.decryptStringAsync>>
+  try {
+    unsealed = await safeStorage.decryptStringAsync(sealed)
+  } catch (error) {
+    // Not sealed with this install's key: one an older version wrote in the clear, or a key that has changed.
+    console.error(`could not unseal ${described[kind]}, deleting it`, error)
+    report(kind, 'unreadable')
+    await discard(path, kind)
+    return null
+  }
+  // Sealed with an older key: sealed again with the current one; the secret still counts if that fails.
+  if (unsealed.shouldReEncrypt) await writeSealed(path, unsealed.result, kind).catch((error: unknown) => console.error(`could not reseal ${described[kind]}`, error))
+  return unsealed.result
+}
+
+/** Seals and saves the secret; without the OS's encryption it isn't kept, and any older copy is deleted. */
+export async function writeSealed(path: string, text: string, kind: SecretKind) {
+  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+    report(kind, 'no_encryption')
+    return discard(path, kind)
+  }
+  const data = await safeStorage.encryptStringAsync(text)
   await fs.mkdir(dirname(path), { recursive: true })
   await fs.writeFile(path, data, { mode: 0o600 })
 }

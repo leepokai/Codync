@@ -3,6 +3,11 @@
 The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
 a device token kept encrypted with Electron `safeStorage`, OAuth in the system browser.
+The device token and the cloud device key (`cloud.ts`) are only kept sealed (`sealed-file.ts`, the async
+`safeStorage` API): on a computer without OS encryption (no Keychain, DPAPI or Linux secret service) nothing is
+written and a copy left in the clear is deleted, so the app signs in again after a restart, reported as
+`secret_not_kept` (kind, `no_encryption` or `unreadable`). A worktree sandbox seals with a mock Keychain on macOS
+and the basic store on Linux.
 
 ## Recovering phone access
 

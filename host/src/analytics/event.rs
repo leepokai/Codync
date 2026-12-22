@@ -56,6 +56,8 @@ pub enum Event {
     SignInFailed,
     SignedIn,
     SignedOut,
+    /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
+    SecretNotKept,
     PairingCodeCreated,
     DevicePaired,
     AccessRequestDenied,
@@ -801,6 +803,7 @@ impl Event {
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
+            Self::SecretNotKept => "secret_not_kept",
             Self::PairingCodeCreated => "pairing_code_created",
             Self::DevicePaired => "device_paired",
             Self::AccessRequestDenied => "access_request_denied",

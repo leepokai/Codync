@@ -466,6 +466,9 @@ pub enum Event {
     /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
     /// and by iOS and Android themselves.
     ChannelVersionRefused,
+    /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
+    /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
+    CloudUpdateStalled,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -993,6 +996,7 @@ impl Event {
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
+            Self::CloudUpdateStalled => "cloud_update_stalled",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

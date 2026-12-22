@@ -36,6 +36,7 @@ import { AgentSwitchNotice, HandoffNotice, SwitchDivider } from './HandoffNotice
 import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
 import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
+import { MessageFold, type Fold } from './MessageFold'
 import { groupTaskOf } from '@shared/group-task'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
@@ -58,7 +59,6 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
 }) {
   const store = useStore()
   const selected = useSelectedPart()
-  const tr = useTr()
   const [expanded, setExpanded] = useState(false)
   const foldable = !!chat?.conversation && entry.data.foldable
   const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, store.hostSupported ? selected.part() : '')) : undefined
@@ -81,14 +81,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
               <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
             </HStack>
           ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
-          <div className={foldable && !expanded ? 'conversation-preview' : 'conversation-expanded'}>
-            <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} />
-          </div>
-          {foldable ? (
-            <Action className="press conversation-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-              <Text size="footnote" tone="accent">{expanded ? tr('Show less') : tr('Show more')}</Text>
-            </Action>
-          ) : null}
+          <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} fold={foldable ? { expanded, toggle: () => setExpanded(!expanded) } : undefined} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
@@ -274,7 +267,14 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
 
 /** `plain` is a message read outside its chat (a reply in a thread): only Copy and a file's own actions, no
  * reactions or Reply. */
-export function AgentBubble({ entry, reply, openArtifact, plain = false }: { entry: Entry; reply?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
+export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }: {
+  entry: Entry
+  reply?: () => void
+  openArtifact?: (artifactId: string) => void
+  plain?: boolean
+  /** A long message in a conversation between bots: folded to its first lines inside the bubble. */
+  fold?: Fold
+}) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const voiceNote = voiceNoteOf(entry.data)
@@ -287,6 +287,20 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false }: { ent
   const menu: MessageMenu = { items: rest, reactions }
   const download = (file: SharedFile) => downloadItem(store.fileDownloads.states.get(file.id), () => store.fileDownloads.toggle(store.client, entry.id, file))
   const groupTask = groupTaskOf(entry.data.groupTask)
+  const content = entry.data.artifact ? (
+    <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
+  ) : voiceNote ? (
+    <>
+      <VoiceNotePlayer entry={entry} file={voiceNote} menu={{ ...menu, items: () => [...messageCopyItems(store, entry), ...rest()] }} />
+      <MarkdownText text={entry.data.text ?? ''} findable />
+    </>
+  ) : entry.data.files?.length ? (
+    <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
+  ) : groupTask ? (
+    <GroupTaskMessage task={groupTask} />
+  ) : (
+    <MarkdownText text={entry.data.text ?? ''} findable />
+  )
   return (
     <div className="message agent" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
@@ -297,20 +311,7 @@ export function AgentBubble({ entry, reply, openArtifact, plain = false }: { ent
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
-          {entry.data.artifact ? (
-            <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
-          ) : voiceNote ? (
-            <>
-              <VoiceNotePlayer entry={entry} file={voiceNote} menu={{ ...menu, items: () => [...messageCopyItems(store, entry), ...rest()] }} />
-              <MarkdownText text={entry.data.text ?? ''} findable />
-            </>
-          ) : entry.data.files?.length ? (
-            <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
-          ) : groupTask ? (
-            <GroupTaskMessage task={groupTask} />
-          ) : (
-            <MarkdownText text={entry.data.text ?? ''} findable />
-          )}
+          {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
         </Bubble>
         {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>

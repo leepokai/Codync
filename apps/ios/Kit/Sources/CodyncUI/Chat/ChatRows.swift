@@ -38,6 +38,11 @@ struct ChatRow: View {
     @Environment(\.workThread) private var thread
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var agentBubble: some View {
+        AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
+                    openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
+    }
+
     var body: some View {
         switch entry.kind {
         case "user":
@@ -58,14 +63,10 @@ struct ChatRow: View {
                         if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
                     }
                 }
-                AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
-                            openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
-                    .frame(maxHeight: entry.data.foldable == true && !expanded ? 144 : nil, alignment: .top)
-                    .clipped()
                 if entry.data.foldable == true {
-                    Button(expanded ? L10n.tr("Show less") : L10n.tr("Show more")) {
-                        Motion.animate { expanded.toggle() }
-                    }.buttonStyle(.plain).font(.footnote)
+                    MessageFold(expanded: $expanded) { agentBubble }
+                } else {
+                    agentBubble
                 }
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? 34 : 0)

@@ -28,7 +28,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 - 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
-- Bot 之間、Bot 和 thread、thread 之間的往來，聊天裡都統一成一顆膠囊：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天和 thread 裡都統一成一顆膠囊，thread 收到的回覆也是：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 - 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 - Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
@@ -47,6 +47,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
 - 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
+- Bot 傳來的圖片，下載後在分享選單裡可以「儲存影像」存到照片，只存一張；GIF 會保留動畫。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
@@ -68,7 +69,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - A conversation between two bots names the thread that asked and opens it.
-- Bots talking to each other, to their threads, and threads to each other now show as one capsule in the chat: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in chats and threads, the answers a thread gets included: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
 - Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 - Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 - Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.
@@ -87,6 +88,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
 - Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
 - A cloud computer that hasn't finished updating after 10 minutes no longer shows as updating forever: the app says it didn't update and where to report it.
+- A picture a bot sends can now be saved to Photos: download it and pick Save Image in the share sheet. It saves once, and a GIF stays animated.
 
 ## 2.64.3
 ### zh-Hant

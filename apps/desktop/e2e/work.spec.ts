@@ -19,7 +19,8 @@ const threadPrompts = (botId: string, title: string) =>
 //     unique. Any message that is no command is answered `reply: <its last line>`.
 //   - The brief decides what the task's thread does. `HOLD:<name>`: it works until it is stopped (or a file
 //     `release-<name>` appears in the bot's workspace). `PERMISSION`: it asks for approval (a card titled
-//     `Run the tests`, one option, shown as the agent names it, `Allow`) and goes on once answered. Neither: it finishes at once.
+//     `Run the tests`, one option, shown as the agent names it, `Allow`; `PERM_DENY`: also `Deny`, after which it reports
+//     `refused`) and goes on once answered. Neither: it finishes at once.
 //   - `SIGNIN`: the thread's turn fails once asking to sign in, and goes through when its message comes again.
 //   - `WORKFLOW:<name>` (on an agent started with `tasks`): its turn ends while a workflow it reports runs in the
 //     background, which ends once `release-<name>` appears; then the agent reports by itself.
@@ -55,6 +56,20 @@ async function addWork(page: Page, botId: string, title: string, brief: string) 
     const bot = await botState(page, botId)
     return bot.status === 'idle' && bot.work.some((t) => t.title === title)
   }, { timeout: 20_000 }).toBe(true)
+}
+
+/** Waits until task `title`'s thread asks the user: its own agent process and session start first, which took over 10 s
+ * on a loaded Mac. */
+async function threadAsks(page: Page, botId: string, title: string) {
+  await expect.poll(async () => (await statuses(page, botId))[title], { timeout: 30_000 }).toBe('needsYou')
+}
+
+/** Rewinds the bot's chat to the message that added task `title`. */
+async function rewindToAdd(page: Page, botId: string, title: string) {
+  const { entries } = await api<{ entries: { id: string; kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+  const added = entries.find((e) => e.kind === 'user' && e.data.text?.startsWith(`ADD ${title}`))
+  expect(added, `the message that added "${title}"`).toBeTruthy()
+  await api(page, 'rewind', { botId, entryId: added!.id })
 }
 
 /** Stops the bot's work and deletes it. */
@@ -730,6 +745,7 @@ test("a thread's choice card and the file it shares say they come from the bot's
     botId = await openBot(page, name)
     // The fixture's thread asks `Which?` with the choices A and B, then sends a file.
     await addWork(page, botId, 'Pick one', 'ASK then SHARE')
+    await threadAsks(page, botId, 'Pick one')
 
     const card = page.locator('.decision-card', { hasText: 'Which?' })
     await expect(card).toContainText('Work · Pick one')
@@ -792,6 +808,59 @@ test("an option pressed on a working thread's card waits on that card, in the ch
     await expect(thread).toContainText('Thread and the docs: same session')
     await expect(queued).toHaveCount(0)
     await expect(card).not.toContainText(waits)
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("a rewind that takes a thread's waiting card out of the chat leaves no Needs you behind, and the thread goes on", async () => {
+  const { browser, page } = await attach()
+  const name = `Work rewind e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    await addWork(page, botId, 'Ask then rest', 'ASK')
+    await threadAsks(page, botId, 'Ask then rest')
+    const card = page.locator('.decision-card', { hasText: 'Which?' })
+    await expect(card).toContainText('Work · Ask then rest')
+    const bot = page.locator('.roster-row', { hasText: name })
+    await expect(bot.locator('[data-dot]')).toHaveAttribute('data-dot', 'needsYou')
+    await expect(capsule(page)).toContainText(/Work ·\s*Needs you/)
+    const details = await openDetailsFromCapsule(page)
+    await expect(row(details, 'Threads', 'Ask then rest')).toHaveAttribute('data-work-status', 'needsYou')
+
+    // Rewound to the message that added the task: the card goes, and with it what needed the user (#847). The thread,
+    // which rested on the answer, hears that none comes, goes on without one and reports.
+    await rewindToAdd(page, botId, 'Ask then rest')
+    await expect(card).toHaveCount(0)
+    await expect(page.locator('.transcript')).toContainText('Relayed: Report without an answer')
+    await expect(row(details, 'Recent', 'Ask then rest')).toHaveAttribute('data-work-status', 'done')
+    await expect(capsule(page)).toHaveCount(0)
+    await expect(bot.locator('[data-dot]')).toHaveCount(0)
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
+test("a rewind that takes a thread's waiting approval refuses its call, so the thread goes on and reports", async () => {
+  const { browser, page } = await attach()
+  const name = `Work rewind approval e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    await addWork(page, botId, 'Run the suite', 'PERMISSION PERM_DENY')
+    await threadAsks(page, botId, 'Run the suite')
+    const card = page.locator('.permission-card')
+    await expect(card).toContainText('Work · Run the suite')
+
+    // No one can answer the card once the rewind took it: its thread hears No instead of waiting on it for good.
+    await rewindToAdd(page, botId, 'Run the suite')
+    await expect(card).toHaveCount(0)
+    await expect(page.locator('.transcript')).toContainText(/Relayed: Report Run the suite: .*refused/)
+    await expect(capsule(page)).toHaveCount(0)
+    await expect(page.locator('.roster-row', { hasText: name }).locator('[data-dot]')).toHaveCount(0)
   } finally {
     await cleanUp(page, botId)
     await browser.close()

@@ -214,6 +214,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
+        asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
         cancel_deadline: None,
@@ -669,6 +670,10 @@ struct Actor {
     /// message.
     #[handoff(derived = "the bot's open `request_decision` card in its chat (`Actor::reopen_card`)")]
     open_card: Option<decisions::OpenCard>,
+    /// A rewind of its bot's chat took back the question this thread asked while its turn runs: that turn's end tells
+    /// it no answer comes (`end_task`, #847).
+    #[handoff(derived = "not handed over: a turn a restarted host took over ends its task with what it says")]
+    asked_in_vain: bool,
     #[handoff(live = "a stop the agent hasn't answered ties it to the host and unmarks the turn (`Tie::Cancel`)")]
     stop_requested: bool,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
@@ -1268,6 +1273,7 @@ for line in sys.stdin:
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
+            asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
             cancel_deadline: None,

@@ -406,6 +406,8 @@ pub enum Expiry {
     AskedAgain,
     /// The thread's task ended or was stopped while its card waited.
     TaskEnded,
+    /// A rewind of the bot's chat took back a thread's card that waited there.
+    TakenBack,
 }
 
 impl Expiry {
@@ -419,6 +421,7 @@ impl Expiry {
             Self::Restart => "the host restarted",
             Self::AskedAgain => "the bot asked again",
             Self::TaskEnded => "its task ended",
+            Self::TakenBack => "the user rewound the chat past it",
         }
     }
 

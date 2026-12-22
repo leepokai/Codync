@@ -449,6 +449,13 @@ mod tests {
     #[test]
     fn a_plan_whose_question_card_waits_needs_you_and_is_not_marked_open() {
         let hub = ended_plan(&[]);
+        let data = crate::chat::decision::card(
+            "Which branch?",
+            &["main".into(), "dev".into()],
+            None,
+            crate::chat::decision::Answers::OptionsOnly,
+        );
+        hub.add_entry(&Lane::main(THREAD), EntryKind::Notice, 1, &data).expect("a card");
         hub.set_runtime(THREAD, |rt| rt.status = crate::hub::BotStatus::NeedsYou);
         let cfg = hub.store.bot("b1").expect("read").expect("a bot").config;
         let row = &tasks::wire(&hub, &cfg)[0];

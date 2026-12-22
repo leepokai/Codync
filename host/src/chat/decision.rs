@@ -51,6 +51,29 @@ impl Status {
     }
 }
 
+/// On a card that reads answered, why its answer waits for a turn of its own (an [`AnswerWait`]); absent once the asker
+/// has it. The apps say so on the card, and never list an answer pressed there as a queued message.
+pub const ANSWER_WAITS: &str = "answerWaits";
+
+/// Why the answer to a `request_decision` card isn't with the agent yet, though a turn runs ([`ANSWER_WAITS`]; the `why`
+/// of `decision_answer_waited`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerWait {
+    /// The agent takes no message mid-turn.
+    Agent,
+    /// The running turn doesn't answer the user there (a compaction, a report, a room's turn), or it is being stopped.
+    OtherTurn,
+    /// The answer's level is stricter than the running turn's: an outside app picked it.
+    Held,
+    /// The agent left it for its next turn.
+    Next,
+    /// The agent refused it, or didn't say whether it took it.
+    Failed,
+    /// Nothing says why: the turn it came in ended and was never asked to take it (`mark_missed_answers`).
+    Missed,
+}
+
 pub fn tool() -> Value {
     json!({
         "name": TOOL,
@@ -193,6 +216,72 @@ pub fn pending_card(store: &Store, id: &str) -> Result<Entry> {
     let card = store.entry(id).filter(is_card).ok_or_else(|| anyhow!("unknown decision card"))?;
     ensure!(Status::of(&card.data) == Some(Status::Pending), "that card is already answered or expired");
     Ok(card)
+}
+
+/// The card the message `answer` answers, while it reads answered: that message is its answer.
+pub fn answered_card(store: &Store, answer: &Value) -> Option<Entry> {
+    let card = store.entry(answer["decisionId"].as_str()?).filter(is_card)?;
+    (Status::of(&card.data) == Some(Status::Answered) && card.data["removed"] != true).then_some(card)
+}
+
+/// The answer to card `id` that still waits for its turn, in the chat of whoever asked (*Send now* on the card).
+pub fn waiting_answer(store: &Store, id: &str) -> Option<Entry> {
+    let card = store.entry(id).filter(is_card)?;
+    let asker = crate::chat::work::card_actor(&card);
+    store.answer_to(&asker, &card).filter(|answer| answer.data["status"] == "queued")
+}
+
+/// Says on the card of message `answer` why that answer waits, or (`None`) that it no longer does. What it said before.
+pub fn answer_waits(hub: &Hub, answer: &Value, why: Option<AnswerWait>) -> Option<AnswerWait> {
+    let mut card = answered_card(&hub.store, answer)?;
+    let before = AnswerWait::deserialize(&card.data[ANSWER_WAITS]).ok();
+    if before != why {
+        if let Some(fields) = card.data.as_object_mut() {
+            match why {
+                Some(why) => fields.insert(ANSWER_WAITS.into(), json!(why)),
+                None => fields.remove(ANSWER_WAITS),
+            };
+        }
+        hub.set_entry(&card.id, &card.data);
+    }
+    before
+}
+
+/// The asker never hears message `answer` (a Stop dropped it, no one is left to take it): its card expires (`why`),
+/// rather than read answered.
+pub fn unanswered(hub: &Hub, answer: &Entry, why: Expiry) {
+    let Some(mut card) = without_answer(hub, answer) else { return };
+    mark_expired(&mut card.data, why.text());
+    hub.set_entry(&card.id, &card.data);
+    why.capture(hub);
+}
+
+/// The user took message `answer` back before the asker had it: its card asks again, as it did before. That card.
+pub fn ask_again(hub: &Hub, answer: &Entry) -> Option<Entry> {
+    let mut card = without_answer(hub, answer)?;
+    card.data["status"] = json!(Status::Pending);
+    let card = hub.set_entry(&card.id, &card.data)?;
+    crate::analytics::capture(hub, crate::analytics::Event::DecisionReopened, serde_json::Map::new());
+    Some(card)
+}
+
+/// The card of message `answer` with that answer taken off, to be saved. What the user pressed for a thread also leaves
+/// its bot's chat, where it shows under the card.
+fn without_answer(hub: &Hub, answer: &Entry) -> Option<Entry> {
+    let mut card = answered_card(&hub.store, &answer.data)?;
+    if let Some(mut shown) = hub.store.answer_to(&card.bot_id, &card).filter(|shown| shown.id != answer.id) {
+        shown.data["removed"] = true.into();
+        hub.set_entry(&shown.id, &shown.data);
+    }
+    let line = answered_line(card.data["selected"].as_str().unwrap_or_default());
+    if let Some(asked) = card.data["text"].as_str().and_then(|text| text.strip_suffix(&line)) {
+        card.data["text"] = asked.to_owned().into();
+    }
+    card.data["selected"] = Value::Null;
+    if let Some(fields) = card.data.as_object_mut() {
+        fields.remove(ANSWER_WAITS);
+    }
+    Some(card)
 }
 
 pub fn choices(card: &Entry) -> Vec<String> {
@@ -355,18 +444,23 @@ pub fn expire(hub: &Hub, entry_id: &str) {
 pub fn mark_answered(data: &mut Value, choice: &str) {
     data["status"] = json!(Status::Answered);
     data["selected"] = choice.into();
-    append_text(data, &format!("Answered: {choice}"));
+    append_text(data, &answered_line(choice));
+}
+
+/// The line an answer adds to its card's text.
+fn answered_line(choice: &str) -> String {
+    format!("\n\nAnswered: {choice}")
 }
 
 /// Marks a card's data expired, saying why in the text older clients show.
 pub fn mark_expired(data: &mut Value, why: &str) {
     data["status"] = json!(Status::Expired);
-    append_text(data, &format!("No answer — {why}."));
+    append_text(data, &format!("\n\nNo answer — {why}."));
 }
 
 fn append_text(data: &mut Value, line: &str) {
     let text = data["text"].as_str().unwrap_or_default();
-    data["text"] = format!("{text}\n\n{line}").into();
+    data["text"] = format!("{text}{line}").into();
 }
 
 #[cfg(test)]

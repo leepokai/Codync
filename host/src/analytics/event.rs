@@ -293,6 +293,10 @@ pub enum Event {
     PermissionAnswered,
     DecisionAsked,
     DecisionAnswered,
+    /// The answer to a choice card waited for a turn of its own (`why`: `chat::decision::AnswerWait`).
+    DecisionAnswerWaited,
+    /// The user took back an answer the asker didn't have yet, so its card asks again.
+    DecisionReopened,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
     DecisionExpired,
     /// The user's choice was saved but its tool call had already stopped waiting.
@@ -926,6 +930,8 @@ impl Event {
             Self::PermissionAnswered => "permission_answered",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
+            Self::DecisionAnswerWaited => "decision_answer_waited",
+            Self::DecisionReopened => "decision_reopened",
             Self::DecisionExpired => "decision_expired",
             Self::DecisionFailed => "decision_failed",
             Self::ElicitationReplied => "elicitation_replied",

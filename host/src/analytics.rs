@@ -66,10 +66,11 @@ pub use turns::{
     agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
     agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing,
     cache_warming_applied, chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over,
-    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, project_folder_withheld,
-    queued_message_recalled, rebase, resend, session_started, skill_command_sent, stop_crossed_message, stop_forced,
-    thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished, warm_patch, work_started_late,
+    decision_answer_waited, fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice,
+    message_steered, model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked,
+    project_folder_withheld, queued_message_recalled, rebase, resend, session_started, skill_command_sent,
+    stop_crossed_message, stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
+    warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";

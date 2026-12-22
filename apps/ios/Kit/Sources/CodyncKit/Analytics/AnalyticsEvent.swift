@@ -237,10 +237,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     /// How many characters the field reported gone in the edit that took a capsule out.
     public enum ChipDeletion: String, Sendable { case one, several }
     /// Whether the box or its saved draft held the rest of a capsule again right after it was taken out.
-    public enum ChipOutcome: String, Sendable {
-        case gone
-        case cameBack = "came_back"
-    }
+    public enum ChipOutcome: String, Sendable { case gone, cameBack = "came_back" }
     public enum BubblePlace: String, Sendable { case chat, thread }
     public enum ListOption: String, Sendable { case folder, bot, computer, status, activity }
     public enum Link: String, Sendable {

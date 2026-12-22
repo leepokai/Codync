@@ -363,7 +363,7 @@ struct Composer: View {
         }
     }
 
-    /// Reports a capsule Backspace took out whole, once the update is over: `rest` is what the key alone left of it.
+    /// Reports a capsule Backspace took out whole, once the update is over: `rest` is the box's text as the key alone left it.
     private func capsuleTaken(_ place: AnalyticsEvent.ChipPlace, deleted: AnalyticsEvent.ChipDeletion, rest: String) {
         let key = draftKey
         Task {

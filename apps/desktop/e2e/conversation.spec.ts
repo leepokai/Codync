@@ -30,6 +30,18 @@ test("a request between bots is a row in the sender's chat that opens their conv
     const receiverId = await make(receiver)
 
     await page.locator('.roster-row', { hasText: sender }).click()
+    // Enter in the search opens its first row before anything is typed. Checked while no bot works: an answer reorders it.
+    const search = page.locator('aside.sidebar .sidebar-header-action[aria-label="Search"]')
+    await search.click()
+    await expect(page.locator('.palette-field input')).toBeFocused()
+    const first = page.locator('.palette-row').first()
+    await expect(first).toHaveAttribute('data-highlighted')
+    const title = await first.locator('.truncate').first().textContent()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.palette')).toHaveCount(0)
+    await expect(page.locator('.title-pill')).toContainText(title!)
+    await page.locator('.roster-row', { hasText: sender }).click()
+
     await typeMessage(page, `MESSAGE ${receiverId}|review the login branch`)
     const link = page.locator('.transcript .conversation-capsule')
     await expect(link).toContainText(receiver, { timeout: 30_000 })
@@ -45,7 +57,7 @@ test("a request between bots is a row in the sender's chat that opens their conv
     // Not a bot of the list.
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)
     // Nor of the search: the receiver is found, their conversation ("<sender> ⇄ <receiver>") isn't.
-    await page.locator('aside.sidebar .sidebar-header-action[aria-label="Search"]').click()
+    await search.click()
     await page.locator('.palette-field input').fill(receiver)
     await expect(page.locator('.palette-row', { hasText: receiver })).toHaveCount(1)
     await expect(page.locator('.palette-row', { hasText: '⇄' })).toHaveCount(0)

@@ -270,7 +270,8 @@ On the terminal, with thinking details turned on (`^k` › Show thinking details
 Once a turn is over no client shows its steps, except the terminal on a task's thread page. The host keeps them all the
 same, with what the turn wrote but didn't send and each `(pass)`.
 
-On desktop, hovering over a text message or focusing its action row exposes Copy beside the reaction and reply actions.
+On desktop, hovering over a text message or reaching its action row with the keyboard exposes Copy beside the reaction
+and reply actions. A clicked button keeps the focus, but the row still goes with the pointer.
 More appears for extra actions such as copying an image or its name and deleting a failed message.
 Right-click still copies a selection. The phones keep Copy in the long-press menu.
 

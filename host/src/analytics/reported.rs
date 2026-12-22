@@ -103,6 +103,11 @@ pub enum Reported {
         provider: Option<Provider>,
     },
     SignedOut,
+    /// A secret the desktop app keeps at rest wasn't kept (once per run): it signs in again after a restart.
+    SecretNotKept {
+        kind: SecretKind,
+        reason: NotKept,
+    },
     ContinuedWithoutAccount,
     StarPromptAnswered {
         ask: Ask,
@@ -687,6 +692,26 @@ pub enum AccessPage {
     Portal,
     Control,
     Star,
+    #[serde(other)]
+    Other,
+}
+
+/// A secret the desktop app keeps at rest (`sealed-file`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretKind {
+    Session,
+    DeviceKey,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a secret wasn't kept: no OS encryption on this computer, or its saved copy couldn't be unsealed (deleted).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NotKept {
+    NoEncryption,
+    Unreadable,
     #[serde(other)]
     Other,
 }
@@ -1412,6 +1437,10 @@ mod tests {
             (json!({"event": "signed_in", "app": "desktop", "provider": "google"}), Event::SignedIn),
             (json!({"event": "signed_in", "app": "desktop", "provider": "github"}), Event::SignedIn),
             (json!({"event": "signed_out", "app": "desktop"}), Event::SignedOut),
+            (
+                json!({"event": "secret_not_kept", "app": "desktop", "kind": "device_key", "reason": "no_encryption"}),
+                Event::SecretNotKept,
+            ),
             (
                 json!({"event": "star_prompt_answered", "app": "desktop", "ask": "second", "starred": true}),
                 Event::StarPromptAnswered,

@@ -65,6 +65,8 @@ test("a message's right-click Copy copies the selected text, and the whole messa
     const actions = page.locator('.message.user', { hasText: text }).locator('.message-actions')
     const copy = actions.getByRole('button', { name: 'Copy', exact: true })
     await page.mouse.move(0, 0)
+    // A key first: focus the keyboard gives shows the row, one a click or a script gives doesn't.
+    await page.keyboard.press('Tab')
     await copy.focus()
     await expect(actions).toHaveCSS('opacity', '1')
     await copy.press('Enter')
@@ -79,6 +81,9 @@ test("a message's right-click Copy copies the selected text, and the whole messa
     await bubble.hover()
     await copy.click()
     await expect.poll(() => clipboard()).toBe(text)
+    // Clicked, the button keeps the focus: its row goes with the pointer all the same.
+    await page.mouse.move(0, 0)
+    await expect(actions).toHaveCSS('opacity', '0')
     await expect(actions.getByRole('button', { name: 'More message actions' })).toHaveCount(0)
 
     // Right-clicked on the selected words, as a person does: the selection stays.

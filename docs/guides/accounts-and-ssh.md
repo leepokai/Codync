@@ -2,7 +2,23 @@
 
 The iOS app uses the official ClerkKit SDK (1.8.1). The desktop app talks to Clerk's
 Frontend API directly, the way ClerkKit does on native apps (`apps/desktop/src/main/account.ts`):
-a device token kept encrypted with Electron `safeStorage`, OAuth in the system browser.
+a device token kept sealed with Electron `safeStorage`, OAuth in the system browser.
+The device token and the cloud device key (`cloud.ts`) are only kept sealed (`sealed-file.ts`, the async
+`safeStorage` API): on a computer without OS encryption (no Keychain, DPAPI or Linux secret service) nothing is
+written and a copy left in the clear is deleted, so the app signs in again after a restart, reported as
+`secret_not_kept` (kind, `no_encryption` or `unreadable`). On Linux, a copy sealed with Chromium's shared `v10`
+fallback key (what it uses without a secret service, though Electron reports encryption as available) counts as no
+encryption: nothing is written and such a copy is deleted. When the OS holds its key back for one run (a Keychain
+prompt denied, a locked keyring), the sealed copy stays for the next run, and a secret that can't be sealed lasts
+only that run (`no_encryption`); that case is recognised by Electron's error text ("temporarily unavailable"),
+since Electron exposes no flag for it. A worktree sandbox seals with a mock Keychain on macOS; on Linux
+(`password-store=basic`, the shared key) it keeps nothing and signs in with its test ticket on every start.
+
+Limits: a device key made in a run where it couldn't be kept (no OS encryption, or the key held back) is lost at
+the restart, and the cloud keeps that device entry with nobody holding its key; nothing revokes those entries, so a
+Linux computer without a secret service adds one each run it signs a cloud request. Linux installs without a secret
+service that an older version left signed in lose that session once (the copy in the clear is deleted as
+`unreadable`).
 
 ## Recovering phone access
 

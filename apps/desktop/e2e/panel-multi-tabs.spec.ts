@@ -21,6 +21,8 @@ test('picking Browser or Terminal again opens another tab', async () => {
     }
     await pick('Terminal')
     await expect(panel.locator('.terminal-tab .xterm')).toBeVisible({ timeout: 15_000 })
+    // On a busy computer it shows before it has the caret, and the first letters typed were lost.
+    await expect(panel.locator('.terminal-tab textarea')).toBeFocused()
     await page.keyboard.type('echo first-shell\n')
     await expect(panel.locator('.terminal-tab')).toContainText('first-shell', { timeout: 15_000 })
     await pick('Terminal')
@@ -68,6 +70,9 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
   try {
     botId = (await echoBot(page, name)).id
     await rosterRow(page, name).click()
+    // The conversation stays in place while the panel slides in beside it.
+    const view = page.locator('.chat-view').first()
+    await view.evaluate((el) => el.addEventListener('scroll', () => { el.dataset.scrolled = `${el.scrollLeft}` }))
     await page.locator('.title-pill').click()
     const panel = sidePanel(page)
     const strip = panel.locator('.panel-tabs-row')
@@ -80,6 +85,8 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
     }
     await tab('Details').click()
     await shows('Details')
+    // Nothing scrolled it: not the open tab brought into view, nor Playwright's click on one still sliding in.
+    expect(await view.getAttribute('data-scrolled')).toBeNull()
     await page.keyboard.press('ArrowRight')
     await shows('Computer')
     await expect(panel.locator('.computer-tab-header')).toBeVisible()

@@ -35,6 +35,7 @@ import { registerErrorReports } from './error-reports'
 import { registerRendererRecovery } from './renderer-recovery'
 import { holdPageMinimum } from './chat-minimum'
 import { reportHostInstallSlow, reportHostSetupFailure, track } from './analytics'
+import { onSecretNotKept } from './sealed-file'
 import { launchAtLogin, openedAtLogin, setLaunchAtLogin, updateLoginItem } from './login-item'
 import { applyMenu } from './app-menu'
 import { FullQuit } from './full-quit'
@@ -74,6 +75,7 @@ registerRendererRecovery(host)
 host.on('setupFailed', reportHostSetupFailure)
 host.on('installSlow', reportHostInstallSlow)
 host.on('loginStartFailed', (on: boolean) => void track(host, { event: 'host_login_start_failed', on }))
+onSecretNotKept((kind, reason) => void track(host, { event: 'secret_not_kept', kind, reason }))
 const account = new AccountService()
 const updates = new Updates(host, (event) => track(host, event))
 updates.on('quitCanceled', () => quitLifecycle.cancelQuit())

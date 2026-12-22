@@ -471,7 +471,8 @@ A task added from the bot's chat in a group reports back there instead, where th
 ([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
 couldn't be opened, the bot left the group, or its side session's turn there failed, said nothing or
 never ran) comes home as a
-conclusion of its own (`team::conclusion::report_home`): the chat shows `Settled with <title>: …`, and its turn reads
+conclusion of its own (`team::conclusion::report_home`): the chat shows a settled
+[capsule](conversations.md#what-the-capsule-says) named by the task, red when it failed, and its turn reads
 the report's words (`"<title>" finished in the background: …` or `"<title>" did not finish: …`) at the level its
 thread's turn was held to, framed and never held, as any conclusion. The bot's reply is an ordinary message; a turn
 on a conclusion that carries a report of its own work alerts as a report the user waits for (`AlertSource::Report`,

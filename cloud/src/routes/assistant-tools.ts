@@ -60,7 +60,7 @@ const TOOLS = [
     name: SEND,
     title: "Send a message",
     description:
-      "Send a self-contained request to one of the user's Codync bots. It runs in that bot's own chat on the " +
+      "Send a self-contained request to one of the user's Codync bots. It runs in that bot's conversation with you on the " +
       "user's computer, with the bot's tools, folder and permissions, and this returns as soon as it is queued. " +
       "The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks (the Tasks extension), " +
       "it gets a task that ends with the bot's reply instead. To answer a letter from check_inbox, set " +

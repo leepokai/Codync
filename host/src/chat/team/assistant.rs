@@ -669,7 +669,7 @@ pub fn tools() -> Value {
         },
         {
             "name": SEND,
-            "description": "Send a self-contained message. To a Codync bot it is a request that runs in the bot's own chat, with its tools, folder and permissions; this returns as soon as it is queued, and the reply comes to your inbox (check_inbox); if your MCP client handles tasks (the Tasks extension), it gets a task that ends with the bot's reply instead. To another session's address it is a letter in that session's inbox; to a cloud assistant (chatgpt@cloud) a letter it reads through Codync's cloud when the user next talks to it.",
+            "description": "Send a self-contained message. To a Codync bot it is a request that runs in its conversation with you, apart from its own chat, with its tools, folder and permissions; this returns as soon as it is queued, and the reply comes to your inbox (check_inbox); if your MCP client handles tasks (the Tasks extension), it gets a task that ends with the bot's reply instead. To another session's address it is a letter in that session's inbox; to a cloud assistant (chatgpt@cloud) a letter it reads through Codync's cloud when the user next talks to it.",
             "inputSchema": {"type": "object", "additionalProperties": false, "properties": {
                 "to": {"type": "string", "description": "bot:<list_bots id>: a bot's id, or a session's or cloud assistant's address. To answer a letter, bot:<its from>."},
                 "text": {"type": "string", "minLength": 1, "description": "The request, relevant context, file paths and the expected result."},

@@ -152,6 +152,35 @@ async fn a_step_run_on_its_own_is_picked_up_after_a_restart() {
     assert!(refused.contains("deleted"), "{refused}");
 }
 
+/// A step whose agent refuses to open a session for it fails, and its bot answers the next message: the step's turn used
+/// to go on for good, with everything sent after it waiting.
+#[tokio::test]
+async fn a_step_whose_agent_cant_start_fails_and_leaves_its_bot_free() {
+    if common::python_missing() {
+        return;
+    }
+    let host = common::host::Host::start().await;
+    // It keeps the chat's session, which it couldn't open again, so it isn't started over for the step.
+    let bot = host.fixture_bot("Solo", "broken_idle_agent.py", "").await;
+    host.reply(&bot, "hello").await;
+    let created = host.call("createWorkflow", json!({"title": "Solo"})).await;
+    let id = created["workflow"]["id"].as_str().unwrap();
+    let graph = json!({
+        "nodes": [{"id": "a", "kind": "agent", "at": {"x": 80, "y": 80}, "fields": {"botId": bot, "task": "go"}}],
+        "edges": []
+    });
+    host.call("saveWorkflowGraph", json!({"id": id, "baseRevision": 1, "graph": graph})).await;
+    let started = host.call("runWorkflowStep", json!({"id": id, "nodeId": "a", "requestId": "solo-1"})).await;
+    let step = json!({"stepId": started["step"]["id"]});
+    common::eventually("the step fails", Duration::from_secs(30), async || {
+        host.call("workflowStep", step.clone()).await["step"]["status"] == "failed"
+    })
+    .await;
+    let failed = host.call("workflowStep", step).await;
+    assert!(failed["step"]["error"].as_str().is_some_and(|e| e.contains("ENOENT")), "{failed}");
+    host.reply(&bot, "again").await;
+}
+
 #[tokio::test]
 async fn a_manual_run_starts_from_the_steps_when_there_is_no_trigger() {
     let host = common::host::Host::start().await;

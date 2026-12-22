@@ -673,7 +673,7 @@ impl Actor {
         if done.is_ok() && stop_reason == "end_turn" {
             self.agent_answered();
         }
-        if let Some(step) = self.active_workflow.clone() {
+        if self.active_workflow.is_some() {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
@@ -683,14 +683,7 @@ impl Actor {
             } else {
                 failed_step.then(|| format!("The agent didn't finish ({stop_reason})"))
             };
-            self.routine_deadline = None;
-            self.routine_timed_out = false;
-            self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
-            if !keep {
-                let slot = crate::workflows::session_slot(&step);
-                self.set_session(Some(&slot), None);
-            }
+            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
         if stopped || failed || stop_reason != "end_turn" {
             self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
@@ -886,6 +879,18 @@ impl Actor {
                 e.data["status"] = "expired".into();
                 self.hub.set_entry(&id, &e.data);
             }
+        }
+    }
+
+    /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
+    /// one. The step's session goes too, unless the run asks in it again.
+    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        let Some(step) = self.active_workflow.take() else { return };
+        self.routine_deadline = None;
+        self.routine_timed_out = false;
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+            let slot = crate::workflows::session_slot(&step);
+            self.set_session(Some(&slot), None);
         }
     }
 

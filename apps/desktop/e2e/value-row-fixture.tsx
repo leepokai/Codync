@@ -30,6 +30,7 @@ export function mount(width: number) {
         <AgentSource backendId="claude" installed />
         <CardSection title="Setup">
           <ValueRow label="Address" value={`https://example.com/${'long-path/'.repeat(20)}`} truncate />
+          <ValueRow label="Sign-in" detail={Array.from({ length: 8 }, (_, i) => `EXAMPLE_SERVICE_KEY_${i}`).join(', ')} value="Saved keys" />
           <HomeFolderRow bot={{ cwd: PATH.repeat(3) } as Bot} />
         </CardSection>
       </div>

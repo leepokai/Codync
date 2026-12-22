@@ -55,6 +55,7 @@ pub(crate) use side_turn::{Delivery, SideTurn};
 mod sign_in;
 mod start_failure;
 mod steer;
+mod subagents;
 mod tool_entry;
 mod tool_input;
 pub(crate) mod tool_label;
@@ -79,7 +80,9 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, configured_mode, mode_request, running_mode};
+pub(crate) use modes::{
+    Pick, add_turbo_flag, antigravity_cli_usable, configured_mode, mode_request, pick, running_mode, turbo_launched,
+};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
@@ -192,6 +195,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
         done_tx: None,
@@ -211,6 +215,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         kept_cards: kept_cards::KeptCards::default(),
         asked: HashMap::new(),
         open_card: None,
+        asked_in_vain: false,
         stop_requested: false,
         stopped_for_message: false,
         cancel_deadline: None,
@@ -592,6 +597,11 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The subagents whose start or end the agent said this turn, by their own id (`subagents`).
+    #[handoff(
+        derived = "not handed over: a call's entry names its subagent, so an end heard after the restart ends it"
+    )]
+    subagents: HashMap<String, subagents::Heard>,
     /// A thread's: the sessions its agent ran detached in when its task's round began, which aren't what the task
     /// leaves running (`left_running`, #634). Kept while the task goes on with what a turn left running.
     #[handoff(derived = "not handed over: a taken-over thread's turn counts all it runs detached as its own")]
@@ -661,6 +671,10 @@ struct Actor {
     /// message.
     #[handoff(derived = "the bot's open `request_decision` card in its chat (`Actor::reopen_card`)")]
     open_card: Option<decisions::OpenCard>,
+    /// A rewind of its bot's chat took back the question this thread asked while its turn runs: that turn's end tells
+    /// it no answer comes (`end_task`, #847).
+    #[handoff(derived = "not handed over: a turn a restarted host took over ends its task with what it says")]
+    asked_in_vain: bool,
     #[handoff(live = "a stop the agent hasn't answered ties it to the host and unmarks the turn (`Tie::Cancel`)")]
     stop_requested: bool,
     /// Send now stopped the turn for a waiting message (`steer`): that message going out says so, not a `Stopped.`
@@ -1239,6 +1253,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            subagents: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,
             joined_failure: None,
@@ -1259,6 +1274,7 @@ for line in sys.stdin:
             kept_cards: super::kept_cards::KeptCards::default(),
             asked: std::collections::HashMap::new(),
             open_card: None,
+            asked_in_vain: false,
             stop_requested: false,
             stopped_for_message: false,
             cancel_deadline: None,

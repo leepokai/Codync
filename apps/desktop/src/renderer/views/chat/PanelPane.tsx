@@ -8,6 +8,7 @@ import { multiTabs, multiView, type PanelPane as Pane } from '@shared/panel-layo
 import { IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { BrowserTab } from './BrowserTab'
 import { TerminalTab } from './TerminalTab'
 import { useTr } from '../../lib/use-language'
@@ -96,7 +97,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
       </div>
       {/* The column is the sheet's scroller, so it takes the focus when the sheet opens: the card around it never
           scrolls, and a first PageDown aimed at the card would move nothing. */}
-      <div className={flush && !choosing ? 'details-scroll scroll-edges flush' : 'details-scroll scroll-edges'} tabIndex={-1} data-autofocus={first ? true : undefined}>
+      <ScrollPage className={flush && !choosing ? 'details-scroll flush' : 'details-scroll'} tabIndex={-1} data-autofocus={first ? true : undefined}>
         {choosing ? (
           <div className="panel-chooser fade-in">
             <Text as="div" size="body" weight="semibold" tone="text" className="panel-chooser-title">{tr('Open a view')}</Text>
@@ -109,7 +110,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
             ))}
           </div>
         ) : children}
-      </div>
+      </ScrollPage>
     </section>
   )
 }

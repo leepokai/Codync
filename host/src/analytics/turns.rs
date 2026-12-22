@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::acp::UnmatchedApproval;
 use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::{FirstDownload, Installed, Launch};
 use serde::Serialize;
@@ -64,14 +65,6 @@ pub enum TurboTurn {
     Active,
     /// The bot requested Turbo, but the turn started without the flag (ceiling downgrade) or failed to start.
     Requested,
-}
-
-/// Outcome of an Antigravity Turbo launch or pre-turn enforcement check (`turbo_launch`).
-#[derive(Clone, Copy)]
-pub enum TurboLaunch<'a> {
-    Started,
-    Failed(&'a anyhow::Error),
-    Refused(&'static str),
 }
 
 /// A turn that ended, as its actor knows it (`turn_finished`).
@@ -195,24 +188,6 @@ pub fn cache_warming_applied(hub: &Hub, p: &Value) {
     capture(hub, Event::CacheWarmingApplied, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `turbo_launch`: whether an Antigravity Turbo launch started after handshake, failed to start, or was refused
-/// before sending a prompt; never paths or raw errors.
-pub fn turbo_launch(hub: &Hub, outcome: TurboLaunch<'_>) {
-    let mut p = json!({"agent": "antigravity"});
-    match outcome {
-        TurboLaunch::Started => p["outcome"] = "started".into(),
-        TurboLaunch::Failed(error) => {
-            p["outcome"] = "failed".into();
-            p["error"] = failure_kind(error).0.into();
-        }
-        TurboLaunch::Refused(reason) => {
-            p["outcome"] = "refused".into();
-            p["reason"] = reason.into();
-        }
-    }
-    capture(hub, Event::TurboLaunch, p.as_object().cloned().unwrap_or_default());
-}
-
 /// A turn that failed only because the agent isn't installed or signed in on this computer is
 /// `needs_setup`, not `failed`: the user has a step to take, nothing broke.
 fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
@@ -223,6 +198,29 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
         TurnOutcome::Failed => "failed",
         TurnOutcome::Incomplete => "incomplete",
     }
+}
+
+/// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
+pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
+    capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
+}
+
+/// When the host ended the calls of a subagent that its agent never ends itself (Devin).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepsClosed {
+    /// As the agent said their subagent ended.
+    WithSubagent,
+    /// As they came, after that.
+    Late,
+    /// Only with the turn, their subagent's end never heard: their spinners ran until then, the bug (#867).
+    WithTurn,
+}
+
+/// `subagent_steps_closed`: how many calls of a subagent the host ended because its agent left them open, and when.
+/// Never what they are.
+pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: usize) {
+    capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
 }
 
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
@@ -463,6 +461,9 @@ pub enum Retired {
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
+    /// Kept running since an earlier turn, the agent refused a new session with an internal error of no category (its
+    /// files gone from under it): it starts again once, where before 2.65.0 every message failed until it stopped.
+    SessionRefused,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
@@ -518,6 +519,27 @@ pub enum IdleHold {
 /// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
 pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
+}
+
+/// Why a bot's session started without one of its projects (`project_folder_withheld`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectWithheld {
+    /// The agent takes no folders besides its own (`additionalDirectories`): one that holds to its workspace refuses
+    /// the project's files, the bug of #803.
+    Unsupported,
+    /// A project isn't a folder on this computer (moved or deleted).
+    Missing,
+}
+
+/// `project_folder_withheld`: a bot's `agent` session started without one of the bot's projects, and why.
+pub fn project_folder_withheld(hub: &Hub, agent: &str, reason: ProjectWithheld) {
+    capture(hub, Event::ProjectFolderWithheld, obj(json!({"agent": agent, "reason": reason})));
+}
+
+/// `parting_pass_cut`: a bot's reply on `agent` ended in a pass after saying something, which was cut from it.
+pub fn parting_pass_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::PartingPassCut, obj(json!({"agent": agent})));
 }
 
 /// How a session that may begin as a fork of another began: a fork, or new and why.
@@ -948,6 +970,21 @@ mod tests {
     use super::*;
     use codync_mem::cache_ttl::{CacheTtl, Source};
 
+    /// #803's failure event names the agent and why, never the project's path.
+    #[test]
+    fn a_withheld_project_names_the_agent_and_why_not_the_folder() {
+        let sent = crate::analytics::tests::queued(|hub| {
+            project_folder_withheld(hub, "antigravity", ProjectWithheld::Unsupported);
+            project_folder_withheld(hub, "claude", ProjectWithheld::Missing);
+        });
+        let props: Vec<_> = sent
+            .iter()
+            .filter(|e| e["event"] == "project_folder_withheld")
+            .map(|e| (e["properties"]["agent"].clone(), e["properties"]["reason"].clone()))
+            .collect();
+        assert_eq!(props, [(json!("antigravity"), json!("unsupported")), (json!("claude"), json!("missing"))]);
+    }
+
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {
         use anyhow::Context as _;
@@ -1133,15 +1170,11 @@ mod tests {
     }
 
     #[test]
-    fn turbo_launch_and_turn_finished_distinguish_requested_from_active() {
+    fn turn_finished_tells_requested_turbo_from_active() {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
         let cfg = bot("b-turbo", "Turbo", "/tmp");
-        turbo_launch(&hub, TurboLaunch::Started);
-        turbo_launch(&hub, TurboLaunch::Failed(&anyhow::anyhow!("/Users/secret/agy crashed")));
-        turbo_launch(&hub, TurboLaunch::Refused("cli_unavailable"));
-
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1174,28 +1207,21 @@ mod tests {
         turn_finished(&hub, &cfg, TurnEnd { turbo: TurboTurn::Off, ..base });
 
         let events = hub.analytics.take_events();
-        assert_eq!(events.len(), 6);
-        assert_eq!(events[0]["event"], "turbo_launch");
-        assert_eq!(events[0]["properties"]["outcome"], "started");
-        assert_eq!(events[1]["properties"]["outcome"], "failed");
-        assert_eq!(events[1]["properties"]["error"], "other");
-        assert!(!events[1].to_string().contains("/Users/secret"));
-        assert_eq!(events[2]["properties"]["outcome"], "refused");
-        assert_eq!(events[2]["properties"]["reason"], "cli_unavailable");
+        assert_eq!(events.len(), 3);
         assert_eq!(
-            (&events[3]["properties"]["turbo"], &events[3]["properties"]["turbo_requested"]),
+            (&events[0]["properties"]["turbo"], &events[0]["properties"]["turbo_requested"]),
             (&json!(true), &json!(true))
         );
         assert_eq!(
             (
-                &events[4]["properties"]["turbo"],
-                &events[4]["properties"]["turbo_requested"],
-                &events[4]["properties"]["stop_reason"]
+                &events[1]["properties"]["turbo"],
+                &events[1]["properties"]["turbo_requested"],
+                &events[1]["properties"]["stop_reason"]
             ),
             (&json!(false), &json!(true), &json!("start_failed"))
         );
-        assert!(events[5]["properties"].get("turbo").is_none());
-        assert!(events[5]["properties"].get("turbo_requested").is_none());
+        assert!(events[2]["properties"].get("turbo").is_none());
+        assert!(events[2]["properties"].get("turbo_requested").is_none());
     }
 
     #[test]

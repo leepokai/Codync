@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::team::Hold;
@@ -202,7 +202,7 @@ impl Actor {
         }
         let by = work::external::of_thread(&self.hub.store, &self.cfg);
         let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
-        work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
+        work::level::hold(&self.hub.store, by.as_ref(), entries.iter().map(|e| &e.data))
     }
 
     /// Whether a message of this computer's own bots or threads is among `entry_ids`, on this thread.
@@ -381,11 +381,11 @@ impl Actor {
             .flatten();
         // A task that goes on from another in this thread, in a session that isn't the one that did that work.
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
-        // What the user wrote to a thread says so, after the work itself where the session doesn't hold it.
+        // What was written to a thread says by whom, after the work itself where the session doesn't hold it.
         let text = &if agent_command || self.cfg.plain {
             text.to_owned()
         } else if !written.is_empty() {
-            work::in_thread(text, picked_up)
+            work::in_thread(text, work::WrittenBy::of(!users.is_empty()), picked_up)
         } else if let Some(work) = resumed.or(went_on) {
             format!("{work}\n\n{text}")
         } else {
@@ -471,8 +471,8 @@ impl Actor {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
-        let picked_up =
-            fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
+        let writer = work::Writer::Direct { by: work::WrittenBy::of(!users.is_empty()), written };
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer)).flatten();
         if !self.relay.retrying_turn() && !users.is_empty() {
             work::heard(&self.hub, &self.cfg, users);
         }
@@ -553,6 +553,7 @@ impl Actor {
         self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
+        self.subagents.clear();
         self.plan_entry = None;
         self.last_text = None;
         self.turn_notes.clear();
@@ -620,13 +621,19 @@ impl Actor {
         {
             let text = e.data["text"].as_str().map(str::to_owned);
             // A pass stays in the trace: neither a room nor the user sees it. A routine's pass may follow a line of
-            // text and the run still says nothing.
+            // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
-                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
-            if !text.as_deref().is_none_or(pass) {
+                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
+            if let Some(text) = text.filter(|text| !pass(text)) {
+                let said = crate::chat::group::without_parting_pass(&text);
+                if said.is_some() {
+                    analytics::parting_pass_cut(&self.hub, &self.cfg.backend);
+                }
+                let text = said.unwrap_or(text);
+                e.data["text"] = text.as_str().into();
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
-                final_text = text;
+                final_text = Some(text);
             }
         }
         if final_text.is_none() {
@@ -667,7 +674,7 @@ impl Actor {
         if done.is_ok() && stop_reason == "end_turn" {
             self.agent_answered();
         }
-        if let Some(step) = self.active_workflow.clone() {
+        if self.active_workflow.is_some() {
             let timed_out = self.routine_timed_out;
             let stopped_step = !timed_out && (stopped || self.stop_requested);
             let failed_step = timed_out || (!stopped_step && (failed || stop_reason != "end_turn"));
@@ -677,14 +684,7 @@ impl Actor {
             } else {
                 failed_step.then(|| format!("The agent didn't finish ({stop_reason})"))
             };
-            self.routine_deadline = None;
-            self.routine_timed_out = false;
-            self.active_workflow = None;
-            let keep = self.hub.workflows.finish(&self.hub, &step, output.as_deref(), error.as_deref(), stopped_step);
-            if !keep {
-                let slot = crate::workflows::session_slot(&step);
-                self.set_session(Some(&slot), None);
-            }
+            self.settle_step(output.as_deref(), error.as_deref(), stopped_step);
         }
         if stopped || failed || stop_reason != "end_turn" {
             self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
@@ -855,13 +855,19 @@ impl Actor {
         self.expire_network_cards();
         self.expire_unbound_kept(true);
         self.expire_action_cards(false);
+        let mut unheard = 0;
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
             {
                 e.data["status"] = if failed { "failed" } else { "completed" }.into();
                 self.hub.set_entry(entry_id, &e.data);
+                unheard += usize::from(self.end_unheard(&e.data));
             }
+        }
+        // A turn cut off cuts its subagents off too: only one that ran to its end should have heard theirs.
+        if !failed {
+            self.report_steps_closed(StepsClosed::WithTurn, unheard);
         }
     }
 
@@ -880,6 +886,18 @@ impl Actor {
                 e.data["status"] = "expired".into();
                 self.hub.set_entry(&id, &e.data);
             }
+        }
+    }
+
+    /// The workflow step this turn ran is over: its run goes on from the `output`, or from the `error` that kept it from
+    /// one. The step's session goes too, unless the run asks in it again.
+    pub(super) fn settle_step(&mut self, output: Option<&str>, error: Option<&str>, stopped: bool) {
+        let Some(step) = self.active_workflow.take() else { return };
+        self.routine_deadline = None;
+        self.routine_timed_out = false;
+        if !self.hub.workflows.finish(&self.hub, &step, output, error, stopped) {
+            let slot = crate::workflows::session_slot(&step);
+            self.set_session(Some(&slot), None);
         }
     }
 
@@ -1038,7 +1056,7 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
 }
 
 /// A tool call the agent hasn't closed out yet.
-fn tool_open(data: &Value) -> bool {
+pub(super) fn tool_open(data: &Value) -> bool {
     matches!(data["status"].as_str(), Some("pending" | "in_progress"))
 }
 

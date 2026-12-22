@@ -2,13 +2,12 @@
 //! drawn as the chat draws it, and the composer that writes to it, or why it takes no message.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde};
+use super::super::app::{App, Entry, Folder, Kind, ThreadItem, WorkStatus, WorkTask, picks, tilde};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -19,7 +18,7 @@ use super::set_cursor;
 use super::style::theme;
 use super::time::elapsed;
 use super::trace::{push_nested, thread_user_step};
-use super::transcript::shared_entry_lines;
+use super::transcript::{shared_entry_lines, thread_capsule_lines};
 use super::work::{mark, pull_style, standing};
 use crate::chat::work::pull::{Checks, Pull, State};
 use crate::usage::{Level, Ring};
@@ -116,7 +115,7 @@ enum Keys {
     Typing,
     /// What the thread put in the chat is picked: `opens` an artifact, `saves` its file or artifact.
     Picked { opens: bool, saves: bool },
-    /// What the thread asked another bot is picked: `↵` opens their conversation.
+    /// A conversation's capsule is picked: `↵` opens it.
     Conversation,
     /// A link of the heading is picked.
     Link,
@@ -348,11 +347,13 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     let top = inner.y + 2 + u(shown);
     hline(buf, inner.x, top, inner.width, t.dim.patch(t.panel));
     let foot = inner.bottom() - 1;
+    let items = app.thread_items(&s.bot, &s.thread);
+    let pickable = picks(&items);
     let keys = if talks && s.typing {
         Keys::Typing
     } else if s.link.is_some_and(|at| at < links.len()) {
         Keys::Link
-    } else if let Some(e) = app.pickable(&s.bot, &s.thread).into_iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
+    } else if let Some(e) = pickable.iter().find(|e| s.pick.as_ref() == Some(&e.id)) {
         if e.capsule() {
             Keys::Conversation
         } else {
@@ -360,7 +361,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
             Keys::Picked { opens, saves: opens || e.data["files"].as_array().is_some_and(|f| !f.is_empty()) }
         }
     } else {
-        Keys::Reading { lines: !app.pickable(&s.bot, &s.thread).is_empty() }
+        Keys::Reading { lines: !pickable.is_empty() }
     };
     put(
         buf,
@@ -370,7 +371,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
         &thread_keys(
             live,
             s.pr(task).is_some(),
-            task.is_some() && app.renames(),
+            task.is_some_and(|t| app.renames(t)),
             keys,
             task.map(FallbackKeys::of).unwrap_or_default(),
             PlanKeys { plan: task.is_some_and(|t| t.is_plan() && t.plan_doc.is_some()), links: !links.is_empty() },
@@ -399,7 +400,7 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     }
 
     let body = Rect::new(inner.x, top + 1, inner.width, bottom.saturating_sub(top + 1));
-    let (lines, picked) = detail_lines(app, s, usize::from(body.width));
+    let (lines, picked) = detail_lines(app, s, &items, usize::from(body.width));
     let h = usize::from(body.height);
     let max = lines.len().saturating_sub(h);
     s.max_scroll.set(max);
@@ -418,80 +419,57 @@ pub(super) fn thread_details(buf: &mut Buffer, area: Rect, app: &App, s: &Thread
     }
 }
 
-/// The transcript's lines, oldest first, with what the thread put in the bot's chat (a card, answered or not, a file, a
-/// voice note, an artifact; `is_shared` says which) where it came, as the chat shows it; with none, that it loads or
-/// has nothing yet.
-/// A load that failed says so first, with the key that tries again. Also where the picked line is.
-fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
+/// The lines of the page's `items`, oldest first; with none, that it loads or has nothing yet. A load that failed says
+/// so first, with the key that tries again. Also where the picked line is.
+fn detail_lines(
+    app: &App,
+    s: &ThreadSheet,
+    items: &[ThreadItem<'_>],
+    width: usize,
+) -> (Vec<Line<'static>>, Option<usize>) {
     let t = theme();
     let mut out: Vec<Line<'static>> = vec![];
     if let Fetched::Failed(error) = &s.fetched {
         out.push(Line::from(Span::styled(format!(" {error} · {}", tr("r retries")), t.red)));
     }
-    let own = app.thread_entries.of(&s.thread).map(|e| (e, None));
-    // Drawn with the bot whose chat they are in; a bot just removed leaves none.
-    let shared = app
-        .bots
-        .get(&s.bot)
-        .into_iter()
-        .flat_map(|b| app.shared(&s.bot, &s.thread).into_iter().map(move |e| (e, Some(b))));
-    let mut entries: Vec<(&Entry, Option<&Bot>)> = own.chain(shared).collect();
-    // The thread's own choice cards still waiting go after the rest of their turn (the desktop's `cardsLast`): the
-    // agent may go on after `request_decision`, and the card the user answers belongs at the bottom.
-    let mut turn_end: HashMap<i64, i64> = HashMap::new();
-    for (e, chat) in &entries {
-        if chat.is_none() {
-            let end = turn_end.entry(e.turn).or_insert(e.created_at);
-            *end = (*end).max(e.created_at);
-        }
-    }
-    // Stable: at the same moment the thread's own entry comes first.
-    entries.sort_by_key(|(e, chat)| match chat {
-        None if e.kind == Kind::Decision && e.pending() => (turn_end[&e.turn], true),
-        _ => (e.created_at, false),
-    });
+    let bot = app.bots.get(&s.bot);
     let mut picked = None;
-    for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
-        if let Some(b) = chat {
-            if !out.is_empty() {
-                out.push(Line::default());
+    for item in items {
+        // As the chat draws them: what it put there, its conversations, and a plan thread's own card.
+        let (e, lines) = match item {
+            ThreadItem::Shared(e, b) => (*e, shared_entry_lines(app, b, e, width)),
+            ThreadItem::Conversation(run) => (run[0], thread_capsule_lines(app, &s.thread, &s.bot, run, width)),
+            ThreadItem::Own(e, depth) => {
+                let Some(b) = bot.filter(|_| e.kind == Kind::Decision) else {
+                    own_lines(&mut out, app, s, e, *depth, width);
+                    continue;
+                };
+                (*e, shared_entry_lines(app, b, e, width))
             }
-            if s.pick.as_ref() == Some(&e.id) {
-                picked = Some(out.len());
-            }
-            out.extend(shared_entry_lines(app, b, e, width));
-        } else if (e.kind == Kind::Decision || e.capsule())
-            && let Some(b) = app.bots.get(&s.bot)
-        {
-            // A plan thread's own card (its start card, its questions), and what it asked another bot: drawn and
-            // answered as the chat's.
-            if !out.is_empty() {
-                out.push(Line::default());
-            }
-            if s.pick.as_ref() == Some(&e.id) {
-                picked = Some(out.len());
-            }
-            out.extend(shared_entry_lines(app, b, e, width));
-        } else if e.told() {
-            from_chat(&mut out, e, width, s.full);
-            told(&mut out, e, width, s.full);
-        } else if e.queued() {
-            // The user's message that waits for its turn: over the composer, not here.
-        } else if e.kind == Kind::User
-            && let Some(b) = app.bots.get(&s.bot)
-        {
-            from_chat(&mut out, e, width, s.full);
-            out.push(thread_user_step(app, b, e, depth, width));
-        } else {
-            from_chat(&mut out, e, width, s.full);
-            push_nested(&mut out, app, e, depth, width, s.full);
+        };
+        if !out.is_empty() {
+            out.push(Line::default());
         }
+        if s.pick.as_ref() == Some(&e.id) {
+            picked = Some(out.len());
+        }
+        out.extend(lines);
     }
     if out.is_empty() {
         let note = if matches!(s.fetched, Fetched::Loading) { tr("Loading…") } else { tr("Nothing yet.") };
         out.push(Line::from(Span::styled(format!(" {note}"), t.dim)));
     }
     (out, picked)
+}
+
+/// One entry of the thread's own: what it was told as a quote, the user's message, or a step `depth` calls deep.
+fn own_lines(out: &mut Vec<Line<'static>>, app: &App, s: &ThreadSheet, e: &Entry, depth: usize, width: usize) {
+    from_chat(out, e, width, s.full);
+    match app.bots.get(&s.bot) {
+        _ if e.told() => told(out, e, width, s.full),
+        Some(b) if e.kind == Kind::User => out.push(thread_user_step(app, b, e, depth, width)),
+        _ => push_nested(out, app, e, depth, width, s.full),
+    }
 }
 
 /// What the thread was told (its task, a later one that follows it, the chat's, another thread's or an outside app's
@@ -531,7 +509,7 @@ pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
         (Some(app), None) => fill(&tr("From {app}"), &[("app", app)]),
         (None, Some(title)) => fill(&tr("From thread {name}"), &[("name", title)]),
         (None, None) if from.is_object() => tr("From another thread").into_owned(),
-        (None, None) if data["botReply"] == true => tr("From another bot").into_owned(),
+        (None, None) if data["botReply"] == true => tr("From another bot or thread").into_owned(),
         (None, None) if data["relay"] == true => tr("From the chat").into_owned(),
         (None, None) => return None,
     })
@@ -578,6 +556,11 @@ mod tests {
 
     fn text(lines: &[Line<'_>]) -> Vec<String> {
         lines.iter().map(ToString::to_string).collect()
+    }
+
+    /// The lines of `sheet`'s page, and where the picked one is.
+    fn drawn(app: &App, sheet: &ThreadSheet, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
+        detail_lines(app, sheet, &app.thread_items(&sheet.bot, &sheet.thread), width)
     }
 
     #[test]
@@ -663,23 +646,23 @@ mod tests {
             {"id": "x", "title": "Old", "status": "done", "thread": "x", "startedAt": 1000, "endedAt": 66_000}]),
         );
         let sheet = ThreadSheet::new("a".into(), "i".into(), "thread-1".into());
-        assert_eq!(text(&detail_lines(&app, &sheet, 60).0), [" Loading…"]);
+        assert_eq!(text(&drawn(&app, &sheet, 60).0), [" Loading…"]);
         let entry = |seq: i64, kind: &str, data: serde_json::Value| {
             json!({"type": "threadEntry", "rev": seq, "thread": "thread-1", "entry": {"id": format!("t{seq}"),
                 "botId": "thread-1", "seq": seq, "rev": seq, "kind": kind, "turn": 1, "data": data}})
         };
         app.on_msg(Msg::Event(entry(1, "user", json!({"from": "host", "text": "Fix the login redirect."}))));
         app.on_msg(Msg::Event(entry(2, "thought", json!({"text": "Where is the redirect?"}))));
-        let lines = text(&detail_lines(&app, &sheet, 60).0);
+        let lines = text(&drawn(&app, &sheet, 60).0);
         assert_eq!(lines[0], " ▏ Fix the login redirect.", "plain quoted text, not the user's message");
         assert!(lines[1].contains("thought") && lines[1].contains("Where is the redirect?"), "{lines:?}");
 
         let over = ThreadSheet::new("a".into(), "x".into(), "x".into());
         let failed = ThreadSheet { fetched: Fetched::Failed("offline".into()), ..over };
-        assert_eq!(text(&detail_lines(&app, &failed, 60).0), [" offline · r retries"]);
+        assert_eq!(text(&drawn(&app, &failed, 60).0), [" offline · r retries"]);
         assert_eq!(failed.task(&app).map(standing).as_deref(), Some("Done · 1m05s"));
         let empty = ThreadSheet { fetched: Fetched::Loaded, ..failed };
-        assert_eq!(text(&detail_lines(&app, &empty, 60).0), [" Nothing yet."]);
+        assert_eq!(text(&drawn(&app, &empty, 60).0), [" Nothing yet."]);
     }
 
     #[tokio::test]
@@ -712,7 +695,7 @@ mod tests {
         app.on_msg(Msg::Event(chat("own", 3, 30, "agent", json!({"text": "The chat's own reply", "final": true}))));
         let mut sheet =
             ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "i".into(), "thread-1".into()) };
-        let (lines, picked) = detail_lines(&app, &sheet, 60);
+        let (lines, picked) = drawn(&app, &sheet, 60);
         let lines = text(&lines);
         let at = |text: &str| lines.iter().position(|line| line.contains(text));
         let step = at("Reading the logs");
@@ -728,17 +711,13 @@ mod tests {
 
         // `tab` picks the newest first (at its first line, the author's), then the one before.
         sheet.step_pick(&app, true);
-        assert_eq!((sheet.pick.as_deref(), detail_lines(&app, &sheet, 60).1), (Some("art"), art));
+        assert_eq!((sheet.pick.as_deref(), drawn(&app, &sheet, 60).1), (Some("art"), art));
         sheet.step_pick(&app, true);
         sheet.step_pick(&app, true);
-        assert_eq!((sheet.pick.as_deref(), detail_lines(&app, &sheet, 60).1), (Some("card"), card));
+        assert_eq!((sheet.pick.as_deref(), drawn(&app, &sheet, 60).1), (Some("card"), card));
         sheet.step_pick(&app, true);
         sheet.step_pick(&app, true);
-        assert_eq!(
-            (sheet.pick.as_deref(), detail_lines(&app, &sheet, 60).1),
-            (Some("file"), file),
-            "it stops at the first"
-        );
+        assert_eq!((sheet.pick.as_deref(), drawn(&app, &sheet, 60).1), (Some("file"), file), "it stops at the first");
     }
 
     #[tokio::test]
@@ -945,9 +924,13 @@ mod tests {
         assert!(lines[composer - 1].ends_with("queued · esc · S sends now · D removes · E edits"), "{lines:?}");
         assert_eq!(lines[composer + 1], "↵ sends after this turn · esc");
 
-        // A routine's run takes messages as any thread does.
-        let run = draw(&app, &ThreadSheet::new("a".into(), "r".into(), "thread-2".into()));
+        // A routine's run takes messages as any thread does, and is renamed where the host renames one.
+        let of_run = ThreadSheet::new("a".into(), "r".into(), "thread-2".into());
+        let run = draw(&app, &of_run);
         assert!(at(&run, "Message this thread").is_some(), "{run:?}");
+        assert!(at(&run, "R renames").is_none(), "a host before 2.63.0 refuses it: {run:?}");
+        app.routine_runs_talk = true;
+        assert!(at(&draw(&app, &of_run), "R renames").is_some());
 
         // What its agent runs in the background: one line over the composer, as a chat's capsule.
         bot(
@@ -1055,6 +1038,64 @@ mod tests {
         assert_eq!(heading(None), ["▤ Planning · read only"]);
     }
 
+    #[tokio::test]
+    async fn what_another_side_answered_is_its_conversations_capsule_never_the_words() {
+        let mut app = test_app();
+        bot(&mut app, &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "t", "talk": true}]));
+        // Its conversations: with another thread, and with its own bot's chat, which knows it by its title.
+        for (id, members, names) in [
+            ("x", json!(["t", "u"]), json!({"t": "Refactor", "u": "Fix login"})),
+            ("y", json!(["a", "t"]), json!({"a": "Fix login", "t": "Ada"})),
+        ] {
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": id, "name": "A talk", "kind": "group",
+                "members": members, "conversation": {"level": "allow", "counterparts": names}}})));
+        }
+        let mut seq = 0;
+        let mut entry = |kind: &str, data: serde_json::Value| {
+            seq += 1;
+            app.on_msg(Msg::Event(
+                json!({"type": "threadEntry", "rev": seq, "thread": "t", "entry": {"id": format!("e{seq}"),
+                "botId": "t", "seq": seq, "rev": seq, "kind": kind, "turn": 1, "createdAt": seq, "data": data}}),
+            ));
+        };
+        let link = |id: &str, name: &str, incoming: bool, status: &str| {
+            json!({"id": id, "name": name, "incoming": incoming,
+            "status": status})
+        };
+        let answer = |id: &str, name: &str, status: &str| {
+            json!({"text": format!("{name} answered your message"),
+            "from": "host", "botReply": true, "status": "sent", "conversation": link(id, name, true, status)})
+        };
+        entry("notice", json!({"text": "Is auth.rs free?", "conversation": link("x", "Refactor", false, "completed")}));
+        entry("user", answer("x", "Refactor", "completed"));
+        entry(
+            "user",
+            json!({"text": "Your chat answered", "from": "host", "relay": true, "status": "sent",
+            "conversation": link("y", "Ada", true, "completed")}),
+        );
+        entry("user", answer("x", "Refactor", "failed"));
+        let area = Rect::new(0, 0, 100, 30);
+        let mut sheet =
+            ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "i".into(), "t".into()) };
+        let draw = |app: &App, sheet: &ThreadSheet| {
+            let lines = screen(area, |buf| thread_details(buf, area, app, sheet));
+            lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned()).collect::<Vec<_>>()
+        };
+        let lines = draw(&app, &sheet);
+        let capsules: Vec<&str> = lines.iter().map(String::as_str).filter(|line| line.contains('›')).collect();
+        assert_eq!(
+            capsules[..3],
+            ["· 2 messages with Refactor  Allow ›", "· From A Ada  Allow ›", "× From Refactor · Failed  Allow ›"]
+        );
+        assert!(!lines.iter().any(|line| line.contains("answered")), "never the words: {lines:?}");
+
+        // Picked, `↵` opens it.
+        sheet.pick = Some("e1".into());
+        let lines = draw(&app, &sheet);
+        assert!(lines.iter().any(|line| line.starts_with("▌· 2 messages with Refactor")), "{lines:?}");
+        assert!(lines.iter().any(|line| line.starts_with("↵ opens · tab ⇧tab another · esc")), "{lines:?}");
+    }
+
     #[test]
     fn another_threads_message_says_whose_it_is() {
         let data = json!({"text": "I split auth.rs.", "from": "host", "fromThread": {"taskId": "t7", "title": "Refactor auth"}});
@@ -1090,7 +1131,7 @@ mod tests {
         assert_eq!(line(json!({"level": "ask", "held": "sometimes", "mcp": {"label": "Cursor"}})), "From Cursor");
         assert_eq!(line(json!({"mcp": {"label": "Cursor"}, "status": "queued"})), "From Cursor · Queued");
         assert_eq!(line(json!({"from": "host", "relay": true})), "From the chat");
-        assert_eq!(line(json!({"from": "host", "botReply": true})), "From another bot");
+        assert_eq!(line(json!({"from": "host", "botReply": true})), "From another bot or thread");
         assert_eq!(line(json!({"from": "host"})), "");
     }
 }

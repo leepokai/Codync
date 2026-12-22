@@ -259,6 +259,10 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
         .filter_map(|e| e["data"]["text"].as_str())
         .collect();
     assert_eq!(finals, ["Report Fix the login: briefed; no chat"]);
+    // In its conversation the report is the thread's, by name, though its work was over before it was handed on.
+    let talk = history(&host, &conversation_of(&host, &done).await).await;
+    let report = talk.iter().find(|e| e["data"]["exchange"] == "report").expect("the report");
+    assert_names_thread(report, &bot, &done);
 
     host.reply(&bot, "STATUS").await;
     let status = reply(&host, &bot, "Status:").await;
@@ -1893,6 +1897,49 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     assert!(heard.contains("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
+/// The id of the final message in `task`'s thread that starts with `prefix`.
+async fn final_id(host: &Host, bot: &str, task: &Value, prefix: &str) -> String {
+    let entries = transcript(host, bot, task).await;
+    let found = entries.iter().find(|e| {
+        e["kind"] == "agent"
+            && e["data"]["final"] == true
+            && e["data"]["text"].as_str().is_some_and(|t| t.starts_with(prefix))
+    });
+    found.and_then(|e| e["id"].as_str()).expect("the thread's final message").to_owned()
+}
+
+#[tokio::test]
+async fn a_thread_searches_and_pages_its_own_messages_but_never_a_siblings() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "ADD Alpha|alpha work").await;
+    host.reply(&bot, "ADD Beta|beta work").await;
+    let alpha = task(&host, &bot, "Alpha", "done").await;
+    let beta = task(&host, &bot, "Beta", "done").await;
+    let own = final_id(&host, &bot, &alpha, "Report Alpha:").await;
+    let sibling = final_id(&host, &bot, &beta, "Report Beta:").await;
+
+    tell(&host, &bot, &alpha, &format!("HISTORY:{own},{sibling}")).await;
+    result(&host, &bot, "Alpha", "Thread HISTORY:").await;
+    let calls = host.log(&bot, "search_history.jsonl");
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    let found = |call: &Value| -> Vec<String> {
+        let text = call["result"]["content"][0]["text"].as_str().expect("a text result");
+        let results = serde_json::from_str::<Value>(text).expect("JSON results")["results"].clone();
+        results.as_array().expect("a list").iter().map(|r| r["id"].as_str().expect("an id").to_owned()).collect()
+    };
+    // Its own report is in its history, beside its bot's chat; its sibling's isn't.
+    let searched = found(&calls[0]);
+    assert!(searched.contains(&own), "{calls:?}");
+    assert!(!searched.contains(&sibling), "{calls:?}");
+    // Its own message pages back; a sibling's is refused as not in its chat.
+    assert_ne!(calls[1]["result"]["isError"], true, "{calls:?}");
+    assert_eq!(found(&calls[1]).first(), Some(&own), "{calls:?}");
+    assert_eq!(calls[2]["result"]["isError"], true, "{calls:?}");
+    let refused = calls[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(refused, format!("no message {sibling} in your chat"));
+}
+
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
 /// being made, which would point every git here at the repository under test's own checkout. The host's own
 /// (`host/src/git.rs` `command`) clears the same; this test can't reach it.
@@ -3115,6 +3162,13 @@ async fn said_in_chat(host: &Host, bot: &str, words: &str) -> String {
     .await
 }
 
+/// `message`, in a conversation, says it is from the thread of `bot`'s `task` (a work row), which no client lists.
+fn assert_names_thread(message: &Value, bot: &str, task: &Value) {
+    assert_eq!(message["data"]["author"], task["thread"], "{message}");
+    let named = json!({"taskId": task["id"], "title": task["title"], "botId": bot});
+    assert_eq!(message["data"]["fromThread"], named, "{message}");
+}
+
 /// The conversation of `bot` with the thread of `task` (a work row), once it is there.
 async fn conversation_of(host: &Host, task: &Value) -> String {
     wait("the thread's conversation", async || {
@@ -3146,11 +3200,15 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     let question = prompts.iter().find(|p| p["session"] == side).expect("its prompt")["text"].as_str().unwrap();
     assert!(question.contains("\"Deploy\"") && question.contains("Your reply is the answer"), "{question}");
     let done = task(&host, &bot, "Deploy", "done").await;
-    // The question, as the thread's words, and the answer are in the conversation, not in the chat.
-    let talk = history(&host, &conversation_of(&host, &done).await).await;
+    // The question, as the thread's words, and the answer, once, are in the conversation, not in the chat.
+    let id = conversation_of(&host, &done).await;
+    let talk = history(&host, &id).await;
     let question = talk.iter().find(|e| e["data"]["text"] == "which branch?").expect("the question");
     assert_eq!(question["data"]["author"], done["thread"], "{question}");
-    assert!(talk.iter().any(|e| e["data"]["text"] == "Chat: which branch?"), "{talk:?}");
+    assert_eq!(talk.iter().filter(|e| e["data"]["text"] == "Chat: which branch?").count(), 1, "{talk:?}");
+    let thread = history(&host, done["thread"].as_str().unwrap()).await;
+    let answer = thread.iter().find(|e| e["data"]["text"] == "Chat: which branch?").expect("the answer");
+    assert_leads_to(answer, &id, "Mika", question);
     let chat = history(&host, &bot).await;
     assert!(!chat.iter().any(|e| e["data"]["text"] == "Chat: which branch?"), "{chat:?}");
 
@@ -3206,6 +3264,14 @@ async fn user_thread_turns_reply_here_without_contacting_the_coordinator() {
     assert!(!json!(chat).to_string().contains("Only here"));
 }
 
+/// `answer`, an entry of a thread, is the capsule of its conversation `talk` with `name`, and opens at the question
+/// `asked` there.
+fn assert_leads_to(answer: &Value, talk: &str, name: &str, asked: &Value) {
+    let link = json!({"id": talk, "name": name, "incoming": true, "status": "completed"});
+    assert_eq!(answer["data"]["conversation"], link, "{answer}");
+    assert_eq!(answer["data"]["conversationAnchor"], asked["id"], "{answer}");
+}
+
 /// The capsules (`data.conversation`) among `entries` that say `lead`.
 fn capsules(entries: &[Value], lead: &str) -> Vec<Value> {
     entries.iter().map(|e| e["data"]["conversation"].clone()).filter(|c| c["lead"] == lead).collect()
@@ -3234,9 +3300,15 @@ async fn threads_ask_another_bot_and_each_gets_its_own_answer() {
         let shown = history(&host, row["thread"].as_str().unwrap()).await;
         let link = shown.iter().find(|e| e["data"]["conversation"].is_object()).expect("its row");
         assert_eq!(link["data"]["conversation"]["status"], "completed", "{link}");
+        // And the answer as the same conversation's, opening at the request.
+        let talk = link["data"]["conversation"]["id"].as_str().unwrap();
+        let said = history(&host, talk).await;
+        let asked = said.iter().find(|e| e["data"]["request"].is_object()).expect("the request");
+        let answer = shown.iter().find(|e| e["data"]["botReply"] == true).expect("the answer");
+        assert_leads_to(answer, talk, "Bo", asked);
     }
     let bots = host.snapshot().await["bots"].as_array().unwrap().clone();
-    // Each thread is a side of its own conversation with Bo (docs/features/conversations.md: a thread's message_bot).
+    // Each thread is a side of its own conversation with Bo (docs/features/conversations.md: a thread's send_message).
     let between: Vec<&Value> = bots.iter().filter(|b| b["conversation"].is_object()).collect();
     assert_eq!(between.len(), 2, "one conversation for each thread");
     let mut from: Vec<String> = Vec::new();
@@ -3320,9 +3392,15 @@ async fn a_thread_asks_another_thread_waits_and_goes_on_with_its_answer() {
     assert_eq!((&told["incoming"], &teller["incoming"]), (&json!(true), &json!(false)));
     assert_eq!(told["id"], teller["id"], "both lead to one conversation");
     // Each message there names the thread that wrote it, the answer too: the clients list no thread as a bot.
-    let talk = history(&host, &conversation_of(&host, &asked).await).await;
+    let id = conversation_of(&host, &asked).await;
+    let talk = history(&host, &id).await;
     let wrote = talk.iter().filter(|e| e["kind"] == "agent").map(|e| e["data"]["fromThread"]["title"].as_str());
     assert_eq!(wrote.collect::<Vec<_>>(), [Some("OAuth"), Some("Refactor")], "{talk:?}");
+    // The teller's thread shows the answer as that conversation too, not as another bot's words.
+    let question = talk.iter().find(|e| e["data"]["request"].is_object()).expect("the question");
+    let teller = history(&host, asked["thread"].as_str().unwrap()).await;
+    let answer = teller.iter().find(|e| e["data"]["botReply"] == true).expect("the answer");
+    assert_leads_to(answer, &id, "Refactor", question);
 
     // Refactor's own session reads the conclusion once its turn ends, and that is its report.
     release(&host, &bot, "refactor");
@@ -3377,8 +3455,10 @@ async fn a_thread_stops_waiting_when_the_thread_it_asked_is_stopped() {
     assert!(done["result"].as_str().is_some_and(|r| r.contains("couldn't answer your message")), "{done}");
     tokio::time::sleep(Duration::from_millis(300)).await;
     let entries = history(&host, oauth["thread"].as_str().unwrap()).await;
-    let answers = entries.iter().filter(|e| e["data"]["botReply"] == true).count();
-    assert_eq!(answers, 1, "once: {entries:?}");
+    let answers: Vec<&Value> = entries.iter().filter(|e| e["data"]["botReply"] == true).collect();
+    assert_eq!(answers.len(), 1, "once: {entries:?}");
+    let link = &answers[0]["data"]["conversation"];
+    assert_eq!((&link["name"], &link["status"]), (&json!("Refactor"), &json!("cancelled")), "how it ended: {link}");
 }
 
 /// Stopping all work stops the waiting teller too: the answer that never comes reaches no one.
@@ -3818,6 +3898,9 @@ async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     let after = task(&host, &bot, "Ship", "done").await;
     assert_eq!(after["result"], done["result"]);
     assert_eq!(concluded(&host, done["thread"].as_str().unwrap()).await.len(), 0);
+    let talk = history(&host, &conversation_of(&host, &done).await).await;
+    let answer = talk.iter().find(|e| e["data"]["text"] == "Heard thread: status please").expect("its answer");
+    assert_names_thread(answer, &bot, &done);
     release(&host, &bot, "occupied");
     task(&host, &bot, "Occupied", "done").await;
 }

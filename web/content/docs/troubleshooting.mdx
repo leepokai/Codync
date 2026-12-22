@@ -44,7 +44,7 @@ A cloud computer that's asleep says so and wakes when you message it. See [Codyn
 
 ## Needs update
 
-When one side is too old for the other, the chat shows **Update this app** or **Update Codync on** and the computer's name, and the terminal UI shows **needs update**. Your chats stay safe; update the older side and the notice goes away. See [When the phone and computer versions don't match](/docs/updates#when-the-phone-and-computer-versions-dont-match). If an update itself fails, see [If an update fails](/docs/updates#if-an-update-fails).
+When one side is too old for the other, the chat shows **Update this app** or **Update Codync on** and the computer's name, and the terminal UI shows **needs update**. Your chats stay safe; update the older side and the notice goes away. A cloud computer updates itself; when it hasn't after about 10 minutes, the chat shows **Your cloud computer didn't update**. The app keeps trying, and if it stays like that, use **Report an issue** in Settings. See [When the phone and computer versions don't match](/docs/updates#when-the-phone-and-computer-versions-dont-match). If an update itself fails, see [If an update fails](/docs/updates#if-an-update-fails).
 
 ## The bot's agent won't start
 
@@ -60,7 +60,7 @@ A bot that works in a project uses Git for its threads' copies. Without it you s
 
 ## Keys and connectors can't be saved
 
-"Secure credential storage is locked or unavailable" means the system keychain Codync keeps its encryption key in is locked or missing. Unlock Keychain on macOS; on Linux, start and unlock a Secret Service keyring (such as GNOME Keyring) in your user session. Codync never saves credentials as plain text. On a headless Linux server, see [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). If the saved credentials can't be read anymore, see [Where credentials are kept](/docs/connectors-and-skills#where-credentials-are-kept).
+"Secure credential storage is locked or unavailable" means the system keychain Codync keeps its encryption key in is locked or missing. Unlock Keychain on macOS; on Linux, start and unlock a Secret Service keyring (such as GNOME Keyring) in your user session. An agent that uses keys saved in Codync can't list its models until then either: the list says "Couldn't load models: …" with the same message. Refresh it once the keychain is unlocked. Codync never saves credentials as plain text. On a headless Linux server, see [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). If the saved credentials can't be read anymore, see [Where credentials are kept](/docs/connectors-and-skills#where-credentials-are-kept).
 
 ## The host stops with "TLS setup failed"
 

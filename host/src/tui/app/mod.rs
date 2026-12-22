@@ -39,6 +39,7 @@ mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
+mod thread_items;
 mod thread_keep;
 mod thread_options;
 mod ui;
@@ -47,7 +48,7 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, group};
+pub use chat_items::{Exchange, Item, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
@@ -64,6 +65,7 @@ pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
+pub use thread_items::{ThreadItem, picks};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
@@ -274,6 +276,8 @@ pub struct App {
     pub threads_limit: u8,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
+    /// `hello.routineRunsTalk`: a routine's run takes messages, and can be renamed, like any thread.
+    pub routine_runs_talk: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
     pub plan_threads: bool,
     /// `hello.threadOptions`: a thread's permissions, Fast mode and compaction change (`setThreadOptions`), and
@@ -383,6 +387,7 @@ impl App {
             unlimited_threads: false,
             threads_limit: 6,
             rename_threads: false,
+            routine_runs_talk: false,
             plan_threads: false,
             thread_options: false,
             keeps_work: false,

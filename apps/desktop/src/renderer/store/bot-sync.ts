@@ -83,6 +83,7 @@ export class BotSync extends BotMirror {
     this.retireDrafts()
     this.stopTransport()
     if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.cloudUpdateWait.stop()
     this.onRosterChanged = null
     this.onAlert = null
     this.onComputerChanged = null
@@ -329,8 +330,10 @@ export class BotSync extends BotMirror {
       case 'icons':
         this.applyIcons(event.icons, event.iconsRevision)
         break
-      case 'hello':
-        if (this.hostId && this.hostId !== event.hostId) this.resetMirror()
+      case 'hello': {
+        const otherHost = !!this.hostId && this.hostId !== event.hostId
+        const hostRewound = !otherHost && event.rev < this.rev
+        if (otherHost) this.resetMirror()
         this.hostId = event.hostId
         if (event.icons) this.applyIcons(event.icons)
         this.usage = event.usage
@@ -346,7 +349,11 @@ export class BotSync extends BotMirror {
         this.floors = snapshotFloors(this.entries, this.rev === 0 ? 0 : this.requestedSince)
         // botComputers events aren't replayed: a change while the link was down sent none, so open pages read again.
         this.computerWatch.tellAll()
+        // A stream asked from the old cursor brings nothing below it: what the mirror let go of (the bots,
+        // above all) comes back only from one at rev 0 (#1391).
+        if ((otherHost || hostRewound) && this.requestedSince > 0) this.restartEvents()
         break
+      }
       case 'bot':
         this.putHostBot(event.bot)
         this.bump(event.bot.rev)
@@ -415,7 +422,7 @@ export class BotSync extends BotMirror {
       case 'threadKeepDays':
         this.showThreadKeepDays(event.days)
         // Sent once the computer deleted threads, the choice the same or not: list them again.
-        this.olderThreads.reset()
+        this.olderThreads.reset(true)
         break
       case 'network':
         this.setNetwork(event.network)

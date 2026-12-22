@@ -10,8 +10,10 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 pub(crate) mod claude;
+mod devin;
+mod subagent;
 mod task;
-pub use claude::Subagent;
+pub use subagent::{Subagent, SubagentEnd};
 pub use task::{Task, TaskChange, TaskEnd, TaskKind};
 
 /// One `session/update`: the session it is about and what it says.
@@ -127,7 +129,10 @@ pub struct ToolCall {
     pub locations: Option<Value>,
     /// The tool call that launched the subagent making this call (Claude's adapter only).
     pub parent: Option<String>,
-    /// What this call, a subagent's launch, says about its subagent (Claude's adapter only).
+    /// The subagent that made this call, by its own id (Devin's adapter only). Devin never says such a call ended.
+    pub made_by: Option<String>,
+    /// What this update says about a subagent: Claude's adapter on the call that launched it, Devin's in an update of
+    /// the subagent's own id, which is no call's.
     pub subagent: Option<Subagent>,
     /// The tool's input as the agent sent it (ACP's `rawInput`; the whole `input` of a native tool call).
     pub input: Option<Value>,
@@ -148,7 +153,8 @@ impl ToolCall {
             content: u["content"].as_array().map(|items| items.iter().map(ToolContent::parse).collect()),
             locations: Some(&u["locations"]).filter(|l| !l.is_null()).cloned(),
             parent: claude::parent(u),
-            subagent: claude::subagent(u),
+            made_by: devin::made_by(u),
+            subagent: claude::subagent(u).or_else(|| devin::subagent(u)),
             input: Some(&u["rawInput"]).filter(|v| !v.is_null()).cloned(),
             sources: Sources::parse(&u["_meta"]["codync"]["sources"]),
         }

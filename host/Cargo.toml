@@ -63,12 +63,15 @@ hmac = "0.13.0"
 # Already built for reqwest's URL handling; the TUI folds accents out of section names to sort them.
 # Walks a remote folder for another computer's bot (`remote_work::files`), `.gitignore` respected, as ripgrep does.
 ignore = "0.4"
-icu_normalizer = { version = "2.3.0", default-features = false, features = ["compiled_data"] }
+# 2.0, not newer: boa_engine 0.21 requires icu_normalizer ~2.0.
+icu_normalizer = { version = "2.0", default-features = false, features = ["compiled_data"] }
 shlex = "2.0.1"
 tar = "0.4.46"
 tokio = { version = "1.53.1", features = ["full"] }
 tokio-stream = { version = "0.1.19", features = ["sync"] }
 tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+# Already built for axum; forwards requests from the startup gate to the API (`api::startup`).
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
 toml_edit = { version = "0.25.15", default-features = false, features = ["parse", "display"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
@@ -83,10 +86,10 @@ resvg = { version = "0.49", default-features = false }
 zip = { version = "9.2.0", default-features = false, features = ["deflate"] }
 listeners = "0.6.1"
 mdns-sd = "0.21.7"
-boa_engine = { version = "0.20" }
-boa_parser = "0.20"
-boa_ast = "0.20"
-boa_interner = "0.20"
+boa_engine = "0.21.1"
+boa_parser = "0.21.1"
+boa_ast = "0.21.1"
+boa_interner = "0.21.1"
 
 [dev-dependencies]
 codync-agent = { path = "crates/agent", features = ["test-support", "usage"] }

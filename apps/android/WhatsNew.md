@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- 聊天和 thread 的模型標籤改寫模型名稱和推理強度，例如「Opus · High」。
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
 - 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
@@ -31,14 +32,17 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 網路較慢時，Bot 清單只要持續傳送就能讀完；更新後重新讀取清單也不再擋住新訊息。
 - 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 - agent 清單只列出有登入的 agent。
-- Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度、權限和結論，點了打開對話。
+- Bot 和 thread 之間的往來統一成一顆膠囊，thread 收到的回覆也是，顯示進度、權限和結論，點了打開對話。
 - 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
 - 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
 - 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
+- 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
+- 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈，會說明沒有升級和去哪裡回報。
 ### en-US
+- The model chip in chats and threads now names the model and its effort, such as Opus · High.
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
 - Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
@@ -61,13 +65,15 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - On slow connections the bot list finishes loading while data keeps arriving, and reloading it after an update no longer holds back new messages.
 - Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 - Agent lists show only agents with a login.
-- Talk between bots and threads shows as one capsule with its level and conclusion.
+- Talk between bots and threads, answers a thread gets included, shows as one capsule with its level and conclusion.
 - One conversation rounds limit replaces two.
 - Manage computers shows Computer use and Remote screen, and why one isn't ready.
 - Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
 - Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 - Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
+- Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
+- A cloud computer that hasn't updated after 10 minutes no longer spins forever: the app says so and where to report it.
 
 ## 2.64.3
 ### zh-Hant

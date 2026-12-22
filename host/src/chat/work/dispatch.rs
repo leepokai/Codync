@@ -574,6 +574,16 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 message["conversationAnchor"] = format!("exchange:{id}:assignment:{}", task.id).into();
             }
             let entry = super::thread::post(hub, thread, message)?;
+            if let Some(by) = &task.started_by {
+                let shown = tasks::change_held(hub, bot, |tasks| {
+                    let task = tasks::find(tasks, &task.id)?;
+                    super::exchange::app_wrote(hub, thread, by, task, "assignment", &entry);
+                    Ok(())
+                });
+                if let Err(error) = shown {
+                    tracing::warn!(error = format!("{error:#}"), "couldn't open an app's conversation with its thread");
+                }
+            }
             if let Some(group) = group
                 && let Err(error) = super::exchange::assigned(hub, &group, bot, task)
             {

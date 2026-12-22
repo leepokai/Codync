@@ -120,8 +120,23 @@ public extension AgentModels {
         return headings
     }
 
-    /// What a chip calls the model `id`: by its name where several providers list theirs, else by its id.
-    func chipName(_ id: String) -> String { models.first { $0.id == id }?.group?.label ?? id }
+    /// What a chip calls the model `id`: its name (a provider's model by its label), as the desktop's chip; an unlisted one
+    /// by its id.
+    func chipName(_ id: String) -> String { models.first { $0.id == id }?.label ?? id }
+
+    /// The effort level `model` runs at with `options`, by its name, as the panel's slider rests (Android's
+    /// `effortName`): nil where its settings have no effort.
+    static func effortName(_ catalog: AgentModels?, model: String?, options: [String: String]) -> String? {
+        guard let effort = settings(catalog, model: model).first(where: \.isReasoning), !effort.values.isEmpty else { return nil }
+        return effort.values[effort.restingLevel(options[effort.id])].name
+    }
+
+    /// What a model chip says for `model` (the desktop's chip): the model's name (`default` for the agent's own), then
+    /// the effort level it runs at. Before the list comes, the model's id.
+    static func chipText(_ catalog: AgentModels?, model: String?, options: [String: String], default: String) -> String {
+        let name = model.map { catalog?.chipName($0) ?? $0 } ?? `default`
+        return [name, effortName(catalog, model: model, options: options)].compactMap(\.self).joined(separator: " · ")
+    }
 
     /// `model` as a picker's list has it: "" for Default (unset, or the agent's own default).
     static func listValue(_ catalog: AgentModels?, model: String?) -> String {

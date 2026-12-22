@@ -1,9 +1,11 @@
 //! Display copies of real deliveries. Store notices so unread prompt history never replays them.
+use super::external::{Asked, StartedBy};
+use super::tasks::{self, Status};
 use super::{Report, Task, level, thread_reply};
 use crate::{
-    chat::team::conversation,
+    chat::team::{RequestStatus, conversation},
     hub::Hub,
-    store::{BotConfig, EntryKind, Lane},
+    store::{BotConfig, Entry, EntryKind, Lane},
 };
 use anyhow::Result;
 use codync_network::Access;
@@ -15,7 +17,7 @@ pub(super) fn incoming(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Va
     }
     let owner = thread.owner();
     let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
-    data["conversation"] = json!({"id":talk.id,"name":hub.bot_name(owner),"incoming":true,"status":"completed"});
+    data["conversation"] = conversation::target(&talk.id, &hub.bot_name(owner), None, true, RequestStatus::Completed);
     Ok(Some(talk.id))
 }
 
@@ -62,6 +64,101 @@ pub(super) fn reported(hub: &Hub, group: &str, task: &Task, report: &Report) -> 
     Ok(())
 }
 
+/// The conversation of app `by` and the thread `thread` it started, which `task` opened, with a capsule in the thread
+/// that leads to it and follows the task. The thread is its side itself, as one its bot handed out is.
+fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task) -> Result<BotConfig> {
+    let talk = conversation::with_app(hub, thread, by, &task.id)?;
+    if task.capsule.is_none() {
+        let link = conversation::Link {
+            conversation: &talk.id,
+            name: &by.label,
+            incoming: true,
+            lead: None,
+            app: None,
+            text: &task.title,
+        };
+        task.capsule = conversation::link(hub, &thread.id, hub.store.max_turn(&thread.id), &link);
+        if let Some(row) = &task.capsule {
+            conversation::mark(hub, row, RequestStatus::Sent, |_| false);
+        }
+    }
+    Ok(talk)
+}
+
+/// App `by`'s message `entry` in the thread `thread` it started (`kind`: what started it, or more) is one of their
+/// conversation. A display copy: the thread has the words, so one that can't be kept is only logged.
+pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task, kind: &str, entry: &Entry) {
+    let text = entry.data["text"].as_str().unwrap_or_default();
+    let kept = with_app(hub, thread, by, task).and_then(|talk| {
+        let author = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map_or("", |peer| &peer.id);
+        mirror(hub, &talk.id, author, &entry.id, kind, text, by.level.ceiling())
+    });
+    if let Err(error) = kept {
+        tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't record an app's words to its thread");
+    }
+}
+
+/// How `task`, a thread an app started, ended, as the app hears it.
+fn app_outcome(task: &Task) -> (RequestStatus, &str) {
+    let result = task.result.as_deref().unwrap_or_default();
+    match task.status {
+        Status::Done => (RequestStatus::Completed, result),
+        Status::Failed => (RequestStatus::Failed, result),
+        _ => (RequestStatus::Cancelled, "The thread was stopped before it finished. Partial work may have happened."),
+    }
+}
+
+/// `task`, a thread of `bot`'s an app started, ended: what it came to is its answer in their conversation.
+pub(super) fn app_ended(hub: &Hub, bot: &str, task: &Task) {
+    let (_, words) = app_outcome(task);
+    let thread = task.thread.as_deref().and_then(|id| hub.store.bot(id).ok().flatten()).map(|row| row.config);
+    let (Some(thread), Some(by)) = (thread, task.started_by.as_ref()) else { return };
+    let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
+    let kept = conversation::with_app(hub, &thread, by, &task.id)
+        .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, "report", words, by.level.ceiling()));
+    if let Err(error) = kept {
+        tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't record how an app's thread ended");
+    }
+}
+
+/// What `task` came to as it ended ([`app_ended`]) answers each message its app sent into it since its last end
+/// (`asked`). Never under the box's lock: a letter a full mailbox drops for one is answered to its sender, which takes
+/// that lock.
+pub(super) fn app_answered(hub: &Hub, task: &Task, asked: &[Asked]) {
+    let (status, words) = app_outcome(task);
+    crate::chat::team::assistant::thread_answered(hub, asked, &task.id, status, words);
+}
+
+/// No turn of `thread` could be held to its messages `entries`, so its agent never had them: the app that sent one into
+/// the thread it started (`asked`) hears that now, not what the thread comes to without it.
+pub(super) fn not_held(hub: &Hub, thread: &BotConfig, entries: &[String]) {
+    let words = "That thread's agent has no mode careful enough to handle this message (cant_hold): nothing was done \
+                 with it.";
+    let failed = tasks::change(hub, thread.owner(), |tasks| {
+        let Some(task) = tasks::of_thread_mut(tasks, &thread.id) else { return Ok(None) };
+        let failed: Vec<Asked> = task.asked.extract_if(.., |asked| entries.contains(&asked.entry)).collect();
+        Ok(Some((task.id.clone(), failed)))
+    });
+    match failed {
+        Ok(Some((task, asked))) => {
+            crate::chat::team::assistant::thread_answered(hub, &asked, &task, RequestStatus::Failed, words);
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't tell an app its message failed");
+        }
+    }
+}
+
+/// `tasks` went with their deleted bot: whatever the apps that wrote into their threads still waited for (`asked`) ends
+/// here.
+pub(super) fn deleted(hub: &Hub, tasks: &[Task]) {
+    let words = "The thread was deleted with its bot before it answered. Partial work may have happened.";
+    for task in tasks {
+        crate::chat::team::assistant::thread_answered(hub, &task.asked, &task.id, RequestStatus::Cancelled, words);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +189,36 @@ mod tests {
         let visible = timeline::wire(&hub.store, &rows[0]);
         assert_eq!(visible["data"]["author"], "t");
         assert_eq!(visible["kind"], "agent");
+    }
+
+    /// No client lists a thread, so a message of one that doesn't name it reads "A deleted bot". Its report is written
+    /// once its task has ended.
+    #[tokio::test]
+    async fn an_ended_threads_message_names_it_until_it_is_removed() {
+        let hub = hub();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Bot", "/tmp") };
+        for cfg in [&bot("a", "Bot", "/tmp"), &thread] {
+            hub.store.save_bot(cfg).unwrap();
+        }
+        let task = json!({"id":"task","title":"Docs cleanup","brief":"docs","status":"done","order":1,"createdAt":0,"endedAt":5,"thread":"t"});
+        hub.store.kv_set_json("work.a", &json!([task])).unwrap();
+        let talk = conversation::handed(&hub, "a", "t", "task").unwrap();
+        mirror(&hub, &talk.id, "t", "task:5", "report", "done", Access::Allow).unwrap();
+        let mut row = hub.store.history(&talk.id, i64::MAX, 20).unwrap().remove(0);
+        let named = json!({"taskId":"task","title":"Docs cleanup","botId":"a"});
+        assert_eq!(row.data["fromThread"], named);
+
+        // One an earlier host saved without the name gets it as it is read, its task in the box or archived.
+        row.data.as_object_mut().unwrap().remove("fromThread");
+        let read = || timeline::wire(&hub.store, &row)["data"]["fromThread"].clone();
+        assert_eq!(read(), named);
+        hub.store.kv_set_json("work.a", &json!([])).unwrap();
+        hub.store.archive_tasks("a", &[("task".into(), Some("t".into()), 5, task.to_string())]).unwrap();
+        hub.store.park_thread(&thread).unwrap();
+        assert_eq!(read(), named);
+
+        hub.store.unpark_thread("t").unwrap();
+        hub.store.delete_bot("t").unwrap();
+        assert!(read().is_null(), "a removed thread has no name");
     }
 }

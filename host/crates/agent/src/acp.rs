@@ -37,7 +37,9 @@ mod session;
 pub use capabilities::{Adapter, Capabilities, Reopen, opens_session};
 pub use exit::{exit_tail, stderr_reason};
 pub use late_stop::StoppedPrompt;
-pub use request::{ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request};
+pub use request::{
+    ELICITATION, METHOD_NOT_FOUND, PERMISSION, Permission, PermissionOption, Request, UnmatchedApproval,
+};
 pub use session::{Session, Steered, StopReason};
 
 /// A JSON string with its text trimmed, when any is left.
@@ -181,6 +183,8 @@ pub struct RpcError {
 pub const AUTH_REQUIRED: i64 = -32000;
 /// JSON-RPC's "internal error".
 pub const INTERNAL_ERROR: i64 = -32603;
+/// An adapter's category for an agent that quit or went quiet before it answered: nothing was refused.
+pub const NO_ANSWER: &str = "no_answer";
 /// Mistral Vibe's code for both a rate limit and an exhausted allowance (`vibe/acp/exceptions.py`); only
 /// `data.reason == "usage_limit"` tells the allowance apart, as a rate limit passes once retried.
 const VIBE_RATE_LIMITED: i64 = -31001;

@@ -174,14 +174,14 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   to it; the bot's own chat never is ([permissions](../architecture/permissions.md#who-talks-to-whom)). The question is
   a message of the conversation, at the level its turn carried (`ask_chat::say`), and its
   [capsule](conversations.md#capsule) is in the bot's chat (**Asked by**, with the app's name for an app's thread) and in
-  the thread (**Asked**); it reads failed when it closed unanswered, a host restart included. When the side
-  session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never runs, the
-  question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked` and
-  `chat_answered`. The answers and the report all go into the conversation: once the thread's task is over and the
-  conversation settles, the bot's chat gets one [conclusion](conversations.md#conclusions), not one a
-  question. A thread the user or an app started has no report there, so its conversation hands the chat no
-  conclusion. A message to a thread waiting on the user's card still queues its words, and its note says they
-  don't answer the card: only the user does.
+  the thread (**Asked**, which the answer joins); it reads failed when it closed unanswered, a host restart included.
+  When the side session's turn on the newest question is stopped (Stop in the conversation), fails, passes or never
+  runs, the question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked`
+  and `chat_answered`. The answers and the report all go into the conversation: once the thread's task is over and the
+  conversation settles, the bot's chat gets one [conclusion](conversations.md#conclusions), not one a question. A
+  thread the user or an app started has no report there, so its conversation hands the chat no conclusion. A message
+  to a thread waiting on the user's card still queues its words, and its note says they don't answer the card: only
+  the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
   A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started
@@ -284,7 +284,8 @@ chat's own queue: nothing here is a second copy of it.
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's
   thread and to answer there (`prompts::in_thread`), also when Send now hands them
-  into the running turn. What a thread may not call it
+  into the running turn. In a thread an outside app started, both that line and the thread's opening name the app
+  instead (`WrittenBy`), and say its words never give the user's permission. What a thread may not call it
   still may not (`add_task`, the `routines`, `team` and `manage` tools), and it still only adds to memory.
 - **While a delegated task is running.** Its one report ends with what the user wrote to the thread since the task's last report
   (`Report.told`): the newest five messages, each cut at 280 characters, in a line that says they are the user's own
@@ -610,10 +611,11 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
-  (`detached_ended`), or the idle stop finding it in no phase (`invalid`); not while the thread waits on a usage
-  limit's reset or a sign-in (`held`). A routine run's turn with nothing to say is its `(pass)`, but one asked
-  for its report and silent fails like any other. The turn that answers ends the task as usual; one that leaves work running instead returns it
-  to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
+  (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
+  (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
+  (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
+  nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers
+  ends the task as usual; one that leaves work running instead returns it to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
   checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
@@ -811,10 +813,8 @@ two tools of these names (the chat's are unchanged):
     `<conclusion from level>`), kept with the task, read at its next step and never stopping its turn. A thread whose
     task ended takes none: the conclusion is dropped (`conclusion_lost` `why: home_ended`), so nothing reopens a task
     for it and nothing loops.
-  - Its transcript still shows the message, for the user only: a row with
-    `data.fromThread = {taskId, title, titleHidden?, app?, overlap?}`, `toTask`, and `data.level` (the sender's level;
-    `data.carried` when narrowed by an incoming message; every client [says whose words it
-    is](#whose-words-a-thread-got)); no status, so no turn takes it. The teller's thread has the request's link row,
+  - **Both transcripts show their conversation's [capsule](conversations.md#capsule)**, never the words: the thread told
+    has a link row, which no turn takes (`conversation::open`), and the teller's the request's, which the answer joins,
     as for `send_message` to `bot:<id>`.
 - Between the two threads of an [overlap notice](#overlap-notice) a conversation is one round at most, by prompt
   alone (no host block): `overlap: "opened"` marks the told thread's message to the earlier one, which hears it may
@@ -1080,6 +1080,11 @@ credited to its bot and made in the thread's session, for the bot's own tasks, a
   change that may not stand (a line taken out) is put back, and the thread's session hears why. A line it added is
   recorded as the bot's.
 - The thread's session knows what it wrote itself; the chat's hears of the change with its next message.
+
+Its `search_history` reads its bot's chat and the thread's own messages as one history, newest first (`own_chats` in
+`chat/memory/tools.rs`), so a thread whose session began again, or was compacted, can look up what it was told and what
+it reported. Another thread's messages stay out: asked to read back from one, it answers `no message <id> in your chat`
+(`memory_tool` `reason: unknown_message`; before 2.65.0 it answered that for the thread's own messages too).
 
 ## Where a thread works
 
@@ -1450,9 +1455,11 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
   again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
   a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
-  `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
-  run keeps the name its owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
-  `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`). The Threads row's long press has
+  `hello.renameThreads`) names the bot's own work, the user's threads and a routine's run, in one line of at most 80
+  characters. A host before 2.63.0 refuses a routine's run and another bot's request (`read_only`), so every client
+  offers it on a routine's run only where the host says `hello.routineRunsTalk` too, and never on a request
+  (`canRename`). Event: `thread_renamed` (`outcome`, `length`, when failed `error`: `empty`, `too_long`,
+  `read_only`, `other`). The Threads row's long press has
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
@@ -1465,9 +1472,9 @@ status reads in two parts, as at the phones' top right: what the thread is (its 
 its group) leads, and what a click reaches (its pull request, the ring, a plan thread's `v8` button) ends it. In the
 window's bar both follow the title at the bar's right; as a tab of a bot's panel the status row spans the tab, its
 state on the left and those buttons on the right. It keeps its thread actions in the Threads row's menu
-(`threadMenuItems`, Rename included where `hello.renameThreads`) and the panel. The terminal adds `Weekly 42% used` (the window named as the apps name it,
+(`threadMenuItems`, Rename included where the phones offer it) and the panel. The terminal adds `Weekly 42% used` (the window named as the apps name it,
 `Session` for the 5-hour one; amber near the limit, coral used up, grey with `(out of date)` after a stale one) and then
-`Context 88% full` to the thread's heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
+`Context 88% full` to the thread's heading, and `R` on the thread page renames it (where the phones offer Rename; an older thread on the
 bot's Details page too, its paged row taking the new name).
 
 ## Stored data from before the rename
@@ -1512,28 +1519,37 @@ asks the user (`seat: false` while it asks), so on it that thread moves to the s
 split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
 `Sections` in the terminal); Return on a group chat's row in the terminal opens the group. Plan threads
 ([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
-apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
+apps. A thread opens over or beside where the user is, never on the Threads page
+([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)). Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
 
 ### Whose words a thread got
 
-A message the user didn't type is a quote in the thread's transcript, with one small line over it, the same words on
-every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swift`, Android core `ThreadTold.kt`, TUI
-`view/thread.rs`):
+What a thread and its bot, two threads, or a thread and another bot say to each other is in their conversation. The chat
+and the thread each show its [capsule](conversations.md#capsule), never the words: what the bot told the thread, the
+brief of a task its own chat handed out included (`exchange::incoming`), and every answer the thread got to its own
+`send_message` (`tell::pass_on`). What the thread's agent reads doesn't change.
+An answer that failed or was cancelled is the capsule's **Failed**; why is in the conversation. One that waits for the
+thread's next step shows as it will once read.
 
-- **Who**: **From thread …** (`fromThread`), **From <app>'s thread …** (`fromThread.app`), **From <app>** (an outside
-  app's own message, `mcp`), **From the chat** (`relay`, the chat's answer to its `send_message` to `coordinator`), **From another bot**
-  (`botReply`, the answer to its `send_message` to `bot:<id>`). Where the host hides the
-  title (`titleHidden`) only the app shows, or **From another thread**. The host's own words (a new brief) have no line.
+A message the user didn't type and that no conversation has is a quote in the thread's transcript, and so is what an
+outside app writes into the thread it started, which [their conversation](conversations.md#an-outside-party-and-a-thread)
+has too. One small line is over it, the same words on every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit
+`ThreadTold.swift`, Android core `ThreadTold.kt`, TUI `view/thread.rs`):
+
+- **Who**: **From thread …** (`fromThread`) and **From <app>'s thread …** (`fromThread.app`), only on what was stored
+  before 2.65.0 (what one thread tells another is their capsule now), **From <app>** (an outside app's own message,
+  `mcp`), **From the chat** (`relay`: what the bot passed on to a task its own chat didn't hand out: one from a group
+  or another conversation, one the user or an app started, a routine's run), **From another bot or thread**
+  (`botReply`: an answer whose conversation was deleted, one stored before 2.65.0, without its question's id, or the
+  host's word that none can come). Where the host hides the title (`titleHidden`) only the app shows, or **From
+  another thread**. The host's own words (a new brief) have no line.
 - **Held to <level> for this turn**, only when the host says the turn was lowered (`held`: `ask`, `auto`); a client never
   works it out from `level`. Where the line doesn't fit, this half goes under it, whole.
 - **Queued**, **Failed to send** or **Not sent — stopped** while the thread hasn't read it. It waits in the transcript,
   not in the user's queue over the composer, and can't be rewound to.
 
 A held turn's cards have no **Always allow**: the host leaves it out, and the clients draw the options it sends.
-
-What a thread and its bot, or two threads, say to each other is in their conversation. The chat and the thread each show
-its [capsule](conversations.md#capsule), never the words.
 
 ## Restart and cleanup
 
@@ -1720,6 +1736,6 @@ known harness's prompt.
 ## Original messages in conversations
 
 For delegated work, the [conversation](conversations.md#capsule) shows the actual instructions, follow-ups,
-reports and replies. The thread links consecutive relays from its coordinator through one capsule. Its own
-user input stays inline. On a completed-task query the answering fork can submit a history-only result.
+reports and replies. The thread links consecutive relays from its coordinator, and the answers to what it asked,
+through one capsule. Its own user input stays inline. On a completed-task query the answering fork can submit a history-only result.
 The original thread never receives that submission, even after an explicit resume.

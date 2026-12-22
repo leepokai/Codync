@@ -16,6 +16,15 @@ const call = (mcpToken: string, name: string, args: unknown) => ({
   mcpToken, name, arguments: args,
 })
 
+/** `app` hands `botId` a thread titled `title` in Bypass, opened in the app: only its own app writes into it. */
+async function launchThread(page: Page, mcpToken: string, botId: string, title: string) {
+  const launch = { botId, message: title, mode: 'bypassPermissions', approval: 'allow' }
+  const { thread } = await api<{ thread: { taskId: string } }>(page, 'agentCall', call(mcpToken, 'thread_launch', launch))
+  await openPage(page, 'Threads')
+  await page.locator(`[data-thread-row="${title}"]`).click()
+  return `thread:${thread.taskId}`
+}
+
 async function app(page: Page, label: string, access: string) {
   return api<{ token: string; client: { id: string } }>(page, 'mcpClientCreate', { label, access, scopes: ['threads', 'allThreads'] })
 }
@@ -42,13 +51,16 @@ test("an outside app's message is a quote that names the app, and says when its 
   const made: string[] = []
   let botId: string | undefined
   try {
-    const [cursor, zed] = [await app(page, `Cursor ${stamp}`, 'ask'), await app(page, `Zed ${stamp}`, 'allow')]
-    made.push(cursor.client.id, zed.client.id)
+    const cursor = await app(page, `Cursor ${stamp}`, 'allow')
+    made.push(cursor.client.id)
     botId = await bypassBot(page, `Sources e2e ${stamp}`)
-    const taskId = await openThread(page, botId, `Fix login ${stamp}`)
+    const to = await launchThread(page, cursor.token, botId, `Fix login ${stamp}`)
+    await expect(page.locator('.transcript')).toContainText('same session')
     const quote = (text: string) => page.locator('.chat-row', { has: page.locator('.work-thread-quote', { hasText: text }) })
 
-    await api(page, 'agentCall', call(cursor.token, 'thread_send', { botId, taskId, message: 'PERMISSION PERM_ALWAYS renamed' }))
+    await api(page, 'agentCall', call(cursor.token, 'send_message', {
+      to, text: 'PERMISSION PERM_ALWAYS renamed', intent: 'resume', accessLimit: 'ask',
+    }))
     const held = quote('PERM_ALWAYS renamed')
     await expect(held).toContainText(`From Cursor ${stamp}`)
     await expect(held).toContainText('Held to Ask for this turn')
@@ -59,8 +71,9 @@ test("an outside app's message is a quote that names the app, and says when its 
     await page.screenshot({ path: test.info().outputPath('held.png') })
     await card.getByRole('button', { name: 'Allow', exact: true }).click()
 
-    await api(page, 'agentCall', call(zed.token, 'thread_send', { botId, taskId, message: 'the changelog is out' }))
-    await expect(quote('the changelog is out')).toContainText(`From Zed ${stamp}`)
+    await expect(page.locator('.transcript')).toContainText('approved')
+    await api(page, 'agentCall', call(cursor.token, 'send_message', { to, text: 'the changelog is out', intent: 'resume' }))
+    await expect(quote('the changelog is out')).toContainText(`From Cursor ${stamp}`)
     await expect(quote('the changelog is out')).not.toContainText('Held to')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
@@ -94,6 +107,11 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     // There the question is the thread's, named by its bot and itself; that leads on to the thread.
     const asker = page.locator('.details-panel .side-chat button.asking-thread', { hasText: `Keep redirect ${stamp}` }).first()
     await expect(asker).toContainText('From thread Keep redirect')
+    // The report too, which came once its work was over.
+    const talk = page.locator('.details-panel .side-chat')
+    await expect(talk.locator('.author-label', { hasText: `From thread Keep redirect ${stamp}` })).toHaveCount(2)
+    await expect(talk).not.toContainText('A deleted bot')
+    await page.screenshot({ path: test.info().outputPath('named.png') })
     await asker.click()
     const incoming = page.getByRole('button', { name: `From ${name} Allow`, exact: true })
     await expect(incoming).toBeVisible()
@@ -129,7 +147,58 @@ test("a thread that asks another bot is named over its question in the bots' con
     await page.locator('.transcript .conversation-capsule', { hasText: 'From' }).click()
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
-    await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()
+    // Its answer came as that conversation's capsule too, not as a quote.
+    await expect(page.locator('.transcript .conversation-capsule', { hasText: reviewer }).last()).toContainText(/From|2 messages with/)
+    await expect(page.locator('.work-thread-quote')).toHaveCount(0)
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("what another thread or bot answers is their conversation's capsule, which opens on the question and the answer", async () => {
+  test.setTimeout(240_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, sibling, reviewer, owner] = [`Fix login ${stamp}`, `Rate limits ${stamp}`, `Reviewer e2e ${stamp}`, `Answers e2e ${stamp}`]
+  const bots: string[] = []
+  try {
+    bots.push(await bypassBot(page, owner), await bypassBot(page, reviewer))
+    const working = async (title: string) => {
+      type Row = { id: string; title: string; status: string; thread: string }
+      const row = async () => (await api<{ bot: { work: Row[] } }>(page, 'updateBot', { id: bots[0] })).bot.work.find((t) => t.title === title)
+      await api(page, 'send', { botId: bots[0], text: `ADD ${title}|HOLD:on` })
+      await expect.poll(async () => (await row())?.status, { timeout: 20_000 }).toBe('working')
+      return (await row())!
+    }
+    const [asked, asking] = [await working(sibling), await working(asker)]
+    await openPage(page, 'Threads')
+    await page.locator(`[data-thread-row="${asker}"]`).click()
+    const ask = (to: string, text: string) => api(page, 'chatCall', { botId: asking.thread, name: 'send_message', arguments: { to, text } })
+    const capsule = (name: string) => page.locator('.transcript .conversation-capsule', { hasText: name })
+    // Each side answers from an agent process of its own, started for the question: 2 s, and past 20 s on a loaded Mac.
+    const answered = (name: string) => expect(capsule(name).last()).toContainText('2 messages with', { timeout: 60_000 })
+
+    await ask(`thread:${asked.id}`, 'what will you change?')
+    await answered(sibling)
+    await ask(`bot:${bots[1]}`, 'is the redirect safe?')
+    await answered(reviewer)
+    // Its own bot's chat, after the capsule its assignment came in.
+    await ask('coordinator', 'which branch?')
+    await answered(owner)
+    await expect(page.locator('.work-thread-quote')).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('answered.png') })
+
+    // The words are there: the question it opens on, and the answer under it, once.
+    const talk = page.locator('.details-panel .side-chat .transcript:visible')
+    for (const [name, question, answer] of [
+      [sibling, 'what will you change?', 'Heard thread: what will you change?'],
+      [owner, 'which branch?', 'Chat: which branch?'],
+    ] as const) {
+      await capsule(name).last().click()
+      await expect(talk.getByText(question, { exact: true })).toBeInViewport()
+      await expect(talk.getByText(answer, { exact: true })).toHaveCount(1)
+    }
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -153,14 +222,15 @@ test("two threads that ended days ago still open what they said to each other", 
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-old'), '')
     await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'done', [asker]: 'done' })
 
-    // Two days on: the bot's work carries the last day's ended threads, the Threads list the older ones too.
-    hostStore((db) => {
+    // Two days on: the bot's work carries the last day's ended threads, the Threads list the older ones too. Again until
+    // it holds: the host may be writing the same row, once the last report is read.
+    const twoDaysOn = () => hostStore((db) => {
       const key = `work.${botId}`
       const tasks = JSON.parse((db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string }).v) as { endedAt: number }[]
       for (const task of tasks) task.endedAt = Date.now() - 2 * 24 * 3_600_000
       db.prepare('UPDATE kv SET v = ? WHERE k = ?').run(JSON.stringify(tasks), key)
     })
-    expect(await work()).toEqual([])
+    await expect.poll(() => { twoDaysOn(); return work() }, { timeout: 20_000 }).toEqual([])
     // The app's on-device copy still has them as work: read the bots from the host again.
     await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('codync-mirror-')).forEach((k) => localStorage.removeItem(k)))
     await page.reload()
@@ -168,7 +238,7 @@ test("two threads that ended days ago still open what they said to each other", 
     await openPage(page, 'Threads')
 
     await page.locator(`[data-thread-row="${asker}"]`).click({ timeout: 15_000 })
-    await page.locator('.conversation-capsule', { hasText: asked }).click({ timeout: 15_000 })
+    await page.locator('.conversation-capsule', { hasText: asked }).first().click({ timeout: 15_000 })
     await expect(page.locator('.details-panel .side-chat .transcript')).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

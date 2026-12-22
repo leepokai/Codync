@@ -45,6 +45,7 @@ it can't decide on is left and said. Exits 1 when a step failed.
 """
 
 import argparse
+import functools
 import json
 import os
 import re
@@ -108,6 +109,7 @@ def git_common_dir(cwd):
     return Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir").stdout.strip())
 
 
+@functools.cache  # Asked while HERE is there: --after-merge run from the merged worktree removes it.
 def main_checkout():
     return git_common_dir(HERE).parent
 

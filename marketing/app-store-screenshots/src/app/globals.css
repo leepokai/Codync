@@ -93,6 +93,12 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
+  /* Tailwind 4's base styles give buttons the arrow cursor; keep the hand. */
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
   [contenteditable]:empty::before {
     content: attr(data-placeholder);
     opacity: 0.4;

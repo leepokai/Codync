@@ -194,8 +194,16 @@ whole package's commit, because a plugin's tool can be built from any file in it
 nothing.
 
 `tools/trust-swift-plugins-xcode-test.py` checks this against the Xcode it runs on, with made-up packages: no plugin
-builds, a new plugin is refused, a reviewed one builds, a changed one is refused. `kit.yml` runs it before the iPhone
-tests. **Unverified** until the first release archive that has it: that Xcode Cloud reads the list as Xcode here and on
+builds, a new plugin is refused, a reviewed one builds, a changed one is refused. The made-up plugin is trusted in a
+scratch home folder only; like any build through `tools/xcodebuild.sh`, the test adds our reviewed list to your own if
+it isn't there yet. `kit.yml` runs it before the iPhone tests.
+
+**In CI, Xcode itself checks on release pull requests into `main`, at night and by hand**, when `kit.yml` and
+`ios-e2e.yml` run. A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
+in a package shows only when Xcode builds it. So build a package bump on a Mac before it merges, and run the Xcode
+test there after a change to `tools/trust-swift-plugins.py`.
+
+**Unverified** until the first release archive that has it: that Xcode Cloud reads the list as Xcode here and on
 GitHub's runners does. If it doesn't, the archive stops at `Validate plug-in` and nothing is submitted.
 
 ## Peer ranges held open

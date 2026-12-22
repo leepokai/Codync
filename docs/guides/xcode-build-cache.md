@@ -9,6 +9,8 @@ cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -
   -destination 'platform=iOS Simulator,id=<sim-id>'
 ```
 
+It also trusts the package plugins we reviewed first; a build that stops at `Validate plug-in` met another one: [package plugins](dependency-updates.md#package-plugins).
+
 ## How it works
 
 - **DerivedData stays per checkout.** `build/dd` holds intermediates, products and SwiftPM checkouts, and only one build may write it at a time, so each worktree keeps its own. A second build beside it waits a few seconds, then fails with `build.db: database is locked`; after a package update it can fail sooner, on a package the first is still fetching (`no versions of 'swift-png' match the requirement`). So a script that needs two runs them one after the other: `tools/install-dev.sh` builds Codync Screen first, then the iPhone app beside the rest of the desktop app.

@@ -5,6 +5,7 @@
 //   kills that shell and leaves the tool call hanging: once for 7.7 hours.
 // - `git commit --no-verify` and `git push --no-verify` skip the hooks' checks CI would fail on anyway.
 // - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
+// - Xcode asks before it runs a package plugin or macro nobody reviewed; nothing turns that off.
 // - CI is waited for by `tools/pr-gate.py --watch`, never polled from the model: each wake re-reads the whole context
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
@@ -16,6 +17,7 @@ const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <po
 const NO_VERIFY_FIX = 'Fix what the hook (pre-commit, pre-push) reports and run it again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks, not skipped.'
 const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
 const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
+const TRUST_FIX = 'Leave it out: a package plugin or macro runs code on this computer, and Xcode runs only the ones we reviewed (tools/swift-plugins.json). When a build stops at "Validate plug-in", read what that plugin runs, then list it there: docs/guides/dependency-updates.md#package-plugins.'
 
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
 const HEREDOC = /^<<-?\s*(['"]?)([A-Za-z_]\w*)\1/
@@ -123,7 +125,14 @@ export const parse = (text) => {
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
 // Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
 // Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'timeout', 'lockf', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
+// What a wrapper takes before the program it runs: `values`, its options followed by a word of their own, and
+// `operands`, its own leading words (`nice -n 10 …`, `timeout -k 5 600 …`, `lockf -t 0 <file> …`).
+const WRAPPER_WORDS = {
+  nice: { values: ['-n', '--adjustment'] },
+  timeout: { values: ['-s', '-k', '--signal', '--kill-after'], operands: 1 },
+  lockf: { values: ['-t'], operands: 1 },
+}
 const SHELLS = new Set(['bash', 'sh', 'zsh'])
 
 /**
@@ -139,8 +148,9 @@ export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
       own[name] = value
     }
     if (!WRAPPERS.has(words[k])) break
-    k++
-    while (words[k]?.startsWith('-')) k++
+    const { values = [], operands = 0 } = WRAPPER_WORDS[words[k++]] ?? {}
+    while (words[k]?.startsWith('-')) k += values.includes(words[k]) ? 2 : 1
+    k += operands
   }
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
   if (k === words.length) Object.assign(vars, own)
@@ -244,26 +254,28 @@ export const strayXcodeBuild = (command) => {
   return null
 }
 
+/** What stops Xcode or SwiftPM from checking, or confining, the code a package runs while it builds. Read by git grep's
+ * -E too (tools/repo-lint.mjs), so no `\w` or `\s`. */
+export const PACKAGE_CHECKS_OFF = 'skipPackagePluginValidation|skipMacroValidation|skipPackageSignatureValidation|IDESkip(PackagePlugin|Macro|PackageSignature)|IDEPackageSupportDisable[A-Za-z]*Sandbox|packageFingerprintPolicy[ =]+warn|swift (build|test|run|package) .*--disable-sandbox'
+const CHECKS_OFF = new RegExp(PACKAGE_CHECKS_OFF)
+/** Why `command` builds with a check on package code turned off, or null. */
+export const skipsPackageChecks = (command) => {
+  for (const { name, args } of programs(command)) {
+    const off = ['xcodebuild', 'xcodebuild.sh', 'defaults', 'swift'].includes(name) && [name, ...args].join(' ').match(CHECKS_OFF)
+    if (off) return `\`${off[0]}\` lets a package run code nobody reviewed.`
+  }
+  return null
+}
+
 const SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
 /** The seconds a `sleep`'s arguments add up to (`30`, `1m`, `0.5h`). */
 const sleepSeconds = (args) => args.reduce((sum, arg) => {
   const m = arg.match(/^(\d+(?:\.\d+)?|\.\d+)([smhd]?)$/)
   return m ? sum + Number(m[1]) * SECONDS[m[2]] : sum
 }, 0)
-// `timeout`'s options that take the next word as their value.
-const TIMEOUT_VALUE_OPTIONS = new Set(['-s', '-k', '--signal', '--kill-after'])
-/** The program a `timeout <duration> <program> …` runs, else the program itself. */
-const unwrapTimeout = (program) => {
-  if (program.name !== 'timeout') return program
-  const { args } = program
-  let k = 0
-  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
-  return k + 1 < args.length ? { ...program, name: basename(args[k + 1]), args: args.slice(k + 2) } : program
-}
-
 /** Why `command` polls CI or waits on time, or null. `background`: the Bash tool's run_in_background. */
 export const pollsCi = (command, { background = false } = {}) => {
-  for (const { name, args, background: own } of programs(command).map(unwrapTimeout)) {
+  for (const { name, args, background: own } of programs(command)) {
     if (name === 'sleep' && !background && !own && sleepSeconds(args) >= 30) {
       return `A foreground \`sleep ${args.join(' ')}\` waits on time and wakes you for nothing new.`
     }
@@ -279,7 +291,7 @@ export const pollsCi = (command, { background = false } = {}) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX]]
+const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX]]
 
 const main = () => {
   let input

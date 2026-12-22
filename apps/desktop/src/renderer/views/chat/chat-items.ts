@@ -10,7 +10,7 @@ export type ChatItem =
   /** Approvals in a row that ended alike, as one line. */
   | { id: string; kind: 'requests'; entry: Entry; entries: Entry[] }
   /** One routine's runs in a row, as one counted line; `entry` is the latest (it has the routine's current name). */
-  | { id: string; kind: 'routineRuns'; entry: Entry; count: number }
+  | { id: string; kind: 'routineRuns'; entry: Entry; entries: Entry[] }
 
 /**
  * The routine whose run this line announces. The failure notices (`retry`; `error` style from hosts before 2.21) and
@@ -49,7 +49,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
     const routine = routineRun(e)
     const previous = out.at(-1)
     if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine) {
-      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, count: previous.kind === 'routineRuns' ? previous.count + 1 : 2 }
+      const runs = previous.kind === 'routineRuns' ? previous.entries : [previous.entry]
+      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, entries: [...runs, e] }
       const before = out.at(-2)
       if (before?.kind === 'separator') out[out.length - 2] = { ...before, date: e.createdAt }
       else if (dateBeforeLine === null || e.createdAt - dateBeforeLine > HOUR) out.splice(-1, 0, { id: `sep-${previous.id}`, kind: 'separator', date: e.createdAt })

@@ -5,15 +5,8 @@ import { usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
 import { isMine, rowIn, useRowArrivals } from './arrivals'
 import type { ChatItem } from './chat-items'
+import { PAGE, rowIndex, startOf } from './chat-pages'
 import { MacChatButton } from './MacChatButton'
-
-const PAGE = 40
-
-/** Where the shown rows start: at the row `first`, or with the newest `PAGE` rows. */
-function startOf(list: ChatItem[], first: string | null) {
-  const found = first ? list.findIndex((i) => i.id === first) : -1
-  return found >= 0 ? found : Math.max(0, list.length - PAGE)
-}
 
 /** The message box floats over the rows: its height is the room they leave under the last one. */
 export function useDockHeight(root: RefObject<HTMLElement | null>, dock: RefObject<HTMLElement | null>) {
@@ -114,7 +107,7 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
       const anchor = list[0]?.id
       if (!(await loadOlder())) filling.current = false
       list = fresh()
-      at = anchor ? Math.max(0, list.findIndex((i) => i.id === anchor)) : 0
+      at = anchor ? Math.max(0, rowIndex(list, anchor)) : 0
     }
     if (at > 0) setFirstShown(list[Math.max(0, at - PAGE)]!.id)
     setLoadingEarlier(false)

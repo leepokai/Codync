@@ -95,6 +95,8 @@ pub struct Target {
     pub result: Option<String>,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
+    /// It ended, and its thread works on a task that followed it there (`add_task`'s `after`): someone else's work.
+    pub followed: bool,
     /// The bot's own work or the user's (`Source::own`), not a routine's run or another bot's request.
     pub own: bool,
 }
@@ -104,12 +106,13 @@ pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
     hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?;
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let task = task.or_else(|| super::archive::task(&hub.store, bot, id))?;
-    Some(target_of(hub, &task))
+    Some(target_of(hub, bot, &task))
 }
 
-/// What `task` is to an app's call.
-fn target_of(hub: &Hub, task: &Task) -> Target {
+/// What `bot`'s `task` is to an app's call.
+fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
     let level = level_of(task);
+    let works = |thread: &str| tasks::thread_works(&hub.store, bot, thread);
     Target {
         title: task.title.clone(),
         status: if tasks::asks_user(hub, task) { Status::NeedsYou } else { task.status },
@@ -119,6 +122,7 @@ fn target_of(hub: &Hub, task: &Task) -> Target {
         result: task.result.clone(),
         started_at: task.started_at,
         ended_at: task.ended_at,
+        followed: task.status.ended() && task.thread.as_deref().is_some_and(works),
         own: task.source.own(),
     }
 }
@@ -156,7 +160,7 @@ pub fn message(
     asked: Option<&Asked>,
     check: impl Fn(&Target) -> Result<()>,
 ) -> Result<Value> {
-    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, task));
+    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, bot, task));
     super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App { by, asked }, looked)
 }
 

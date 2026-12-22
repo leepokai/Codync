@@ -4,7 +4,7 @@
 //! from its side session, as another thread's message is answered: its own work goes on, and nobody but the user and
 //! whoever started it steers or restarts it.
 
-use super::{by, by_task, fits, level_on, room};
+use super::{by, by_task, fits, level_on, not_followed, room};
 use crate::agent::bot::Cmd;
 use crate::chat::send::{FromOutside, ToThread};
 use crate::chat::team::RequestStatus;
@@ -107,6 +107,7 @@ fn to_own(hub: &Arc<Hub>, p: &Principal, sending: &Sending, key: Option<&str>) -
         {
             return Err(cant_hold(*level));
         }
+        not_followed(t)?;
         match (t.status.ended(), sending.resume) {
             (true, false) => {
                 return Err(invalid(

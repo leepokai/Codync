@@ -132,6 +132,9 @@ thread decides who answers:
   `thread_steer`.
 - A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
   as between threads. An ended thread's result is in `thread_read`.
+- An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
+  interrupt or choice from the party that started it until that one ends too: that work is someone else's
+  (`threads::not_followed`).
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
   the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), so it outlives a host restart; a side session's running answer doesn't, as a

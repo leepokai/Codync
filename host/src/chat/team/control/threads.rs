@@ -93,6 +93,18 @@ pub(super) fn may_act(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) 
     within(target.level, level_on(hub, me, cfg, target), "That thread")
 }
 
+/// Refuses what would reach the session of `target` while it works on a task that followed it there: whatever the caller
+/// may do to this thread, that one is another.
+pub(super) fn not_followed(target: &Target) -> Result<()> {
+    if target.followed {
+        return Err(invalid(
+            "that thread has ended, and its session works on another task now: wait until that one ends, act on that one \
+             if thread_list shows it to you, or start a thread of your own with thread_launch",
+        ));
+    }
+    Ok(())
+}
+
 /// The caller's level on the thread `target` of `cfg`: on the bot, and, for a thread another app started, what the row
 /// between the two apps leaves of it.
 fn level_on(hub: &Hub, me: &Caller, cfg: &BotConfig, target: &Target) -> Level {
@@ -237,6 +249,7 @@ pub fn interrupt(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value>
     if !target.own {
         return Err(not_own());
     }
+    not_followed(&target)?;
     let thread = target.thread.context("it hasn't started: nothing runs")?;
     if hub.has_actor(&thread) {
         hub.stop_bot(&thread)?;
@@ -257,6 +270,7 @@ pub async fn pending(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Va
         "read" => Ok(card(named()?)),
         "answer" => {
             may_act(hub, me, &cfg, &target)?;
+            not_followed(&target)?;
             let found = named()?;
             if !crate::chat::decision::is_card(found) {
                 return Err(denied(format!(

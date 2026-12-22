@@ -599,6 +599,51 @@ async fn an_option_that_does_nothing_for_whom_it_is_to_is_refused_not_ignored() 
     assert_eq!(unseen, Code::NotFound);
 }
 
+/// Its thread ended and the bot's next task (`add_task`'s `after`) works on in the same session: that work isn't the
+/// app's to write into, stop or answer for, and once it ended too the app's own thread works again when asked to.
+#[tokio::test]
+async fn an_app_never_reaches_the_work_that_followed_its_own_in_the_same_session() {
+    let hub = hub();
+    hub.store.save_bot(&bot_cfg("b1")).unwrap();
+    put_task(&hub, "b1", "mine", "thread-m", Some(("a", Level::Ask)), json!({}));
+    put_task(&hub, "b1", "next", "thread-m", None, json!({}));
+    let end = |id: &str| {
+        let mut all: Vec<Value> = serde_json::from_str(&hub.store.kv_get("work.b1").unwrap()).unwrap();
+        let task = all.iter_mut().find(|t| t["id"] == id).unwrap();
+        (task["status"], task["endedAt"]) = (json!("done"), json!(5));
+        hub.store.kv_set("work.b1", &json!(all).to_string()).unwrap();
+    };
+    end("mine");
+    let mut session = hub.attach_bot_for_test("thread-m");
+    let mut choice = crate::chat::decision::card(
+        "Which?",
+        &["A".into(), "B".into()],
+        None,
+        crate::chat::decision::Answers::OptionsOrOwnWords,
+    );
+    choice["thread"] = json!({"id": "thread-m"});
+    let card = hub.add_entry(&Lane::main("b1"), EntryKind::Notice, 1, &choice).unwrap().id;
+    let a = app("a", Level::Ask, &[Scope::Threads]);
+    let resume = say("mine", &json!({"intent": "resume"}));
+    let named = json!({"botId": "b1", "taskId": "mine"});
+    let answer = json!({"action": "answer", "requestId": card, "option": "A"});
+    for (tool, args) in [
+        ("send_message", resume.clone()),
+        ("send_message", say("mine", &json!({}))),
+        ("thread_interrupt", named.clone()),
+        ("thread_pending", with(named, answer)),
+    ] {
+        let error = call(&hub, &a, tool, &args).await.expect_err("refused");
+        assert_eq!(code(&error), Code::InvalidRequest, "{tool} {args}");
+        assert!(error.to_string().contains("another task"), "{tool}: {error:#}");
+    }
+    assert!(session.try_recv().is_err(), "nothing reached that session");
+    assert!(hub.store.messages_after(&Lane::main("thread-m"), 0, 5).unwrap().is_empty());
+    end("next");
+    let again = call(&hub, &a, "send_message", &resume).await.unwrap();
+    assert_eq!(again["reopened"], true, "{again}");
+}
+
 /// Another session here started it: one that sees and steers it (both are "a session on this computer") still only asks
 /// it, as each session is a party of its own.
 #[tokio::test]

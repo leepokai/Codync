@@ -398,6 +398,10 @@
   animation: edge-shown linear both;
   animation-timeline: scroll();
 }
+/* What the keyboard or a script scrolls to stops clear of the edges. */
+.scroll-edges {
+  scroll-padding-block: var(--edge-size);
+}
 .scroll-edges::before {
   top: 0;
   margin-bottom: calc(-1 * (var(--edge-size) + var(--edge-gap, 0px)));

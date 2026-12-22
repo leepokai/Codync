@@ -176,3 +176,31 @@ test('What scrolls fades out under the header of every page, light and dark, and
     await browser.close()
   }
 })
+
+test('The arrow keys stop on a result clear of the edge it would fade under', async () => {
+  const { browser, page } = await attach()
+  const cdp = await page.context().newCDPSession(page)
+  await setViewport(cdp, 1280, 480)
+  const stamp = Date.now()
+  const bots: string[] = []
+  try {
+    for (let i = 0; i < 8; i++) bots.push((await workBot(page, `Edge ${i} ${stamp}`)).id)
+    await page.locator('aside.sidebar .sidebar-header-action[aria-label="Search"]').click()
+    const list = page.locator('.palette-list')
+    await expect.poll(() => list.locator('.palette-row').count()).toBeGreaterThanOrEqual(8)
+    await expect.poll(async () => {
+      await page.keyboard.press('ArrowDown')
+      return await list.evaluate((el) => el.scrollTop)
+    }, 'the arrow keys scroll the results').toBeGreaterThan(0)
+    const [row, edge] = await list.evaluate((el) => [
+      el.querySelector('[data-highlighted]')!.getBoundingClientRect().bottom,
+      el.getBoundingClientRect().bottom - Number.parseFloat(getComputedStyle(el, '::after').height),
+    ])
+    expect(row!, 'the picked result is clear of the edge').toBeLessThanOrEqual(edge! + 1)
+    await page.keyboard.press('Escape')
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    await browser.close()
+  }
+})

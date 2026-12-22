@@ -23,9 +23,6 @@ export const OpenExtensions = createContext<((computerId: string, focus?: Extens
 
 /** Opens a bot's chat (a group's too) on the Bots page, from deep in a view (a group chat's row). */
 export const OpenBot = createContext<((ref: BotRef) => void) | null>(null)
-/** Opens a task's thread on the Threads page, from deep in a view (a plan's links, a `Planning · …` notice whose thread
- * the chat's panel can't show). */
-export const OpenThread = createContext<((ref: BotRef, taskId: string) => Promise<boolean>) | null>(null)
 
 /** Opens the Network page, from deep in a view (a bot's Other computers, while this computer is in no network). */
 export const OpenNetwork = createContext<(() => void) | null>(null)

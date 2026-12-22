@@ -11,7 +11,7 @@ import { ThinkingOrb } from '../../components/ThinkingOrb'
 import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { OpenConversation } from './DetailsPanel'
+import { OpenBeside } from './panel-opener'
 import { capsule } from './conversation-state'
 
 /** A conversation in a chat or a thread that is one of its sides (`botId`), from the run of its notices there: who it
@@ -19,7 +19,7 @@ import { capsule } from './conversation-state'
 export function ConversationCapsule({ botId, entries }: { botId: string; entries: Entry[] }) {
   const tr = useTr()
   const store = useStore()
-  const open = useContext(OpenConversation)
+  const beside = useContext(OpenBeside)
   const id = entries.findLast((e) => e.data.conversation)?.data.conversation!.id ?? entries.at(-1)!.data.conclusion?.conversation
   const conversation = id ? store.bots.get(id) : undefined
   const { lead, count, name, app, state, attention, failed, working, level, conclusion } = capsule(entries, conversation)
@@ -30,12 +30,12 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
       <Action
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
         title={tr('Open conversation')}
-        disabled={!conversation}
+        disabled={!conversation || !beside}
         onClick={() => {
           analytics.track({ event: 'conversation_opened', from: 'row', found: !!conversation })
           if (conversation) {
             store.jumpToExchange(conversation.id, entries.find((e) => e.data.conversationAnchor)?.data.conversationAnchor)
-            open(conversation.id)
+            beside?.conversation(conversation.id)
           }
         }}
       >

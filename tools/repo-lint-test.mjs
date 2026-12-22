@@ -182,6 +182,14 @@ try {
     write('apps/maestro/a.yaml', flow)
     check(names().includes('maestro-first-tap') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
   }
+  // The rating window comes up after a few sends on the phone, so a flow that sends keeps it away when it starts the app.
+  const app = (platform, more = '') => `      - launchApp:\n          appId: com.pokai.Codync.${platform}.dev\n${more}`
+  const off = '          arguments:\n            "-reviewInvitationOff": true\n'
+  for (const [flow, flagged] of [[`${app('ios')}- tapOn: "Send"\n`, true], [`- launchApp\n- tapOn: Send # it\n`, true], [`${app('ios')}${app('ios', off)}- tapOn:\n    text: "Send"\n`, true],
+    [`${app('ios', off)}${app('android')}- tapOn: "Send"\n`, false], [`${app('ios')}- tapOn: "Send feedback"\n`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',

@@ -61,6 +61,11 @@ export const CHECKS = [
     message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack.md#flaky-specs).',
   },
   {
+    name: 'maestro-rating-window',
+    run: (src) => maestroRatingWindow(src),
+    message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
+  },
+  {
     name: 'suppress-reason',
     run: (src) => suppressWithoutReason(src),
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',
@@ -345,11 +350,16 @@ const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event list
 /** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
 const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 
+/** The lines under the flow command that starts on line `i`, whose name stands at `column`. */
+const under = (lines, i, column) => {
+  const end = lines.findIndex((line, j) => j > i && line.trim() && line.length - line.trimStart().length <= column)
+  return lines.slice(i + 1, end < 0 ? undefined : end)
+}
+
 /** An `extendedWaitUntil` that waits for something to show (`visible:`) for less than `MAESTRO_MIN_WAIT_MS` after the
  * waits right before it, not `optional`, with no `wait-ok:` reason in its block or on the line above. */
 const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
   const lines = src.read(file).split('\n')
-  const indent = (line) => line.length - line.trimStart().length
   // How long the waits since the last action may have taken.
   let waited = 0
   return lines.flatMap((line, i) => {
@@ -357,12 +367,7 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
     if (command && !MAESTRO_LOOKS.includes(command)) waited = 0
     const start = line.match(/^(\s*)(-\s+)?extendedWaitUntil:\s*(#.*)?$/)
     if (!start) return []
-    const column = start[1].length + (start[2]?.length ?? 0)
-    const block = []
-    for (const next of lines.slice(i + 1)) {
-      if (next.trim() && indent(next) <= column) break
-      block.push(next)
-    }
+    const block = under(lines, i, start[1].length + (start[2]?.length ?? 0))
     const timeout = Number(block.map((b) => b.match(/^\s*timeout:\s*(\d+)/)).find(Boolean)?.[1])
     const own = timeout - waited
     waited = Math.max(waited, timeout || 0)
@@ -383,6 +388,18 @@ const maestroFirstTaps = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((
     if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
     started = false
     return /^\s*-\s+tapOn:.*\$\{/.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
+  })
+})
+
+/** A start of the iPhone app that lets the rating window come up, in a flow that sends from the message box. */
+const maestroRatingWindow = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  const lines = src.read(file).split('\n')
+  if (!lines.some((line) => /^\s*(-\s+tapOn|text):\s*["']?Send["']?\s*(#.*)?$/.test(line))) return []
+  return lines.flatMap((line, i) => {
+    const start = line.match(/^(\s*-\s+)launchApp\b/)
+    if (!start) return []
+    const command = [line, ...under(lines, i, start[1].length)]
+    return command.some((l) => /"-reviewInvitation|\.android\./.test(l)) ? [] : [`${file}:${i + 1}:${line.trim()}`]
   })
 })
 

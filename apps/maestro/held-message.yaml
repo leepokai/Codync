@@ -20,6 +20,8 @@ tags:
       - launchApp:
           appId: com.pokai.Codync.ios.dev
           stopApp: false
+          arguments:
+            "-reviewInvitationOff": true
 - runFlow:
     when:
       platform: Android

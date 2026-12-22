@@ -24,6 +24,8 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.ios.dev
+          arguments:
+            "-reviewInvitationOff": true
           permissions:
             microphone: allow
 - runFlow:
@@ -61,6 +63,11 @@ onFlowComplete:
     timeout: 20000
 - assertNotVisible: "Stop dictating"
 - takeScreenshot: dictation-send
-# Back to the phone's own speech.
+# Back to the phone's own speech, once the turn is over: the Call button the box ends with is wider than its Stop, and a
+# tap on the menu beside it, read before it came, started a call (GitHub's Mac, 2026-12-22).
+- extendedWaitUntil:
+    visible: "Call"
+    timeout: 60000
+- waitForAnimationToEnd
 - tapOn: "Dictation engine"
 - tapOn: "On device"

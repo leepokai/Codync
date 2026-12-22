@@ -307,16 +307,25 @@ A sandbox, like every development host on data of its own, starts the agents ins
 
 | Agent | Its own servers on a test host |
 |---|---|
-| Claude Code, Codex, OpenCode, Kilo | none |
-| oh-my-pi | none: over ACP it starts only the ones it is sent |
+| Claude Code, Codex | none |
+| OpenCode, Kilo | none of the ones in their config files; one that OpenCode gets from an organization's config stays |
+| oh-my-pi | none, unless its own `mcp.acpServers` names some: over ACP it starts only the ones it is sent |
 | GitHub Copilot | a plugin's; its built-in and configured ones are left out |
 | Grok | the ones in its own `config.toml`; those it takes from Claude Code's and Cursor's files are left out |
 | Mistral Vibe | the ones in its own `config.toml`; its account's connectors are left out |
 | Cursor, Antigravity, Hermes Agent, pi | all: none has a switch that keeps the ones Codync sends |
 
-The other agents weren't checked, and a bot on a custom command starts whatever that command does: count on those to have all of theirs. So a test that needs a real agent at work takes one of the first two rows, and any other test a [stand-in](#stand-in-agents).
+Of these, only Claude Code, Codex and GitHub Copilot were checked on the real CLI ([how each row was checked](../features/codync-agent.md#the-agents-own-mcp-servers)). The agents not in the table weren't looked at, and a bot on a custom command starts whatever that command does: count on those to have all of theirs. So a test that needs a real agent at work takes Claude Code or Codex, and any other test a [stand-in](#stand-in-agents).
 
-On every agent some things stay the user's, since it runs as them: the command-line tools they are signed in to (`gh`, `gcloud`), their skills, and the files in their home folder. The checks of a sign-in, a model list and usage limits start an agent with its own servers, but they give it nothing to do, so no model runs and nothing calls a server. `CODYNC_USER_MCP_SERVERS=on` keeps an agent's own servers, for a test about them.
+On every agent some things stay the user's, since it runs as them: the command-line tools they are signed in to (`gh`, `gcloud`), their skills, and the files in their home folder. An agent also goes on writing its own files there: a real Codex can note the folder a test works in as trusted in its `config.toml`, and that entry stays when the folder goes.
+
+Some starts leave the agent's own servers on. They give it nothing to do, so no model runs and no tool is called:
+
+- The checks of a sign-in, a model list and usage limits. A chat opened in the desktop app asks for its agent's model list, which the host reads when it has kept none or an old one (10 minutes), from the installed CLI even when the bot runs a command of its own under that agent's name.
+- The *MCP servers* card in Extensions ([the servers a login brings](../features/login-profiles.md#the-mcp-servers-a-login-brings-agentmcp)): it lists what the login has, not what a bot on a test host gets.
+- A new Codex session, once it answers: the host starts the installed Codex to file it in the *Codync* section of the user's own Codex app. A bot on a scripted Codex does this too, and Codex refuses it, having no such session.
+
+`CODYNC_AGENT_CHECKS=off npm run dev -- --cdp` stops all of these but a model list an app asks for. `CODYNC_USER_MCP_SERVERS=on` keeps an agent's own servers, for a test about them.
 
 ### Stand-in agents
 
@@ -330,7 +339,7 @@ The one stand-in so far is `host/tests/fixtures/bin/devin`, for the Devin CLI: a
 
 **Phones.** A phone paired with a `--cdp` sandbox (as `after-code-change` pairs them) sees the stand-in Devin as installed too. The Maestro flow `apps/maestro/login-profiles.yaml` (tag `agents`) gives each phone an agent whose accounts sign in in a terminal: the iPhone the first in the host's list, which is a real agent on the computer (Claude Code when it is installed), and Android the last, which in such a sandbox is the stand-in Devin. The flow adds its login profiles through the host API and never opens a sign-in, so neither half signs an account in; the iPhone's half still runs on the real agent's CLI.
 
-**No real agent downloads.** A `--cdp` sandbox's host refuses every real agent's registry build (Download, npm or uvx) and install script (`CODYNC_REFUSE_REAL_AGENTS`, set by `dev.mjs` to `refused-real-agents.log` in the sandbox folder; `host/crates/agent/src/real_agents.rs`): a build counts as not on the computer, and starting one fails with an error naming the agent and is noted in that file. The host waits for the append to finish before returning the refusal so the reporter can read it immediately. A log error warns and still blocks the install. The run's reporter (`e2e/real-agent-guard.ts`) then fails the whole run, naming each spec and agent (`e2e/thread-settings.spec.ts:8 › …: kimi-code registry build`), even when the spec itself passed. A spec that needs an agent Codync knows by name (Kimi Code's sign-in card, a Factory Droid fallback) gives its bot a scripted agent's command (`fixtureCommand`) or a stand-in: a bot with its own command runs that, and a new bot's sign-in check never starts the agent's CLI or downloads its build ([agent sign-in](../features/connector-credentials.md)). CI's sandboxes refuse too; the [upstream agents](#upstream-agents) check starts its own hosts, without the variable, and installs what it runs. Agents already installed on the computer (found on its `PATH`) are not refused: a spec on a catalog agent with no command of its own may still read the computer's Claude Code or Gemini CLI, so give it a command unless it means to.
+**No real agent downloads.** A `--cdp` sandbox's host refuses every real agent's registry build (Download, npm or uvx) and install script (`CODYNC_REFUSE_REAL_AGENTS`, set by `dev.mjs` to `refused-real-agents.log` in the sandbox folder; `host/crates/agent/src/real_agents.rs`): a build counts as not on the computer, and starting one fails with an error naming the agent and is noted in that file. The host waits for the append to finish before returning the refusal so the reporter can read it immediately. A log error warns and still blocks the install. The run's reporter (`e2e/real-agent-guard.ts`) then fails the whole run, naming each spec and agent (`e2e/thread-settings.spec.ts:8 › …: kimi-code registry build`), even when the spec itself passed. A spec that needs an agent Codync knows by name (Kimi Code's sign-in card, a Factory Droid fallback) gives its bot a scripted agent's command (`fixtureCommand`) or a stand-in: a bot with its own command runs that, and a new bot's sign-in check never starts the agent's CLI or downloads its build ([agent sign-in](../features/connector-credentials.md)). CI's sandboxes refuse too; the [upstream agents](#upstream-agents) check starts its own hosts, without the variable, and installs what it runs. Agents already installed on the computer (found on its `PATH`) are not refused: a bot on a catalog agent with no command of its own runs on the computer's Claude Code or Gemini CLI, so give it a command unless the spec means to. Its chat still has the installed CLI read the model list ([what a real agent on a test host reaches](#what-a-real-agent-on-a-test-host-reaches)).
 
 **Not on a stand-in.** `e2e/usage-logins.spec.ts` (the limits per login) runs the computer's real Claude Code, and skips itself without it: the host reads the default login's limits with `claude -p /usage`, and runs the CLI's own checks on an empty throwaway login profile, which the spec marks signed in through the host's store. It never opens a sign-in.
 

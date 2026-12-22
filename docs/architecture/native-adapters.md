@@ -32,7 +32,7 @@ The host's side: `codync-host agent-native` (`host/src/main.rs`) runs `codync_ag
 | ACP | Claude Code | Codex |
 |---|---|---|
 | `initialize` | `agentInfo.name` `codync-claude`, `_meta.claudeCode` (so the host's `Adapter::Claude`), `_meta.steering`, fork, `_meta.jetbrains.air` `asyncTasks` only when the client's `initialize` asked for it; `_auth/status_update` from `claude auth status --json` | `codync-codex` (`Adapter::Codex`), `_meta.steering`, fork and delete; `_auth/status_update` from `codex login status` |
-| `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`; no approval preset: the thread opens in the one Codex's own config gives it, read back from the answer's `approvalPolicy`, `approvalsReviewer` and `sandbox`, `custom` when none matches) |
+| `session/new` | a process with `--session-id <uuid>` | `thread/start` (`CODEX_CONFIG` and the MCP servers as `config`, the servers inside its `mcp_servers` table when it has one; no approval preset: the thread opens in the one Codex's own config gives it, read back from the answer's `approvalPolicy`, `approvalsReviewer` and `sandbox`, `custom` when none matches) |
 | `session/load` | the process again with `--resume`, then the transcript (`~/.claude/projects/…/<id>.jsonl`) replayed as updates | `thread/resume` with its turns, replayed as updates |
 | `session/resume`, `session/close` | the process again with `--resume`, no replay; close ends the process | the same over `thread/resume`; close ends the process |
 | `session/fork`, `session/delete` | a process with `--resume <source> --fork-session --session-id <uuid>`; — | `thread/fork`; `thread/archive` |

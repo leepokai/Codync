@@ -464,13 +464,16 @@ switch:
 |---|---|---|
 | Claude Code | `--strict-mcp-config` through the session's options (`claude_options_off`) | none |
 | Codex | `features.apps`, `features.plugins` and each configured server, in `CODEX_CONFIG` | none |
-| OpenCode, Kilo | each configured server, in the inline config | none |
+| OpenCode, Kilo | each configured server, in the inline config | one OpenCode gets from an organization's remote or managed config |
 | Copilot | `--disable-builtin-mcps`, `--disable-mcp-server` for each | a plugin's |
 | Grok, Mistral Vibe | variables | the ones in their own `config.toml` |
-| oh-my-pi | nothing to do: over ACP it starts none of its own | none |
+| oh-my-pi | nothing to do: over ACP it starts none of its own | the ones its own `mcp.acpServers` names |
 | Cursor, Antigravity, Hermes Agent, pi | no switch that keeps the app's | all |
 
-The other agents weren't checked. Codync's use: [a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches)
+Checked on the real CLI (macOS, December 2026) by the servers each session lists: Claude Code 2.1.354, Codex 0.167.0 and
+Copilot 1.0.129. The other rows rest on each agent's documentation: OpenCode's, Grok's and Mistral Vibe's launches were
+checked on scripted stand-ins only, Kilo's inline config in a unit test only. The agents not in the table weren't looked
+at. Codync's use: [a test's host](../guides/test-stack.md#what-a-real-agent-on-a-test-host-reaches)
 (`agent/own_servers.rs` in the host).
 
 ## Accounts
@@ -566,12 +569,15 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 - **One install of a kind at a time**: a large archive download holds up another archive agent's first start, and a
   long npm install another npm agent's (`registry.rs`).
 - **Codex profiles' MCP servers aren't read**: a server under `[profiles.<name>.mcp_servers]` that clashes isn't
-  renamed (`mcp_names.rs`).
+  renamed (`mcp_names.rs`), nor is one there turned off with [Codex's own](#the-agents-own-mcp-servers).
 - **Registry-only agents** have no install command, sign-in command, sign-in check, accounts or usage reader: Codync
   installs their build and the user signs in.
 - **A package changed under the same version** (the registry's entry names another package, its version unchanged) is
   installed again into the same folder, which an agent started from it may still be running from.
 - **Own memory** can be turned off for five agents only; Gemini CLI and Hermes Agent share one that can't be.
+- **Own MCP servers** all stay on in Cursor, Antigravity, Hermes Agent and pi, and some in Copilot, Grok and Mistral
+  Vibe. Where they go by name (Codex, Copilot, OpenCode, Kilo), one set in a file `own_servers::configured` doesn't
+  read stays on.
 - **A Python agent and a CIDR bypass**: a system bypass entry that is a range is passed on in `no_proxy`, which
   Python matches by name only, so such an agent sends that address to the proxy.
 - **No shim on Windows**: a restart there resumes the turn the old way.
@@ -583,7 +589,8 @@ The protocol, what the host leaves running and how the next host takes a turn ov
 - In the host: `agent/mod.rs` (`init_runtime`), `agent/bot/launch.rs` (candidates, the handshake, shims),
   `agent/bot/updates.rs` (events), `agent/bot/modes.rs`, `agent/bot/session.rs` (MCP names, pi),
   `agent/bot/adopt.rs` (attach), `agent/auth.rs` and `agent/auth/` (sign-in, models), `agent/login_profiles/`
-  (accounts), `agent/own_memory.rs`, `usage/` (which agents are read; `usage/reading.rs` is its `usage::App`).
+  (accounts), `agent/own_memory.rs`, `agent/own_servers.rs`, `usage/` (which agents are read; `usage/reading.rs` is its
+  `usage::App`).
 - `cargo test -p codync-agent --features usage` in `host/` runs the crate's tests against fake agents
   (`tests/fixtures/`: Python scripts that answer as an agent, and captures of an ACP agent reporting its
   background work; `src/native/fixtures/`: lines Claude Code and Codex wrote in their own protocols). No test compiles the README's examples: check them by hand after changing one (`rustdoc

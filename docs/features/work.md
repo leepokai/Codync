@@ -611,10 +611,11 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
-  (`detached_ended`), or the idle stop finding it in no phase (`invalid`); not while the thread waits on a usage
-  limit's reset or a sign-in (`held`). A routine run's turn with nothing to say is its `(pass)`, but one asked
-  for its report and silent fails like any other. The turn that answers ends the task as usual; one that leaves work running instead returns it
-  to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
+  (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
+  (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
+  (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
+  nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers
+  ends the task as usual; one that leaves work running instead returns it to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
   checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
@@ -1079,6 +1080,11 @@ credited to its bot and made in the thread's session, for the bot's own tasks, a
   change that may not stand (a line taken out) is put back, and the thread's session hears why. A line it added is
   recorded as the bot's.
 - The thread's session knows what it wrote itself; the chat's hears of the change with its next message.
+
+Its `search_history` reads its bot's chat and the thread's own messages as one history, newest first (`own_chats` in
+`chat/memory/tools.rs`), so a thread whose session began again, or was compacted, can look up what it was told and what
+it reported. Another thread's messages stay out: asked to read back from one, it answers `no message <id> in your chat`
+(`memory_tool` `reason: unknown_message`; before 2.65.0 it answered that for the thread's own messages too).
 
 ## Where a thread works
 

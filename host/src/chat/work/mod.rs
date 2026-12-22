@@ -763,9 +763,9 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
 
 /// Thread `cfg`'s task still works, but nothing of it runs or waits any more (`why`): the host asks it for its report
 /// once ([`phase::Phase::Settling`]); its task fails if none comes by [`phase::SETTLE_DEADLINE_MS`]. Once only: a
-/// thread asked already isn't asked again.
-pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return };
+/// thread asked already isn't asked again. Whether it was asked now.
+pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
         let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };
@@ -776,9 +776,16 @@ pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
         Ok(true)
     });
     match asked {
-        Ok(true) => settled_event(hub, cfg, why, "asked"),
-        Ok(false) => {}
-        Err(error) => host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id),
+        Ok(asked) => {
+            if asked {
+                settled_event(hub, cfg, why, "asked");
+            }
+            asked
+        }
+        Err(error) => {
+            host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
+            false
+        }
     }
 }
 

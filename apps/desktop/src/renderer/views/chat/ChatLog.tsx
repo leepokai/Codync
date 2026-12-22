@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Spinner } from '../../components/Controls'
 import { usePresence } from '../../components/Overlay'
@@ -180,9 +181,9 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
       >
         <div className="transcript-content">
           {more ? (
-            <button className="load-earlier" disabled={loadingEarlier} onClick={() => void showEarlier()}>
+            <Action className="load-earlier" disabled={loadingEarlier} onClick={() => void showEarlier()}>
               {loadingEarlier ? <Spinner size={14} /> : tr('Load earlier messages')}
-            </button>
+            </Action>
           ) : null}
           {items.length === 0 && intro ? <div className="transcript-intro">{intro}</div> : null}
           {items.map((item) => (

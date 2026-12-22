@@ -55,9 +55,13 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
         put(buf, x, r.y, room, &truncate(&format!("group · {}", names.join(", ")), usize::from(room)), t.secondary);
     } else if !narrow {
-        let mode = match b.mode.as_deref() {
+        let (agent_id, profile) = b
+            .agent_step
+            .as_deref()
+            .map_or((b.backend.as_str(), b.login_profile.as_deref()), |agent| (agent, b.step_login_profile.as_deref()));
+        let mode = match b.running_mode.as_deref().or(b.mode.as_deref()) {
             None => "ask",
-            Some(id) => app.mode_name(&b.backend, b.login_profile.as_deref(), id),
+            Some(id) => app.mode_name(agent_id, profile, id),
         };
         let fast = match (b.fast_mode, b.fast_refusal().is_some()) {
             (true, true) => " · ⚡ refused",

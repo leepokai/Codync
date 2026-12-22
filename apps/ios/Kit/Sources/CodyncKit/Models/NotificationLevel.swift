@@ -32,13 +32,4 @@ public enum NotificationLevel: String, Codable, CaseIterable, Sendable {
         case .needed: "Only questions, approvals and errors"
         }
     }
-
-    /// The sentence under a computer's row.
-    public var summary: String {
-        switch self {
-        case .off, .all: detail
-        case .important: "Results you're waiting for and what needs you make a sound. The rest arrives silently."
-        case .needed: "Only questions, approvals and errors make a sound. The rest arrives silently."
-        }
-    }
 }

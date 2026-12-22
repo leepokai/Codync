@@ -1,3 +1,4 @@
+import { Action } from './Primitives'
 import { Menu as BaseMenu } from '@base-ui/react/menu'
 import { Popover as BasePopover } from '@base-ui/react/popover'
 import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
@@ -52,7 +53,7 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
       {pick.emoji.map((emoji) => {
         const chosen = pick.chosen.includes(emoji)
         return (
-          <button
+          <Action
             key={emoji}
             className={`reaction-button ${chosen ? 'chosen' : ''}`}
             style={{ width: size, height: size, borderRadius: size * 0.28 }}
@@ -64,7 +65,7 @@ export function ReactionStrip({ pick, dismiss, size = 26 }: { pick: ReactionPick
             }}
           >
             <Text size={14}>{emoji}</Text>
-          </button>
+          </Action>
         )
       })}
     </HStack>

@@ -24,7 +24,7 @@ if (typeof CLEANUP !== 'undefined') {
   // Each phone's shard makes its own pair on the one host.
   const run = Math.random().toString(36).slice(2, 6)
   const make = (name) => api('createBot', {
-    name, backend: 'custom', command: `python3 -X utf8 -u '${TEAM_AGENT}'`, connectors: [], skills: [], notify: false,
+    name, backend: 'custom', command: `python3 -X utf8 -u '${TEAM_AGENT}' --report`, connectors: [], skills: [], notify: false,
   }).bot
   const sender = make(`Asker ${run}`)
   const receiver = make(`Answerer ${run}`)

@@ -63,6 +63,7 @@ nothing (its report says `bypassed`), as Claude Code doesn't.
 """
 
 import hashlib
+import xml.etree.ElementTree as ET
 import json
 import os
 import pathlib
@@ -224,7 +225,7 @@ def elsewhere(kind, text):
     if "ASK" in text:
         notes.append(ask())
     if "SEND" in text:
-        notes.append(said(chat_tool("send_message", {"text": "hi"}), "Sent: ")[:70])
+        notes.append(said(chat_tool("send_message", {"to": "user", "text": "hi"}), "Sent: ")[:70])
     if "NEST" in text:
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
     routine = re.search(r"save_progress with id (\S+)", text)
@@ -245,13 +246,13 @@ def ask_bot(words):
     bot = re.search(r"BOTQ:(\S+) ([^;]+);", words)
     if not bot:
         return []
-    result = server_tool("team", "message_bot", {"botId": bot.group(1), "message": bot.group(2)})
+    result = chat_tool("send_message", {"to": "bot:" + bot.group(1), "text": bot.group(2)})
     log("message_bot.jsonl", result)
     return [said(result, "Asked bot: ")[:200]]
 
 
 def tell_sibling(thread, words):
-    result = chat_tool("tell_thread", {"thread": thread, "text": words})
+    result = chat_tool("send_message", {"to": "thread:" + thread, "text": words})
     log("peer.jsonl", result)
     return said(result, "Sent: ")[:200 if result.get("isError") else 60]
 
@@ -270,6 +271,9 @@ def heard_sibling(text):
     """A turn on another thread's message."""
     words = first(text, "thread_message").lines()[-1]
     hold(words)
+    if words.startswith("status please"):
+        chat_tool("report_conclusion", {"text": "Query history B"})
+        return "Heard thread: " + words
     return "Heard thread: " + words
 
 
@@ -284,7 +288,7 @@ def work(text, session):
     if note(text, "cut_in") is not None:
         notes.append("again")
     for asked in re.findall(r"CHATQ:([^;]+);", brief):
-        result = chat_tool("ask_chat", {"question": asked})
+        result = chat_tool("send_message", {"to":"coordinator", "text": asked})
         log("ask_chat.jsonl", result)
         notes.append(said(result, "Chat said: ")[:120])
     notes.extend(ask_sibling(brief))
@@ -517,11 +521,14 @@ def thread(text, session):
     notes = ["picked up" if "in a session that can't be picked up" in text else "same session"]
     if any("NEST" in word for word in words):
         notes.append(said(chat_tool("add_task", {"title": "Inner", "brief": "x"}), "Nested: ")[:60])
+    if "LOCAL_BUBBLE" in joined_words:
+        result = chat_tool("send_message", {"to": "user", "text": "Only here"})
+        assert not result.get("isError"), result
     notes.extend(ask_bot(joined_words))
     notes.extend(ask_sibling(joined_words))
     asked = re.search(r"CHATQ:([^;]+);", joined_words)
     if asked:
-        notes.append(said(chat_tool("ask_chat", {"question": asked.group(1)}), "Chat said: ")[:120])
+        notes.append(said(chat_tool("send_message", {"to":"coordinator", "text": asked.group(1)}), "Chat said: ")[:120])
     relayed = first(text, "passed_on")
     if relayed:
         notes.append("Heard " + relayed.lines()[0])
@@ -639,6 +646,11 @@ def answer(text, session):
         return relayed(text)
     if has(text, "thread_message"):
         return heard_sibling(text)
+    if has(text, "bot_reply") and "Heard thread: status please" in text:
+        return "Fork answered once"
+    if has(text, "bot_reply") and "AWAIT:sideanswer" in text:
+        hold(text, "AWAIT")
+        return "Heard bot: sideanswer"
     if has(text, "bot_reply") and note(text, "bot_replies") is None:
         # `AWAIT:<name>` in the answer: the turn on it works until released.
         hold(text, "AWAIT")
@@ -681,7 +693,7 @@ def answer(text, session):
         return added
     if name == "MESSAGE":
         target, request = rest.split("|", 1)
-        return said(server_tool("team", "message_bot", {"botId": target, "message": request}), "Messaged: ")[:60]
+        return said(chat_tool("send_message", {"to": "bot:" + target, "text": request}), "Messaged: ")[:60]
     if name == "STEER":
         how, title, *more = rest.split("|")
         arguments = {"task": task_id(title), "how": how}
@@ -692,8 +704,12 @@ def answer(text, session):
         return said(chat_tool("steer_task", arguments), "Steered: ")
     if name == "TELL":
         title, words, *flags = rest.split("|")
-        arguments = {"thread": task_id(title), "text": words, "now": "now" in flags}
-        return said(chat_tool("tell_thread", arguments), "Told: ")
+        arguments = {"to": "thread:" + task_id(title), "text": words}
+        if "resume" in flags:
+            arguments["intent"] = "resume"
+        if "now" in flags:
+            arguments["now"] = True
+        return said(chat_tool("send_message", arguments), "Told: ")
     if name == "RECALL":
         found = json.loads(chat_tool("recall_task", {"query": rest})["content"][0]["text"])["tasks"]
         if not found:
@@ -712,6 +728,10 @@ def prompt(request):
         running -= 1
 
 
+# The scripted side summarizes all its replies in the exchange, as an agent with session history would.
+exchange_replies = {}
+
+
 def respond(request):
     session = request["params"]["sessionId"]
     text = check(request["params"]["prompt"][0]["text"])
@@ -720,6 +740,14 @@ def respond(request):
         send({"id": request["id"], "error": SIGNED_OUT})
         return
     reply = answer(text, session)
+    # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
+    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
+    if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
+        # A second task can finish in the same exchange before the first report settles.
+        # The next fork gets its own session and thus starts with no previous submissions.
+        replies = exchange_replies.setdefault(session, [])
+        replies.append(reply)
+        chat_tool("report_conclusion", {"text": "\n\n".join(replies), "topic": "Review"})
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return

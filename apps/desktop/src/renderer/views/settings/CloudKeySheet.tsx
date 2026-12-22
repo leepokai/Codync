@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, Disclosure, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -73,9 +74,9 @@ function SetupSteps({ provider }: { provider: CloudProvider }) {
         </VStack>
       ) : null}
       <HStack>
-        <button className="settings-link" onClick={() => window.codync.app.openExternal(provider.setup.page)}>
+        <Action className="settings-link" onClick={() => window.codync.app.openExternal(provider.setup.page)}>
           <Text size="footnote">{fill(tr('Open {provider}'), { provider: provider.name })}</Text>
-        </button>
+        </Action>
         <Spacer />
       </HStack>
     </CardSection>
@@ -135,7 +136,7 @@ function KeyEntry({ provider, model, cancel, saved }: { provider: CloudProvider;
   }
   return (
     <HStack gap={8} className="settings-row">
-      <input
+      <TextInput
         type="password"
         autoFocus
         aria-label={fill(tr('{provider} API key'), { provider: provider.name })}
@@ -148,9 +149,9 @@ function KeyEntry({ provider, model, cancel, saved }: { provider: CloudProvider;
         onKeyDown={(e) => e.key === 'Enter' && void save()}
       />
       {cancel ? (
-        <button className="settings-quiet-button" onClick={() => { setKey(''); cancel() }}>
+        <Action className="settings-quiet-button" onClick={() => { setKey(''); cancel() }}>
           {tr('Cancel')}
-        </button>
+        </Action>
       ) : null}
       {model.busy === `saveKey:${provider.provider}` ? <Spinner /> : <Button onClick={() => void save()} disabled={!key.trim() || model.busy !== null}>Save</Button>}
     </HStack>
@@ -163,9 +164,9 @@ function OfferRow({ provider, offer, model }: { provider: string; offer: CloudPr
   return (
     <HStack gap={8} className="settings-row">
       <Text size="footnote" tone="secondary" grow>{tr(offer.detail)}</Text>
-      <button className="settings-link" onClick={() => model.openOffer(provider, offer.url)}>
+      <Action className="settings-link" onClick={() => model.openOffer(provider, offer.url)}>
         <Text size="footnote">{tr(offer.label)}</Text>
-      </button>
+      </Action>
     </HStack>
   )
 }

@@ -81,12 +81,12 @@ private func message(_ id: String, kind: String, final: Bool? = nil, text: Strin
 @MainActor @Test func aMessagesTextOffersSelectTextRightAfterCopy() {
     let answer = message("a", kind: "agent", final: true)
     let reactions = ReactionPick(emoji: [], chosen: []) { _ in }
-    let menu = MessageMenu.of(answer, reactions: reactions, reply: {}, selectText: {}, more: [MenuItem("Show what it did") {}])
+    let menu = MessageMenu.of(answer, reactions: reactions, reply: {}, selectText: {})
     // A voice note's Download follows Select Text, as on Android.
-    #expect(menu.textItems(more: [MenuItem("Download") {}]).map(\.title) == ["Copy", "Select Text", "Download", "Reply", "Show what it did"])
+    #expect(menu.textItems(more: [MenuItem("Download") {}]).map(\.title) == ["Copy", "Select Text", "Download", "Reply"])
     // A picture's or a file's menu has none, nor the viewer's.
-    #expect(menu.items(copy: [MenuItem("Copy image") {}]).map(\.title) == ["Copy image", "Reply", "Show what it did"])
-    #expect(menu.inViewer(reactions: reactions) {}.textItems().map(\.title) == ["Copy", "Reply", "Show what it did"])
+    #expect(menu.items(copy: [MenuItem("Copy image") {}]).map(\.title) == ["Copy image", "Reply"])
+    #expect(menu.inViewer(reactions: reactions) {}.textItems().map(\.title) == ["Copy", "Reply"])
 }
 
 @Test func selectTextGoesWhereReplyDoesOnAMessageWithTextOfItsOwn() {

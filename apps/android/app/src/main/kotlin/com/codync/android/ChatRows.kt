@@ -1,5 +1,6 @@
 package com.codync.android
 
+import com.codync.android.core.switchNote
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -39,6 +40,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -146,27 +148,41 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         color = Palette.tertiary, textAlign = TextAlign.Center)
 }
 
-/** One chat-visible entry, with what can be done to it. `openTrace` shows its turn's steps (null: none, in a thread's chat). `reply` quotes it in the composer, and `selectText` opens its text
+/** One chat-visible entry, with what can be done to it. `reply` quotes it in the composer, and `selectText` opens its text
  *  to reply to a part of it (null where the computer's host takes no part); `openSettings` opens a bot's settings; `openArtifact` opens an artifact card's artifact. */
 @Composable internal fun ChatRow(entry: Entry, groupStart: Boolean, chat: Bot?, state: AppState, store: AppStore,
-    openTrace: (() -> Unit)?, reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
+    reply: (() -> Unit)?, selectText: (() -> Unit)?, connect: ConnectionRequestActions, openSettings: ((Bot) -> Unit)?,
     openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)? = null, rewind: (() -> Unit)? = null,
     openGroupTask: ((GroupTask) -> Unit)? = null, openAsker: ((String, String) -> Unit)? = null) {
     val group = chat?.kind == "group"
     when (entry.kind) {
         "user" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (chat?.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
             UserBubble(entry, state, store, reply, selectText, openQuote, rewind)
             ReactionsRow(entry, state, store)
+            RoundReports(entry)
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group && groupStart) entry.data.text("author").let { author ->
                 // The other side of a conversation may not be a bot of this computer.
-                AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, openAsker)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f, fill = false)) {
+                        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, openAsker)
+                    }
+                    if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
+                }
             }
-            AgentBubble(entry, state, store, openTrace, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
+            val foldable = entry.data["foldable"] == JsonPrimitive(true)
+            var expanded by remember(entry.id) { mutableStateOf(false) }
+            Box(if (foldable && !expanded) Modifier.heightIn(max = 144.dp).clipToBounds() else Modifier) {
+                AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
+            }
+            if (foldable) Text(if (expanded) tr("Show less") else tr("Show more"),
+                Modifier.plainButton { expanded = !expanded }.padding(vertical = 6.dp), style = Type.footnote, color = Palette.accent)
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
+            RoundReports(entry)
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, openAsker = openAsker)
@@ -183,8 +199,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             SessionDivider(entry.text)
         } else if (entry.data["agentSwitch"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             val change = entry.data["agentSwitch"] as JsonObject
-            // A switch the user made is a divider of its own.
-            if (change["manual"]?.jsonPrimitive?.booleanOrNull == true) UserSwitchRow(change, state)
+            val note = change.switchNote(translator(), RelativeTime::clock)
+            if (change["manual"]?.jsonPrimitive?.booleanOrNull == true || note != null) SwitchDivider(change, state, note)
             else AgentSwitchLine(tr(entry.text), change.text("carried"))
         } else if (entry.data["handoff"] is JsonObject) Box(Modifier.padding(top = 10.dp)) {
             // A fresh conversation starts at the left, as on the iPhone.
@@ -227,6 +243,24 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
     }
 }
 
+@Composable private fun RoundReports(entry: Entry) {
+    (entry.data["reports"] as? JsonArray)?.forEach { item ->
+        val report = item as? JsonObject ?: return@forEach
+        val target = report.text("to") ?: return@forEach
+        val body = report.text("text") ?: return@forEach
+        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).background(Palette.field, RoundedRectangle(18.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Symbol("checkmark.circle", size = 16.dp, tint = Palette.text)
+                Text(if (report.text("delivery") == "history") "${tr("Conclusion")} · $target · ${tr("History only")}" else "${tr("Conclusion")} → $target", Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = Palette.text)
+                ConversationLevel.of(report.text("level"))?.let { ConversationLevelMark(it) }
+            }
+            if (body.trim() == entry.text.trim()) Text("↑ ${tr("Same as the message above")}", style = Type.footnote, color = Palette.secondary)
+            else SelectionContainer { Text(body, style = Type.body, color = Palette.text) }
+        }
+    }
+}
+
 internal val Entry.reactions: List<String> get() = (data["reactions"] as? JsonArray)?.map { it.jsonPrimitive.content }.orEmpty()
 
 internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.jsonArray?.map { WireJson.decodeFromJsonElement<Attachment>(it) }.orEmpty()
@@ -236,7 +270,7 @@ internal val Entry.attachments: List<Attachment> get() = data["attachments"]?.js
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     val attachments = entry.attachments
-    val menu = MessageMenu.of(entry, store, reply, trace = null, selectText, rewind)
+    val menu = MessageMenu.of(entry, store, reply, selectText, rewind)
     Column(Modifier.fillMaxWidth().padding(start = 56.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (attachments.isNotEmpty()) AttachmentList(attachments, entry.botId, menu, state, store)
         val quote = entry.replyTo
@@ -360,7 +394,7 @@ private val unresolvedReported = mutableSetOf<String>()
     }
 }
 
-@Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, openTrace: (() -> Unit)?, reply: (() -> Unit)?,
+@Composable private fun AgentBubble(entry: Entry, state: AppState, store: AppStore, reply: (() -> Unit)?,
     selectText: (() -> Unit)?, openArtifact: (OpenArtifact) -> Unit, openQuote: ((String) -> Unit)?, openGroupTask: ((GroupTask) -> Unit)?) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
@@ -368,7 +402,7 @@ private val unresolvedReported = mutableSetOf<String>()
     val artifact = entry.artifact
     val voiceNote = entry.voiceNote
     val groupTask = entry.groupTask
-    val menu = MessageMenu.of(entry, store, reply, openTrace, selectText)
+    val menu = MessageMenu.of(entry, store, reply, selectText)
     val textMenu = { menu.textItems(textCopyItem(context, entry.text)) }
     Column(Modifier.fillMaxWidth().padding(end = 40.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         // The message the bot answers (`reply_to`), above its bubble.
@@ -401,7 +435,7 @@ private val unresolvedReported = mutableSetOf<String>()
                     preview = { GroupTaskMessage(head, summary) }, items = textMenu)) {
                 GroupTaskMessage(head, summary)
             }
-        } else if (entry.text.isNotEmpty()) Box(Modifier.clip(RoundedRectangle(18.dp)).background(Palette.bubbleAgent)
+        } else if (entry.text.isNotEmpty()) Box(Modifier
             .contextActions(reactions = menu.reactions, onClick = { focus.clearFocus() }, preview = { AgentText(entry.text, selectable = true) }, items = textMenu)) {
             AgentText(entry.text, selectable = false)
         }
@@ -457,7 +491,8 @@ private val unresolvedReported = mutableSetOf<String>()
  * text selection takes the same long press.
  */
 @Composable private fun AgentText(text: String, selectable: Boolean) {
-    Box(Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp, vertical = 10.dp)) { MarkdownText(text, selectable) }
+    val inset = if (selectable) Modifier.background(Palette.bubbleAgent).padding(horizontal = 16.dp) else Modifier
+    Box(inset.padding(vertical = 10.dp)) { MarkdownText(text, selectable) }
 }
 
 /** A message's reactions: the user's (tapping one takes it back), then the bots', each emoji with the avatars of the

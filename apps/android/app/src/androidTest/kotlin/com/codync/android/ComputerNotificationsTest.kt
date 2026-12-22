@@ -64,7 +64,7 @@ class ComputerNotificationsTest {
             ComputerNotificationsControl(NotificationLevel.Needed, null, true, {}, {})
         } }
         compose.onAllNodes(isToggleable()).assertCountEquals(0)
-        compose.onNodeWithText(NotificationLevel.Needed.summary).assertIsDisplayed()
+        compose.onNodeWithText(NotificationLevel.Needed.detail).assertIsDisplayed()
     }
 
     @Test fun aConnectedComputerWithoutLevelsKeepsTheSwitchForTheImportantDefault() {
@@ -72,7 +72,7 @@ class ComputerNotificationsTest {
             ComputerNotificationsControl(NotificationLevel.Important, false, true, {}, {})
         } }
         compose.onNode(isToggleable()).assertIsOn()
-        compose.onNodeWithText(NotificationLevel.Important.summary).assertDoesNotExist()
+        compose.onNodeWithText(NotificationLevel.Important.detail).assertDoesNotExist()
     }
 
     @Test fun aHostWithLevelsOffersTheFourAndSaysWhatThePickedOneDoes() {
@@ -84,7 +84,7 @@ class ComputerNotificationsTest {
         compose.onNodeWithText("Every reply and report").assertIsDisplayed()
         compose.onNodeWithContentDescription("Push notifications").performClick()
         compose.onNodeWithText("Only when needed").performClick()
-        compose.onNodeWithText(NotificationLevel.Needed.summary).assertIsDisplayed()
+        compose.onNodeWithText(NotificationLevel.Needed.detail).assertIsDisplayed()
         assertEquals(NotificationLevel.Needed, saved)
     }
 }

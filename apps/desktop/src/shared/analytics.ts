@@ -6,6 +6,7 @@ import type { DeviceLevel } from './alerts'
 import type { AlertAnalyticsKind } from './alerts'
 import type { AccessPage } from './computer-access'
 import type { PlanUnavailableReason } from './plans'
+import type { AppUpdateError, AppUpdateStage } from './update-failure'
 
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
@@ -137,6 +138,7 @@ export type AnalyticsEvent =
   | { event: 'outside_thread_opened'; kind: 'thread' | 'reply' | 'question' }
   /** A conversation between two bots opened, from its row in a chat or the bot's list of what it does. */
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
+  | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
   /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
   | { event: 'plan_notice_opened'; panel: boolean }
@@ -159,6 +161,8 @@ export type AnalyticsEvent =
   | { event: 'memory_both_on_answered'; confirmed: boolean }
   /** An SSH computer stopped connecting, once per change of why: so a computer that's away is never counted as one without its host. */
   | { event: 'ssh_connect_problem'; problem: SSHProblem }
+  /** The app's own update failed: where (`stage`), what it ran into (a category), and whether the person had started it. */
+  | { event: 'app_update_failed'; stage: AppUpdateStage; error: AppUpdateError; manual: boolean }
   /** A sign-in left the key exchange to this computer's ssh, with no post-quantum one put first. Once per run and reason. */
   | { event: 'ssh_kex_gap'; reason: SSHKexGap }
   | { event: 'reach_account_answered'; outcome: ReachOutcome; error?: ClaimFailure }

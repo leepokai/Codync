@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
@@ -64,12 +65,12 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
             <Fragment key={group}>
               <div className="settings-group">{tr(group)}</div>
               {listed.filter((p) => p.group === group).map((item) => (
-                <button key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
+                <Action key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
                   <IconSlot width={18} tone="secondary">
                     <Icon name={item.icon} size={13} />
                   </IconSlot>
                   <Text truncate grow>{tr(item.title)}</Text>
-                </button>
+                </Action>
               ))}
             </Fragment>
           ))}
@@ -292,10 +293,10 @@ function GeneralSettings() {
           ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
           ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
         ] as const).map(([label, url, kind]) => (
-          <button key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
+          <Action key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
             <Text grow>{tr(label)}</Text>
             <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
-          </button>
+          </Action>
         ))}
       </CardSection>
     </CardForm>

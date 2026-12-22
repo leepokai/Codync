@@ -3,14 +3,14 @@
 Status (2026-11-09): released in 2.43.1 and open on `main` to every signed-in account; what's still open is under
 [Delivery](#delivery). Owner decisions:
 
-- **Free, and users bring their own cloud** (owner, 2026-11-06; how, 2026-11-08): Codync charges nothing; each user
+- **Free, and users bring their own cloud** (2026-11-06; how, 2026-11-08): Codync charges nothing; each user
   connects their own Boat account with an API key they paste once, which Codync keeps sealed:
   [Bring your own cloud](#bring-your-own-cloud). Paragraphs below that put the machine on Codync's own provider
   account (one Cloudflare Worker key, Codync paying, TOS-8) predate this; the BYOC section wins where they differ.
-- **Backend: Boat (boat.dev) first** (owner, 2026-10-24): cheapest sleeping machine with the clearest terms
+- **Backend: Boat (boat.dev) first** (2026-10-24): cheapest sleeping machine with the clearest terms
   (see [Boat first](#boat-first)). Asian VPSs for always-on tiers and Fly Machines stay the next adapters;
   InstaBox and Cloudflare are on hold.
-- **Signed-in users only** (owner, 2026-10-24): Codync Cloud is offered only to people signed in to a Codync account;
+- **Signed-in users only** (2026-10-24): Codync Cloud is offered only to people signed in to a Codync account;
   the cloud computer is claimed to that account.
 - **A VPS you run yourself already works today**: [Linux servers](../guides/linux-servers.md).
 
@@ -62,7 +62,7 @@ with a link to Boat's dashboard, which does the same with a form.
 **InstaBox**: a key with only the machine scopes, no expiry (`instabox keys create --name codync --scope
 machines:read,machines:write,machines:delete`, or *API keys → Create Key → Restricted* in its dashboard). InstaBox
 can't limit a key to some machines: it reaches every machine of its workspace, and `machines:write` includes `exec`,
-which is how Codync installs the host (below). The owner chose to offer it anyway (2026-11-08); the setup lines say so,
+which is how Codync installs the host (below). It remains available (2026-11-08); the setup lines say so,
 and a user who wants it narrower makes the key in a workspace of its own. A personal workspace's keys can never be a
 workspace admin's.
 
@@ -135,8 +135,7 @@ Then it is sealed and replaces the earlier key. Each refusal says what to fix, i
 
 ### More than one provider
 
-Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要直接在 UI 上面綁定死只有這一個", then
-"幫我支援一下這個 cloud 服務"), E2B the third (2026-12-07, [E2B](codync-cloud-providers.md#e2b-as-the-third-byoc-provider-built-2026-12-07)). Nothing in the apps names a provider:
+Boat came first; InstaBox (InsForge) is the second (2026-11-08), E2B the third (2026-12-07, [E2B](codync-cloud-providers.md#e2b-as-the-third-byoc-provider-built-2026-12-07)). Nothing in the apps names a provider:
 
 - `GET /v1/cloud-computers` lists `providers`, each `{provider, name, region, plan, keyPrompt, setup: {page, steps,
   commands}, credential, offer?: {label, detail, url}}`, from `PROVIDERS` in `cloud-credentials.ts`. `plan` is what it
@@ -147,7 +146,7 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
 - Keys are per provider (`PUT/DELETE /v1/cloud-credentials/:provider`, one `cloud_credentials` row each).
   `POST /v1/cloud-computers {provider, name}` creates a computer on one the user gave a key; `provider` may be left
   out when there is only one.
-- Several per account (owner, 2026-11-09: "一個帳號支援加入多台 cloud computer…使用者可以為不同電腦命名", one on Boat
+- Several per account (2026-11-09, one on Boat
   and one on InstaBox at once): up to `CLOUD_COMPUTER_LIMIT` (3), each on the provider the user picks and with the
   name they give it (`cloud_machines.name`, renamed with `PATCH /v1/cloud-computers/:id`). The name is the computer's
   in the account and its host's own (`/v1/host/state` carries it; a re-register keeps it), so every app shows it: the
@@ -160,7 +159,7 @@ Boat came first; InstaBox (InsForge) is the second (owner, 2026-11-08: "不要�
   key, *Connect {provider}*: the steps on its site (`setup.steps`) with *Open {provider}*, the field to paste the key,
   its free plan when it has one (InstaBox: *Get a free sandbox*, its pricing page) and the commands folded under *Use
   the command line instead*; saving the key moves on; (3) the name (suggested "Cloud computer", "Cloud computer 2", …)
-  and Create. A provider is reached only where it is picked (owner, 2026-11-09: no separate Cloud providers row): the
+  and Create. A provider is reached only where it is picked (2026-11-09: no separate Cloud providers row): the
   `⋯` inside a row with a key (*{provider} API key*, and *Remove key* while no cloud computer runs there), or a
   computer's `⋯`, opens *{provider} API key*, the same key content in its own sheet with the key's last four, replace
   and remove. A key the provider turned down for its own sake (revoked, expired) sends its row to *Connect*; one turned
@@ -256,7 +255,7 @@ What changes against the generic design below:
    (sans-I/O), and in the host a first-boot claim from `~/.codync/managed.json` (written by Boat's `files` before
    the sandbox is ready, deleted once used) plus `Approval::Auto`. The computer then appears in the account's
    Computers list on every app, as *Codync Cloud* with a cloud icon (`device: "cloud"`; the machine's own hostname
-   changes on every wake, owner 2026-11-02); "Ask for access" is approved by the host itself. Tested end to end against a local
+   changes on every wake, 2026-11-02); "Ask for access" is approved by the host itself. Tested end to end against a local
    Cloudflare Worker that the sandbox reaches through `boat forward --reverse`, so nothing is deployed (passed 2026-10-24:
    [trial log §11](codync-cloud-boat-trial.md#11-phase-1-end-to-end-2026-10-24)).
 2. **Sleep and wake**: host idle → `stop`; relay DO → Cloudflare Worker → `resume` on a device connection, mailbox item, hook
@@ -300,7 +299,7 @@ second" on Fly) with no app release needed for the provider itself.
   computer itself and expires 14 days after the stop. After 10 days asleep the cron saves a backup (a Boat saved
   snapshot, kept until deleted; saved again if the computer woke since); a wake whose own snapshot expired starts a
   new sandbox from the backup.
-- **Users can delete them** (owner, 2026-10-24): *Delete snapshots* erases the saved history (earlier snapshots
+- **Users can delete them** (2026-10-24): *Delete snapshots* erases the saved history (earlier snapshots
   and the backup) and keeps the computer, only while it is awake (asleep, its snapshot is all it has).
   *Delete cloud computer* erases the machine, all its snapshots and the backup (Boat keeps saved snapshots after
   their sandbox is deleted, so the Cloudflare Worker deletes the backup itself).
@@ -360,7 +359,7 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
 - `minHost` too: an app can need a newer host than the cloud has (a desktop app that updates ahead of a slow
   phone, or a phone that updates past the host). The target must also be at least the highest `minHost` among the
   devices of the last 30 days.
-- **An app that needs a newer host updates the cloud computer first** (owner, 2026-10-24): as soon as a device
+- **An app that needs a newer host updates the cloud computer first** (2026-10-24): as soon as a device
   connects with a `minHost` above the cloud host, the Cloudflare Worker tells the host (`cloud.changed`), and the host installs
   exactly that version at once, even mid-task (bots' sessions resume). Exactly that version is the oldest release
   the new app works with, so the account's older apps keep working. When `dev` bumped past it before it was released,
@@ -368,7 +367,10 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
   was back online on the new version **4.6 s** later. A sleeping computer wakes for the app's connection first.
 - When (the regular soft update): when the host is idle and asks to sleep, `POST /v1/host/sleep` answers
   `{update}` instead of stopping it; the host installs, restarts, and sleeps after its next idle period, so a wake
-  never lands on a restart. Cloud hosts have their own automatic updater turned off (the `cloud_managed` mark
+  never lands on a restart. A host still on its old version when the cloud names the same release again (that
+  install failed) sends `declineUpdate` with it and sleeps instead, trying again after its next wake: before
+  2.65.0 one computer asked every 10 minutes for 17 days and never slept (`cloud_sleep_asked` `outcome: declined`).
+  Cloud hosts have their own automatic updater turned off (the `cloud_managed` mark
   from the claim ticket).
 - Rollout: internal accounts first, then batches; a host that isn't `relay ready` within a few minutes of updating
   stops the rollout. (Not built yet: every cloud computer takes its target when it next sleeps.)
@@ -393,7 +395,7 @@ their phone, the phone shows *Update this app* and stops syncing. Two layers:
   or the fix can't be compatible. Tell affected users by push and email.
 
 A planning agent also wrote an alternative, [always follow *latest*](codync-cloud-updates.md) (no app versions in
-the cloud; apps ask the host to catch up). Not adopted: the soft update above stays (owner, 2026-10-24).
+the cloud; apps ask the host to catch up). Not adopted: the soft update above stays (2026-10-24).
 
 ### Sign-in
 
@@ -427,7 +429,7 @@ the cloud; apps ask the host to catch up). Not adopted: the soft update above st
 
 Before this, a cloud computer's agents ran as the host's own Linux user, with passwordless sudo on InstaBox's and
 Boat's images: they could read the vault and its key, the database and the computer's identity, and so could an
-InstaBox key holder through `exec`. Decided (owner, 2026-11-09, after comparing [prior art](#prior-art-agent-sandboxes)):
+InstaBox key holder through `exec`. Decided (2026-11-09, after comparing [prior art](#prior-art-agent-sandboxes)):
 **agents on a cloud computer have no sudo**, and the secrets move to a process they can't read. Built the same day on
 `feat/cloud-boat`; a computer of the user's own is unchanged (everything below is gated on the cloud's claim ticket,
 `remote::managed::is_managed`).
@@ -452,7 +454,7 @@ InstaBox key holder through `exec`. Decided (owner, 2026-11-09, after comparing 
   `codync-agent` (through the keeper or a small root helper), or have the apps seal new secrets to the keeper's key so
   the host relays only ciphertext. The host finds the keeper's socket at its fixed path only, never from its
   environment. Agents install into their home only (`npm`/`pnpm`, `uv`/`pip` in a venv, `cargo`, `go install`,
-  `~/.local/bin`) on top of what the image ships in `/usr`; system packages: not for now (owner: "先暫時還不需要 codync-apt"), later a narrow Debian-only installer or a
+  `~/.local/bin`) on top of what the image ships in `/usr`; system packages: not for now, later a narrow Debian-only installer or a
   root command the owner approves, if users need them. Whoever can run commands as `user` (the provider; on InstaBox
   any holder of the workspace key, Codync included, through `exec`) can still become root: that is the provider's side
   of the line, as before. A managed host that can `sudo -n true` logs a warning and reports it (`cloud_keeper_checked`).
@@ -584,7 +586,7 @@ request wakes a sleeping machine by itself.
 | Relay DO | accept `wakeAt` from the host; wake a sleeping Codync Cloud computer when a device opens, a mailbox item or hook arrives, an access request comes in, or `wakeAt` passes (rate limited) |
 | Host | (1) **Built** (`host/src/remote/relay/pulse.rs`): when the wall clock shows a sleep (resumed VM or a computer waking), ping the relay at once and reconnect if it doesn't answer within 10 s, instead of after 90 s of silence; (2) managed mode from the environment: claim ticket on first boot, auto approval, self-update off; (3) idle decision + `wakeAt` + self-sleep (Fly socket); (4) memory admission for agent processes; (5) a request carrying `X-Forwarded-For` is never loopback; (6) follow-up 1 |
 | Image | `codync-cloud` Dockerfile + release workflow (Fly), or the snapshot script (InstaBox) |
-| iOS, Android, desktop | provisioning progress, Cloud badge and sleeping state on the computer row ("Sleeping, wakes when you message"), Computers → Codync Cloud (status, delete) on all three. Each app is a full client of it (chats, bots and their settings): the desktop app reaches it over the relay's encrypted channel like the phones (owner, 2026-11-02), connected only while its window is in use so the computer can still sleep. |
+| iOS, Android, desktop | provisioning progress, Cloud badge and sleeping state on the computer row ("Sleeping, wakes when you message"), Computers → Codync Cloud (status, delete) on all three. Each app is a full client of it (chats, bots and their settings): the desktop app reaches it over the relay's encrypted channel like the phones (2026-11-02), connected only while its window is in use so the computer can still sleep. |
 | Terminal UI | none: it always runs on a host, it doesn't create computers |
 
 ## Trust and privacy
@@ -729,20 +731,20 @@ public.
 ## Delivery
 
 The Cloudflare Worker gates it: with `CLOUD_SECRET_KEYS` unset the apps show no Codync Cloud section, so shipping the code
-changes nothing; with it set, every signed-in account has Codync Cloud (no allowlist, the owner's call on 2026-11-09).
+changes nothing; with it set, every signed-in account has Codync Cloud (no allowlist, 2026-11-09).
 
 1. **Dark merge into `dev`**: the branch split into reviewable commits that pass the pre-commit checks, the
    `after-code-change` workflow with full e2e (it touches the host, every client and the Cloudflare Worker), `npm run deploy:dev`
    with migrations `0007`–`0009` on the dev D1 and dev's own `CLOUD_SECRET_KEYS`, then `npm run e2e:cloud` and the iPhone and
    Android apps against dev.
-2. **Launch on `main`**: done on 2026-11-09 with 2.43.1, the owner's call: migrations `0007`–`0009`, production's own
+2. **Launch on `main`**: done on 2026-11-09 with 2.43.1, migrations `0007`–`0009`, production's own
    `CLOUD_SECRET_KEYS` (every signed-in account has Codync Cloud at once), then `deploy:main`. A new cloud computer
    installs GitHub's latest release, so 2.43.1 once the release gate marks it latest; only 2.43.1 apps show Codync
    Cloud. Planned before launch and still open: MFA required for accounts with a cloud computer, memory admission, and
    encryption at rest (Boat documents none for sandbox disks).
 
 The cloud picks a cloud computer's version on its own (the soft and hard updates), and its owner can also update
-it to the latest release from any device, like any computer (owner, 2026-10-31): *Update* on its Codync row
+it to the latest release from any device, like any computer (2026-10-31): *Update* on its Codync row
 (`installHostUpdate`, offered through `hello.canUpdate` and `latestVersion`). A device whose app is older than that
 release's `minApp` then gets *Update this app*.
 

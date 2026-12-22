@@ -98,7 +98,7 @@ for being unseen.
   `cloud:<clientId>`, `Network::claim`) unless a bot or session here already has it: a bare name then means that one
   (bots, then sessions, then cloud assistants, all here, before a bot of that name on another computer, which
   `name@computer` reaches), and `x@cloud` still the assistant.
-- **Who writes**: this computer's bots and sessions, with `message_bot` to `chatgpt@cloud` (or the bare name when
+- **Who writes**: this computer's bots with `send_message` and external sessions with `message_bot` to `chatgpt@cloud` (or the bare name when
   nothing else here has it); `list_bots` lists the assistants as `kind: cloud` rows ("reads its mail when the user
   next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting
   (`chat/team/cloud_mail.rs`); the sender is told the letter goes through Codync's cloud to the assistant when it

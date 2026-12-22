@@ -145,6 +145,10 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    PanelTabsDragged {
+        action: PanelDrag,
+        outcome: PanelDragOutcome,
+    },
     /// A member's line in a group about a task it started there was opened (desktop click).
     GroupTaskOpened {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
@@ -200,6 +204,12 @@ pub enum Reported {
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
+    },
+    /// The desktop app's own update failed: where, a category of what it ran into, and whether the person started it.
+    AppUpdateFailed {
+        stage: AppUpdateStage,
+        error: AppUpdateError,
+        manual: bool,
     },
     SshKexGap {
         reason: SshKexGap,
@@ -460,6 +470,21 @@ pub enum ChipPlace {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDrag {
+    Reorder,
+    Pan,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDragOutcome {
+    Changed,
+    Unchanged,
+    Cancelled,
+}
+
 /// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
 /// moved with a screen reader's action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -522,6 +547,35 @@ pub enum WindowRecoveryOutcome {
 #[serde(rename_all = "snake_case")]
 pub enum ComputerHeadingTarget {
     Reconnect,
+    #[serde(other)]
+    Other,
+}
+
+/// Where the desktop app's own update failed (`app_update_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateStage {
+    Check,
+    Download,
+    Install,
+    /// Stopping the host before the installer runs.
+    Prepare,
+    #[serde(other)]
+    Other,
+}
+
+/// What the desktop app's update ran into, as a category (`apps/desktop/src/shared/update-failure.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateError {
+    Network,
+    /// The app runs from a disk image or a translocated copy, which Squirrel.Mac can't replace.
+    ReadOnly,
+    Permission,
+    DiskFull,
+    Signature,
+    /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
+    Feed,
     #[serde(other)]
     Other,
 }
@@ -1306,6 +1360,10 @@ mod tests {
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (
+                json!({"event": "panel_tabs_dragged", "app": "desktop", "action": "pan", "outcome": "changed"}),
+                Event::PanelTabsDragged,
+            ),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
@@ -1351,6 +1409,10 @@ mod tests {
                 Event::SshConnectProblem,
             ),
             (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                Event::AppUpdateFailed,
+            ),
             (
                 json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
                 Event::SetupTerminalFailed,

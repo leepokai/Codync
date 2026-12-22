@@ -60,6 +60,21 @@ impl Reason {
         }
     }
 
+    /// Translation key for the compact switch divider.
+    pub fn switch_label(self) -> &'static str {
+        match self {
+            Self::UsageLimit => "Usage limit",
+            Self::OutOfCredits => "Out of credits",
+            Self::RateLimited => "Rate limited",
+            Self::Overloaded => "Overloaded",
+            Self::SignedOut => "Signed out",
+            Self::ProviderAuth => "Provider refused",
+            Self::NotStarting => "Couldn't start",
+            Self::ModelMissing => "Model unavailable",
+            Self::ModeMissing => "Mode unavailable",
+        }
+    }
+
     /// How the chat says it: "Claude Code reached its usage limit".
     pub fn phrase(self) -> &'static str {
         match self {

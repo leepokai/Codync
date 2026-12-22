@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { CardForm, CardSection } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { ModalHeader, SheetPage } from '../../components/Overlay'
@@ -30,9 +31,9 @@ export function AnalyticsSheet() {
           footer={
             <>
               {tr('See the')}{' '}
-              <button className="settings-link" onClick={() => openLink(PRIVACY_POLICY, 'privacy')}>
+              <Action className="settings-link" onClick={() => openLink(PRIVACY_POLICY, 'privacy')}>
                 {tr('Privacy Policy')}
-              </button>{' '}
+              </Action>{' '}
               {tr('for details.')}
             </>
           }

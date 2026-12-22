@@ -80,6 +80,9 @@ can be traced from the events around it:
   names without a row there, a row nothing sends, and a desktop event that isn't an `analytics::Reported` variant
   (the host's `track` refuses it: the desktop's `plan_viewed` and `plan_tab_opened` never arrived before 2.65.0).
 
+For a direct follow-up to an ended task, `work_finished.directReply` is `thread` when the reply stays
+there or `unexpected_report` if the host generated a report for that round. Neither records message content.
+
 ## Fixing a bug
 
 Every bug fix leaves a way to see in PostHog whether the bug still happens in the versions after it:

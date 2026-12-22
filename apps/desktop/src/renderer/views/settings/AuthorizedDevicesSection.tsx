@@ -10,7 +10,6 @@ import type { BotStore } from '../../store/bot-store'
 import { deviceIcon, errorText, liveClient, relativeDay } from './parts'
 import { useTr } from '../../lib/use-language'
 
-
 /** The devices that can use a computer this app manages, each one revocable. */
 export function AuthorizedDevicesSection({ store }: { store: BotStore }) {
   const tr = useTr()

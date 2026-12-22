@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef, type KeyboardEvent } from 'react'
 import type { Usage, UsageProvider, UsageService } from '@shared/models'
 import { Switch } from '../../components/Controls'
@@ -76,9 +77,9 @@ function ChooserRow({ service, unread, held, onShown, drag }: {
   const moveLabel = fill(tr('Move {name}'), { name: service.name })
   return (
     <div ref={row} data-usage-service={service.id} className={`settings-usage-choice${held ? ' held' : ''}`}>
-      <button className="settings-usage-grip" title={moveLabel} aria-label={moveLabel} onKeyDown={onKeyDown} {...grip}>
+      <Action className="settings-usage-grip" title={moveLabel} aria-label={moveLabel} onKeyDown={onKeyDown} {...grip}>
         <Icon name="line.3.horizontal" size={12} color="var(--secondary)" />
-      </button>
+      </Action>
       <Switch on={service.shown} onChange={onShown} className="settings-usage-switch">
         <HStack gap={8}>
           <ProviderMascot provider={unreadProvider(service)} size={18} style={style} />

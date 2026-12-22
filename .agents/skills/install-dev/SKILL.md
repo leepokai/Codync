@@ -1,11 +1,11 @@
 ---
 name: install-dev
-description: Install the current Codync Dev build on this Mac, the connected iPhone and the Mac mini in one go. Use whenever the user says "install" / "install dev" / "裝一下" / "reinstall" without naming one device; "install" always means all three.
+description: Install or reinstall Codync Dev from a macOS checkout on this Mac, the connected iPhone and the Mac mini. Use for an unqualified "install", "install dev", "裝一下" or "reinstall" in this project. Exclude dependency installs and requests for one specific device.
 ---
 
 # Install Codync Dev everywhere
 
-"install" means three targets, every time: this Mac's Codync Dev, the real iPhone, and the Mac mini. The iPhone is best-effort: the user may be out with it, so it is tried once and is never required.
+Use the requested Codync checkout on macOS. Resolve the commands below from its repository root, even when the harness starts in a bot workspace or a subdirectory. The default targets are this Mac, the real iPhone and the Mac mini.
 
 1. Sync first: in the main checkout on `dev` (normally the one you install from), `git pull --ff-only origin dev`; if it refuses, leave the checkout as it is and say so. A worktree installs its own branch as it is.
 2. Run `tools/install-dev.sh` from that checkout, awaited with a 20-minute timeout (`IPHONE_UDID=<udid>` picks the phone when more than one is connected); what it does is in the script's header and the development guide below.

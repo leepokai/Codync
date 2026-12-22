@@ -317,7 +317,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
             entry.planContext?.let { FoldedText("From the chat", it) }
             PlainMessageRow(entry, bot, state, store, rewind = rewind?.takeIf { entry.isRewindable }?.let { { it(entry) } })
         }
-        else -> ChatRow(entry, item.groupStart, bot, state, store, openTrace = null, reply = null, selectText = null,
+        else -> ChatRow(entry, item.groupStart, bot, state, store, reply = null, selectText = null,
             connect = connect, openSettings = openSettings, openArtifact = openArtifact)
     }
 }

@@ -233,6 +233,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let prompt = team::reply_prompt(std::slice::from_ref(&**reply), reply.access());
             let mut asked = Asked::of(TurnKind::Reply, Some(prompt), reply.hops());
             asked.hold = reply.hold().of_answer();
+            asked.fallback = Some(reply.original().to_owned());
             asked.delivers = reply.entry().map(str::to_owned);
             Some(asked)
         }
@@ -304,7 +305,7 @@ pub(super) async fn run(
             _ => {}
         },
         Why::Reports(reports) if group.conversation.is_some() => {
-            // Its own chat hears of them by the conversation's conclusion, which a turn that said nothing has none of.
+            // A successful silent turn also routes the original report or its explicit submission.
             let (host, bot, group) = (hub.clone(), member.id.clone(), group_id.to_owned());
             let settle = move |spoke: bool| {
                 if spoke {
@@ -315,11 +316,11 @@ pub(super) async fn run(
             };
             match answer {
                 Ok(Answer::Overdue(late)) => {
-                    tokio::spawn(async move { settle(matches!(late.await, Ok(Ok(Some(_))))) });
+                    tokio::spawn(async move { settle(matches!(late.await, Ok(Ok(_)))) });
                     captured(hub, kind, outcome, false, 0);
                     return Ok(());
                 }
-                _ => settle(outcome == Outcome::Spoke),
+                _ => settle(matches!(answer, Ok(Answer::Spoke(_) | Answer::Silent))),
             }
         }
         Why::Reports(reports) => match &answer {

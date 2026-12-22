@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { unlinkSync, writeFileSync } from 'node:fs'
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, sandbox, shoot, typeMessage } from './sandbox.ts'
@@ -108,7 +108,8 @@ test('an option pressed while the bot works waits on its card, not in the queue,
     const answers = (option: string) => page.locator('.transcript .message.user', { has: page.getByText(option, { exact: true }) })
 
     // The turn that asked holds until `release` is there, and this agent takes nothing into it.
-    const release = join(sandbox().home, 'bots', botId, 'workspace', 'release')
+    const workspace = join(sandbox().home, 'bots', botId, 'workspace')
+    const release = join(workspace, 'release')
     await api(page, 'send', { botId, text: 'ASK_HOLD Which way?|Left|Right' })
     await card.getByRole('button', { name: 'Left', exact: true }).click()
     await expect(card.locator('.decision-outcome')).toHaveText('Left')
@@ -120,10 +121,10 @@ test('an option pressed while the bot works waits on its card, not in the queue,
     await expect(answers('Left')).toHaveCount(0)
     await shoot(card, testInfo.outputPath('decision-answer-waits.png'))
 
-    // The turn ends by itself: the bot reads the option, then the message.
+    // The turn ends by itself: the bot reads what waited in one turn, the option first.
     writeFileSync(release, '')
-    await expect(replies).toHaveCount(2)
-    await expect(replies.last()).toContainText('and the docs')
+    await expect(replies).toHaveCount(1)
+    expect(readFileSync(join(workspace, 'prompts.jsonl'), 'utf8').trim().split('\n').at(-1)).toMatch(/Left.*and the docs/)
     await expect(answers('Left')).toHaveCount(1)
     await expect(waits).toHaveCount(0)
 
@@ -133,7 +134,7 @@ test('an option pressed while the bot works waits on its card, not in the queue,
     await card.getByRole('button', { name: 'Red', exact: true }).click()
     await expect(waits).toBeVisible()
     await card.getByRole('button', { name: 'Send now', exact: true }).click()
-    await expect(replies).toHaveCount(3)
+    await expect(replies).toHaveCount(2)
     await expect(answers('Red')).toHaveCount(1)
     await expect(waits).toHaveCount(0)
     await expect(card.getByRole('button', { name: 'Send now', exact: true })).toHaveCount(0)

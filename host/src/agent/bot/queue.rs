@@ -2175,8 +2175,12 @@ mod late_tests {
         }
 
         fn messages(fixture: &TurboFixture) -> Vec<String> {
-            let sent =
-                fixture.actor.hub.store.search_messages(&fixture.actor.cfg.id, &[], None, 10).expect("read the chat");
+            let sent = fixture
+                .actor
+                .hub
+                .store
+                .search_messages(&[&fixture.actor.cfg.id], &[], None, 10)
+                .expect("read the chat");
             sent.iter().map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).collect()
         }
 

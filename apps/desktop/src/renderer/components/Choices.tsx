@@ -3,7 +3,7 @@ import { RadioGroup } from '@base-ui/react/radio-group'
 import { Tabs } from '@base-ui/react/tabs'
 import { Slider } from '@base-ui/react/slider'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
+import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 
 type Group = { className: string; label: string; children: ReactNode; style?: CSSProperties }
 
@@ -15,16 +15,19 @@ export function TabStrip<T extends string>({ value, onChange, children, label, t
   onChange: (value: T) => void
 }) {
   const arrowing = useRef(false)
+  // Whether the last key pressed on a tab was an arrow, for `arrowsOnTab`: it outlives the press, as a view may mount later.
+  const [arrows, setArrows] = useState(false)
   // Base UI moves the focus in a microtask of the key press, so the mark is gone before anything else can focus a tab.
   const onKeyDownCapture = ({ key }: KeyboardEvent) => {
-    arrowing.current = key !== 'Tab'
+    arrowing.current = ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(key)
+    setArrows(arrowing.current)
     setTimeout(() => { arrowing.current = false })
   }
   return (
     <Tabs.Root className="tab-strip" value={value} onValueChange={(id: T, { event }) => {
       if (event.type !== 'focusin' || arrowing.current) onChange(id)
     }}>
-      <Tabs.List {...props} activateOnFocus onKeyDownCapture={onKeyDownCapture} aria-label={label}>{children}</Tabs.List>
+      <Tabs.List {...props} data-arrows={arrows || undefined} activateOnFocus onKeyDownCapture={onKeyDownCapture} aria-label={label}>{children}</Tabs.List>
       {trailing}
     </Tabs.Root>
   )

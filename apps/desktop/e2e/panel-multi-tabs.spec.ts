@@ -110,17 +110,29 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
     await page.keyboard.press('ArrowRight')
     await expect(pages.nth(1)).toHaveAttribute('aria-selected', 'true')
     await expect(pages.nth(1)).toBeFocused()
-    await panel.getByRole('button', { name: 'Open a view', exact: true }).click()
-    await expect(panel.locator('.panel-chooser')).toBeVisible()
-    await expect(async () => {
-      await page.keyboard.press('Shift+Tab')
-      await expect(strip.locator('[role="tab"]:focus')).toHaveCount(1, { timeout: 100 })
-    }).toPass()
-    await expect(panel.locator('.panel-chooser')).toBeVisible()
+    const tabOntoStrip = async () => {
+      await panel.getByRole('button', { name: 'Open a view', exact: true }).click()
+      await expect(panel.locator('.panel-chooser')).toBeVisible()
+      await expect(async () => {
+        await page.keyboard.press('Shift+Tab')
+        await expect(strip.locator('[role="tab"]:focus')).toHaveCount(1, { timeout: 100 })
+      }).toPass()
+      await expect(panel.locator('.panel-chooser')).toBeVisible()
+    }
+    const caret = panel.locator('.terminal-tab textarea')
+    await tabOntoStrip()
+    // A terminal opened from there by its key, or by Enter on its tab, takes the caret: only the arrows go on past it.
+    await page.keyboard.press('t')
+    await expect(tab('Terminal 2')).toHaveAttribute('aria-selected', 'true')
+    await expect(caret).toBeFocused()
+    await tabOntoStrip()
+    await expect(tab('Terminal 2')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(caret).toBeFocused()
 
     // A click on a terminal's tab still puts the caret in it.
     await tab('Terminal').click()
-    await expect(panel.locator('.terminal-tab textarea')).toBeFocused()
+    await expect(caret).toBeFocused()
   } finally {
     await restore()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

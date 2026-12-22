@@ -51,6 +51,26 @@ pub async fn health(port: u16) -> Option<serde_json::Value> {
         .ok()
 }
 
+/// How long the updater waits for a moment when a restart cuts nothing off: a turn only just starting, or a stop or a
+/// message its agent hasn't taken yet, ties an agent to its host for seconds (`agent::shim::Tie`).
+const SETTLES: Duration = Duration::from_mins(1);
+
+/// Waits, as long as `limit`, until the host on `port` says a restart would cut nothing off (`/health`'s `busy`).
+pub async fn settled(port: u16, limit: Duration) -> Result<()> {
+    let deadline = tokio::time::Instant::now() + limit;
+    loop {
+        let current = health(port).await.context("cannot confirm that an update would interrupt nothing")?;
+        if current["busy"] == false {
+            return Ok(());
+        }
+        ensure!(
+            tokio::time::Instant::now() < deadline,
+            "an update would interrupt a bot's work; retry once it's done, or use --force"
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+}
+
 async fn verify_running(port: u16, version: &str, hash: &str, identity: Option<&str>) -> Result<()> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
     loop {
@@ -117,9 +137,8 @@ pub async fn apply(release: &release::Release, target: &Path, port: u16, force: 
         service::require_executable(target)?;
     }
     let old_health = health(port).await;
-    if !force && !old_health.as_ref().is_none_or(|h| h["busy"] == false) {
-        return Err(anyhow::anyhow!("host is busy or its activity is unknown; retry when idle, or use --force")
-            .context(Stage::Busy));
+    if !force && old_health.is_some() {
+        settled(port, SETTLES).await.context(Stage::Busy)?;
     }
     if !managed {
         drop(service::lock_host().context("stop the manually started host before updating its executable")?);
@@ -152,11 +171,7 @@ pub async fn apply(release: &release::Release, target: &Path, port: u16, force: 
         let identity = old_health.as_ref().and_then(|h| h["computerId"].as_str());
         // Recheck immediately before stopping; downloads can take minutes.
         if !force && managed {
-            let current = health(port).await.context("cannot confirm the running host is idle").context(Stage::Busy)?;
-            if current["busy"] != false {
-                return Err(anyhow::anyhow!("host became busy while downloading; retry after its work finishes")
-                    .context(Stage::Busy));
-            }
+            settled(port, SETTLES).await.context(Stage::Busy)?;
         }
         replace(
             target,

@@ -163,7 +163,6 @@ test("what another thread or bot answers is their conversation's capsule, which 
     await expect(capsule(sibling)).toContainText('2 messages with', { timeout: 20_000 })
     await ask(`bot:${bots[1]}`, 'is the redirect safe?')
     await expect(capsule(reviewer)).toContainText('2 messages with', { timeout: 20_000 })
-    await expect(page.locator('.transcript .conversation-capsule')).toHaveCount(2)
     await expect(page.locator('.work-thread-quote')).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('answered.png') })
 

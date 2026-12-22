@@ -94,7 +94,7 @@ The roster shows activity, previews, notification dots, groups, pin/hide actions
 touch and hold a bot, then move it, to reorder within its section (the order syncs through the host). Cached bots remain readable offline and are labeled as saved. An
 unreachable computer is distinguished from an empty online roster. Chat supports
 final replies, Markdown/code, permissions, reactions, quote replies (touch and hold a
-message, then Reply; Select Text there replies to the part of it you select), history and Full conversation. A bot's work away from
+message, then Reply; Select Text there replies to the part of it you select) and history. A bot's work away from
 its chat ([event box](../../docs/plans/event-box.md)) shows as one capsule above the composer; its text opens the bot's
 details, whose Details page lists its threads (the sessions running now), its event box (what waits), what it does
 later and what ended recently. A row there pushes its task's thread inside the sheet

@@ -10,7 +10,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### zh-Hant
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
 - 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱。每輪結束時有一張結論卡，標題就是這次談的主題，下面寫明交給誰，以及哪些僅保留紀錄；太長會先收起來。
-- 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
+- 移除「完整對話」頁，以及長按訊息選單裡的「顯示它做了什麼」。想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點一下狀態那行就會展開。
 - 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
 - 對話裡每則訊息直接寫出是哪個 thread 說的，頁面上方也列出雙方的名稱，都用所屬 Bot 的頭像。
 - 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
@@ -51,7 +51,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name. Each round ends with a conclusion card titled with what it was about; under it, who it was for and which ones stay in history. A long one folds.
-- Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
+- The Full conversation page is gone, along with Show what it did in a message’s menu. To follow a bot’s steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.
 - After a switch or fallback, the permissions menu shows the active agent’s mode.
 - In a conversation, each message carries the title of the thread that wrote it, and both sides are named at the top, all under their bot’s avatar.
 - Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.

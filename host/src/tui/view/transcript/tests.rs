@@ -137,7 +137,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
         asked.kind = Kind::Agent;
         asked.data = serde_json::json!({"text": "Is it safe?", "final": true, "author": "a", "fromThread": from});
         let mut out = Built::default();
-        entry_lines(&mut out, &app, &talk, &asked, &HashMap::new(), 80);
+        entry_lines(&mut out, &app, &talk, &asked, 80);
         (out.lines[0].to_string(), out.buttons)
     };
     let (line, buttons) = render(serde_json::json!({"taskId": "t1", "title": "Fix login", "botId": "a"}));
@@ -161,7 +161,7 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
         "fromThread": {"taskId": "t1", "title": "Fix login", "botId": "a"}});
     let line = |said: &Entry, width: usize| {
         let mut out = Built::default();
-        entry_lines(&mut out, &app, &talk, said, &HashMap::new(), width);
+        entry_lines(&mut out, &app, &talk, said, width);
         out.lines[0].to_string()
     };
     assert!(line(&said, 80).starts_with(" Fix login › "), "{}", line(&said, 80));
@@ -177,14 +177,14 @@ fn memory_lines_and_kept_handoffs_stay_out_of_the_chat() {
     line.data =
         serde_json::json!({"text": "Remembered: likes tea", "memory": {"action": "remember", "status": "done"}});
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &line, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &line, 80);
     assert!(out.lines.is_empty() && out.messages.is_empty());
     line.data = serde_json::json!({"text": "Kept this conversation.", "handoff": {"status": "kept"}});
-    entry_lines(&mut out, &app, &app.bots["a"], &line, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &line, 80);
     assert!(out.lines.is_empty(), "a kept handoff changed nothing");
     line.data =
         serde_json::json!({"text": "Earlier context was summarized to make room.", "compaction": {"byHost": true}});
-    entry_lines(&mut out, &app, &app.bots["a"], &line, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &line, 80);
     assert!(out.lines.is_empty(), "a summary keeps the same conversation going");
 }
 
@@ -253,7 +253,7 @@ fn a_reply_shows_the_message_it_answers() {
         data: serde_json::json!({"text": "why?", "replyTo": {"id": "e", "author": "a", "text": "## Plan\n- ready"}}),
     };
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &reply, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &reply, 80);
     let text: Vec<String> = out.lines.iter().map(ToString::to_string).collect();
     assert_eq!(text[1], " ↳ “Plan”", "{text:?}");
     assert!(text[2].contains("why?"));
@@ -268,7 +268,7 @@ fn a_reply_shows_the_message_it_answers() {
         data: serde_json::json!({"text": "Because.", "final": true, "replyTo": {"id": "u", "author": "user", "text": "why?"}}),
     };
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &answer, &HashMap::new(), 80);
+    entry_lines(&mut out, &app, &app.bots["a"], &answer, 80);
     let text: Vec<String> = out.lines.iter().map(ToString::to_string).collect();
     assert_eq!(text[1], " ↳ “why?”", "{text:?}");
     assert!(text[2].contains("Because."));

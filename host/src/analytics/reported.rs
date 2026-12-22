@@ -819,7 +819,6 @@ pub enum Screen {
     Bots,
     State,
     Chat,
-    Trace,
     BotDetails,
     BotComputer,
     /// The details panel's Browser tab (desktop).

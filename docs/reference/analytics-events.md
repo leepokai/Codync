@@ -461,7 +461,6 @@ host answers and sends it once the host is up.
 | `workflowStep` | a step run on its own, opened from its notification | — | — |
 | `state` | State, opened from Settings | — | — |
 | `chat` | a conversation opened | a conversation opened | a conversation opened |
-| `trace` | full conversation | full conversation | full trace |
 | `bot_details` | bot details | details panel | settings page |
 | `bot_computer` | the Computer tab in bot details | the details panel's Computer tab | Computer page |
 | `bot_browser` | — | the details panel's Browser tab | — |

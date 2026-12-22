@@ -13,14 +13,14 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task or an open plan.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 96] = [
+const HELP: [(&str, &str, &str); 92] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
     ("MOVE", "!", "next bot that needs you"),
     ("MOVE", "u", "next unread bot"),
     ("MOVE", "^k", "go to…"),
-    ("MOVE", "tab  h l", "roster ⇄ chat ⇄ trace"),
+    ("MOVE", "tab  h l", "roster ⇄ chat"),
     ("MOVE", "^d ^u", "half page down / up"),
     ("MOVE", "g G", "top / bottom"),
     ("CHAT", "i  ↵", "type a message"),
@@ -41,7 +41,6 @@ const HELP: [(&str, &str, &str); 96] = [
     ("CHAT", "B", "details: what the bot does in the background"),
     ("CHAT", "X", "stop the one task in the background"),
     ("CHAT", ">", "show / hide the working turn's steps (thinking details on)"),
-    ("CHAT", "o", "last turn's steps"),
     ("CHAT", "c", "copy the last reply"),
     ("CHAT", "C", "open connection / login request"),
     ("CHAT", "F", "try a failed routine run again, or continue a stopped bot chain"),
@@ -100,9 +99,6 @@ const HELP: [(&str, &str, &str); 96] = [
     ("BOTS", "⇧← ⇧→", "between details, computer, library, memory and settings"),
     ("BOTS", "A", "extensions, sign-in"),
     ("BOTS", "x", "delete bot or group"),
-    ("VIEW", "t", "trace pane"),
-    ("VIEW", "T", "trace full screen"),
-    ("VIEW", "{ }", "previous / next turn"),
     ("VIEW", "b", "compact roster"),
     ("VIEW", "U", "usage"),
     ("VIEW", "P", "pair a phone"),

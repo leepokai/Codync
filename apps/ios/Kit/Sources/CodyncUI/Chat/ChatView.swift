@@ -3,8 +3,8 @@ import SwiftUI
 import UIKit
 
 /// One endless conversation with a bot or a group chat. Only deliberate messages show
-/// here; tool calls and thinking live in the "Full conversation" sheet. Any message can be
-/// quoted in a reply.
+/// here; tool calls and thinking unfold under the working indicator while a turn runs. Any
+/// message can be quoted in a reply.
 public struct ChatView: View {
     let botId: String
     /// From a conversation pushed over the bot's own chat back to it.
@@ -20,7 +20,6 @@ public struct ChatView: View {
     }
 
     @Environment(BotStore.self) var model
-    @State var showTrace = false
     @AppStorage(RoutineRuns.storageKey) var routineRuns = true
     /// What the composer's next send quotes: a message, or the part of it the user selected.
     @State var replyingTo: ReplyQuote?
@@ -181,9 +180,6 @@ public struct ChatView: View {
             .imageViewer($viewingImage)
             .filePreviewer($previewing)
             .rewindDialog($rewinding)
-            .codyncSheet(isPresented: $showTrace) {
-                TraceView(botId: botId)
-            }
             .codyncSheet(item: $selectingText) { e in
                 SelectTextSheet(text: e.data.text ?? "") { part in
                     selectingText = nil
@@ -277,7 +273,6 @@ public struct ChatView: View {
 
     /// Open Live Mode from Shortcuts: closes whatever covers the chat, then starts the call.
     private func startShortcutCall() {
-        showTrace = false
         pushedChat = nil
         openArtifact = nil
         editingGroup = false
@@ -483,7 +478,7 @@ struct ChatItem: Identifiable {
     let kind: Kind
 
     /// Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's
-    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row
+    /// messages arrive whole (Grok Bot's `send_message`); what it writes along the way isn't shown. Requests in a row
     /// in one conversation fold into one capsule, so do approvals in a row that ended alike, and one
     /// routine's runs in a row however far apart: the line stands where its latest run would, with that run's
     /// separator before it.
@@ -713,9 +708,6 @@ extension ChatView {
                         Button(action: openDetails) { connectionSubtitle }
                             .buttonStyle(.plain)
                     }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.tr("Full conversation"), systemImage: "list.bullet") { showTrace = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(L10n.tr("Find in conversation"), systemImage: "magnifyingglass", action: openFind)

@@ -1,9 +1,9 @@
-//! Moving through panes, turns and messages, and answering permission cards.
+//! Moving through panes and messages, and answering permission cards.
 
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::{After, App, Entry, Focus, Item, Lead, Msg, TraceMode, Width, copy, group};
+use super::{After, App, Entry, Focus, Item, Lead, Msg, Width, copy, group};
 use crate::analytics::reported::{ConversationFrom, Reported};
 
 impl App {
@@ -132,9 +132,6 @@ impl App {
             self.typing = true;
             self.chat_page = true;
             self.focus = Focus::Chat;
-            if self.trace == TraceMode::Full {
-                self.trace = TraceMode::Off;
-            }
         }
     }
 
@@ -143,57 +140,13 @@ impl App {
             Focus::Roster => self.move_bot(d),
             Focus::Chat if self.width == Width::Narrow && !self.chat_page => self.move_bot(d),
             Focus::Chat => self.scroll_chat(-d),
-            Focus::Trace => self.scroll_trace(d),
         }
     }
 
-    pub(super) fn scroll_focused(&mut self, up: isize) {
-        if self.focus == Focus::Trace {
-            self.scroll_trace(-up);
-        } else {
-            self.scroll_chat(up);
-        }
-    }
-
-    fn panes(&self) -> Vec<Focus> {
-        let mut p = vec![];
+    /// The roster or the chat takes the keys; a narrow window shows one at a time.
+    pub(super) fn focus_pane(&mut self, pane: Focus) {
         if self.width != Width::Narrow {
-            p.push(Focus::Roster);
-        }
-        if self.trace != TraceMode::Full {
-            p.push(Focus::Chat);
-        }
-        if self.trace != TraceMode::Off {
-            p.push(Focus::Trace);
-        }
-        p
-    }
-
-    pub(super) fn cycle_focus(&mut self, back: bool) {
-        let p = self.panes();
-        let i = p.iter().position(|f| *f == self.focus).unwrap_or(0);
-        let n = p.len();
-        self.focus = p[if back { (i + n - 1) % n } else { (i + 1) % n }];
-    }
-
-    pub(super) fn focus_side(&mut self, d: isize) {
-        let p = self.panes();
-        let i = p.iter().position(|f| *f == self.focus).unwrap_or(0);
-        let j = i.saturating_add_signed(d).min(p.len() - 1);
-        self.focus = p[j];
-    }
-
-    pub(super) fn step_turn(&mut self, d: isize) {
-        let Some(id) = self.selected.clone() else { return };
-        let turns = self.lane_turns(&id);
-        let Some(&latest) = turns.last() else { return };
-        let at = self.trace_turn.and_then(|t| turns.iter().position(|x| *x == t)).unwrap_or(turns.len() - 1);
-        let next = turns[at.saturating_add_signed(d).min(turns.len() - 1)];
-        self.trace_turn = if next == latest { None } else { Some(next) };
-        self.trace_scroll = 0;
-        if self.trace == TraceMode::Off {
-            self.trace =
-                if matches!(self.width, Width::Narrow | Width::Mid) { TraceMode::Full } else { TraceMode::Pane };
+            self.focus = pane;
         }
     }
 

@@ -64,11 +64,6 @@
   /* A row brought into view clears what sits over the list, as `.transcript-content` does. */
   scroll-padding: 64px 0 var(--composer-height, 70px);
 }
-/* The scrolling body of the trace sheet, under its header. */
-.chat-scroll {
-  flex: 1;
-  overflow-y: auto;
-}
 /* Half a point at every resolution (the shared hairline is 1 px at 1x). */
 .chat-hairline {
   height: 0.5px;
@@ -553,8 +548,6 @@ button.bubble-quote:focus-visible {
 .conversation-title {
   position: relative;
   justify-self: stretch;
-  align-items: center;
-  gap: 8px;
   display: flex;
   justify-content: center;
 }

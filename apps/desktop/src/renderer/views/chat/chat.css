@@ -26,7 +26,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-2);
   padding: 7px 13px 7px 9px;
   background: var(--chrome-fill);
   border-radius: var(--radius-pill);
@@ -80,34 +80,34 @@
   max-width: var(--column);
   margin: 0 auto;
   /* The floating title pill and composer sit over the list; messages pass underneath. */
-  padding: 64px 14px var(--composer-height, 70px);
+  padding: 64px var(--space-14) var(--composer-height, 70px);
 }
 .load-earlier {
   display: block;
   width: 100%;
   text-align: center;
-  padding: 12px 0;
+  padding: var(--space-12) 0;
   font-size: var(--text-caption);
   color: var(--secondary);
 }
 .transcript-intro {
-  padding-top: 40px;
+  padding-top: var(--space-40);
 }
 .intro-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 14px;
+  gap: var(--space-14);
   max-width: 440px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--space-24);
   text-align: center;
 }
 .intro-card-path {
   overflow-wrap: anywhere;
 }
 .intro-card-hint {
-  padding-top: 4px;
+  padding-top: var(--space-4);
   line-height: 1.5;
 }
 .intro-card-hint.balanced {
@@ -120,19 +120,19 @@
 }
 
 .composer-update-needed {
-  padding: 0 16px 8px;
+  padding: 0 var(--space-16) var(--space-8);
 }
 
 /* Messages */
 /* Space above a row: more where a new speaker's run (or a card) starts. */
 .chat-row {
-  padding-top: 4px;
+  padding-top: var(--space-4);
 }
 .chat-row.group-start {
-  padding-top: 12px;
+  padding-top: var(--space-12);
 }
 .chat-row.notice {
-  padding-top: 10px;
+  padding-top: var(--space-10);
 }
 /* A group message's reactions and thread line up past its author's avatar. */
 .chat-row-indent {
@@ -140,7 +140,7 @@
 }
 .time-separator {
   text-align: center;
-  padding: 18px 0 6px;
+  padding: 18px 0 var(--space-6);
 }
 .chat-notice {
   text-align: center;
@@ -154,15 +154,15 @@
   background: var(--border);
 }
 .chat-notice-error {
-  padding: 12px;
+  padding: var(--space-12);
   border-radius: var(--radius-m);
   background: color-mix(in srgb, var(--danger) 12%, transparent);
 }
 .chat-routine-notice {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 0;
+  gap: var(--space-6);
+  padding: var(--space-10) 0;
   margin: 0 auto;
   font-size: var(--text-caption);
   color: var(--secondary);
@@ -171,10 +171,10 @@
 .chat-plan-notice {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   max-width: 100%;
   margin: 0 auto;
-  padding: 3px 8px;
+  padding: 3px var(--space-8);
   border-radius: var(--radius-xs);
   color: var(--secondary);
   transition: background-color var(--hover);
@@ -198,7 +198,7 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-4);
   min-width: 0;
   max-width: 100%;
 }
@@ -219,7 +219,7 @@
   margin-right: 88px;
 }
 .bubble {
-  padding: 8px 10px;
+  padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-l);
   max-width: 100%;
   min-width: 0;
@@ -237,7 +237,7 @@
 }
 .file-message-cards {
   display: grid;
-  gap: 6px;
+  gap: var(--space-6);
 }
 /* A failed message's line: its Try again link in the line's caption size. */
 .failed-send {
@@ -255,7 +255,7 @@
   bottom: 0;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-2);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--hover);
@@ -281,7 +281,7 @@
   color: var(--text);
 }
 .reaction-chip {
-  padding: 3px 8px;
+  padding: 3px var(--space-8);
   border-radius: var(--radius-pill);
   background: var(--surface);
 }
@@ -292,9 +292,9 @@
 .bubble-quote {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   max-width: min(100%, 320px);
-  margin-bottom: 4px;
+  margin-bottom: var(--space-4);
   user-select: none;
 }
 /* A quote in a bubble brings the quoted message into view. */
@@ -304,11 +304,11 @@ button.bubble-quote:focus-visible {
 }
 /* A bot's quote sits above its bubble, in line with the bubble's text. */
 .agent-quote {
-  padding: 0 10px;
+  padding: 0 var(--space-10);
 }
 /* Agent-side cards (working, approvals) stop short of the far edge. */
 .agent-inset {
-  padding-right: 40px;
+  padding-right: var(--space-40);
 }
 .chat-working {
   --working-duration: 0.42s;
@@ -326,7 +326,7 @@ button.bubble-quote:focus-visible {
   overflow: hidden;
 }
 .chat-working-content {
-  padding-top: 6px;
+  padding-top: var(--space-6);
   transform: translateY(6px) scale(0.98);
   transform-origin: top left;
   transition: transform var(--working-duration) var(--spring);
@@ -340,7 +340,7 @@ button.bubble-quote:focus-visible {
   flex-direction: column;
   width: fit-content;
   max-width: var(--agent-bubble-max);
-  padding: 12px;
+  padding: var(--space-12);
   border-radius: var(--radius-xl);
   background: var(--bubble-agent);
   text-align: left;
@@ -373,7 +373,7 @@ button.bubble-quote:focus-visible {
 .working-steps {
   max-height: 280px;
   overflow-y: auto;
-  padding-top: 12px;
+  padding-top: var(--space-12);
   font-size: var(--text-callout);
 }
 
@@ -476,7 +476,7 @@ button.bubble-quote:focus-visible {
   flex: 1 1 0;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   min-width: 0;
   color: var(--tertiary);
 }
@@ -484,15 +484,15 @@ button.bubble-quote:focus-visible {
 .conversation-settled {
   max-width: 100%;
   margin: 0 auto;
-  padding: 6px 0;
+  padding: var(--space-6) 0;
 }
 .conversation-capsule {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   max-width: 100%;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border-radius: var(--radius-pill);
   background: var(--field);
   color: var(--secondary);
@@ -509,7 +509,7 @@ button.bubble-quote:focus-visible {
   flex: none;
 }
 .conversation-pair > * + * {
-  margin-left: -6px;
+  margin-left: calc(-1 * var(--space-6));
 }
 .conversation-header {
   min-width: 0;
@@ -522,7 +522,7 @@ button.bubble-quote:focus-visible {
 }
 /* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
 .side-chat > .conversation > .top-chrome {
-  padding: 8px 14px;
+  padding: var(--space-8) var(--space-14);
   /* Down to the title, one line or two. */
   --header-solid: calc(100% - 40px);
 }
@@ -530,7 +530,7 @@ button.bubble-quote:focus-visible {
   position: relative;
   justify-self: stretch;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   display: flex;
   justify-content: center;
 }
@@ -538,7 +538,7 @@ button.bubble-quote:focus-visible {
   pointer-events: auto;
 }
 .conversation-held {
-  padding: 4px 0 6px;
+  padding: var(--space-4) 0 var(--space-6);
 }
 .conversation-orb {
   display: flex;
@@ -560,7 +560,7 @@ button.bubble-quote:focus-visible {
 }
 .message-fold-toggle {
   display: flex;
-  padding-top: 4px;
+  padding-top: var(--space-4);
 }
 .conversation-speaker {
   max-width: 100%;
@@ -573,8 +573,8 @@ button.bubble-quote:focus-visible {
 }
 .round-report {
   width: 100%;
-  padding: 14px 16px;
-  margin-block: 8px;
+  padding: var(--space-14) var(--space-16);
+  margin-block: var(--space-8);
   border-radius: var(--radius-l);
   background: var(--field);
   overflow-wrap: anywhere;

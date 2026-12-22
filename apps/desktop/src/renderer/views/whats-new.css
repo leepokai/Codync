@@ -28,5 +28,5 @@
   color: #fff;
 }
 .whats-new-version {
-  margin-right: 6px;
+  margin-right: var(--space-6);
 }

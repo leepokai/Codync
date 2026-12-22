@@ -3,14 +3,14 @@
   flex: none;
   height: 28px;
   box-sizing: border-box;
-  padding: 0 10px 0 4px;
+  padding: 0 var(--space-10) 0 var(--space-4);
   border-radius: 14px;
   background: rgba(var(--text-rgb), 0.08);
   font-size: var(--text-body);
   animation: fade-in var(--fade) both;
 }
 .recording-pill.transcribing {
-  padding-left: 10px;
+  padding-left: var(--space-10);
 }
 .recording-stop {
   width: 22px;

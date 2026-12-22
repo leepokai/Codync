@@ -62,6 +62,20 @@
   --chip-on: #ffffff;
   --chip-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 
+  /* Spacing: every padding, margin and gap (docs/design/visual-language.md#spacing). */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-14: 14px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-40: 40px;
+
   /* Corner radii and shadows: one scale for every surface. */
   --radius-xs: 7.5px;
   --radius-s: 10px;
@@ -190,7 +204,7 @@ body {
   background: var(--background);
   color: var(--text);
   font-family: var(--font);
-  font-size: calc(14px * var(--scale));
+  font-size: calc(var(--text-body) * var(--scale));
   font-weight: 430;
   line-height: normal;
   -webkit-font-smoothing: antialiased;

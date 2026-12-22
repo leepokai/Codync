@@ -3,11 +3,11 @@
   flex: none;
   width: 64px; /* railWidth in src/shared/chat-layout.ts */
   height: 100%;
-  padding: 10px 0 12px;
+  padding: var(--space-10) 0 var(--space-12);
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   background: var(--window-chrome);
 }
 .nav-rail-space {
@@ -46,7 +46,7 @@
   right: 2px;
   min-width: 15px;
   height: 15px;
-  padding: 0 4px;
+  padding: 0 var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--accent-fill);
   color: var(--on-accent);

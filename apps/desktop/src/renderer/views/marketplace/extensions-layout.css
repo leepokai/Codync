@@ -5,17 +5,17 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  padding: 30px 36px 20px;
+  gap: var(--space-20);
+  padding: 30px 36px var(--space-20);
 }
 .market-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .market-tab {
   height: calc(32px * var(--scale));
-  padding: 0 calc(16px * var(--scale));
+  padding: 0 calc(var(--space-16) * var(--scale));
   border-radius: var(--radius-pill);
   background: var(--bubble-agent);
   color: var(--text);
@@ -36,7 +36,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .market-panel-scroll {
   flex: 1;
@@ -45,15 +45,15 @@
 }
 /* The end of a list the registry continues: placeholder rows, or Try again after a failure. */
 .load-more {
-  margin-top: 8px;
+  margin-top: var(--space-8);
 }
 @media (max-width: 640px) {
-  .market-frame { padding: 28px 18px 16px; }
+  .market-frame { padding: 28px 18px var(--space-16); }
 }
 
 /* Login profiles: one card per agent, a section apart. */
 .login-profiles-panel {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--space-24);
 }

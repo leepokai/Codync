@@ -9,7 +9,7 @@
   left: 0;
   right: 0;
   z-index: 5;
-  padding: 10px 16px 14px;
+  padding: var(--space-10) var(--space-16) var(--space-14);
   display: grid;
   /* As wide as the frame, whatever a header holds: a long name is cut, never the buttons after it. */
   grid-template-columns: minmax(0, 1fr);
@@ -24,7 +24,7 @@
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .top-chrome-row > *,
 .title-pill {

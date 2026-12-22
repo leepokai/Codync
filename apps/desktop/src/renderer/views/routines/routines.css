@@ -2,7 +2,7 @@
    fields are the same, smaller, inside their rows. */
 .routine-input,
 .schedule-input {
-  padding: 9px 12px;
+  padding: 9px var(--space-12);
   border: none;
   outline: none;
   border-radius: var(--radius-s);
@@ -16,7 +16,7 @@
   width: 100%;
 }
 .schedule-input {
-  padding: 5px 10px;
+  padding: 5px var(--space-10);
   border-radius: var(--radius-xs);
 }
 .routine-input:focus,
@@ -63,14 +63,14 @@ textarea.routine-input {
   min-width: 0;
 }
 .routine-form-body {
-  padding: 12px 20px 20px;
+  padding: var(--space-12) var(--space-20) var(--space-20);
 }
 .routine-editor-footer {
   flex: none;
-  padding: 16px 20px 20px;
+  padding: var(--space-16) var(--space-20) var(--space-20);
 }
 .routine-caption {
-  padding-left: 4px;
+  padding-left: var(--space-4);
   line-height: 1.4;
 }
 .routine-loading {
@@ -79,9 +79,9 @@ textarea.routine-input {
 .routine-advanced {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-6);
   width: 100%;
-  padding-left: 4px;
+  padding-left: var(--space-4);
   font-size: var(--text-callout);
   font-weight: 500;
   color: var(--secondary);
@@ -102,7 +102,7 @@ textarea.routine-input {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   min-width: 0;
   color: var(--text);
   text-align: start;
@@ -131,16 +131,16 @@ textarea.routine-input {
 /* The editor's groups (CardSection, LabeledRow): denser rows, labels in one column. */
 .routine-form .card-row {
   min-height: 48px;
-  padding: 10px 16px;
+  padding: var(--space-10) var(--space-16);
 }
 .routine-form .card-section {
-  gap: 16px;
+  gap: var(--space-16);
 }
 .labeled-row {
-  gap: 12px;
+  gap: var(--space-12);
 }
 .labeled-row.top {
-  padding: 4px 0;
+  padding: var(--space-4) 0;
 }
 .labeled-row.top > .labeled-row-label {
   padding-top: 5px;
@@ -159,7 +159,7 @@ textarea.routine-input {
 .zone-button {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   width: 240px;
   max-width: 100%;
   text-align: left;
@@ -170,10 +170,10 @@ textarea.routine-input {
 }
 .zone-picker {
   width: 300px;
-  padding: 8px;
+  padding: var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-6);
   font-size: var(--text-callout);
 }
 .zone-list {
@@ -181,12 +181,12 @@ textarea.routine-input {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   --background: var(--panel);
-  --edge-gap: 2px;
+  --edge-gap: var(--space-2);
 }
 .zone-empty {
-  padding: 10px;
+  padding: var(--space-10);
 }
 /* A menu's panel shares the search box's fill, so the box takes the field's. */
 .zone-picker .search-field {
@@ -201,26 +201,26 @@ textarea.routine-input {
   font-variant-numeric: tabular-nums;
 }
 .routine-cron-hint {
-  padding-left: 10px;
+  padding-left: var(--space-10);
 }
 /* What the host read from the schedule, under the group: the sentence, then the next run. */
 .schedule-preview {
   min-height: 1.3em;
-  padding: 4px 2px 0;
+  padding: var(--space-4) var(--space-2) 0;
 }
 /* A trigger with no fields here (a new webhook, one the bot set up). */
 .routine-note {
-  padding: 8px 0;
+  padding: var(--space-8) 0;
   line-height: 1.4;
 }
 .routine-note-icon {
-  margin-top: 2px;
+  margin-top: var(--space-2);
 }
 
 /* A webhook's URL or key with its actions (RoutineWebhookPanel): the buttons sit closer to the edge. */
 .webhook-row {
-  gap: 6px;
-  margin-right: -8px;
+  gap: var(--space-6);
+  margin-right: calc(-1 * var(--space-8));
 }
 .webhook-row > .labeled-row-label {
   width: 70px;
@@ -237,34 +237,34 @@ textarea.routine-input {
   font-weight: 400;
 }
 .routines-title {
-  padding-left: 2px;
+  padding-left: var(--space-2);
 }
 .routines-error {
   user-select: text;
 }
 .routines-empty {
-  padding: 14px;
+  padding: var(--space-14);
   line-height: 1.45;
 }
 .routines-card {
-  padding: 0 14px;
+  padding: 0 var(--space-14);
 }
 .routine-row {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 10px 0;
+  padding: var(--space-10) 0;
   flex: 1;
   min-width: 0;
   text-align: left;
 }
 /* A follow-up is the bot's own one-off, not a standing routine: the card's outline in dashes, a clock and no switch. */
 .outlined-card.follow-up-card {
-  padding: 10px 8px 10px 14px;
+  padding: var(--space-10) var(--space-8) var(--space-10) var(--space-14);
 }
 /* The clock sits on the note's first line. */
 .follow-up-icon {
-  padding-top: 2px;
+  padding-top: var(--space-2);
 }
 
 .routine-fade {

@@ -12,8 +12,8 @@
 .computer-roster-heading {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 12px 2px 4px;
+  gap: var(--space-2);
+  padding: var(--space-12) var(--space-2) var(--space-4);
 }
 
 .computer-roster-toggle {
@@ -22,7 +22,7 @@
   gap: 5px;
   flex: 1;
   min-width: 0;
-  padding: 5px 4px;
+  padding: 5px var(--space-4);
   color: var(--secondary);
   border-radius: var(--radius-s);
   cursor: grab;
@@ -41,7 +41,7 @@
   flex: 1;
   min-width: 0;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-6);
   font-size: var(--text-caption);
   text-align: left;
 }
@@ -113,8 +113,8 @@
 .roster-section-toggle,
 .roster-label {
   width: 100%;
-  margin-top: 8px;
-  padding: 5px 8px;
+  margin-top: var(--space-8);
+  padding: 5px var(--space-8);
   color: var(--secondary);
   border-radius: var(--radius-s);
   text-align: left;
@@ -125,7 +125,7 @@
 }
 
 .computer-roster-empty {
-  padding: 8px 10px 12px;
+  padding: var(--space-8) var(--space-10) var(--space-12);
   color: var(--tertiary);
   font-size: var(--text-caption);
 }

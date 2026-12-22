@@ -11,25 +11,25 @@
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 30px 10px 10px;
+  gap: var(--space-2);
+  padding: 30px var(--space-10) var(--space-10);
   background: var(--surface);
 }
 .settings-group {
   font-size: var(--text-callout);
   font-weight: 500;
   color: var(--tertiary);
-  padding: 0 10px 4px;
+  padding: 0 var(--space-10) var(--space-4);
 }
 .settings-group:not(:first-child) {
-  padding-top: 16px;
+  padding-top: var(--space-16);
 }
 .settings-item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border-radius: var(--radius-s);
   font-size: var(--text-body);
   color: var(--text);
@@ -47,7 +47,7 @@
   flex-direction: column;
 }
 .settings-title {
-  padding: 30px 56px 12px 32px;
+  padding: 30px 56px var(--space-12) var(--space-32);
 }
 .settings-page {
   flex: 1;
@@ -57,25 +57,25 @@
 }
 /* One filled group, like a CardSection's. */
 .settings-card {
-  padding: 16px;
+  padding: var(--space-16);
   width: 100%;
   background: var(--surface);
   border-radius: var(--radius-l);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-8);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-8);
 }
 .settings-section-header {
   display: flex;
   align-items: center;
   min-height: 24px;
-  padding: 0 0 10px 2px;
+  padding: 0 0 var(--space-10) var(--space-2);
 }
 .settings-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   width: 100%;
 }
 .settings-stack {
@@ -92,7 +92,7 @@
 .settings-code {
   font-family: var(--mono);
   font-size: var(--text-caption);
-  padding: 6px;
+  padding: var(--space-6);
   flex: 1;
   min-width: 0;
   background: var(--code-background);
@@ -141,7 +141,7 @@
 }
 /* Padding, not a gap: it folds away with an agent turned off, and leaves room for a mascot's alert. */
 .settings-usage-provider {
-  padding: 14px 16px;
+  padding: var(--space-14) var(--space-16);
 }
 .settings-usage-note {
   text-align: right;
@@ -152,14 +152,14 @@
   background: rgba(var(--text-rgb), 0.08);
 }
 .settings-usage-chooser {
-  padding: 4px;
+  padding: var(--space-4);
 }
 .settings-usage-choice {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-4);
   min-height: 40px;
-  padding-right: 10px;
+  padding-right: var(--space-10);
   border-radius: var(--radius-m);
   transition: background-color var(--hover);
 }
@@ -191,11 +191,11 @@
   background: var(--background);
 }
 .settings-computers-content {
-  padding: 14px 14px 20px;
+  padding: var(--space-14) var(--space-14) var(--space-20);
 }
 /* Over SSH: room between its note and the SSH config card or hosts under it. */
 .settings-ssh > .reveal + .settings-card {
-  margin-top: 12px;
+  margin-top: var(--space-12);
 }
 /* The SSH config question's icon sits on its title's line. */
 .ssh-config-icon {
@@ -206,16 +206,16 @@
   width: 460px;
 }
 .settings-ssh-editor-body {
-  padding: 4px 20px 20px;
+  padding: var(--space-4) var(--space-20) var(--space-20);
 }
 .settings-approval {
   width: 420px;
 }
 .settings-approval-body {
-  padding: 0 24px 24px;
+  padding: 0 var(--space-24) var(--space-24);
 }
 .settings-analytics-icon {
-  padding-top: 2px;
+  padding-top: var(--space-2);
 }
 
 /* Voice chat: its own sheet outside Settings; rows that need a key dim until there is one. */
@@ -254,7 +254,7 @@
 
 /* Codync Cloud: the commands that make a provider's key, selectable and scrolled sideways, with their copy button. */
 .settings-commands {
-  padding: 8px 6px 8px 12px;
+  padding: var(--space-8) var(--space-6) var(--space-8) var(--space-12);
   border-radius: 12px;
   background: var(--bubble-user);
 }
@@ -290,7 +290,7 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-12);
 }
 .cloud-provider-pick::after {
   content: '';
@@ -320,5 +320,5 @@
 .settings-token {
   user-select: text;
   word-break: break-all;
-  margin: 0 20px 12px;
+  margin: 0 var(--space-20) var(--space-12);
 }

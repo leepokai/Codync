@@ -45,8 +45,8 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 10px 12px 8px;
+  gap: var(--space-4);
+  padding: var(--space-10) var(--space-12) var(--space-8);
 }
 .panel-tabs-space {
   flex: 1 1 0;
@@ -60,7 +60,7 @@
   min-width: 0;
   max-width: calc(var(--tabs) * (var(--tab-max) + 2px));
   display: flex;
-  gap: 2px;
+  gap: var(--space-2);
   overflow-x: auto;
 }
 .panel-tab {
@@ -121,8 +121,8 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  padding-bottom: 24px;
-  --edge-end: 24px;
+  padding-bottom: var(--space-24);
+  --edge-end: var(--space-24);
 }
 /* In a pane the view takes what the tabs leave; a web page fills it to the edges. */
 .panel-pane > .details-scroll {
@@ -142,22 +142,22 @@
 .panel-chooser {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   width: 100%;
   max-width: 300px;
   margin: auto;
-  padding: 12px;
+  padding: var(--space-12);
 }
 .panel-chooser-title {
-  padding: 0 10px 10px;
+  padding: 0 var(--space-10) var(--space-10);
   text-align: center;
 }
 .panel-choice {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-10);
   height: calc(34px * var(--scale));
-  padding: 0 10px;
+  padding: 0 var(--space-10);
   border-radius: var(--radius-s);
   text-align: left;
   transition: background-color var(--hover);
@@ -175,7 +175,7 @@
 .panel-key {
   flex: none;
   min-width: 20px;
-  padding: 2px 6px;
+  padding: var(--space-2) var(--space-6);
   border-radius: 6px;
   background: rgba(var(--text-rgb), 0.08);
   color: var(--secondary);
@@ -188,7 +188,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 28px 20px 16px;
+  padding: 28px var(--space-20) var(--space-16);
   text-align: center;
 }
 
@@ -196,22 +196,22 @@
    card's top (what scrolls away fades under its `.scroll-edges` edge), and the column, focused so the keys scroll it,
    draws no ring around the card. */
 .modal-content > .details-panel .details-identity {
-  padding-top: 20px;
+  padding-top: var(--space-20);
 }
 .modal-content > .details-panel .details-scroll:focus {
   outline: none;
 }
 
 .details-name {
-  margin-top: 10px;
-  font-size: calc(16px * var(--scale));
+  margin-top: var(--space-10);
+  font-size: calc(var(--text-title3) * var(--scale));
   font-weight: 600;
   color: var(--text);
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .details-subtitle {
-  margin-top: 4px;
+  margin-top: var(--space-4);
   display: flex;
   align-items: center;
   gap: 5px;
@@ -223,15 +223,15 @@
   display: flex;
   flex-direction: column;
   gap: 28px;
-  padding: 12px 16px 0;
+  padding: var(--space-12) var(--space-16) 0;
 }
 .details-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: var(--space-10);
 }
 .details-section-title {
-  padding-left: 2px;
+  padding-left: var(--space-2);
   font-size: var(--text-body);
   font-weight: 600;
   color: var(--text);
@@ -239,8 +239,8 @@
 .details-switch {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-14);
   font-size: var(--text-body);
   color: var(--text);
 }
@@ -271,14 +271,14 @@
 }
 .details-subtitle { flex-wrap: wrap; justify-content: center; overflow-wrap: anywhere; }
 .details-tab, .details-section, .details-tab .value-row > * { min-width: 0; }
-.details-tab .value-row { gap: 12px; }
+.details-tab .value-row { gap: var(--space-12); }
 .details-tab .value-row > :first-child { min-width: 0; }
 .details-tab .value-row-value { overflow-wrap: anywhere; }
 
 /* The panel is narrow: a row with a note puts its control under the label and note. */
 .details-tab .value-row:has(.detail-note) {
   flex-wrap: wrap;
-  row-gap: 8px;
+  row-gap: var(--space-8);
 }
 .details-tab .value-row:has(.detail-note) > :first-child {
   flex: 1 1 100%;
@@ -301,5 +301,5 @@
 }
 
 .details-members {
-  padding: 0 20px;
+  padding: 0 var(--space-20);
 }

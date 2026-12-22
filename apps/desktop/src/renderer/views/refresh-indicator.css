@@ -4,7 +4,7 @@
   left: 50%;
   z-index: 1500;
   pointer-events: none;
-  padding: 10px 16px;
+  padding: var(--space-10) var(--space-16);
   border-radius: 999px;
   background: var(--surface);
   box-shadow: var(--shadow-m);

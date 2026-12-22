@@ -24,7 +24,7 @@
 .queued-list {
   background: var(--surface);
   border-radius: var(--radius-l) var(--radius-l) 0 0;
-  padding: 4px 6px calc(var(--queued-tuck) + 2px) 14px;
+  padding: var(--space-4) var(--space-6) calc(var(--queued-tuck) + var(--space-2)) var(--space-14);
   /* A long queue scrolls, so every row stays in reach: about four and a half rows, plus the padding. */
   max-height: calc(4.5 * 32px + var(--queued-tuck) + 6px);
   overflow-y: auto;

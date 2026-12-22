@@ -7,7 +7,7 @@
 .roster {
   padding-top: 54px;
   scroll-padding-top: 54px;
-  padding-bottom: 14px;
+  padding-bottom: var(--space-14);
   scroll-timeline: --roster block;
 }
 .sidebar-header .sidebar-header-action {

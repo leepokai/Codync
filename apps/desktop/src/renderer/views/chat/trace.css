@@ -1,10 +1,10 @@
 /* The "Full conversation" sheet (TraceView.tsx). */
 .trace-content {
-  padding: 14px;
+  padding: var(--space-14);
   font-size: var(--text-callout);
 }
 .trace-turn-title {
-  padding-left: 4px;
+  padding-left: var(--space-4);
 }
 /* A label's icon sits centered on its first line of caption text. */
 .trace-label-icon {
@@ -21,5 +21,5 @@
 }
 /* A subagent's step, under the call that launched it. */
 .trace-nested {
-  margin-left: 24px;
+  margin-left: var(--space-24);
 }

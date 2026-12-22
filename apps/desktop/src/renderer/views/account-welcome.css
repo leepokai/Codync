@@ -14,7 +14,7 @@
   height: 100%;
   max-width: 480px;
   margin: 0 auto;
-  padding: 0 24px 12px;
+  padding: 0 var(--space-24) var(--space-12);
 }
 /* The way forward stays on screen at any window size: the pitch scrolls above it. */
 .welcome-pitch {
@@ -24,10 +24,10 @@
 }
 .welcome-actions {
   flex-shrink: 0;
-  padding-top: 20px;
+  padding-top: var(--space-20);
 }
 .welcome-glimpse {
-  padding-bottom: 24px;
+  padding-bottom: var(--space-24);
 }
 /* A fixed display size: it doesn't follow the text size preference. */
 .welcome-title {
@@ -68,7 +68,7 @@
 }
 
 .welcome-bubble {
-  padding: 9px 14px;
+  padding: 9px var(--space-14);
   border-radius: 18px;
 }
 .welcome-bubble.user {

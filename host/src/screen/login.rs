@@ -39,17 +39,23 @@ struct LoginArgs {
 
 /// How a `type_login` call ended, as `login_typed` reports it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum Outcome {
     Typed,
     /// The arguments, the saved login or its password couldn't be used.
     BadRequest,
     /// The focused field couldn't be read.
     Unreadable,
+    /// Linux: the window in front shows none of its controls to accessibility.
+    #[cfg_attr(not(target_os = "linux"), expect(dead_code, reason = "only Linux tells it from another unread field"))]
+    NotShown,
     /// Windows: the app asked for isn't the one in front.
     #[cfg_attr(not(windows), expect(dead_code, reason = "only Windows reads just the front app"))]
     NotFront,
-    WrongSite,
+    /// The field is in another site's page, or in none: a window of the browser's own, or another app.
+    WrongSite {
+        in_page: bool,
+    },
     NotPassword,
     TypeFailed,
 }
@@ -162,7 +168,11 @@ async fn focused_field(screen: &Screen, pid: Option<i64>) -> Result<FocusedField
 /// Linux has one focus, in the active window, so `pid` can't pick another app.
 #[cfg(target_os = "linux")]
 async fn focused_field(_screen: &Screen, _pid: Option<i64>) -> Result<FocusedField, Refused> {
-    codync_computer::atspi::focused_field().await.map_err(|e| Outcome::Unreadable.refused(e))
+    use codync_computer::atspi::{self, NotShown};
+    atspi::focused_field().await.map_err(|e| {
+        let outcome = if e.is::<NotShown>() { Outcome::NotShown } else { Outcome::Unreadable };
+        outcome.refused(e)
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -179,7 +189,7 @@ fn check(field: &FocusedField, site: &str, password: bool) -> Result<(), Refused
         field.pages.iter().find(|page| !logins::matches(site, Some(page), &field.app))
     };
     if let Some(place) = wrong {
-        return Err(Outcome::WrongSite.refused(anyhow!(
+        return Err(Outcome::WrongSite { in_page: !field.pages.is_empty() }.refused(anyhow!(
             "The focused field is in {place}, not {site}. Open {site} and click its sign-in field first."
         )));
     }
@@ -232,9 +242,10 @@ mod tests {
         assert_eq!(outcome(&field("msedge", &[page], true), true), None);
         assert_eq!(outcome(&field("msedge", &[page], false), false), None);
         assert_eq!(outcome(&field("msedge", &[page], false), true), Some(Outcome::NotPassword));
-        assert_eq!(outcome(&field("msedge", &["https://github.com.evil.io/"], true), true), Some(Outcome::WrongSite));
-        assert_eq!(outcome(&field("msedge", &[], true), true), Some(Outcome::WrongSite));
-        assert_eq!(outcome(&field("", &[], true), true), Some(Outcome::WrongSite));
+        let (elsewhere, nowhere) = (Outcome::WrongSite { in_page: true }, Outcome::WrongSite { in_page: false });
+        assert_eq!(outcome(&field("msedge", &["https://github.com.evil.io/"], true), true), Some(elsewhere));
+        assert_eq!(outcome(&field("msedge", &[], true), true), Some(nowhere));
+        assert_eq!(outcome(&field("", &[], true), true), Some(nowhere));
     }
 
     #[test]
@@ -242,9 +253,16 @@ mod tests {
         let (site, other) = ("https://github.com/", "https://evil.io/");
         // A foreign frame in the site's page, and a frame of the site (or a faked one) in a foreign page.
         for pages in [[other, site], [site, other]] {
-            assert_eq!(outcome(&field("msedge", &pages, true), true), Some(Outcome::WrongSite), "{pages:?}");
+            let refused = Some(Outcome::WrongSite { in_page: true });
+            assert_eq!(outcome(&field("msedge", &pages, true), true), refused, "{pages:?}");
         }
         assert_eq!(outcome(&field("msedge", &["https://gist.github.com/x", site], true), true), None);
+    }
+
+    #[test]
+    fn an_outcome_is_reported_without_where_it_happened() {
+        assert_eq!(json!(Outcome::Typed), json!({"outcome": "typed"}));
+        assert_eq!(json!(Outcome::WrongSite { in_page: false }), json!({"outcome": "wrong_site", "in_page": false}));
     }
 
     #[test]

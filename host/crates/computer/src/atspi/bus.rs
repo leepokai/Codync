@@ -10,7 +10,8 @@ use anyhow::{Context, Result};
 use atspi::connection::AccessibilityConnection;
 use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
 use atspi::proxy::proxy_ext::ProxyExt;
-use atspi::{Role, State};
+use atspi::{AtspiError, ObjectRefOwned, Role, State};
+use std::collections::HashMap;
 use std::time::Duration;
 
 /// An app that doesn't answer when its field is read must not hang its caller.
@@ -80,7 +81,7 @@ impl App for Ax<'_> {
     async fn process(&self) -> Option<Process> {
         let bus = zbus::fdo::DBusProxy::new(self.conn).await.ok()?;
         let pid = bus.get_connection_unix_process_id(self.proxy.inner().destination().clone()).await.ok()?;
-        tokio::task::spawn_blocking(move || Process::of(pid)).await.ok()
+        tokio::task::spawn_blocking(move || Process::of(pid)).await.ok()?
     }
 
     async fn name(&self) -> String {
@@ -104,8 +105,7 @@ impl Node for Ax<'_> {
     async fn kind(&self) -> Option<Kind> {
         Some(match self.proxy.get_role().await.ok()? {
             Role::PasswordText => Kind::Password,
-            Role::DocumentWeb => Kind::WebPage,
-            Role::Entry | Role::Terminal => Kind::Text,
+            Role::Entry | Role::Text | Role::Terminal => Kind::Text,
             _ if self.is(State::Editable).await => Kind::Text,
             _ => Kind::Other,
         })
@@ -121,13 +121,22 @@ impl Node for Ax<'_> {
         found
     }
 
-    async fn parent(&self) -> Option<Self> {
-        let proxy = self.proxy.parent().await.ok()?.into_accessible_proxy(self.conn).await.ok()?;
-        Some(Ax { conn: self.conn, proxy })
+    async fn parent(&self) -> Result<Option<Self>> {
+        let parent = self.proxy.parent().await?;
+        // The top's null reference is one by its path: read as a property, `is_null` doesn't know it.
+        if parent.path() == ObjectRefOwned::default().path() {
+            return Ok(None);
+        }
+        Ok(Some(Ax { conn: self.conn, proxy: parent.into_accessible_proxy(self.conn).await? }))
     }
 
-    async fn page_url(&self) -> Result<String> {
-        let said = self.proxy.proxies().await?.document().await?.get_attributes().await?;
-        Ok(page::address(&said).unwrap_or_default().to_owned())
+    async fn page(&self) -> Result<Option<String>> {
+        let attributes = match self.proxy.proxies().await?.document().await {
+            Ok(document) => document.get_attributes().await?,
+            Err(AtspiError::InterfaceNotAvailable(_)) => HashMap::new(),
+            Err(error) => return Err(error.into()),
+        };
+        let page_role = self.proxy.get_role().await? == Role::DocumentWeb;
+        Ok(page::address(&attributes, page_role)?.map(str::to_owned))
     }
 }

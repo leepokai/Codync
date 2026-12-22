@@ -5,12 +5,30 @@
 use super::process::Process;
 use super::tree::{Kind, Node};
 use anyhow::{Context, Result, bail, ensure};
+use futures_util::{StreamExt, stream};
+use std::fmt;
 
-/// The most controls of a window looked at for the focused ones.
-const MAX_NODES: usize = 3000;
+/// The most controls of a window looked at for the focused ones. A long page has ten thousand.
+const MAX_NODES: usize = 20_000;
 
-/// Why a browser in front can't be read, as the agent is told.
-const CHROMIUM: &str = "a Chromium browser does only when started with --force-renderer-accessibility";
+/// How many of them are looked at together: one by one, a long page takes most of a minute.
+const AT_ONCE: usize = 32;
+
+/// The error of a window in front that shows none of its controls: its app isn't on the accessibility bus, or is a
+/// browser that keeps its page off it.
+#[derive(Debug)]
+pub struct NotShown;
+
+impl fmt::Display for NotShown {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(
+            "the window in front doesn't show its controls to accessibility; a Chromium browser does when started with \
+             --force-renderer-accessibility and ACCESSIBILITY_ENABLED=1, Firefox with GNOME_ACCESSIBILITY=1",
+        )
+    }
+}
+
+impl std::error::Error for NotShown {}
 
 /// Where the keyboard's keys go.
 pub(super) enum Keyboard {
@@ -24,8 +42,8 @@ pub(super) enum Keyboard {
 /// The window with the keyboard, as the X server has it.
 pub(super) struct Front {
     pub window: u32,
-    /// The one that made it.
-    pub process: Process,
+    /// The one that made it, if the X server knows: not when it runs on another computer.
+    pub process: Option<Process>,
     pub title: String,
 }
 
@@ -72,14 +90,16 @@ pub(super) async fn window<A: App>(apps: Vec<A>, keyboard: &Keyboard) -> Result<
     };
     let mut own = Vec::new();
     for app in apps {
-        if app.process().await.is_some_and(|process| process.same_app(&front.process)) {
+        if let (Some(front), Some(process)) = (&front.process, app.process().await)
+            && process.same_app(front)
+        {
             let name = app.name().await;
             own.extend(app.windows().await.into_iter().map(|window| (name.clone(), window)));
         }
     }
-    ensure!(!own.is_empty(), "the window in front ({:?}) doesn't show its controls; {CHROMIUM}", front.title);
-    // The app tells its own windows apart: the one it calls active. Chromium knows that from a window's activation, which
-    // it may have missed; then it must have one titled window, and the title in front.
+    ensure!(!own.is_empty(), NotShown);
+    // The app tells its own windows apart: the one it calls active. Chromium learns that only as a window is activated, so
+    // it may call none active; then it must have one titled window, and that title be the one in front.
     let told = own.iter().any(|(_, window)| window.active);
     own.retain(|(_, window)| if told { window.active } else { !window.title.is_empty() });
     match <[_; 1]>::try_from(own) {
@@ -107,36 +127,59 @@ async fn called_active<A: App>(apps: Vec<A>) -> Result<(String, A::Node)> {
 
 /// The text field of `window` that typing goes into, and which kind it is: the only one marked focused. A browser marks
 /// one control in each page and toolbar it draws, and leaves a page's mark while its address bar or a dialog has the
-/// keyboard, so two marked fields refuse, whichever comes first.
+/// keyboard, so the whole window is looked at and two marked fields refuse.
 pub(super) async fn field<N: Node>(window: N) -> Result<(Kind, N)> {
     let mut focused = None;
     let mut seen = 0;
-    let mut left = vec![window];
-    while let Some(control) = left.pop() {
-        ensure!(seen < MAX_NODES, "the window has too many controls to find the focused one");
-        seen += 1;
-        if control.focused().await {
-            let kind = control.kind().await.context("the focused control doesn't say what it is")?;
-            if matches!(kind, Kind::Password | Kind::Text) {
-                ensure!(
-                    focused.is_none(),
-                    "more than one text field is marked focused; click the sign-in field and retry"
-                );
-                focused = Some((kind, control));
-                // A field inside it is part of it (an editable combo box's own).
-                continue;
+    let mut level = vec![window];
+    while !level.is_empty() {
+        seen += level.len();
+        ensure!(seen <= MAX_NODES, "the window has too many controls to find the focused one");
+        let mut looks = stream::iter(level.into_iter().map(look)).buffer_unordered(AT_ONCE);
+        let mut below = Vec::new();
+        while let Some(look) = looks.next().await {
+            match look? {
+                Look::Field(kind, control) => {
+                    ensure!(
+                        focused.is_none(),
+                        "more than one text field is marked focused; click the sign-in field again"
+                    );
+                    focused = Some((kind, control));
+                }
+                Look::Other(children) => below.extend(children),
             }
         }
-        left.extend(control.children().await);
+        level = below;
     }
-    ensure!(focused.is_some() || seen > 1, "the window in front doesn't show its controls; {CHROMIUM}");
-    focused.context("no text field has focus")
+    ensure!(focused.is_some() || seen > 1, NotShown);
+    focused
+        .context("no text field has focus; click the sign-in field, and close a menu or list open over it with Escape")
+}
+
+/// What a control is to the search for the focused field.
+enum Look<N> {
+    /// A text field marked focused. What it's made of isn't looked at: an editable combo box has a field of its own.
+    Field(Kind, N),
+    /// Any other, and what it holds.
+    Other(Vec<N>),
+}
+
+async fn look<N: Node>(control: N) -> Result<Look<N>> {
+    if control.focused().await {
+        let kind = control.kind().await.context("the focused control doesn't say what it is")?;
+        if matches!(kind, Kind::Password | Kind::Text) {
+            return Ok(Look::Field(kind, control));
+        }
+    }
+    Ok(Look::Other(control.children().await))
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::tree::tests::{Fake, fake};
+    use super::super::tree::{field_in, within};
     use super::*;
+    use std::time::Duration;
 
     const TITLE: &str = "Sign in to GitHub - Chromium";
 
@@ -165,7 +208,7 @@ mod tests {
 
     /// The X server's word: the keyboard is in a window of process `pid`.
     fn keyboard(window: u32, pid: u32, title: &str) -> Keyboard {
-        Keyboard::To(Front { window, process: Process { pid, flatpak: None }, title: title.into() })
+        Keyboard::To(Front { window, process: Some(Process { pid, flatpak: None }), title: title.into() })
     }
 
     /// A desktop where xfwm4 (process 10) is first on the bus and calls a window of its own active, beside `windows` of
@@ -188,8 +231,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_window_whose_app_isnt_on_the_bus_refuses() {
-        let error = chosen(&[(TITLE, true)], &keyboard(1, 30, "Passwords")).await.unwrap_err();
-        assert!(format!("{error:#}").contains("\"Passwords\") doesn't show its controls"), "{error:#}");
+        let elsewhere = Keyboard::To(Front { window: 1, process: None, title: TITLE.into() });
+        for front in [keyboard(1, 30, TITLE), elsewhere] {
+            assert!(chosen(&[(TITLE, true)], &front).await.unwrap_err().is::<NotShown>());
+        }
         assert!(chosen(&[(TITLE, true)], &Keyboard::Nowhere).await.is_err());
     }
 
@@ -238,49 +283,22 @@ mod tests {
     #[tokio::test]
     async fn only_one_text_field_may_be_marked_focused() {
         // A browser's address bar with the keyboard, and the page's field it left marked.
-        let error = focused(&[(Kind::Text, true, 0), (Kind::WebPage, false, 0), (Kind::Password, true, 2)]).await;
+        let error = focused(&[(Kind::Text, true, 0), (Kind::Other, false, 0), (Kind::Password, true, 2)]).await;
         assert!(format!("{:#}", error.unwrap_err()).contains("more than one text field"));
         let combo = focused(&[(Kind::Text, true, 0), (Kind::Text, true, 1)]).await;
         assert_eq!(combo.unwrap(), Kind::Text, "a field and the one it's made of");
-        let error = focused(&[(Kind::WebPage, true, 0), (Kind::Other, true, 1)]).await;
+        let error = focused(&[(Kind::Other, true, 0), (Kind::Other, true, 1)]).await;
         assert!(format!("{:#}", error.unwrap_err()).contains("no text field has focus"));
     }
 
     #[tokio::test]
-    async fn a_window_that_cant_be_searched_whole_refuses() {
-        let error = focused(&[]).await.unwrap_err();
-        assert!(format!("{error:#}").contains("--force-renderer-accessibility"));
-        let mut controls = vec![(Kind::Password, true, 0)];
-        controls.resize(MAX_NODES - 1, (Kind::Other, false, 0));
-        assert_eq!(focused(&controls).await.unwrap(), Kind::Password);
-        controls.push((Kind::Other, false, 0));
-        assert!(format!("{:#}", focused(&controls).await.unwrap_err()).contains("too many controls"));
-    }
-
-    /// A focused control whose app doesn't say what it is.
-    struct Mute;
-
-    #[expect(clippy::unused_async_trait_impl, reason = "the fake control answers at once; `Node` is async for AT-SPI")]
-    impl Node for Mute {
-        async fn focused(&self) -> bool {
-            true
-        }
-        async fn kind(&self) -> Option<Kind> {
-            None
-        }
-        async fn children(&self) -> Vec<Self> {
-            Vec::new()
-        }
-        async fn parent(&self) -> Option<Self> {
-            None
-        }
-        async fn page_url(&self) -> Result<String> {
-            bail!("not a page")
-        }
-    }
-
-    #[tokio::test]
-    async fn a_focused_control_of_an_unknown_kind_refuses() {
-        assert!(format!("{:#}", field(Mute).await.err().unwrap()).contains("doesn't say what it is"));
+    async fn a_window_that_cant_be_searched_refuses() {
+        let bare = fake(vec![(Kind::Other, false, None, None)]);
+        let error = within(Duration::from_secs(5), field_in("Chromium".into(), bare)).await.unwrap_err();
+        assert!(error.is::<NotShown>(), "one that shows nothing, told apart by the caller too: {error:#}");
+        let endless = field(fake(vec![(Kind::Other, false, None, Some(0)); 2])).await.err().unwrap();
+        assert!(format!("{endless:#}").contains("too many controls"), "one that holds itself");
+        let silent = field(fake(vec![(Kind::Other, true, None, None)]).silent(0)).await.err().unwrap();
+        assert!(format!("{silent:#}").contains("doesn't say what it is"), "a focused control of any kind");
     }
 }

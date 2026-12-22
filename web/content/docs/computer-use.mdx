@@ -153,6 +153,8 @@ When a bot needs to sign in to a website or app, it can ask you with a card in t
 
 The bot then types the sign-in into the page itself and never sees the password. Codync types only when the focused page belongs to that site (or one of its subdomains), or the front app has that name, and it types a password only into a password field. Sign-ins are encrypted on the computer like [connector credentials](/docs/connectors-and-skills).
 
+On Linux, Codync sees which page that is only when the browser shows it to accessibility tools. With X11 or Sway, Firefox does. Chrome, Edge and other browsers built on Chromium do when they are started with `--force-renderer-accessibility`. With GNOME, also run `gsettings set org.gnome.desktop.interface toolkit-accessibility true` once and restart the browser. Otherwise Codync types nothing and tells the bot why.
+
 Password prompts in a terminal (such as `sudo` or `ssh`) aren't covered.
 
 Saved sign-ins are typed only on the bot's own computer, never on [another computer](/docs/other-computers) it works on.

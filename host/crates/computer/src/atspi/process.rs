@@ -8,11 +8,13 @@ pub(super) struct Process {
 }
 
 impl Process {
-    /// Reads a file of the process's own root.
-    #[cfg(target_os = "linux")]
-    pub(super) fn of(pid: u32) -> Self {
+    /// `None` for 0, what the kernel says of a process it can't tell. Reads a file of the process's own root.
+    pub(super) fn of(pid: u32) -> Option<Self> {
+        if pid == 0 {
+            return None;
+        }
         let info = std::fs::read_to_string(format!("/proc/{pid}/root/.flatpak-info")).ok();
-        Self { pid, flatpak: info.as_deref().and_then(instance) }
+        Some(Self { pid, flatpak: info.as_deref().and_then(instance) })
     }
 
     /// Whether both are the same running app. Flatpak puts a proxy between its apps and the accessibility bus, which
@@ -40,5 +42,11 @@ mod tests {
         assert!(browser.same_app(&process(20, None)), "itself");
         assert!(!browser.same_app(&process(31, Some("[Instance]\ninstance-id=7\n"))), "another running app");
         assert!(!process(20, None).same_app(&process(31, None)), "two apps outside Flatpak");
+    }
+
+    #[test]
+    fn a_process_the_kernel_cant_tell_is_none() {
+        assert!(Process::of(0).is_none());
+        assert_eq!(Process::of(std::process::id()).map(|own| own.pid), Some(std::process::id()));
     }
 }

@@ -16,4 +16,6 @@ mod x11;
 #[cfg(target_os = "linux")]
 pub use bus::{available, focused_field};
 #[cfg(target_os = "linux")]
+pub use focus::NotShown;
+#[cfg(target_os = "linux")]
 pub use ui_tree::{UiTree, ui_tree};

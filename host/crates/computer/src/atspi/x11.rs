@@ -3,7 +3,7 @@
 
 use super::focus::{Front, Keyboard};
 use super::process::Process;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use x11rb::NONE;
 use x11rb::connection::Connection;
 use x11rb::protocol::res::{ClientIdMask, ClientIdSpec, ConnectionExt as _};
@@ -26,31 +26,25 @@ pub(super) async fn keyboard() -> Keyboard {
 fn ask(display: &str) -> Result<Keyboard> {
     let (x, screen) = x11rb::connect(Some(display))?;
     let Some(window) = focus(&x, x.setup().roots[screen].root)? else { return Ok(Keyboard::Nowhere) };
-    Ok(Keyboard::To(Front { window, process: Process::of(pid(&x, window)?), title: title(&x, window)? }))
+    Ok(Keyboard::To(Front { window, process: pid(&x, window)?.and_then(Process::of), title: title(&x, window)? }))
 }
 
 /// The window with the input focus. When that's the whole screen, as without a window manager, keys go to the window
 /// under the pointer.
 fn focus(x: &RustConnection, root: Window) -> Result<Option<Window>> {
-    let focus = x.get_input_focus()?.reply()?.focus;
-    if focus != root && focus != u32::from(InputFocus::POINTER_ROOT) {
-        return Ok((focus != NONE).then_some(focus));
+    let mut focus = x.get_input_focus()?.reply()?.focus;
+    if focus == root || focus == u32::from(InputFocus::POINTER_ROOT) {
+        focus = x.query_pointer(root)?.reply()?.child;
     }
-    let mut window = root;
-    loop {
-        match x.query_pointer(window)?.reply()?.child {
-            NONE => return Ok((window != root).then_some(window)),
-            child => window = child,
-        }
-    }
+    Ok((focus != NONE).then_some(focus))
 }
 
-/// The process that made `window`, by its connection to the X server. A window's own `_NET_WM_PID` is only what its app
-/// wrote there.
-fn pid(x: &RustConnection, window: Window) -> Result<u32> {
+/// The process that made `window`, by its connection to the X server; `None` when that's on another computer. A window's
+/// own `_NET_WM_PID` is only what its app wrote there.
+fn pid(x: &RustConnection, window: Window) -> Result<Option<u32>> {
     let spec = ClientIdSpec { client: window, mask: ClientIdMask::LOCAL_CLIENT_PID };
     let ids = x.res_query_client_ids(&[spec])?.reply()?.ids;
-    ids.iter().find_map(|id| id.value.first().copied()).context("it doesn't know the window's process")
+    Ok(ids.iter().find_map(|id| id.value.first().copied()))
 }
 
 /// The title of `window`, or of the nearest one around it that has any: some toolkits give the keyboard to an untitled

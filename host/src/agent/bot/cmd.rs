@@ -136,7 +136,8 @@ pub enum Cmd {
     /// A thread's task ended or was set aside (`work::task_over`): its open choice card in its bot's chat goes
     /// unanswered.
     TaskOver,
-    /// A rewind of its bot's chat took back the thread's cards there (`ids`): they no longer wait on the user (#847).
+    /// A rewind of its bot's chat took back the thread's choice cards there (`ids`): they no longer wait on the user
+    /// (#847).
     CardsTakenBack {
         ids: Vec<String>,
     },

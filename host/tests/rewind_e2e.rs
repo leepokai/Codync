@@ -1,6 +1,6 @@
 //! Rewinding a chat through a real host and a fixture agent: the message and everything after it leave the chat, the
-//! next message starts a new session told the chat up to there, the bot's folder can go back with it, and a running
-//! turn is stopped first.
+//! next message starts a new session told the chat up to there, the bot's folder can go back with it, a running turn is
+//! stopped first, and a thread whose waiting card went isn't left waiting on it.
 
 use common::host::Host;
 use serde_json::{Value, json};
@@ -82,6 +82,66 @@ async fn a_rewind_stops_the_running_turn_first() {
     // The message that waited never goes out.
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!host.prompts(&bot).iter().any(|p| p.contains("three waits")));
+}
+
+/// A thread's approval card goes with a rewind of its bot's chat, and no one can answer it any more: its call is
+/// refused, so the thread goes on and reports instead of waiting on it for good (#847).
+#[tokio::test]
+async fn a_rewind_that_takes_a_threads_approval_card_refuses_its_call_and_the_thread_goes_on() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Run the suite|PERMISSION PERM_DENY").await;
+    common::eventually("the thread's approval card waits in the chat", Duration::from_secs(30), async || {
+        chat(&host, &bot).await.iter().any(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+    })
+    .await;
+    let added = message(&host, &bot, "ADD Run the suite").await;
+    host.call("rewind", json!({"botId": bot, "entryId": added})).await;
+    common::eventually("the thread reports without that call", Duration::from_secs(30), async || {
+        texts(&chat(&host, &bot).await).iter().any(|t| t.starts_with("Relayed: ") && t.ends_with("refused"))
+    })
+    .await;
+}
+
+/// A thread's sign-in card goes with a rewind of its bot's chat: the message it held goes out again, so its agent, still
+/// signed out, asks on a card the user can answer, and the thread goes on once they have signed in (#847).
+#[tokio::test]
+async fn a_rewind_that_takes_a_threads_sign_in_card_has_the_thread_ask_again() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let command = common::fixture_command("work_agent.py", "");
+    let bot = json!({"name": "Mika", "backend": "kimi", "command": command, "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("an id").to_owned();
+    host.reply(&bot, "hello").await;
+    let signed_out = host.workspace(&bot).join("thread-signedout");
+    std::fs::write(&signed_out, "").expect("write the fixture's flag");
+    host.reply(&bot, "ADD Login|anything").await;
+    let asks = async || {
+        let entries = chat(&host, &bot).await;
+        entries.iter().find(|e| e["data"]["connectionRequest"]["status"] == "pending").map(|e| e["id"].clone())
+    };
+    common::eventually("the thread asks to sign in", Duration::from_secs(30), async || asks().await.is_some()).await;
+    let first = asks().await;
+    let added = message(&host, &bot, "ADD Login").await;
+    host.call("rewind", json!({"botId": bot, "entryId": added})).await;
+    common::eventually("it asks again on a new card", Duration::from_secs(30), async || {
+        let now = asks().await;
+        now.is_some() && now != first
+    })
+    .await;
+
+    // A turn of the agent that ends well says the user signed in.
+    std::fs::remove_file(signed_out).expect("remove the fixture's flag");
+    host.reply(&bot, "hello again").await;
+    common::eventually("the thread reports", Duration::from_secs(30), async || {
+        texts(&chat(&host, &bot).await).iter().any(|t| t.starts_with("Relayed: ") && t.contains("Login"))
+    })
+    .await;
 }
 
 /// Whether the chat's last entry is a Stop's "Stopped." notice.

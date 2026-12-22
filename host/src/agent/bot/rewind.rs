@@ -84,6 +84,12 @@ fn own_message(e: &Entry) -> bool {
     e.kind == EntryKind::User.as_str() && e.data["from"] != "host"
 }
 
+/// The option of approval `card` that refuses its call alone, which its turn goes on after; none offered dismisses it.
+fn refusal(card: &Entry) -> Option<String> {
+    let mut options = card.data["options"].as_array().into_iter().flatten();
+    options.find(|o| o["kind"] == "reject_once")?["optionId"].as_str().map(str::to_owned)
+}
+
 /// What became of the bot's folder (`folder` on the reply and the event).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -216,17 +222,33 @@ impl Actor {
         Ok((Rewound { text, removed: removed.len(), folder }, removed))
     }
 
-    /// The waiting cards of other actors (a thread's, in this chat: `work::card_actor`) among `removed` no longer wait:
-    /// each actor hears which went, so it stops reading as needing the user (#847). One that no longer runs waits on
-    /// nothing.
+    /// The waiting cards of other actors (a thread's, in this chat: `work::card_actor`) among `removed` no longer wait,
+    /// and leave no thread stuck on what no one can answer any more (#847): each hears which of its choice cards went,
+    /// an approval's call is refused, and the messages a sign-in or folder trust card held go out again, so its agent
+    /// goes on, or asks on a card of its own if it still must.
     fn tell_threads_cards_taken_back(&self, removed: &[Entry]) {
         use crate::chat::decision::{self, Status};
         let mut taken: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let waiting = removed.iter().filter(|e| decision::is_card(e) && Status::of(&e.data) == Some(Status::Pending));
-        for card in waiting {
+        for card in removed {
             let actor = work::card_actor(card);
-            if actor != self.cfg.id {
-                taken.entry(actor).or_default().push(card.id.clone());
+            if actor == self.cfg.id {
+                continue;
+            }
+            let pending = Status::of(&card.data) == Some(Status::Pending);
+            let request = &card.data["connectionRequest"];
+            let let_go = if pending && decision::is_card(card) {
+                taken.entry(actor.clone()).or_default().push(card.id.clone());
+                Ok(())
+            } else if pending && card.kind == EntryKind::Permission.as_str() {
+                crate::chat::side::cards::press(&self.hub, card, refusal(card))
+            } else if request["status"] == "pending" {
+                let held = request["entryIds"].as_array().into_iter().flatten().filter_map(Value::as_str);
+                crate::market::agent_sign_in::send_again(&self.hub, held)
+            } else {
+                Ok(())
+            };
+            if let Err(error) = let_go {
+                tracing::warn!(thread = actor, error = format!("{error:#}"), "couldn't let a card a rewind took go");
             }
         }
         for (actor, ids) in taken {

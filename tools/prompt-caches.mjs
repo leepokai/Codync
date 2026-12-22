@@ -3,7 +3,7 @@
 // the words quoted from it, and whether the prices are still models.dev's. What it can't settle it lists for a person or
 // an agent to read. The whole re-scan, and what each field means: docs/reference/prompt-caches.md
 //
-//   node tools/prompt-caches.mjs           report; exits 1 while something needs reading
+//   node tools/prompt-caches.mjs           report; exits 1 if a quote is gone, a page can't be read or a price changed
 //   node tools/prompt-caches.mjs --write   also saves the new prices, and today as the day of every entry that holds
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'

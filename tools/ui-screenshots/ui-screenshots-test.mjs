@@ -74,6 +74,7 @@ assert.deepEqual(compared({ 'light/a': drawn(10, 10) }, { 'light/a': drawn(10, 2
   assert.ok(!text.includes('<details>'))
   const many = compared({}, Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`light/s${i}`, drawn(2, 2)])))
   assert.ok(markdown(many.report).includes('<details>'))
+  assert.ok(!/[<>@]/.test(markdown({ ...report, same: '<b>@someone</b>' }).split('\n')[0]), 'a count that is no number is plain words too')
 }
 
 // A pair is cut to what changed with half of each side around it at least, and shows a whole side where most of it changed.

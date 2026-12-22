@@ -81,7 +81,7 @@ import kotlinx.serialization.json.JsonObject
                     style = Type.caption, color = Palette.tertiary)
             }
             if (entry.answerWaits) IconButton("Send now", "arrow.turn.down.right", Modifier.testTag("decision-send-now"),
-                enabled = !sending) { sendNow() }
+                enabled = !sending, action = sendNow)
         }
         // Last on the card, under the answers or the outcome, as on the iPhone.
         WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))

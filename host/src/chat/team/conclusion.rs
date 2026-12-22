@@ -21,9 +21,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 pub use words::{messages, outward};
 
-/// How much of a conclusion its home's transcript keeps beside the page that has it all.
+/// How much of a conclusion the line shows, in an app that draws no capsule.
 const LINE_BYTES: usize = 600;
-/// How much of one the home's turn reads, and its transcript keeps when it has no page.
+/// How much of one the home's turn reads and its transcript keeps.
 const MAX_BYTES: usize = 8000;
 pub fn ask() -> &'static str {
     "When you have the result, call report_conclusion with what your own chat or thread needs and a short shared topic. Reply separately to the other participant. Keep private results out of the reply."
@@ -127,13 +127,13 @@ impl Conclusion {
         Element::new(Tag::Conclusion).attr("from", &self.from).attr("level", self.level.word()).data(&self.text)
     }
 
-    /// What its capsule in `home`'s transcript draws (`data.conclusion`). The words are on the conversation's page;
-    /// without one, the capsule opens them itself, so all of them are here.
+    /// What its capsule in `home`'s transcript draws (`data.conclusion`). All its words: once its conversation is
+    /// deleted there is no page to open, and the capsule shows them itself.
     fn capsule(&self, store: &crate::store::Store, home: &str) -> Value {
-        let kept = if self.conversation.is_empty() { MAX_BYTES } else { LINE_BYTES };
         json!({
             "conversation": self.conversation, "from": self.from, "to": timeline::destination(store, home),
-            "topic": self.topic, "text": truncate(&self.text, kept), "level": self.level.word(), "failed": self.failed,
+            "topic": self.topic, "text": truncate(&self.text, MAX_BYTES), "level": self.level.word(),
+            "failed": self.failed,
         })
     }
 
@@ -928,10 +928,9 @@ mod tests {
                 assert_eq!(shown["topic"], "Read-only folder", "{shown}");
                 assert_eq!((&shown["from"], &shown["to"]), (&json!("Export"), &json!("Ada")), "{shown}");
                 assert_eq!(shown["failed"], failed, "{shown}");
+                assert_eq!(shown["text"], words.trim(), "whole in both: the capsule shows it once the page is deleted");
             }
-            assert_eq!(card["text"], words.trim());
             assert_eq!(card["foldable"], true);
-            assert!(notice["conclusion"]["text"].as_str().is_some_and(|text| text.len() < words.len()));
             let events = hub.analytics.take_events();
             let settled = events.iter().find(|e| e["event"] == "conversation_settled").expect("counted");
             assert_eq!(settled["properties"]["topic"], true, "{settled}");

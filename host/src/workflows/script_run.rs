@@ -1149,8 +1149,9 @@ pub fn start_script(
 mod tests {
     use super::{Call, interpret, rewrite, run_open, script_request};
     use crate::workflows::graph::{BotState, validate};
-    use crate::workflows::script::prepare;
-    use crate::workflows::script::tests::body;
+    use crate::workflows::model::NodeKind;
+    use crate::workflows::script::tests::{DRAWN, NOT_DRAWN, body, canvas};
+    use crate::workflows::script::{generate, prepare};
     use crate::workflows::walk::tests::calls;
     use std::collections::HashMap;
 
@@ -1238,6 +1239,22 @@ mod tests {
             for said in ["ship", "hold", ""] {
                 assert_eq!(calls(&applied.graph, said), scripted(&script, said), "{said:?}: {script}");
             }
+        }
+    }
+
+    #[test]
+    fn the_script_of_a_canvas_makes_the_calls_the_canvas_makes() {
+        for written in DRAWN.into_iter().chain(NOT_DRAWN) {
+            let canvas = canvas(written);
+            let script = generate("N", &canvas);
+            for step in canvas.nodes.iter().filter(|node| node.kind != NodeKind::Trigger) {
+                assert!(script.contains(&format!("// @node {}\n", step.id)), "{written}: {script}");
+            }
+            for said in ["ship now", "ship", "hold"] {
+                assert_eq!(scripted(&script, said), calls(&canvas, said), "{written}, {said:?}: {script}");
+            }
+            let applied = prepare(&script, &canvas, "", &|_| BotState::Ok).unwrap();
+            assert_eq!(applied.source == "graph", DRAWN.contains(&written), "{written}: {script}");
         }
     }
 

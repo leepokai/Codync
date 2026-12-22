@@ -10,9 +10,15 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 pub enum Saved {
-    Ok { revision: i64 },
+    /// `left`: what a script took off the canvas.
+    Ok {
+        revision: i64,
+        left: Option<&'static str>,
+    },
     Conflict,
-    Unchanged { revision: i64 },
+    Unchanged {
+        revision: i64,
+    },
 }
 
 pub fn bot_state(store: &Store, id: &str) -> BotState {
@@ -99,7 +105,7 @@ pub fn save(store: &Store, id: &str, base: i64, graph: &Graph) -> Result<Saved> 
         )?;
         write_graph(tx, id, graph, now, &kept)?;
         maybe_version(tx, id, revision, VersionKind::Auto, graph, now)?;
-        Ok(Saved::Ok { revision })
+        Ok(Saved::Ok { revision, left: None })
     })
 }
 
@@ -151,7 +157,7 @@ pub fn save_script(
         )?;
         write_graph(tx, id, &graph, now, &kept)?;
         maybe_version(tx, id, revision, VersionKind::Auto, &graph, now)?;
-        Ok(Saved::Ok { revision })
+        Ok(Saved::Ok { revision, left: None })
     })
 }
 
@@ -189,7 +195,7 @@ fn write_script(
     let kept = due_dates(tx, id)?;
     write_graph(tx, id, &applied.graph, now, &kept)?;
     maybe_version(tx, id, revision, VersionKind::Auto, &applied.graph, now)?;
-    Ok(Saved::Ok { revision })
+    Ok(Saved::Ok { revision, left: applied.left })
 }
 
 pub fn rename(store: &Store, id: &str, title: &str) -> Result<()> {
@@ -391,6 +397,7 @@ pub fn restore_saved(store: &Store, id: &str, base: i64, graph: &Graph, script: 
             script: if script.trim().is_empty() { super::script::generate(title, graph) } else { script.to_owned() },
             graph: graph.clone(),
             title: None,
+            left: None,
         }
     } else {
         super::script::prepare(script, graph, "", &|bot| bot_state(store, bot))?
@@ -683,9 +690,9 @@ mod tests {
         let id = create(&store, "  ", None, None, None).unwrap();
         let (_, graph) = load(&store, &id).unwrap().unwrap();
         assert!(matches!(save(&store, &id, 0, &graph).unwrap(), Saved::Conflict));
-        assert!(matches!(save(&store, &id, 1, &graph).unwrap(), Saved::Ok { revision: 2 }));
+        assert!(matches!(save(&store, &id, 1, &graph).unwrap(), Saved::Ok { revision: 2, .. }));
         assert_eq!(versions(&store, &id).unwrap().len(), 1, "the first save is a version");
-        assert!(matches!(save(&store, &id, 2, &graph).unwrap(), Saved::Ok { revision: 3 }));
+        assert!(matches!(save(&store, &id, 2, &graph).unwrap(), Saved::Ok { revision: 3, .. }));
         assert_eq!(versions(&store, &id).unwrap().len(), 1, "five minutes have not passed");
         remove(&store, &id).unwrap();
         assert!(load(&store, &id).unwrap().is_none());
@@ -732,13 +739,13 @@ mod tests {
             ],
             strokes: Vec::new(),
         };
-        let Saved::Ok { revision } = save(&store, &id, 1, &graph).unwrap() else { panic!("save") };
+        let Saved::Ok { revision, .. } = save(&store, &id, 1, &graph).unwrap() else { panic!("save") };
         let bare = Graph {
             nodes: graph.nodes.iter().filter(|node| node.kind == NodeKind::Trigger).cloned().collect(),
             edges: Vec::new(),
             strokes: Vec::new(),
         };
-        let Saved::Ok { revision } = save(&store, &id, revision, &bare).unwrap() else { panic!("replace") };
+        let Saved::Ok { revision, .. } = save(&store, &id, revision, &bare).unwrap() else { panic!("replace") };
         let versions = versions(&store, &id).unwrap();
         let version = versions[0]["id"].as_str().unwrap();
         let snap = version_snapshot(&store, &id, version).unwrap();

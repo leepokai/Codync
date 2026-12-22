@@ -3,7 +3,8 @@
 
 use super::parse::{string_lit, text};
 use super::{edge, field_map, json_str, node, order_edge, side_edge};
-use crate::workflows::model::{Branch, Graph, Node, NodeKind, Point, default_graph, field_str, new_id};
+use crate::workflows::graph::loop_edges;
+use crate::workflows::model::{Branch, Edge, Graph, Node, NodeKind, Point, default_graph, field_str, new_id};
 use boa_ast::StatementListItem;
 use boa_ast::declaration::{Binding, Declaration, LexicalDeclaration};
 use boa_ast::expression::Expression;
@@ -451,6 +452,15 @@ pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
         }
         nodes.push(node(id.clone(), step.kind, at.x, at.y, step.fields.clone()));
         ids.push(id);
+    }
+    // A script has no words for a line back to an earlier step, so one stays unless its side leads somewhere else now.
+    let back = loop_edges(previous);
+    let place = |id: &String| ids.iter().position(|step| step == id);
+    for line in previous.edges.iter().filter(|line| back.contains(&line.id)) {
+        let taken = |edge: &Edge| edge.branch.is_some() && (&edge.from, edge.branch) == (&line.from, line.branch);
+        if place(&line.to).is_some() && place(&line.from) > place(&line.to) && !edges.iter().any(taken) {
+            edges.push(line.clone());
+        }
     }
     Graph { nodes, edges, strokes: previous.strokes.clone() }
 }

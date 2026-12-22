@@ -111,7 +111,9 @@ A condition is an `if` that asks `a.includes("x")`, `a === "x"`, `match(a, "x")`
 
 Any open text line starts a step ([walking](#walking)), so some orders have no lines, and such a script stays a script: a later step on a side that reads both the step before it and a text from before the condition, and a step after a condition that doesn't read a text each side hands on (a `return` on a side is one reason). So does a script whose output shows words of its own, because an output has no text field.
 
-Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
+The generated script makes the calls the canvas makes and leaves nothing out, but not every canvas can be drawn from it again. One with two conditions beside each other can't, nor one where a line from before a condition leads past it or into a side beside the side's own text (its script lists every step with a test of what reached it). Saving such a script makes the workflow a script. Scripts the host wrote before 2.65 said less than their canvas, and one of those is written again when it is read (`script::current`).
+
+Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. So does a line back to an earlier step, which a script has no words for, unless its side of the condition leads somewhere else now. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
 
 ### What a script looks like
 
@@ -276,7 +278,7 @@ Methods, all `POST /api/<method>`:
 
 Live events are `{"type":"workflow","change":"graph"|"enabled"|"run"|"step"|"deleted","workflowId","runId"}`. They are not in the catch-up list and they have no `rev`. Clients that do not know the type ignore it. Applying one refreshes the workflow. It does not bump the rev cursor.
 
-Analytics, when on, count feature use from `api::dispatch`. They do not include titles, scripts or step text.
+Analytics, when on, count feature use from `api::dispatch`. They do not include titles, scripts or step text. A script the host refuses, and a save that takes the steps off the canvas, send `workflow_script_save_failed` with the kind of problem only ([analytics events](../reference/analytics-events.md)).
 
 ## Desktop canvas
 
@@ -306,7 +308,7 @@ User-facing errors the host returns, and clients show as-is, include: `Add a tri
 
 ## Tests
 
-Host unit tests sit next to the modules: graph validation, outline, source retarget, the static script subset, the calls a script makes against those of its canvas, `eval` inside `for` rejected at save, a deeply nested script rejected before the recursive parser, a tight loop stopped by the iteration limit, and a catastrophic `match` rejected instead of hanging. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --bin codync-host`.
+Host unit tests sit next to the modules: graph validation, outline, source retarget, the static script subset, the calls a script makes against those of its canvas (both ways), `eval` inside `for` rejected at save, a deeply nested script rejected before the recursive parser, a tight loop stopped by the iteration limit, and a catastrophic `match` rejected instead of hanging. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --bin codync-host`.
 
 iOS: `apps/ios/Kit/Tests/CodyncKitTests/WorkflowTests.swift`, Swift Testing, decode and outline. Package tests use an iOS 26 simulator.
 

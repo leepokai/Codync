@@ -9,6 +9,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 
 ## 2.65.0
 ### zh-Hant
+- 聊天和 thread 的模型標籤改寫模型名稱和推理強度，例如「Opus · High」。
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
 - 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
 - 移除「完整對話」頁，以及長按訊息選單裡的「顯示它做了什麼」。想看 Bot 做了哪些步驟，請到「設定」的「對話」打開「顯示思考細節」，在它工作時點一下狀態那行就會展開。
@@ -41,6 +42,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈，會說明沒有升級和去哪裡回報。
 ### en-US
+- The model chip in chats and threads now names the model and its effort, such as Opus · High.
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
 - The Full conversation page is gone, along with Show what it did in a message’s menu. To follow a bot’s steps, turn on Show thinking details in Settings, under Chat, then tap its status while it works.

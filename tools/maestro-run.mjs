@@ -43,6 +43,8 @@ const flowsDir = join(root, 'apps/maestro')
 const IOS_APP = 'com.pokai.Codync.ios.dev'
 /** iOS's Reduce Motion setting, as `defaults` names it (`simctl ui` has no switch for it). */
 const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
+/** Where iOS keeps its answers to "Open in …?": who hands it the link (simctl, which Maestro's `openLink` runs) and the link's scheme, then the app that may have it. */
+const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
 
 /**
  * A flow's tags, the `-e` variables its header names (KEY → value, null when a person must give it), whether it clears
@@ -168,6 +170,15 @@ function rebootSimulators(ids) {
     spawnSync('xcrun', ['simctl', 'shutdown', id], { stdio: 'inherit' })
     spawnSync('xcrun', ['simctl', 'bootstatus', id, '-b'], { stdio: 'inherit' })
   }
+}
+
+/**
+ * Answers iOS's "Open in “Codync Dev”?" on the iPhone simulators among `ids` before the flows open their links, as a tap
+ * on Open would. Left to a flow, it can come up after the flow has stopped looking for it, and then covers the screen for
+ * every flow after that one too.
+ */
+function answerLinks(ids) {
+  for (const id of simulators(ids)) execFileSync('xcrun', ['simctl', 'spawn', id, 'defaults', 'write', ...LINK_ANSWER], { stdio: 'inherit' })
 }
 
 /**
@@ -444,6 +455,7 @@ async function main() {
 async function runFlows(values, flows, box, ids, lane) {
   const retries = retryCount(values.retries)
   const runs = repeated(planRuns(flows), values.repeat)
+  if (!values['dry-run']) answerLinks(ids)
   let failed = 0
   for (const [i, run] of runs.entries()) {
     // A setup that fails fails its run only: the runs after it still go.

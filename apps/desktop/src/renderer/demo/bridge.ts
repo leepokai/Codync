@@ -3,8 +3,9 @@ import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
 import { demoOnly } from './notice'
 import { draftFilesDatabase } from '../store/draft-files'
+import { answer, VERSION } from './screens'
 import { macBook, macMini } from './story'
-import { version } from '../../../package.json'
+import { version as released } from '../../../package.json'
 
 // `window.codync` for the browser: this Mac's running host and a Mac mini connected over SSH, each
 // served by a `FakeHost` at its own base URL; everything else signed out or a no-op, and
@@ -13,7 +14,11 @@ import { version } from '../../../package.json'
 
 const LOCAL_URL = 'http://demo.invalid'
 const MINI_URL = 'http://mini.demo.invalid'
-const hosts = new Map([[LOCAL_URL, new FakeHost(version, macBook)], [MINI_URL, new FakeHost(version, macMini)]])
+/** Built for the UI screenshots (vite.demo.config.ts), not for the website. */
+const screenshots = import.meta.env.MODE === 'screenshots'
+const version = screenshots ? VERSION : released
+const beyond = screenshots ? answer : null
+const hosts = new Map([[LOCAL_URL, new FakeHost(version, macBook, beyond)], [MINI_URL, new FakeHost(version, macMini, beyond)]])
 const hostAt = (url: string) => hosts.get(new URL(url).origin)!
 const none = () => () => {}
 /** What only the installed app does: the demo notice, and the call does nothing. */
@@ -200,8 +205,10 @@ try {
 // eslint-disable-next-line no-restricted-syntax -- the demo runs without storage too
 } catch {}
 
-// The dark palette everywhere (vite.demo.config.ts does the same for the CSS).
-const matchMedia = window.matchMedia.bind(window)
-window.matchMedia = (query) => matchMedia(query.includes('prefers-color-scheme: dark') ? 'all' : query)
+// The dark palette everywhere (vite.demo.config.ts does the same for the CSS), but not in the UI screenshots.
+if (!screenshots) {
+  const matchMedia = window.matchMedia.bind(window)
+  window.matchMedia = (query) => matchMedia(query.includes('prefers-color-scheme: dark') ? 'all' : query)
+}
 
 window.codync = bridge

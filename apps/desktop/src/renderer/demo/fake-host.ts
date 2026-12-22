@@ -40,6 +40,8 @@ export class FakeHost {
   constructor(
     readonly version: string,
     private readonly computer: story.DemoComputer,
+    /** Answers before the demo's own: what the UI screenshots add (screens.ts). */
+    private readonly beyond: ((computer: story.DemoComputer, method: string, body: Record<string, unknown>) => object | null) | null = null,
     now = Date.now(),
   ) {
     // A change goes out as the host's `network` event, like a member's presence would.
@@ -220,13 +222,13 @@ export class FakeHost {
 
   async call(method: string, b: Record<string, unknown>): Promise<unknown> {
     const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
-    const answered = this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
+    const answered = this.beyond?.(this.computer, method, b) ?? this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
     if (answered) return answered
     switch (method) {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, workflows: this.beyond !== null, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
           urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },

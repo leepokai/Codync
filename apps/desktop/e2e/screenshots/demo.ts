@@ -1,0 +1,63 @@
+import { existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { expect, test as base, type Page } from '@playwright/test'
+
+const build = resolve(__dirname, '../../out/screenshots')
+// The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
+const symbols = resolve(__dirname, '../../../../web/public/demo/desktop/symbols')
+/** The moment every picture is taken at: the made-up chats say "20m ago" from here. */
+const NOW = new Date('2026-06-17T09:41:00Z')
+
+/** The demo's page, with a fixed clock and fixed dice, that asks nothing of the network. */
+export const test = base.extend({
+  page: async ({ page, baseURL }, use) => {
+    const origin = new URL(baseURL!)
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin.origin) return route.abort()
+      const path = decodeURIComponent(url.pathname.slice(origin.pathname.length)) || 'index.html'
+      const file = path.startsWith('symbols/') ? join(symbols, path.slice('symbols/'.length)) : join(build, path)
+      return existsSync(file) ? route.fulfill({ path: file }) : route.fulfill({ status: 404 })
+    })
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(String(error)))
+    await page.clock.setFixedTime(NOW)
+    // A new bot's look is drawn by lot (views/bots/drafts.ts).
+    await page.addInitScript(() => {
+      let seed = 1
+      Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    })
+    // Chromium draws an icon from the closest size of the same file it has decoded, so its pixels would depend on which
+    // icons were on screen before. A file name per size keeps every icon to its own.
+    await page.addInitScript(() => {
+      const apart = (icon: HTMLElement) => {
+        const own = icon.style.maskImage.replace(/\.png.*/, `.png?${encodeURIComponent(icon.style.width)}")`)
+        if (icon.style.maskImage !== own) icon.style.maskImage = own
+      }
+      new MutationObserver(() => document.querySelectorAll<HTMLElement>('span[data-symbol]').forEach(apart))
+        .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
+    })
+    await page.goto('')
+    await expect(page.locator('.chat-window')).toBeVisible()
+    // Nothing animates but what scrolling drives: even an animation that is over can leave its text on a layer of its
+    // own, where it is drawn a little differently.
+    await page.evaluate(() => {
+      for (const sheet of document.styleSheets) {
+        for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+          const rule = sheet.cssRules[i]
+          if (rule instanceof CSSKeyframesRule && rule.name !== 'edge-shown') sheet.deleteRule(i)
+        }
+      }
+      return document.fonts.ready
+    })
+    await use(page)
+    expect(errors, 'the page threw').toEqual([])
+  },
+})
+
+/** Takes the picture `<name>.png` of the whole window. */
+export async function picture(page: Page, name: string) {
+  // Nothing under the pointer: a hovered row looks different.
+  await page.mouse.move(0, 0)
+  await expect(page).toHaveScreenshot(`${name}.png`)
+}

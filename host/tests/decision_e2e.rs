@@ -294,12 +294,12 @@ async fn an_answer_joins_the_asking_turn(answer: Answer) {
 
     host.release();
     host.wait_for(&bot, "agent", |e| {
-        e["data"]["final"] == true && e["data"]["text"].as_str().unwrap().contains("Heard: ")
+        e["data"]["final"] == true && e["data"]["text"].as_str().is_some_and(|text| text.contains("Heard: "))
     })
     .await;
     host.status(&bot, "idle").await;
     assert_eq!(host.prompts().len(), 1, "no turn of its own");
-    assert!(host.logged("cancels.jsonl").is_empty());
+    assert!(host.logged("cancels.jsonl").is_empty(), "never stopped for it");
 }
 
 #[tokio::test]

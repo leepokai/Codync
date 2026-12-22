@@ -1,8 +1,8 @@
 # Unified conversations
 
-**Status: approved 2026-12-22, with the go-ahead to build all of it. Not built yet.** This page is the plan. The feature
-docs describe what runs today, and each part moves there in the pull request that builds it. All six pull requests ship
-together or not at all.
+**Status: approved 2026-12-22, with the go-ahead to build all of it.** The first of its six pull requests,
+[rounds](#1-rounds), is built. The other five aren't yet. This page is the plan. The feature docs describe what runs
+today, and each part moves there in the pull request that builds it. All six ship together or not at all.
 
 Every talk between agents becomes one kind of conversation: bot ⇄ bot, thread ⇄ thread, a bot ⇄ its thread, an outside
 party ⇄ a bot or thread, and groups. A group is the same as the others, except that the user takes part.
@@ -95,19 +95,22 @@ fork answers that it has to come as the task, and has its bot put it there when 
 
 ## 2. Where
 
+Built for every page of two sides ([rounds](../features/conversations.md#rounds)). Groups follow in
+[5](#5-several-recipients-and-groups).
+
 - **One open round per page**, for two sides and for a group. New words, reports and late answers join it; on a closed
   page they open one. A fork is made when it first has a turn to take, afresh in each round.
 - **It can't deadlock.** A fork that waits for an answer is idle, so a new question wakes it. Ada asks Bo, Bo asks Cy,
   Cy asks Ada, and Ada asks Bo again: that last question joins Ada and Bo's open round, Bo answers it, and the others
-  resolve in turn. Today they would all wait, by the code: a turn's end answers every open question at once
-  (`conversation::turn_ended`) and is held back while any is open.
+  resolve in turn. Before rounds they would all have waited: a turn's end answered every open question at once, and was
+  held back while any was open.
 - **One speaker at a time on a page.** The user's newest message goes first, then the others in order, each reading what
   is new. Other pages run at the same time.
 - **A round settles when nobody has a turn left to take**, on this page or for a question asked from it. Work under way,
   a card for the user and a computer that is offline have no turn to take, so they hold no round.
-- **A stricter message makes the rest of its round stricter**, on two sides as in a group. That is a cost: today a
-  pair's direct talk is never lowered, since stricter words get a page of their own. Until the round settles, both sides
-  ask the user before using tools. The next round starts from the rules again. It is rare: 1 of 34 pages on one
+- **A stricter message makes the rest of its round stricter**, on two sides as in a group. That is a cost: before, a
+  pair's direct talk was never lowered, since stricter words got a page of their own. Until the round settles, both
+  sides ask the user before using tools. The next round starts from the rules again. It is rare: 1 of 34 pages on one
   computer.
 
 ## 3. How others are reached
@@ -222,8 +225,8 @@ The same for a talk and for a task:
 - **The watchdog** looks at every running turn, a fork's too, for the same signs. What it sees is a line on the page,
   not a turn in the chat.
 - **After a restart** what hadn't started is sent again. A turn that was cut off goes on once, told of the restart, and
-  fails the second time. Today that holds for tasks only: a request that was running fails, and a thread's question is
-  lost.
+  fails the second time. That holds for tasks and for every page of two sides now. A group's turns follow in
+  [5](#5-several-recipients-and-groups).
 
 ## What stays different
 
@@ -267,11 +270,12 @@ every client, and the user adjusts the look on the built apps, so no further des
   last five records, and the newest 24 messages with how many were left out. Tool steps aren't among them.
 - Each later turn carries only what is new. A member who joined or left, or a changed name, description or About, is one
   added line. The round keeps what each fork was last told, written once it was sent.
-- After a compaction all of it is said again from the current state, as the fork note is (`fork_note_due`). This has to
-  cover agents that can't fork too: today the note is only for sessions that really are forks.
+- After a compaction, or in a new session after its own was lost, all of it is said again from the current state, also
+  to an agent that can't fork.
 - Messages of the round are shown whole. The 2,000-character clip goes; an older excerpt that is shortened says so.
 
-One text for every page (a draft, tuned with real agents):
+One text for every page (a draft, tuned with real agents). Until the tools it names are there, a fork reads the texts in
+`chat/rounds/opening.rs`, which say the same for the tools of now:
 
 ```text
 You are a copy of your own chat (or thread), here to talk for it. Everyone in this conversation reads the same messages.
@@ -314,18 +318,27 @@ no compatibility layer. Letters between computers keep their format.
 
 ## Data and upgrade
 
-Two tables. `rounds`: page, number, opener, level, state, topic, conclusions, and per participant what it read and was
-told. `questions`: who asked, from which round, whom, the state with its reason, and the question the asking turn was
-itself answering. A task keeps the pages and questions it was started or updated for, a card or follow-up the one it was
-set for. A task's later words become one list, each with who said it and when, and a stop keeps who made it: today there
-are two lists without either (`notes`, `relayed`), and a stop doesn't say whose it was. The upgrade:
+**Built with rounds** (`store/rounds.rs`): two tables. `rounds`: page, number, opener, level, state, topic, conclusions,
+and per participant what it read, was told and handed on, and the turn it is in. `questions`: who asked, from which
+round, whom, the state with its reason, the question the asking turn was itself answering, and where the answer goes. A
+task and a follow-up keep the page and the question they were started for.
 
-- turns waiting conclusions into records, still waking;
-- lets requests under way end or be sent again by today's restart rules;
-- moves a pair's extra floor pages into one page, after stamping each message with the level it was held to (one that
-  can't be read counts as Ask);
-- deletes the old side rows and the `conversation.*` and `group.chat.turns.*` keys that rounds replace;
-- leaves older messages without a round, above the first divider.
+**Still to come**: a card keeps the question it was set for, and a task every page and question it was updated for. A
+task's later words become one list, each with who said it and when, and a stop keeps who made it: today there are two
+lists without either (`notes`, `relayed`), and a stop doesn't say whose it was.
+
+**The upgrade** (schema 22, `store/schema/into_rounds.rs`) is one transaction:
+
+| What was there | Becomes |
+|---|---|
+| A page held to a floor | Each of its messages keeps that level itself: the stricter of its own and the page's. One that can't be read counts as Ask. The user's own words get none |
+| Several pages of one pair | One: the page without a floor, else the oldest, takes the others in, in the order things were said. Whatever led to the page that went leads to it |
+| A conclusion its home hasn't read | In the record of a settled round. It still wakes its home |
+| What a side had ready but not settled | In an open round, which hands it home at the first start |
+| A request that hadn't started | Asked again |
+| One that had | Goes on where its turn still runs in its shim, or waits for the work handed out for it since. Any other ends as a restart ended it before, and whoever asked here hears so |
+| The old side rows, and the keys that rounds replace | Deleted. A group's stay |
+| Older messages | Without a round, above the first divider |
 
 ## What goes
 
@@ -333,15 +346,15 @@ are two lists without either (`notes`, `relayed`), and a stop doesn't say whose 
   thread's fork may only answer
 - **Words that go straight into a thread's session**: `now` and `intent` on `send_message`, `replace` on `steer_task`,
   and refusing new words while the user writes in that thread or while no thread is free
-- **Conclusions waiting for the round to settle**: the drafts, replacing one, refusing a changed one, and waking a home
-  for every one
-- **A question holding a round open** until the work behind it is done (`conversation::busy`)
-- **A page per floor**
+- **Conclusions waiting for the round to settle**: replacing one, and waking a home for every one
 - **Rooms' own path**: the 60-turn rollover (`chats::MAX_TURNS`), three late turns (`rooms::MAX_LATE_TURNS`), one answer
   each after a member speaks up, dropping reports and follow-ups when the user writes, and refusing `send_message` to a
   bot in a group (`work::tools::acting_as`)
 - **Refusing** follow-ups and cards outside a chat
-- **The watchdog's turn in a chat**, and a restart that loses questions
+- **The watchdog's turn in a chat**
+
+Gone with rounds: a question holding a round open until the work behind it is done, a page per floor, the drafts of a
+conclusion, and a restart that loses questions.
 
 ## Decisions it replaces
 
@@ -351,12 +364,12 @@ In [conversations](../features/conversations.md), until each part is built the p
 |---|---|
 | A conclusion wakes its home, like a report ([conclusions](../features/conversations.md#conclusions)) | The fork decides; without `now` it waits quietly |
 | One submission per turn, handed on only at settlement | Each goes home at once |
-| The asker's own chat or thread reads the reply | The asker's fork reads it |
-| A pending request, turn, card or **outstanding work** keeps an exchange open ([one history](../features/conversations.md#one-history-a-new-fork-after-settlement)) | Only a turn left to take does |
-| A new exchange reads only lines after the boundary | It reads the last five records and the newest 24 messages |
-| One row per pair **and floor** ([data model](../features/conversations.md#data-model)) | One page per set of participants; the level is the round's |
+| A question asked from a chat or a thread is answered there ([questions](../features/conversations.md#questions)) | The asker's fork reads it, on the page they share |
 | Ordinary rooms stay apart: @-mentions, 60-turn sessions, no conclusions | The same path as every page |
 | `MAX_LATE_TURNS`, `MAX_TURNS` stay ([round limits](../features/conversations.md#round-limits)) | Gone. The ten-minute wait stays |
+
+Rounds replaced these there: outstanding work kept an exchange open, a new exchange read only the lines after a
+boundary, a pair had one row for each floor, and the asker's home read the answer to what its fork had asked.
 
 It also replaces how a group picks who answers and how members reach each other in [groups and
 replies](../features/groups-and-replies.md), how a thread is told and asked in [talking to a
@@ -366,7 +379,7 @@ thread](../features/work.md#talking-to-a-thread), and `replace` in [steering](..
 
 | # | Builds | Done when |
 |---|---|---|
-| 1 | [**Rounds**](#1-rounds) on every page of two sides: one open round, questions with their state, longer work, the round's level, its opening, Stop and restart, the upgrade, the real-agent test tool | The circle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
+| 1 | **Built.** [**Rounds**](#1-rounds) on every page of two sides: one open round, questions with their state, longer work, the round's level, its opening, Stop and restart, the upgrade, the real-agent test tool | The circle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
 | 2 | [**Records**](#2-records): conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
 | 3 | [**Threads and their work**](#3-threads-and-their-work): talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
 | 4 | [**What comes back**](#4-what-comes-back): reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
@@ -379,31 +392,60 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 
 ### 1. Rounds
 
-- **New.** `rounds/` opens, joins, settles, stops and restarts a round and says whose turn it is. `store/rounds.rs`
-  holds the two tables. A side's turn asks it at both ends (`prepare_group` and `complete_group` in
-  `agent/bot/queue.rs`), and so does what it reads (`unread` in `group.rs`). Whatever puts words on a page goes through
-  it: `team.rs`, `team/remote.rs`, `team/assistant.rs`, `work/mod.rs` and `routines/follow_up.rs`.
-- **Goes.** The boundary, `Unsettled` and `settle` in `team/conclusion.rs`. `busy`, `turn_ended`, `work_over`, the
-  request's own record and the floor of `between` in `team/conversation.rs`. `settle` and `relay` in `team/restart.rs`.
-  `team/requests.rs` keeps the user's brakes only.
-- **Every page of two sides moves at once**, a thread's, an outside party's and another computer's too, because they
-  share this code. They leave `group/rooms.rs` and `group/speak.rs`, which groups keep until 5. How a thread is reached
-  changes only in 3 and 4: until then `ask_chat`, `thread_reply` and `peer` ask the new module.
-- **Clients:** none. The host works out `data.request.status` and the `conversation` row from the new tables until 2
-  replaces them.
-- **Proof.** Stand-in agents (`host/tests/team_e2e.rs`): the circle of three, a question that joins an open round, a
-  stricter message midway, an answer that comes after work, Stop, and a host killed at every step of a round. The
-  upgrade runs on a copy of a real database, and no message may end up readable at a looser level.
-- **The real-agent tool**, `tools/conversation-eval/`, is built like `tools/memory-eval/` and runs on a disposable host.
-  Its first run is on the current version: the [missing numbers](#usage) and how often today's agents already pass.
+**Built.** How it works is in [conversations](../features/conversations.md#rounds): `rounds/` opens, joins, settles,
+stops and restarts a round and says whose turn it is, and `store/rounds.rs` holds the two tables. The old boundary code
+is gone. Every page of two sides moved at once, a thread's, an outside party's and another computer's too. Groups keep
+`group/rooms.rs` and `group/speak.rs` until 5. `ask_chat`, `thread_reply` and `peer` ask the new module until 3 and 4.
+**Clients:** none. The host works out `data.request.status` and the `conversation` row from the new tables until 2
+replaces them.
+
+**Decided while building it**, by the five rules, with the simplest answer that is the same everywhere:
+
+| Question | Answer | Why |
+|---|---|---|
+| Do the user's rules make a round stricter? | No. A round's level is only what was said, reported or read in it. The rules are read again at every turn | A rule the user changes applies from the next turn, in the same round too |
+| A running turn, when a stricter message comes? | Goes on as it was held. The next turn is held further | It hasn't read that message |
+| Stricter words from an earlier round? | Only said to be there, and so is a record's topic when any of its conclusions is. What the user quotes is read whole and holds the turn | Else a freer turn would read them, or an old message would hold a new round |
+| Who hears "under way"? | Forks. A chat, a thread, an outside party or another computer that asked hears the final answer | A fork could end its own part meanwhile. The others would be woken, or sent a letter, for nothing |
+| Does a thread's question to its bot wait for the work it led to? | No, the bot's word is the answer | [Nothing waits for itself](#4-how-results-come-back) |
+| A report its fork has nothing to add to? | Answers the question with its own words. Several reports for one question share one turn | The outcome always arrives |
+| Words to whoever asked, while something started for it still runs? | Count as "so far". Naming the question in `replyTo` answers it at once | A fork can report on the way without ending its question |
+| What an agent leaves running in the background? | Is part of its turn: the question waits and the round stays open, while the page goes on. If the agent says nothing once it ended, it is asked once | Only that session can tell what came of it |
+| What somebody else asked for? | Goes to them alone. A report or an answer goes home by itself only when nobody waits for it | One matter reaches a home one way |
+| An answer to something asked from a page the user stopped? | Stays where it was given | The user ended the talk that wanted it |
+| A turn that was cut off, when the rules changed? | Goes on under the rules as they are then | Rules are read at every turn |
+| A letter for a computer that is away? | Holds no round, is sent again by the next host, and ends after a day. An answer to another computer counts as heard once that computer has it | It has no turn to take here |
+| What if asking fails halfway? | Nothing is left: the message, its capsules, the question and the round are one write | A question without its message, or the other way round, would never end |
+
+**Until the later parts are built:**
+
+- A conclusion goes home once its round is over, and the last one a fork submitted counts, also when its turn failed or
+  the user stopped the round. Work holds no round, so a talk about a task and that task's report are two rounds, and a
+  home can hear of each: the forks' guidance keeps that to what the home needs. 2 makes them records it reads with its
+  next turn.
+- What a finished thread's fork hands on stays in the record, since a conclusion doesn't take up ended work again.
+- The clients show `passed` as completed, and a question that was stopped or whose task ended as cancelled, until 2
+  brings the one set of states.
+- A fork still can't show a card, and the watchdog still writes to the chat, until 4.
+- A changed name, description or About reaches a fork with its next round. The one added line comes with 5, where a page
+  can change its members.
+
+**Tested** with stand-in agents: the circle of three, a question that joins an open round, a stricter message midway, an
+answer that comes after work, Stop, and a host killed at every step of a round (`rounds/tests.rs`,
+`host/tests/rounds_e2e.rs`). The upgrade has its own tests, and one that runs on a copy of a real database and compares
+the level of every message (`CODYNC_UPGRADE_DB`, in `store/schema/into_rounds.rs`).
+
+**The real-agent tool** is [`tools/conversation-eval/`](../../tools/conversation-eval/README.md), on a disposable host.
+Its scenes are the ones the tools of now can play. Each later part adds its own.
 
 ### 2. Records
 
 - **New.** What a fork submits goes home at once and waits for the home's next turn, or wakes it with `now`. The opener
   gets the original words when its fork submitted nothing. `search_history` takes `where` (`memory/tools.rs`). A home's
   turn opens with one list of tasks and talks (`lines` in `work/tasks.rs`), which `work_status` returns too.
-- **Goes.** The drafts in `team/conclusion/submission.rs`, the anchors in `team/conclusion/timeline.rs`, and `conclude`,
-  `home`, `to_thread`, `take`, `read` and `restore` in `team/conclusion.rs`.
+- **Goes.** What a round keeps until it is over (`SideState::said` and `owed` in `store/rounds.rs`), the cards kept
+  beside a message in `team/conclusion/timeline.rs`, and `home`, `to_thread`, `take`, `read` and `restore` in
+  `team/conclusion.rs`.
 - **Wire.** `data.round`, `conversation.rounds` and the one set of states.
 - **Clients.** The capsule as [decided](#how-it-looks), the page's divider, and the conclusion where it was submitted:
 
@@ -479,9 +521,10 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 
 ## Analytics
 
-New: `round_opened`, `round_settled` (replaces `conversation_settled`), `question_ended` (its state, whether it went
-through "under way"), `record_delivered` (`quiet`, `now`, `original`, `failed`), `stray_mention` (a bot wrote @member
-and didn't message it), `group_answered` (how the first member was picked, how many passed, how many answered).
+Built with rounds: `round_opened`, `round_settled` (in place of `conversation_settled`) and `question_ended` (its state
+and reason, whether it went through "under way"). New: `record_delivered` (`quiet`, `now`, `original`, `failed`),
+`stray_mention` (a bot wrote @member and didn't message it), `group_answered` (how the first member was picked, how many
+passed, how many answered).
 `work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, whether
 it follows a talk with that thread, and whether that talk already gave the thread a conclusion. `message_routed` gains
 the number of recipients, `conclusion_submitted` gains `now`, `thread_renamed` gains who did it. `conclusion_lost`
@@ -544,9 +587,14 @@ the median one):
 | One question to a bot | 2 turns, 190k | 3 turns, 290k |
 | Three members, nobody named | 3 turns | 1 when one answers, 3 with one more and a wrap-up |
 
-**Missing until measured**, in a sandbox before the first pull request: a chat quiet for 70 minutes, condensed and not;
-forks of a thread; Codex; and whether the chat's own turn reads back what a cold fork wrote. If questions cost too much,
-the prompt changes (more in the brief, fewer questions), not the path.
+**Codex forks pay for their chat once.** Of 32 in the same logs (November and December 2026), with a first call of 52k to
+199k tokens, 4 read at least 90% of it from the cache, 5 read 6% to 22%, and 23 read nothing, also when the chat had
+rested for seconds only. Later calls of the same fork are cached.
+
+**Missing until measured**, in a sandbox before the first pull request merges: a chat quiet for 70 minutes, condensed and
+not; forks of a thread; and whether the chat's own turn reads back what a cold fork wrote. `usage.py` in
+`tools/conversation-eval/` reads all of it from a host's logs. If questions cost too much, the prompt changes (more in
+the brief, fewer questions), not the path.
 
 ## Risks
 
@@ -556,11 +604,11 @@ the prompt changes (more in the brief, fewer questions), not the path.
 | Changes still drop into a working thread with no talk first, or in pieces | Updates of a working task that follow no talk; the real-agent check | The chat's guidance |
 | A change is only talked about and never reaches the task | The real-agent check | The thread's fork says it has to come as the task; then the prompt |
 | A thread hears a change twice, or before it was decided | The real-agent check; updates after a talk that already gave the thread a conclusion | The forks' guidance |
-| A home gets "under way" and never the answer | Questions `waiting` with nothing running for them: zero | Worked out again at host start and on the watchdog's beat |
+| A home gets "under way" and never the answer | Questions `waiting` with nothing running for them: zero (`question_ended` with the reason `lost`) | Built: worked out again at host start and on the watchdog's beat (`rounds::sweep`) |
 | A long round's forks know their home only as it was | Age of a round's forks | Rounds end sooner now: work, cards and offline computers hold none |
 | More usage | Turns per user message against the numbers above | The prompt |
-| Processes and session files per round | Measured in the first pull request | Stop a round's agents when it settles; delete their sessions where the agent can |
-| The upgrade loosens a level | Upgrade test compares every message | Unknown counts as Ask |
+| Processes and session files per round | Measured before the first pull request merges | Built: a round's agents stop when it settles, and their sessions go where the agent can delete one (Codex can, Claude Code can't) |
+| The upgrade loosens a level | Built: a test compares every message | Unknown counts as Ask |
 
 Not known yet: whether every agent can fork a session in the middle of a turn. One that can't starts a new session with
 the newest messages and the opening words.

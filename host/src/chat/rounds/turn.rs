@@ -222,8 +222,10 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             let replies: Vec<BotReply> = read.iter().map(|q| BotReply::of(hub, q, side)).collect();
             let hops = replies.iter().map(BotReply::hops).max().unwrap_or(0);
             let hold = replies.iter().fold(hold, |hold, reply| hold.joined(reply.hold().of_answer()));
-            // What a home asked about its thread's finished work is its to hear, whether its fork hands it on or not.
-            let finished = read.iter().zip(&replies).filter(|(q, _)| q.via == Via::Finished && !q.waits());
+            // What a home asked about its thread's finished work is its to hear, whether its fork hands it on or not,
+            // unless that was for somebody else.
+            let finished = read.iter().zip(&replies);
+            let finished = finished.filter(|(q, _)| question.is_none() && q.via == Via::Finished && !q.waits());
             let (answers, level) = finished.fold((Vec::new(), Level::Allow), |(mut words, level), (q, reply)| {
                 words.push(reply.original().to_owned());
                 (words, level.min(q.held))
@@ -238,8 +240,11 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             }
             let hops = reports.iter().map(|r| r.hops).max().unwrap_or(0);
             let hold = reports.iter().fold(hold, |hold, r| hold.joined(Hold::message(r.access())));
-            let level = reports.iter().map(|r| Level::of(r.access())).min().unwrap_or(Level::Allow);
-            of.owed = Said::of(came(&reports), level, hops);
+            // Whoever asked for the work hears what came of it; else its home does, whatever its fork hands on.
+            if question.is_none() {
+                let level = reports.iter().map(|r| Level::of(r.access())).min().unwrap_or(Level::Allow);
+                of.owed = Said::of(came(&reports), level, hops);
+            }
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, hold)
         }
         Why::FollowUp(id) => {

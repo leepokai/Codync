@@ -660,15 +660,18 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
         "accessLimit": "auto"});
     let launched = host.call("agentCall", call(&token, "thread_launch", args)).await;
     result(&host, launched["thread"]["taskId"].as_str().expect("a task id"), "Heard bot:").await;
-    // The app's own limit is the floor of a conversation of its own, which holds every turn of Bo's side there.
+    // The app's own limit goes with its words, in the one conversation it has with Bo.
+    let said = host.call("history", json!({"botId": conversation["id"]})).await;
+    let asked = |words: &str| {
+        let entries = said["entries"].as_array().expect("a list").iter();
+        let mut asked = entries.filter(|e| e["data"]["text"] == words);
+        asked.next().unwrap_or_else(|| panic!("{words} isn't in it: {said}"))["data"]["level"].clone()
+    };
+    assert_eq!((asked("which cache?"), asked("which queue?")), (Value::Null, json!("auto")));
     let snapshot = host.snapshot().await;
-    let floored = snapshot["bots"]
-        .as_array()
-        .expect("a list")
-        .iter()
-        .any(|b| b["conversation"]["floor"] == "auto" && b["name"].as_str().is_some_and(|n| n.contains("AppX")));
-    assert!(floored, "a conversation floored at the app's limit");
-    assert_eq!(conversation["conversation"]["floor"], Value::Null, "the app's own talk with Bo keeps no floor");
+    let talks = snapshot["bots"].as_array().expect("a list").iter();
+    let talks = talks.filter(|b| b["conversation"]["peer"]["name"] == "AppX" && b["members"] == json!([bo]));
+    assert_eq!(talks.count(), 1);
 
     // Closed to X, Bo hears nothing; and the owner is addressed as coordinator.
     rule(&host, "read").await;
@@ -681,7 +684,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     assert!(own.contains("your own bot") && own.contains("coordinator"), "{own}");
     assert!(!std::fs::read_to_string(host.workspace(&bo).join("prompts.jsonl")).expect("read").contains("quokka-417"));
 
-    // A host restart cuts Bo's work off: the thread that waits for it hears so.
+    // A host restart cuts Bo's work off: Bo goes on with it, told so, and the thread that waits for it has its answer.
     rule(&host, "ask").await;
     let id = launch(&host, format!("BOTQ:{bo} PAUSE:never;")).await;
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -692,7 +695,7 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     task(&host, &mika, &id, |t| t["awaiting"] == "bot").await;
     host.restart(|_| {}).await;
     let cut = result(&host, &id, "Heard bot:").await;
-    assert!(cut.contains("couldn't finish your send_message request"), "{cut}");
+    assert!(cut.contains("replied to your send_message request") && cut.contains("Codync restarted"), "{cut}");
 }
 
 /// The modes of the session of `bot`'s agent that first heard `words`, in order.

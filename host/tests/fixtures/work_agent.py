@@ -19,18 +19,20 @@ ends its turn; once `release-<name>` is there the workflow ends and the agent be
 (`AFTER:<seconds>` in the brief: it ends after that long; `GAP:<seconds>`: the agent's own turn begins that long
 after the workflow's end, as Claude's does once it has read the notice; `STOP`: the workflow is stopped instead, and no such turn
 follows; `LOST`: the same, the workflow lost (gone without an end); `JOIN`: the workflow ends as its
-turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
+turn does, and the agent's own turn begins before that turn's end and reports after it, failing with `TURNFAILS`; with `TURNLIMIT` and no `JOIN`, the own turn fails out of usage). `SERVE:<port>` (to such a host) runs a server on `port` the way Claude's adapter reports a background command; `SHELL:<name>` reports another background command (`npm test`) that ends once `release-<name>` is there, after which the agent begins a turn by itself that reports (with `STOP`: it is stopped, and no such turn follows; asked by the host what came of it, it answers `Asked: it was stopped`); with `LATE` the server listens only once `release-serve` is there. `LOOP` makes the same tool call six
 times, `COMMAND` starts a shell command with a long title (`LONG_COMMAND`), which the task shows as what it does.
 `CONTEXT:<used>/<size>` reports that much of its context in use (`usage_update`), as Claude's adapter does.
 A thread's question (`ask_chat`, each `CHATQ:` in a brief) the bot's side session answers with its reply,
 `Chat: <the question>`; `QUIET` in it: it passes, so no answer comes; `DECIDE`: it tries `request_decision` first
 (logged to `chat_decision.jsonl`) and answers that only the user can decide.
+A side of a conversation hands its own chat what its turns came to (`report_conclusion`), but not what goes to whoever
+asked: another bot, or a thread, whose report is still to come.
 The watchdog's turn in the chat answers `Watchdog: <why the task looks stuck>`, or `(pass)` for a task whose title
 has `PASS`.
 
 A routine run and another bot's request read the same words in the routine's instruction or the request, and also
 `SEND` (a message to the user), `PROGRESS` (saves the routine's progress note), `FOLLOW` (sets a follow-up) and
-`PASS` (nothing to tell).
+`PASS` (nothing to tell); a request also `SHELL:<name>`.
 
 What the chat passes on to a working task's thread is a turn of its own unless it joins the running one: it answers
 `Heard <the words>`.
@@ -219,9 +221,9 @@ def ask():
     return said(chat_tool("request_decision", {"question": "Which?", "options": ["A", "B"]}), "Asked: ")[:90]
 
 
-def elsewhere(kind, text):
+def elsewhere(kind, text, session):
     """A routine run's turn, or one that answers another bot's request: what its words say it does."""
-    notes = []
+    notes = start_shell(session, text, kind)
     if "ASK" in text:
         notes.append(ask())
     if "SEND" in text:
@@ -367,12 +369,7 @@ def work(text, session):
         send({"method": "session/update", "params": {"sessionId": session, "update": {
             "sessionUpdate": "async_task_spawned", "asyncTaskId": "server", "name": "npm run dev", "taskType": "shell"}}})
         notes.append("the dev server runs")
-    shell = re.search(r"SHELL:(\w+)", brief)
-    if shell and reports_tasks:
-        send({"method": "session/update", "params": {"sessionId": session, "update": {
-            "sessionUpdate": "async_task_spawned", "asyncTaskId": "shell", "name": "npm test", "taskType": "shell"}}})
-        threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, "STOP" in brief)).start()
-        notes.append("the tests run")
+    notes.extend(start_shell(session, brief, title))
     context = re.search(r"CONTEXT:(\d+)/(\d+)", brief)
     if context:
         send({"method": "session/update", "params": {"sessionId": session, "update": {
@@ -435,6 +432,17 @@ def after_release(name, then):
     while not pathlib.Path("release-" + name).exists():
         time.sleep(0.05)
     then()
+
+
+def start_shell(session, words, title):
+    """`SHELL:<name>` in `words`: starts that command in the background, for what is called `title`."""
+    shell = re.search(r"SHELL:(\w+)", words)
+    if not shell or not reports_tasks:
+        return []
+    send_updates(session, [
+        {"sessionUpdate": "async_task_spawned", "asyncTaskId": "shell", "name": "npm test", "taskType": "shell"}])
+    threading.Thread(target=run_shell, daemon=True, args=(session, shell.group(1), title, "STOP" in words)).start()
+    return ["the tests run"]
 
 
 def run_shell(session, name, title, stopped):
@@ -638,6 +646,8 @@ def answer(text, session):
         return plan(text, session)
     if "the chat is waiting for your report" in text:
         return settled(text, session)
+    if "What you ran in the background here has ended" in text:
+        return "Asked: it was stopped"
     if has(text, "watchdog"):
         return "(pass)" if "PASS" in text else "Watchdog: " + text.split("looks stuck: ", 1)[1].split(". Look at it", 1)[0]
     if has(text, "thread_question"):
@@ -663,9 +673,10 @@ def answer(text, session):
     if has(text, "task_brief"):
         return work(text, session)
     if has(text, "routine"):
-        return elsewhere("Routine", text)
+        return elsewhere("Routine", text, session)
     if has(text, "bot_request"):
-        return elsewhere("Request", text)
+        # What was said there before may hold other requests' words.
+        return elsewhere("Request", first(text, "bot_request").body, session)
     if has(text, "outside_app"):
         # A side session answering an app that wrote to its thread.
         return "reply: " + words_of(text)[-1]
@@ -731,8 +742,22 @@ def prompt(request):
         running -= 1
 
 
-# The scripted side summarizes all its replies in the exchange, as an agent with session history would.
-exchange_replies = {}
+# What each side of a conversation said in its round: it hands on all of it, as an agent that has its session would. A
+# session is one from the turn that told it how to hand something on; each round has sessions of its own.
+rounds = {}
+
+
+def hand_on(text, session, reply):
+    """A side of a conversation hands its own chat what this turn came to, unless that goes to whoever asked."""
+    if "with report_conclusion" in text:
+        rounds.setdefault(session, [])
+    # A turn whose words say so (`AWAIT:sideanswer`) hands on nothing; one asked for its status did already.
+    quiet = not reply or reply == "(pass)" or reply.startswith("Heard thread: status please")
+    asked = has(text, "bot_request") or has(text, "thread_question") or "goes to them as your answer" in text
+    if session not in rounds or quiet or asked or "AWAIT:sideanswer" in text:
+        return
+    rounds[session].append(reply)
+    chat_tool("report_conclusion", {"text": "\n\n".join(rounds[session]), "topic": "Review"})
 
 
 def respond(request):
@@ -743,14 +768,7 @@ def respond(request):
         send({"id": request["id"], "error": SIGNED_OUT})
         return
     reply = answer(text, session)
-    # The restart fixture deliberately finishes its interrupted turns without making a new tool call.
-    submits = "call report_conclusion" in text and "AWAIT:sideanswer" not in text
-    if submits and reply and reply != "(pass)" and not reply.startswith("Heard thread: status please"):
-        # A second task can finish in the same exchange before the first report settles.
-        # The next fork gets its own session and thus starts with no previous submissions.
-        replies = exchange_replies.setdefault(session, [])
-        replies.append(reply)
-        chat_tool("report_conclusion", {"text": "\n\n".join(replies), "topic": "Review"})
+    hand_on(text, session, reply)
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return

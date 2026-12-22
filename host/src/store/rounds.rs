@@ -104,7 +104,8 @@ pub struct SideState {
     /// What it last handed its home, which hears it once the round is over.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<Said>,
-    /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked.
+    /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked. Not
+    /// what somebody else asked for, which goes to them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owed: Option<Said>,
     /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).

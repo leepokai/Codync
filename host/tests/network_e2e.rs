@@ -524,15 +524,16 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     assert!(held_to_asking(&laptop, "Lead"));
     let prompts = std::fs::read_to_string(common::folder(&laptop.home, "Lead").join("prompts.jsonl")).unwrap();
     // The chat's turn on that side session's conclusion may log after it.
-    let told = prompts.lines().rfind(|l| l.contains("reply: third") && l.contains("These are bot replies")).unwrap();
+    let told = |l: &&str| l.contains("reply: third") && l.contains("What you asked from here came to this");
+    let told = prompts.lines().rfind(told).unwrap();
     assert!(told.contains("hold this turn to a lower level"), "{told}");
     let chat = laptop.call("history", json!({"botId": lead})).await;
     let in_chat = chat["entries"].as_array().expect("entries").iter().any(relayed("Relayed: reply: third"));
     assert!(!in_chat, "the private chat never reads a held answer");
 
     // That side session may message the desk too, whose rule for the laptop is `allow`: the letter carries the level
-    // the side session is held to, so the reviewer's side session there is held to Ask all the same, in a conversation
-    // of its own floored at it (docs/features/conversations.md#sending-on-from-a-held-side-session).
+    // the side session is held to, which holds the whole round it is asked in there
+    // (docs/features/conversations.md#sending-on-from-a-held-side-session).
     // The reviewer hands the chain back to the lead's side session, which sends the desk a request needing approval.
     let carried = r#"{"target":"reviewer@desk","message":"PERMISSION carried"}"#;
     std::fs::write(common::folder(&desk.home, "Reviewer").join("handoff.json"), r#"{"target":"lead@laptop"}"#).unwrap();
@@ -542,8 +543,8 @@ async fn a_rule_at_ask_holds_a_bot_that_approves_by_itself_to_asking() {
     let card = desk.card().await;
     assert_eq!(switched(&desk, "Reviewer")[before..], ["default"], "held to asking, though the rule is allow");
     let sync = common::snapshot(&desk.base, &desk.token).await;
-    let floored = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == card["botId"]).cloned();
-    assert_eq!(floored.expect("the conversation")["conversation"]["floor"], "ask");
+    let held = sync["bots"].as_array().expect("bots").iter().find(|b| b["id"] == card["botId"]).cloned();
+    assert_eq!(held.expect("the conversation")["conversation"]["level"], "ask");
     desk.call("respondPermission", json!({"entryId": card["id"], "optionId": "allow"})).await;
     laptop.wait_for(&talk, relayed("Relayed: reply: PERMISSION carried")).await;
 }

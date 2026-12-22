@@ -78,7 +78,6 @@ async fn relayed(host: &Host, bot: &str, words: &str) -> String {
     wait(&format!("the report that says {words}"), async || {
         let history = host.call("history", json!({"botId": bot})).await;
         let texts = history["entries"].as_array()?.iter().filter_map(|e| e["data"]["text"].as_str());
-        // A conclusion carries all the side said since it last concluded: an answer to a question before the report.
         texts.filter(|t| t.contains("Relayed:") && t.contains(words)).map(str::to_owned).next_back()
     })
     .await
@@ -279,13 +278,14 @@ async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
     }
 }
 
+/// The turn of a conversation's side that its agent runs in a shim, `why` it has it (`question`, `answers`).
 #[cfg(unix)]
-fn side_row(host: &Host, kind: &str) -> Option<Value> {
+fn side_row(host: &Host, why: &str) -> Option<Value> {
     use rusqlite::OptionalExtension;
     let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the test host database");
     let sql = "SELECT json_extract(value, '$.side') FROM durable WHERE kind='actor'
-               AND json_extract(value, '$.side.delivery.' || ?1) IS NOT NULL";
-    let side: String = db.query_row(sql, [kind], |r| r.get(0)).optional().expect("read the side row")?;
+               AND json_extract(value, '$.side.why') = ?1";
+    let side: String = db.query_row(sql, [why], |r| r.get(0)).optional().expect("read the side row")?;
     Some(serde_json::from_str(&side).expect("a side row is JSON"))
 }
 
@@ -295,7 +295,7 @@ async fn held_request() -> (Host, String, String, Value) {
     let (a, b) = (bot(&host, "Mika").await, bot(&host, "Bo").await);
     set(&host, "ask").await;
     host.reply(&a, &format!("MESSAGE {b}|HOLD:question AWAIT:sideanswer")).await;
-    let side = wait("the request in its shim", async || side_row(&host, "Request")).await;
+    let side = wait("the request in its shim", async || side_row(&host, "question")).await;
     assert_eq!(side["row"], "ask");
     (host, a, b, side)
 }
@@ -307,14 +307,14 @@ async fn a_crash_on_each_side_of_a_message_prompts_each_side_once() {
     host.crash();
     host.restart(|_| {}).await;
     release(&host, &b, "question");
-    let answer = wait("the reply in its shim", async || side_row(&host, "Reply")).await;
-    assert_eq!(answer["group"], side["group"]);
+    let answer = wait("the reply in its shim", async || side_row(&host, "answers")).await;
+    assert_eq!(answer["page"], side["page"]);
     assert_eq!(answer["row"], "ask");
     host.crash();
     host.restart(|_| {}).await;
     release(&host, &a, "sideanswer");
     wait("the sender finished reading the reply", async || {
-        let history = host.call("history", json!({"botId": side["group"]})).await;
+        let history = host.call("history", json!({"botId": side["page"]})).await;
         history["entries"]
             .as_array()?
             .iter()
@@ -328,6 +328,8 @@ async fn a_crash_on_each_side_of_a_message_prompts_each_side_once() {
     }
 }
 
+/// The user changes the row while a turn it holds runs, then the host crashes: its agent, still in the mode the old row
+/// gave it, isn't taken over. The turn goes on once in an agent of its own, under the row as it is.
 #[cfg(unix)]
 #[tokio::test]
 async fn a_freer_rule_never_adopts_the_held_request() {
@@ -335,13 +337,16 @@ async fn a_freer_rule_never_adopts_the_held_request() {
     set(&host, "allow").await;
     host.crash();
     host.restart(|_| {}).await;
-    wait("the request failed closed", async || {
-        let history = host.call("history", json!({"botId": side["group"]})).await;
-        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["status"] == "failed").then_some(())
+    wait("the request is answered", async || {
+        let history = host.call("history", json!({"botId": side["page"]})).await;
+        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["status"] == "completed").then_some(())
     })
     .await;
-    assert!(side_row(&host, "Request").is_none());
-    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
+    let prompts = host.log(&b, "prompts.jsonl");
+    let [asked, goes_on] = prompts.as_slice() else { panic!("asked once, then told of the restart: {prompts:?}") };
+    assert!(goes_on["text"].as_str().is_some_and(|t| t.contains("Codync restarted")), "{goes_on}");
+    assert_eq!(asked["session"], goes_on["session"]);
+    assert_ne!(asked["pid"], goes_on["pid"], "not the agent that was held");
 }
 
 #[cfg(unix)]
@@ -350,12 +355,12 @@ async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash()
     let (mut host, _, b, side) = held_request().await;
     host.crash();
     host.restart(|_| {}).await;
-    host.call("stop", json!({"botId": side["group"]})).await;
-    wait("stop removed the actor row", async || side_row(&host, "Request").is_none().then_some(())).await;
+    host.call("stop", json!({"botId": side["page"]})).await;
+    wait("stop removed the actor row", async || side_row(&host, "question").is_none().then_some(())).await;
     host.crash();
     host.restart(|_| {}).await;
     release(&host, &b, "question");
-    let history = host.call("history", json!({"botId": side["group"]})).await;
+    let history = host.call("history", json!({"botId": side["page"]})).await;
     assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["status"] == "cancelled"));
     assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
 }

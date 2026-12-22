@@ -974,7 +974,7 @@ async fn a_task_that_could_not_start_anyway_cuts_nothing_out() {
     let joined = task(&host, &bot, "More", "working").await;
     assert_eq!(joined["thread"], slow["thread"], "in the same session, as it asked");
     release(&host, &bot, "more");
-    // One thread, one conversation: its conclusion carries both reports.
+    // One thread, one conversation: both reports come home from it, in one round of it or in two.
     let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
     wait("both reports", async || (reports().await == 2).then_some(())).await;
 }
@@ -1721,14 +1721,13 @@ async fn a_task_added_while_answering_another_bot_reports_to_their_conversation_
     .await;
     assert!(prompt.contains("Relayed:"), "{prompt}");
     assert_eq!(said(&host, &conversation, "agent", "Relayed:").await.len(), 1);
-    // The asked bot's own chat holds one row linking there, and none of the work.
-    let mut links = said(&host, &bot, "notice", "Review the diff").await;
-    // Its side's conclusion has a row of its own, under the conversation's line.
-    links.retain(|l| l["data"]["conclusion"].is_null());
+    // The asked bot's own chat holds one row linking there, and none of the work: Ada asked, so Ada has its outcome.
+    let links = said(&host, &bot, "notice", "Review the diff").await;
     assert_eq!(links.len(), 1, "{links:?}");
     assert_eq!(links[0]["data"]["conversation"]["id"], conversation.as_str());
     assert_eq!(links[0]["data"]["conversation"]["status"], "completed");
-    assert_eq!(relayed(&host, &bot).await, [] as [String; 0]);
+    let told = history(&host, &bot).await.into_iter().filter(|e| e["data"]["conclusion"].is_object()).count();
+    assert_eq!((told, relayed(&host, &bot).await.len()), (0, 0));
 }
 
 #[tokio::test]
@@ -3100,8 +3099,7 @@ fn question_session(host: &Host, bot: &str, words: &str) -> Option<Value> {
     prompts.into_iter().find(|p| p["text"].as_str().is_some_and(asked)).map(|p| p["session"].clone())
 }
 
-/// The chat's final reply that says `words` (the conclusion of a conversation with a thread carries the side's words
-/// since it last concluded), once it is there.
+/// The chat's final reply that says `words`, once it is there: it repeats what its side of a conversation handed it.
 async fn said_in_chat(host: &Host, bot: &str, words: &str) -> String {
     wait(words, async || {
         let entries = history(host, bot).await;
@@ -3135,9 +3133,9 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
     host.reply(&bot, "ADD Deploy|CHATQ:which branch?;").await;
 
     // The call returns at once; the bot's side of its conversation with the thread answers with its reply, which is
-    // the thread's next message, a turn of its own whose last message is the report. The conclusion carries both.
+    // the thread's next message, a turn of its own whose last message is the report. That alone reaches the chat.
     let concluded = said_in_chat(&host, &bot, "Relayed: Heard Chat: which branch?").await;
-    assert!(concluded.starts_with("Chat: which branch?"), "the answer, then the report: {concluded}");
+    assert!(concluded.starts_with("Relayed: "), "the answer went to the thread that asked: {concluded}");
     let asked = chat_asked(&host, &bot);
     assert_eq!(asked[0]["asked"], true, "{asked:?}");
     let prompts = logged(&host.workspace(&bot), "prompts.jsonl");
@@ -3168,7 +3166,7 @@ async fn a_thread_asks_its_chat_and_goes_on_with_the_answer() {
 }
 
 /// A thread that asks twice before an answer came waits for the newest; both answers reach it, and its bot's chat gets
-/// one conclusion, after the report, not one a question.
+/// one conclusion, its report's, not one a question.
 #[tokio::test]
 async fn a_thread_that_asks_twice_brings_its_chat_one_conclusion_after_its_report() {
     let host = Host::start().await;
@@ -3179,13 +3177,12 @@ async fn a_thread_that_asks_twice_brings_its_chat_one_conclusion_after_its_repor
     for answer in ["Chat: first?", "Chat: second?"] {
         assert!(thread.iter().any(|e| e["data"]["text"] == answer), "{answer} reached the thread: {thread:?}");
     }
-    let concluded = said_in_chat(&host, &bot, "Relayed: ").await;
-    assert!(concluded.contains("Chat: first?") && concluded.contains("Chat: second?"), "{concluded}");
+    said_in_chat(&host, &bot, "Relayed: ").await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let notices: Vec<Value> =
         history(&host, &bot).await.into_iter().filter(|e| e["data"]["conclusion"].is_object()).collect();
     assert_eq!(notices.len(), 1, "one conclusion: {notices:?}");
-    assert!(notices[0]["data"]["conclusion"]["text"].as_str().unwrap().contains("Relayed: "), "after the report");
+    assert!(notices[0]["data"]["conclusion"]["text"].as_str().unwrap().starts_with("Relayed: "), "{notices:?}");
 }
 
 #[tokio::test]

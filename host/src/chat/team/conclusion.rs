@@ -13,7 +13,7 @@ use crate::chat::group::chats;
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::prompt::{Element, NoteKind, Tag};
-use crate::store::rounds::{Change, SideState};
+use crate::store::rounds::{Change, SideState, Via};
 use crate::store::{BotConfig, EntryKind, Lane};
 use codync_agent::acp::truncate;
 use serde::{Deserialize, Serialize};
@@ -93,6 +93,16 @@ impl Conclusion {
     }
 }
 
+/// Who hears what a side takes home of a round. The round's record keeps it either way.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Hears {
+    Home,
+    /// Nobody: its thread's task ended.
+    Ended,
+    /// Nobody: it told of its thread's finished work, also when that was taken up again meanwhile.
+    Finished,
+}
+
 /// What a side takes home of a round that ends.
 pub(in crate::chat) struct Handed {
     /// The side: a bot, whose chat reads it, or a thread, which hears it as words.
@@ -104,8 +114,7 @@ pub(in crate::chat) struct Handed {
     pub by_fork: bool,
     /// The home's name on the card.
     to: Option<String>,
-    /// Its thread's task ended: the record keeps it, nobody hears it.
-    ended: bool,
+    hears: Hears,
     key: String,
     /// The round's last message (its `seq`), and the round.
     last: i64,
@@ -118,7 +127,12 @@ pub(in crate::chat) fn handed(hub: &Hub, talk: &BotConfig, side: &str, state: &S
     let said = state.said.as_ref().or(state.owed.as_ref())?;
     let level = crate::access::stricter(conversation::level(hub, talk, side), said.level.ceiling());
     let cfg = hub.store.bot(side).ok().flatten().filter(|row| !row.deleted).map(|row| row.config);
-    let ended = cfg.as_ref().is_some_and(|c| c.in_box() && !work::thread_works(&hub.store, c.owner(), &c.id));
+    let asked = hub.store.questions_of(&talk.id, n).unwrap_or_default();
+    let hears = match &cfg {
+        _ if asked.iter().any(|q| q.recipient == side && q.via == Via::Finished) => Hears::Finished,
+        Some(c) if c.in_box() && !work::thread_works(&hub.store, c.owner(), &c.id) => Hears::Ended,
+        _ => Hears::Home,
+    };
     let last = hub.store.last_seq(&talk.id);
     Some(Handed {
         home: side.to_owned(),
@@ -133,7 +147,7 @@ pub(in crate::chat) fn handed(hub: &Hub, talk: &BotConfig, side: &str, state: &S
         topic: said.topic.clone(),
         by_fork: state.said.is_some(),
         to: cfg.map(|cfg| work::side_name(&hub.store, &cfg)),
-        ended,
+        hears,
         key: pending_key(&chats::id(&talk.id, side), n, last),
         last,
         round: n,
@@ -146,7 +160,8 @@ impl Handed {
     pub(in crate::chat) fn keep(&self, c: &mut Change<'_>) -> anyhow::Result<()> {
         let page = &self.conclusion.conversation;
         let mut set = Vec::new();
-        if !self.ended {
+        let goes_home = self.hears == Hears::Home;
+        if goes_home {
             set.push((self.key.clone(), serde_json::to_string(&self.conclusion)?));
         }
         if let Some(topic) = &self.topic {
@@ -158,7 +173,7 @@ impl Handed {
         {
             let key = timeline::key(page, &anchor);
             let mut cards: Vec<Value> = c.kv(&key)?.map(|s| serde_json::from_str(&s)).transpose()?.unwrap_or_default();
-            let delivery = if self.ended { "history" } else { "home" };
+            let delivery = if goes_home { "home" } else { "history" };
             cards.push(json!({
                 "home": self.home, "to": to, "delivery": delivery, "topic": self.topic,
                 "level": self.conclusion.level.word(), "text": self.conclusion.text, "through": self.last,
@@ -174,10 +189,12 @@ impl Handed {
         c.keep(&set, &[], &[])
     }
 
-    /// Its home hears it, once its round is over. A thread whose task ended meanwhile doesn't.
+    /// Its home hears it, once its round is over.
     pub(in crate::chat) fn go_home(self, hub: &Hub) {
-        if self.ended {
-            return lost(hub, &self.conclusion);
+        match self.hears {
+            Hears::Home => {}
+            Hears::Ended => return lost(hub, &self.conclusion),
+            Hears::Finished => return,
         }
         if self.by_fork {
             show(hub, &self.home, &self.conclusion, Some(self.last));

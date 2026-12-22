@@ -46,7 +46,8 @@ onFlowComplete:
     visible: ".*Conclusion → ${output.receiver}.*"
     timeout: 15000
 - takeScreenshot: conclusion-in-place
-- tapOn: ".*${output.sender}.*Review.*Settled.*"
+# By one of its words: on the iPhone the capsule's own name covers the card too, whose middle isn't the capsule.
+- tapOn: ".*Settled.*"
 - extendedWaitUntil:
     notVisible: ".*Conclusion → ${output.receiver}.*"
     timeout: 10000

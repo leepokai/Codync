@@ -1,5 +1,7 @@
 //! The script face of a workflow: generate one from the canvas, or accept one a bot wrote.
 
+#[path = "script_draw.rs"]
+mod draw;
 #[path = "script_parse.rs"]
 mod parse;
 
@@ -110,7 +112,7 @@ pub fn prepare(
     let checked = parse::check(script, bots)?;
     let title = title_change(&checked.meta, previous_script);
     let graph = match &checked.kind {
-        Kind::Static(body) => parse::assemble(previous, body),
+        Kind::Static(steps) => draw::assemble(previous, steps),
         Kind::Dynamic => triggers_only(previous),
     };
     Ok(Applied {
@@ -330,19 +332,30 @@ pub fn node(id: String, kind: NodeKind, x: f64, y: f64, fields: Map<String, Valu
     Node { id, kind, at: Point { x, y }, size: None, locked: false, fields, schedule: None }
 }
 
+fn line(from: &str, to: &str, branch: Option<Branch>, carries: &str) -> Edge {
+    // Both sides of a condition can lead into one step.
+    let side = branch.map_or_else(String::new, |branch| format!(".{}", branch.as_str()));
+    Edge {
+        id: format!("{from}{side}>{to}:{carries}"),
+        from: from.to_owned(),
+        to: to.to_owned(),
+        port: PortType::Text,
+        branch,
+    }
+}
+
 pub fn edge(from: &str, to: &str, branch: Option<Branch>) -> Edge {
-    Edge { id: format!("{from}>{to}:text"), from: from.to_owned(), to: to.to_owned(), port: PortType::Text, branch }
+    line(from, to, branch, "text")
 }
 
 /// The later step waits for the earlier one. The line carries no text.
 pub fn order_edge(from: &str, to: &str) -> Edge {
-    Edge {
-        id: format!("{from}>{to}:order"),
-        from: from.to_owned(),
-        to: to.to_owned(),
-        port: PortType::Text,
-        branch: None,
-    }
+    line(from, to, None, "order")
+}
+
+/// The step runs on that side of the condition, given the text it tested or only waiting for it.
+fn side_edge(condition: &str, to: &str, side: Branch, text: bool) -> Edge {
+    line(condition, to, Some(side), if text { "text" } else { "order" })
 }
 
 pub fn field_map(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -354,9 +367,10 @@ pub fn json_str(text: &str) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::workflows::model::Point;
+    use crate::workflows::walk::tests::calls;
 
     fn manual(id: &str) -> Node {
         node(id.into(), NodeKind::Trigger, 80.0, 80.0, field_map(&[("trigger", json!("manual"))]))
@@ -395,12 +409,11 @@ mod tests {
 
     #[test]
     fn an_approval_waits_without_copying_its_text() {
-        let script = "export const meta = { name: \"Ship\", description: \"\" }\nexport default async function ({ agent, approval, output }) {\n  const a = await agent(\"bot\", \"Review\", { label: \"Review\" })\n  await approval(\"Ship?\")\n  await output({ target: \"notify\", text: \"done\" })\n  return \"\"\n}\n";
+        let script = "export const meta = { name: \"Ship\", description: \"\" }\nexport default async function ({ agent, approval, output }) {\n  const a = await agent(\"bot\", \"Review\", { label: \"Review\" })\n  const b = await agent(\"bot\", \"Sum up\")\n  await approval(\"Ship?\")\n  await output({ target: \"notify\", text: a })\n  return \"\"\n}\n";
         let graph = Graph { nodes: vec![manual("t")], edges: Vec::new(), strokes: Vec::new() };
         let applied = prepare(script, &graph, "", &|_| BotState::Ok).unwrap();
         let output = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Output).unwrap();
         let approval = applied.graph.nodes.iter().find(|node| node.kind == NodeKind::Approval).unwrap();
-        assert_eq!(field_str(&output.fields, "text"), Some("done"));
         let into_output: Vec<_> = applied.graph.edges.iter().filter(|edge| edge.to == output.id).collect();
         assert!(into_output.iter().any(|edge| edge.from == approval.id && edge.id.ends_with(":order")));
         assert!(into_output.iter().all(|edge| edge.id.ends_with(":order") || edge.from != approval.id));
@@ -488,6 +501,155 @@ mod tests {
                 .iter()
                 .any(|edge| { edge.from == outputs[0].id && edge.to == outputs[1].id && edge.id.ends_with(":order") })
         );
+    }
+
+    /// A script that runs `statements`.
+    pub fn body(statements: &str) -> String {
+        format!(
+            "export const meta = {{ name: \"N\", description: \"\" }}\nexport default async function ({{ agent, approval, output, args }}) {{\n{statements}\n  return \"\"\n}}\n"
+        )
+    }
+
+    /// What a save of `script` over `canvas` stores: always a graph the host takes.
+    fn saved_over(script: &str, canvas: &Graph) -> Applied {
+        let applied = prepare(script, canvas, "", &|_| BotState::Ok).unwrap();
+        crate::workflows::graph::validate(&applied.graph, &|_| BotState::Ok).unwrap();
+        applied
+    }
+
+    fn saved(statements: &str) -> Applied {
+        saved_over(&body(statements), &crate::workflows::model::default_graph())
+    }
+
+    #[test]
+    fn a_condition_side_holds_several_steps() {
+        let applied = saved(
+            r#"
+  const a = await agent("a", args.input);
+  if (match(a, "ship")) {
+    const reply = await agent("b", "Fix it.\n\n" + a);
+    await output({ target: "notify", text: reply });
+  } else {
+    const reply = await agent("n", "Say no.");
+    await output({ target: "notify", text: reply });
+  }"#,
+        );
+        assert_eq!(applied.source, "graph");
+        assert_eq!(calls(&applied.graph, "ship it"), ["a: go", "b: Fix it.\n\nship it", "notify: from b"]);
+        assert_eq!(calls(&applied.graph, "hold"), ["a: go", "n: Say no.", "notify: from n"]);
+    }
+
+    #[test]
+    fn a_step_on_a_side_that_reads_an_earlier_step_runs_only_on_that_side() {
+        for (side, made) in [
+            (r#"await output({ target: "notify", text: s });"#, vec!["notify: from s"]),
+            (
+                r#"const b = await agent("b", a); await output({ target: "notify", text: s });"#,
+                vec!["b: ship it", "notify: from s"],
+            ),
+            (
+                r#"const b = await agent("b", a); await approval("Send it?"); await output({ target: "notify", text: "Input 1:\n" + b + "\n\nInput 2:\n" + s });"#,
+                vec!["b: ship it", "approval: Send it?", "notify: Input 1:\nfrom b\n\nInput 2:\nfrom s"],
+            ),
+            (
+                r#"const b = await agent("b", a); if (match(s, "from")) { await output({ target: "notify", text: s }); }"#,
+                vec!["b: ship it", "notify: from s"],
+            ),
+        ] {
+            let applied = saved(&format!(
+                r#"
+  const s = await agent("s", "Sum up.");
+  const a = await agent("a", args.input);
+  if (match(a, "ship")) {{ {side} }} else {{ await output({{ target: "notify", text: a }}); }}"#
+            ));
+            assert_eq!(applied.source, "graph", "{side}");
+            let first = ["s: Sum up.", "a: go"];
+            assert_eq!(calls(&applied.graph, "ship it"), [first.as_slice(), &made].concat(), "{side}");
+            assert_eq!(calls(&applied.graph, "hold"), ["s: Sum up.", "a: go", "notify: hold"], "{side}");
+        }
+    }
+
+    #[test]
+    fn a_condition_inside_a_side_keeps_its_own_sides() {
+        let applied = saved(
+            r#"
+  const a = await agent("a", args.input);
+  if (match(a, "ship")) {
+    if (match(a, "now")) {
+      await output({ target: "notify", text: a });
+    } else {
+      const b = await agent("b", a);
+      await output({ target: "notify", text: b });
+    }
+  } else if (match(a, "hold")) {
+    await approval("Hold?");
+    await output({ target: "chat", botId: "a", text: a });
+  }"#,
+        );
+        assert_eq!(applied.source, "graph");
+        assert_eq!(calls(&applied.graph, "ship now"), ["a: go", "notify: ship now"]);
+        assert_eq!(calls(&applied.graph, "ship later"), ["a: go", "b: ship later", "notify: from b"]);
+        assert_eq!(calls(&applied.graph, "hold"), ["a: go", "approval: Hold?", "chat: hold"]);
+        assert_eq!(calls(&applied.graph, "no"), ["a: go"]);
+    }
+
+    #[test]
+    fn a_returned_call_is_a_step() {
+        let applied = saved(
+            r#"
+  const a = await agent("a", args.input);
+  if (match(a, "ship")) { return await agent("b", a); }"#,
+        );
+        assert_eq!(applied.source, "graph");
+        assert_eq!(calls(&applied.graph, "ship it"), ["a: go", "b: ship it"]);
+        assert_eq!(calls(&applied.graph, "hold"), ["a: go"]);
+    }
+
+    #[test]
+    fn a_step_the_lines_cannot_place_leaves_the_script_as_written() {
+        for statements in [
+            // Each text starts the step, so `s` would start the output on the No side as well.
+            r#"const s = await agent("s", "Sum up."); const a = await agent("a", args.input); if (match(a, "ship")) { const b = await agent("b", a); await output({ target: "notify", text: "Input 1:\n" + b + "\n\nInput 2:\n" + s }); }"#,
+            // So would a prompt.
+            r#"const a = await agent("a", args.input); if (match(a, "ship")) { const b = await agent("b", a); const m = "Be brief."; await agent("n", "Input 1:\n" + b + "\n\nInput 2:\n" + m); }"#,
+            // `b` runs on the side that doesn't return.
+            r#"const a = await agent("a", args.input); if (match(a, "stop")) { return ""; } const b = await agent("b", a);"#,
+            // `b` runs after whichever side ran.
+            r#"const a = await agent("a", args.input); if (match(a, "ship")) { await output({ target: "notify", text: a }); } const b = await agent("b", a);"#,
+            // Nothing on the No side hands `s` on.
+            r#"const s = await agent("s", "Sum up."); const a = await agent("a", args.input); let r; if (match(a, "ship")) { const b = await agent("b", a); r = b; } else { r = s; } await output({ target: "notify", text: r });"#,
+            // The No side's one line goes to the first of the two.
+            r#"const a = await agent("a", args.input); let r; if (match(a, "ship")) { const b = await agent("b", a); r = b; } else { r = a; } await output({ target: "notify", text: r }); await output({ target: "notify", text: r });"#,
+            // An output on the canvas has no words of its own.
+            r#"const a = await agent("a", args.input); await output({ target: "notify", text: "It said: " + a });"#,
+            r#"const a = await agent("a", args.input); await output({ target: "notify", text: "Done." });"#,
+            // A step is a call of its own.
+            r#"let a; a = await agent("a", args.input); await output({ target: "notify", text: a });"#,
+            r#"const a = await agent("a", args.input); return agent("b", a);"#,
+        ] {
+            assert_eq!(saved(statements).source, "script", "{statements}");
+        }
+    }
+
+    #[test]
+    fn every_match_the_canvas_has_is_read_from_a_script() {
+        for (test, op, value) in [
+            (r#"a.includes("ship")"#, "contains", "ship"),
+            (r#"a === "ship""#, "equals", "ship"),
+            (r#"a.trim() === """#, "empty", ""),
+            (r#"match(a, "ship")"#, "regex", "ship"),
+            (r#"args.input.includes("ship")"#, "contains", "ship"),
+        ] {
+            let applied = saved(&format!(
+                r#"
+  const a = await agent("a", args.input);
+  if ({test}) {{ await output({{ target: "notify", text: a }}); }}"#
+            ));
+            assert_eq!(applied.source, "graph", "{test}");
+            let condition = applied.graph.nodes.iter().find(|n| n.kind == NodeKind::Condition).unwrap();
+            assert_eq!(field_str(&condition.fields, "op"), Some(op), "{test}");
+            assert_eq!(field_str(&condition.fields, "value"), Some(value), "{test}");
+        }
     }
 
     #[test]

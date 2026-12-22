@@ -73,9 +73,12 @@ pub fn next_actions(
         let gated: HashSet<&str> =
             ins.iter().filter(|edge| edge.branch.is_some()).map(|edge| edge.from.as_str()).collect();
         let order_unmet = ins.iter().any(|edge| {
-            edge.id.ends_with(":order")
+            // A condition is only done for the side it took.
+            edge.is_order()
                 && !unselected_trigger(&edge.from)
-                && latest.get(edge.from.as_str()).is_none_or(|source| source.status != StepStatus::Done)
+                && latest
+                    .get(edge.from.as_str())
+                    .is_none_or(|source| source.status != StepStatus::Done || source.branch != edge.branch)
         });
         if order_unmet {
             actions.push(Action::Skip { node_id: (*id).to_owned() });
@@ -84,7 +87,7 @@ pub fn next_actions(
         let mut parts = Vec::new();
         let mut text_edges = 0;
         for edge in &ins {
-            if edge.id.ends_with(":order") {
+            if edge.is_order() {
                 continue;
             }
             text_edges += 1;
@@ -177,10 +180,86 @@ fn topo<'a>(graph: &'a Graph, nodes: &[&'a Node], loops: &HashSet<String>) -> Ve
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    use crate::workflows::model::{Edge, Point, PortType};
+    use crate::workflows::model::{Edge, Point, PortType, field_str};
     use serde_json::{Map, json};
+
+    /// The calls a run of `graph` makes, in order, each as whom it is for and what they are given. Its first trigger
+    /// starts it with `go`, the bot `a` replies `said`, and every other bot replies `from <bot>`.
+    pub fn calls(graph: &Graph, said: &str) -> Vec<String> {
+        let other_triggers = graph.nodes.iter().filter(|n| n.kind == NodeKind::Trigger).skip(1);
+        let other_triggers: HashSet<&str> = other_triggers.map(|n| n.id.as_str()).collect();
+        let scope =
+            graph.nodes.iter().map(|n| n.id.clone()).filter(|id| !other_triggers.contains(id.as_str())).collect();
+        let loops = crate::workflows::graph::loop_edges(graph);
+        let mut steps: Vec<Recorded> = Vec::new();
+        let mut calls = Vec::new();
+        for ended_at in 1..100 {
+            let actions = next_actions(graph, &steps, &scope, &loops);
+            if actions.is_empty() {
+                return calls;
+            }
+            for action in actions {
+                let (node_id, input) = match action {
+                    Action::Start { node_id, input, .. } => (node_id, Some(input)),
+                    Action::Skip { node_id } => (node_id, None),
+                    Action::Fail { error, .. } => panic!("{error}"),
+                };
+                let node = graph.nodes.iter().find(|n| n.id == node_id).unwrap();
+                let status = if input.is_some() { StepStatus::Done } else { StepStatus::Skipped };
+                let (output, branch) =
+                    input.map_or_else(Default::default, |input| answer(node, input, said, &mut calls));
+                steps.push(Recorded { node_id, status, output, branch, ended_at });
+            }
+        }
+        panic!("the run doesn't end");
+    }
+
+    /// What a started step hands on, after noting the call it makes.
+    fn answer(node: &Node, input: String, said: &str, calls: &mut Vec<String>) -> (String, Option<Branch>) {
+        let field = |key: &str| field_str(&node.fields, key).unwrap_or("").to_owned();
+        match node.kind {
+            NodeKind::Trigger => ("go".into(), None),
+            NodeKind::Condition => {
+                let value = field("value");
+                let yes = match field("op").as_str() {
+                    "equals" => input == value,
+                    "empty" => input.trim().is_empty(),
+                    "regex" => regex::Regex::new(&value).unwrap().is_match(&input),
+                    _ => input.contains(&value),
+                };
+                (input, Some(if yes { Branch::Yes } else { Branch::No }))
+            }
+            NodeKind::Approval => {
+                calls.push(format!("approval: {}", field("question")));
+                (input, None)
+            }
+            NodeKind::Agent => {
+                let bot = field("botId");
+                let given: Vec<String> = [field("task"), input].into_iter().filter(|text| !text.is_empty()).collect();
+                calls.push(format!("{bot}: {}", given.join("\n\n")));
+                (if bot == "a" { said.to_owned() } else { format!("from {bot}") }, None)
+            }
+            NodeKind::Output => {
+                calls.push(format!("{}: {input}", field("target")));
+                (String::new(), None)
+            }
+            _ => (field("text"), None),
+        }
+    }
+
+    /// Lines as `from>to` or `condition.side>to`, with `:order` after one that only waits.
+    pub fn lines(written: &str) -> Vec<Edge> {
+        let line = |line: &str| {
+            let (from, to) = line.split_once('>').unwrap();
+            let (from, side) = from.split_once('.').unwrap_or((from, ""));
+            let branch = [Branch::Yes, Branch::No].into_iter().find(|branch| branch.as_str() == side);
+            let (to, carries) = to.split_once(':').unwrap_or((to, "text"));
+            edge(&format!("{}:{carries}", line.trim_end_matches(":order")), from, to, branch)
+        };
+        written.split(' ').map(line).collect()
+    }
 
     fn node(id: &str, kind: NodeKind) -> Node {
         let mut fields = Map::new();
@@ -188,6 +267,9 @@ mod tests {
         fields.insert("op".into(), json!("contains"));
         fields.insert("value".into(), json!("go"));
         fields.insert("target".into(), json!("notify"));
+        if kind == NodeKind::Agent {
+            fields.insert("botId".into(), json!(id));
+        }
         Node { id: id.into(), kind, at: Point { x: 0.0, y: 0.0 }, size: None, locked: false, fields, schedule: None }
     }
 
@@ -364,5 +446,30 @@ mod tests {
         let next = next_actions(&graph, &steps, &scope, &HashSet::new());
         assert!(next.iter().any(|action| matches!(action, Action::Skip { node_id } if node_id == "o")));
         assert!(!next.iter().any(|action| matches!(action, Action::Start { node_id, .. } if node_id == "o")));
+    }
+
+    /// What the output `o` is given on a canvas with these lines when `a` replies `said`. `c` looks for `go`.
+    fn shown(written: &str, said: &str) -> Option<String> {
+        let agents = ["a", "s", "b"].map(|id| node(id, NodeKind::Agent));
+        let nodes = agents.into_iter().chain([node("c", NodeKind::Condition), node("o", NodeKind::Output)]).collect();
+        let graph = Graph { nodes, edges: lines(written), strokes: vec![] };
+        calls(&graph, said).iter().find_map(|call| call.strip_prefix("notify: ").map(str::to_owned))
+    }
+
+    #[test]
+    fn a_text_line_from_before_a_condition_starts_its_step_on_either_side() {
+        let from_a = "a>c c.yes>b a>o b>o";
+        assert_eq!(shown(from_a, "go").as_deref(), Some("Input 1:\ngo\n\nInput 2:\nfrom b"));
+        assert_eq!(shown(from_a, "stop").as_deref(), Some("stop"));
+        let from_s = "a>c c.yes>b s>o b>o";
+        assert_eq!(shown(from_s, "go").as_deref(), Some("Input 1:\nfrom s\n\nInput 2:\nfrom b"));
+        assert_eq!(shown(from_s, "stop").as_deref(), Some("from s"));
+    }
+
+    #[test]
+    fn a_line_that_only_waits_for_a_condition_waits_for_its_side() {
+        let on_yes = "a>c a>o c.yes>o:order";
+        assert_eq!(shown(on_yes, "go").as_deref(), Some("go"));
+        assert_eq!(shown(on_yes, "stop"), None);
     }
 }

@@ -101,7 +101,15 @@ The canvas and the script are two faces of one workflow. A person draws on the d
 - Saving a script from a bot or the script panel parses it first. Identical text and unchanged triggers do not bump `revision`. A script in the static subset compiles back to body nodes and `source` becomes `graph`. Anything else that passes the checks stays `source = script` and runs by replay.
 - The two executors do not run the same run.
 
-The static subset is the shape the canvas can already draw. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
+The static subset is the shape the canvas can already draw (`script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
+
+A condition is an `if` that asks `a.includes("x")`, `a === "x"`, `match(a, "x")` or `a.trim() === ""`. Its lines on the canvas:
+
+- The first step on a side takes that side's one line. It is a text line when the step reads exactly what the condition tested, else an order line beside the step's own text lines.
+- A later step takes its text lines, and an order line from the step before it when it doesn't read that one.
+- A step after both sides reads a `let` each side sets to a text it hands on, with a line from each side.
+
+Any open text line starts a step ([walking](#walking)), so some orders have no lines, and such a script stays a script: a later step on a side that reads both the step before it and a text from before the condition, and a step after a condition that doesn't read a text each side hands on (a `return` on a side is one reason). So does a script whose output shows words of its own, because an output has no text field.
 
 Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
 
@@ -186,7 +194,7 @@ Copy mints new ids and a new workflow id. The copy is enabled. It does not copy 
 
 ## Graph rules and the outline
 
-A wire goes from an output port to an input port. A condition has Yes and No. Other steps have one main output. Annotations do not take wires that a run follows. `graph::validate` checks degrees, bot ids, field sizes and that a schedule or webhook trigger is well formed. `BotState` is `Ok`, `Missing` or `Group`. A group is not an agent step.
+A wire goes from an output port to an input port. A condition has Yes and No, with one line each. Other steps have one main output. Annotations do not take wires that a run follows. `graph::validate` checks degrees, bot ids, field sizes and that a schedule or webhook trigger is well formed. `BotState` is `Ok`, `Missing` or `Group`. A group is not an agent step.
 
 The outline is a reading order over the steps. Numbered rows show parent and child; the phones show steps in that order too. When the graph is not an outline, the terminal edits fields and sends the edges back unchanged.
 
@@ -201,6 +209,8 @@ A script insert freezes `script_text` and `exec = script`, then the gate drops a
 ### Walking
 
 `walk.rs` advances every step that is ready. An agent step becomes a `Cmd::WorkflowStep` and the walk stops on that branch until the actor settles. A prompt copies its text forward. A condition picks Yes or No. An approval waits. An output notifies or posts into a chat, then the walk continues. Annotations are skipped. More than 20 passes fails the step and the run.
+
+A step with text lines into it starts when at least one is open, and reads the texts of the open ones, numbered when there are several. A line is open when the step before it finished and, from a condition, on the side it took. An order line (its id ends in `:order`) carries no text: the step is skipped unless that line is open too.
 
 ### Stopping, retry, approval
 
@@ -296,7 +306,7 @@ User-facing errors the host returns, and clients show as-is, include: `Add a tri
 
 ## Tests
 
-Host unit tests sit next to the modules: graph validation, outline, source retarget, the static script subset, `eval` inside `for` rejected at save, a deeply nested script rejected before the recursive parser, a tight loop stopped by the iteration limit, and a catastrophic `match` rejected instead of hanging. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --bin codync-host`.
+Host unit tests sit next to the modules: graph validation, outline, source retarget, the static script subset, the calls a script makes against those of its canvas, `eval` inside `for` rejected at save, a deeply nested script rejected before the recursive parser, a tight loop stopped by the iteration limit, and a catastrophic `match` rejected instead of hanging. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --bin codync-host`.
 
 iOS: `apps/ios/Kit/Tests/CodyncKitTests/WorkflowTests.swift`, Swift Testing, decode and outline. Package tests use an iOS 26 simulator.
 

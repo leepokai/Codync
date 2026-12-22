@@ -265,6 +265,13 @@ pub struct Edge {
     pub branch: Option<Branch>,
 }
 
+impl Edge {
+    /// Whether the later step only waits for the earlier one. Such a line carries no text.
+    pub fn is_order(&self) -> bool {
+        self.id.ends_with(":order")
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Stroke {
     pub id: String,

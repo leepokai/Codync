@@ -1147,8 +1147,99 @@ pub fn start_script(
 
 #[cfg(test)]
 mod tests {
-    use super::{interpret, run_open, script_request};
+    use super::{Call, interpret, rewrite, run_open, script_request};
+    use crate::workflows::graph::{BotState, validate};
+    use crate::workflows::script::prepare;
+    use crate::workflows::script::tests::body;
+    use crate::workflows::walk::tests::calls;
     use std::collections::HashMap;
+
+    /// The calls `script` makes when it runs as a script, as `walk::tests::calls` writes them.
+    fn scripted(script: &str, said: &str) -> Vec<String> {
+        let mut made = Vec::new();
+        let mut replies: Vec<(i64, String)> = Vec::new();
+        for _ in 0..20 {
+            let call = |output: &String| Call {
+                status: "done".into(),
+                output: Some(output.clone()),
+                error: None,
+                schema: None,
+            };
+            let done = replies.iter().map(|(index, output)| (*index, call(output))).collect();
+            let host = interpret(rewrite(script), "go".into(), done).unwrap();
+            assert_eq!(host.fatal, None, "{script}");
+            if host.fresh.is_empty() {
+                return made;
+            }
+            for fresh in host.fresh {
+                let (whose, given, reply) = match (fresh.kind.as_str(), fresh.bot.as_str()) {
+                    ("agent", "a") => ("a", fresh.prompt, said.to_owned()),
+                    ("agent", bot) => (bot, fresh.prompt, format!("from {bot}")),
+                    ("approval", _) => ("approval", fresh.prompt, String::new()),
+                    _ => (fresh.target.as_str(), fresh.text, String::new()),
+                };
+                made.push(format!("{whose}: {given}"));
+                replies.push((fresh.index, reply));
+            }
+        }
+        panic!("the script doesn't end: {script}");
+    }
+
+    #[test]
+    fn a_script_the_canvas_draws_makes_the_same_calls_there() {
+        for statements in [
+            r#"
+  const s = await agent("s", "Sum up.");
+  const a = await agent("a", args.input);
+  if (a.includes("ship")) {
+    const b = await agent("b", "Fix it.\n\nInput 1:\n" + a + "\n\nInput 2:\n" + s);
+    await output({ target: "notify", text: b });
+  } else {
+    await approval("Drop it?");
+    await output({ target: "notify", text: s });
+  }"#,
+            r#"
+  const a = await agent("a", args.input);
+  let r;
+  if (a === "ship") {
+    const b = await agent("b", a);
+    r = b;
+  } else if (a.trim() === "") {
+    const n = await agent("n", "Ask again.");
+    await output({ target: "notify", text: n });
+    r = n;
+  } else {
+    r = a;
+  }
+  const x = await agent("x", "Wrap up.\n\n" + r);
+  if (match(x, "from x")) { await output({ target: "notify", text: x }); }"#,
+            r#"
+  const tone = "Be brief.";
+  let r;
+  if (args.input.includes("go")) {
+    const a = await agent("a", "Input 1:\n" + args.input + "\n\nInput 2:\n" + tone);
+    r = a;
+  } else {
+    r = args.input;
+  }
+  if (r.includes("ship")) {
+    const b = await agent("b", r);
+    await approval("Send it?");
+    await output({ target: "chat", botId: "b", text: b });
+    r = b;
+  }
+  await output({ target: "notify", text: r });"#,
+        ] {
+            let script = body(statements);
+            let blank = crate::workflows::model::default_graph();
+            let applied = prepare(&script, &blank, "", &|_| BotState::Ok).unwrap();
+            validate(&applied.graph, &|_| BotState::Ok).unwrap();
+            assert_eq!(applied.source, "graph", "{script}");
+            for said in ["ship", "hold", ""] {
+                assert_eq!(calls(&applied.graph, said), scripted(&script, said), "{said:?}: {script}");
+            }
+        }
+    }
 
     #[test]
     fn a_tight_loop_stops() {

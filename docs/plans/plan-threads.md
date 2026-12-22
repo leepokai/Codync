@@ -202,8 +202,8 @@ refuses every write outside temp folders and the agent's own state. It follows f
 bot's mode, so the bot's approvals never loosen it.
 
 Inside it the agent starts and works as its bot's does, in the bot's mode (never its read-only or `plan` mode; a bot
-in Antigravity's Turbo plans in its Default stand-in, as the launch flag is never given to a plan thread:
-`turbo_process_allowed`), and its permission requests reach the user as any thread's do. A request from its work
+in Antigravity's Turbo plans in Turbo's stand-in, Auto, as the launch flag is never given to a plan thread:
+`agent/bot/modes/pick.rs`), and its permission requests reach the user as any thread's do. A request from its work
 outside a turn (a background subagent) is cancelled, as a thread's is where the bot's mode would ask.
 
 **Where plan mode is unavailable** (`sandbox::unavailable_for`, `sandbox::Why`, checked in this order):

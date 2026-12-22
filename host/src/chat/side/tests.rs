@@ -6,6 +6,9 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+#[cfg(unix)]
+mod antigravity;
+
 fn bot(cwd: &Path, id: &str) -> BotConfig {
     bot_with(cwd, id, "")
 }

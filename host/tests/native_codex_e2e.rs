@@ -89,11 +89,27 @@ impl Adapter {
         assert_eq!(self.call("session/prompt", &prompt(text))["result"]["stopReason"], "end_turn");
     }
 
+    /// The last line Codex logged that matches `wanted`.
+    fn logged(&self, wanted: impl Fn(&Value) -> bool) -> Value {
+        let log = std::fs::read_to_string(self.cwd.join("requests.jsonl")).expect("the log");
+        let mut lines = log.lines().map(|l| serde_json::from_str::<Value>(l).expect("a logged line"));
+        lines.rfind(wanted).expect("a line of that kind")
+    }
+
     /// What Codex got as the last turn's input.
     fn input(&self) -> Value {
-        let log = std::fs::read_to_string(self.cwd.join("requests.jsonl")).expect("the log");
-        let mut requests = log.lines().map(|l| serde_json::from_str::<Value>(l).expect("a request"));
-        requests.rfind(|r| r["method"] == "turn/start").expect("a turn")["params"]["input"].clone()
+        self.logged(|l| l["method"] == "turn/start")["params"]["input"].clone()
+    }
+
+    /// Runs the turn `text`, which asks for an approval, and allows it once: the call its card is about.
+    fn approve(&mut self, text: &str) -> Value {
+        let turn = self.send("session/prompt", &prompt(text));
+        let ask = self.read_until(|l| l["method"] == "session/request_permission");
+        let picked = json!({"outcome": {"outcome": "selected", "optionId": "allow-once"}});
+        writeln!(self.stdin, "{}", json!({"jsonrpc": "2.0", "id": ask["id"], "result": picked})).expect("it reads");
+        assert_eq!(self.read_until(|l| l["id"] == turn)["result"]["stopReason"], "end_turn");
+        assert_eq!(self.logged(|l| !l["answer"].is_null())["answer"]["action"], "accept", "Codex heard the answer");
+        ask["params"]["toolCall"].clone()
     }
 }
 
@@ -142,4 +158,21 @@ fn skills_that_change_while_codex_runs_are_listed_again() {
 fn a_codex_that_lists_no_skills_still_offers_compact() {
     let adapter = Adapter::start(None);
     assert_eq!(adapter.commands(), ["compact"]);
+}
+
+/// Codex asks about an MCP call by its tool and arguments: a card of its own never showed what the call returned (#1123).
+#[test]
+fn codexs_approval_of_an_mcp_call_is_asked_on_that_call() {
+    let mut adapter = Adapter::start(None);
+    let call = adapter.approve("approve two");
+    assert_eq!(call["toolCallId"], "call-2", "{call}");
+    assert_eq!(call["_meta"], Value::Null, "nothing to say about a call that was found");
+}
+
+#[test]
+fn an_approval_that_fits_no_one_call_gets_a_card_of_its_own_that_says_so() {
+    let mut adapter = Adapter::start(None);
+    let call = adapter.approve("approve three");
+    assert!(call["toolCallId"].as_str().is_some_and(|id| id.starts_with("codex-mcp-approval-")), "{call}");
+    assert_eq!(call["_meta"]["codync"]["unmatchedApproval"], "ambiguous");
 }

@@ -1,4 +1,4 @@
-import { FilterInput, FilterList, Result, Results } from '../components/FilterList'
+import { FilterInput, PaletteList, Result, Results } from '../components/FilterList'
 import { useState } from 'react'
 import { Icon } from '../components/Icon'
 import { Sheet } from '../components/Overlay'
@@ -43,7 +43,7 @@ function PaletteBody({ items, label, empty, onClose }: { items: PaletteItem[]; l
   }
 
   return (
-    <FilterList query={query} onQuery={setQuery} onPick={(key) => pick(results.find((item) => item.key === key))}>
+    <PaletteList query={query} onQuery={setQuery}>
       <div className="palette" onKeyDown={onKey}>
         <div className="palette-field">
           <Icon name="magnifyingglass" size={15} color="var(--secondary)" />
@@ -55,6 +55,7 @@ function PaletteBody({ items, label, empty, onClose }: { items: PaletteItem[]; l
               key={item.key}
               value={item.key}
               className="palette-row"
+              onClick={() => pick(item)}
             >
               {item.leading}
               <VStack as="span" gap={2} grow>
@@ -67,7 +68,7 @@ function PaletteBody({ items, label, empty, onClose }: { items: PaletteItem[]; l
           {results.length === 0 ? <div className="palette-empty">{tr(empty)}</div> : null}
         </Results>
       </div>
-    </FilterList>
+    </PaletteList>
   )
 }
 

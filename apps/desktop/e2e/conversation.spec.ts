@@ -46,6 +46,8 @@ test("a request between bots is a row in the sender's chat that opens their conv
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)
     // Nor of the search: the receiver is found, their conversation ("<sender> ⇄ <receiver>") isn't.
     await page.locator('aside.sidebar .sidebar-header-action[aria-label="Search"]').click()
+    // Enter would open the first row before anything is typed.
+    await expect(page.locator('.palette-row').first()).toHaveAttribute('data-highlighted')
     await page.locator('.palette-field input').fill(receiver)
     await expect(page.locator('.palette-row', { hasText: receiver })).toHaveCount(1)
     await expect(page.locator('.palette-row', { hasText: '⇄' })).toHaveCount(0)

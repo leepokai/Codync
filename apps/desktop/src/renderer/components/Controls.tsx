@@ -300,16 +300,15 @@ export function RowLabel({ label, detail, labelId, detailId, grow = false, shrin
   )
 }
 
-/** Label on the left, value on the right: the replacement for `LabeledContent`. Plain text goes in `value`, where a long
- * one wraps beside the label (or ends in an ellipsis, `truncate`); a control goes in `children`. */
+/** Label on the left, value on the right: the replacement for `LabeledContent`. Text goes in `value`, where a long one
+ * wraps beside the label (or ends in an ellipsis, `truncate`); controls go in `children`, after the text if any. */
 export function ValueRow({ label, detail, value, truncate = false, children }: { label: string; detail?: string | null; value?: string; truncate?: boolean; children?: ReactNode }) {
+  const text = value === undefined ? null : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>
   return (
-    <div className="value-row">
+    <div className={`value-row${truncate ? ' truncated' : ''}`}>
       <RowLabel label={label} detail={detail} shrink={false} />
       <Spacer min={12} />
-      {value === undefined
-        ? <HStack as="span" className="value-row-value">{children}</HStack>
-        : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>}
+      {text && !children ? text : <HStack as="span" shrink={text !== null} className="value-row-value">{text}{children}</HStack>}
     </div>
   )
 }

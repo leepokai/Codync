@@ -23,7 +23,7 @@ How the desktop renderer (`apps/desktop/src/renderer/`) styles its views. Views 
 | Space between stack items | `<Spacer />`, `<Spacer min={8} />` |
 | A fixed-width column that centers an icon, so labels line up | `<IconSlot width={18} tone="secondary">` |
 | A row's title with a note under it | `RowLabel` (`Controls.tsx`); a long note wraps, inside a path too |
-| A label with its value on the right | `ValueRow` (`Controls.tsx`): plain text in `value`, which wraps beside the label (`truncate`: one line with an ellipsis, the rest in its tooltip); a control in `children`, which doesn't shrink, so long text there runs out of the row |
+| A label with its value on the right | `ValueRow` (`Controls.tsx`): plain text in `value`, which wraps beside the label (`truncate`: one line with an ellipsis, the rest in its tooltip); a control in `children`, alone or after the text, which doesn't shrink: never put long text there |
 | Reorder by dragging | `pointerDrag` (`lib/pointer-drag.ts`), not native drag and drop: the pointer holds a closed hand, and a roster row lifts as a smaller, translucent copy that settles into its slot |
 | A sheet's content | `<SheetPage>` with a `ModalHeader` (`Overlay.tsx`); `ModalHeader` takes an `icon` (an SF Symbol name on a tile, or a logo element), a title that wraps to two lines, a `subtitle` (up to two lines, the rest in its tooltip), and `onClose` when it heads a panel instead of a modal. A `Sheet` without `height` fits its content up to `maxHeight` (and the window); `FormSheet` does that unless `fixed` (content that fills the card or slides in pages that do: a terminal, an agent sheet) |
 | One line with an ellipsis on an element that isn't `Text` | `.truncate` |

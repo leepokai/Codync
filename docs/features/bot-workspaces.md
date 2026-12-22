@@ -21,8 +21,6 @@ Changing the bot's own folder (its `cwd`, before projects; now only the move hom
 
 Settings on every client offered **Own folder** or **Choose project folder…** (an older app still does: a project it picks is added as the first); desktop quick creation and the terminal's new-bot flow default to Own folder. Directory selection is optional. Separate workspaces do not prevent conflicts when multiple bots edit the same external project.
 
-On the desktop, a long path in the bot's settings (**Bot's folder**, `HomeFolderRow` in `views/bots/ProjectsRows.tsx`) runs past the sheet's edge and cuts off **Copy path**: the row's value doesn't shrink, so the path never gets its ellipsis.
-
 ## Versions
 
 A bot's own folder is a git repository of its own, so what each turn did can be seen and undone (`agent/versions.rs`). A project folder is never touched: its history is the user's. Neither is a repository already in the bot's own folder (one the bot or the user made before versions): Codync keeps versions only in one it made, marked by a `codync-versions` file in its `.git`.

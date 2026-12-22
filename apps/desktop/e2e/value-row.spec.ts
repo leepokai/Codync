@@ -15,7 +15,22 @@ const drawn = () => [...document.querySelectorAll('.e2e-value-row .value-row')].
     return { left: text.left, right }
   }
   const label = [...row.firstElementChild!.children].map(box)
-  return { labelRight: Math.max(...label.map((l) => l.right)), value: box(row.lastElementChild!), rowRight: row.getBoundingClientRect().right }
+  return { labelRight: Math.max(...label.map((l) => l.right)), value: box(row.querySelector('.value-row-text')!), rowRight: row.getBoundingClientRect().right }
+})
+
+/** How many lines a text takes: its element is one box however often the text wraps. */
+const lines = (element: Element) => {
+  const range = document.createRange()
+  range.selectNodeContents(element)
+  return new Set([...range.getClientRects()].map((rect) => rect.top)).size
+}
+
+/** How many lines each word of a text takes: more than one is a word broken in the middle. */
+const wordLines = (element: Element) => [...element.textContent!.matchAll(/\S+/g)].map((word) => {
+  const range = document.createRange()
+  range.setStart(element.firstChild!, word.index)
+  range.setEnd(element.firstChild!, word.index + word[0].length)
+  return range.getClientRects().length
 })
 
 for (const width of [520, 360]) {
@@ -28,12 +43,24 @@ for (const width of [520, 360]) {
         return PATH
       }, [fixture, width] as const)
       const rows = page.locator('.e2e-value-row .value-row')
-      await expect(rows).toHaveCount(3)
+      await expect(rows).toHaveCount(5)
       await expect(rows.first()).toContainText(path)
       for (const row of await page.evaluate(drawn)) {
         expect(row.labelRight).toBeLessThanOrEqual(row.value.left)
         expect(row.value.right).toBeLessThanOrEqual(row.rowRight + 0.5)
       }
+      // The button after a cut path keeps its place and size, and the label its line.
+      const folder = await rows.last().evaluate((row) => {
+        const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect()
+        return { row: row.getBoundingClientRect().right, value: box('.value-row-text'), copy: box('button') }
+      })
+      expect(folder.value.width).toBeGreaterThan(60)
+      expect(folder.copy.left).toBeGreaterThanOrEqual(folder.value.right)
+      expect(folder.copy.right).toBeLessThanOrEqual(folder.row + 0.5)
+      expect(folder.copy.width).toBe(24)
+      expect(await rows.last().getByText("Bot's folder", { exact: true }).evaluate(lines)).toBe(1)
+      // A short value keeps its words whole beside a long note.
+      expect(await rows.filter({ hasText: 'Sign-in' }).locator('.value-row-text').evaluate(wordLines)).toEqual([1, 1])
     } finally {
       await page.evaluate(() => (window as unknown as { unmountRows?: () => void }).unmountRows?.())
       await browser.close()

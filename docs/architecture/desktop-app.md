@@ -6,6 +6,10 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On the desktop, an earlier page keeps the row the reader was at in place, with up to 40 older rows above it
+(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it); a page that
+took the row away entirely falls back to the newest 40 rows and goes to Error tracking (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the
+row's kind as its value).
 
 ## Why
 

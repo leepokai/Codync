@@ -35,7 +35,8 @@ const HOUR = 3_600_000
  * Chat-visible entries plus time separators (gaps > 1 h) and author grouping. A bot's messages
  * arrive whole (Grok Bot's `send_message`); what it writes along the way is trace. Requests in a row in
  * one conversation fold into one capsule, so do approvals in a row that ended alike, and one routine's runs
- * in a row however far apart: the line stands where its latest run would, with that run's separator before it.
+ * in a row however far apart: the line stands where its latest run would, with that run's separator before it. A
+ * separator's id is `sep-` and the id of the row after it (`rowIndex` finds that row once the separator is gone).
  */
 export function buildChat(entries: Entry[]): ChatItem[] {
   const out: ChatItem[] = []

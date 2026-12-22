@@ -165,3 +165,37 @@ private final class Rig {
     await remote.emit(#"{"type":"hello","hostId":"h1","rev":0,"catchUp":0}"#)
     #expect(await until { accounts.computersBehind.isEmpty })
 }
+
+@MainActor @Test func aHelloFromAnotherHostDatabaseSubscribesAgainFromTheStart() async {
+    let rig = Rig()
+    defer { rig.store.retire() }
+    await rig.start()
+    await rig.hello(rev: 5, catchUp: 1)
+    await rig.bot(rev: 5)
+    rig.store.setActive(false)
+    #expect(await until { await !rig.remote.subscribed })
+    await rig.start()
+    let before = await rig.remote.eventSubscriptionCount
+    // The next stream, asked from rev 5, opens on another host database (#1391): the mirror lets go of its bots, and
+    // this stream would never bring them back.
+    await rig.remote.emit(#"{"type":"hello","hostId":"h2","rev":30,"catchUp":1}"#)
+    #expect(await until { rig.store.bots.isEmpty })
+    #expect(await until { await rig.remote.eventSubscriptionCount == before + 1 }, "subscribed again, from rev 0")
+    #expect(rig.store.rev == 0)
+}
+
+@MainActor @Test func aHostWhoseRevisionWentBackSubscribesAgainFromTheStart() async {
+    let rig = Rig()
+    defer { rig.store.retire() }
+    await rig.start()
+    await rig.hello(rev: 5, catchUp: 1)
+    await rig.bot(rev: 5)
+    rig.store.setActive(false)
+    #expect(await until { await !rig.remote.subscribed })
+    await rig.start()
+    let before = await rig.remote.eventSubscriptionCount
+    // The stream asked from rev 5, and the host is back at rev 2: what it has comes only from rev 0.
+    await rig.remote.emit(#"{"type":"hello","hostId":"h1","rev":2,"catchUp":0}"#)
+    #expect(await until { await rig.remote.eventSubscriptionCount == before + 1 })
+    #expect(rig.store.rev == 0)
+}

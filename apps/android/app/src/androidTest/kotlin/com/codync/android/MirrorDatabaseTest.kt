@@ -125,6 +125,31 @@ class MirrorDatabaseTest {
         assertTrue(mirror.snapshot().entries.isEmpty())
     }
 
+    @Test fun aMirrorThatStartsOverSaysWhyAndReadsItsRosterAgain() {
+        val versions = "2.65.0/2.65.0"
+        mirror.setStamp("host", "schema 18")
+        mirror.apply(MirrorEvent.BotChanged(Bot("bot", "Bot", rev = 20)))
+        mirror.receiveRoster(listOf(Bot("bot", "Bot", rev = 20)), versions)
+        assertNull(mirror.tookReset())
+        assertFalse(mirror.rosterStale(versions))
+        // The host's revision went back below the cursor (#1391): the bots go, and the next hello reads them again.
+        mirror.apply(MirrorEvent.Hello("host", 10, JsonObject(emptyMap()), null))
+        assertEquals(MirrorReset.HostRewound, mirror.tookReset())
+        assertNull("asking again finds nothing new", mirror.tookReset())
+        assertTrue(mirror.snapshot().bots.isEmpty())
+        assertEquals(0, mirror.revision())
+        assertTrue(mirror.rosterStale(versions))
+        // Another host database in the stream, and on a link's hello, start over the same way.
+        mirror.receiveRoster(listOf(Bot("bot", "Bot", rev = 20)), versions)
+        mirror.apply(MirrorEvent.Hello("other", 30, JsonObject(emptyMap()), null))
+        assertEquals(MirrorReset.OtherHost, mirror.tookReset())
+        assertTrue(mirror.rosterStale(versions))
+        mirror.receiveRoster(listOf(Bot("bot", "Bot", rev = 20)), versions)
+        assertTrue(mirror.setStamp("third", "schema 18"))
+        assertEquals(MirrorReset.OtherHost, mirror.tookReset())
+        assertTrue(mirror.snapshot().bots.isEmpty())
+    }
+
     @Test fun aNewVersionReadsTheBotsAgainAndKeepsTheConversation() {
         mirror.setStamp("host", "schema 8")
         mirror.apply(MirrorEvent.EntryChanged(entry(9)))

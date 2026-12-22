@@ -335,7 +335,7 @@ impl Hub {
         projects::migrate(self);
         projects::unstamp_shared_memory(self);
         crate::agent::project_settings::migrate(self);
-        self.routines.restore(&self.store)?;
+        self.routines.restore(self)?;
         crate::market::turn_on_installed_once(&self.store)?;
         for row in self.store.bots()? {
             if row.deleted {

@@ -312,6 +312,9 @@ pub enum Event {
     /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
     /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
     RoutineSetupResumed,
+    /// The host paused a routine at start because croner can no longer read its stored cron (`error`:
+    /// `illegal_characters`, `component`, `no_occurrence`, `time_zone`, `other`).
+    RoutineScheduleUnreadable,
     /// A script workflow's run failed because its `workflow-script` child gave no reply (`reason`:
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
@@ -930,6 +933,7 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
             Self::ChainPaused => "chain_paused",

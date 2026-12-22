@@ -2,7 +2,8 @@
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
-use croner::Cron;
+use croner::parser::{CronParser, FixedTimeRule};
+use croner::{Cron, CronError};
 use serde::{Deserialize, Serialize};
 use std::str::FromStr;
 
@@ -56,7 +57,7 @@ impl Trigger {
                 if expression.split_whitespace().count() != 5 {
                     bail!("use a five-field cron expression");
                 }
-                Cron::from_str(expression).context("invalid cron expression")?;
+                parse_cron(expression).context("invalid cron expression")?;
                 time_zone.parse::<Tz>().context("invalid IANA time zone")?;
                 self.next(now)?.context("schedule has no future occurrence")?;
             }
@@ -92,7 +93,7 @@ impl Trigger {
                 let date = DateTime::<Utc>::from_timestamp_millis(after)
                     .context("invalid schedule timestamp")?
                     .with_timezone(&zone);
-                Some(Cron::from_str(expression)?.find_next_occurrence(&date, false)?.timestamp_millis())
+                Some(parse_cron(expression)?.find_next_occurrence(&date, false)?.timestamp_millis())
             }
             Self::Webhook | Self::Event { .. } => None,
         })
@@ -121,7 +122,7 @@ impl Trigger {
                 .map_or_else(|| "Once".into(), |d| format!("Once at {}", d.to_rfc3339())),
             Self::Cron { expression, time_zone } => {
                 let phrase = calendar_phrase(expression).unwrap_or_else(|| {
-                    Cron::from_str(expression)
+                    parse_cron(expression)
                         .map_or_else(|_| expression.clone(), |cron| cron.describe().trim_end_matches('.').to_owned())
                 });
                 format!("{phrase} · {time_zone}")
@@ -143,6 +144,40 @@ impl Trigger {
                 }
             })
     }
+
+    /// Why a stored schedule no longer runs, for analytics (`routine_schedule_unreadable`): what croner says of its
+    /// cron, else `time_zone`; `None` while it still has a next time or never had one (webhooks, events, a past once).
+    pub fn unreadable(&self, now: i64) -> Option<&'static str> {
+        let Self::Cron { expression, time_zone } = self else { return None };
+        if time_zone.parse::<Tz>().is_err() {
+            return Some("time_zone");
+        }
+        let error = match parse_cron(expression) {
+            Ok(_) => self.next(now).err()?.downcast::<CronError>().ok(),
+            Err(error) => Some(error),
+        };
+        Some(match error {
+            Some(CronError::IllegalCharacters(_)) => "illegal_characters",
+            Some(CronError::ComponentError(_)) => "component",
+            Some(CronError::TimeSearchLimitExceeded) => "no_occurrence",
+            _ => "other",
+        })
+    }
+}
+
+/// A five-field cron as Codync saved it under croner 3: a step from one number (`5/15`) runs to the field's end, an
+/// empty list entry (`1,,2`) is skipped, and a list or range of times (`0 9,18 * * *`) runs once in a repeated
+/// (fall-back) hour like a single time. Croner 5 rejects the first two and runs a list in both passes by default.
+fn parse_cron(expression: &str) -> Result<Cron, CronError> {
+    let fields: Vec<String> = expression
+        .split_whitespace()
+        .map(|field| field.split(',').filter(|entry| !entry.is_empty()).collect::<Vec<_>>().join(","))
+        .collect();
+    CronParser::builder()
+        .sloppy_ranges(true)
+        .fixed_time_rule(FixedTimeRule::NoWildcard)
+        .build()
+        .parse(&fields.join(" "))
 }
 
 const WEEKDAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -216,6 +251,127 @@ mod tests {
             let text = described(other);
             assert!(text.ends_with(" · Europe/Rome") && !text.starts_with("Every day at"), "{text}");
         }
+    }
+
+    fn at(rfc3339: &str) -> i64 {
+        DateTime::parse_from_rfc3339(rfc3339).unwrap().timestamp_millis()
+    }
+
+    /// The next `count` fire times after `from`, as RFC 3339 in UTC.
+    fn fires(expression: &str, zone: &str, from: &str, count: usize) -> Vec<String> {
+        let trigger = Trigger::Cron { expression: expression.into(), time_zone: zone.into() };
+        let mut after = at(from);
+        (0..count)
+            .map(|_| {
+                after = trigger.next(after).unwrap().unwrap();
+                DateTime::from_timestamp_millis(after).unwrap().to_rfc3339()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn schedules_saved_under_croner_3_still_run_as_before() {
+        let now = at("2026-12-01T05:00:00Z");
+        for (expression, first) in [
+            ("0 9 * * *", "2026-12-01T14:00:00+00:00"),
+            ("0 09 * * *", "2026-12-01T14:00:00+00:00"),
+            ("0 9,18 * * *", "2026-12-01T14:00:00+00:00"),
+            ("30 8 * * 1-5", "2026-12-01T13:30:00+00:00"),
+            ("0 9 * * MON-FRI", "2026-12-01T14:00:00+00:00"),
+            ("0 9 * JAN,DEC *", "2026-12-01T14:00:00+00:00"),
+            ("0 9 * * 7", "2026-12-06T14:00:00+00:00"),
+            ("0 9 L * *", "2026-12-31T14:00:00+00:00"),
+            ("0 9 15W * *", "2026-12-15T14:00:00+00:00"),
+            ("0 9 * * 5L", "2026-12-25T14:00:00+00:00"),
+            ("0 9 * * 1#2", "2026-12-14T14:00:00+00:00"),
+            ("0 9 ? * 1", "2026-12-07T14:00:00+00:00"),
+            ("*/15 * * * *", "2026-12-01T05:15:00+00:00"),
+            ("1-10/2 9 * * *", "2026-12-01T14:01:00+00:00"),
+            // Croner 5 rejects these two forms; Codync keeps reading them as croner 3 did.
+            ("5/15 9 * * *", "2026-12-01T14:05:00+00:00"),
+            ("0 9 1,,15 * *", "2026-12-15T14:00:00+00:00"),
+            ("0 9, * * *", "2026-12-01T14:00:00+00:00"),
+        ] {
+            let trigger = Trigger::Cron { expression: expression.into(), time_zone: "America/New_York".into() };
+            trigger.validate(now).unwrap_or_else(|e| panic!("{expression}: {e:#}"));
+            assert_eq!(trigger.unreadable(now), None, "{expression}");
+            assert_eq!(fires(expression, "America/New_York", "2026-12-01T05:00:00Z", 1), [first], "{expression}");
+        }
+    }
+
+    #[test]
+    fn taipei_has_no_dst_so_a_daily_time_keeps_its_utc_hour() {
+        // Taiwan keeps UTC+8 all year: across the dates other zones change, 02:30 stays 18:30 UTC the day before.
+        for from in ["2026-03-07T00:00:00Z", "2026-10-31T00:00:00Z"] {
+            let fired = fires("30 2 * * *", "Asia/Taipei", from, 3);
+            assert!(fired.iter().all(|t| t.ends_with("T18:30:00+00:00")), "{fired:?}");
+        }
+        assert_eq!(
+            fires("0 9,18 * * *", "Asia/Taipei", "2026-03-08T00:00:00Z", 2),
+            ["2026-03-08T01:00:00+00:00", "2026-03-08T10:00:00+00:00"]
+        );
+    }
+
+    #[test]
+    fn new_york_spring_forward_runs_each_time_once() {
+        // 2026-03-08 02:00 EST jumps to 03:00 EDT. A time in the gap runs right after it; one before it runs once
+        // (croner 3 also ran 01:00 again at 03:00).
+        assert_eq!(
+            fires("30 2 * * *", "America/New_York", "2026-03-07T12:00:00Z", 2),
+            ["2026-03-08T07:00:00+00:00", "2026-03-09T06:30:00+00:00"]
+        );
+        assert_eq!(
+            fires("0 1 * * *", "America/New_York", "2026-03-07T12:00:00Z", 2),
+            ["2026-03-08T06:00:00+00:00", "2026-03-09T05:00:00+00:00"]
+        );
+        assert_eq!(
+            fires("0 9,18 * * *", "America/New_York", "2026-03-07T20:00:00Z", 3),
+            ["2026-03-07T23:00:00+00:00", "2026-03-08T13:00:00+00:00", "2026-03-08T22:00:00+00:00"]
+        );
+    }
+
+    #[test]
+    fn new_york_fall_back_runs_a_repeated_time_once() {
+        // 2026-11-01 02:00 EDT falls back to 01:00 EST, so 01:15 happens twice: a single time and a list both run once.
+        assert_eq!(
+            fires("15 1 * * *", "America/New_York", "2026-10-31T12:00:00Z", 2),
+            ["2026-11-01T05:15:00+00:00", "2026-11-02T06:15:00+00:00"]
+        );
+        assert_eq!(
+            fires("15 1,9 * * *", "America/New_York", "2026-10-31T12:00:00Z", 3),
+            ["2026-11-01T05:15:00+00:00", "2026-11-01T14:15:00+00:00", "2026-11-02T06:15:00+00:00"]
+        );
+        // A stepped minute runs in both passes of the repeated hour, as it did.
+        let half_hours = fires("*/30 * * * *", "America/New_York", "2026-11-01T04:50:00Z", 4);
+        assert_eq!(
+            half_hours,
+            [
+                "2026-11-01T05:00:00+00:00",
+                "2026-11-01T05:30:00+00:00",
+                "2026-11-01T06:00:00+00:00",
+                "2026-11-01T06:30:00+00:00"
+            ]
+        );
+    }
+
+    #[test]
+    fn schedules_croner_5_no_longer_reads_say_why() {
+        let now = at("2026-12-01T05:00:00Z");
+        let cron =
+            |expression: &str, zone: &str| Trigger::Cron { expression: expression.into(), time_zone: zone.into() };
+        for (expression, category) in [
+            ("0 9 * * jan", "illegal_characters"),
+            ("MON 9 * * *", "illegal_characters"),
+            ("0 9 15 * L", "component"),
+            ("0 9 * * JAN-MAR", "illegal_characters"),
+        ] {
+            assert!(cron(expression, "UTC").validate(now).is_err(), "{expression}");
+            assert_eq!(cron(expression, "UTC").unreadable(now), Some(category), "{expression}");
+        }
+        assert_eq!(cron("0 9 * * *", "Mars/Base").unreadable(now), Some("time_zone"));
+        assert_eq!(cron("0 9 31 2 *", "UTC").unreadable(now), Some("no_occurrence"));
+        assert_eq!(Trigger::Once { at: 0 }.unreadable(now), None);
+        assert_eq!(Trigger::Webhook.unreadable(now), None);
     }
 
     #[test]

@@ -422,7 +422,7 @@ mod tests {
             "finishedAt": null, "detail": null, "event": null, "deliveryId": null});
         let state = json!({"routines": [routine], "runs": [run]});
         hub.store.kv_set("routines.v1", &state.to_string()).expect("saved");
-        hub.routines.restore(&hub.store).expect("restored");
+        hub.routines.restore(&hub).expect("restored");
 
         // No task in the box holds it.
         settle_runs(&hub);
@@ -444,7 +444,7 @@ mod tests {
             "finishedAt": null, "detail": null, "event": null, "deliveryId": null, "boxed": true});
         let state = json!({"routines": [routine], "runs": [run]});
         hub.store.kv_set("routines.v1", &state.to_string()).expect("saved");
-        hub.routines.restore(&hub.store).expect("restored");
+        hub.routines.restore(&hub).expect("restored");
         let task: Task = serde_json::from_value(json!({"id": "t", "title": "Digest", "brief": "x", "status": "done",
             "order": 1, "createdAt": 0, "thread": "t1", "source": {"kind": "routine", "id": "r", "run": "run"},
             "report": {"task": "t", "title": "Digest", "outcome": {"Ok": "Three new issues."}, "hops": 0,

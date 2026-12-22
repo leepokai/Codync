@@ -220,6 +220,24 @@ pub fn stamp_folder(store: &Store, bot: &str, folder: &str) -> Result<()> {
     Ok(())
 }
 
+const UNREADABLE_SCHEDULE: &str =
+    "Its schedule no longer reads as a cron expression. Edit its schedule to turn it back on.";
+
+/// Pauses the enabled routines whose cron the scheduler can no longer read (a form croner 3 took that croner 5 rejects,
+/// such as a weekday name in another field), so the user sees why instead of the routine silently never firing.
+/// Returns each with why, for analytics.
+fn pause_unreadable(routines: &mut [Routine], now: i64) -> Vec<(Routine, &'static str)> {
+    let mut paused = Vec::new();
+    for routine in routines.iter_mut().filter(|r| !r.deleted && r.enabled) {
+        if let Some(category) = routine.triggers.iter().find_map(|t| t.unreadable(now)) {
+            routine.enabled = false;
+            routine.last_error = Some(UNREADABLE_SCHEDULE.into());
+            paused.push((routine.clone(), category));
+        }
+    }
+    paused
+}
+
 /// A run the last host worked as a turn in its bot's chat (before every run was a task in the box), cut off by the
 /// restart: it is settled as a run the box lost (`chat::work::sources::settle_runs`: interrupted, then tried again or
 /// offered a retry as its routine's rules say), and the chat neither resumes that turn nor keeps the run's session.
@@ -233,8 +251,10 @@ fn from_the_chat(store: &Store, run: &mut Run) {
 }
 
 impl Routines {
-    pub fn restore(&self, store: &Store) -> Result<()> {
+    pub fn restore(&self, hub: &Hub) -> Result<()> {
+        let store = &hub.store;
         let mut state = stored(store)?;
+        let paused = pause_unreadable(&mut state.routines, now_ms());
         for run in &mut state.runs {
             match run.status {
                 Status::Starting => run.status = Status::Pending,
@@ -246,6 +266,17 @@ impl Routines {
         store.kv_set(STATE_KEY, &serde_json::to_string(&state)?)?;
         *self.state.locked() = state;
         self.hooks_rev.send_modify(|v| *v += 1);
+        for (routine, category) in paused {
+            let text = format!("Paused routine: {} · {UNREADABLE_SCHEDULE}", routine.name);
+            let notice = json!({"text": text, "routineId": routine.id, "style": "error"});
+            hub.add_entry(&Lane::main(&routine.bot_id), EntryKind::Notice, 0, &notice);
+            let p = json!({"error": category});
+            crate::analytics::capture(
+                hub,
+                crate::analytics::Event::RoutineScheduleUnreadable,
+                p.as_object().cloned().unwrap_or_default(),
+            );
+        }
         Ok(())
     }
 

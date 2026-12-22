@@ -33,6 +33,13 @@ for (const [kind, { script, prefix }] of Object.entries(phones)) {
     assert.deepEqual(mac.on(kind), [])
   })
 
+  test(`${kind}: start --window shows the phone`, { skip }, () => {
+    const mac = computer()
+    const { status, stdout, stderr } = mac.run(script, ['start', 'fix-x', '--window'])
+    assert.deepEqual([status, stdout], [0, `${serial}\n`], stderr)
+    assert.ok(mac.log(kind).includes({ ios: 'opened devices://device/open?id=UDID-NEW', android: 'opened a window' }[kind]))
+  })
+
   test(`${kind}: the default sandbox is the worktree's`, { skip }, () => {
     const mac = computer()
     assert.equal(mac.run(script, ['stop']).stdout, `${prefix}${basename(root)} isn't running\n`)

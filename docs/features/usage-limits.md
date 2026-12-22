@@ -21,6 +21,8 @@ A check that fails (a reader's `None`, a login profile's `Reading::Unknown`) kee
 
 `usage` with `refresh: true` answers within a minute with what has landed by then; a slower reader (a first download) carries on and lands through `usage` events. Every change goes through `Hub::update_usage`, under the lock, so a reading landing during a sync isn't written over.
 
+Readings are in memory only, and after a host restart the poll leaves the [credential vault](connector-credentials.md#storage) closed (`Asked::ByTimer`). So an agent whose reading starts it on variables saved for it (Grok Build, and Antigravity on its registry build) says **No reading yet** until something else has opened the vault and the next poll reads it. `refresh: true` opens it first (`Asked::ByPerson`). Only the phones send that, when Usage is pulled down (read in their code; not walked on a phone with the vault closed); the desktop and the terminal UI wait. Each such restart reports one `usage_read_failed` per agent, with stage `start`.
+
 Adding an agent is its reader in the crate (`codync_agent::usage::<agent>`) and one row in `READERS` (`host/src/usage/services.rs`). The reader's `id` is the harness id, so a bot's `backend` finds it (`backends::harness_of`, which also answers to the registry id).
 
 ## Login profiles

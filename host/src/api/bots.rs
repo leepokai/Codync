@@ -213,7 +213,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 bail!("use chat.send_message with a recipient");
             }
             let bot = work::acting_as(hub, caller, name)?;
-            crate::chat::team::call_async(hub, &bot, caller, name, &b["arguments"]).await?
+            crate::chat::team::list_bots(hub, &bot, caller, &b["arguments"]).await?
         }
         "manageCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);

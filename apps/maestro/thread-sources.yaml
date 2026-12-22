@@ -1,7 +1,7 @@
 # Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): the
 # question of a delegated thread leaves a row in the bot's chat that opens their conversation, which leads on to the
-# thread, the answer there links back to the named bot, and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
-# card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
+# thread, the answer there links back to the named bot, and an outside app's message in its own thread is a quote naming
+# the app and the level its turn was lowered to, whose card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
 #   node tools/maestro-run.mjs --flows thread-sources.yaml
 # maestro-run: -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py"
@@ -35,6 +35,15 @@ onFlowComplete:
     file: thread-sources.js
     env:
       SEND: "true"
+# The app writes into its own thread: only whoever started a thread has its words read there.
+- runFlow: subflows/bot-list.yaml
+- tapOn: "Threads(, .*)?"
+- extendedWaitUntil:
+    visible: ".*${output.app.task}.*"
+    timeout: 20000
+- waitForAnimationToEnd:
+    timeout: 3000
+- tapOn: ".*${output.app.task}.*"
 - extendedWaitUntil:
     visible: ".*From ${output.app.label}.*"
     timeout: 30000

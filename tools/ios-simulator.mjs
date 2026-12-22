@@ -27,7 +27,8 @@ function startSimulator(simulator, { window = false } = {}) {
   const udid = named(simulator)[0]?.udid ?? xcrun(['simctl', 'create', simulator, MODEL])
   // Boots it unless it runs, and returns once iOS has booted.
   xcrun(['simctl', 'bootstatus', udid, '-b'], 360_000)
-  if (window) execFileSync('open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', udid])
+  // Xcode 27 shows simulators in Device Hub; it has no Simulator app any more.
+  if (window) execFileSync('open', [`devices://device/open?id=${udid}`])
   return udid
 }
 

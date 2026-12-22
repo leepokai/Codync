@@ -1096,6 +1096,7 @@ dependencies = [
  "tokio-stream",
  "tokio-tungstenite",
  "toml_edit",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "unicode-width",

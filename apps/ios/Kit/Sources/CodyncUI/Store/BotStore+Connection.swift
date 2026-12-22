@@ -17,6 +17,7 @@ extension BotStore {
         for call in calls { call.end() }
         saveTask?.cancel()
         dropTimer?.cancel()
+        cloudUpdateWatch?.cancel()
         onConnected = nil
         onBotUpdated = nil
         onUsageChanged = nil

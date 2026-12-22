@@ -476,6 +476,9 @@ pub(super) struct Task {
     /// the app was given, and its words are the app's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<super::external::StartedBy>,
+    /// What that app sent into it since its last end, each answered with what it ends with ([`change`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<super::external::Asked>,
     /// The pull request its thread is tied to, as last looked up (`pull`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<super::pull::Pull>,
@@ -503,7 +506,8 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// Its capsule in the bot's chat (`dispatch::begin`), which follows its status ([`change`]).
+    /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its
+    /// status ([`change`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capsule: Option<String>,
 }
@@ -611,6 +615,7 @@ impl Task {
             start_card: None,
             chat: TaskChat::Own,
             capsule: None,
+            asked: Vec::new(),
         }
     }
 
@@ -704,17 +709,42 @@ fn decode(json: &str) -> Vec<Task> {
 /// Changes `bot`'s box. One change at a time, so two can't write over each other.
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
-    let _g = hub.work.boxes.locked();
-    change_held(hub, bot, change)
+    let (out, over) = {
+        let _g = hub.work.boxes.locked();
+        changed(hub, bot, change)?
+    };
+    // Off the box's lock: a full mailbox drops a letter for one of these, whose sender hears so and takes the lock.
+    answer_apps(hub, &over);
+    Ok(out)
 }
 
-/// [`change`] for a caller that holds the box's lock.
+/// [`change`] for a caller that holds the box's lock, and ends no thread an app started.
 pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
+    let (out, over) = changed(hub, bot, change)?;
+    answer_apps(hub, &over);
+    Ok(out)
+}
+
+/// The threads an app started that a change ended, each with the messages the app still waited on.
+type Over = Vec<(Task, Vec<super::external::Asked>)>;
+
+fn answer_apps(hub: &Hub, over: &Over) {
+    for (task, asked) in over {
+        super::exchange::app_answered(hub, task, asked);
+    }
+}
+
+/// [`change`] under the box's lock, which the caller holds: what it gives, and whom to answer once the lock is free.
+fn changed<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<(T, Over)> {
     let mut tasks = load(&hub.store, bot);
     let before: HashMap<String, Status> = tasks.iter().map(|t| (t.id.clone(), t.status)).collect();
     let out = change(&mut tasks)?;
-    let mut moved = Vec::new();
+    let (mut moved, mut over) = (Vec::new(), Over::new());
     for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
+        if task.status.ended() && task.started_by.is_some() {
+            let asked = std::mem::take(&mut task.asked);
+            over.push((task.clone(), asked));
+        }
         let Some(capsule) = task.capsule.clone() else { continue };
         // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
         if task.status == Status::Waiting {
@@ -732,14 +762,21 @@ pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<
         };
         crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
     }
-    Ok(out)
+    for (task, _) in &over {
+        super::exchange::app_ended(hub, bot, task);
+    }
+    Ok((out, over))
 }
 
-/// A deleted bot's box goes with it.
-pub(super) fn forget(store: &Store, bot: &str) {
-    if let Err(error) = store.kv_delete(&key(bot)) {
+/// A deleted bot's box goes with it. Answers its tasks as they were: taken under the box's lock, so what ends one now
+/// and this never both tell of it.
+pub(super) fn forget(hub: &Hub, bot: &str) -> Vec<Task> {
+    let _g = hub.work.boxes.locked();
+    let tasks = load(&hub.store, bot);
+    if let Err(error) = hub.store.kv_delete(&key(bot)) {
         tracing::warn!(bot, error = format!("{error:#}"), "couldn't drop a bot's work");
     }
+    tasks
 }
 
 /// How long an ended task can still be recalled.

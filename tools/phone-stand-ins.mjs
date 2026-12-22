@@ -61,10 +61,12 @@ else fail('unexpected: ' + args.join(' '))
 
 const EMULATOR = STAND_IN.replaceAll('KIND', "'android'") + `
 const name = args[args.indexOf('-avd') + 1]
-if (!args.includes('-no-window')) fail('it opened a window')
+if (!args.includes('-no-window')) log('opened a window')
 if (args.includes('-wipe-data')) log('made ' + name)
 save([...devices.filter((d) => d.name !== name), { name, serial: 'emulator-5560', on: true }])
 `
+
+const OPEN = STAND_IN.replaceAll('KIND', "'ios'") + "log('opened ' + args.join(' '))\n"
 
 /** A computer of its own: its home, the stand-ins, and these devices on each phone. */
 export function computer({ ios = [], android = [], xcrun = true } = {}) {
@@ -74,6 +76,7 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   for (const dir of ['bin', 'platform-tools', 'emulator', 'avd', `system-images/android-36/google_apis/${abi}`]) mkdirSync(join(home, dir), { recursive: true })
   const script = (path, text) => writeFileSync(join(home, path), text, { mode: 0o755 })
   if (xcrun) script('bin/xcrun', XCRUN)
+  script('bin/open', OPEN)
   for (const nothingListens of ['lsof', 'ss']) script(`bin/${nothingListens}`, '#!/bin/sh\nexit 1\n')
   script('platform-tools/adb', ADB)
   script('emulator/emulator', EMULATOR)

@@ -266,7 +266,8 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   clients translate too) and the push.
 
 Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
-On desktop, hovering over a text message or focusing its action row exposes Copy beside the reaction and reply actions.
+On desktop, hovering over a text message or reaching its action row with the keyboard exposes Copy beside the reaction
+and reply actions. A clicked button keeps the focus, but the row still goes with the pointer.
 More appears for extra actions such as copying an image or its name and deleting a failed message.
 Right-click still copies a selection. The phones keep Copy in the long-press menu.
 Full conversation contains narration, all

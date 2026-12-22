@@ -148,8 +148,8 @@ host (`.github/workflows/android-e2e.yml`): the instrumented suite through
 and the tests `tools/ci-android-instrumented-skip.txt` lists skipped, and every Maestro flow CI can run on six emulators
 ([phones in CI](../../docs/guides/test-stack.md#phones-in-ci)).
 
-Use the [shared test emulator](../../docs/guides/dev-app.md#worktree-sandboxes),
-under its lock, for ordinary instrumentation: it includes local reset and
+Use the worktree's own [test emulator](../../docs/guides/dev-app.md#worktree-sandboxes)
+for ordinary instrumentation: it includes local reset and
 credential fixtures. Do not run it against a personal phone's
 saved accounts. Mutating live suites require `fixtureComputerId` matching an
 isolated fake-agent host. Shared vectors come from

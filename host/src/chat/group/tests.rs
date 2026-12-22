@@ -555,6 +555,16 @@ fn a_routine_that_ends_in_a_pass_says_nothing() {
 }
 
 #[test]
+fn a_reply_that_is_only_a_pass_says_nothing_whatever_closes_it() {
+    for t in ["(pass)", "(pass)。", "(PASS)!", "'(pass)'", "**(pass)。**", "\n\n(pass)?\n", ""] {
+        assert!(only_passes(t), "{t:?}");
+    }
+    for t in ["Done. (pass)", "Done.\n(pass)。", "- (pass)", "- lint (pass)", "I'll pass this to Bob"] {
+        assert!(!only_passes(t), "{t:?}");
+    }
+}
+
+#[test]
 fn a_reply_that_says_something_and_passes_too_loses_only_the_pass() {
     for (reply, said) in [
         ("Done. (pass)", "Done."),

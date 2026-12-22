@@ -763,7 +763,7 @@ pub fn is_pass(text: &str) -> bool {
     t.is_empty() || t == PASS || t == "pass"
 }
 
-/// What may close or wrap a routine's pass: quotes, markdown emphasis, a full stop (`**(pass)**`, `(pass)。`).
+/// What may close or wrap a pass: quotes, markdown emphasis, a full stop (`**(pass)**`, `(pass)。`).
 const PASS_WRAP: &[char] = &['"', '\'', '*', '.', '!', '?', '。', '！', '？'];
 /// What a parting pass may follow on its line: the end of a sentence, never a word or a list marker.
 const SENTENCE_END: &[char] = &['.', '!', '?', '…', '。', '！', '？'];
@@ -774,6 +774,12 @@ const SENTENCE_END: &[char] = &['.', '!', '?', '…', '。', '！', '？'];
 /// ("- lint (pass)") is a report, not a pass.
 pub fn ends_in_pass(text: &str) -> bool {
     is_pass(text) || parting_pass(text).is_some()
+}
+
+/// Whether a reply is nothing but a pass, whatever closes or wraps it (`(pass)。`): it stays in the trace too, where
+/// [`without_parting_pass`] would leave the user an empty reply.
+pub fn only_passes(text: &str) -> bool {
+    is_pass(text) || without_parting_pass(text).is_some_and(|said| said.is_empty())
 }
 
 /// `text` without the pass it closes with, for a reply that says something and then passes too ("Done. (pass)"): the

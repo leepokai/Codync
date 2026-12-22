@@ -101,7 +101,7 @@ quotes itself.
   The prompt goes on with who's in the room and what was said since it last spoke there, framed as a
   `<group_chat name="<name>" with="…">` tag holding a `<room_message>` per line. Each `send_message` posts in the room as the member; the room reads the
   messages it sent, or its final reply when it sent none (`cited()` scans every agent message of the turn for
-  @-mentions). Replying `(pass)` says nothing; a reply that says something and then passes too ("Done. (pass)") shows
+  @-mentions). Replying `(pass)`, whatever closes it, says nothing (`group::only_passes`); a reply that says something and then passes too ("Done. (pass)") shows
   without the token, here and in a bot's own chat (`group::without_parting_pass`, `parting_pass_cut`). A round where nobody speaks ends the room turn. A member can also
   react to someone's message (`react(emoji, to?)`), so it can agree with a reaction and pass.
   Each room line is a `<room_message id from>` with its message's id, which `quote` on a user message or `reply_to` on a file takes (`group::line`), and

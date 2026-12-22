@@ -622,7 +622,7 @@ impl Actor {
             // A pass stays in the trace: neither a room nor the user sees it. A routine's pass may follow a line of
             // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
-                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
+                if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::only_passes };
             if let Some(text) = text.filter(|text| !pass(text)) {
                 let said = crate::chat::group::without_parting_pass(&text);
                 if said.is_some() {

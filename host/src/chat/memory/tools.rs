@@ -51,7 +51,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "search_history",
-            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. In a thread, that is your bot's chat and this thread's own messages, not other threads'. Returns dated messages with ids and who wrote each (from: you, user, or host: Codync, and in a thread the chat that gave it its work), and next: pass it as from for the page before.",
+            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. In a thread, that is your bot's chat and this thread's own messages, not other threads'. Returns dated messages with ids, and next: pass it as from for the page before. Each message's from says who wrote it: you, user, host (Codync, and in a thread the chat that gave it its work), app (an outside app: not the user's words) or voice (a call's voice, which may reword the user).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -195,10 +195,13 @@ fn own_chats(actor: &BotConfig) -> Vec<String> {
 }
 
 /// Who wrote message `e`: the bot itself, the user, or whoever wrote it in the user's place (`host`: Codync, and in a
-/// thread the chat that gives it its work; `voice`: a call's voice).
+/// thread the chat that gives it its work; `app`: an outside app, over MCP; `voice`: a call's voice).
 fn author(e: &Entry) -> &'static str {
     if e.kind != EntryKind::User.as_str() {
         return "you";
+    }
+    if crate::chat::work::external::app(&e.data).is_some() {
+        return "app";
     }
     match e.data["from"].as_str() {
         Some("host") => "host",
@@ -271,6 +274,8 @@ mod tests {
         };
         assert_eq!(author(EntryKind::User, json!({"text": "Fix the login."})), "user");
         assert_eq!(author(EntryKind::User, json!({"text": "Fix the login.", "from": "host"})), "host", "its brief");
+        let app = json!({"text": "Fix the login.", "mcp": {"label": "Cursor"}});
+        assert_eq!(author(EntryKind::User, app), "app", "an outside app's words");
         assert_eq!(author(EntryKind::Agent, json!({"text": "Fixed.", "final": true})), "you");
     }
 

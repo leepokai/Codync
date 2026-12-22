@@ -107,7 +107,8 @@ in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools
   folder is resolved through symlinks, must exist, and can't be in or contain Codync's data folder.
 - **Framing**: the thread's context says it was started by an outside app and that its messages aren't the user's
   own words. Each message it sends, and each choice it answers with `thread_pending`, is marked with the app's name
-  (`mcp`) and kept out of memory as user input (`pasted`); a message also reaches the agent prefixed with that name.
+  (`mcp`) and kept out of memory as user input (`pasted`); a message also reaches the agent prefixed with that name, and
+  `search_history` says an `app` wrote it, never the user.
 - **Reading**: `thread_read` `view: "steps"` gives each step's text, and a tool step's `status` and `output` (its result,
   a failed command's error say), each held to `maxCharsPerItem`.
 

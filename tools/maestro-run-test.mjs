@@ -124,6 +124,9 @@ const failsWith = async (ended, why) => {
   assert.deepEqual([status, stderr.trim().split('\n').at(-1)], [1, why])
 }
 
+/** What the simulator's log says once iOS's "Open in “Codync Dev”?" is answered for the links the flows open. */
+const linksAnswered = (id) => `write com.apple.launchservices.schemeapproval com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev com.pokai.Codync.ios.dev on ${id}`
+
 // Each on a computer of its own, so a few at a time.
 describe('whole runs', { skip, concurrency: 4 }, () => {
   test("one run's two phones go side by side, each with a Maestro that shares nothing with the other", async () => {
@@ -210,6 +213,12 @@ else console.log('up')
     }
   })
 
+  test('iOS has its answer about opening links before the flows run', async () => {
+    const mac = lab(['a'])
+    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android']))
+    assert.deepEqual(mac.log('ios'), [linksAnswered(mac.ios[0].serial)])
+  })
+
   test('a stopped run stops its Maestro, puts the simulator back and leaves the queue', async () => {
     const mac = lab(['a'])
     const { child, ended } = mac.run(['--flows', 'welcome.yaml', '--name', 'a', '--phones', 'ios'], { TAKES: '30000' })
@@ -218,7 +227,7 @@ else console.log('up')
     await failsWith(ended, 'Stopped by SIGTERM.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
     const id = mac.ios[0].serial
-    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, linksAnswered(id), `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], { TAKES: '30000' }).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')

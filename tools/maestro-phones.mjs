@@ -10,6 +10,8 @@ import { phones as kinds, runningSerial } from './sandbox-phones.mjs'
 const IOS_APP = 'com.pokai.Codync.ios.dev'
 /** iOS's Reduce Motion setting, as `defaults` names it (`simctl ui` has no switch for it). */
 const REDUCE_MOTION = ['com.apple.Accessibility', 'ReduceMotionEnabled']
+/** Where iOS keeps its answers to "Open in …?": who hands it the link (simctl, which Maestro's `openLink` runs) and the link's scheme, then the app that may have it. */
+const LINK_ANSWER = ['com.apple.launchservices.schemeapproval', 'com.apple.CoreSimulator.CoreSimulatorBridge-->codync-dev', IOS_APP]
 /** The first port of Maestro's iPhone drivers: below the ones the system hands out, away from the sandboxes' own. */
 const DRIVER_PORT = 28_100
 
@@ -61,6 +63,15 @@ export async function reach({ kind, id }, lane) {
   if (!console) return { device: id, options: [] }
   const port = String(Number(console) + 1)
   return { device: `localhost:${port}`, options: ['--host', 'localhost', '--port', port] }
+}
+
+/**
+ * Answers iOS's "Open in “Codync Dev”?" before the flows open their links, as a tap on Open would (Android doesn't ask).
+ * Left to a flow, it can come up after the flow has stopped looking for it, and then covers the screen for every flow
+ * after that one too.
+ */
+export async function answerLinks({ kind, id }) {
+  if (kind === 'ios') await simctl('spawn', id, 'defaults', 'write', ...LINK_ANSWER)
 }
 
 /** Boots the simulator again after Maestro's driver went away (an emulator is left as it is). */

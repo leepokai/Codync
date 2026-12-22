@@ -40,7 +40,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -176,11 +175,8 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             }
             val foldable = entry.data["foldable"] == JsonPrimitive(true)
             var expanded by remember(entry.id) { mutableStateOf(false) }
-            Box(if (foldable && !expanded) Modifier.heightIn(max = 144.dp).clipToBounds() else Modifier) {
-                AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
-            }
-            if (foldable) Text(if (expanded) tr("Show less") else tr("Show more"),
-                Modifier.plainButton { expanded = !expanded }.padding(vertical = 6.dp), style = Type.footnote, color = Palette.accent)
+            val bubble = @Composable { AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group }) }
+            if (foldable) MessageFold(expanded, toggle = { expanded = !expanded }, content = bubble) else bubble()
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
             RoundReports(entry)
         }

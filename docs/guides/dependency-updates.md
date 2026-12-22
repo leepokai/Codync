@@ -114,7 +114,10 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
 4. **Make it work there.** A major bump's migration (API changes, config renames, new lint errors) is done in the same
    pull request, as is anything that must move with it: WebRTC is pinned in both `apps/ios/Kit/Package.swift` and
    `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`; `tools/check-swift-pins.py` fails until they
-   agree), the two `rust-toolchain.toml` files move together. Fix what the bump breaks; never pin an old version to dodge a migration.
+   agree), the two `rust-toolchain.toml` files move together. Another open Dependabot pull request that only works on
+   top of this major (tailwind-merge 3 supports only Tailwind 4) is folded into this one: its bump goes on this
+   branch, the body says it supersedes that pull request, and that one is closed with a link to this one once it
+   merges. Fix what the bump breaks; never pin an old version to dodge a migration.
 5. **Version bump**: when the update reaches shipped code (`apps/`, `host/`, `packaging/`) and the version equals the
    latest `v*` tag, `tools/bump-version.py patch` (a crate's own version too, per AGENTS.md "Versioning & releases").
    Most weeks `dev` is already ahead and nothing is needed.

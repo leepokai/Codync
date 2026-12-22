@@ -62,7 +62,7 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Chat, "add_task" | "steer_task" | "open_plan" | "save_plan" | "propose_start_work") => {
             "work_status shows your tasks: check it before calling again."
         }
-        (Server::Network, "message_bot") => {
+        (Server::Network, "send_message") => {
             "read_replies lists your requests still running: check it before sending again."
         }
         // thread_list shows a thread's status, not the words sent to it.
@@ -103,7 +103,7 @@ mod tests {
     fn a_call_that_only_reads_is_simply_made_again() {
         let answer = text(Server::Team, "list_bots", "b1", "timed out");
         assert!(answer.contains("call it again") && !answer.contains("may have been done"), "{answer}");
-        assert!(text(Server::Team, "message_bot", "b1", "timed out").contains("may have been done"));
+        assert!(text(Server::Network, "send_message", "s1", "timed out").contains("may have been done"));
     }
 
     #[test]

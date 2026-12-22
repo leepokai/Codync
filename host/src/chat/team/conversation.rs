@@ -1,8 +1,8 @@
 //! Two bots' conversation: a group whose members are exactly the two sides (`BotConfig::conversation`), which a
-//! `message_bot` request opens and the user reads and writes like any group. Each request is a message there, and each
+//! `send_message` request opens and the user reads and writes like any group. Each request is a message there, and each
 //! of this computer's two bots gets a row in its own chat linking to it. The request wakes only its recipient, in its
 //! chat for the conversation (`chat::group::speak`), and stays open until the recipient answers it
-//! (`message_bot(replyTo)`, or anything it says to its peer from there), or its turns there are over with nothing left
+//! (`send_message` with `replyTo`, or anything it says to its peer from there), or its turns there are over with nothing left
 //! running ([`turn_ended`]), which sends its last words instead, so a sender always hears.
 
 use super::{RequestStatus, no_reply};

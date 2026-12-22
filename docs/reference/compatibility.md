@@ -97,6 +97,23 @@ the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
 
+### Outside agents' tools
+
+Agents that aren't Codync bots message with `send_message` (`to: "bot:<id>"`, `text`, `replyTo`), as bots do; it was
+`message_bot` (`botId`, `message`, `replyTo`) before 2.65.0. No app calls it, so no floor covers it, and three sides
+change at different times: the cloud, each computer, and the tool list an assistant or an open session saved. A call
+under the other side's name does nothing there (`unknown tool`), so it is never half sent, and each side takes the
+other's:
+
+| Who is behind | What happens |
+|---|---|
+| The computer (before 2.65.0) | The Cloudflare Worker's `send_message` is refused as an unknown tool; the Worker sends it once more as `message_bot` (`cloud/src/routes/assistant-renamed.ts`) |
+| The assistant's saved tool list | The Worker takes `message_bot` as `send_message` (same file) |
+| A coding agent's session open since before the update, or the cloud | The host takes `message_bot` as `send_message` (`host/src/chat/team/assistant/renamed.rs`) |
+
+The old name is listed nowhere. The host's side goes once `assistant_tool` with `tool: message_bot` stops coming from
+2.65.0 and newer, the Worker's once no computer before 2.65.0 has cloud assistants on.
+
 ## Changing what crosses the wire
 
 The policy is to move people forward rather than carry old formats: a breaking change ships

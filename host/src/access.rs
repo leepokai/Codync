@@ -95,7 +95,7 @@ impl Level {
         }
     }
 
-    /// Whether a sender at it may start work on an agent here (`message_bot`, a letter).
+    /// Whether a sender at it may start work on an agent here (`send_message`, a letter).
     pub fn sends(self) -> bool {
         self >= Self::Ask
     }

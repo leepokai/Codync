@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Message {
+pub(super) struct Message {
     to: String,
     text: String,
     quote: Option<String>,
@@ -62,6 +62,15 @@ impl Message {
             "now and resume are separate task actions"
         );
         Ok(destination)
+    }
+
+    /// The message an agent that isn't a Codync bot sends (`team::assistant`): it reaches only `bot:<address>`, never
+    /// the user, a coordinator or a thread.
+    pub(super) fn to_bot(&self) -> Result<team::Message<'_>> {
+        let Destination::Bot(to) = self.destination()? else {
+            anyhow::bail!("send_message here takes only to \"bot:<id>\", with an id from list_bots");
+        };
+        Ok(team::Message { to, text: self.text.trim(), reply_to: self.reply_to.as_deref() })
     }
 }
 
@@ -137,19 +146,13 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
                 Destination::Bot(id) => id.to_owned(),
                 _ => unreachable!(),
             };
-            let bot = work::acting_as(hub, caller, "message_bot")?;
+            let bot = work::acting_as(hub, caller, work::SEND)?;
             ensure!(
                 source != ChatOf::Thread || !cfg.plain && message.reply_to.is_none(),
                 "no request belongs to this thread"
             );
-            team::call_async(
-                hub,
-                &bot,
-                caller,
-                "message_bot",
-                &json!({"botId":target,"message":text,"replyTo":message.reply_to}),
-            )
-            .await
+            let to_bot = team::Message { to: &target, text, reply_to: message.reply_to.as_deref() };
+            team::send(hub, &bot, caller, to_bot).await
         }
     }
 }

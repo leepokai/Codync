@@ -146,7 +146,7 @@ pub fn domain_on_owner(hub: &Hub, owner: &BotConfig, by: Option<&StartedBy>) -> 
 }
 
 /// The level `by`'s rules give it on `target`, another bot than the `owner` of its thread `thread`, as the app's own
-/// `message_bot` is held: not its rule for `owner`, but no freer than what the thread keeps ([`kept_limit`]). An app
+/// `send_message` is held: not its rule for `owner`, but no freer than what the thread keeps ([`kept_limit`]). An app
 /// that was disconnected, or isn't let at `target`, reaches nothing.
 pub fn on_other_bot(hub: &Hub, owner: &BotConfig, target: &BotConfig, by: &StartedBy, thread: &str) -> Level {
     let Some(who) = by.sender() else { return Level::Deny };
@@ -205,6 +205,10 @@ pub fn same_domain(a: Option<&StartedBy>, b: Option<&StartedBy>) -> bool {
         _ => false,
     }
 }
+
+/// `cross_domain_message`'s `via` for a request to a bot: the tool's name before it became `send_message`, kept so the
+/// event's history stays one series.
+pub const VIA_BOT: &str = "message_bot";
 
 /// Records a `cross_domain_message` analytics event (feature use only, never content).
 pub fn record_cross_domain(

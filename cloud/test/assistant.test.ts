@@ -89,7 +89,7 @@ describe("discovery and sign-in", () => {
     expect((await rpc(token, "ping")).body.result.resultType).toBe("complete");
     const tools = (await rpc(token, "tools/list")).body.result.tools.map((t: Json) => t.name);
     expect(tools).toEqual([
-      "list_computers", "whoami", "list_bots", "message_bot", "check_inbox", "set_name", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
+      "list_computers", "whoami", "list_bots", "send_message", "check_inbox", "set_name", "read_replies", "worker_capabilities", "thread_list", "thread_launch",
       "thread_send", "thread_wait", "thread_read", "thread_steer", "thread_interrupt", "thread_pending", "routine_list",
       "routine_run", "workflow_list", "workflow_run",
     ]);
@@ -122,7 +122,7 @@ describe("tool calls", () => {
     expect(call).toMatchObject({ t: "assistant.call", user: "user_one", tool: "list_bots", args: { query: "review" } });
     expect((await listing).result).toEqual({ bots: [{ id: "b1", name: "Reviewer" }], total: 1 });
 
-    const refused = callTool(token, "message_bot", { botId: "b1", message: "hi" });
+    const refused = callTool(token, "send_message", { to: "bot:b1", text: "hi" });
     await answers(ws, { ok: false, error: "Cloud assistants are off on this computer." });
     expect((await refused).error).toBe("Cloud assistants are off on this computer.");
 
@@ -147,13 +147,13 @@ describe("tool calls", () => {
         { computer: "laptop", error: "Cloud assistants are off on this computer." },
       ]),
     );
-    expect((await callTool(token, "message_bot", { botId: "d", message: "hi" })).error).toBe("Say which computer: desk, laptop.");
-    expect((await callTool(token, "message_bot", { botId: "d", message: "hi", computer: "nas" })).error).toBe(
+    expect((await callTool(token, "send_message", { to: "bot:d", text: "hi" })).error).toBe("Say which computer: desk, laptop.");
+    expect((await callTool(token, "send_message", { to: "bot:d", text: "hi", computer: "nas" })).error).toBe(
       "No computer called nas in this account: desk, laptop, server.",
     );
-    const sent = callTool(token, "message_bot", { botId: "d", message: "hi", computer: "Laptop" });
+    const sent = callTool(token, "send_message", { to: "bot:d", text: "hi", computer: "Laptop" });
     const call = await answers(laptop, { ok: true, result: { requestId: "r1" } });
-    expect(call.args).toEqual({ botId: "d", message: "hi" });
+    expect(call).toMatchObject({ tool: "send_message", args: { to: "bot:d", text: "hi" } });
     expect((await sent).result).toEqual({ requestId: "r1" });
     desk.ws.close();
     laptop.ws.close();
@@ -218,9 +218,47 @@ describe("mailboxes", () => {
     await answers(laptop, { ok: true, result: { bots: [], unread: 1 } });
     expect((await listing).result).toMatchObject({ unread: 3 });
     // An answer to a letter starts on the computer that holds it.
-    expect((await callTool(token, "message_bot", { botId: "b", message: "yes", replyTo: "l1" })).error).toBe("Say which computer: desk, laptop.");
+    expect((await callTool(token, "send_message", { to: "bot:b", text: "yes", replyTo: "l1" })).error).toBe("Say which computer: desk, laptop.");
     desk.ws.close();
     laptop.ws.close();
+  });
+
+  it("reaches a computer from before send_message by its old name, sending once", async () => {
+    const token = await oauthToken("user_old_host");
+    const ws = await hostSocket(await owned("user_old_host", "desk"));
+    const sent = callTool(token, "send_message", { to: "bot:b1", text: "hi", replyTo: "l1" });
+    expect(await answers(ws, { ok: false, error: "unknown tool: send_message" })).toMatchObject({
+      tool: "send_message", args: { to: "bot:b1", text: "hi", replyTo: "l1" },
+    });
+    expect(await answers(ws, { ok: true, result: { requestId: "r1" } })).toMatchObject({
+      tool: "message_bot", args: { botId: "b1", message: "hi", replyTo: "l1" },
+    });
+    expect((await sent).result).toEqual({ requestId: "r1" });
+    // Any other refusal is the answer: nothing is sent again.
+    const refused = callTool(token, "send_message", { to: "bot:b1", text: "hi" });
+    await answers(ws, { ok: false, error: "b1 isn't open to you" });
+    expect((await refused).error).toBe("b1 isn't open to you");
+    // One too old for either says so.
+    const older = callTool(token, "send_message", { to: "bot:b1", text: "hi" });
+    await answers(ws, { ok: false, error: "unknown tool: send_message" });
+    await answers(ws, { ok: false, error: "unknown tool: message_bot" });
+    expect((await older).error).toBe("desk's Codync is too old for send_message: update Codync on desk, then try again.");
+    // Only an agent has an old form.
+    const user = callTool(token, "send_message", { to: "user", text: "hi" });
+    await answers(ws, { ok: false, error: "unknown tool: send_message" });
+    expect((await user).error).toContain("too old for send_message");
+    ws.ws.close();
+  });
+
+  it("takes an assistant's saved call to message_bot as send_message", async () => {
+    const token = await oauthToken("user_old_list");
+    const ws = await hostSocket(await owned("user_old_list", "desk"));
+    const sent = callTool(token, "message_bot", { botId: "b1", message: "hi", computer: "desk" });
+    expect(await answers(ws, { ok: true, result: { requestId: "r1" } })).toMatchObject({
+      tool: "send_message", args: { to: "bot:b1", text: "hi" },
+    });
+    expect((await sent).result).toEqual({ requestId: "r1" });
+    ws.ws.close();
   });
 
   it("renames the assistant itself through set_name", async () => {

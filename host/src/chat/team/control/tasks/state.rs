@@ -1,5 +1,5 @@
 //! Where a task's work stands, read from the work itself each time: a thread (`thread_wait`'s state), a routine's or
-//! a workflow's run, or a `message_bot` request and its reply letter.
+//! a workflow's run, or a `send_message` request and its reply letter.
 
 use super::{Record, Work, gone};
 use crate::chat::team::RequestStatus;
@@ -39,7 +39,7 @@ pub struct State {
     pub outcome: Option<Outcome>,
 }
 
-/// How a `message_bot` request ended: its reply letter, as the task keeps it.
+/// How a `send_message` request ended: its reply letter, as the task keeps it.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Outcome {
     status: RequestStatus,

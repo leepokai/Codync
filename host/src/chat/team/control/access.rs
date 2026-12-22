@@ -23,7 +23,7 @@ impl Level {
 /// What a tool does, declared once per tool in [`class`]: what its caller must be allowed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
-    /// The messaging tools (`list_bots`, `message_bot`, `read_replies`, the mailbox), which `assistant` checks against
+    /// The messaging tools (`list_bots`, `send_message`, `read_replies`, the mailbox), which `assistant` checks against
     /// each bot's row: reading at Read, writing to a bot at Ask or more.
     Messages,
     /// Reads only.
@@ -53,7 +53,7 @@ impl Class {
 pub fn declared(tool: &str, args: &Value) -> Option<(Class, Option<Scope>)> {
     use {Class as C, Scope as S};
     Some(match tool {
-        "list_bots" | "message_bot" | "read_replies" | "whoami" | "set_name" | "check_inbox" => (C::Messages, None),
+        "list_bots" | "send_message" | "read_replies" | "whoami" | "set_name" | "check_inbox" => (C::Messages, None),
         // The Tasks extension's methods, never listed as tools: each checks the scope of its task's kind itself.
         "worker_capabilities" | "tasks_get" | "tasks_watch" | "tasks_listen" => (C::Reads, None),
         // Listing and reading what waits on the user only reads; answering a choice writes to the thread.
@@ -240,7 +240,7 @@ mod tests {
             assert!(refused.to_string().contains(ACT_DIRECTLY), "{refused}");
         }
         assert!(admit("thread_pending", &json!({"action": "answer"}), Level::Read, &all).is_err());
-        for tool in ["thread_list", "thread_read", "thread_wait", "worker_capabilities", "message_bot"] {
+        for tool in ["thread_list", "thread_read", "thread_wait", "worker_capabilities", "send_message"] {
             assert!(admit(tool, &json!({}), Level::Read, &all).is_ok(), "{tool}");
         }
     }

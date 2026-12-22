@@ -1,5 +1,5 @@
 //! A member's chat in a group: another chat of the bot's, with the tools, rules and instructions of its own chat
-//! (`message_bot` aside, outside two bots' conversation: the room talks by @-mention), so the room never waits on the bot's own chat and the chat
+//! (`send_message` to a bot aside, outside two bots' conversation: the room talks by @-mention), so the room never waits on the bot's own chat and the chat
 //! never waits on the room. One per (member, group), with its own actor, agent process and session, kept across room
 //! turns so it remembers the room, and (in ordinary rooms only) started over after [`MAX_TURNS`] of them. It is a side row of the bot's
 //! (`BotConfig::is_group_chat`) outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's

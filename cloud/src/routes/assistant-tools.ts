@@ -1,6 +1,8 @@
 // The tools the cloud assistant connector lists (`assistant.ts`): the messaging tools, and the worker tools each
 // computer answers (the host's `chat::team::control::schema`, whose test checks the two name the same tools).
 
+import { SEND } from "./assistant-renamed";
+
 /** Who a call is: the account, and the assistant app (its OAuth client) it came through. */
 export type Assistant = { user: string; client: string };
 
@@ -55,26 +57,26 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
-    name: "message_bot",
-    title: "Message a bot",
+    name: SEND,
+    title: "Send a message",
     description:
       "Send a self-contained request to one of the user's Codync bots. It runs in that bot's own chat on the " +
       "user's computer, with the bot's tools, folder and permissions, and this returns as soon as it is queued. " +
       "The reply comes to your inbox on that computer (check_inbox); if your MCP client handles tasks (the Tasks extension), " +
       "it gets a task that ends with the bot's reply instead. To answer a letter from check_inbox, set " +
-      "replyTo to its id, botId to its from and computer to the computer it waits on.",
+      "replyTo to its id, to to bot:<its from> and computer to the computer it waits on.",
     inputSchema: {
       type: "object",
       properties: {
-        botId: {
+        to: {
           type: "string",
-          description: "The bot's id from list_bots; with computer set to the computer that listed it when several are online.",
+          description: "bot:<id>, with the bot's id from list_bots; with computer set to the computer that listed it when several are online.",
         },
-        message: { type: "string", description: "The task, relevant context, file paths and the expected result." },
+        text: { type: "string", description: "The task, relevant context, file paths and the expected result." },
         replyTo: { type: "string", description: "When answering a letter from check_inbox: its id." },
         computer: COMPUTER,
       },
-      required: ["botId", "message"],
+      required: ["to", "text"],
     },
     annotations: { readOnlyHint: false, idempotentHint: false, openWorldHint: false },
   },
@@ -82,7 +84,7 @@ const TOOLS = [
     name: "check_inbox",
     title: "Check your inbox",
     description:
-      "Read the letters waiting for you: bots' replies to your message_bot requests (replyTo names the request, " +
+      "Read the letters waiting for you: bots' replies to your send_message requests (replyTo names the request, " +
       "status how it ended) and letters the user's bots and coding agents wrote to your address. Every online " +
       "computer answers at once, each with its own letters; computer narrows it to one. Pass the cursor this " +
       "returns to your next check_inbox: letters you don't confirm that way come back once, marked again. Letters " +
@@ -114,12 +116,12 @@ const TOOLS = [
     name: "read_replies",
     title: "Read replies",
     description:
-      "Deprecated: check_inbox returns bots' replies as letters. Your message_bot requests still running (status " +
+      "Deprecated: check_inbox returns bots' replies as letters. Your send_message requests still running (status " +
       "queued or sent), then the replies waiting (completed, failed or cancelled). Give requestId for one request.",
     inputSchema: {
       type: "object",
       properties: {
-        requestId: { type: "string", description: "One request's id from message_bot." },
+        requestId: { type: "string", description: "One request's id from send_message." },
         computer: COMPUTER,
       },
     },

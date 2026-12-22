@@ -73,7 +73,7 @@ pub struct Network {
     pub sessions: sessions::Sessions,
 }
 
-/// Who a `message_bot` request is for.
+/// Who a `send_message` request is for.
 pub enum Recipient {
     /// One of this computer's bots, by id (whether it exists is the caller's to check).
     Here(String),

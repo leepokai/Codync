@@ -427,7 +427,7 @@ async fn a_bot_kept_off_the_network_and_a_deny_rule_keep_letters_out() {
     assert!(offered.contains(&&json!("reviewer")), "{offered:?}");
     assert!(!offered.contains(&&json!("secret")), "kept off the network: {offered:?}");
 
-    // The desk takes nothing from the laptop's bots; the lead's message_bot says why.
+    // The desk takes nothing from the laptop's bots; the lead's send_message says why.
     let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "deny"}]);
     let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
     assert_eq!(view["networks"][0]["rules"][0]["access"], "deny");
@@ -974,8 +974,8 @@ async fn a_session_a_rule_opens_takes_letters_from_another_computer_in_its_mailb
     let letters = inbox["letters"].as_str().unwrap();
     assert!(letters.contains("from=\"lead@laptop\"") && letters.contains("hello session"), "{inbox}");
     let id = letters.split(" id=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap().to_owned();
-    let mut answer = call(Some("t1"), "message_bot");
-    answer["arguments"] = json!({"botId": "lead@laptop", "message": "hi back", "replyTo": id});
+    let mut answer = call(Some("t1"), "send_message");
+    answer["arguments"] = json!({"to": "bot:lead@laptop", "text": "hi back", "replyTo": id});
     assert_eq!(desk.call("agentCall", answer).await["status"], "delivered");
     let answered = |e: &Value| is_final(e) && e.to_string().contains("hi back");
     laptop.wait_for(&lead, answered).await;
@@ -1056,8 +1056,8 @@ async fn an_agents_hook_tells_its_session_of_new_mail_in_the_shape_its_agent_rea
         host.call("agentCall", tool(kind, session, "whoami", json!({}))).await["address"].as_str().unwrap().to_owned()
     };
     let mail = async |to: &str| {
-        let letter = json!({"botId": to, "message": "did the API change?"});
-        host.call("agentCall", tool("claude-code", "s1", "message_bot", letter)).await;
+        let letter = json!({"to": format!("bot:{to}"), "text": "did the API change?"});
+        host.call("agentCall", tool("claude-code", "s1", "send_message", letter)).await;
     };
     assert_eq!(run("codex", &event("PostToolUse", "t1"), &[]).await, "", "a session its MCP server never registered");
     let (codex, copilot) = (address("codex", "t1").await, address("copilot", "c1").await);

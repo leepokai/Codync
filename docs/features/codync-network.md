@@ -144,7 +144,7 @@ that was off learns of a removal.
   in the background; the first listing waits up to 5 s for it. Each hello numbers its
   offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
   newer; one without a number (an older version) is taken as it comes.
-- `message_bot` takes a bot id, an address name, or `name@computer`. A request to another computer is a letter; the
+- `send_message` takes `to: "bot:<id>"`: a bot id, an address name, or `name@computer` (an outside agent's reaches nothing else: not the user, a coordinator or a thread; `message_bot` until 2.65.0, [the rename](../reference/compatibility.md#outside-agents-tools)). A request to another computer is a letter; the
   recipient computer turns it into a bot request in that bot's conversation with the sender
   ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that
   names the request (`reply_to`, `meta.codync` = `completed`, `failed` or `cancelled`). The request ends there and the
@@ -190,7 +190,7 @@ that was off learns of a removal.
 
 ### Which agents work
 
-Every one of them can list bots and sessions, send with `message_bot` and read its mail with `check_inbox`. They
+Every one of them can list bots and sessions, send with `send_message` and read its mail with `check_inbox`. They
 differ in how soon a session hears of new mail and whether it keeps its address. "Tried" is what was run with the
 real agent ([evidence](../plans/agent-sessions.md)); the host's own tests (`host/tests/network_e2e.rs`) imitate the
 agents' calls and hooks.
@@ -230,7 +230,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
 - **Title and busy/idle**: read from the agent's own files, off the async workers (Claude Code's session registry,
   Codex's `session_index.jsonl`): the title on each of the session's calls, cached with it; busy/idle each time
   another session lists it, never stored. Display only.
-- **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `message_bot` to a session's address leaves a letter;
+- **Mailbox** (kv `network_mail`, by session key, 100 letters per session): `send_message` to a session's address leaves a letter;
   `check_inbox` (`waitSecs` up to 50) returns them, each in a `<letter>` tag closed only by its random nonce ([prompt format](../architecture/prompt-format.md)), with a note that they aren't the
   user's words, with a `cursor`; they stay until the session's MCP server, once it wrote the result, acknowledges the
   read (`ack_inbox`, `network/sessions/inbox.rs`). A read never acknowledged (the agent was gone) comes back once,
@@ -271,8 +271,8 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   that names it (`rules::mailbox_access`: a `*` allow doesn't open it, while a `*` deny or ceiling still applies;
   no rule, denied), and a ceiling (`auto`, `ask`) refuses them: a session can't be held to one. A letter lands in the
   mailbox under its own id, from its sender's address (with the network while this computer is in several). The
-  session answers with `message_bot` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
-  sender's request, which that computer takes since it asked; `message_bot` says `delivered`, or `queued` when the
+  session answers with `send_message` and `replyTo` = that id: an answer letter (`meta` completed) that ends the
+  sender's request, which that computer takes since it asked; `send_message` says `delivered`, or `queued` when the
   other computer is away or slow. A session may never answer, so a request to one (an agent that computer doesn't
   offer as a Codync bot) doesn't hold one of the asker's 16 slots for requests waiting to start. Such a request (from a bot or a session) stops waiting after a week, as failed. An answer to a session's own request
   always gets in.
@@ -392,7 +392,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   allowed, no row (its mailbox is read from the cloud).
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
-  `message_bot` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is
+  `send_message` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is
   set); the worker tools act at it; routines and workflows need `allow` and the app's scopes. A bot whose agent
   has no mode for `auto` works on such a request in its asking mode (every request it makes a card), or, with none,
   doesn't take it.
@@ -497,7 +497,7 @@ the side session's conclusion wakes the chat at the chat's own mode, marked as t
   `UNDER_CEILING`, checked once for every server at the API against the calling turn, `Ceilings::check_tool`):
   messages, files, choice cards and reactions to the user, artifacts, and the listings and reads (bots, team, agents, routines, progress, dev
   servers and their logs, work, memory). Everything else is refused, and so is any tool added later until
-  it is listed: routines, follow-ups, `message_bot` (a turn held by a thread's or a message's level may call it,
+  it is listed: routines, follow-ups, `send_message` (a turn held by a thread's or a message's level may call it,
   [permissions](../architecture/permissions.md#host-tools-under-a-ceiling)), new tasks, the bot's name, instructions, skills,
   fallbacks and memory, dev servers, and `manage`. What a bot's mode that asks nothing would wave through for work
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).

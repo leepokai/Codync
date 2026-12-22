@@ -40,10 +40,10 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
 }
 
 /// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. The bot's chat in a group is
-/// the bot there, as its own chat is, but for `message_bot` in a group the user made: the room is in the open, where
-/// bots talk by @-mention (two bots' conversation is where `message_bot` goes). A thread on a routine run is its bot
+/// the bot there, as its own chat is, but for `send_message` to a bot in a group the user made: the room is in the open, where
+/// bots talk by @-mention (two bots' conversation is where `send_message` goes). A thread on a routine run is its bot
 /// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); any other thread is
-/// for the `team` tools alone (`thread_reply`).
+/// for asking other bots alone (`thread_reply`).
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     let Some(cfg) = hub.store.bot(bot)?.map(|row| row.config).filter(BotConfig::is_thread) else {
         return Ok(bot.to_owned());
@@ -51,10 +51,10 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     if cfg.is_group_chat() {
         let conversation = crate::chat::group::chats::group_id(&cfg.id)
             .and_then(|group| crate::chat::team::conversation::get(&hub.store, group));
-        if what == MESSAGE_BOT && conversation.is_none() {
+        if what == SEND && conversation.is_none() {
             analytics::capture(hub, Event::GroupMessageBotRefused, serde_json::Map::new());
             bail!(
-                "message_bot isn't available in a group chat: the room talks in the open. @-mention the bot in your \
+                "send_message to a bot isn't available in a group chat: the room talks in the open. @-mention the bot in your \
                  message here instead; it answers in the room."
             );
         }
@@ -67,10 +67,10 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
     Ok(cfg.owner().to_owned())
 }
 
-/// The team server's tool that asks another bot in private: refused in a group chat ([`acting_as`]).
-const MESSAGE_BOT: &str = "message_bot";
-/// The `team` server's tools.
-const TEAM: [&str; 2] = ["list_bots", MESSAGE_BOT];
+/// The tool that asks another bot in private: refused in a group chat ([`acting_as`]).
+pub const SEND: &str = "send_message";
+/// What finds and asks other bots.
+const TEAM: [&str; 2] = ["list_bots", SEND];
 
 /// The bot whose box, profile and skills a `chat` server's call works on: the bot itself, or the bot whose group chat
 /// calls.
@@ -888,7 +888,7 @@ mod tests {
     }
 
     /// #386, #617: work added from a report near the usage limit leaves the user one Continue notice a turn, as a
-    /// paused `message_bot` does; far from it, a chain adds work however long it runs.
+    /// paused `send_message` does; far from it, a chain adds work however long it runs.
     #[tokio::test]
     async fn work_near_the_usage_limit_leaves_the_user_one_continue_notice() {
         let dir = std::env::temp_dir().join(format!("codync-work-limit-{}", uuid::Uuid::new_v4()));

@@ -1,6 +1,6 @@
 //! The MCP Tasks extension (`io.modelcontextprotocol/tasks`, [MCP access](../../../../../docs/features/mcp-access.md#tasks)):
 //! for a client that declares it on a call, the tools that start work (`thread_launch`, `thread_send` on a thread
-//! that will run, `routine_run`, `workflow_run`, and `message_bot` to a bot) answer with a task. The work itself (a
+//! that will run, `routine_run`, `workflow_run`, and `send_message` to a bot) answer with a task. The work itself (a
 //! thread, a run, a reply letter) is what lasts: a task's record (`mcp.task.<id>`) only names it and who made it, so
 //! `tasks_get` reads where it stands at once, `tasks_update` answers its choice cards, `tasks_cancel` stops it, and
 //! `tasks_watch` (the stdio server's listen) and `tasks_listen` (the cloud's) follow it. Only the caller that made a
@@ -71,7 +71,7 @@ pub enum Work {
     Workflow {
         run: String,
     },
-    /// A `message_bot` request, whose outcome comes as a reply letter (`replyTo` it) to `mailbox`; `asker` runs it.
+    /// A `send_message` request, whose outcome comes as a reply letter (`replyTo` it) to `mailbox`; `asker` runs it.
     Letter {
         request: String,
         asker: String,

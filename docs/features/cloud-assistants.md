@@ -25,10 +25,10 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
 - **Protocol**: Streamable HTTP with JSON answers and no sessions. Stateless clients (2026-07-28: version in each
   request's `_meta`, `server/discover`) and `initialize` clients (2025-03-26 to 2025-11-25) both work.
 - **Tools**: `list_computers`, `whoami` and `set_name` (from the account, answered by the Cloudflare Worker), and `list_bots`,
-  `message_bot`, `check_inbox` and the deprecated `read_replies`, answered by the host (`list_bots` narrows by `query`
+  `send_message`, `check_inbox` and the deprecated `read_replies`, answered by the host (`list_bots` narrows by `query`
   and `kind`: `codync`, `claude-code`, `codex`, `terminal`, `other`). With several computers online, a listing asks
   each; a message needs `computer` then (also an answer, `replyTo`: it starts on the host that holds the letter).
-  `message_bot` returns at once; the bot's reply becomes a letter in the assistant's mailbox on that computer, read with
+  `send_message` returns at once; the bot's reply becomes a letter in the assistant's mailbox on that computer, read with
   `check_inbox` ([mailboxes](#mailboxes)), since nothing can wake a hosted assistant. `set_name` changes its address,
   only when the user asks (the same rename as the apps').
 - **Worker tools**: the thread, routine and workflow tools of [MCP access](mcp-access.md) (`thread_launch`,
@@ -37,7 +37,7 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
   at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Cloudflare Worker turns into "update
   Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)
   ask every online computer when none is named; the rest need `computer`.
-- **Tasks**: a client that declares the MCP Tasks extension on a call gets a task for a queued `message_bot` (it
+- **Tasks**: a client that declares the MCP Tasks extension on a call gets a task for a queued `send_message` (it
   completes with the reply letter) and for the worker tools that start work. It follows the task with `tasks/get`, or
   with `subscriptions/listen`, which streams `notifications/tasks` over SSE while the account's relay Durable Object
   stays hibernatable, fed by `assistant.task` frames the host pushes when tasks change. Others keep `check_inbox`:
@@ -47,10 +47,10 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
   which app it is is refused) and the reply becomes a letter in that app's mailbox here (at most 16 requests running
   per app, kept in memory only while they run). Which bots an app reaches and how far is its `cloud:` rows in the
   [access rules](codync-network.md#access-rules): a bot at `deny` (**Reachable by cloud assistants** off is
-  `cloud:* → <bot> deny`) is left out of `list_bots` and refused by `message_bot`, `read` lists it and refuses the
+  `cloud:* → <bot> deny`) is left out of `list_bots` and refused by `send_message`, `read` lists it and refuses the
   message, and `ask`, `auto` or `allow` runs the bot's turn under that ceiling. Sessions on this computer have their own
   `session:` rows. `list_bots` also lists the bots the user's other
-  computers in this one's network offer (`reviewer@laptop`), and `message_bot` sends those a letter from
+  computers in this one's network offer (`reviewer@laptop`), and `send_message` sends those a letter from
   `cloud-assistant@<this computer>` (`Node::set_senders`: it may send but isn't offered, so nothing elsewhere can
   ask it). The letter carries `meta.cloud` (the app's client id and address), and that computer holds it to the stricter of
   its `cloud:` rows and its row for this computer (`remote::take`); the outcome comes back as a letter in the same mailbox, and a refusal ends
@@ -98,7 +98,7 @@ for being unseen.
   `cloud:<clientId>`, `Network::claim`) unless a bot or session here already has it: a bare name then means that one
   (bots, then sessions, then cloud assistants, all here, before a bot of that name on another computer, which
   `name@computer` reaches), and `x@cloud` still the assistant.
-- **Who writes**: this computer's bots with `send_message` and external sessions with `message_bot` to `chatgpt@cloud` (or the bare name when
+- **Who writes**: this computer's bots and external sessions, with `send_message` to `bot:chatgpt@cloud` (or the bare name when
   nothing else here has it); `list_bots` lists the assistants as `kind: cloud` rows ("reads its mail when the user
   next talks to it"). Writing is always allowed, whatever the Cloud assistants switch says: not a setting
   (`chat/team/cloud_mail.rs`); the sender is told the letter goes through Codync's cloud to the assistant when it

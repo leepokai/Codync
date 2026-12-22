@@ -51,8 +51,8 @@ call's `accessLimit` (which can narrow it but never widen it).
 | Auto | the same | in the agent's own auto mode inside the OS sandbox; anything it asks for is a card (ceiling Auto). Where the sandbox can't hold it, at Ask; outside the sandbox on a bot whose user turned isolation off |
 | Allow | the same, plus pick the agent's mode and model options, run routines and workflows | in its bot's mode, or the mode the call picks, with no ceiling |
 
-The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
-`message_bot` needs `ask` or more and runs the bot's turn under the row as a ceiling. With a token they are the app's:
+The same rows govern the messaging tools (`list_bots`, `send_message`, `check_inbox`): `read` lists and reads,
+`send_message` needs `ask` or more and runs the bot's turn under the row as a ceiling. With a token they are the app's:
 its row and its bots, never the session's: an app given some bots lists and writes to no other computer, session
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
@@ -119,7 +119,7 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 (stdio), `cloud/src/routes/assistant-tasks.ts` (cloud).
 
 - **Only on a request that declares it** (`_meta["io.modelcontextprotocol/clientCapabilities"].extensions`). Such a
-  `thread_launch`, `thread_send` (on a thread that will run), `routine_run`, `workflow_run`, or a cloud `message_bot`
+  `thread_launch`, `thread_send` (on a thread that will run), `routine_run`, `workflow_run`, or a cloud `send_message`
   that was queued, answers a `CreateTaskResult` (`resultType: "task"`). Every other call, and every call from a client
   that doesn't declare it, answers exactly as before (`thread_wait` and `check_inbox` stay the way to follow work). The
   task methods and a listen without the declaration get `-32021`.

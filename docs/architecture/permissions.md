@@ -255,8 +255,8 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
 | A bot's chat on this computer | `send_message` to `bot:<id>` to another bot | the recipient's own mode | a Bypass recipient asks nothing |
 | A thread the user opened | `send_message` to `bot:<id>` to another bot | the recipient's own mode | the answer comes back to that thread, not its bot's chat |
 | An app's thread (Allow on its own bot) | `send_message` to `bot:<id>` to a bot the app has at Ask | Ask | the app's rule for the bot asked decides; the answer comes back at Ask |
-| A session at Auto | `message_bot` to a bot | Auto | the recipient's requests are cards |
-| Another computer under an `ask` rule | a request to a bot | Ask | it can't call `message_bot` from there |
+| A session at Auto | `send_message` to a bot | Auto | the recipient's requests are cards |
+| Another computer under an `ask` rule | a request to a bot | Ask | it can't call `send_message` from there |
 
 ## Recipient checks
 

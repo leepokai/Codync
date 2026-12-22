@@ -53,7 +53,7 @@ Example: app X is at Allow on bot A. Its thread runs in Bypass and asks nothing.
 | Source → where it enters | Policy (Sandboxed) | Off |
 |---|---|---|
 | An app (Ask, Auto or Allow) → `thread_launch` | the outside profile: the thread's folder and its `.git` writable, plus the user's folders; a token scoped to the thread | refused (`sandbox_off`); Read still works |
-| An app → `message_bot` | the whole two-bot conversation (`groupchat-*`, its own process) runs the outside profile | refused |
+| An app → `send_message` | the whole two-bot conversation (`groupchat-*`, its own process) runs the outside profile | refused |
 | An app, even at Allow → `thread_send` to a thread of this computer | that thread has no sandbox | refused, until [trust domains](trust-domains.md#the-one-rule) deliver it under the app's level ([open](trust-domains.md#open-decisions) for Auto) |
 | A session without a token | as an app | refused |
 | A cloud assistant (a thread or a letter) | as an app | refused |
@@ -68,11 +68,11 @@ Cases:
   with its reason and the bot takes no outside work. The caller gets the reason ("bot A's agent (Hermes) can't run in
   the sandbox"). A fallback chain skips such an agent for an outside turn. Cursor and custom-command agents are
   unverified, not gaps: allowed, listed under "partial". This would replace #1036's "Auto falls back to Ask", which stays for now ([decided 13](codync-sandbox.md#decided)).
-- **A turn from `message_bot`**: the conversation has its own actor, process and session, so it can run sandboxed
+- **A turn from `send_message`**: the conversation has its own actor, process and session, so it can run sandboxed
   while the bot's own chat doesn't. `Profile::of_in` knows only threads today and needs the conversation case.
   Because the domain decides, a ceiling that moves from Ask to Allow mid-conversation needs no restart. Your own
   words in that conversation run in the sandbox too, as every turn there runs under its ceiling today. The
-  conversation's token needs a new grant: answer this peer (`message_bot` `replyTo`), `add_task` to its own box at
+  conversation's token needs a new grant: answer this peer (`send_message` `replyTo`), `add_task` to its own box at
   Allow, nothing else (to design).
 - **This computer's chats and threads**: untouched under "outside only". Plan threads are always read only.
 
@@ -296,7 +296,7 @@ Not isolated, each open (D12, D21, D22):
 
 ## What the MCP API says
 
-Proposed: every call that starts or reaches a turn (`thread_launch`, `thread_send`, `message_bot`) returns
+Proposed: every call that starts or reaches a turn (`thread_launch`, `thread_send`, `send_message`) returns
 `sandbox: {state: "full" | "partial" | "notIsolated" | "unsupported", reason?}` (a bot set to Off refuses the call) and the `level` the call acts at. Not the
 writable or hidden paths: the list is itself information an outside caller doesn't need. `bot_list` carries the same
 `sandbox` per bot, so a caller can check before it asks. The tool descriptions say outside work runs sandboxed. A call

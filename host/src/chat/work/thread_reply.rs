@@ -1,4 +1,4 @@
-//! A thread asks another bot (`message_bot`, which a thread calls as its bot: `tools::acting_as`): the answer comes back
+//! A thread asks another bot (`send_message`, which a thread calls as its bot: `tools::acting_as`): the answer comes back
 //! to that thread, never to the bot's chat. While a request it sent is open its task waits for the answer as for
 //! `ask_chat` (`ask_chat::waits`), so its result isn't posted before it; a routine's time limit still counts, from the
 //! run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own, held to
@@ -23,11 +23,11 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// Said with another bot's or thread's answer in the thread.
-const REPLIED: &str = "This is the answer to a message you sent from here (message_bot, or tell_thread to another \
-    thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
+const REPLIED: &str = "This is the answer to a message you sent from here (send_message to a bot or \
+    another thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
 
 /// Told to a thread whose agent can't work as carefully as another bot's answer needs.
-const CANT_HOLD: &str = "An answer to the request you sent with message_bot came, but your agent has no mode careful \
+const CANT_HOLD: &str = "An answer to the request you sent with send_message came, but your agent has no mode careful \
     enough to read it here. Go on without it, and say in your last message that you couldn't read it.";
 
 /// The thread a request was asked from, as the request's message keeps it (`data.fromThread`).

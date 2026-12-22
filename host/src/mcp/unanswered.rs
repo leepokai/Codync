@@ -62,13 +62,10 @@ fn check(server: Server, name: &str, bot: &str) -> &'static str {
         (Server::Chat, "add_task" | "steer_task" | "open_plan" | "save_plan" | "propose_start_work") => {
             "work_status shows your tasks: check it before calling again."
         }
+        // A clientRequestId makes a thread's message safe to repeat; thread_list shows a status, not the words sent.
         (Server::Network, "send_message") => {
-            "read_replies lists your requests still running: check it before sending again."
-        }
-        // thread_list shows a thread's status, not the words sent to it.
-        (Server::Network, "thread_send") => {
-            "Calling it again with the same clientRequestId never does it twice; without one, check thread_read with \
-             view steps, and don't send it again unless you know it didn't arrive."
+            "read_replies lists your requests still running: check it before sending again. To a thread, calling it \
+             again with the same clientRequestId never sends it twice."
         }
         (Server::Network, "thread_launch" | "routine_run" | "workflow_run") => {
             "Calling it again with the same clientRequestId never does it twice; without one, check thread_list, \
@@ -116,8 +113,8 @@ mod tests {
     fn a_choice_or_a_thread_message_is_never_called_safe_to_repeat() {
         let decision = text(Server::Chat, "request_decision", "b1", "timed out");
         assert!(decision.contains("Don't ask again") && !decision.contains("safe"), "{decision}");
-        let sent = text(Server::Network, "thread_send", "b1", "timed out");
-        assert!(sent.contains("thread_read") && !sent.contains("thread_list"), "{sent}");
+        let sent = text(Server::Network, "send_message", "s1", "timed out");
+        assert!(sent.contains("read_replies") && sent.contains("clientRequestId"), "{sent}");
     }
 
     #[test]

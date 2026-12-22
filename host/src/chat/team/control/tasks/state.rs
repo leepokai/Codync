@@ -115,7 +115,7 @@ fn thread(hub: &Hub, p: &Principal, bot: &str, task: &str) -> Result<State> {
     let result = (status == Status::Completed).then(|| {
         let body = json!({"thread": {"botId": cfg.id, "taskId": task}, "title": target.title, "status": target.status,
             "result": target.result.as_deref().map(clip), "startedAt": target.started_at, "endedAt": target.ended_at,
-            "next": "thread_read reads its steps; thread_send writes to it again."});
+            "next": "thread_read reads its steps; send_message to thread:<taskId> with intent resume has it work again."});
         tool_result(&body, target.status == work::Status::Failed)
     });
     Ok(State {
@@ -217,7 +217,7 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
     let outcome = kept.cloned().or_else(|| running().is_none().then(reply).flatten());
     let Some(outcome) = outcome else {
         if let Some(r) = running() {
-            let message = if r["status"] == "queued" { "Queued for the bot." } else { "The bot is working on it." };
+            let message = if r["status"] == "queued" { "Queued." } else { "It is being answered." };
             return State {
                 status: Status::Working,
                 message: Some(message.to_owned()),
@@ -229,7 +229,7 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
             };
         }
         // Read with check_inbox before the task was, or lost with the request when Codync restarted.
-        let body = json!({"note": "No reply is waiting here: it was read with check_inbox already, or Codync restarted while the bot worked on it."});
+        let body = json!({"note": "No reply is waiting here: it was read with check_inbox already, or Codync restarted while it was being answered."});
         return State {
             status: Status::Completed,
             message: Some("No reply here.".to_owned()),
@@ -241,10 +241,10 @@ fn letter(hub: &Hub, kept: Option<&Outcome>, request: &str, asker: &str, mailbox
         };
     };
     let (status, message) = match outcome.status {
-        RequestStatus::Failed => (Status::Completed, "The bot couldn't do it: the result says why."),
+        RequestStatus::Failed => (Status::Completed, "It couldn't be done: the result says why."),
         RequestStatus::Cancelled => (Status::Cancelled, "The request was stopped."),
         RequestStatus::Completed | RequestStatus::Queued | RequestStatus::Sent => {
-            (Status::Completed, "The bot replied.")
+            (Status::Completed, "The reply came.")
         }
     };
     let body = json!({"requestId": request, "from": outcome.from, "status": outcome.status,

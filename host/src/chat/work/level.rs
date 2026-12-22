@@ -101,7 +101,7 @@ fn sender(data: &Value) -> Option<Sender> {
     data["mcp"]["from"].as_str().or_else(|| data[super::peer::FROM]["app"]["from"].as_str()).and_then(Sender::parse)
 }
 
-/// Whether `data` is an outside app's `thread_send` into a thread from another domain (so it must never cancel a
+/// Whether `data` is an outside app's own message into a thread from another domain (so it must never cancel a
 /// running turn that doesn't support `_session/steering`).
 pub fn is_cross_domain_mcp(by: Option<&StartedBy>, data: &Value) -> bool {
     data["mcp"].is_object() && (by.is_none() || sender(data) != by.and_then(StartedBy::sender))

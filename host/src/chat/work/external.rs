@@ -59,6 +59,15 @@ impl StartedBy {
     }
 }
 
+/// A message an app sent into its own thread, whose answer is what the thread ends with
+/// (`team::assistant::thread_answered`): kept on the task, so it outlives a host restart.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct Asked {
+    pub request: String,
+    /// The mailbox its answer goes to.
+    pub mailbox: String,
+}
+
 /// How long an app's `clientRequestId` answers for what it made: a retry within it gets that back.
 pub const KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
@@ -133,8 +142,10 @@ pub fn launch(hub: &Arc<Hub>, bot: &str, text: &str, setup: Setup, by: &StartedB
     super::sources::add_thread_by(hub, bot, text, &[], setup, Some(by))
 }
 
-/// App `by` writes `text` to the thread of `bot`'s task `id` (`nonce`: a message sent twice is one); `check` sees the
-/// task under the box's lock first, so nothing changes it between the check and the message.
+/// App `by` writes `text` to the thread of `bot`'s task `id`, which it started (`nonce`: a message sent twice is one;
+/// `asked`: the request its answer goes to); `check` sees the task under the box's lock first, so nothing changes it
+/// between the check and the message.
+#[expect(clippy::too_many_arguments, reason = "one message, each part from another place")]
 pub fn message(
     hub: &Arc<Hub>,
     bot: &str,
@@ -142,10 +153,11 @@ pub fn message(
     text: &str,
     nonce: &str,
     by: &StartedBy,
+    asked: Option<&Asked>,
     check: impl Fn(&Target) -> Result<()>,
 ) -> Result<Value> {
     let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, task));
-    super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App(by), looked)
+    super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App { by, asked }, looked)
 }
 
 /// The bot `id`'s box rows an app may be shown: the bot's `work` rows (live, and ended in the last day).

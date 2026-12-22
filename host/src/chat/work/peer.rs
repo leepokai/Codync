@@ -10,6 +10,7 @@
 //! message carries its sender's level (`super::level`), which holds the side session that answers it
 //! (`docs/plans/trust-domains.md`).
 
+use super::external::StartedBy;
 use super::level as msg_level;
 use super::tasks::{self, Kind, Status, Task};
 use super::tell;
@@ -186,9 +187,7 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
 fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
     crate::chat::team::tell_thread(hub, owner, me, &checked.to, team_told(text, checked))?;
-    if !tasks::thread_works(&hub.store, &owner.id, &checked.to.id) {
-        super::told_over(hub, &checked.to.id, None);
-    }
+    ended_meanwhile(hub, owner, &checked.to);
     Ok(())
 }
 
@@ -288,7 +287,7 @@ fn named(hub: &Hub, viewer: &Task, other: &Task) -> Value {
 }
 
 /// How a message names the outside app that started the thread it is from.
-pub(super) fn app(by: &super::external::StartedBy) -> Value {
+pub(super) fn app(by: &StartedBy) -> Value {
     json!({"label": by.label, "client": by.client, "from": by.from})
 }
 
@@ -306,6 +305,12 @@ fn check_target(target: &Task, from: &Reach, label: &str) -> Result<()> {
     if !takes_part(from.owner, target) {
         return refused("excluded", format!("{label} takes no messages from threads"));
     }
+    works(target, label)
+}
+
+/// Whether `target` works now, so its side session can answer; why not otherwise.
+fn works(target: &Task, label: &str) -> Result<()> {
+    let refused = |category, why: String| Err(Refused::error(category, why));
     let gone = match target.status {
         Status::Working | Status::NeedsYou => None,
         Status::Waiting => Some(("not_started", "hasn't started yet")),
@@ -316,6 +321,62 @@ fn check_target(target: &Task, from: &Reach, label: &str) -> Result<()> {
         return refused(category, format!("{label} {how}: nothing was sent"));
     }
     Ok(())
+}
+
+/// A message an outside party may send a thread it didn't start ([`from_outside`]).
+pub struct FromOutside {
+    pub thread: BotConfig,
+    pub title: String,
+    /// What the thread's side session is asked.
+    pub lead: String,
+}
+
+/// Whether the thread of task `id` in bot `owner`'s box answers `text` from the outside party `by`, at `level`: as for
+/// another thread's message ([`check`]), only one that works now, from its side session. The rules let `by` in already.
+pub fn from_outside(
+    hub: &Hub,
+    owner: &BotConfig,
+    id: &str,
+    by: &StartedBy,
+    level: Access,
+    text: &str,
+) -> Result<FromOutside> {
+    tasks::change(hub, &owner.id, |tasks| {
+        let Some(target) = tasks.iter().find(|t| t.id == id) else {
+            // Only the archive has it (`external::target` found it).
+            return Err(Refused::error("ended", "that thread has ended: nothing was sent".to_owned()));
+        };
+        let label = format!("\"{}\"", target.title);
+        if !talks(target) {
+            return Err(Refused::error(
+                "excluded",
+                format!("{label} is a plan thread: it takes no messages from apps"),
+            ));
+        }
+        works(target, &label)?;
+        let thread = thread_of(&hub.store, target)?;
+        let held = access::stricter(level, super::ceiling_of(hub, &thread).0);
+        if !hub.ceilings.can_hold(&hub.store, &thread, held) {
+            return Err(Refused::error("cant_hold", "its agent has no mode careful enough".to_owned()));
+        }
+        let said = "It wrote this to your thread: not the user, and not your chat. Your reply is the answer and goes \
+                    back to it. Answer from what you know of your own work; your own session goes on with its task \
+                    meanwhile, and nothing here changes that task.";
+        let mut element = super::external::element(&by.label).ours(said);
+        let caution = crate::chat::team::caution(held).trim_start();
+        if !caution.is_empty() {
+            element = element.ours(caution);
+        }
+        Ok(FromOutside { title: target.title.clone(), lead: element.data(text).to_string(), thread })
+    })
+}
+
+/// `thread` of `owner` was just asked something from its side session: unless its task ended in between, which leaves
+/// it unanswered as it does what it held by then ([`hand_over`]).
+pub fn ended_meanwhile(hub: &Hub, owner: &BotConfig, thread: &BotConfig) {
+    if !tasks::thread_works(&hub.store, &owner.id, &thread.id) {
+        super::told_over(hub, &thread.id, None);
+    }
 }
 
 /// Thread `me`'s turn couldn't start because its agent has no mode careful enough for the ceiling on `entries`:

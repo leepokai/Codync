@@ -820,7 +820,7 @@ async fn a_change_of_account_drops_the_assistants_running_requests_and_mail() {
 
 /// An agent that isn't a Codync bot writes to the bots, sessions and assistants `list_bots` lists, and to no one else.
 #[tokio::test]
-async fn an_outside_agent_writes_only_to_what_list_bots_lists() {
+async fn an_outside_agent_writes_only_to_what_it_can_list() {
     use codync_network::AgentKind::ClaudeCode;
     let f = Fixture::new();
     let hub = &f.hub;
@@ -832,7 +832,13 @@ async fn an_outside_agent_writes_only_to_what_list_bots_lists() {
         assert_eq!(call(hub, "user_1", SEND, &args).await["ok"], false, "{to}");
         assert!(local_call(hub, &claude, None, SEND, &args, Shape::Result).await.is_err(), "{to}");
     }
-    refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes only to \"bot:<id>\"");
+    refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes to \"bot:<id>\"");
+    // What only a thread takes is refused for a bot, never ignored.
+    for more in ["now", "intent", "clientRequestId", "accessLimit"] {
+        let mut args = json!({"to": "bot:b", "text": "hi"});
+        args[more] = if more == "now" { true.into() } else { json!(if more == "intent" { "resume" } else { "ask" }) };
+        refused(&call(hub, "user_1", SEND, &args).await, "only for a thread");
+    }
     assert_eq!(f.finals("b"), [""; 0]);
     f.shutdown().await;
 }
@@ -847,15 +853,74 @@ async fn a_caller_from_before_the_rename_still_gets_its_message_through() {
     set_enabled(hub, true).unwrap();
     allow(hub, "cloud:*").await;
     let old = json!({"botId": "b", "message": "review this"});
-    let sent = call(hub, "user_1", MESSAGE_BOT, &old).await;
+    let sent = call(hub, "user_1", "message_bot", &old).await;
     let request = sent["result"]["requestId"].as_str().unwrap().to_owned();
     f.until(|| reply(hub, &gpt_box(), &request).is_some()).await;
     assert_eq!(reply(hub, &gpt_box(), &request).unwrap().body, "reply: review this");
     let claude = session(ClaudeCode, "s1");
     allow(hub, "session:*").await;
-    let sent = local_call(hub, &claude, None, MESSAGE_BOT, &old, Shape::Task).await.unwrap();
+    let sent = local_call(hub, &claude, None, "message_bot", &old, Shape::Task).await.unwrap();
     assert_eq!(sent["resultType"], "task", "a client that takes tasks still gets one: {sent}");
     // It is listed nowhere.
-    assert!(!tools().to_string().contains(MESSAGE_BOT));
+    let listed = tools().to_string();
+    assert!(!listed.contains("message_bot") && !listed.contains("thread_send"));
+    f.shutdown().await;
+}
+
+/// A thread this session started answers each of its messages when it ends; one another session started answers from
+/// its side session, as a task for a client that takes them.
+#[tokio::test]
+async fn a_threads_answers_come_back_as_a_bots_do() {
+    use codync_network::AgentKind::ClaudeCode;
+    let f = Fixture::new();
+    let hub = &f.hub;
+    allow(hub, "session:*").await;
+    let claude = session(ClaudeCode, "s1");
+    let me = local_call(hub, &claude, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    let mine = format!("session:{}", me["address"].as_str().unwrap());
+    let bot = hub.store.bot("a").unwrap().unwrap().config;
+    let task = |id: &str, from: &str| {
+        let thread = BotConfig { id: format!("thread-{id}"), thread_of: Some("a".into()), ..bot.clone() };
+        hub.store.save_bot(&thread).unwrap();
+        json!({"id": id, "title": id, "brief": "x", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
+            "thread": thread.id, "source": {"kind": "user"},
+            "startedBy": {"client": "local", "label": "Claude", "level": "allow", "from": from}})
+    };
+    let tasks = [task("mine", &mine), task("theirs", "session:other")];
+    hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+    let _busy = (hub.attach_bot_for_test("thread-mine"), hub.attach_bot_for_test("thread-theirs"));
+    let send = async |to: &str, shape| {
+        local_call(hub, &claude, None, SEND, &json!({"to": format!("thread:{to}"), "text": "look"}), shape)
+            .await
+            .unwrap()
+    };
+
+    let first = send("mine", Shape::Result).await;
+    let second = send("mine", Shape::Result).await;
+    assert!(first["entryId"].is_string() && first["requestId"] != second["requestId"], "{first} {second}");
+    crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
+    let key = crate::network::sessions::session_key(ClaudeCode, "s1");
+    let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap()).expect("a letter");
+    assert_eq!(
+        (letter(&second).status, letter(&second).from.as_str()),
+        (Some(RequestStatus::Cancelled), "thread:mine")
+    );
+    assert!(letter(&second).body.contains("was stopped"));
+    assert!(letter(&first).body.contains(second["requestId"].as_str().unwrap()), "it leads to the newest one's");
+    assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
+
+    let task = send("theirs", Shape::Task).await;
+    assert_eq!(task["resultType"], "task", "{task}");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let done = loop {
+        let args = json!({"taskId": task["taskId"]});
+        let now = local_call(hub, &claude, None, "tasks_get", &args, Shape::Result).await.unwrap();
+        if now["status"] == "completed" {
+            break now;
+        }
+        assert!(std::time::Instant::now() < deadline, "{now}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    };
+    assert!(done["result"].to_string().contains("look"), "{done}");
     f.shutdown().await;
 }

@@ -1,9 +1,11 @@
 //! Display copies of real deliveries. Store notices so unread prompt history never replays them.
+use super::external::{Asked, StartedBy};
+use super::tasks::Status;
 use super::{Report, Task, level, thread_reply};
 use crate::{
-    chat::team::conversation,
+    chat::team::{RequestStatus, conversation},
     hub::Hub,
-    store::{BotConfig, EntryKind, Lane},
+    store::{BotConfig, Entry, EntryKind, Lane},
 };
 use anyhow::Result;
 use codync_network::Access;
@@ -60,6 +62,60 @@ pub(super) fn reported(hub: &Hub, group: &str, task: &Task, report: &Report) -> 
         mirror(hub, group, thread, &source, "report", words, report.access())?;
     }
     Ok(())
+}
+
+/// The conversation of app `by` and the thread `thread` it started, which `task` opened, with a capsule in the thread
+/// that leads to it and follows the task. The thread is its side itself, as one its bot handed out is.
+fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task) -> Result<BotConfig> {
+    let talk = conversation::with_app(hub, thread, by, &task.id)?;
+    if task.capsule.is_none() {
+        let link = conversation::Link {
+            conversation: &talk.id,
+            name: &by.label,
+            incoming: true,
+            lead: None,
+            app: Some(&by.label),
+            text: &task.title,
+        };
+        task.capsule = conversation::link(hub, &thread.id, hub.store.max_turn(&thread.id), &link);
+        if let Some(row) = &task.capsule {
+            conversation::mark(hub, row, RequestStatus::Sent, |_| false);
+        }
+    }
+    Ok(talk)
+}
+
+/// App `by`'s message `entry` in the thread `thread` it started (`kind`: what started it, or more) is one of their
+/// conversation. A display copy: the thread has the words, so one that can't be kept is only logged.
+pub(super) fn app_wrote(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &mut Task, kind: &str, entry: &Entry) {
+    let text = entry.data["text"].as_str().unwrap_or_default();
+    let kept = with_app(hub, thread, by, task).and_then(|talk| {
+        let author = talk.conversation.as_ref().and_then(|c| c.peer.as_ref()).map_or("", |peer| &peer.id);
+        mirror(hub, &talk.id, author, &entry.id, kind, text, by.level.ceiling())
+    });
+    if let Err(error) = kept {
+        tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't record an app's words to its thread");
+    }
+}
+
+/// `task`, a thread of `bot`'s an app started, ended: what it came to is its answer in their conversation, and to each
+/// message the app sent into it since its last end (`asked`).
+pub(super) fn app_answered(hub: &Hub, bot: &str, task: &Task, asked: &[Asked]) {
+    let result = task.result.as_deref().unwrap_or_default();
+    let (status, words) = match task.status {
+        Status::Done => (RequestStatus::Completed, result),
+        Status::Failed => (RequestStatus::Failed, result),
+        _ => (RequestStatus::Cancelled, "The thread was stopped before it finished. Partial work may have happened."),
+    };
+    crate::chat::team::assistant::thread_answered(hub, asked, &task.id, status, words);
+    let thread = task.thread.as_deref().and_then(|id| hub.store.bot(id).ok().flatten()).map(|row| row.config);
+    let (Some(thread), Some(by)) = (thread, task.started_by.as_ref()) else { return };
+    let source = format!("{}:{}", task.id, task.ended_at.unwrap_or(task.created_at));
+    let kept = conversation::with_app(hub, &thread, by, &task.id)
+        .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, "report", words, by.level.ceiling()));
+    if let Err(error) = kept {
+        tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't record how an app's thread ended");
+    }
 }
 
 #[cfg(test)]

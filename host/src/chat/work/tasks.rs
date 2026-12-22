@@ -476,6 +476,9 @@ pub(super) struct Task {
     /// the app was given, and its words are the app's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_by: Option<super::external::StartedBy>,
+    /// What that app sent into it since its last end, each answered with what it ends with ([`change`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<super::external::Asked>,
     /// The pull request its thread is tied to, as last looked up (`pull`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pull: Option<super::pull::Pull>,
@@ -503,7 +506,7 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// Its capsule in the bot's chat (`dispatch::begin`), which follows its status ([`change`]).
+    /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its status ([`change`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub capsule: Option<String>,
 }
@@ -611,6 +614,7 @@ impl Task {
             start_card: None,
             chat: TaskChat::Own,
             capsule: None,
+            asked: Vec::new(),
         }
     }
 
@@ -713,8 +717,11 @@ pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<
     let mut tasks = load(&hub.store, bot);
     let before: HashMap<String, Status> = tasks.iter().map(|t| (t.id.clone(), t.status)).collect();
     let out = change(&mut tasks)?;
-    let mut moved = Vec::new();
+    let (mut moved, mut over) = (Vec::new(), Vec::new());
     for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
+        if task.status.ended() && task.started_by.is_some() {
+            over.push((task.clone(), std::mem::take(&mut task.asked)));
+        }
         let Some(capsule) = task.capsule.clone() else { continue };
         // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
         if task.status == Status::Waiting {
@@ -731,6 +738,9 @@ pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<
             Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
         };
         crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
+    }
+    for (task, asked) in over {
+        super::exchange::app_answered(hub, bot, &task, &asked);
     }
     Ok(out)
 }

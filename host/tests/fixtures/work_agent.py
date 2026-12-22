@@ -666,6 +666,9 @@ def answer(text, session):
         return elsewhere("Routine", text)
     if has(text, "bot_request"):
         return elsewhere("Request", text)
+    if has(text, "outside_app"):
+        # A side session answering an app that wrote to its thread.
+        return "reply: " + words_of(text)[-1]
     command = re.search(r"^(ADD|STEER|TELL|STATUS|MESSAGE|RECALL)\b ?(.*)$", text, re.M)
     if not command:
         # An agent on its own hears the user's words alone, `PAUSE:<name>` in them too.

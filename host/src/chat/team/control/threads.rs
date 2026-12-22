@@ -5,7 +5,6 @@
 use super::access::{ACT_DIRECTLY, Code, Level, Refusal, Scope, within};
 use super::clients::Principal;
 use super::{Caller, calls, denied, invalid, text};
-use crate::agent::bot::Cmd;
 use crate::chat::work::{self, external, external::StartedBy, external::Target};
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry};
@@ -16,9 +15,11 @@ use std::sync::Arc;
 pub(super) mod follow;
 mod launch;
 mod list;
+mod send;
 pub use follow::wait;
 pub use launch::launch;
 pub use list::list;
+pub use send::send;
 
 /// Threads one app may have going at once (waiting or working), on the whole computer.
 pub const MAX_LIVE: usize = 8;
@@ -62,6 +63,21 @@ pub(super) fn resolve(hub: &Hub, p: &Principal, args: &Value) -> Result<(BotConf
         return Err(not_found());
     }
     Ok((cfg, task.to_owned(), target))
+}
+
+/// The thread of task `task` on whichever bot it is, if the caller sees it. A task's id is a random UUID, so it alone
+/// names one thread of this computer; were two ever alike, neither is guessed.
+fn by_task(hub: &Hub, p: &Principal, task: &str) -> Result<(BotConfig, Target)> {
+    let boxes = hub.store.bots()?.into_iter().filter(|r| !r.deleted).map(|r| r.config);
+    let mut found = boxes.filter(|cfg| !cfg.is_thread() && !cfg.is_group()).filter_map(|cfg| {
+        let target = external::target(hub, &cfg.id, task)?;
+        sees(p, &cfg, target.started_by.as_ref().map(|by| by.client.as_str())).then_some((cfg, target))
+    });
+    match (found.next(), found.next()) {
+        (Some(one), None) => Ok(one),
+        (None, _) => Err(not_found()),
+        (Some(_), Some(_)) => Err(invalid("several threads have that taskId: nothing was sent")),
+    }
 }
 
 /// [`resolve`], for a call that acts on the thread: its level must be within the caller's there.
@@ -111,106 +127,15 @@ fn room(hub: &Hub, client: &str) -> Result<()> {
 /// The call's `message`, within [`MAX_MESSAGE`].
 fn message(args: &Value) -> Result<String> {
     let message = text(args, "message")?;
-    if message.len() > MAX_MESSAGE {
-        return Err(invalid(format!("a message of at most {MAX_MESSAGE} bytes")));
-    }
+    fits(message)?;
     Ok(message.to_owned())
 }
 
-pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
-    let (cfg, task, target) = resolve(hub, me.principal, args)?;
-    let ceiling = level_on(hub, me, &cfg, &target);
-    if !ceiling.sends() {
-        work::level::record_cross_domain(
-            hub,
-            Some(&by(me, Some(&cfg), ceiling)),
-            target.started_by.as_ref(),
-            "thread_send",
-            ceiling,
-            "refused",
-        );
-        return Err(denied(format!(
-            "thread_send changes things, and this app may only read or is denied on that thread of {}. {ACT_DIRECTLY}",
-            cfg.name
-        )));
+fn fits(message: &str) -> Result<()> {
+    if message.len() > MAX_MESSAGE {
+        return Err(invalid(format!("a message of at most {MAX_MESSAGE} bytes")));
     }
-    let message = message(args)?;
-    let steer = match args["mode"].as_str() {
-        None | Some("queue" | "auto") => false,
-        Some("steer") => true,
-        Some(_) => return Err(invalid("mode: queue or steer")),
-    };
-    // A retry with the same `clientRequestId` is the same message (the thread's own nonce), never a second one.
-    let key = args["clientRequestId"].as_str().filter(|k| !k.is_empty());
-    if key.is_some_and(|k| k.len() > 200) {
-        return Err(invalid("clientRequestId is at most 200 characters"));
-    }
-    let nonce = key.map(|k| calls::request_key(me.principal, "thread_send", k)).unwrap_or_default();
-    let key = key.map(str::to_owned);
-    let (hub2, p, started) = (hub.clone(), me.principal.clone(), by(me, Some(&cfg), ceiling));
-    let bot = cfg.id.clone();
-    let (mut out, replayed) = tokio::task::spawn_blocking(move || -> Result<(Value, bool)> {
-        let _g = calls::gate();
-        // Kept apart from the thread too, so a retry finds it after the task was tried again on a new thread.
-        if let Some(made) = key.as_deref().and_then(|k| calls::kept(&hub2.store, &p, "thread_send", k)) {
-            return Ok((made, true));
-        }
-        // Under the box's lock: delivered at `min(ceiling, thread's mode)`, checking `cant_hold` before writing and
-        // counting a reopened thread of this app's toward its live cap.
-        let sent = external::message(&hub2, &bot, &task, &message, &nonce, &started, |t| {
-            if let Some(thread_id) = t.thread.as_deref()
-                && let Some(thread_cfg) = work::archive::thread(&hub2.store, &bot, thread_id)
-                && !hub2.ceilings.can_hold(&hub2.store, &thread_cfg, ceiling.ceiling())
-            {
-                work::level::record_cross_domain(
-                    &hub2,
-                    Some(&started),
-                    t.started_by.as_ref(),
-                    "thread_send",
-                    ceiling,
-                    "cant_hold",
-                );
-                return Err(Refusal::err(
-                    Code::CapabilityDenied,
-                    format!(
-                        "that thread's agent has no mode careful enough to handle a message at {} (cant_hold). {ACT_DIRECTLY}",
-                        ceiling.word()
-                    ),
-                ));
-            }
-            if t.status.ended() && t.started_by.as_ref().is_some_and(|b| b.client == started.client) {
-                room(&hub2, &started.client)?;
-            }
-            Ok(())
-        })?;
-        // A message the thread holds already under its nonce is answered as it was.
-        let replayed = key.is_some() && sent["reopened"].is_null();
-        if !replayed {
-            work::level::record_cross_domain(
-                &hub2,
-                Some(&started),
-                target.started_by.as_ref(),
-                "thread_send",
-                ceiling,
-                "sent",
-            );
-        }
-        let out = json!({"entryId": sent["entry"]["id"], "queued": sent["queued"], "reopened": sent["reopened"]});
-        // Kept once, when made: a nonce's answer keeps the age of the message it found.
-        if let Some(k) = key.as_deref().filter(|_| !replayed) {
-            calls::keep(&hub2.store, &p, "thread_send", k, &out)?;
-        }
-        Ok((out, replayed))
-    })
-    .await??;
-    if steer && !replayed && out["queued"] == true {
-        let thread = external::target(hub, &cfg.id, args["taskId"].as_str().unwrap_or_default()).and_then(|t| t.thread);
-        if let (Some(thread), Some(entry)) = (thread, out["entryId"].as_str()) {
-            hub.send_cmd(&thread, Cmd::Steer { entry_id: entry.to_owned() })?;
-        }
-    }
-    out["replayed"] = replayed.into();
-    Ok(out)
+    Ok(())
 }
 
 /// What waits on the user in `thread`: its open approval and choice cards, as an app may read them.
@@ -274,7 +199,7 @@ pub fn read(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
 
 pub async fn steer(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value> {
     // ponytail: the level is checked just before the box's lock, not under it; a thread's setup changing in between
-    // only matters for a write (thread_send checks under the lock).
+    // only matters for a write (`send` checks under the lock).
     use work::Steer;
     const HOW: &str = "how: first, stop, retry or drop";
     // To the front at most: an app never makes other work give way (`now`) or replaces it.

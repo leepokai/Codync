@@ -108,7 +108,7 @@ export async function showAgentAs(page: Page, id: string, fields: Partial<Backen
 /** Until the window loads again, shows this computer's host as an older one, whose `hello` lacks `keys`: a sandbox runs
  * no older host. What the host itself does stays. */
 export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate((keys) => {
     type Host = { hello: Hello | null; changed(): void }
     const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined
@@ -152,7 +152,7 @@ export async function standIn(page: Page, on: boolean) {
 
 /** Answers the app's "Move this computer to your account?" prompt: Keep it there (`on`), or forgets that answer. */
 async function keepOut(page: Page, on: boolean) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate((on) => {
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     if (!app?.local) throw new Error('No app model with a local computer.')

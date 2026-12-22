@@ -83,8 +83,8 @@ test('a message sent while the bot works waits above the composer, then goes out
     await queued.filter({ hasText: 'never sent' }).getByRole('button', { name: 'Remove' }).click()
     await expect(queued).toHaveCount(0)
     await expect(transcript).not.toContainText('never sent')
-    const { entries } = await api<History>(page, 'history', { botId })
-    expect(entries.find((e) => e.data.text === 'never sent')).toBeUndefined()
+    // The row goes at once (`unqueue`), before the computer has taken the message back.
+    await expect.poll(async () => (await api<History>(page, 'history', { botId })).entries.find((e) => e.data.text === 'never sent')).toBeUndefined()
   } finally {
     if (botId) {
       await api(page, 'stop', { botId }).catch(() => {})

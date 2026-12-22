@@ -687,7 +687,7 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
     }))
 }
 
-fn query_prompt(text: &str) -> String {
+pub(crate) fn query_prompt(text: &str) -> String {
     Element::new(Tag::ThreadMessage)
         .data("Your coordinator asks about your finished work. Answer from the context here. Do not perform new work or contact the original thread. Your conclusion stays in conversation history only. If more work is necessary, tell the coordinator to resume it explicitly.")
         .data(text).to_string()

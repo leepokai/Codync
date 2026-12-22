@@ -4,7 +4,7 @@
 //! what came of it ([`rested`]).
 
 use super::ask::{self, End};
-use super::{Busy, Due, Left, Pages, Speaking, Turn, Why, go, opening, settle};
+use super::{Busy, Due, Left, Page, Pages, Speaking, Turn, Why, go, opening, settle};
 use crate::access::Level;
 use crate::agent::bot::{Cmd, NoticeStyle};
 use crate::analytics::{self, Event};
@@ -290,7 +290,8 @@ pub fn lost_session(hub: &Hub, turn: &mut GroupTurn, side: &str) -> Result<()> {
 /// on, its question is taken up and the answers it reads are heard, all in one write.
 pub fn started(hub: &Hub, turn: &mut GroupTurn, side: &str) {
     let page = turn.lane.chat.clone();
-    let Some(of) = turn.page.as_mut() else { return };
+    // Another agent that stands in takes the same turn on.
+    let Some(of) = turn.page.as_mut().filter(|of| !of.begun) else { return };
     of.begun = true;
     let running = Running {
         reports: if let Why::Reports(tasks) = &of.why { tasks.clone() } else { vec![] },

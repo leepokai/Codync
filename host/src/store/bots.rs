@@ -5,7 +5,7 @@ use super::model::{BotConfig, BotRow, EntryKind, LastMessage, message_text, side
 use super::{Store, logged, next_rev};
 use crate::LockExt;
 use anyhow::Result;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 /// Raw `bots` row before the config JSON is parsed.
@@ -65,6 +65,59 @@ fn badge_sql() -> String {
                    WHERE {THREAD_OF} = ?1 AND deleted = 0 AND {WAITING_CARD}
                      AND json_extract(config, '$.plan') = 1)"
     )
+}
+
+/// Drops what bot `id` kept in the key-value table: its sessions' instructions and summaries, its place in its chains,
+/// its notes on itself.
+pub(super) fn drop_kept(c: &Connection, id: &str) -> Result<()> {
+    c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [format!("conversation.cards.{id}.")])?;
+    // Its dreaming bookmark, notices' revisions and the record of its moved memory.
+    c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("memory.*{id}*")])?;
+    // Its routine runs' sessions (see `run_session_key`).
+    c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("lane.session.{id}@*")])?;
+    // Its fallback chain's place and each agent's parked session (`agent::bot::fallback::park`).
+    c.execute(
+        "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
+        [format!("fallback.*.{id}"), format!("fallback.*.{id}.*")],
+    )?;
+    // ponytail: snapshots of replaced sessions stay until the bot goes; prune by session if kv grows.
+    // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
+    // `market::told`).
+    c.execute(
+        "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4",
+        [
+            format!("context.{id}.*"),
+            format!("context.epoch.{id}.*"),
+            format!("context.servers.{id}.*"),
+            format!("connectors.*.{id}.*"),
+        ],
+    )?;
+    // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
+    // sessions' cache TTLs and the rebase its next turn follows (`agent::bot::compaction`, `cache_ttl`, `rebase`).
+    c.execute(
+        "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k GLOB ?5 OR k = ?6",
+        [
+            format!("compaction.{id}.*"),
+            format!("compaction.summary.{id}.*"),
+            format!("context.window.{id}"),
+            format!("compaction.own.{id}"),
+            format!("cache.{id}.*"),
+            format!("rebase.after.{id}"),
+        ],
+    )?;
+    // A thread's context use (`chat::work::context_use`).
+    c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
+    // The versions of its folder its turns started from (`agent::versions::at_key`).
+    c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
+    // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
+    c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
+    // Its artifacts' details (`chat::artifacts`).
+    c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
+    // Its fork's session (`agent::bot::fork`), and how many turns it took in a room (`chat::group::chats`).
+    for kept in ["conversation.fork", "conversation.fork_note_due", "group.chat.turns"] {
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("{kept}.{id}")])?;
+    }
+    Ok(())
 }
 
 impl Store {
@@ -142,52 +195,10 @@ impl Store {
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
-        c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [format!("conversation.cards.{id}.")])?;
         // A plan thread's plans (`chat::plan`).
         c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
-        // Its dreaming bookmark, notices' revisions and the record of its moved memory.
-        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("memory.*{id}*")])?;
-        // Its routine runs' sessions (see `run_session_key`).
-        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("lane.session.{id}@*")])?;
-        // Its fallback chain's place and each agent's parked session (`agent::bot::fallback::park`).
-        c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
-            [format!("fallback.*.{id}"), format!("fallback.*.{id}.*")],
-        )?;
-        // ponytail: snapshots of replaced sessions stay until the bot goes; prune by session if kv grows.
-        // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
-        // `market::told`).
-        c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4",
-            [
-                format!("context.{id}.*"),
-                format!("context.epoch.{id}.*"),
-                format!("context.servers.{id}.*"),
-                format!("connectors.*.{id}.*"),
-            ],
-        )?;
-        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
-        // sessions' cache TTLs and the rebase its next turn follows (`agent::bot::compaction`, `cache_ttl`, `rebase`).
-        c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k GLOB ?5 OR k = ?6",
-            [
-                format!("compaction.{id}.*"),
-                format!("compaction.summary.{id}.*"),
-                format!("context.window.{id}"),
-                format!("compaction.own.{id}"),
-                format!("cache.{id}.*"),
-                format!("rebase.after.{id}"),
-            ],
-        )?;
-        // A thread's context use (`chat::work::context_use`).
-        c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
-        // The versions of its folder its turns started from (`agent::versions::at_key`).
-        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
-        // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
-        c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
-        // Its artifacts' details (`chat::artifacts`).
-        c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
+        drop_kept(&c, id)?;
         c.commit()?;
         Ok(rev)
     }

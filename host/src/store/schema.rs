@@ -1,5 +1,7 @@
 //! Opening the database: tables, pragmas and schema migrations.
 
+mod into_rounds;
+
 use super::Store;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension};
@@ -8,7 +10,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 21;
+pub const SCHEMA: i64 = 22;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -32,6 +34,7 @@ pub const SCHEMA: i64 = 21;
 /// 19: a conversation that holds words with a level of their own keeps it as its floor (see [`floor_conversations`]).
 /// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
 /// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
+/// 22: the pages of two sides run in rounds, one page for each pair (see [`into_rounds`]).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -89,6 +92,9 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 21 {
         thinking_levels_out(c)?;
+    }
+    if version < 22 {
+        into_rounds::migrate(c)?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -270,10 +276,9 @@ fn pin_threads(c: &Connection) -> Result<()> {
 }
 
 /// The level of what two bots said was kept beside it: on the request (`data.request.level`), and for what a reply
-/// brought in from elsewhere in a row of its own (`conversation.ceiling.<conversation>.<source>`). It is the
-/// conversation's floor now ([`super::Conversation::floor`]), which holds every turn that reads those words: a request
-/// sent again, an answer still on its way, and a session that reads them later. What the peer itself may do isn't
-/// taken over: the access rules say that at every turn.
+/// brought in from elsewhere in a row of its own (`conversation.ceiling.<conversation>.<source>`). The strictest of them
+/// is the conversation's floor here, which step 22 puts on each of its messages. What the peer itself may do isn't taken
+/// over: the access rules say that at every turn.
 fn floor_conversations(c: &Connection) -> Result<()> {
     use crate::access::{Level, stricter};
     use codync_network::Access;
@@ -550,17 +555,26 @@ mod tests {
         dir.join("t.db")
     }
 
-    /// Words a host before 2.65.0 kept a level for hold their conversation from the first start on; the peer's own
-    /// rule, read live now, and a conversation that has none leave it free.
+    /// Words a host before 2.65.0 kept a level for hold every message of their conversation; the peer's own rule, read
+    /// live now, and a conversation that has none leave it free.
     #[test]
-    fn a_conversations_kept_levels_become_its_floor() {
+    fn a_conversations_kept_levels_hold_what_was_said_there() {
         let path = temp_db();
         let s = Store::open(&path).unwrap();
         {
             let c = s.db.locked();
+            let say = |id: &str, bot: &str, data: &str| {
+                c.execute(
+                    "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
+                       VALUES (?1, ?2, 1, 'agent', 1, ?3, 1, 1)",
+                    [id, bot, data],
+                )
+                .unwrap();
+            };
             let add = |id: &str, talk: &str| {
-                let config = format!(r#"{{"id":"{id}","name":"t","conversation":{talk}}}"#);
+                let config = format!(r#"{{"id":"{id}","name":"t","members":["{id}-1"],"conversation":{talk}}}"#);
                 c.execute("INSERT INTO bots(id, rev, config) VALUES (?1, 1, ?2)", [id, &config]).unwrap();
+                say(&format!("said-{id}"), id, r#"{"text":"y","final":true}"#);
             };
             for id in ["free", "asked", "mixed", "brought", "odd"] {
                 add(id, "{}");
@@ -573,13 +587,7 @@ mod tests {
                 ("4", "mixed", r#""auto""#),
                 ("5", "odd", r#""later""#),
             ] {
-                let data = format!(r#"{{"text":"x","request":{{"id":"r","level":{level}}}}}"#);
-                c.execute(
-                    "INSERT INTO entries(id, bot_id, rev, kind, turn, data, created_at, updated_at)
-                       VALUES (?1, ?2, 1, 'agent', 1, ?3, 1, 1)",
-                    [id, bot, &data],
-                )
-                .unwrap();
+                say(id, bot, &format!(r#"{{"text":"x","request":{{"id":"r","level":{level}}}}}"#));
             }
             c.execute_batch(
                 "INSERT INTO kv(k, v) VALUES ('conversation.ceiling.brought.asked', 'deny'),
@@ -590,13 +598,10 @@ mod tests {
         }
         drop(s);
         let s = Store::open(&path).unwrap();
-        let floor = |id: &str| -> Option<String> {
-            let sql = "SELECT json_extract(config, '$.conversation.floor') FROM bots WHERE id = ?1";
-            s.db.locked().query_row(sql, [id], |row| row.get(0)).unwrap()
-        };
-        let floors = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(floor);
+        let held = |id: &str| s.entry(&format!("said-{id}")).unwrap().data["level"].as_str().map(str::to_owned);
+        let levels = ["free", "asked", "mixed", "brought", "odd", "ruled"].map(held);
         let words = [None, Some("auto"), Some("ask"), Some("ask"), Some("ask"), None];
-        assert_eq!(floors, words.map(|w| w.map(str::to_owned)));
+        assert_eq!(levels, words.map(|w| w.map(str::to_owned)));
         // Windows deletes no file that is still open.
         drop(s);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();

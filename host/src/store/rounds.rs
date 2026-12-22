@@ -572,7 +572,7 @@ impl Store {
     /// hear of it.
     pub fn change_rounds<T>(&self, step: impl FnOnce(&mut Change<'_>) -> Result<T>) -> Result<(T, News)> {
         self.with_immediate(|tx| {
-            let mut change = Change { tx, news: News::default() };
+            let mut change = Change::on(tx);
             let out = step(&mut change)?;
             Ok((out, change.news))
         })
@@ -598,6 +598,13 @@ pub struct Shown {
 pub struct Change<'a> {
     tx: &'a Transaction<'a>,
     news: News,
+}
+
+impl<'a> Change<'a> {
+    /// A step in a transaction of the caller's own (`store::schema`), which tells no client of it.
+    pub(super) fn on(tx: &'a Transaction<'a>) -> Self {
+        Self { tx, news: News::default() }
+    }
 }
 
 impl Change<'_> {

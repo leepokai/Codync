@@ -5,11 +5,11 @@ import SwiftUI
 
 /// One chat-visible entry in a chat, with what can be done to it.
 struct ChatRow: View {
+    @State private var expanded = false
     let entry: Entry
     let groupStart: Bool
     /// The bot or group the chat belongs to.
     let chat: Bot?
-    let openTrace: () -> Void
     /// Quotes this message in the composer; nil where it can't be.
     var reply: (() -> Void)?
     /// Opens the message's text for selecting a part to reply to; offered with `reply`, on a message that has text.
@@ -52,14 +52,21 @@ struct ChatRow: View {
             .padding(.top, groupStart ? 12 : 4)
         case "agent":
             VStack(alignment: .leading, spacing: 4) {
-                if chat?.isGroup == true, groupStart || chat?.conversation != nil {
+                if chat?.isGroup == true, groupStart {
                     HStack(spacing: 8) {
                         AuthorLabel(botId: entry.data.author, from: entry.data.fromThread, openAsker: openAsker)
                         if chat?.conversation != nil { Text(entry.date, style: .time).font(.caption).foregroundStyle(Palette.secondary).fixedSize() }
                     }
                 }
-                AgentBubble(entry: entry, openTrace: openTrace, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
+                AgentBubble(entry: entry, reply: reply, selectText: selectText, openArtifact: openArtifact, openQuote: openQuote,
                             openGroupTask: chat?.isGroup == true ? openGroupTask : nil)
+                    .frame(maxHeight: entry.data.foldable == true && !expanded ? 144 : nil, alignment: .top)
+                    .clipped()
+                if entry.data.foldable == true {
+                    Button(expanded ? L10n.tr("Show less") : L10n.tr("Show more")) {
+                        Motion.animate { expanded.toggle() }
+                    }.buttonStyle(.plain).font(.footnote)
+                }
                 ReactionsRow(entry: entry)
                     .padding(.leading, chat?.isGroup == true ? 34 : 0)
                 RoundReports(entry: entry)
@@ -298,14 +305,13 @@ struct UserBubble: View {
 
 struct AgentBubble: View {
     let entry: Entry
-    let openTrace: () -> Void
     var reply: (() -> Void)?
     var selectText: (() -> Void)?
     var openArtifact: ((ArtifactRef) -> Void)?
     var openQuote: ((String) -> Void)?
     var openGroupTask: ((GroupTask) -> Void)?
     @Environment(BotStore.self) private var model
-    /// In a task's thread a message has Copy alone: reactions and "Show what it did" are the chat's.
+    /// In a task's thread a message has Copy alone: reactions are the chat's.
     @Environment(\.workThread) private var thread
 
     var body: some View {
@@ -325,9 +331,8 @@ struct AgentBubble: View {
                         GroupTaskBubble(head: lines.head, summary: lines.summary) { openGroupTask(link) }
                     } else {
                         MarkdownText(entry.data.text ?? "").equatable()
-                            .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-                            .background(Palette.bubbleAgent, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .contentShape(Rectangle())
                     }
                 }
                 .contextActions(reactions: thread == nil ? menu.reactions : nil) {
@@ -350,8 +355,7 @@ struct AgentBubble: View {
     }
 
     private var menu: MessageMenu {
-        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText,
-                       more: thread == nil ? [MenuItem("Show what it did", icon: "list.bullet", action: openTrace)] : [])
+        MessageMenu.of(entry, reactions: model.reactionPick(entry), reply: reply, selectText: selectText)
     }
 }
 

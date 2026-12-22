@@ -104,6 +104,13 @@ impl Fixture {
         ids.iter().filter_map(|id| self.hub.store.entry(id.as_str()?)).collect()
     }
 
+    // Unit fixtures have no listening MCP server. Exercise its handler while the side is active.
+    async fn submit(&self, group: &str, bot: &str) {
+        let side = crate::chat::group::chats::id(group, bot);
+        self.until(|| self.hub.runtime(&side).turn_runs()).await;
+        conclusion::submission::submit(&self.hub, &side, &json!({"text":"Private result"})).unwrap();
+    }
+
     /// The conversation the request is in.
     fn conversation(&self, receipt: &Value) -> String {
         self.request(receipt).bot_id
@@ -292,6 +299,7 @@ async fn an_answer_sent_with_message_bot_is_the_reply() {
     let wrong = json!({"botId": "a", "message": "x", "replyTo": "nope"});
     let wrong = call_async(&f.hub, "b", &turn, "message_bot", &wrong).await.unwrap_err().to_string();
     assert!(wrong.contains("no open request nope"), "{wrong}");
+    f.submit(&f.conversation(&receipt), "b").await;
     let answer = json!({"botId": "a", "message": "two findings"});
     assert_eq!(call_async(&f.hub, "b", &turn, "message_bot", &answer).await.unwrap()["status"], "completed");
     std::fs::write(f.dir.join("b/release"), "").unwrap();
@@ -321,6 +329,7 @@ async fn message_returns_before_approval_and_survives_sender_stop() {
     f.press_stop("a").await;
     f.until(|| !f.hub.team.0.locked().active.contains_key("a")).await;
     f.allow(&receipt).await;
+    f.submit(&f.conversation(&receipt), "b").await;
     std::fs::write(f.dir.join("b/release"), "").unwrap();
     f.until(|| f.took("a", 1) && f.ended(&receipt, "completed")).await;
     for bot in ["a", "b"] {
@@ -970,6 +979,8 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
         level: None,
     };
     let mut tasks: Value = serde_json::from_str(&f.hub.store.kv_get("work.a").unwrap()).unwrap();
+    // Delivery is scheduled after the task ends. A working thread keeps its conversation open.
+    tasks[0]["status"] = json!("done");
     tasks[0]["report"] = json!(report);
     f.hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
     let kept = || f.hub.store.kv_get("work.a").unwrap().contains("SPEAK_SILENT");
@@ -1327,6 +1338,10 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
     let answered = async |text: &str, quote: Option<&str>| {
         let params = json!({"botId": conversation, "text": text, "replyTo": quote});
         crate::api::dispatch(&f.hub, &crate::api::devices::Caller::Local, "send", params).await.unwrap();
+        if text == "@b BLOCK go on" {
+            f.submit(&conversation, "b").await;
+            std::fs::write(f.dir.join("b/release"), "").unwrap();
+        }
         let answer = || {
             let lines = f.hub.store.messages_after(&lane, 0, 100).unwrap();
             let asked = lines.iter().position(|e| e.data["text"] == text)?;
@@ -1336,7 +1351,7 @@ async fn a_turn_that_reads_held_words_in_its_conversation_is_held_as_they_are() 
         let prompt = f.prompts_of("b").into_iter().rfind(|p| p.contains(text)).unwrap();
         (answer().unwrap().data["level"].clone(), prompt)
     };
-    let (level, prompt) = answered("@b go on", None).await;
+    let (level, prompt) = answered("@b BLOCK go on", None).await;
     assert!(prompt.contains("HELD WORDS"), "read whole: {prompt}");
     assert_eq!(level, "ask");
     // What it concludes from them reaches its chat at their level, not the conversation's.

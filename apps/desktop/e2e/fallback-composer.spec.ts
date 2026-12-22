@@ -36,7 +36,7 @@ test("the message box's model chip shows the fallback in use, and a model picked
     await expect(panel.locator('.model-picker-permissions[aria-haspopup]')).toHaveCount(0)
     await expect(panel.getByRole('radiogroup', { name: 'Fast mode' })).toHaveCount(0)
 
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-step-model')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-step-model')
     await panel.getByRole('option', { name: /e2e-step-model/ }).click()
     await expect.poll(async () => (await current()).backend).toBe('codex')
     expect((await current()).model).toBe('e2e-step-model')
@@ -122,7 +122,7 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
     const panel = page.locator('.model-picker')
     await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', /^Codex/)
     await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back' })).toBeVisible()
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-step')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-step')
     await panel.getByRole('option', { name: /e2e-thread-step/ }).click()
     await expect.poll(async () => (await task())?.model?.id).toBe('e2e-thread-step')
     expect((await task())?.runsOn, 'Codex heads its chain now').toBe('codex')

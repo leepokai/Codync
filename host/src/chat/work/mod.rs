@@ -22,6 +22,7 @@ pub mod archive;
 pub mod ask_chat;
 pub mod context_use;
 mod dispatch;
+mod exchange;
 pub mod external;
 mod fill;
 mod leftovers;
@@ -519,10 +520,19 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+pub fn conversation_task(store: &Store, cfg: &BotConfig) -> Option<(String, String)> {
+    let tasks = tasks::load(store, cfg.thread_of.as_deref()?);
+    tasks::display_task(&tasks, &cfg.id).map(|t| (t.id.clone(), t.title.clone()))
+}
+
 /// What a thread is called: its task's title (its row carries its bot's name); any other bot's own name.
 pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     let thread = cfg.is_thread() && !cfg.is_group_chat();
-    thread.then(|| task_of(store, cfg)).flatten().map_or_else(|| cfg.name.clone(), |task| task.title)
+    if thread {
+        conversation_task(store, cfg).map_or_else(|| "Thread".into(), |(_, title)| title)
+    } else {
+        cfg.name.clone()
+    }
 }
 
 /// A report already in flight belongs to an earlier delegation if the user has reopened the
@@ -1094,6 +1104,10 @@ fn deliver(hub: &Hub, bot: &str, task: &Task) {
         if let Some(group) = task.chat.group() {
             crate::chat::group::speak::report(hub, bot, group, report);
         } else if let Some(talk) = handed {
+            if let Err(error) = exchange::reported(hub, &talk.id, task, &report) {
+                tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
+                return;
+            }
             let group = FromGroup { id: talk.id, name: talk.name };
             crate::chat::group::speak::report(hub, bot, &group, report);
         } else if crate::chat::team::conclusion::report_home(hub, bot, None, &report) {

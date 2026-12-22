@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import type { ReactNode } from 'react'
 import { CardSection, ChipChoice, ChoicePicker } from '../../components/Controls'
 import { HStack, VStack } from '../../components/Stack'
@@ -6,7 +7,6 @@ import { TimeZonePicker } from './TimeZonePicker'
 import { compiledCron, repeatChoice, repeatChoices, type RepeatChoice, type RoutineScheduleDraft, type RoutineSchedulePreview } from './routine'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
-
 
 const weekdays = [
   { id: 1, label: 'Mon', title: 'Monday' },
@@ -56,7 +56,7 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
       ) : repeat === 'custom' ? (
         <LabeledRow key="Cron" label="Cron" top>
           <VStack gap={6} grow>
-            <input
+            <TextInput
               className="schedule-input routine-cron-input"
               aria-label={tr('Cron')}
               value={schedule.expression}
@@ -74,7 +74,7 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
         </LabeledRow>
       ) : (
         <LabeledRow key="At" label="At">
-          <input
+          <TextInput
             type="time"
             className="schedule-input schedule-time"
             aria-label={tr('Time')}
@@ -97,7 +97,7 @@ export function RoutineScheduleFields({ schedule, update, preview, error }: {
 export function LabeledRow({ label, top = false, className, children }: { label: string; top?: boolean; className?: string; children: ReactNode }) {
   const tr = useTr()
   return (
-    <HStack align={top ? 'flex-start' : 'center'} className={`labeled-row${top ? ' top' : ''}${className ? ` ${className}` : ''}`}>
+    <HStack align={top ? 'flex-start' : 'center'} className={`labeled-row ${top ? ' top' : ''}${className ? ` ${className}` : ''}`}>
       <Text size="callout" weight="medium" tone="secondary" className="labeled-row-label">{tr(label)}</Text>
       {children}
     </HStack>

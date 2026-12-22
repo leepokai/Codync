@@ -8,11 +8,13 @@ import UIKit
 public struct ChatView: View {
     let botId: String
     /// From a conversation pushed over the bot's own chat back to it.
+    let conversationAnchor: String?
     let goHome: (() -> Void)?
 
     public init(botId: String) { self.init(botId: botId, goHome: nil) }
 
-    init(botId: String, goHome: (() -> Void)?) {
+    init(botId: String, goHome: (() -> Void)?, conversationAnchor: String? = nil) {
+        self.conversationAnchor = conversationAnchor
         self.botId = botId
         self.goHome = goHome
     }
@@ -113,6 +115,14 @@ public struct ChatView: View {
         .onChange(of: find?.query) { findReveal += 1 }
         // The first match found is held, so earlier messages with matches loading above don't move it.
         .onChange(of: find?.shown == nil && !matches.isEmpty) { find?.pin(matches) }
+        .task(id: chatItems.isEmpty) {
+            guard let conversationAnchor, !chatItems.isEmpty else { return }
+            for _ in 0..<5 {
+                if rowId(of: conversationAnchor) != nil || !model.canLoadOlder(botId) { break }
+                guard await model.loadOlder(botId), !Task.isCancelled else { return }
+            }
+            if let row = rowId(of: conversationAnchor) { reveal(row) }
+        }
         .task(id: find?.query) {
             try? await Task.sleep(for: .milliseconds(700))
             if !Task.isCancelled { reportFind(found: !matches.isEmpty) }
@@ -260,10 +270,10 @@ public struct ChatView: View {
     }
 
     /// A bot-to-bot request's row: their conversation, pushed over this chat.
-    private func openConversation(_ id: String) {
+    private func openConversation(_ id: String, anchor: String?) {
         let found = model.bots[id] != nil
         Analytics.shared.capture(.conversationOpened(found: found))
-        if found { pushedChat = PushedChat(id: id) }
+        if found { pushedChat = PushedChat(id: id, anchor: anchor) }
     }
 
     /// The chat's row that shows the entry `id`.
@@ -296,14 +306,14 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0) }
+            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
             if e.kind == "notice", let id = e.data.routineId {
                 RoutineNoticeRow(entry: e) { openRoutine(id) }
             } else {
-                ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: { showTrace = true },
+                ChatRow(entry: e, groupStart: groupStart, chat: bot,
                         // An update card takes the composer's place, so there's nothing to reply with.
                         reply: e.isReplyable && model.mismatch == nil ? { reply(to: e.replyQuote) } : nil,
                         selectText: model.supportsReplyPart ? { selectingText = e } : nil,
@@ -408,7 +418,12 @@ public struct ChatView: View {
                 let size: CGFloat = 22
                 if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
             }
-            Text(bot?.name ?? "")
+            VStack(spacing: 1) {
+                Text(bot?.conversation?.topic ?? bot?.name ?? "")
+                if let bot, let topic = bot.conversation?.topic, topic != bot.name {
+                    Text(bot.name).font(.caption2).foregroundStyle(Palette.secondary)
+                }
+            }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
@@ -432,6 +447,7 @@ public struct ChatView: View {
 /// A conversation pushed over the chat its row is in.
 struct PushedChat: Hashable, Identifiable {
     var id: String
+    var anchor: String?
 }
 
 extension View {
@@ -440,7 +456,7 @@ extension View {
     func conversationDestination(_ chat: Binding<PushedChat?>, model: BotStore, overChat: Bool) -> some View {
         navigationDestination(item: chat) {
             // A pushed destination doesn't inherit this view's environment objects.
-            ChatView(botId: $0.id, goHome: overChat ? { chat.wrappedValue = nil } : nil)
+            ChatView(botId: $0.id, goHome: overChat ? { chat.wrappedValue = nil } : nil, conversationAnchor: $0.anchor)
                 .environment(model)
                 .toolbar(.hidden, for: .tabBar)
         }
@@ -695,6 +711,9 @@ extension ChatView {
                         Button(action: openDetails) { connectionSubtitle }
                             .buttonStyle(.plain)
                     }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(L10n.tr("Full conversation"), systemImage: "list.bullet") { showTrace = true }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(L10n.tr("Find in conversation"), systemImage: "magnifyingglass", action: openFind)

@@ -303,8 +303,15 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 if e.data["voiceNote"] == true {
                     message_text(out, e, width);
                 }
+            } else if e.data["foldable"] == true && !app.unfolded.contains(&e.id) {
+                let preview = e.text().lines().take(6).collect::<Vec<_>>().join("\n");
+                out.lines.extend(md::render(&truncate(&preview, 600), width, 1));
+                notice_line(out, format!("o · {}", tr("Show more")), width);
             } else {
                 message_text(out, e, width);
+                if e.data["foldable"] == true {
+                    notice_line(out, format!("o · {}", tr("Show less")), width);
+                }
             }
             reactions(out, app, e);
             out.messages.push((e.id.clone(), from, out.lines.len()));
@@ -446,7 +453,11 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             let Some((to, body)) = card["to"].as_str().zip(card["text"].as_str()) else { continue };
             let level =
                 card["level"].as_str().and_then(level_word).map_or_else(String::new, |level| format!(" · {level}"));
-            let title = format!(" ✓ {} → {to}{level}", tr("Conclusion"));
+            let title = if card["delivery"] == "history" {
+                format!(" {} · {to} · {}{level}", tr("Conclusion"), tr("History only"))
+            } else {
+                format!(" ✓ {} → {to}{level}", tr("Conclusion"))
+            };
             gap(out);
             let mut lines = md::wrap(&[Span::styled(title, t.text)], width, &[], &[]);
             if body.trim() == e.text().trim() {
@@ -539,6 +550,9 @@ fn call_lines(app: &App, b: &Bot, line: &Entry) -> Vec<String> {
 
 /// The full text a chat line folds away: what a handoff carries, or what an agent taking over was told.
 pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
+    if e.data["foldable"] == true {
+        return Some(e.text());
+    }
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
@@ -593,6 +607,7 @@ fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width:
     };
     let name =
         links.last().and_then(|l| l["name"].as_str()).or_else(|| conclusion?["from"].as_str()).unwrap_or_default();
+    let name = talk.and_then(|c| c.counterparts.get(&b.id)).map_or(name, String::as_str);
     let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
     let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
     let level = level.and_then(level_word).map(|word| format!("  {}", tr(word)));

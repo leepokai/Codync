@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { RoundReports } from './ConversationCapsule'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
@@ -42,12 +43,10 @@ export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
 }
 
 /** One chat-visible entry, with what can be done to it. */
-export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, onRewind, openAgent, openArtifact }: {
+export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply, onRewind, openAgent, openArtifact }: {
   entry: Entry
   groupStart: boolean
   chat: Bot | null
-  /** Opens what the bot did for a message; absent where a card is shown outside the chat. */
-  openTrace?: () => void
   /** Quotes this message in the composer, or the part of it that is selected; absent where the computer can't take replies. */
   onReply?: (quote: ReplyQuote) => void
   /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
@@ -59,6 +58,9 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
 }) {
   const store = useStore()
   const selected = useSelectedPart()
+  const tr = useTr()
+  const [expanded, setExpanded] = useState(false)
+  const foldable = !!chat?.conversation && entry.data.foldable
   const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, store.hostSupported ? selected.part() : '')) : undefined
   switch (entry.kind) {
     case 'user':
@@ -73,13 +75,20 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrac
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat?.conversation ? (
+          {chat?.conversation && groupStart ? (
             <HStack gap={8} className="conversation-speaker">
               <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
               <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
             </HStack>
           ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
-          <AgentBubble entry={entry} openTrace={openTrace} reply={reply} openArtifact={openArtifact} />
+          <div className={foldable && !expanded ? 'conversation-preview' : 'conversation-expanded'}>
+            <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} />
+          </div>
+          {foldable ? (
+            <Action className="press conversation-expand" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              <Text size="footnote" tone="accent">{expanded ? tr('Show less') : tr('Show more')}</Text>
+            </Action>
+          ) : null}
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
@@ -150,25 +159,16 @@ export function AuthorLabel({ botId, name, from }: { botId?: string | null; name
 export function QuoteRow({ quote, className, jumps = false }: { quote: ReplyQuote; className?: string; jumps?: boolean }) {
   const tr = useTr()
   const jump = (from: HTMLElement) => analytics.track({ event: 'quote_opened', found: showMessage(from, quote.id) })
-  const press = jumps
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        title: tr('Show the quoted message'),
-        onClick: (e: React.MouseEvent<HTMLDivElement>) => jump(e.currentTarget),
-        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return
-          e.preventDefault()
-          jump(e.currentTarget)
-        },
-      }
-    : {}
-  return (
-    <HStack gap={6} className={className ?? 'bubble-quote'} {...press}>
+  const style = className ?? 'bubble-quote'
+  const content = (
+    <>
       <Icon name="text.bubble" size={12} color="var(--secondary)" />
       <Text size="footnote" tone="secondary" truncate grow>{`“${messagePreview(quote.text)}”`}</Text>
-    </HStack>
+    </>
   )
+  return jumps
+    ? <Action className={style} title={tr('Show the quoted message')} onClick={(e) => jump(e.currentTarget)}>{content}</Action>
+    : <HStack gap={6} className={style}>{content}</HStack>
 }
 
 /**
@@ -273,17 +273,16 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
 }
 
 /** `plain` is a message read outside its chat (a reply in a thread): only Copy and a file's own actions, no
- * reactions, Reply or what it did. */
-export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = false }: { entry: Entry; openTrace?: () => void; reply?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
+ * reactions or Reply. */
+export function AgentBubble({ entry, reply, openArtifact, plain = false }: { entry: Entry; reply?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const voiceNote = voiceNoteOf(entry.data)
   const reactions = plain ? undefined : reactionPick(store, entry)
   const rest = (): MenuItem[] => [
     ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
-    ...(openTrace ? [{ title: 'Show what it did', icon: 'list.bullet', action: openTrace }] : []),
   ]
-  // A shared picture has the same menu as the bubble: reactions, Reply and what it did, its own items in place of Copy.
+  // A shared picture has the same menu as the bubble: reactions and Reply, its own items in place of Copy.
   // A voice note's player keeps the message's Copy (its text), as on the phones.
   const menu: MessageMenu = { items: rest, reactions }
   const download = (file: SharedFile) => downloadItem(store.fileDownloads.states.get(file.id), () => store.fileDownloads.toggle(store.client, entry.id, file))
@@ -313,7 +312,7 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
             <MarkdownText text={entry.data.text ?? ''} findable />
           )}
         </Bubble>
-        {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} trace={openTrace} copy={messageCopyItems(store, entry)} /> : null}
+        {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>
       <ThreadLine entry={entry} />
     </div>
@@ -398,9 +397,9 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   return (
     <HStack align="stretch" gap={4}>
       {mine.map((emoji) => (
-        <button key={emoji} className="press reaction-chip" title={fill(tr('Remove {emoji}'), { emoji })} aria-label={fill(tr('Remove reaction {emoji}'), { emoji })} onClick={() => store.react(entry, emoji)}>
+        <Action key={emoji} className="press reaction-chip" title={fill(tr('Remove {emoji}'), { emoji })} aria-label={fill(tr('Remove reaction {emoji}'), { emoji })} onClick={() => store.react(entry, emoji)}>
           <Text size="body">{emoji}</Text>
-        </button>
+        </Action>
       ))}
       {theirs.map(({ emoji, bots }) => {
         const label = `${bots.map((b) => b.name).join(', ')} reacted ${emoji}`
@@ -421,14 +420,13 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   )
 }
 
-/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, rewind, trace, copy, last = [] }: {
+/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), Copy and any extra actions. */
+function MessageActions({ visible, className, reactions, reply, rewind, copy, last = [] }: {
   visible: boolean
   className: string
   reactions: ReactionPick
   reply?: () => void
   rewind?: () => void
-  trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
   /** Last in its More menu (a failed message's Delete), so the keyboard reaches what the right-click menu has. */
@@ -438,23 +436,31 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
   const [menu, setMenu] = useState<'reactions' | 'more' | null>(null)
   const smile = useRef<HTMLButtonElement>(null)
   const more = useRef<HTMLButtonElement>(null)
-  const shown = visible || menu !== null
+  const direct = copy.length === 1 ? copy[0] : undefined
+  const extra = direct ? last : [...copy, ...last]
+  const [focused, setFocused] = useState(false)
+  const shown = visible || focused || menu !== null
   return (
-    <div className={`message-actions ${className} ${shown ? 'shown' : ''}`} aria-hidden={!shown}>
-      <button ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
+    <div
+      className={`message-actions ${className} ${shown ? 'shown' : ''}`}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
+    >
+      <Action ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
         <Icon name="face.smiling" size={14} />
-      </button>
+      </Action>
       {reply ? <IconButton title="Reply" icon="arrowshape.turn.up.left" size={26} onClick={reply} /> : null}
       {rewind ? <IconButton {...REWIND_ACTION} size={26} onClick={rewind} /> : null}
-      <button ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
+      {direct ? <IconButton title={direct.title} icon="square.on.square" size={26} onClick={direct.action} /> : null}
+      {extra.length ? <Action ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
         <Icon name="ellipsis" size={14} />
-      </button>
+      </Action> : null}
       <AnchoredMenu open={menu === 'reactions'} onClose={() => setMenu(null)} anchor={smile} items={() => []} reactions={reactions} />
       <AnchoredMenu
         open={menu === 'more'}
         onClose={() => setMenu(null)}
         anchor={more}
-        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : []), ...last]}
+        items={() => extra}
       />
     </div>
   )

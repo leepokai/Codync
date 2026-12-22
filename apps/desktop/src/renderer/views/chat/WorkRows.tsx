@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { isOpenPlan } from '@shared/plans'
@@ -184,7 +185,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
   }
   return (
     <HStack gap={4} className="work-row" data-work-status={chat.status}>
-      <button className="work-row-open" onClick={open}>
+      <Action className="work-row-open" onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
         <HStack as="span" gap={8} grow shrink className="work-row-title">
           <HStack as="span" gap={5} className="work-row-name">
@@ -196,7 +197,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
           </Text>
         </HStack>
         {chat.startedAt !== null ? <Timer since={chat.startedAt} /> : null}
-      </button>
+      </Action>
       <OutsideInfo />
     </HStack>
   )

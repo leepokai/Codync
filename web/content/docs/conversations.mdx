@@ -20,9 +20,10 @@ To see more, turn on **Show thinking details** in Settings, under **Chat**. It's
 
 Everything else the agent did (its narration, thinking, tool calls, diffs and plans) is in **Full conversation**:
 
-- **iPhone:** touch and hold a bot message, then **Show what it did**.
-- **Desktop:** hover a bot message and choose **More message actions**, then **Show what it did**, or right-click the message.
+- **iPhone, Android and desktop:** choose the list icon at the top of the chat to open **Full conversation**.
 - **Terminal UI:** `t` opens the trace pane, `T` opens it full screen, and `o` shows the last turn's steps.
+
+On desktop, hover over a message and click **Copy** beside **Reply**. To copy just part of a message, select the words and right-click. For pictures, open **More message actions** to copy the image or its name. On iPhone and Android, touch and hold a message for **Copy**.
 
 When a Claude Code bot hands part of its work to a subagent, the subagent's steps sit indented under the step that started it, here and in a task's thread. Once the subagent is done, that step also shows its type, the tokens it used and how long it took, such as **general-purpose · 42.3k tokens · 6 s**; one that runs in the background reads **in background** instead. Other agents don't say which subagent did what, so their steps stay in one list.
 
@@ -382,22 +383,22 @@ You don't get one when:
 
 The Codync icon on the Home Screen can show how many things need you: the cards waiting for an answer (approvals, questions, sign-ins and password requests; the amber [dots](#dots)). A password or connector request you leave for 24 hours expires. It's off by default: turn on **Needs-you count on app icon** in Settings → Notifications (and keep **Badges** on for Codync in iOS Settings). Turned off, the icon shows no number. A card you answer on your computer lowers it the next time a notification arrives or you open the app. On Android, the launcher badge follows your notifications, and a chat's notification goes away once you've read the chat.
 
-Threads you started notify you like chats: when one needs you, finishes, fails or replies (at **Important**, a finished thread or its reply arrives silently). Threads a bot started (tasks it gave itself, a routine's runs) don't; their approval cards notify you through the bot's chat. A group chat sends one "done" once its bots have finished answering your message.
+Threads you started notify you like chats: when one needs you, finishes, fails or replies (only **All** includes thread replies and completions). Threads a bot started (tasks it gave itself, a routine's runs) don't; their approval cards notify you through the bot's chat. A group chat sends one "done" once its bots have finished answering your message.
 
 If system notification permission is off, **Push notifications** in **Manage computers** shows **Turn on notifications in Settings** instead of a switch. Tap it to allow notifications, or open iOS Settings if you previously denied permission. Returning to Codync refreshes the status in both Settings and Computer management. Your saved preference for that computer stays unchanged.
 
-### How much makes a sound
+### Choose which notifications you receive
 
 On the phone, tap the filter button at the top right of the Bots tab, choose **Manage computers**, and pick a level under **Push notifications**; each computer has its own. A computer you haven't picked a level for is on **Important**.
 
-| Level | Makes a sound | Arrives silently |
+| Level | You receive | Skipped |
 | --- | --- | --- |
 | **Off** | Nothing: the computer sends this phone none | |
 | **All** | Every reply and report | |
 | **Important** (default) | A bot's replies to you in its chat or a group, its report of work done for you, a workflow's notification, anything that needs you | Thread replies, routines, follow-ups and what bots do on their own |
 | **Only when needed** | Questions, approvals, sign-ins and errors | Everything else |
 
-A silent notification still shows in the notification center; on Android it goes to the **Quiet updates** channel. A computer running an older Codync shows a switch instead.
+Skipped updates stay in the app and never appear in the notification center. If you handle a request on another device, your iPhone badge can take until the next alert or app sync to update. A computer running an older Codync shows a switch instead.
 
 One bot can have its own level: open its profile and set **Notification level** under **Notifications**. It applies on every device; a device set to **Off** still gets nothing.
 
@@ -405,7 +406,7 @@ Previews, sounds and Focus follow your iOS settings. The push relay and Apple se
 
 ### On the computer
 
-The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Pick a level in Settings → General → System → **Notifications**; what would arrive silently on a phone isn't shown. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear. On Windows, if Windows settings turned Codync's notifications off, the **Notifications** row says so once one fails to appear; its gear button opens Windows Settings → Notifications to turn them back on.
+The desktop app can show the same notifications as system notifications on your Mac, Linux or Windows computer. They're off by default, since your phone already gets them and turning both on alerts you twice. Pick a level in Settings → General → System → **Notifications**. The computer shows one for each computer the app is connected to, even while your phone app is open, but not for a chat you have open in a focused window. Clicking it opens that chat, the thread on the **Threads** page when it is a thread's, or the workflow when the notification is from a workflow. A thread you have open in a focused window shows none either. The bot's **Notifications** switch and hiding a bot apply here too. On macOS, allow notifications for Codync in System Settings → Notifications if none appear. On Windows, if Windows settings turned Codync's notifications off, the **Notifications** row says so once one fails to appear; its gear button opens Windows Settings → Notifications to turn them back on.
 
 In the terminal UI, pick the level in the command palette (**Notifications**); it starts at Important.
 

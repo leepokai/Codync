@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { runningAgent } from '@shared/fallbacks'
@@ -360,7 +361,7 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
   const ref = useRef<HTMLButtonElement>(null)
   useSlide(ref)
   return (
-    <button
+    <Action
       ref={ref}
       className={`roster-row ${hovered ? 'hovered' : ''} ${selected ? 'selected' : ''} ${lifted ? 'lifted' : ''} ${dimmed ? 'dimmed' : ''}`}
       aria-label={label}
@@ -378,7 +379,7 @@ function RosterRow({ hovered, lifted, dimmed = false, label, title, selected, dr
       {...drag}
     >
       {children}
-    </button>
+    </Action>
   )
 }
 

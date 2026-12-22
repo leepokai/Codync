@@ -905,7 +905,7 @@ impl Actor {
         let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
-        self.complete_group(Err(anyhow!("bot shut down")), None);
+        self.complete_group(Err(anyhow!("bot shut down")));
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
         if kept {

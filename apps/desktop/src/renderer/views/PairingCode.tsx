@@ -8,7 +8,6 @@ import { useScreenViewed } from '../store/analytics'
 import './pairing-code.css'
 import { useTr } from '../lib/use-language'
 
-
 /**
  * A one-time pairing QR (v3) from a computer this app manages: its keys, a code, and how to reach it.
  * A new code comes when `renew` changes and when this one expires on screen; when none comes, the

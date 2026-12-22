@@ -328,12 +328,15 @@
 }
 /* The message a reply quotes, at the top of its bubble: one line, no wider than a short message. */
 .bubble-quote {
-  max-width: 320px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(100%, 320px);
   margin-bottom: 4px;
   user-select: none;
 }
 /* A quote in a bubble brings the quoted message into view. */
-.bubble-quote[role='button']:focus-visible {
+button.bubble-quote:focus-visible {
   outline: 2px solid var(--secondary);
   border-radius: 4px;
 }
@@ -556,6 +559,11 @@
   overflow-wrap: anywhere;
 }
 .conversation-title {
+  position: relative;
+  z-index: 4;
+  background: var(--background);
+  align-items: center;
+  gap: 8px;
   display: flex;
   justify-content: center;
   padding: 8px 14px;
@@ -568,6 +576,13 @@
   flex: none;
 }
 
+.conversation-preview {
+  width: 100%;
+  max-height: 144px;
+  overflow: hidden;
+}
+.conversation-expanded { display: contents; }
+.conversation-expand { color: var(--accent); }
 .conversation-speaker {
   max-width: 100%;
 }

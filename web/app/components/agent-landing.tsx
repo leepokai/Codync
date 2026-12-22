@@ -67,7 +67,7 @@ export default function AgentLanding({ page }: { page: AgentPage }) {
         <section className="px-4 py-16 sm:px-6">
           <div className="mx-auto grid max-w-6xl grid-cols-1 gap-12 md:grid-cols-[1fr_1fr] md:items-center">
             <div className="mx-auto w-full max-w-[17rem]">
-              <Phone src="/screens/approval.webp" alt="An approval card on the iPhone: a bot asks to edit src/pace.js, with Allow once, Always allow and Deny" />
+              <Phone src="/screens/approval.webp" alt="An approval card on the iPhone: a bot asks to edit src/pace.js, with choices to allow once, allow during this session or deny" />
             </div>
             <div>
               <h2 className="text-3xl font-semibold tracking-tight text-neutral-50">Set it up in four steps</h2>

@@ -77,11 +77,14 @@ pub(super) fn sees_title(hub: &Hub, viewer: &Task, other: &Task) -> bool {
 }
 
 /// How thread `viewer` may name its sibling thread `other` ([`visible_title`]); none unless both are threads of one
-/// bot's box working on a task.
+/// bot's box, including tasks that have ended.
 pub fn seen_title(hub: &Hub, viewer: &BotConfig, other: &BotConfig) -> Option<String> {
     let (true, true) = (viewer.in_box(), other.in_box()) else { return None };
     let tasks = tasks::load(&hub.store, viewer.owner());
-    let (mine, theirs) = (tasks::of_thread(&tasks, &viewer.id)?, tasks::of_thread(&tasks, &other.id)?);
+    let (Some(mine), Some(theirs)) = (tasks::display_task(&tasks, &viewer.id), tasks::display_task(&tasks, &other.id))
+    else {
+        return Some("Thread".into());
+    };
     Some(visible_title(hub, mine, theirs))
 }
 

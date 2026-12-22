@@ -74,7 +74,7 @@ import com.codync.android.design.*
                     }
                 }
             }
-            Text(tr(level.summary), style = Type.footnote, color = Palette.secondary)
+            Text(tr(level.detail), style = Type.footnote, color = Palette.secondary)
         }
         else -> CodyncSwitch(level != NotificationLevel.Off, { onChange(if (it) NotificationLevel.All else NotificationLevel.Off) },
             Modifier.fillMaxWidth()) {

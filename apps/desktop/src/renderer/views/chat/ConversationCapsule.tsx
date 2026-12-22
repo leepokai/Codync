@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, type ReactNode } from 'react'
 import { levelOf } from '@shared/agent-mode'
 import { fill } from '@shared/fill'
@@ -26,13 +27,16 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   const { label, place } = conversation?.conversation?.peer ?? {}
   return (
     <VStack align="center" gap={6} className="conversation-settled">
-      <button
+      <Action
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
         title={tr('Open conversation')}
         disabled={!conversation}
         onClick={() => {
           analytics.track({ event: 'conversation_opened', from: 'row', found: !!conversation })
-          if (conversation) open(conversation.id)
+          if (conversation) {
+            store.jumpToExchange(conversation.id, entries.find((e) => e.data.conversationAnchor)?.data.conversationAnchor)
+            open(conversation.id)
+          }
         }}
       >
         {failed ? <Icon name="exclamationmark.triangle.fill" size={10} color="var(--danger)" /> : null}
@@ -47,7 +51,7 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
         {attention ? <span className="conversation-orb"><ThinkingOrb state="listening" size={14} color="var(--warning)" /></span> : null}
         <LevelMark level={level} />
         {conversation ? <Icon name="chevron.right" size={10} color="var(--tertiary)" /> : null}
-      </button>
+      </Action>
       {conclusion ? <Text size="footnote" tone="secondary" className="conversation-conclusion">{conclusion.text}</Text> : null}
       {conclusion && heldLevel(conclusion.level) ? <Text size="caption" tone="tertiary">{fill(tr('From {name}, at {level}'), { name: conclusion.from, level: tr(heldLevel(conclusion.level)!.label) })}</Text> : null}
     </VStack>
@@ -60,7 +64,10 @@ export function ConversationHeader({ conversation }: { conversation: Bot }) {
   return (
     <HStack as="span" gap={7} className="conversation-header">
       <HStack as="span" gap={0} className="conversation-pair">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
-      <Text size="body" weight="medium" tone="text" truncate>{name}</Text>
+      <VStack gap={1} shrink>
+        <Text size="body" weight="medium" tone="text" truncate>{talk?.topic ?? name}</Text>
+        {talk?.topic && talk.topic !== name ? <Text size="caption" tone="secondary" truncate>{name}</Text> : null}
+      </VStack>
       <LevelMark level={talk?.level ?? null} />
     </HStack>
   )
@@ -81,7 +88,7 @@ export function HeldCaption({ conversation, home }: { conversation: Bot; home?: 
   return (
     <HStack justify="center" gap={4} className="conversation-held">
       <Text size="caption" tone="tertiary">{fill(tr('You type at {level} here too'), { level: tr(level.label) })}</Text>
-      {home ? <button className="press" onClick={home}><Text size="caption" tone="secondary">· {tr('Private chat')} ›</Text></button> : null}
+      {home ? <Action className="press" onClick={home}><Text size="caption" tone="secondary">· {tr('Private chat')} ›</Text></Action> : null}
     </HStack>
   )
 }
@@ -115,7 +122,7 @@ export function RoundReports({ entry }: { entry: Entry }) {
     <VStack key={report.home + report.through} gap={8} className="round-report">
       <HStack gap={8}>
         <Icon name="checkmark.circle" size={16} />
-        <Text size="subheadline" weight="semibold">{tr('Conclusion')} → {report.to}</Text>
+        <Text size="subheadline" weight="semibold">{tr('Conclusion')}{report.delivery === 'history' ? ` · ${report.to} · ${tr('History only')}` : ` → ${report.to}`}</Text>
         <LevelMark level={report.level ?? null} />
       </HStack>
       {report.text.trim() === entry.data.text?.trim()

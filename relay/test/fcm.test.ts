@@ -63,7 +63,6 @@ const ticket = { p: "fcm" as const, t: "CaseSensitiveToken", k: "alert" as const
 const alert = { alert: { title: "Codync", body: "A bot needs you" }, data: { botId: "bot", computerId: ticket.h, ctx: "local", sealed: "ciphertext" } };
 assert.equal(fcmData(ticket, alert).sealed, "ciphertext");
 assert.equal("silent" in fcmData(ticket, alert), false);
-assert.equal(fcmData(ticket, { ...alert, silent: true }).silent, "1");
 assert.equal("workflowId" in fcmData(ticket, alert), false);
 const stepAlert = fcmData(ticket, { ...alert, data: { ...alert.data, workflowId: "flow", stepId: "step", nodeId: "node" } });
 assert.deepEqual([stepAlert.workflowId, stepAlert.stepId, "runId" in stepAlert, "nodeId" in stepAlert], ["flow", "step", false, false]);
@@ -98,4 +97,10 @@ const result = await registered.json() as { ticket: string };
 const opened = await openTicket(env, result.ticket);
 assert.equal(opened?.p, "fcm");
 assert.equal(opened?.t, "A_CaseSensitiveFCMToken:123");
+// An older host can still send a silent FCM alert. The relay must acknowledge it without
+// using provider credentials, which this fixture intentionally lacks.
+const suppressed = await worker.fetch(new Request("https://relay.test/push-batch", {
+  method: "POST", body: JSON.stringify({ notifications: [{ ...alert, ticket: result.ticket, silent: true }] }),
+}), env);
+assert.deepEqual(await suppressed.json(), { results: [{ index: 0, status: 200 }] });
 console.log("FCM ticket, payload, OAuth and error tests ok");

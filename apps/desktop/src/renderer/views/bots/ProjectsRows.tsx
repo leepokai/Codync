@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Bot, BotDraft } from '@shared/models'
 import { DropdownMenu, IconButton, ValueRow } from '../../components/Controls'
@@ -90,7 +91,7 @@ function SharedFoldersSheet({ project, names, onChange }: { project: string; nam
           </HStack>
         ))}
         <HStack gap={8}>
-          <input className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
+          <TextInput className="field-box" autoFocus value={typed} placeholder="node_modules" aria-label={tr('Folder name')} spellCheck={false}
             onChange={(e) => setTyped(e.target.value)}
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing) return

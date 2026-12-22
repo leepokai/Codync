@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
 import type { Backend } from '@shared/models'
 import { fill } from '@shared/fill'
@@ -35,7 +36,7 @@ function McpRow({ server }: { server: AgentMcpServer }) {
   if (!server.reason) return <div className="mcp-row">{body}</div>
   return (
     <div className="mcp-row">
-      <button className="mcp-row-button" aria-expanded={open} onClick={() => setOpen(!open)}>{body}</button>
+      <Action className="mcp-row-button" aria-expanded={open} onClick={() => setOpen(!open)}>{body}</Action>
       {open ? <Text size="caption" tone="secondary" className="mcp-reason fade-in">{server.reason}</Text> : null}
     </div>
   )
@@ -82,9 +83,9 @@ function AccountServers({ title, servers, signedIn, all, onToggleAll }: {
           <>
             {servers.slice(0, all ? servers.length : FIRST).map((s, i) => <McpRow key={`${s.group}/${s.name}/${i}`} server={s} />)}
             {servers.length > FIRST ? (
-              <button className="mcp-more" aria-expanded={all} onClick={onToggleAll}>
+              <Action className="mcp-more" aria-expanded={all} onClick={onToggleAll}>
                 <Text size="footnote" tone="accent">{all ? tr('Show less') : fill(tr('+ {count} more'), { count: String(hidden) })}</Text>
-              </button>
+              </Action>
             ) : null}
           </>
         )}
@@ -115,9 +116,9 @@ export function McpCard({ backend, profile, onProfile, signedIn, mcp, loading, f
   const accountTitle = backend.id === 'codex' ? "This login's account · ChatGPT apps" : "This login's account"
 
   const refreshButton = (
-    <button className="mcp-refresh" onClick={refresh} disabled={loading}>
+    <Action className="mcp-refresh" onClick={refresh} disabled={loading}>
       <Text size="caption" tone="accent">{tr('Refresh')}</Text>
-    </button>
+    </Action>
   )
   let content
   if (failed && !mcp) {

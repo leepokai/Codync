@@ -349,6 +349,8 @@ pub enum Event {
     ConclusionSubmitted,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
+    /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
+    ThreadMessageUnnamed,
     /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
     /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
@@ -954,6 +956,7 @@ impl Event {
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
             Self::ExchangeRecordFailed => "exchange_record_failed",
+            Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",

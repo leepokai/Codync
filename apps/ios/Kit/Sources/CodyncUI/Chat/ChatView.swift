@@ -67,6 +67,7 @@ public struct ChatView: View {
         // A card or quote brought into view since find's last step is what the chat shows, without find's match.
         let shown = revealed?.step == findReveal ? nil : find?.index(in: matches).map { matches[$0] }
         return transcript(items, shown: shown)
+        .environment(\.ledTo, conversationAnchor)
         .background(Palette.background)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
@@ -269,13 +270,6 @@ public struct ChatView: View {
         }
     }
 
-    /// A bot-to-bot request's row: their conversation, pushed over this chat.
-    private func openConversation(_ id: String, anchor: String?) {
-        let found = model.bots[id] != nil
-        Analytics.shared.capture(.conversationOpened(found: found))
-        if found { pushedChat = PushedChat(id: id, anchor: anchor) }
-    }
-
     /// The chat's row that shows the entry `id`.
     private func rowId(of id: String) -> String? {
         chatItems.first { if case .entry(let e, _) = $0.kind { e.id == id } else { false } }?.id
@@ -306,7 +300,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
+            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):
@@ -418,16 +412,11 @@ public struct ChatView: View {
                 let size: CGFloat = 22
                 if bot.isGroup { GroupAvatar(members: model.members(of: bot), size: size) } else { CharacterAvatar(bot: bot, size: size) }
             }
-            VStack(spacing: 1) {
-                Text(bot?.conversation?.topic ?? bot?.name ?? "")
-                if let bot, let topic = bot.conversation?.topic, topic != bot.name {
-                    Text(bot.name).font(.caption2).foregroundStyle(Palette.secondary)
-                }
-            }
+            Text(bot?.name ?? "")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Palette.text)
                 .lineLimit(1)
-            if let level = bot?.conversation?.level.flatMap(ConversationLevel.init) { ConversationLevelMark(level: level).font(.caption).fixedSize() }
+            if let level = bot?.conversation?.level.flatMap(HeldLevel.init) { HeldLevelMark(level: level).font(.caption).fixedSize() }
         }
     }
 

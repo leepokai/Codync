@@ -48,18 +48,22 @@ test('Load earlier keeps the row the reader was at, with older messages above it
     await expect(rows.last()).toContainText(`Reply ${SENT}`)
 
     // Reading up to the top pages in earlier rows, the shown ones, then the computer's: each keeps the row that was on
-    // top in view, with older ones above it.
+    // top where it was, with older ones above it.
     let ledBySeparator = false
     for (let round = 0; round < 20 && !(await first.count()); round++) {
       await expect(earlier).toBeEnabled()
-      const top = await rows.first().getAttribute('data-entry-id')
       // The time separator the computer's page starts with, the row the bug lost (#1385).
       ledBySeparator ||= await rows.first().evaluate((row) => !row.previousElementSibling?.classList.contains('load-earlier'))
-      await chat.evaluate((el) => el.scrollTo({ top: 0 }))
-      const kept = chat.locator(`[data-entry-id="${top}"]`)
-      await expect(rows.first()).not.toHaveAttribute('data-entry-id', top!)
+      const top = await chat.evaluate((el) => {
+        el.scrollTo({ top: 0 })
+        const row = el.querySelector('[data-entry-id]')!
+        return { id: row.getAttribute('data-entry-id')!, y: row.getBoundingClientRect().y }
+      })
+      const kept = chat.locator(`[data-entry-id="${top.id}"]`)
+      await expect(rows.first()).not.toHaveAttribute('data-entry-id', top.id)
       await expect(kept).toHaveCount(1)
       await expect(kept).toBeInViewport()
+      expect(Math.abs((await kept.boundingBox())!.y - top.y)).toBeLessThan(2)
     }
     await expect(first).toHaveCount(1)
     expect(ledBySeparator).toBe(true)

@@ -27,7 +27,8 @@ party and a bot or thread. **Built** in 2.65.0. The tables that set
 - **The private chat is never held** (decided, hard rule): nothing makes a turn of a bot's chat run below its mode.
 - **Guidance, not rules, for agents** (decided): round limits go; what remains for agents is prompt guidance. The only
   hard limits left are security boundaries (levels, the private chat) and the user's own opt-in brakes in Limits.
-- **One capsule on every client** (decided), with the held level drawn for Allow, Auto and Ask alike.
+- **One capsule on every client** (decided). What is held to Auto or Ask says so; Allow, the normal level, is never
+  written out (decided 2026-12-22, in place of drawing all three).
 
 ## Names
 
@@ -317,8 +318,9 @@ mode. What it gets, and nothing more:
 
 1. **Framed as the other party's**: `<conclusion from="Lead on laptop" level="ask">…</conclusion>` (built by
    `host/src/prompt`), so the home knows whose words it reads and at what level they were said.
-2. **Shown to the user** in the chat or thread, as the capsule's settled line with the conclusion under it, so what
-   crossed is visible (a display, not a gate).
+2. **Shown to the user**: the capsule in the chat or thread settles, and opens at the conclusion's
+   [card](#conclusion-cards), which says whose words they are and their level, so what crossed can be read (a display,
+   not a gate).
 
 **Accepted trade-off**: the framing is information for the agent, not a boundary. A home session in Bypass can act on
 what a less-trusted party slipped into a conclusion; the levels still hold everywhere that party talks (its side
@@ -395,39 +397,56 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 A click or tap on a capsule, and on the thread named in the conversation it opens, opens over or beside where the user is:
 on the desktop as tabs of the panel ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
 
-Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
-time and sender, including a thread's source where available. The last message of each settled exchange anchors
-the local sides' **Conclusion** cards. Each names its destination and shows the level at settlement.
-A report identical to the preceding message points to it instead of repeating it.
-Another exchange continues below the cards. A remote side's home report stays on its computer.
-
-The app reads `data.reports[]` (`home`, `to`, `level`, `text`, `through`) on that message, projected by
-`team::conclusion::timeline` for history, catch-up and live events. The watermark, exchange boundary, card and any pending delivery are written together. A finished-task
-query saves the answering side’s card without a pending delivery. This preserves positions when both sides settle or the home has already read its
-report. Earlier records lack round boundaries. Only explicit conclusions attributable to a local side can
-be shown, alongside the original message. The home capsule still uses its own short summary.
-
 The host preserves actual delegation, follow-up and original report messages as display records keyed by
 their source. They appear in sequence alongside actual replies and never enter the prompt history a second
 time. Do not infer missing historical exchanges from XML, timestamps or task status. The host still strips
 historical standalone private blocks from outward messages. Examples in fenced code remain literal.
 
-The tab uses the submitted subject, then the originating task title, then the existing conversation name.
+The tab uses the submitted subject, then the originating task title, then the existing conversation name. The page's
+title names the two sides alone: what each exchange was about is on its card.
 The host resolves the opposite participant for each viewing chat. A finished task can still supply a thread
 title without becoming eligible for work. Sibling threads apply the same title visibility rules to retained
 tasks. When that information is gone, use a generic thread label.
 
 A link may include `data.conversationAnchor`, the ID of the actual exchange entry in the destination.
-A grouped capsule opens at its first available anchor. Clients that cannot locate it in accessible history
-still open the conversation. They never use text matching or timestamps to pick a substitute.
-The header keeps the participants and access level. A bot's final message longer than six lines or 600 characters
+A capsule that settled opens at its conclusion's anchor, the message that has the card; any other at the first one of its
+run. Clients that cannot locate it in accessible history still open the conversation. They never use text matching or
+timestamps to pick a substitute. A bot's final message longer than six lines or 600 characters
 is marked `data.foldable` (`team::conclusion::timeline`) and folds inside its own bubble: cut at 128 points with its
 last lines fading into the bubble's fill, and **Show more** with `chevron.down` at the bubble's foot (`caption`
 medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the height animates (desktop
 `views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
 can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
-host relays use this same entry point. A typed user message always breaks the run.
+host relays use this same entry point, and so do the answers to what it asked: another thread's, another bot's (here
+or on another computer) and its own chat's. An answer's capsule opens at the question it answers. A typed user message
+always breaks the run.
+
+### Conclusion cards
+
+Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
+time and sender, including a thread's source where available. The last message of each settled exchange anchors
+the local sides' conclusions, on **one card an exchange** ([its look](../design/visual-language.md#the-conclusion-card)).
+Another exchange continues below it. A remote side's home report stays on its computer.
+
+- **Title**: what the exchange was about (`report_conclusion`'s `topic`; the first side that named one), **Conclusion**
+  when neither did. A check, or in `danger` a warning mark when the task it reports failed.
+- **Whose it is**: **Conclusion → Ada** (`→ Ada` under a card called Conclusion), or **Ada · History only** for one that
+  was kept here and never sent. A failed one starts with **Failed**.
+- **Level**: only below Allow, with whose words they are: "From Lead on laptop, at Ask".
+- **The words**, as a message's. Those of the message above aren't repeated: **↑ Same as the message above**.
+- **Both sides on this computer** share the card: the delivered conclusion first, then the other under a line of its own,
+  which says the subject again only where it differs. Each line has its own level, so one without a level is at Allow.
+- **A long one folds** like a message (`foldable`), each on its own. The one its capsule led to opens whole; the message
+  above it and the other cards stay folded. In the terminal `o` unfolds what the picked message still folds, its card
+  included, then folds it again.
+
+The app reads `data.reports[]` (`home`, `to`, `from`, `delivery`, `topic`, `level`, `failed`, `text`, `through`,
+`foldable`) on that message, projected by `team::conclusion::timeline` for history, catch-up and live events, sorted by
+exchange (`through`) with the delivered one first. The watermark, exchange boundary, card and any pending delivery are written together. A finished-task
+query saves the answering side’s card without a pending delivery. This preserves positions when both sides settle or the home has already read its
+report. Earlier records lack round boundaries. Only explicit conclusions attributable to a local side can
+be shown, alongside the original message.
 
 | Exchange | Local result |
 | --- | --- |
@@ -435,34 +454,61 @@ host relays use this same entry point. A typed user message always breaks the ru
 | Working threads | Each side addresses its own thread at its next step. |
 | Query of ended task | The coordinator receives one result. The answering side keeps history only, even after resume. |
 
-A card's `delivery` indicates routing (`home` or `history`), never a read receipt. Older cards lack this field.
+A card's `delivery` indicates routing (`home` or `history`), never a read receipt. Older cards lack this field, `from`
+and `failed`.
+
+### What the capsule says
 
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
-  after it starts the next one.
+  after it starts the next one. Only the terminal lists a thread's steps as rows (`tui/app/thread_items.rs`), so there a
+  step between a question and its answer makes them two capsules.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
-  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the level it is held to, a chevron. A thread
+  that isn't a side itself (its task came from the conversation) shows its own bot's mark for what it asked there.
+- **Settled**: no lead word; what it was about comes after the name instead ("Dan · Friday's release · Settled"),
+  when its side named it. Always one line with nothing under it, in a chat and in a thread: what was said is on the
+  conversation's page.
 - **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
   thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
   working (the thinking orb, no word; the terminal writes **Working**),
-  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
-  stands as its task does: a message that failed on the way doesn't make it failed.
-- **Level, always drawn** (decided): a symbol and a word in `secondary`: Allow `lock.open`, Auto
-  `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
-- **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
-  whose words they are and their level ("From Lead on laptop, at Ask").
-- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ in the terminal.
-  Conversations stay out of the bot lists.
-- **In the conversation**: a larger capsule in the header (both sides, the name, the level), and under the message box
+  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question to its bot's chat, while the
+  answer isn't in the same capsule). Work that was handed out stands as its task does: a message that failed on the way
+  doesn't make it failed. It ends as **Done**, and is named by its task, so it says no subject.
+- **Level, only below Allow** (decided 2026-12-22): Auto (`checkmark.shield`) and Ask (`hand.raised`) are a symbol and a
+  word in `secondary`, the word alone in the terminal, since they mean something is held back. Allow is the normal level:
+  it is never written out, here, in the conversation's header or on a card. Where a level is chosen (rules, MCP access)
+  all of them stay.
+- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, `↵` or a click in the
+  terminal (on a thread's page only `↵`, on the capsule `tab` picked). A settled one opens at its
+  [card](#conclusion-cards), whole. Conversations stay out of the bot lists.
+- **With no conversation to open** (a report that came home alone, or a conversation deleted since), a settled capsule
+  opens its card under itself, whole, and folds it again: `chevron.down`, `▾` in the terminal.
+- **In the conversation**: a larger capsule in the header (both sides' names, the level it is held to), and under the message box
   "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
 `queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
-(`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, text,
-level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
+(`team::conversation::{Link, link, mark}`). In a thread, a `user` entry the host wrote (`from: "host"`) with that object
+is a row too: what its bot told it (`work::exchange::incoming`), and an answer to what it asked
+(`team::conversation::link_answer`), whose `status` is its request's and whose `conversationAnchor` is the question's
+message. `text` stays what the thread's agent reads. A conclusion is a notice with `data.conclusion`: `{conversation,
+from, to, topic, text, level, failed}`, `conversation` empty when none took the report. `text` is cut at 600 bytes where
+the page has the rest, at 8,000 without one. Older notices lack `to`, `topic` and `failed`. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
+
+### Known limits
+
+- **Two capsules name no message to open at**, so they open the conversation without going to one: work the chat handed
+  out (**Handed out**, `dispatch::show_handed_out`) and a question to the bot's own chat (**Asked**, and **Asked by** in
+  the chat, `ask_chat::add_rows`), until it settles: then they open at its card. The answer's row names the question, so
+  a capsule that holds both opens there.
+- **Deleting the bot that asked, while the other bot still works on it, leaves the capsule in the other bot's chat
+  working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
+  message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
+  its requests first (`conversation::forget_bot`), so that capsule reads **Failed**.
 
 ## Analytics
 
@@ -472,7 +518,8 @@ Feature use only, never content; the fields are in [analytics events](../referen
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops
 them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`, `conversation_opened`, `chat_asked` and
 `chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn of a bot's chat started held) and
-`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home).
+`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home). `answer_unlinked` must stay rare: a
+thread shows an answer's words as a quote only when the conversation they were given in is gone.
 
 ## Compatibility
 
@@ -505,5 +552,6 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 ## Decided (2026-12-18)
 
 The [session rules](#who-talks-from-where), [permission rules](#permission-rules) and [conclusions](#conclusions)
-apply to every pair of participants. The [capsule](#capsule) shows all three access levels. The optional
+apply to every pair of participants. The [capsule](#capsule) showed all three access levels until 2026-12-22, and names
+only Auto and Ask since. The optional
 `conversationRounds` setting replaces the fixed cross-computer handoff limit.

@@ -8,6 +8,13 @@ import type { ChatItem } from './chat-items'
 import { earlierPageLostRow, PAGE, rowIndex, startOf } from './chat-pages'
 import { MacChatButton } from './MacChatButton'
 
+/** The chat rests on its newest message. */
+const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 8
+
+/** How far down the chat is when `row` starts right under the title. */
+const topOf = (el: HTMLElement, row: Element) =>
+  el.scrollTop + row.getBoundingClientRect().top - el.getBoundingClientRect().top - parseFloat(getComputedStyle(el).scrollPaddingTop)
+
 /**
  * A conversation's rows, a chat's or a thread's: the newest page first and earlier ones as the reader nears the top,
  * brought to the newest as it changes while the reader is at the bottom.
@@ -48,7 +55,10 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   }
   const scroller = useRef<HTMLDivElement>(null)
   const lastScrollTop = useRef(0)
-  const keepPlace = useRef<number | null>(null)
+  /** The first row as last drawn, and where it was. */
+  const firstRow = useRef<{ row: HTMLElement; at: number } | null>(null)
+  /** The row the reader opens or closes something in (`data-toggles-row`), and its height so far. */
+  const toggled = useRef<{ row: HTMLElement; height: number } | null>(null)
   const last = items[items.length - 1]
   const jump = usePresence(!following && items.length > 0, 200)
   const arrivals = useRowArrivals(items, following)
@@ -58,11 +68,28 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   }
 
+  // The rows or the room for them changed height: a follower stays at the bottom, and a chat that rests there now has one.
+  // What the reader opens is read from its start: it brings the chat down only until its row starts right under the title.
+  const keepEnd = () => {
+    const el = scroller.current
+    if (!el || el.clientHeight === 0) return
+    const row = toggled.current
+    const start = row && row.row.offsetHeight > row.height ? topOf(el, row.row) : Infinity
+    if (row) row.height = row.row.offsetHeight
+    if (!followingRef.current) {
+      if (atEnd(el)) setFollowing(true)
+    } else if (start < el.scrollHeight - el.clientHeight) {
+      el.scrollTop = Math.max(el.scrollTop, start)
+      setFollowing(false)
+    } else toBottom()
+  }
+
   useEffect(() => {
     if (!firstShown && items[0]) setFirstShown(items[0].id)
   }, [firstShown, items])
 
-  // `revealed`: the shown rows reach back to its entry, and it scrolls into the middle.
+  // `revealed`: the shown rows reach back to its entry, and it scrolls into the middle, or from its start when it is
+  // taller than the room between the title and the message box.
   const [revealing, setRevealing] = useState<{ entryId: string } | null>(null)
   useEffect(() => {
     if (!revealed) return
@@ -77,8 +104,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   useEffect(() => {
     const el = scroller.current
     if (!el || !revealing) return
-    el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)?.scrollIntoView({ block: 'center' })
-    if (el.scrollHeight - el.scrollTop - el.clientHeight >= 8) setFollowing(false)
+    const row = el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)
+    // What unfolds in it is measured whole: one still growing seems to end the chat, which would then be followed down.
+    row?.getAnimations({ subtree: true }).forEach((moving) => { if (moving instanceof CSSTransition) moving.finish() })
+    row?.scrollIntoView({ block: 'center' })
+    if (row && topOf(el, row) < el.scrollTop) row.scrollIntoView({ block: 'start' })
+    if (!atEnd(el)) setFollowing(false)
   }, [revealing])
 
   // A chat too short to scroll pages on its own until it fills the view, as long as each page brings something: one
@@ -88,8 +119,6 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (loadingEarlier) return
     if (asked) filling.current = true
     setLoadingEarlier(true)
-    const el = scroller.current
-    keepPlace.current = el ? el.scrollHeight - el.scrollTop : null
     let list = all
     let at = start
     if (at === 0) {
@@ -111,19 +140,17 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   }
   useEffect(() => fill.current())
 
-  // Earlier messages going in above keep the reader's place; a follower stays at the bottom.
+  // What goes in or away above the rows (an earlier page, the line that asks for one) keeps the reader's place, wherever
+  // they went while it loaded; a follower stays at the bottom.
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (keepPlace.current !== null && !followingRef.current) {
-      el.scrollTop = el.scrollHeight - keepPlace.current
-      keepPlace.current = null
-    } else if (followingRef.current) {
-      // A page that came in while following (a short chat filling itself) has no place to keep: one left here would
-      // move the reader later, once they scroll up.
-      keepPlace.current = null
-      toBottom()
-    }
+    const was = firstRow.current
+    const moved = was?.row.isConnected ? was.row.offsetTop - was.at : 0
+    if (followingRef.current) keepEnd()
+    else if (moved) el.scrollTop += moved
+    const row = el.querySelector<HTMLElement>('[data-entry-id]')
+    firstRow.current = row && { row, at: row.offsetTop }
   })
 
   // A message the user sends brings the chat back to the newest.
@@ -132,12 +159,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (lastIsMine) setFollowing(true)
   }, [last?.id, lastIsMine])
 
-  // Rows that grow after layout (images, the text size) keep a follower at the bottom.
+  // Rows also change height after layout: images, the text size, what is opened.
   useEffect(() => {
     const el = scroller.current
     if (!el) return
     const observer = new ResizeObserver(() => {
-      if (followingRef.current) toBottom()
+      keepEnd()
       // Shown again, or grown taller: it may not fill the view any more.
       fill.current()
     })
@@ -154,11 +181,14 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
         role="log"
         data-find-root
         aria-label={tr('Messages')}
+        onClickCapture={(e) => {
+          const row = (e.target as Element).closest('[data-toggles-row]')?.closest<HTMLElement>('[data-entry-id]')
+          if (row) toggled.current = { row, height: row.offsetHeight }
+        }}
         onScroll={(e) => {
           const el = e.currentTarget
-          const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8
-          if (el.scrollTop < lastScrollTop.current - 1 && !atEnd) setFollowing(false)
-          else if (atEnd) setFollowing(true)
+          if (atEnd(el)) setFollowing(true)
+          else if (el.scrollTop < lastScrollTop.current - 1) setFollowing(false)
           lastScrollTop.current = el.scrollTop
           if (more && el.scrollTop < 200 && !loadingEarlier) void showEarlier()
         }}

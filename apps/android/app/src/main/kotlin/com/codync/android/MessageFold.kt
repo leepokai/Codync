@@ -28,11 +28,12 @@ private val FoldedHeight = 128.dp
 /** A long message in a conversation between bots: folded, its first lines fade out above Show more; unfolded, Show less
  *  closes it (desktop `MessageFold`, iPhone `MessageFold`). */
 @Composable fun MessageFold(expanded: Boolean, toggle: () -> Unit, content: @Composable () -> Unit) {
+    val rowWillToggle = LocalRowWillToggle.current
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.animateContentSize(Motion.layoutSize).then(if (expanded) Modifier else Modifier.heightIn(max = FoldedHeight).clipToBounds().fadeOut())) {
             content()
         }
-        Row(Modifier.plainButton(action = toggle).padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Row(Modifier.plainButton { rowWillToggle(); toggle() }.padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(if (expanded) tr("Show less") else tr("Show more"), style = Type.caption.copy(fontWeight = FontWeight.Medium), color = Palette.secondary)
             Symbol(if (expanded) "chevron.up" else "chevron.down", size = 9.dp, tint = Palette.secondary)

@@ -14,7 +14,7 @@ fun Entry.toldLine(tr: (String) -> String): List<String> {
         "cancelled" -> "Not sent — stopped"
         else -> null
     }
-    return listOfNotNull(who, heldLevel(data)?.let { fill(tr("Held to {level} for this turn"), "level" to tr(it)) }, notRead?.let(tr))
+    return listOfNotNull(who, HeldLevel.of(data.text("held"))?.let { fill(tr("Held to {level} for this turn"), "level" to tr(it.label)) }, notRead?.let(tr))
 }
 
 /** Who told the thread. */
@@ -22,7 +22,7 @@ private fun Entry.toldBy(tr: (String) -> String): String? {
     val app = (data["mcp"] as? JsonObject)?.text("label")
     return askingThread?.source(tr) ?: when {
         app != null -> fill(tr("From {app}"), "app" to app)
-        data["botReply"]?.jsonPrimitive?.booleanOrNull == true -> tr("From another bot")
+        data["botReply"]?.jsonPrimitive?.booleanOrNull == true -> tr("From another bot or thread")
         data["relay"]?.jsonPrimitive?.booleanOrNull == true -> tr("From the chat")
         else -> null
     }
@@ -43,12 +43,4 @@ val Entry.askingThread: AskingThread? get() {
     val from = data["fromThread"] as? JsonObject ?: return null
     return AskingThread(from.text("taskId").orEmpty(), from.text("title")?.takeUnless { from["titleHidden"]?.jsonPrimitive?.booleanOrNull == true },
         from.text("botId"), (from["app"] as? JsonObject)?.text("label"))
-}
-
-/** The level a turn was really lowered to, as the host says it, in the words the pickers use; null for none, or a word
- *  this app doesn't know. */
-private fun heldLevel(data: JsonObject): String? = when (data.text("held")) {
-    "ask" -> "Ask"
-    "auto" -> "Auto"
-    else -> null
 }

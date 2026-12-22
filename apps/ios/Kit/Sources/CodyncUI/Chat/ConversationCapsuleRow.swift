@@ -1,62 +1,78 @@
 import CodyncKit
 import SwiftUI
 
-/// A conversation in a chat or a thread that is one of its sides: who it is with, the level held there and how it
-/// stands, never what was said. A tap opens it. What it settled on goes under it.
+/// A conversation in a chat or a thread of the bot `owner`: who it is with, how it stands and what it is held to, then
+/// what it was about; never what was said. A tap opens it, at the card of what it settled on. One that settled with no
+/// conversation to open shows that card under it.
 struct ConversationCapsuleRow: View {
-    let botId: String
-    /// A run of notices that lead to one conversation, oldest first; never empty.
+    let owner: String
+    /// A run of messages that lead to one conversation, oldest first; never empty.
     let entries: [Entry]
-    var open: ((String) -> Void)?
+    let open: (PushedChat) -> Void
     @Environment(BotStore.self) private var model
+    @Environment(\.rowWillToggle) private var rowWillToggle
+    /// Its card is open under it.
+    @State private var shown = false
 
     var body: some View {
-        let id = entries.last?.conversationId
-        let conversation = id.flatMap { model.bots[$0] }
+        let conversation = entries.last?.conversationId.flatMap { model.bots[$0] }
         let capsule = ConversationCapsule(entries, conversation: conversation)
-        VStack(spacing: 6) {
-            Button { if let id { open?(id) } } label: { label(capsule, conversation) }
+        let inPlace = conversation == nil ? capsule.conclusion : nil
+        VStack(spacing: 10) {
+            Button { tap(capsule, conversation) } label: { label(capsule, conversation) }
                 .buttonStyle(PressScale())
-                .disabled(conversation == nil || open == nil)
+                .disabled(conversation == nil && inPlace == nil)
                 .accessibilityElement(children: .combine)
-                .accessibilityHint(L10n.tr("Open conversation"))
-            if let conclusion = capsule.conclusion {
-                Text(conclusion.text)
-                    .font(.footnote)
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-                if let level = ConversationLevel(rawValue: conclusion.level), level != .allow {
-                    Text(L10n.fill(L10n.tr("From {name}, at {level}"), ["name": conclusion.from, "level": L10n.tr(level.label)]))
-                        .font(.caption)
-                        .foregroundStyle(Palette.tertiary)
-                }
+                .accessibilityHint(L10n.tr(inPlace == nil ? "Open conversation" : shown ? "Show less" : "Show more"))
+            if shown, let inPlace {
+                ConclusionCardView(card: ConclusionCard(inPlace, failed: capsule.failed))
+                    .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
     }
 
+    private func tap(_ capsule: ConversationCapsule, _ conversation: Bot?) {
+        if conversation != nil || !shown {
+            Analytics.shared.capture(.conversationOpened(found: conversation != nil, concluded: capsule.conclusion != nil))
+        }
+        if let conversation {
+            open(PushedChat(id: conversation.id, anchor: capsule.anchor))
+        } else {
+            rowWillToggle()
+            Motion.animate { shown.toggle() }
+        }
+    }
+
+    /// Too long for its line, what it was about gives way first, then the name; the rest is never cut.
     private func label(_ capsule: ConversationCapsule, _ conversation: Bot?) -> some View {
         let quiet = capsule.failed ? Palette.danger : Palette.secondary
         return HStack(spacing: 6) {
             if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
-            if let other = conversation?.members.first(where: { $0 != botId }) { ConversationSide(id: other, conversation: conversation) }
-            Text(L10n.fill(L10n.tr(capsule.lead), ["count": String(capsule.count)])).foregroundStyle(quiet)
-            Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text)
-            if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])) }
-            // Never cut off: the name gives way to what follows it.
+            if let conversation, let other = ConversationCapsule.otherSide(entries, in: conversation, owner: owner) {
+                ConversationSide(id: other, conversation: conversation)
+            }
+            if let lead = capsule.lead { Text(L10n.fill(L10n.tr(lead), ["count": String(capsule.count)])).foregroundStyle(quiet).layoutPriority(2) }
+            Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text).layoutPriority(1)
+            if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])).layoutPriority(2) }
+            if let app = capsule.app { Text(verbatim: "· \(app)").layoutPriority(2) }
+            if let topic = capsule.topic { Text(verbatim: "· \(topic)").foregroundStyle(Palette.text) }
             HStack(spacing: 6) {
-                if let app = capsule.app { Text("· \(app)") }
                 if capsule.working {
                     ThinkingOrb(size: 13, color: Palette.secondary).accessibilityElement().accessibilityLabel(L10n.tr("Working"))
                 } else if let state = capsule.state {
-                    Text("· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet)
+                    Text(verbatim: "· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet)
                 }
                 if capsule.attention { ThinkingOrb(state: .listening, size: 14, color: Palette.warning).accessibilityHidden(true) }
-                if let level = capsule.level { ConversationLevelMark(level: level) }
-                if conversation != nil { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(Palette.tertiary) }
+                if let level = capsule.level { HeldLevelMark(level: level) }
+                if conversation != nil {
+                    chevron("chevron.right")
+                } else if capsule.conclusion != nil {
+                    chevron("chevron.down").rotationEffect(.degrees(shown ? 180 : 0))
+                }
             }
-            .layoutPriority(1)
+            .layoutPriority(2)
         }
         .lineLimit(1)
         .font(.footnote)
@@ -65,6 +81,10 @@ struct ConversationCapsuleRow: View {
         .padding(.vertical, 7)
         .background(Palette.field, in: .capsule)
         .contentShape(.capsule)
+    }
+
+    private func chevron(_ name: String) -> some View {
+        Image(systemName: name).font(.caption2).foregroundStyle(Palette.tertiary)
     }
 }
 
@@ -84,8 +104,8 @@ struct ConversationSide: View {
 }
 
 /// A level as a symbol and one word, in quiet ink.
-struct ConversationLevelMark: View {
-    let level: ConversationLevel
+struct HeldLevelMark: View {
+    let level: HeldLevel
 
     var body: some View {
         HStack(spacing: 3) {
@@ -103,9 +123,9 @@ struct ConversationHeldCaption: View {
     var home: (() -> Void)?
 
     var body: some View {
-        if let level = conversation?.conversation?.level.flatMap(ConversationLevel.init), level != .allow {
+        if let level = conversation?.conversation?.level.flatMap(HeldLevel.init) {
             HStack(spacing: 4) {
-                Text(L10n.fill(L10n.tr("You type at {level} here too"), ["level": L10n.tr(level.label)]))
+                Text(level.fill("You type at {level} here too"))
                     .foregroundStyle(Palette.tertiary)
                 if let home {
                     Button(action: home) { Text("· \(L10n.tr("Private chat")) ›").foregroundStyle(Palette.secondary).contentShape(.rect) }
@@ -115,34 +135,6 @@ struct ConversationHeldCaption: View {
             }
             .font(.caption)
             .padding(.bottom, 4)
-        }
-    }
-}
-
-struct RoundReports: View {
-    let entry: Entry
-
-    var body: some View {
-        ForEach(entry.data.reports ?? [], id: \.self) { report in
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    Image(systemName: "checkmark.circle")
-                    Text(report.delivery == "history" ? "\(L10n.tr("Conclusion")) · \(report.to) · \(L10n.tr("History only"))" : "\(L10n.tr("Conclusion")) → \(report.to)").fontWeight(.semibold)
-                    if let level = report.level.flatMap(ConversationLevel.init(rawValue:)) {
-                        ConversationLevelMark(level: level).font(.footnote)
-                    }
-                }
-                .font(.subheadline)
-                if report.text.trimmingCharacters(in: .whitespacesAndNewlines) == entry.data.text?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                    Text("↑ \(L10n.tr("Same as the message above"))").font(.footnote).foregroundStyle(Palette.secondary)
-                } else {
-                    Text(report.text).textSelection(.enabled)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Palette.field, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .padding(.vertical, 8)
         }
     }
 }

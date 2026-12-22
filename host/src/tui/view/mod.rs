@@ -8,6 +8,7 @@ mod buffer;
 mod chat;
 pub(super) mod computer_access;
 mod connector;
+mod conversation;
 mod dev_servers;
 mod fallbacks;
 mod forms;

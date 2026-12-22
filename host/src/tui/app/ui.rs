@@ -637,8 +637,8 @@ pub enum Click {
     Composer,
     /// The working line: unfolds or folds the turn's steps.
     Steps,
-    /// A conversation of two bots, by its id.
-    Conversation(String),
+    /// A conversation's capsule, by the first entry of its run.
+    Capsule(String),
     /// The thread whose question the chat's row tells of, by its bot and its task's id.
     ThreadAsk {
         bot: String,

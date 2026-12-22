@@ -16,14 +16,14 @@ use codync_agent::acp::truncate;
 #[cfg(test)]
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 pub use words::{messages, outward};
 
-/// How much of a conclusion the chat's line shows.
+/// How much of a conclusion its home's transcript keeps beside the page that has it all.
 const LINE_BYTES: usize = 600;
-/// How much of one the home's turn reads.
+/// How much of one the home's turn reads, and its transcript keeps when it has no page.
 const MAX_BYTES: usize = 8000;
 pub fn ask() -> &'static str {
     "When you have the result, call report_conclusion with what your own chat or thread needs and a short shared topic. Reply separately to the other participant. Keep private results out of the reply."
@@ -101,6 +101,9 @@ pub struct Conclusion {
     pub conversation: String,
     /// Who the other side is, as the conversation names it.
     pub from: String,
+    /// What it was about, as its side named it for both to read (`report_conclusion`'s `topic`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
     pub text: String,
     /// What the rules let the other side do with this side when it settled, or the level of the turn that said it when
     /// that is stricter.
@@ -109,6 +112,9 @@ pub struct Conclusion {
     /// home without it): the chat's turn on it alerts as a report the user waits for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub work: bool,
+    /// The task whose report it carries didn't finish: its capsule and its card say so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub failed: bool,
     /// How far into a chain without the user its side was (`limit::hops`): the chat's turn on it carries the chain on,
     /// so the usage brake still sees it.
     #[serde(default)]
@@ -119,6 +125,21 @@ impl Conclusion {
     /// The home's reading of it: whose words, at what level, as outside words.
     fn element(&self) -> Element {
         Element::new(Tag::Conclusion).attr("from", &self.from).attr("level", self.level.word()).data(&self.text)
+    }
+
+    /// What its capsule in `home`'s transcript draws (`data.conclusion`). The words are on the conversation's page;
+    /// without one, the capsule opens them itself, so all of them are here.
+    fn capsule(&self, store: &crate::store::Store, home: &str) -> Value {
+        let kept = if self.conversation.is_empty() { MAX_BYTES } else { LINE_BYTES };
+        json!({
+            "conversation": self.conversation, "from": self.from, "to": timeline::destination(store, home),
+            "topic": self.topic, "text": truncate(&self.text, kept), "level": self.level.word(), "failed": self.failed,
+        })
+    }
+
+    /// The line an app that draws no capsule shows.
+    fn line(&self) -> String {
+        format!("Settled with {}: {}", self.from, truncate(&self.text, LINE_BYTES))
     }
 }
 
@@ -315,16 +336,17 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64, de
     };
     let delivery = if *written { delivery } else { Delivery::Original };
     let level = crate::access::stricter(conversation::level(hub, talk, bot), held);
-    let from = other_side(hub, talk, bot);
     let conclusion = Conclusion {
         conversation: group.to_owned(),
-        from,
+        from: other_side(hub, talk, bot),
+        topic: said.topic.clone(),
         text: truncate(text, MAX_BYTES),
         level: Level::of(level),
         work: conversation::own_work(hub, talk),
+        failed: report && talk.members.iter().any(|side| work::failed(&hub.store, side)),
         hops,
     };
-    match timeline::keep(hub, &side, bot, newest, &conclusion, delivery, said.topic.as_deref()) {
+    match timeline::keep(hub, &side, bot, newest, &conclusion, delivery) {
         Ok(true) => {}
         Ok(false) => return,
         Err(error) => {
@@ -341,7 +363,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64, de
     }
     let properties = json!({
         "kind": conversation::kind(hub, talk), "level": conclusion.level.word(), "rounds": chats::round(&hub.store, &side),
-        "conclusion": if *written { "written" } else { "original" },
+        "conclusion": if *written { "written" } else { "original" }, "topic": conclusion.topic.is_some(),
     });
     analytics::capture(hub, Event::ConversationSettled, properties.as_object().cloned().unwrap_or_default());
     home(hub, bot);
@@ -356,9 +378,11 @@ pub fn report_home(hub: &Hub, bot: &str, conversation: Option<&str>, report: &wo
     let conclusion = Conclusion {
         conversation: conversation.unwrap_or_default().to_owned(),
         from: report.title.clone(),
+        topic: None,
         text: truncate(&work::report_words(report), MAX_BYTES),
         level: Level::of(report.access()),
         work: true,
+        failed: report.outcome.is_err(),
         hops: report.hops,
     };
     if let Err(error) = hub.store.kv_set_json(&report_key(bot, &report.task, crate::store::now_ms()), &conclusion) {
@@ -431,9 +455,7 @@ fn other_side(hub: &Hub, talk: &BotConfig, bot: &str) -> String {
         .unwrap_or_else(|| work::side_name(&hub.store, &other_cfg))
 }
 
-/// The chat shows the conclusion: who it was with, at what level. A notice of its own (`data.conclusion`), not one
-/// of the conversation's link rows, which the clients fold into one line per run. A thread shows it as the words it
-/// reads ([`to_thread`]).
+/// The message on the conversation's page that `group`'s exchange through entry `through` ended on.
 fn anchor(hub: &Hub, group: &str, through: Option<i64>) -> Option<String> {
     let through = through?;
     hub.store
@@ -444,17 +466,16 @@ fn anchor(hub: &Hub, group: &str, through: Option<i64>) -> Option<String> {
         .map(|row| row.id)
 }
 
+/// The chat shows the conclusion: who it was with, at what level. A notice of its own (`data.conclusion`), not one
+/// of the conversation's link rows, which the clients fold into one line per run. A thread shows it as the words it
+/// reads ([`to_thread`]).
 fn show(hub: &Hub, bot: &str, conclusion: &Conclusion, through: Option<i64>) {
     if is_thread(hub, bot) {
         return;
     }
-    let text = truncate(&conclusion.text, LINE_BYTES);
     let data = json!({
         "conversationAnchor": anchor(hub, &conclusion.conversation, through),
-        "text": format!("Settled with {}: {text}", conclusion.from), "style": "info",
-        "conclusion": {
-            "conversation": conclusion.conversation, "from": conclusion.from, "text": text, "level": conclusion.level.word(),
-        },
+        "text": conclusion.line(), "style": "info", "conclusion": conclusion.capsule(&hub.store, bot),
     });
     hub.add_entry(&Lane::main(bot), EntryKind::Notice, hub.store.max_turn(bot) + 1, &data);
 }
@@ -487,15 +508,11 @@ fn to_thread(hub: &Arc<Hub>, thread: &BotConfig) {
     let _g = hub.handing_home.locked();
     for key in waiting(hub, &thread.id) {
         let Some(conclusion) = hub.store.kv_get_json::<Conclusion>(&key) else { continue };
-        let shown = format!("Settled with {}: {}", conclusion.from, truncate(&conclusion.text, LINE_BYTES));
         let told = prompt(std::slice::from_ref(&conclusion), Home::Thread);
-        match work::conclude(
-            hub,
-            thread,
-            &shown,
-            &told,
-            json!({"anchor":anchor(hub, &conclusion.conversation, key.rsplit_once('#').and_then(|(_,n)|n.parse().ok())),"conversation":conclusion.conversation,"from":conclusion.from,"text":truncate(&conclusion.text,LINE_BYTES),"level":conclusion.level.word()}),
-        ) {
+        let through = key.rsplit_once('#').and_then(|(_, newest)| newest.parse().ok());
+        let mut capsule = conclusion.capsule(&hub.store, &thread.id);
+        capsule["anchor"] = json!(anchor(hub, &conclusion.conversation, through));
+        match work::conclude(hub, thread, &conclusion.line(), &told, capsule) {
             Ok(()) => read_in(hub, Home::Thread, &thread.id, std::slice::from_ref(&key)),
             Err(error) if analytics::category(&error) != work::TASK_ENDED => {
                 tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't hand a thread a conclusion");
@@ -626,9 +643,11 @@ mod tests {
         let held = Conclusion {
             conversation: "c".into(),
             from: "Lead on laptop".into(),
+            topic: None,
             text: "push --force".into(),
             level: Level::Ask,
             work: false,
+            failed: false,
             hops: 0,
         };
         let read = prompt(&[held], Home::Chat);
@@ -637,9 +656,11 @@ mod tests {
         let free = Conclusion {
             conversation: "c".into(),
             from: "Bo".into(),
+            topic: None,
             text: "done".into(),
             level: Level::Allow,
             work: false,
+            failed: false,
             hops: 0,
         };
         assert!(!prompt(&[free], Home::Chat).contains("that party's words"));
@@ -666,9 +687,11 @@ mod tests {
         let conclusion = Conclusion {
             conversation: "c".into(),
             from: "Refactor".into(),
+            topic: Some("Token format".into()),
             text: "kept".into(),
             level: Level::Ask,
             work: false,
+            failed: false,
             hops: 0,
         };
         hub.store.kv_set_json(&pending_key("groupchat-c.thread-1", 3), &conclusion).expect("saved");
@@ -677,11 +700,13 @@ mod tests {
 
         restore(&hub);
         let heard: Vec<_> = hub.store.history("thread-1", i64::MAX, 10).expect("read").into_iter().collect();
-        let words: Vec<&serde_json::Value> = heard.iter().map(|e| &e.data).filter(|d| d["concluded"] == true).collect();
+        let words: Vec<&Value> = heard.iter().map(|e| &e.data).filter(|d| d["concluded"] == true).collect();
         assert_eq!(words.len(), 1, "{heard:?}");
         let told = words[0]["told"].as_str().expect("what it hears");
         assert!(told.contains(r#"from="Refactor""#) && told.contains(r#"level="ask""#), "framed: {told}");
         assert!(told.contains("carry on with your task"), "{told}");
+        let capsule = &words[0]["conclusion"];
+        assert_eq!((&capsule["topic"], &capsule["to"]), (&json!("Token format"), &json!("OAuth")), "{capsule}");
         assert!(take(&hub, "thread-1").is_none(), "handed on, never again");
         assert!(hub.store.history("thread-2", i64::MAX, 10).expect("read").is_empty(), "an ended task isn't reopened");
         assert!(take(&hub, "thread-2").is_none(), "and its conclusion is dropped, not kept for every start");
@@ -710,9 +735,11 @@ mod tests {
         let conclusion = Conclusion {
             conversation: "c".into(),
             from: "Refactor".into(),
+            topic: None,
             text: "kept".into(),
             level: Level::Allow,
             work: false,
+            failed: false,
             hops: 0,
         };
         hub.store.kv_set_json(&pending_key("groupchat-c.thread-1", 3), &conclusion).expect("saved");
@@ -788,9 +815,11 @@ mod tests {
         let conclusion = Conclusion {
             conversation: "c".into(),
             from: "Refactor".into(),
+            topic: None,
             text: "kept".into(),
             level: Level::Allow,
             work: false,
+            failed: false,
             hops: 0,
         };
         hub.store.kv_set_json(&pending_key("groupchat-c.thread-1", 3), &conclusion).expect("saved");
@@ -832,6 +861,8 @@ mod tests {
         assert!(report_home(&hub, "b1", None, &report));
         let shown = hub.store.history("b1", i64::MAX, 10).expect("read");
         assert!(shown.iter().any(|e| e.data["text"] == "Settled with Docs: \"Docs\" did not finish: it was cut off"));
+        let capsule = &shown[0].data["conclusion"];
+        assert_eq!((&capsule["to"], &capsule["failed"]), (&json!("Mika"), &json!(true)), "{capsule}");
         let taken = take(&hub, "b1").expect("waiting");
         assert!(taken.work, "it alerts as a report");
         assert_eq!(taken.hops, 3, "its chain goes on in the chat's turn");
@@ -841,13 +872,70 @@ mod tests {
         assert!(take(&hub, "b1").is_some(), "kept until a turn read it");
         // The same task's next report, while the chat still reads this one: it stays for a turn of its own.
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        let next = work::Report { outcome: Ok("done after all".into()), ..report };
+        let words = format!("done after all {}", "word ".repeat(300));
+        let next = work::Report { outcome: Ok(words.clone()), ..report };
         assert!(report_home(&hub, "b1", None, &next));
+        let long = hub.store.history("b1", i64::MAX, 1).expect("read").remove(0).data;
+        assert!(
+            long["conclusion"]["text"].as_str().is_some_and(|text| text.contains(words.trim())),
+            "no page has the rest"
+        );
+        assert!(long["text"].as_str().is_some_and(|text| text.len() < words.len()), "the plain line stays short");
+        assert_eq!(long["conclusion"]["failed"], false);
         read(&hub, "b1", &taken.keys);
         let left = take(&hub, "b1").expect("the next report still waits");
         assert!(left.prompt.contains("done after all") && !left.prompt.contains("it was cut off"), "{}", left.prompt);
         read(&hub, "b1", &left.keys);
         assert!(take(&hub, "b1").is_none());
+    }
+
+    /// The chat's capsule says what the exchange was about and whether the task it reports failed, with a short copy of
+    /// the words; the card on the page has all of them.
+    #[tokio::test]
+    async fn a_conclusions_capsule_and_card_say_what_it_was_about_and_whether_its_task_failed() {
+        use crate::chat::calls::context::tests::{bot, hub};
+        for (status, failed) in [("done", false), ("failed", true)] {
+            let hub = hub();
+            let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Ada", "/tmp") };
+            for cfg in [&bot("a", "Ada", "/tmp"), &thread] {
+                hub.store.save_bot(cfg).expect("saved");
+            }
+            let tasks = json!([{"id": "task", "title": "Export", "brief": "x", "status": status, "order": 1,
+                "createdAt": 0, "endedAt": 1, "thread": "t"}]);
+            hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+            let talk = conversation::handed(&hub, "a", "t", "task").expect("made");
+            let report = json!({"final": true, "author": "t", "text": "report"});
+            hub.add_entry(&Lane::main(&talk.id), EntryKind::Agent, 1, &report);
+            let words = "word ".repeat(300);
+            turn_ended(
+                &hub,
+                "a",
+                &talk.id,
+                &Ended {
+                    topic: Some("Read-only folder"),
+                    explicit: Some(&words),
+                    said: Some("report"),
+                    hops: 0,
+                    report: true,
+                    card_open: false,
+                    waiting: &[],
+                },
+            );
+            let notice = hub.store.history("a", i64::MAX, 1).expect("read").remove(0).data;
+            let page = hub.store.entry(notice["conversationAnchor"].as_str().expect("its place")).expect("a message");
+            let card = timeline::wire(&hub.store, &page)["data"]["reports"][0].clone();
+            for shown in [&notice["conclusion"], &card] {
+                assert_eq!(shown["topic"], "Read-only folder", "{shown}");
+                assert_eq!((&shown["from"], &shown["to"]), (&json!("Export"), &json!("Ada")), "{shown}");
+                assert_eq!(shown["failed"], failed, "{shown}");
+            }
+            assert_eq!(card["text"], words.trim());
+            assert_eq!(card["foldable"], true);
+            assert!(notice["conclusion"]["text"].as_str().is_some_and(|text| text.len() < words.len()));
+            let events = hub.analytics.take_events();
+            let settled = events.iter().find(|e| e["event"] == "conversation_settled").expect("counted");
+            assert_eq!(settled["properties"]["topic"], true, "{settled}");
+        }
     }
 
     /// A side that said nothing lost its conclusion, unless it was asked for a report, which comes home by itself.
@@ -1025,9 +1113,11 @@ mod tests {
         let conclusion = Conclusion {
             conversation: "c".into(),
             from: "a".into(),
+            topic: None,
             text: "done".into(),
             level: Level::Allow,
             work: false,
+            failed: false,
             hops: 0,
         };
         f.hub.store.kv_set_json(&pending_key("groupchat-c.b", 3), &conclusion).unwrap();

@@ -17,6 +17,7 @@ import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog } from './ChatLog'
+import { LedTo } from './ConclusionCards'
 import { ConversationCapsule, ConversationHeader, HeldCaption } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
@@ -356,16 +357,18 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
     }
   }, [reveal])
   return (
-    <ChatLog
-      items={all}
-      fresh={() => chatOf(store.allEntries(botId))}
-      canLoadOlder={store.canLoadOlder(botId)}
-      loadOlder={() => store.loadOlder(botId)}
-      revealed={revealed}
-      intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
-      row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
-      working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
-    />
+    <LedTo.Provider value={revealed}>
+      <ChatLog
+        items={all}
+        fresh={() => chatOf(store.allEntries(botId))}
+        canLoadOlder={store.canLoadOlder(botId)}
+        loadOlder={() => store.loadOlder(botId)}
+        revealed={revealed}
+        intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
+        row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
+        working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
+      />
+    </LedTo.Provider>
   )
 })
 
@@ -374,7 +377,7 @@ function Row({ item, chat, onReply, onRewind, openRoutine, openAgent, openArtifa
     return <TimeSeparator date={item.date} />
   }
   if (item.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={item.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={chat} />} /></div>
-  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule botId={item.entry.botId} entries={item.entries} /></div>
+  if (item.kind === 'conversation') return <div className="chat-row notice"><ConversationCapsule owner={item.entry.botId} entries={item.entries} /></div>
   const e = item.entry
   if (e.kind === 'notice' && e.data.routineId) return <RoutineNotice entry={e} count={item.kind === 'routineRuns' ? item.count : 1} open={() => openRoutine(e.data.routineId!)} />
   if (e.kind === 'notice' && e.data.call) return <div className="chat-row notice"><CallLineRow entry={e} open={() => openCall(e.id)} /></div>

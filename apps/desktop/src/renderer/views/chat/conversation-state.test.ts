@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Conclusion, ConversationLink, Entry } from '../../../shared/models.ts'
-import { capsule, conversationOf, joinsCapsule } from './conversation-state.ts'
+import type { Conclusion, ConversationLink, Entry, RoundReport } from '../../../shared/models.ts'
+import { anchorOf, capsule, cardOf, conclusionCards, conversationOf, joinsCapsule, otherSide } from './conversation-state.ts'
 
 const notice = (data: Entry['data']): Entry => ({ id: 'n', seq: 1, botId: 'a', rev: 1, kind: 'notice', turn: 1, data, createdAt: 0, updatedAt: 0 })
 const link = (status: string, more: Partial<ConversationLink> = {}) => notice({ conversation: { id: 'c', name: 'Dex', status, ...more } })
@@ -47,6 +47,49 @@ test('what a conversation settled on closes its capsule, at the level it was sai
   assert.equal(joinsCapsule([alone], alone), false, 'reports without a conversation never join')
 })
 
+test('settled, a capsule says what it was about in place of its leading words', () => {
+  const said = settled({ topic: 'Friday launch' })
+  const done = capsule([link('completed'), said], talk(0))
+  assert.deepEqual([done.lead, done.topic, done.state], [null, 'Friday launch', 'Settled'])
+  assert.equal(capsule([link('completed'), settled()], talk(0)).topic, null, 'a side that named no topic')
+  const open = capsule([link('completed')], talk(0))
+  assert.deepEqual([open.lead, open.topic], ['Messaged', null], 'as before while it goes on')
+})
+
+test('settled work that was handed out says Done or Failed, by its own title alone', () => {
+  const handed = (status: string) => link(status, { lead: 'handedOut', name: 'Translations' })
+  const said = settled({ topic: 'Twelve lines' })
+  const done = capsule([handed('completed'), said], undefined)
+  assert.deepEqual([done.lead, done.name, done.topic, done.state], [null, 'Translations', null, 'Done'])
+  assert.equal(capsule([handed('failed'), said], undefined).state, 'Failed')
+  const working = capsule([handed('sent'), said], undefined)
+  assert.deepEqual([working.lead, working.state], ['Handed out', 'Working'], 'a question on the way settled, the work goes on')
+  const alone = (failed: boolean) => capsule([settled({ conversation: '', failed })], undefined)
+  assert.deepEqual([alone(false).state, alone(true).state], ['Done', 'Failed'], 'a report that came home alone')
+  assert.equal(capsule([link('completed'), settled({ failed: true })], undefined).failed, true)
+})
+
+test('a capsule opens its page at what it settled on, not at the message the run began with', () => {
+  const at = (entry: Entry, conversationAnchor?: string): Entry => ({ ...entry, data: { ...entry.data, conversationAnchor } })
+  const [assigned, followed] = [at(link('completed'), 'assignment'), at(link('completed'), 'follow-up')]
+  assert.equal(anchorOf([assigned, followed]), 'assignment')
+  assert.equal(anchorOf([assigned, followed, at(settled(), 'answer')]), 'answer')
+  assert.equal(anchorOf([assigned, settled()]), 'assignment', 'one with no card there')
+  assert.equal(anchorOf([link('completed')]), undefined)
+})
+
+test('both sides of one exchange share a card, which says again only what differs', () => {
+  const report = (more: Partial<RoundReport>): RoundReport => ({ home: 'a', to: 'Ada', text: 'Fine.', level: 'allow', topic: 'Backups', through: 4, ...more })
+  const [card, ...more] = conclusionCards([report({}), report({ home: 'b', to: 'Bo', delivery: 'history' }), report({ through: 9, topic: null })], ' Fine. ')
+  assert.deepEqual([card!.topic, card!.failed, more.length], ['Backups', false, 1])
+  assert.deepEqual(card!.parts.map((p) => [p.report.to, p.topic, p.same]), [['Ada', null, true], ['Bo', null, true]])
+  assert.equal(more[0]!.topic, null, 'called Conclusion')
+  const [apart] = conclusionCards([report({}), report({ home: 'b', topic: 'Schedule', failed: true })], 'Else')
+  assert.deepEqual([apart!.parts[1]!.topic, apart!.parts[1]!.same, apart!.failed], ['Schedule', false, true])
+  const alone = cardOf(settled({ conversation: '', topic: 'Backups', to: 'Ada' }).data.conclusion!, true)
+  assert.deepEqual([alone.topic, alone.failed, alone.parts[0]!.report.to, alone.parts[0]!.report.text, alone.parts[0]!.report.level], ['Backups', true, 'Ada', 'Fine.', 'ask'])
+})
+
 test('capsules use the other side of the actual lane, including two threads of one bot', () => {
   const conversation = { waiting: 0, conversation: { ...talk(0).conversation, counterparts: { a: '#1425 docs cleanup', b: 'Tests' } } }
   const entry = settled({ from: 'Owner' })
@@ -58,6 +101,23 @@ test('capsules use the other side of the actual lane, including two threads of o
   assert.equal(capsule([relay], conversation).name, 'Tests')
   assert.equal(joinsCapsule([relay], relay), true)
   assert.equal(joinsCapsule([relay, entry], relay), false)
+})
+
+test('a capsule shows the mark of the side it names, in a chat and in a thread that is a side or not', () => {
+  const side = (members: string[], more: Partial<ConversationLink>, lane = 't', peer: { id: string; name: string } | null = null) =>
+    otherSide([{ ...link('completed', more), botId: lane }], { members, conversation: { peer, level: null, threads: [] } }, 'a')
+  const asked = { lead: 'asked' } as const
+  const answer = { incoming: true }
+  assert.equal(side(['a', 'b'], {}, 'a'), 'b', "the bot's own chat")
+  assert.equal(side(['a', 't'], asked), 'a', "its own bot's chat")
+  assert.equal(side(['t', 'u'], answer), 'u', 'another thread')
+  assert.equal(side(['b', 't'], {}), 'b', 'another bot')
+  // Not a side itself: the conversation its task came from, where its own bot answers.
+  assert.equal(side(['b', 'a'], asked), 'a')
+  assert.equal(side(['b', 'a'], answer), 'a')
+  assert.equal(side(['a', 'b'], {}), 'b', 'what its bot wrote for it')
+  assert.equal(side(['b'], answer, 't', { id: 'app:cursor', name: 'Cursor' }), 'b', "an outside app's thread")
+  assert.equal(side(['a'], answer, 't', { id: 'b2@desk', name: 'Owen on desk' }), undefined, 'a bot on another computer')
 })
 
 test('a historical capsule never borrows the only known name from the opposite lane', () => {

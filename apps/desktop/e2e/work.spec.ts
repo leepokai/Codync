@@ -297,7 +297,7 @@ test('a working task shows in the capsule and on Details, opens its thread in th
     await expect(chip).toContainText('e2e-thread-model-2')
     expect((await api<{ bot: { model?: string | null } }>(page, 'updateBot', { id: botId })).bot.model ?? null).not.toBe('e2e-thread-model-2')
     await page.keyboard.press('Escape')
-    await expect(thread.getByRole('button', { name: `From ${name} Allow`, exact: true })).toBeVisible()
+    await expect(thread.getByRole('button', { name: `From ${name}`, exact: true })).toBeVisible()
     await expect(thread.locator('.work-thread-told')).toHaveCount(0)
     await expect(thread.locator('.transcript')).not.toContainText(HOLD)
     await expect(thread.getByRole('textbox', { name: 'Message this thread' })).toBeVisible()
@@ -1280,7 +1280,7 @@ test('the bot passes words on to a working task: its thread shows them as told, 
     // In its thread they read as what it was told, not as the user's message waiting with Send now.
     const details = await openDetailsFromCapsule(page)
     const thread = await openThread(details, row(details, 'Threads', 'Audit the repo'))
-    await expect(thread.getByRole('button', { name: `2 messages with ${name} Allow`, exact: true })).toBeVisible()
+    await expect(thread.getByRole('button', { name: `2 messages with ${name}`, exact: true })).toBeVisible()
     await expect(thread.locator('.work-thread-quote', { hasText: 'and the tests' })).toHaveCount(0)
     await expect(thread.locator('.work-thread-mine', { hasText: 'and the tests' })).toHaveCount(0)
     await closeThread(details)

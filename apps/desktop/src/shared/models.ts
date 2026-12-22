@@ -608,12 +608,37 @@ export interface ConversationLink {
   app?: { label: string }
 }
 
-/** notice: what a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone. */
+/** notice: what a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone. */
 export interface Conclusion {
   conversation: string
   from: string
+  /** Whose it is, as its card names them. */
+  to?: string | null
+  /** What it was about, when its side said. */
+  topic?: string | null
+  /** The words, cut short where the conversation's page has them all. */
   text: string
   level: string
+  /** The task it reports didn't finish. */
+  failed?: boolean
+}
+
+/** One side's conclusion of an exchange, on the message that exchange ended with. */
+export interface RoundReport {
+  /** `history`: kept here, never told to its side. */
+  delivery?: 'home' | 'history'
+  home: string
+  /** Its side, and the other one, by name. */
+  to?: string | null
+  from?: string | null
+  topic?: string | null
+  level?: string | null
+  text: string
+  /** The exchange: both sides' conclusions of one share it. */
+  through: number
+  failed?: boolean
+  /** Long enough to fold. */
+  foldable?: boolean
 }
 
 /** Where a setting's value comes from: `agent`, the user's own agent config (read-only in Codync). */
@@ -708,7 +733,7 @@ export interface EntryData {
   conversation?: ConversationLink
   conclusion?: Conclusion
   foldable?: boolean
-  reports?: { delivery?: 'home' | 'history'; home: string; to: string; text: string; level?: string | null; through: number }[]
+  reports?: RoundReport[]
   /** notice: why a turn ended early (`cancelled`: the user stopped it). */
   stopReason?: string
   /** notice: the agent summarized its context; kept out of the chat. */
@@ -1160,8 +1185,8 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
-  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
-   *  older hosts, whose runs take none. */
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+   *  renamed. Absent from older hosts, whose runs take none and keep their name. */
   routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */

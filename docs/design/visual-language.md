@@ -134,10 +134,29 @@ two cards next to each other read as one family:
 
 A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
 other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
-semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
-The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
-Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
+semibold in `text`, and after it, once they settled, what it was about in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+Held below Allow, the level is there too, a symbol and a word in `secondary`: `checkmark.shield` Auto, `hand.raised` Ask.
+Allow is the normal level, so a view that only shows the level leaves it out; one where it is chosen lists it. The capsule
+is always one line with nothing under it: too long, what it was about is cut first, then the name, never how it
+stands, the level or the chevron. The chevron is `chevron.right`; `chevron.down`, which flips, where the
+[card](#the-conclusion-card) opens in place. In the conversation's header the same capsule is larger. It is
 not the [command capsule](#slash-commands), which is smaller and stands in text.
+
+## The conclusion card
+
+What an exchange came to, under the message it ended with ([contents](../features/conversations.md#conclusion-cards)): a
+block as wide as the column, `field` fill, no line, radius 15 with 14 of padding on the desktop and 18 with 16 on the
+phones; 10 above it, about 26 to the next message, so it belongs to the one above.
+
+- **Title**: `checkmark.circle` at 16 in `text` (`exclamationmark.triangle.fill` in `danger` when the work failed), 7 of
+  space, and what it was about in `headline`, wrapping rather than cut.
+- **Under it**, 2 down, a `footnote` line in `secondary` that wraps between its parts: whose conclusion it is, then, below
+  Allow, the level's symbol with whose words they are and at what level.
+- **The words**, 10 down, as a message's: same size, same Markdown. A long one folds like a message, with
+  **Show more** at its foot.
+- **A second side** follows after 16 with its own line and words, under the one title.
+
+The terminal draws it on the `band` fill, the title bold after `✓` (`×` in red), the rest indented to it.
 
 ## Slash commands
 

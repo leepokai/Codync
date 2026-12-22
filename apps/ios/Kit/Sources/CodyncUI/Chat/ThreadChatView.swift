@@ -235,6 +235,7 @@ struct ThreadChatView: View {
         guard let bot else { return [] }
         return ThreadMenu(
             task: task, bot: bot, home: model.hello?.home ?? "", enabled: !model.isOffline,
+            routineRunsTalk: model.routineRunsTalk,
             details: showsDetails ? { details = DetailsRequest() } : nil,
             rename: model.renamesThreads ? { renaming = ThreadRename(store: model, botId: botId, task: task) } : nil,
             openPull: { openURL.open($0.url, as: .pullRequest) },
@@ -340,10 +341,7 @@ struct ThreadChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { id in
-                Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
-                if model.bots[id] != nil { pushedChat = PushedChat(id: id, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
-            }
+            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.
             EmptyView()

@@ -336,7 +336,7 @@ host finds them missing.
 | 1 | the same | `held`: `ask` or `auto` | the turn that handled it really ran in a more careful mode because of it; missing when nothing was lowered |
 | 2 | a notice in the bot's chat (`data`) | `threadAsk: {taskId, title, app?: {label}, status, held?}`, `status`: `queued`, `working`, `done`, `failed` | a question of a thread the user or an app started; none for a task the chat handed out |
 | 3 | the request's entry in the two bots' conversation, and the bots' link rows (`data`) | `fromThread: {taskId, title, botId, app?, toChat?}` | the thread of bot `botId` that asked; never `titleHidden` |
-| 3 | a message in the asking thread (`data`) | `botReply: true` | another bot's answer |
+| 3 | a message in the asking thread (`data`) | `botReply: true` | another bot's or thread's answer, drawn as their conversation's [capsule](../features/conversations.md#capsule) when it names one |
 | 4 | `networkView` `accessRules`, the group of `kind: "app"` | a row `{from: "app:X", to: "app:Y", access, levels, label, toLabel, toKind: "app"}`; the group's `targets: [{id: "app:Y", label}]` | a rule between two apps, and the apps a new one can name |
 | 4 | `setAccessRules {rows}` | `{from: "app:X", to: "app:Y", access}` among the whole table's rows | writes it: on the computer only, as every row; one app on each side, not the same one, never `*` |
 

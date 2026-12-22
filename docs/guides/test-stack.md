@@ -380,6 +380,14 @@ Computer Use (cua-driver, in the background: never bring an app to the front) ch
 
 **Covered by none of them**, so check on a physical device and say so in the report: microphone and voice-call audio, and real APNs delivery (a simulator only simulates it with `xcrun simctl push`).
 
+## What a change runs
+
+After every change, test it end to end on the real apps, not just builds and unit tests: install the new build (old one stopped first) and walk through the changed flow. Drive the desktop app with Playwright (`npm run e2e` against the sandbox) and the phone with Maestro (`apps/maestro`: the worktree's own iOS Simulator or Android emulator, one locked Maestro batch per Mac, including paired Android sandboxes through `--android-sandboxes`; finish Playwright cleanup first on the same host: [test devices](dev-app.md#worktree-sandboxes)); Computer Use (cua-driver, in the background) only for the native steps they can't reach. Report any check that could not run and why.
+
+- **Headless**: every e2e tool runs without a window (`npm run dev -- --cdp`, simulators, the emulator with `-no-window`); headed only when the user asks to watch, in that message: [headless by default](#headless-by-default).
+- **Minimal e2e** (default), by the computer's OS: macOS → iOS Simulator + macOS desktop; Linux → Android emulator + Linux desktop; Windows → Android emulator + Windows desktop; only the Playwright specs and Maestro tags the change's [tier](after-code-change.md#tiers) picks. CI covers the rest: Android and the full suites on every PR, the iPhone on the release PR into `main` ([phones in CI](#phones-in-ci)).
+- **Full e2e** (the full tier's platform code, packaging, the desktop main process; or when asked): the whole Playwright suite on macOS and Linux (Lima `codync-linux`; skipped and reported when it isn't installed, not set up), and on Windows in CI: `desktop-e2e.yml` runs it on the pull request; the UTM VM is optional ([Windows testing](windows-testing.md)).
+
 ## Minimal e2e by the computer's OS
 
 A change is walked locally on the phone and desktop app of the computer it's developed on; CI covers the other phone, so every change is checked on both before it reaches `main`:

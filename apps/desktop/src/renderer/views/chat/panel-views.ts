@@ -1,4 +1,4 @@
-import { conversationTab, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, planTab, threadTab, type PanelLayout } from '@shared/panel-layout'
+import { conversationTab, isConversationTab, isPlanTab, isThreadTab, PANEL_VIEWS, threadTab, type PanelLayout } from '@shared/panel-layout'
 import { isGroup, type Bot } from '@shared/models'
 import { isPlan } from '@shared/plans'
 import type { WorkTask } from '@shared/work'
@@ -38,16 +38,17 @@ export type OwnTab =
 
 export function ownTab(store: BotStore, tab: string): OwnTab | null {
   const id = tab.slice(tab.indexOf(':') + 1)
+  const view = (label: string, icon: string): PaneView => ({ id: tab, label, icon, verbatim: true })
   if (isConversationTab(tab)) {
     const talk = store.bots.get(id)
-    return talk?.conversation ? { kind: 'conversation', talk, view: { id: conversationTab(id), label: talk.conversation.topic ?? talk.name, icon: 'bubble.left.and.bubble.right', verbatim: true } } : null
+    return talk?.conversation ? { kind: 'conversation', talk, view: view(talk.conversation.topic ?? talk.name, 'bubble.left.and.bubble.right') } : null
   }
   const of = isThreadTab(tab) || isPlanTab(tab) ? store.threadOf(id) : undefined
   if (!of) return null
-  if (isThreadTab(tab)) return { kind: 'thread', ...of, view: { id: threadTab(id), label: of.task.title, icon: 'arrow.triangle.branch', verbatim: true } }
-  return of.task.planDoc ? { kind: 'plan', ...of, view: { id: planTab(id), label: of.task.title, icon: PLAN_VIEW.icon, verbatim: true } } : null
+  if (isThreadTab(tab)) return { kind: 'thread', ...of, view: view(of.task.title, 'arrow.triangle.branch') }
+  return of.task.planDoc ? { kind: 'plan', ...of, view: view(of.task.title, PLAN_VIEW.icon) } : null
 }
 
-/** The tabs a panel of `kind` can show. */
+/** The tabs a panel of `kind` can show (`panelLayout`'s `keeps`, which asks for a multi view's tab by its view). */
 export const keepsTab = (store: BotStore, { views, home }: PanelKind) => (tab: string) =>
-  views.some((v) => v.id === (multiView(tab) ?? tab)) || (tab !== home && ownTab(store, tab) !== null)
+  views.some((v) => v.id === tab) || (tab !== home && ownTab(store, tab) !== null)

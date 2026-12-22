@@ -56,11 +56,16 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
     val covering = open != null || workflowDetail || (tab == AppTab.Threads && thread != null)
+    // The conversation opened from a thread on the Threads tab: closing it, whichever way, returns to that thread, still
+    // open there.
+    var fromThread by remember { mutableStateOf<String?>(null) }
+    val shownId = open?.selectedBot
+    if (tab == AppTab.Threads && thread != null && open?.bots?.any { it.id == shownId && it.conversation != null } == true) fromThread = shownId
+    else if (fromThread != null && shownId != fromThread) {
+        fromThread = null
+        if (shownId == null) onTab(AppTab.Threads)
+    }
     // Opening a bot (notification, widget, link) always lands on the Bots tab.
-    // A conversation opened from a thread on the Threads tab: Back returns to that thread, still open there.
-    var fromThread by remember { mutableStateOf(false) }
-    if (open == null) fromThread = false
-    else if (tab == AppTab.Threads && thread != null && open.bots.any { it.id == open.selectedBot && it.conversation != null }) fromThread = true
     if (open != null && tab != AppTab.Bots) onTab(AppTab.Bots)
     LaunchedEffect(tab) {
         if (tab != AppTab.Workflows || states.any { it.workflow != null }) return@LaunchedEffect
@@ -138,8 +143,7 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
                 open?.let { "${it.computer.id}/${it.selectedBot}" } ?: REMOVED_CHAT.takeIf { app.removedChat },
             ), key = { it }, pop = {
                 val back = open?.backTo
-                if (fromThread) { accounts.openBot(null); onTab(AppTab.Threads) }
-                else if (back != null) accounts.store(open.computer.id)?.openBot(back)
+                if (back != null) accounts.store(open.computer.id)?.openBot(back)
                 else if (open != null || app.removedChat) accounts.openBot(null)
             }) { entry ->
                 when {

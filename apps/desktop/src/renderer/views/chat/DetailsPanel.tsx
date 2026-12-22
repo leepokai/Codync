@@ -2,7 +2,7 @@ import { Action } from '../../components/Primitives'
 import { multiView, planTab, showChooser, threadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
-import { createContext, useState, type ReactNode } from 'react'
+import { useCallback, useMemo, useState, type ReactNode } from 'react'
 import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar, GroupAvatar } from '../../components/Avatar'
 import { IconButton } from '../../components/Controls'
@@ -12,7 +12,7 @@ import { Icon } from '../../components/Icon'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
-import { useStore } from '../../store/context'
+import { useStore, useStoreRef } from '../../store/context'
 import { BotSettingsPanel } from '../bots/BotEditorView'
 import { MemoryCard } from '../bots/MemoryView'
 import { RoutinesView } from '../routines/RoutinesView'
@@ -21,7 +21,7 @@ import { DevServersSection } from './DevServersSection'
 import { closeTerminal } from './TerminalTab'
 import { ComputerTab } from './ComputerTab'
 import type { useSidePanel } from './ChatSidePanel'
-import { OpenBeside, panelOpener } from './panel-opener'
+import { OpenBeside, panelOpener, type PanelOpener } from './panel-opener'
 import { ownTab, SIDE_CHAT, type PanelKind } from './panel-views'
 import { MultiTab, multiTabViews, PanelPane } from './PanelPane'
 import { ThreadChat } from './ThreadChat'
@@ -32,10 +32,6 @@ import { WorkTimeline } from './WorkTimeline'
 import '../bots/bots.css'
 import './details-panel.css'
 import { useTr } from '../../lib/use-language'
-
-/** Opens the plan of the plan thread shown as a tab of the panel, as a tab of its own: the latest (`version` null) or
- * one version. Without it (the thread is the window's own) the thread opens its plan in its own panel. */
-export const OpenPanelPlan = createContext<((taskId: string, version: number | null) => void) | null>(null)
 
 /**
  * The panel beside a conversation: one pane, or two with the second under the first (Split panel). A pane has the
@@ -61,7 +57,7 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
   openArtifact: (artifactId: string) => void
   /** Shows the chat at the approval card of a task that needs the user. */
   openCard: (taskId: string) => void
-  /** Makes a template of the bot; absent for a thread without a bot. */
+  /** Makes a template of the bot; absent for a group and a thread without a bot. */
   share?: () => void
   close: () => void
   /** Beside the conversation, under the window's bar; false for the sheet of a narrow window. */
@@ -82,14 +78,14 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
   const deep = layout.flatMap((p) => p.tabs).flatMap((tab) => ownTab(store, tab) ?? [])
   // The version each plan's tab shows: none for the latest.
   const [planVersions, setPlanVersions] = useState<Record<string, number | null>>({})
-  const pickPlanVersion = (taskId: string, version: number | null) => setPlanVersions((v) => ({ ...v, [taskId]: version }))
-  const openPlan = (taskId: string, version: number | null) => {
+  const pickPlanVersion = useCallback((taskId: string, version: number | null) => setPlanVersions((v) => ({ ...v, [taskId]: version })), [])
+  const openPlan = useCallback((taskId: string, version: number | null) => {
     const has = !!store.threadOf(taskId)?.task.planDoc
     analytics.track({ event: 'plan_tab_opened', outcome: has ? 'shown' : 'no_tab' })
     if (!has) return
     pickPlanVersion(taskId, version)
     tabs.show(planTab(taskId), threadTab(taskId))
-  }
+  }, [store, tabs, pickPlanVersion])
   // Browsers and terminals open as many tabs as are picked.
   const views = [...kind.views, ...deep.map((t) => t.view), ...multiTabViews(layout.flatMap((p) => p.tabs), kind.views, tr)]
   const view = (id: string, at: number) =>
@@ -130,7 +126,7 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
                   views={views}
                   first={at === 0}
                   actions={at > 0 || docked ? undefined : <>
-                    {share && !group ? <><IconButton title="Create template" icon="square.and.arrow.up" size={26} onClick={share} />
+                    {share ? <><IconButton title="Create template" icon="square.and.arrow.up" size={26} onClick={share} />
                     <IconButton title="Split panel" icon="rectangle.split.1x2" size={26} onClick={tabs.split} /></> : null}
                     <IconButton title="Close details" icon="xmark" size={26} onClick={close} />
                   </>}
@@ -142,16 +138,15 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
                   }}
                   choose={() => tabs.set(showChooser(layout, at))}
                 >
-                  <OpenBeside.Provider value={panelOpener(store, tabs.show, kind.shared ? bot.id : null, pane.shown ?? undefined)}>
+                  <PaneOpener show={tabs.show} owner={kind.shared ? bot.id : null} from={pane.shown ?? undefined} plan={openPlan}>
                     {multi ? <MultiTab bot={bot} thread={thread?.thread} tab={pane.shown!} />
                       : pane.shown === SIDE_CHAT.id ? sideChat
                       : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
                       : own?.kind === 'conversation' ? <SideChat key={own.talk.id} botId={own.talk.id} home={!thread && own.talk.members.includes(botId) ? () => tabs.close(own.view.id, at) : undefined} />
                       : own?.kind === 'plan' ? <div key={own.view.id} className="fade-in"><PlanPanel botId={own.bot.id} task={own.task} version={planVersions[own.task.id] ?? null} pick={(v) => pickPlanVersion(own.task.id, v)} /></div>
-                      : own ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={own.task.id} value={NO_BAR_SLOTS}><OpenPanelPlan.Provider value={openPlan}><ThreadChat bot={own.bot} task={own.task} openChat={() => openCard(own.task.id)} /></OpenPanelPlan.Provider></WindowBarSlots.Provider>
-                      : members ? pane.shown && <div key={pane.shown} className="details-tab fade-in">{members}</div>
-                      : pane.shown ? <div key={pane.shown} className="details-tab fade-in">{view(pane.shown, at)}</div> : null}
-                  </OpenBeside.Provider>
+                      : own ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={own.task.id} value={NO_BAR_SLOTS}><ThreadChat bot={own.bot} task={own.task} openChat={() => openCard(own.task.id)} /></WindowBarSlots.Provider>
+                      : pane.shown ? <div key={pane.shown} className="details-tab fade-in">{members ?? view(pane.shown, at)}</div> : null}
+                  </PaneOpener>
                 </PanelPane>
                 )
               })}
@@ -161,6 +156,19 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
       </div>
     </div>
   )
+}
+
+/** `OpenBeside` for what the panel's tab `from` shows. */
+function PaneOpener({ show, owner, from, plan, children }: {
+  show: (tab: string, from?: string) => void
+  owner: string | null
+  from?: string
+  plan: PanelOpener['plan']
+  children: ReactNode
+}) {
+  const store = useStoreRef()
+  const value = useMemo(() => ({ ...panelOpener(store, show, owner, from), plan }), [store, show, owner, from, plan])
+  return <OpenBeside.Provider value={value}>{children}</OpenBeside.Provider>
 }
 
 /** The bot's avatar and name, and what runs it (a group: how many bots it has). */

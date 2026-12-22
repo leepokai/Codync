@@ -112,7 +112,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
 
   const showDetails = panel.tabs.show
   // A thread, a plan or a conversation between bots opens beside the chat, a group's too.
-  const beside = useMemo(() => panelOpener(store, showDetails, group ? null : botId), [store, showDetails, group, botId])
+  const beside = useMemo(() => panelOpener(store, showDetails, kind.shared ? botId : null), [store, showDetails, kind.shared, botId])
 
   // Which chat a conversation that takes the window belongs to: the bot's own.
   const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined
@@ -135,9 +135,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   }, [fits, changePanel])
   const member = editingMember ? store.bots.get(editingMember) : undefined
 
-  const shareBot = () => {
-    if (bot) setTemplateDraft(draftOf(bot))
-  }
+  const shareBot = !bot || group ? undefined : () => setTemplateDraft(draftOf(bot))
   const details = (
     <DetailsPanel
       key={routineRequest}
@@ -161,7 +159,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
         header={<>
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={group ? undefined : shareBot} split={panel.tabs.split} toggle={toggleDetails} /></>, bar.end) : null}
+          {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} split={panel.tabs.split} toggle={toggleDetails} /></>, bar.end) : null}
           {bar.title ? createPortal(<>
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>

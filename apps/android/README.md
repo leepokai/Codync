@@ -188,19 +188,19 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | Dependency | Version | Source/license and role |
 | --- | --- | --- |
 | Gradle | 9.9.4 | [Gradle](https://gradle.org/releases/), Apache-2.0; checksum-pinned wrapper |
-| Android Gradle plugin | 9.4.1 | [Compatibility](https://developer.android.com/build/releases/agp-9-4-0-release-notes), Apache-2.0; SDK 36 build |
-| Kotlin and Compose compiler | 2.4.20 | [Kotlin](https://kotlinlang.org/docs/releases.html), Apache-2.0 |
-| Compose BOM | 2026.09.00 | [AndroidX](https://developer.android.com/develop/ui/compose/bom/bom-mapping), Apache-2.0; UI components |
+| Android Gradle plugin | 9.5.3 | [Compatibility](https://developer.android.com/build/releases/agp-9-5-0-release-notes), Apache-2.0; SDK 37.2 build |
+| Kotlin and Compose compiler | 2.5.0 | [Kotlin](https://kotlinlang.org/docs/releases.html), Apache-2.0 |
+| Compose BOM | 2026.12.00 | [AndroidX](https://developer.android.com/develop/ui/compose/bom/bom-mapping), Apache-2.0; UI components |
 | AndroidX Activity / Lifecycle | 1.12.2 / 2.10.0 | [AndroidX](https://developer.android.com/jetpack/androidx/releases), Apache-2.0; platform lifecycle |
-| Coroutines / serialization | 1.10.2 / 1.9.0 | [Kotlin libraries](https://github.com/Kotlin), Apache-2.0; concurrency and JSON |
-| OkHttp | 4.12.0 | [Square](https://square.github.io/okhttp/), Apache-2.0; WebSockets and test server |
-| Bouncy Castle | 1.86 | [BC Java](https://www.bouncycastle.org/download/bouncy-castle-java/), [BC license](https://www.bouncycastle.org/licence.html); lightweight Ed25519, X-Wing (ML-KEM-768 + X25519), ChaCha20-Poly1305 |
+| Coroutines / serialization | 1.11.0 / 1.13.0 | [Kotlin libraries](https://github.com/Kotlin), Apache-2.0; concurrency and JSON |
+| OkHttp | 5.5.1 | [Square](https://square.github.io/okhttp/), Apache-2.0; WebSockets and test server |
+| Bouncy Castle | 1.87 | [BC Java](https://www.bouncycastle.org/download/bouncy-castle-java/), [BC license](https://www.bouncycastle.org/licence.html); lightweight Ed25519, X-Wing (ML-KEM-768 + X25519), ChaCha20-Poly1305 |
 | JUnit / AndroidX Test | 4.13.2 / runner 1.7.0 / ext 1.3.0 | [JUnit](https://junit.org/junit4/), EPL-1.0; [AndroidX Test](https://developer.android.com/training/testing), Apache-2.0 |
-| CommonMark and GFM extensions | 0.30.0 | [CommonMark Java](https://github.com/commonmark/commonmark-java), BSD-2-Clause; selectable Markdown, tables and strikethrough |
-| Coil | 3.4.0 | [Coil](https://github.com/coil-kt/coil/releases/tag/3.4.0), Apache-2.0; bounded image loading and caching |
+| CommonMark and GFM extensions | 0.33.0 | [CommonMark Java](https://github.com/commonmark/commonmark-java), BSD-2-Clause; selectable Markdown, tables and strikethrough |
+| Coil | 3.7.0 | [Coil](https://github.com/coil-kt/coil/releases/tag/3.7.0), Apache-2.0; bounded image loading and caching |
 | Java API desugaring | 2.1.5 | [Android desugaring](https://developer.android.com/studio/write/java11-default-support-table), GPL-2.0 with Classpath Exception; CommonMark runtime support |
-| Clerk Android | 1.4.1 | [Clerk SDK](https://github.com/clerk/clerk-android), MIT; native account sessions and browser/provider authentication |
-| Firebase BOM / Google Services plugin | 34.19.0 / 4.5.0 | [Firebase Android](https://firebase.google.com/support/release-notes/android), Apache-2.0; FID registration and data-only FCM delivery |
+| Clerk Android | 1.5.1 | [Clerk SDK](https://github.com/clerk/clerk-android), MIT; native account sessions and browser/provider authentication |
+| Firebase BOM / Google Services plugin | 35.3.0 / 4.6.0 | [Firebase Android](https://firebase.google.com/support/release-notes/android), Apache-2.0; FID registration and data-only FCM delivery |
 | Play app update | 2.1.0 | [Play Core](https://developer.android.com/guide/playcore), [Play Core SDK Terms](https://developer.android.com/guide/playcore#license); the update notice and reminder |
 | WorkManager | 2.12.0 | [AndroidX Work](https://developer.android.com/jetpack/androidx/releases/work), Apache-2.0; bounded background registration retries |
 | Glance | 1.2.0 | [AndroidX Glance](https://developer.android.com/jetpack/androidx/releases/glance), Apache-2.0; responsive native app widgets |
@@ -209,8 +209,8 @@ crypto or camera library is introduced. WebRTC comes from the webrtc-sdk build o
 | xterm / fit / web-links | 6.0.0 / 0.11.0 / 0.12.0 | [xterm.js](https://github.com/xtermjs/xterm.js/tree/6.0.0), MIT; bundled terminal rendering and explicit HTTP links, with each license included in the assets |
 | Vosk Android / English model | 0.3.75 / small-en-us-0.15 | [Vosk](https://github.com/alphacep/vosk-api), Apache-2.0; bundled offline recognition and checksum-pinned model |
 | JNA | 5.18.1 | [Java Native Access](https://github.com/java-native-access/jna/tree/5.18.1), Apache-2.0 option with notice; native speech binding |
-| WebRTC (webrtc-sdk) | 125.6422.07 | [webrtc-sdk/android](https://github.com/webrtc-sdk/webrtc), BSD-3-Clause; remote screen video and input channels, OpenAI Realtime voice |
-| Kyant backdrop / shapes | 2.0.1 / 1.2.1 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache-2.0; glass blur, lens and highlight (RenderEffect API 31+, RuntimeShader API 33+), continuous-corner shapes |
+| WebRTC (webrtc-sdk) | 150.7871.10 | [webrtc-sdk/android](https://github.com/webrtc-sdk/webrtc), BSD-3-Clause; remote screen video and input channels, OpenAI Realtime voice |
+| Kyant backdrop / shapes | 2.0.2 / 1.2.1 | [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass), Apache-2.0; glass blur, lens and highlight (RenderEffect API 31+, RuntimeShader API 33+), continuous-corner shapes |
 | Inter | 4.x variable | [Inter](https://rsms.me/inter/), OFL-1.1; the app's type face in `design/src/main/res/font` |
 | Octicons (`pull_*` drawables) | upstream SVGs | [Octicons](https://github.com/primer/octicons), MIT; a thread's pull request glyphs (see NOTICE) |
 | Material Symbols Rounded | upstream SVGs | [Material Design Icons](https://github.com/google/material-design-icons), Apache-2.0; vector stand-ins for SF Symbols |

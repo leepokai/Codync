@@ -124,7 +124,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |
 | iOS lint | `cd apps/ios && swiftlint lint --strict` | `brew install swiftlint`; rules in [lint rules](clean-code.md#lint-rules) |
-| Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev | JDK 21, Android SDK 37 |
+| Android | `cd apps/android && ./gradlew :core:test :design:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug :app:lintDebug :app:detekt` (CI: `.github/workflows/android.yml`); `adb install -r -d app/build/outputs/apk/debug/app-debug.apk` installs Codync Dev | JDK 21, Android SDK 37.2 (`platforms;android-37.2`) |
 | Android lint | `cd apps/android && ./gradlew :app:detekt` | JDK 21 |
 | Repository lint | `node tools/repo-lint.mjs` | Node; rules no language linter reaches: [lint rules](clean-code.md#lint-rules) |
 | Swift package pins | `GH_TOKEN=$(gh auth token) python3 tools/check-swift-pins.py` (`--offline` for the agreement check alone) | Python 3; pins Dependabot can't read: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml) |

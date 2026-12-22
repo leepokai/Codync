@@ -270,6 +270,7 @@ host answers and sends it once the host is up.
 | `conversation_started` | host | A conversation between two sides opened ([conversations](../features/conversations.md#analytics)) | `kind` (`bot_bot`), `other` (`local`, `computer`, `app`, `session`, `cloud`), `level` (what the first side session runs at) |
 | `conclusion_submitted` | host | A side attempts to submit a private result | `outcome` (`accepted`, `rejected`) |
 | `exchange_record_failed` | host | Failed to save an original conversation message | `kind` (`assignment`, `followup`, `report`) |
+| `thread_message_unnamed` | host | A thread's message in a conversation was saved without the thread's name, which the apps show as "A deleted bot" | |
 | `conversation_settled` | host | A side session of a conversation that went quiet handed its home a conclusion ([conversations](../features/conversations.md#conclusions)) | `kind`, `level`, `rounds` (`1`, `2`, `3`, `4-9`, `10+`), `conclusion` (`written`, `original`) |
 | `conclusion_read` | host | A home session read a conclusion in a turn of its own | `home` (`chat`, `thread`), `level` |
 | `conclusion_lost` | host | A conversation settled and handed nothing home | `kind`, `why` (`nothing_said`: no conclusion and no message from that side; `home_ended`: the home was a thread whose task had ended, `not_saved`: the report could not be saved) |

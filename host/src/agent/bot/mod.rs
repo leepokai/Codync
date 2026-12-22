@@ -56,6 +56,7 @@ pub(crate) use side_turn::{Delivery, SideTurn};
 mod sign_in;
 mod start_failure;
 mod steer;
+mod subagents;
 mod tool_entry;
 mod tool_input;
 pub(crate) mod tool_label;
@@ -193,6 +194,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
         done_tx: None,
@@ -593,6 +595,11 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The subagents whose start or end the agent said this turn, by their own id (`subagents`).
+    #[handoff(
+        derived = "not handed over: a call's entry names its subagent, so an end heard after the restart ends it"
+    )]
+    subagents: HashMap<String, subagents::Heard>,
     /// A thread's: the sessions its agent ran detached in when its task's round began, which aren't what the task
     /// leaves running (`left_running`, #634). Kept while the task goes on with what a turn left running.
     #[handoff(derived = "not handed over: a taken-over thread's turn counts all it runs detached as its own")]
@@ -1240,6 +1247,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            subagents: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,
             joined_failure: None,

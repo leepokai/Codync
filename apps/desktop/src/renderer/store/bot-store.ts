@@ -393,7 +393,7 @@ export class BotStore extends BotSync {
     return this.hello?.renameThreads === true
   }
 
-  /** A routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+  /** A routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
   get routineRunsTalk() {
     return this.hello?.routineRunsTalk === true
   }

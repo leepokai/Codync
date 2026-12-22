@@ -20,6 +20,8 @@ internal class ThreadMenuActions(
     val openChat: (() -> Unit)? = null,
     val details: (() -> Unit)? = null,
     val rename: (() -> Unit)? = null,
+    /** The computer renames a routine's run too ([WorkTask.canRename]). */
+    val routineRunsTalk: Boolean,
     val openLink: (String) -> Unit,
     val run: (WorkAction) -> Unit,
     /** Back to the login its thread fell back from, while it runs on a fallback: its title names that login, in English
@@ -38,7 +40,7 @@ internal class ThreadMenuActions(
 internal fun threadMenuItems(task: WorkTask, bot: Bot, on: ThreadMenuActions): List<MenuItem> {
     val go = listOfNotNull(
         on.openThread?.let { MenuItem("Open thread", icon = "arrow.triangle.branch", action = it) },
-        on.rename?.takeIf { task.canRename }?.let { MenuItem("Rename", icon = "pencil", enabled = on.enabled, action = it) },
+        on.rename?.takeIf { task.canRename(on.routineRunsTalk) }?.let { MenuItem("Rename", icon = "pencil", enabled = on.enabled, action = it) },
         task.pr?.let { pr -> MenuItem("Open pull request", icon = "arrow.triangle.pull") { on.openLink(pr.url) } },
         // The box of threads without a bot has no chat of its own.
         on.openChat?.takeIf { !bot.plain }?.let { MenuItem(if (task.asksInChat) "Answer in chat" else "Open chat", icon = "bubble.left", action = it) },

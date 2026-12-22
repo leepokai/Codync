@@ -252,10 +252,17 @@ function contextOf(raw: unknown): { context?: WorkContext } {
   return typeof used === 'number' && typeof size === 'number' && size > 0 ? { context: { used, size } } : {}
 }
 
-/** The user may rename it (`renameWork`): any thread, a routine's run too; not another bot's request, whose owner
- * named it. */
-export function canRename(task: WorkTask): boolean {
-  return task.source?.kind !== 'request'
+/** The user may rename it (`renameWork`): any thread but another bot's request, whose owner named it. A routine's run
+ * only where the host's routine runs take messages (`hello.routineRunsTalk`): an older host refuses to rename one. */
+export function canRename(task: Pick<WorkTask, 'source'>, routineRunsTalk: boolean): boolean {
+  switch (task.source?.kind) {
+    case 'routine':
+      return routineRunsTalk
+    case 'request':
+      return false
+    default:
+      return true
+  }
 }
 
 /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */

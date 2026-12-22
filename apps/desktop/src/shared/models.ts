@@ -1170,8 +1170,8 @@ export interface Hello {
   threadAgent?: boolean
   /** A thread can be renamed (`renameWork`). */
   renameThreads?: boolean
-  /** A routine's run takes messages like any thread (`talk` false only before its thread is there). Absent from
-   *  older hosts, whose runs take none. */
+  /** A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+   *  renamed. Absent from older hosts, whose runs take none and keep their name. */
   routineRunsTalk?: boolean
   /** A bot whose every agent rests sends its turn again once the first resets (`setAutoResend`; on by default).
    *  Absent from older hosts. */

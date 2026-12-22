@@ -235,8 +235,13 @@ data class WorkTask(
     /** It takes one of the bot's seats (`maxThreads`): the host's word, else a live task. */
     val takesSeat: Boolean get() = seat ?: status.live
 
-    /** The user may rename it: any thread, a routine's run too; not another bot's request, whose owner named it. */
-    val canRename: Boolean get() = source?.kind != SourceKind.Request
+    /** The user may rename it: any thread but another bot's request, whose owner named it. A routine's run only where the
+     *  host's routine runs take messages ([routineRunsTalk]): an older host refuses to rename one. */
+    fun canRename(routineRunsTalk: Boolean): Boolean = when (source?.kind) {
+        SourceKind.Routine -> routineRunsTalk
+        SourceKind.Request -> false
+        null -> true
+    }
 
     /** It waits on a card in its bot's chat: it needs the user, but not only for a usage limit to reset, which has no card. */
     val asksInChat: Boolean get() = status == WorkStatus.NeedsYou && wait?.kind != WaitKind.LimitReset

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { draftOf, normalizeBot, type Entry } from './models.ts'
 import { contextLine, contextPercent, normalizeGroupChats, planLine, groupChatLine, wireMaxThreads, withLastChoice } from './work.ts'
-import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
+import { agentOf, backgroundLabel, threadSections, NO_BOT_GROUP, botStatusGroup, canCutIn, canRename, canRetry, waitsForUsage, capsuleLabel, gitState, givesWay, taskLine, normalizeWork, outsideStatus, worksOutside, cardAsk, readOnlyReason, rosterLine, showsThreads, summaryLine, cardsLast, threadEntries, threadFallback, waitText, whereLine, wherePath, workCounts, workSections, workStatusWord, type ThreadGrouping, type WorkTask, type WorkStatus, startedByLine, groupLine } from './work.ts'
 
 const same = (text: string) => text
 const task = (id: string, status: WorkStatus = 'working', change: Partial<WorkTask> = {}): WorkTask => ({
@@ -422,6 +422,14 @@ test("try again is not offered on another bot's request, and a routine's run or 
   assert.equal(canCutIn([task('a', 'working', { source: routine }), task('b', 'working', { source: request }), waiting], 2), false)
   assert.equal(canCutIn([task('a', 'working', { source: routine }), task('b', 'working'), waiting], 2), true)
   assert.equal(canCutIn([task('a', 'working'), { ...waiting, source: routine }], 1), true, 'a routine task may cut in itself')
+})
+
+test("a routine's run is renamed only where the host's runs take messages, and another bot's request never", () => {
+  // On a host whose routine runs take messages, then on an older one.
+  const renamed = (source: WorkTask['source']) => [true, false].map((runsTalk) => canRename(task('a', 'done', { source }), runsTalk))
+  assert.deepEqual(renamed(null), [true, true], "the bot's own and the user's")
+  assert.deepEqual(renamed({ kind: 'routine', id: 'r1' }), [true, false], 'a host before 2.63.0 refuses it')
+  assert.deepEqual(renamed({ kind: 'request', id: 'bot-2' }), [false, false], 'its owner named it')
 })
 
 test('a task that needs the user is asked what the card its host names asks', () => {

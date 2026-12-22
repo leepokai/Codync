@@ -21,6 +21,8 @@ test('picking Browser or Terminal again opens another tab', async () => {
     }
     await pick('Terminal')
     await expect(panel.locator('.terminal-tab .xterm')).toBeVisible({ timeout: 15_000 })
+    // On a busy computer it shows before it has the caret, and the first letters typed were lost.
+    await expect(panel.locator('.terminal-tab textarea')).toBeFocused()
     await page.keyboard.type('echo first-shell\n')
     await expect(panel.locator('.terminal-tab')).toContainText('first-shell', { timeout: 15_000 })
     await pick('Terminal')

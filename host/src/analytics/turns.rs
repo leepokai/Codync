@@ -4,6 +4,7 @@ use super::{Event, capture};
 use crate::agent::bot::SegKind;
 use crate::hub::Hub;
 use crate::store::BotConfig;
+use codync_agent::acp::UnmatchedApproval;
 use codync_agent::pi::ToolsMissing;
 use codync_agent::registry::{FirstDownload, Installed, Launch};
 use serde::Serialize;
@@ -223,6 +224,11 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
         TurnOutcome::Failed => "failed",
         TurnOutcome::Incomplete => "incomplete",
     }
+}
+
+/// `approval_unmatched`: an approval card stands alone, away from the tool call it is about, and why. Never which tool.
+pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
+    capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
 }
 
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.

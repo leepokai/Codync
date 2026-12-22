@@ -300,6 +300,9 @@ impl Actor {
         self.label_tool(&mut data, tool.input.as_ref(), report);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
+            if let Some(why) = permission.unmatched {
+                crate::analytics::approval_unmatched(&self.hub, &self.cfg.backend, why);
+            }
             // Dropped unanswered, the request tells the agent `cancelled`.
             self.perms.insert(card, request);
         }

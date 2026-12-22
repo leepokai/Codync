@@ -288,6 +288,9 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
+    /// (`agent`, `reason`: `no_call`, `ambiguous`).
+    ApprovalUnmatched,
     DecisionAsked,
     DecisionAnswered,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
@@ -916,6 +919,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionExpired => "decision_expired",

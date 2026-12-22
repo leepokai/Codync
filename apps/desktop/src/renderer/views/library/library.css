@@ -68,9 +68,6 @@
   flex: 1;
   min-height: 0;
 }
-.artifact-layer > .composer-dock {
-  position: relative;
-}
 .artifact-state {
   height: 100%;
   display: grid;

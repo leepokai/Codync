@@ -191,6 +191,9 @@ pub enum Event {
     /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
     StopForced,
     TurnFinished,
+    /// A reply said something and then passed too ("Done. (pass)"), so the token was cut from it (`agent::bot::turn`);
+    /// it was shown until 2.65.0.
+    PartingPassCut,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
@@ -325,14 +328,14 @@ pub enum Event {
     ChainPaused,
     /// The user continued a paused chain (`continueChain`).
     ChainContinued,
-    /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
+    /// `send_message` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
-    /// A message (`message_bot`, `tell_thread` between threads, `add_task`, a letter from another computer) was refused
-    /// because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
+    /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was
+    /// refused because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,
@@ -350,6 +353,8 @@ pub enum Event {
     ConclusionSubmitted,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
+    /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
+    ThreadMessageUnnamed,
     /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
     /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
@@ -360,7 +365,7 @@ pub enum Event {
     MainChatHeld,
     /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
     ConversationTurn,
-    /// `message_bot` was refused because too many requests already waited to start (`queue`:
+    /// `send_message` to a bot was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
     /// A bot's `save_progress` ended (`outcome`).
@@ -481,6 +486,8 @@ pub enum Event {
     ThreadBackground,
     /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
     ToolCardRepeated,
+    /// The host ended a subagent's calls its agent never ends itself (`agent`, `when`, `steps`).
+    SubagentStepsClosed,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
@@ -500,7 +507,8 @@ pub enum Event {
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
-    /// `ask_chat` | `request` | `answer` | `thread_send`; `level`; `outcome`: `sent` | `refused` | `cant_hold`).
+    /// `ask_chat` | `message_bot` | `answer` | `thread_send` (an outside party's `send_message` to a thread); `level`;
+    /// `outcome`: `sent` | `refused` | `cant_hold`).
     CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).
     ThreadOverlapNoticed,
@@ -511,7 +519,7 @@ pub enum Event {
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
     /// came (its task ended, or the side session's turn failed or said nothing).
     ChatAnswered,
-    /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
+    /// Another bot answered a routine run's `send_message` request (`outcome`): it went to the run, reopened it, or, as
     /// the run couldn't take it, to the bot's chat.
     RunReplied,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
@@ -560,7 +568,7 @@ pub enum Event {
     /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
     /// (`group::member_prompt`).
     RoomWordsWithheld,
-    /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
+    /// A bot called `send_message` to a bot in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
@@ -888,6 +896,7 @@ impl Event {
             Self::TurnStopped => "turn_stopped",
             Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
+            Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
             Self::FallbackMissed => "fallback_missed",
             Self::FallbackReasonMissing => "fallback_reason_missing",
@@ -953,6 +962,7 @@ impl Event {
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
             Self::ExchangeRecordFailed => "exchange_record_failed",
+            Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
@@ -1003,6 +1013,7 @@ impl Event {
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ToolCardRepeated => "tool_card_repeated",
+            Self::SubagentStepsClosed => "subagent_steps_closed",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",

@@ -48,8 +48,8 @@ impl StartedBy {
     }
 
     /// Who it is to the access rules: one trust domain ([`super::level`]).
-    pub fn sender(&self) -> Option<Sender> {
-        Sender::parse(&self.from).or_else(|| {
+    pub fn sender(&self, store: &Store) -> Option<Sender> {
+        Sender::parse(store, &self.from).or_else(|| {
             let invalid = self.client.is_empty()
                 || self.client == "*"
                 || [LOCAL, CLOUD].contains(&self.client.as_str())
@@ -57,6 +57,18 @@ impl StartedBy {
             (!invalid).then(|| Sender::App(self.client.clone()))
         })
     }
+}
+
+/// A message an app sent into its own thread, whose answer is what the thread ends with
+/// (`team::assistant::thread_answered`): kept on the task, so it outlives a host restart.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+pub struct Asked {
+    pub request: String,
+    /// The mailbox its answer goes to.
+    pub mailbox: String,
+    /// The message itself, once it is in the thread (`thread::send`): one no turn could be held to is answered by
+    /// itself (`exchange::not_held`).
+    pub entry: String,
 }
 
 /// How long an app's `clientRequestId` answers for what it made: a retry within it gets that back.
@@ -86,6 +98,8 @@ pub struct Target {
     pub result: Option<String>,
     pub started_at: Option<i64>,
     pub ended_at: Option<i64>,
+    /// It ended, and its thread works on a task that followed it there (`add_task`'s `after`): someone else's work.
+    pub followed: bool,
     /// The bot's own work or the user's (`Source::own`), not a routine's run or another bot's request.
     pub own: bool,
 }
@@ -95,12 +109,13 @@ pub fn target(hub: &Hub, bot: &str, id: &str) -> Option<Target> {
     hub.store.bot(bot).ok().flatten().filter(|r| !r.deleted)?;
     let task = tasks::load(&hub.store, bot).into_iter().find(|t| t.id == id);
     let task = task.or_else(|| super::archive::task(&hub.store, bot, id))?;
-    Some(target_of(hub, &task))
+    Some(target_of(hub, bot, &task))
 }
 
-/// What `task` is to an app's call.
-fn target_of(hub: &Hub, task: &Task) -> Target {
+/// What `bot`'s `task` is to an app's call.
+fn target_of(hub: &Hub, bot: &str, task: &Task) -> Target {
     let level = level_of(task);
+    let works = |thread: &str| tasks::thread_works(&hub.store, bot, thread);
     Target {
         title: task.title.clone(),
         status: if tasks::asks_user(hub, task) { Status::NeedsYou } else { task.status },
@@ -110,6 +125,7 @@ fn target_of(hub: &Hub, task: &Task) -> Target {
         result: task.result.clone(),
         started_at: task.started_at,
         ended_at: task.ended_at,
+        followed: task.status.ended() && task.thread.as_deref().is_some_and(works),
         own: task.source.own(),
     }
 }
@@ -133,8 +149,10 @@ pub fn launch(hub: &Arc<Hub>, bot: &str, text: &str, setup: Setup, by: &StartedB
     super::sources::add_thread_by(hub, bot, text, &[], setup, Some(by))
 }
 
-/// App `by` writes `text` to the thread of `bot`'s task `id` (`nonce`: a message sent twice is one); `check` sees the
-/// task under the box's lock first, so nothing changes it between the check and the message.
+/// App `by` writes `text` to the thread of `bot`'s task `id`, which it started (`nonce`: a message sent twice is one;
+/// `asked`: the request its answer goes to); `check` sees the task under the box's lock first, so nothing changes it
+/// between the check and the message.
+#[expect(clippy::too_many_arguments, reason = "one message, each part from another place")]
 pub fn message(
     hub: &Arc<Hub>,
     bot: &str,
@@ -142,10 +160,11 @@ pub fn message(
     text: &str,
     nonce: &str,
     by: &StartedBy,
+    asked: Option<&Asked>,
     check: impl Fn(&Target) -> Result<()>,
 ) -> Result<Value> {
-    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, task));
-    super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App(by), looked)
+    let looked = |task: &Task, _: &BotConfig| check(&target_of(hub, bot, task));
+    super::thread::send(hub, bot, id, text, nonce, super::thread::Author::App { by, asked }, looked)
 }
 
 /// The bot `id`'s box rows an app may be shown: the bot's `work` rows (live, and ended in the last day).

@@ -62,14 +62,15 @@ pub use skills::agent_skill_unlisted;
 pub use turns::{
     Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, ProjectWithheld, Rebase,
     RebaseCause, RebaseHeld, RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart,
-    Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
+    Steer, StepKind, StepsClosed, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed,
     agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
     agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing,
     cache_warming_applied, chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over,
     fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, project_folder_withheld,
-    queued_message_recalled, rebase, resend, session_started, skill_command_sent, stop_crossed_message, stop_forced,
-    thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished, warm_patch, work_started_late,
+    model_fell_back, network_wait, opencode_logins_imported, parting_pass_cut, plugin_skills_checked,
+    project_folder_withheld, queued_message_recalled, rebase, resend, session_started, skill_command_sent,
+    stop_crossed_message, stop_forced, subagent_steps_closed, thread_fallbacks_stale, thread_phase_invalid,
+    turbo_launch, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -383,10 +384,12 @@ pub enum ToolOutcome {
 }
 
 /// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
-/// and how it ended. Tracks `read_replies` against `check_inbox` for its removal.
+/// and how it ended. Tracks `read_replies` against `check_inbox`, and the old name `message_bot`, for their removal.
 pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOutcome) {
-    let known =
-        crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
+    let known = crate::chat::team::assistant::is_old_name(tool)
+        || crate::chat::team::assistant::tools()
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
     let caller = match caller {
         ToolCaller::Cloud => "cloud",
         ToolCaller::Session => "session",

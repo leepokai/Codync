@@ -9,6 +9,7 @@ import { AgentIcon } from '../../components/AgentIcon'
 import { BotAvatar } from '../../components/Avatar'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Sheet } from '../../components/Overlay'
+import { PageFrame } from '../../components/PageFrame'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -27,7 +28,7 @@ import { ConversationCapsule } from './ConversationCapsule'
 import { DetailsPanel, OpenConversation, OpenPanelPlan, showAddress, showPanelView } from './DetailsPanel'
 import { browserTabFor } from './BrowserTab'
 import { OpenPreview } from './open-preview'
-import { ChatLog, useDockHeight } from './ChatLog'
+import { ChatLog } from './ChatLog'
 import { BackgroundCapsule } from './BackgroundCapsule'
 import { AgentBubble, ChatRow, TimeSeparator } from './ChatRows'
 import { Composer } from './Composer'
@@ -126,9 +127,6 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   // Esc twice stops the thread's task, as its stop button does (the double press is the confirmation).
   useDoubleEsc(live, () => store.stopWork(bot.id, task.id, 'doubleEsc'))
   const bar = useContext(WindowBarSlots)
-  const root = useRef<HTMLDivElement>(null)
-  const dock = useRef<HTMLDivElement>(null)
-  useDockHeight(root, dock)
   const readOnly = readOnlyReason(task, store.routineRunsTalk)
   const plan = isPlan(task)
   // The plan's version the Plan tab shows: null for the latest.
@@ -241,9 +239,8 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     <InThread.Provider value>
     <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
-      <div className="conversation" ref={root} inert={panel.covered}>
-        <div className="top-chrome">
-          <div className="scroll-edge top top-fade" />
+      <PageFrame className="conversation" inert={panel.covered}
+        header={<>
           {bar.title ? createPortal(<>
             <div className="title-pill" title={task.title}>
               <HStack as="span" gap={7} className="thread-title">
@@ -268,7 +265,40 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
             share={bot.plain ? undefined : () => setTemplateDraft(draftOf(bot))}
             toggle={panel.toggle}
           />, bar.end) : null}
-        </div>
+        </>}
+        composer={artifactId ? null : (
+          <>
+            <BackgroundCapsule task={task} />
+            {task.talk ? (
+              <Composer
+                botId={bot.id}
+                thread={{
+                  // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
+                  draftKey: threadDraftKey,
+                  placeholder: tr('Message this thread'),
+                  working: isLive(task),
+                  files: task.talkFiles,
+                  send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
+                  stop: () => setStopping(true),
+                  recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: threadDraftKey }),
+                  // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.
+                  controls: <>
+                    <ThreadRunOptions botId={bot.id} task={task} agent={agent} />
+                    {ownFolder ? null : <WhereCopy task={task} />}
+                  </>,
+                }}
+              />
+            ) : readOnly ? (
+              // It can't be written to, but a run under way can still be stopped.
+              <HStack gap={8} justify="center" className="work-thread-read-only">
+                <Text size="caption" tone="tertiary">{tr(readOnly)}</Text>
+                {isLive(task) ? <IconButton title="Stop" icon="stop.fill" size={24} disabled={store.isOffline} onClick={() => setStopping(true)} /> : null}
+              </HStack>
+            ) : null}
+          </>
+        )}
+        over={artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
+      >
         <ChatLog
           items={all}
           fresh={chatOf}
@@ -281,42 +311,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
             <WorkingTransition bot={working} visible={live} steps={steps} />
           </>}
         />
-        <div className="composer-dock" ref={dock}>
-          <div className="scroll-edge bottom composer-fade" />
-          {artifactId ? null : (
-            <>
-              <BackgroundCapsule task={task} />
-              {task.talk ? (
-                <Composer
-                  botId={bot.id}
-                  thread={{
-                    // ponytail: a draft left for a task that is gone stays saved until then; drop it with the task if they pile up.
-                    draftKey: threadDraftKey,
-                    placeholder: tr('Message this thread'),
-                    working: isLive(task),
-                    files: task.talkFiles,
-                    send: (text, files) => store.sendToThread(thread, threadId, text, { files }),
-                    stop: () => setStopping(true),
-                    recallLast: () => store.recallLast(lastQueued(entries), { thread, draftKey: threadDraftKey }),
-                    // The agent and model it runs on, then where it works; the bot's own folder goes without saying, as in the list.
-                    controls: <>
-                      <ThreadRunOptions botId={bot.id} task={task} agent={agent} />
-                      {ownFolder ? null : <WhereCopy task={task} />}
-                    </>,
-                  }}
-                />
-              ) : readOnly ? (
-                // It can't be written to, but a run under way can still be stopped.
-                <HStack gap={8} justify="center" className="work-thread-read-only">
-                  <Text size="caption" tone="tertiary">{tr(readOnly)}</Text>
-                  {isLive(task) ? <IconButton title="Stop" icon="stop.fill" size={24} disabled={store.isOffline} onClick={() => setStopping(true)} /> : null}
-                </HStack>
-              ) : null}
-            </>
-          )}
-        </div>
-        {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
-      </div>
+      </PageFrame>
       {panel.frame ? <ChatSidePanel {...panel.frame}>
         {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">
           <PanelPane

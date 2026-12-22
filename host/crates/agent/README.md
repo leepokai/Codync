@@ -145,7 +145,8 @@ What an agent sends arrives on the channel `Acp::spawn` returns, as `Incoming`:
 
 - **`Incoming::Update`**: a `session/update` as a typed `events::Event` with the session it is about: reply text,
   reasoning, tool calls and their changes (`ToolCall`, only what was sent is `Some`; with Claude's adapter also the
-  subagent call that launched it, `parent`, and on a subagent's launch what it reported, `subagent`), the plan, context usage,
+  subagent call that launched it, `parent`, and on a subagent's launch what it reported, `subagent`; with Devin's the
+  subagent that made it, `made_by`, which ends only with that subagent: `subagent.ended`), the plan, context usage,
   compactions, modes, config options and `/` commands. Work Claude runs apart from its turn (a command or workflow
   in the background, a monitor, a turn it begins by itself) is `Event::Task`, for an app whose `initialize` adds
   `acp::claude::background_tasks_meta()` to `clientCapabilities._meta` (`Capabilities::tasks` says the adapter took

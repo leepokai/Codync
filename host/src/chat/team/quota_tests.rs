@@ -27,7 +27,7 @@ async fn sender_quota_survives_sender_stop_and_frees_on_recipient_stop() {
     let result = f.message("a new sender turn cannot bypass its quota");
     assert!(matches!(result.unwrap_err().downcast_ref(), Some(Full(16))));
     f.sending("c");
-    let result = call(&f.hub, "c", "c", "message_bot", &json!({"botId": "b", "message": "another sender"}));
+    let result = ask(&f.hub, "c", "c", "b", "another sender");
     let from_c = result.unwrap();
     f.until(|| f.ended(&from_c, "completed")).await;
     f.stop(&running);

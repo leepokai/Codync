@@ -51,7 +51,8 @@ under review can't run its own code or name other files to copy before its diff 
   rewritten `dep-*` keeps its own mtime, the build time cargo compares inputs against. Paths into the cloned folder
   (`OUT_DIR`) move with it, as cargo supports.
 
-Tests: `python3 tools/seed-worktree-test.py` (CI runs it on a PR that changes the hook or the script).
+Tests: `python3 tools/seed-worktree-test.py` (CI runs it on a release PR into `main` that changes the hook or the
+script).
 
 ## Why workspace crates miss sccache
 

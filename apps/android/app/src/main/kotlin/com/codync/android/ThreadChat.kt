@@ -201,6 +201,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
         val actions = ThreadMenuActions(online && workKey(bot.id) !in state.busy,
             details = details?.let { open -> { open(DetailsRequest()) } },
             rename = { naming = Naming("Rename thread", task.title) { store.renameWork(bot.id, task.id, it) } }.takeIf { state.renamesThreads },
+            routineRunsTalk = state.routineRunsTalk,
             openLink = { uri.open(it, OutboundLink.PullRequest) }, run = { action ->
                 // The usage guard's setting is the bot's Settings, over the thread.
                 store.runWork(action, task, bot, ask = { question = it }, settings = { openDetails?.invoke(DetailsRequest(DetailsTab.Settings)) })

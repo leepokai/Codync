@@ -101,9 +101,21 @@ The canvas and the script are two faces of one workflow. A person draws on the d
 - Saving a script from a bot or the script panel parses it first. Identical text and unchanged triggers do not bump `revision`. A script in the static subset compiles back to body nodes and `source` becomes `graph`. Anything else that passes the checks stays `source = script` and runs by replay.
 - The two executors do not run the same run.
 
-The static subset is the shape the canvas can already draw. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
+The static subset is the shape the canvas can already draw (`script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
 
-Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
+Every trigger has a text line to each step that reads `args.input`. When the first step doesn't read it, every trigger has an order line to that step, so a schedule or a webhook starts it too. Only reading a script draws that line: a step left unconnected on the canvas runs with the whole workflow, not from a trigger.
+
+A condition is an `if` that asks `a.includes("x")`, `a === "x"`, `match(a, "x")` or `a.trim() === ""`. Its lines on the canvas:
+
+- The first step on a side takes that side's one line. It is a text line when the step reads exactly what the condition tested, else an order line beside the step's own text lines.
+- A later step takes its text lines, and an order line from the step before it when it doesn't read that one.
+- A step after both sides reads a `let` each side sets to a text it hands on, with a line from each side.
+
+Any open text line starts a step ([walking](#walking)), so some orders have no lines, and such a script stays a script: a later step on a side that reads both the step before it and a text from before the condition, and a step after a condition that doesn't read a text each side hands on (a `return` on a side is one reason). So does a script whose output shows words of its own, because an output has no text field, and one that returns a call it doesn't await, such as `return output(…)`. A step's words reach its bot apart from the text it reads, so a sum of more than two parts is drawn only when an empty line ends its words (`"Look." + "\n\n" + args.input`); `"words" + text` always is.
+
+The generated script makes the calls the canvas makes and leaves nothing out, but not every canvas can be drawn from it again. One with two conditions beside each other can't, nor one where a line from before a condition leads past it or into a side beside the side's own text (its script lists every step with a test of what reached it). Saving such a script makes the workflow a script. Scripts the host wrote before 2.65 said less than their canvas, and one of those is written again when it is read (`script::current`).
+
+Compiling back onto the graph keeps trigger ids, positions, schedules and webhook secrets. Annotations and strokes stay. So does a line back to an earlier step, which a script has no words for, unless its side of the condition leads somewhere else now. A `// @node <id>` comment reuses that id when the kind matches. Otherwise the body nodes get new ids, in columns starting at x = 480, then +400, y = 80. Triggers are not moved back to x = 80.
 
 ### What a script looks like
 
@@ -138,13 +150,13 @@ A value returned to the host is walked in JavaScript to a depth of 32 (`SCRIPT_J
 
 ### Parsing is not the sandbox
 
-`check` rejects source whose bracket depth outside strings and comments is above 64 (`SCRIPT_PARSE_DEPTH`), then parses on an 8 MiB thread. The static walk visits `for`, `for...in`, `for...of`, `try` and `switch` bodies, so `eval` inside them is rejected at save. That walk is a filter. The limits above are the sandbox. A script that passes the walk can still be stopped by the loop limit, the wall clock or the memory cap.
+`check` rejects source whose bracket depth outside strings and comments is above 64 (`SCRIPT_PARSE_DEPTH`), then parses on an 8 MiB thread. The static walk visits `for`, `for...in`, `for...of`, `try` and `switch` bodies, so `eval` inside them is rejected at save. A script can use the names it makes itself: what it declares (destructured or not), a loop's variable, a function's parameters and what `catch` caught. That walk is a filter. The limits above are the sandbox. A script that passes the walk can still be stopped by the loop limit, the wall clock or the memory cap.
 
 ### How a bot changes one
 
 The built-in workflows MCP server stays attached. Its tools see only workflows whose `owner_bot_id` is that bot. A workflow a person created has `owner_bot_id` NULL and is not listed, read, saved or run by a bot. For another bot's workflow the tool says to ask that bot with `send_message`.
 
-`save_workflow` and `run_workflow` always wait for an approval card, including when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). That is the path a prompt injection would use. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, and that a new workflow starts enabled. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
+`save_workflow` and `run_workflow` always wait for an approval card, including when the bot's mode asks nothing (Bypass permissions, Full access, `approveAll`). That is the path a prompt injection would use. The card is clipped to the manage-tool limit (`MAX_CARD_DETAIL`) instead of refusing a long script. A save card names the title, the length, the triggers the save gives (a new workflow's always, a schedule in words), and that a new workflow starts enabled. The triggers are checked before the card, so the user isn't asked for a save that then fails on them. A run card says the workflow can message the bots in its steps, including their tools and computer use. The Workflows MCP timeout is the approval timeout plus 30 seconds.
 
 Every `agent()` in a bot-saved script must name that bot. An empty id, a dynamic id, or another bot's id is `Name your own bot in agent()`. A person can still put any bot on a graph. The host frames that step when it runs (below).
 
@@ -186,7 +198,7 @@ Copy mints new ids and a new workflow id. The copy is enabled. It does not copy 
 
 ## Graph rules and the outline
 
-A wire goes from an output port to an input port. A condition has Yes and No. Other steps have one main output. Annotations do not take wires that a run follows. `graph::validate` checks degrees, bot ids, field sizes and that a schedule or webhook trigger is well formed. `BotState` is `Ok`, `Missing` or `Group`. A group is not an agent step.
+A wire goes from an output port to an input port. A condition has Yes and No, with one line each. Other steps have one main output. Annotations do not take wires that a run follows. `graph::validate` checks degrees, bot ids, field sizes and that a schedule or webhook trigger is well formed. `BotState` is `Ok`, `Missing` or `Group`. A group is not an agent step.
 
 The outline is a reading order over the steps. Numbered rows show parent and child; the phones show steps in that order too. When the graph is not an outline, the terminal edits fields and sends the edges back unchanged.
 
@@ -196,11 +208,15 @@ The outline is a reading order over the steps. Numbered rows show parent and chi
 
 `run::start` builds an idempotency key: `manual:<request>`, `schedule:<node>:<when>`, or `webhook:<node>:<delivery>`. A repeat of that key returns the existing run. Under the workflow gate it then checks: the workflow exists, a trigger is present when one is required (`Add a trigger first`), a paused workflow refuses a schedule or webhook (`This workflow is paused`), and no run is open (`A run is already in progress`). A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger needs a trigger.
 
+A canvas run started from a trigger, as every schedule and webhook is, covers the steps its lines lead to and the ones those need. When they lead to none, it ends at once and sends `workflow_run_empty`.
+
 A script insert freezes `script_text` and `exec = script`, then the gate drops and `script_run::replay` runs. A graph insert freezes `graph_json` and walks.
 
 ### Walking
 
 `walk.rs` advances every step that is ready. An agent step becomes a `Cmd::WorkflowStep` and the walk stops on that branch until the actor settles. A prompt copies its text forward. A condition picks Yes or No. An approval waits. An output notifies or posts into a chat, then the walk continues. Annotations are skipped. More than 20 passes fails the step and the run.
+
+A step with text lines into it starts when at least one is open, and reads the texts of the open ones, numbered when there are several. A line is open when the step before it finished and, from a condition, on the side it took. An order line (its id ends in `:order`) carries no text: the step is skipped unless that line is open too. A run waits for no line of a trigger it didn't start from, and an order line from its own trigger starts a step even when only another trigger brings that step a text.
 
 ### Stopping, retry, approval
 
@@ -266,7 +282,7 @@ Methods, all `POST /api/<method>`:
 
 Live events are `{"type":"workflow","change":"graph"|"enabled"|"run"|"step"|"deleted","workflowId","runId"}`. They are not in the catch-up list and they have no `rev`. Clients that do not know the type ignore it. Applying one refreshes the workflow. It does not bump the rev cursor.
 
-Analytics, when on, count feature use from `api::dispatch`. They do not include titles, scripts or step text.
+Analytics, when on, count feature use from `api::dispatch`. They do not include titles, scripts or step text. A script the host refuses, and a save that takes the steps off the canvas, send `workflow_script_save_failed` with the kind of problem only, and a canvas run that starts no step sends `workflow_run_empty` with what started it ([analytics events](../reference/analytics-events.md)).
 
 ## Desktop canvas
 
@@ -296,7 +312,7 @@ User-facing errors the host returns, and clients show as-is, include: `Add a tri
 
 ## Tests
 
-Host unit tests sit next to the modules: graph validation, outline, source retarget, the static script subset, `eval` inside `for` rejected at save, a deeply nested script rejected before the recursive parser, a tight loop stopped by the iteration limit, and a catastrophic `match` rejected instead of hanging. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --bin codync-host`.
+Host unit tests sit next to the modules: graph validation, outline, source retarget, the static script subset, the calls a script makes against those of its canvas (both ways), `eval` inside `for` rejected at save, a deeply nested script rejected before the recursive parser, a tight loop stopped by the iteration limit, and a catastrophic `match` rejected instead of hanging. `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, and `cargo test --bin codync-host`.
 
 iOS: `apps/ios/Kit/Tests/CodyncKitTests/WorkflowTests.swift`, Swift Testing, decode and outline. Package tests use an iOS 26 simulator.
 

@@ -2792,7 +2792,7 @@
   "From {app}": "De {app}",
   "From {app}'s thread {name}": "Del hilo «{name}» de {app}",
   "From another thread": "De otro hilo",
-  "From another bot": "De otro bot",
+  "From another bot or thread": "De otro bot o hilo",
   "Held to {level} for this turn": "Este turno se trata con «{level}»",
   "Answer held to {level}": "Respuesta con «{level}»",
   "Waiting for another thread": "Esperando a otro hilo",

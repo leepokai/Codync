@@ -24,12 +24,12 @@ use tokio::sync::oneshot;
 type Ends = oneshot::Receiver<Result<Option<String>>>;
 
 impl Turn {
-    const fn new(why: Why, question: Option<String>, token: u64) -> Self {
+    pub(super) const fn new(why: Why, question: Option<String>, token: u64) -> Self {
         Self { why, question, token, cut_off: false, round: 0, reads: vec![], owed: None, begun: false }
     }
 
     /// As its side's fork on `page` takes it up, and what its end comes to. `hops`: how far into its chain it is.
-    fn on(self, page: &str, hops: u8) -> (GroupTurn, Ends) {
+    pub(super) fn on(self, page: &str, hops: u8) -> (GroupTurn, Ends) {
         let kind = match self.why {
             Why::User => TurnKind::Room,
             Why::Question => TurnKind::Request,

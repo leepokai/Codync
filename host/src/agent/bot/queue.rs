@@ -999,17 +999,12 @@ mod turbo_tests {
         let epoch = fixture.actor.hub.groups.start_test_epoch(&lane);
         let (tx, _rx) = tokio::sync::oneshot::channel();
         GroupTurn {
-            local_conversation: false,
             lane,
             asked: Asked {
                 kind: TurnKind::Request,
-                hold: crate::chat::team::Hold::message(access),
-                fallback: None,
-                request: None,
-                delivers: None,
-                question: None,
                 lead: None,
                 hops: 0,
+                hold: crate::chat::team::Hold::message(access),
             },
             prompt: "a restricted room request".into(),
             shown: 0,
@@ -1017,6 +1012,7 @@ mod turbo_tests {
             fresh: false,
             reply: tx,
             answers: Vec::new(),
+            page: None,
         }
     }
 
@@ -1118,33 +1114,40 @@ mod turbo_tests {
         Box::pin(assert_group_boundary(Access::Auto)).await;
     }
 
-    /// A side session that had to start new reads its conversation's older lines again, one of them held to Ask: the
-    /// process that started in Turbo for a free turn is replaced before it hears them.
+    /// A page's round gained words held to Ask since the side's last turn there: the process that started in Turbo for
+    /// a free turn is replaced before it reads them, in the same session.
     #[tokio::test]
-    async fn a_new_side_session_that_reads_held_words_again_is_held_before_its_prompt() {
+    async fn a_page_turn_that_reads_held_words_is_held_before_its_prompt() {
         crate::agent::init_runtime();
-        let dir = fixture_dir("rebuilt");
-        let cfg = turbo_cfg("turbo-rebuilt", &dir, None, false);
-        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
-        let turn = group_turn(&fixture, Access::Allow);
-        let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
-        let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
+        let dir = fixture_dir("page");
+        let cfg = turbo_cfg("turbo-page", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
+        let old = pid(&fixture);
+        let page = group_turn(&fixture, Access::Allow).lane;
+        let (hub, me) = (fixture.actor.hub.clone(), fixture.actor.cfg.id.clone());
+        let mut talk = hub.store.bot(&page.chat).expect("read").expect("the group").config;
         talk.conversation = Some(crate::store::Conversation::default());
-        store.save_bot(&talk).expect("a conversation");
+        hub.store.save_bot(&talk).expect("a conversation");
+        hub.change_rounds(|c| {
+            let (round, _) = c.join(&page.chat, "other", Level::Allow, 0)?;
+            // It had a turn in it, so its session goes on.
+            c.side(&page.chat, round.n, &me, |round, side| {
+                round.sides.entry(side.to_owned()).or_default().turns = 1;
+            })
+        })
+        .expect("a round");
         let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
-        let answered = json!({"text": "heard", "final": true, "author": me});
-        for data in [held, answered] {
-            fixture.actor.hub.add_entry(&turn.lane, crate::store::EntryKind::Agent, 1, &data).expect("a line");
-        }
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        hub.add_entry(&page, crate::store::EntryKind::Agent, 1, &held).expect("a line");
+        hub.add_entry(&page, crate::store::EntryKind::User, 1, &json!({"text": "go on"})).expect("a message");
+        fixture.actor.queue.push_back(Queued::Group(rounds::on_users_words(&page.chat)));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
-        fixture.actor.next_in_queue(&done_tx).await;
-        let log = wait_for_prompts(&fixture.log, 1, "rebuilt prompt").await;
-        assert!(log.iter().any(|c| c["method"] == "session/new" && c["turbo"] == true), "it began free: {log:?}");
+        Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
+        wait_for_exit(old).await;
+        let log = wait_for_prompts(&fixture.log, 1, "a page's prompt").await;
         let prompt = log.iter().find(|c| c["method"] == "session/prompt").expect("a prompt");
-        assert!(prompt["params"].to_string().contains("HELD WORDS"), "read again: {prompt}");
-        assert_restricted(&log, "a rebuilt room prompt");
-        assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
+        assert!(prompt["params"].to_string().contains("HELD WORDS"), "it reads them: {prompt}");
+        assert_restricted(&log, "a page's turn");
+        assert_eq!(hub.ceilings.carried(&me), Access::Ask);
     }
 
     async fn assert_thread_boundary(level: Level) {

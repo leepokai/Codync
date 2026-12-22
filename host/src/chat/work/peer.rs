@@ -523,13 +523,15 @@ mod tests {
     #[tokio::test]
     async fn a_message_to_a_task_that_ended_as_it_was_sent_goes_unanswered() {
         let hub = boxed(&bot("b1", "Mika", "/tmp"));
+        // No fork runs to answer.
+        hub.rounds.hold();
         let _told = hub.attach_bot_for_test("thread-2");
         let _teller = hub.attach_bot_for_test("thread-1");
         hub.team.start_turn("thread-1", 0);
         let send = |checked: &Checked| {
             hand_over(&hub, &config(&hub, "b1"), &config(&hub, "thread-1"), "hi", checked).expect("sent");
         };
-        let waits = || super::super::thread_reply::waits(&hub, "thread-1");
+        let waits = || crate::chat::rounds::waits(&hub, "thread-1");
 
         let checked = say(&hub, "thread-1", "b").expect("it works");
         tasks::change(&hub, "b1", |tasks| {
@@ -622,7 +624,7 @@ mod tests {
 
         // App thread at Ask messages a Bypass thread: its side session answers at Ask, stamped with its app.
         let sent = say(&hub, "thread-e", "a").expect("delivered under min");
-        assert_eq!(sent.level, Access::Ask, "the conversation's floor");
+        assert_eq!(sent.level, Access::Ask, "what it holds the round to");
         assert!(sent.lead.contains(r#"app="App""#) && sent.lead.contains(r#"level="ask""#), "{}", sent.lead);
         assert!(sent.lead.contains("outside app") && sent.lead.contains("data"), "{}", sent.lead);
 

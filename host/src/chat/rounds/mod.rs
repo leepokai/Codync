@@ -29,7 +29,7 @@ pub(crate) use restart::{CLOSED, RECIPIENT_GONE};
 pub use restart::{restore, sweep, waited_for};
 pub use settle::{forget, stop, submit};
 #[cfg(test)]
-pub use tests::{put_asked, put_waiting};
+pub use tests::{on_users_words, put_asked, put_waiting};
 pub use turn::{Ready, ended, lost_session, own_turn, ready, rested, started, summarized, taken_over};
 
 use crate::LockExt;

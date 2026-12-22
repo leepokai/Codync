@@ -820,7 +820,7 @@ mod tests {
         asks(&hub, "q1", Some("codex:t"), None);
         asks(&hub, "late", Some("codex:t"), Some(now_ms() - 1));
         expire(&hub);
-        let session = |key: &str| Session { key: key.into(), kind: AgentKind::Codex, ..Session::for_test("codex-t") };
+        let session = |key: &str| Session { key: key.into(), ..Session::for_test("codex-t") };
         let (mine, other) = (session("codex:t"), session("codex:u"));
         let answers = |from: &Session, id: &str, to: &str| session_replied(&hub, from, id, to, "done");
         assert!(!answers(&mine, "unknown", "ada").expect("no question of ours"));

@@ -4,7 +4,7 @@
 use super::restart::take_up;
 use super::*;
 use crate::chat::calls::context::tests::{bot, hub};
-use crate::chat::group::{Asked, GroupTurn, HISTORY_LINES, TurnKind};
+use crate::chat::group::{GroupTurn, HISTORY_LINES};
 use crate::chat::team::conversation::Side;
 use crate::chat::work;
 use crate::hub::BotStatus;
@@ -118,28 +118,8 @@ impl Talk {
     /// The next turn due on `page`, as its side's fork takes it up: whose it is, how it stands, and the turn.
     fn takes_up(&self, page: &str) -> (String, Ready, GroupTurn) {
         let (token, due) = self.hub.rounds.next(page).expect("a turn is due");
-        let (reply, _) = oneshot::channel();
-        let of = Turn {
-            why: due.why,
-            question: due.question,
-            token,
-            cut_off: due.left.is_some(),
-            round: 0,
-            reads: vec![],
-            owed: None,
-            begun: false,
-        };
-        let mut turn = GroupTurn {
-            lane: Lane::main(page),
-            asked: Asked::of(TurnKind::Request, None, 0),
-            prompt: String::new(),
-            shown: 0,
-            epoch: 0,
-            fresh: false,
-            reply,
-            answers: vec![],
-            page: Some(of),
-        };
+        let of = Turn { cut_off: due.left.is_some(), ..Turn::new(due.why, due.question, token) };
+        let (mut turn, _) = of.on(page, 0);
         // Its session is there once it had a turn in this round.
         let session = self.round(page).side(&due.side).turns > 0;
         let stands = ready(&self.hub, &mut turn, &due.side, session).unwrap();
@@ -762,6 +742,55 @@ async fn a_question_nothing_is_left_to_come_for_ends_and_one_under_way_stays() {
     assert_eq!(talk.question("lost").reason, Some(Reason::Lost));
     assert!(talk.question("works").waits() && talk.question("away").waits());
     assert!(talk.hub.store.open_round(page).unwrap().is_none(), "and its round is over");
+}
+
+/// Where the user closed the way from one app's threads to another's, the fork that way reads none of the other side's
+/// lines, only the user's.
+#[tokio::test]
+async fn a_side_the_user_closed_the_way_to_reads_none_of_the_others_lines() {
+    use crate::chat::team::control::clients;
+    let talk = Talk::new();
+    let hub = &talk.hub;
+    clients::let_in(&hub.store, &["x", "y"], &[]);
+    let tasks = ["x", "y"].map(|id| {
+        let thread = BotConfig { id: id.into(), thread_of: Some("a".into()), ..setup(hub, "a") };
+        hub.store.save_bot(&thread).unwrap();
+        json!({"id": id, "title": id, "brief": "b", "status": "working", "order": 1, "createdAt": 0, "startedAt": 1,
+            "thread": id, "source": {"kind": "user"},
+            "startedBy": {"client": id, "label": id, "level": "allow", "from": format!("app:{id}")}})
+    });
+    hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
+    let page = page_of(hub, "x", "y");
+    let row = conversation::get(&hub.store, &page).unwrap();
+    for (access, reads) in [("allow", true), ("deny", false)] {
+        let rows = json!([
+            {"from": "app:y", "to": "app:x", "access": access}, {"from": "app:*", "to": "*", "access": "allow"},
+        ]);
+        hub.store.kv_set(crate::access::KV, &rows.to_string()).unwrap();
+        talk.says(&page, "x", "words of x", Access::Allow);
+        talk.says(&page, "y", "words of y", Access::Allow);
+        user_says(hub, &row, &json!({"text": "words of the user"})).unwrap();
+        let (side, prompt) = talk.runs(&page, Ok(None));
+        assert_eq!((side.as_str(), prompt.contains("words of y")), ("x", reads), "{access}: {prompt}");
+        assert!(prompt.contains("words of the user"), "{prompt}");
+        assert!(talk.runs(&page, Ok(None)).1.contains("words of x"), "the other way stays open");
+    }
+}
+
+/// A fork is one of its bot's own chat at every level: it may answer from it, held or not.
+#[tokio::test]
+async fn a_fork_may_answer_from_the_users_chat_at_every_level() {
+    for level in [Access::Allow, Access::Ask] {
+        let talk = Talk::new();
+        talk.asks("q", "a", "b", &With { level: Some(level), ..With::default() });
+        let (_, prompt) = talk.runs(&talk.page, Ok(None));
+        assert!(prompt.contains("You may answer from what you know of your own chat with the user"), "{prompt}");
+    }
+}
+
+/// A turn on `page` on the user's words there, for whichever side takes it up.
+pub fn on_users_words(page: &str) -> GroupTurn {
+    Turn::new(Why::User, None, 0).on(page, 0).0
 }
 
 /// A question thread `thread` asked bot `a` waits, under `id`, for its answer.

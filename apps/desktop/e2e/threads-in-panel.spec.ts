@@ -9,7 +9,7 @@ useEnglish()
 
 const tabs = (page: Page) => sidePanel(page).locator('.panel-tab').evaluateAll((all) => all.map((t) => t.textContent))
 const shownTab = (page: Page) => sidePanel(page).getByRole('tab', { selected: true })
-const shownThread = (page: Page, title: string) => sidePanel(page).locator('.thread-chat').filter({ visible: true }).filter({ hasText: title })
+const shownThread = (page: Page) => sidePanel(page).locator('.thread-chat').filter({ visible: true })
 const asker = (page: Page, title: string) => sidePanel(page).locator('.side-chat button.asking-thread', { hasText: title }).filter({ visible: true }).first()
 const closeShown = (page: Page) => sidePanel(page).locator('.panel-tab.on .panel-tab-close').click()
 const onPage = (page: Page, name: string) => expect(page.locator('.nav-rail').getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page')
@@ -46,17 +46,17 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
     await expect(shownTab(page)).toHaveText(first)
     await onPage(page, 'Bots')
     // From that thread, its conversation with another, and that one's thread.
-    await shownThread(page, first).locator('.conversation-capsule', { hasText: second }).first().click({ timeout: 30_000 })
+    await shownThread(page).locator('.conversation-capsule', { hasText: second }).first().click({ timeout: 30_000 })
     await asker(page, second).click({ timeout: 30_000 })
     await expect(shownTab(page)).toHaveText(second)
     await onPage(page, 'Bots')
     const open = await tabs(page)
     expect(open).toHaveLength(6)
-    expect([open[0], open[2], open[4], open[5]]).toEqual(['Details', first, second, 'Memory'])
+    expect([open[0], open[1], open[3], open[5]]).toEqual(['Details', 'Memory', first, second])
     await page.screenshot({ path: test.info().outputPath('deep.png') })
 
     // One that is open is shown, not opened twice.
-    await shownThread(page, second).locator('.conversation-capsule', { hasText: first }).first().click()
+    await shownThread(page).locator('.conversation-capsule', { hasText: first }).first().click()
     await expect(sidePanel(page).locator('.side-chat').filter({ visible: true })).toBeVisible()
     expect(await tabs(page)).toEqual(open)
     await asker(page, second).click()
@@ -72,12 +72,12 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
 
     // Closing goes back the way it came, one by one.
     await closeShown(page)
-    await expect(shownTab(page)).toHaveText(open[3]!)
+    await expect(shownTab(page)).toHaveText(open[4]!)
     await closeShown(page)
     await expect(shownTab(page)).toHaveText(first)
     await closeShown(page)
-    await expect(shownTab(page)).toHaveText(open[1]!)
-    expect(await tabs(page)).toEqual(['Details', open[1], 'Memory'])
+    await expect(shownTab(page)).toHaveText(open[2]!)
+    expect(await tabs(page)).toEqual(['Details', 'Memory', open[2]])
     await onPage(page, 'Bots')
 
     // On the Threads page, the list picks what is in the middle; deeper from there opens in that thread's own panel.

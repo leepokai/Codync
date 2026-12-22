@@ -7,7 +7,8 @@ works until a `release-<name>` file is in its folder, `PERMISSION` asks for an a
 `release-<name>` is there), `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`message_bot`, its result logged to `message_bot.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
-one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
+one out (both once it is released), `HISTORY:<id>,<id>` written to a thread searches its history for "Report", then
+from each id (each result logged to `search_history.jsonl`), `REMOVE` deletes its folder once released (as a project's rules may ask of a
 worktree), `TOUCH` writes `made.txt` in its folder, `DETACH:<name>` starts a command in a
 session of its own (its pid in `detached.pid`) that writes `detached-done` once `release-<name>` is there, and ends its
 turn while that command still runs: asked by the host for its report once that command ended, it reports, or (`AGAIN`
@@ -532,6 +533,11 @@ def thread(text, session):
     relayed = first(text, "passed_on")
     if relayed:
         notes.append("Heard " + relayed.lines()[0])
+    history = re.search(r"HISTORY:(\S+),(\S+)", joined_words)
+    if history:
+        for arguments in ({"query": "Report"}, {"from": history.group(1)}, {"from": history.group(2)}):
+            log("search_history.jsonl", {"arguments": arguments, "result": server_tool("memory", "search_history", arguments)})
+        notes.append("searched")
     if any("ASK" in word for word in words):
         notes.append(ask())
     if any("HOOKS" in word for word in words):

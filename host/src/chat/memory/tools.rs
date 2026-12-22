@@ -3,7 +3,7 @@
 
 use super::dates::ymd;
 use crate::hub::Hub;
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp;
 use codync_mem::files::{self as mf, MAIN};
@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const SEARCH_DEFAULT: i64 = 10;
-const SEARCH_MAX: i64 = 30;
+const SEARCH_DEFAULT: u64 = 10;
+const SEARCH_MAX: u64 = 30;
 const SEARCH_TERMS: usize = 8;
 const SEARCH_TEXT_CHARS: usize = 1_500;
 
@@ -51,7 +51,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "search_history",
-            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. Returns dated messages with ids, and next: pass it as from for the page before.",
+            "description": "Read your full chat history with the user, newest first: messages containing every given word (case-insensitive), or without a query, every message. In a thread, that is your bot's chat and this thread's own messages, not other threads'. Returns dated messages with ids and who wrote each (from: you, user, or host: Codync, and in a thread the chat that gave it its work), and next: pass it as from for the page before.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -138,7 +138,7 @@ async fn run(hub: &Arc<Hub>, actor: &BotConfig, name: &str, args: &Value) -> Res
     let cfg = actor.as_owner();
     match name {
         "search_memory" => search_memory(hub, &cfg, args["query"].as_str().unwrap_or_default()).await,
-        "search_history" => search_history(hub, &cfg, args).await,
+        "search_history" => search_history(hub, actor, args).await,
         "read_memory" | "edit_memory" => super::file_tools::call(hub, &cfg, &actor.id, name, args).await,
         _ => bail!("unknown memory tool: {name}"),
     }
@@ -188,27 +188,47 @@ async fn search_memory(hub: &Arc<Hub>, cfg: &BotConfig, query: &str) -> Result<V
     Ok(json!({"results": results}))
 }
 
-async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result<Value> {
+/// The chats `actor` finds messages in: its bot's, and a thread's own; never another thread's, nor a group's.
+fn own_chats(actor: &BotConfig) -> Vec<String> {
+    let thread = actor.in_box().then(|| actor.id.clone());
+    std::iter::once(actor.owner().to_owned()).chain(thread).collect()
+}
+
+/// Who wrote message `e`: the bot itself, the user, or whoever wrote it in the user's place (`host`: Codync, and in a
+/// thread the chat that gives it its work; `voice`: a call's voice).
+fn author(e: &Entry) -> &'static str {
+    if e.kind != EntryKind::User.as_str() {
+        return "you";
+    }
+    match e.data["from"].as_str() {
+        Some("host") => "host",
+        Some("voice") => "voice",
+        _ => "user",
+    }
+}
+
+async fn search_history(hub: &Arc<Hub>, actor: &BotConfig, args: &Value) -> Result<Value> {
     let terms: Vec<String> =
         args["query"].as_str().unwrap_or_default().split_whitespace().take(SEARCH_TERMS).map(str::to_owned).collect();
     let from = args["from"].as_str().map(str::to_owned);
-    let limit = args["limit"].as_i64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX);
+    let limit = usize::try_from(args["limit"].as_u64().unwrap_or(SEARCH_DEFAULT).clamp(1, SEARCH_MAX))?;
     let hub = hub.clone();
-    let bot = cfg.id.clone();
+    let chats = own_chats(actor);
     let (rows, next) = tokio::task::spawn_blocking(move || -> Result<_> {
         let from = match from {
             Some(id) => Some(
                 hub.store
                     .entry(&id)
-                    .filter(|e| e.bot_id == bot)
+                    .filter(|e| chats.contains(&e.bot_id))
                     .ok_or_else(|| anyhow!("no message {id} in your chat"))?
                     .seq,
             ),
             None => None,
         };
         // One more than asked tells whether there is a page before.
-        let mut rows = hub.store.search_messages(&bot, &terms, from, limit + 1)?;
-        let next = if rows.len() > usize::try_from(limit)? { rows.pop().map(|e| e.id) } else { None };
+        let chats: Vec<&str> = chats.iter().map(String::as_str).collect();
+        let mut rows = hub.store.search_messages(&chats, &terms, from, limit + 1)?;
+        let next = if rows.len() > limit { rows.pop().map(|e| e.id) } else { None };
         Ok((rows, next))
     })
     .await??;
@@ -218,7 +238,7 @@ async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result
             json!({
                 "id": e.id,
                 "date": ymd(e.created_at),
-                "from": if e.kind == crate::store::EntryKind::User.as_str() { "user" } else { "you" },
+                "from": author(e),
                 "text": acp::truncate(e.data["text"].as_str().unwrap_or_default(), SEARCH_TEXT_CHARS),
             })
         })
@@ -228,7 +248,31 @@ async fn search_history(hub: &Arc<Hub>, cfg: &BotConfig, args: &Value) -> Result
 
 #[cfg(test)]
 mod tests {
+    use crate::store::{BotConfig, EntryKind, Lane};
     use serde_json::json;
+
+    /// A thread reads its bot's chat and its own; a sibling's or a group's messages are never its to find.
+    #[test]
+    fn a_thread_finds_its_bots_messages_and_its_own() {
+        let cfg = |id: &str, thread_of: Option<&str>| -> BotConfig {
+            serde_json::from_value(json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of}))
+                .expect("valid bot")
+        };
+        assert_eq!(super::own_chats(&cfg("b1", None)), ["b1"]);
+        assert_eq!(super::own_chats(&cfg("thread-t1", Some("b1"))), ["b1", "thread-t1"]);
+        assert_eq!(super::own_chats(&cfg("groupchat-g1.b1", Some("b1"))), ["b1"], "not the group it speaks in");
+    }
+
+    #[test]
+    fn a_message_the_user_didnt_write_isnt_called_theirs() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let author = |kind, data| {
+            super::author(&hub.store.insert_entry(&Lane::main("thread-t1"), kind, 1, &data).expect("an entry"))
+        };
+        assert_eq!(author(EntryKind::User, json!({"text": "Fix the login."})), "user");
+        assert_eq!(author(EntryKind::User, json!({"text": "Fix the login.", "from": "host"})), "host", "its brief");
+        assert_eq!(author(EntryKind::Agent, json!({"text": "Fixed.", "final": true})), "you");
+    }
 
     #[test]
     fn the_memory_tools_are_never_deferred_behind_tool_search() {

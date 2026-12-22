@@ -180,8 +180,8 @@ fn from_helper(focus: FocusedFieldReply) -> FocusedField {
     FocusedField { app: focus.app, pid: focus.pid, pages: focus.url.into_iter().collect(), secure: focus.secure }
 }
 
-/// Whether `field` may get `site`'s username, or its password: every page it sits in is the
-/// site's (without a page, the app is), and a password goes only into a password field.
+/// Whether `field` may get `site`'s username, or its password: every page it sits in is the site's (for an app's login,
+/// without a page, the app is), and a password goes only into a password field.
 fn check(field: &FocusedField, site: &str, password: bool) -> Result<(), Refused> {
     let wrong = if field.pages.is_empty() {
         (!logins::matches(site, None, &field.app)).then_some(&field.app)
@@ -189,8 +189,9 @@ fn check(field: &FocusedField, site: &str, password: bool) -> Result<(), Refused
         field.pages.iter().find(|page| !logins::matches(site, Some(page), &field.app))
     };
     if let Some(place) = wrong {
+        let wanted = if logins::is_website(site) { format!("a page of {site}") } else { site.to_owned() };
         return Err(Outcome::WrongSite { in_page: !field.pages.is_empty() }.refused(anyhow!(
-            "The focused field is in {place}, not {site}. Open {site} and click its sign-in field first."
+            "The focused field is in {place}, not in {wanted}. Open {site} and click its sign-in field first."
         )));
     }
     if password && !field.secure {
@@ -246,6 +247,14 @@ mod tests {
         assert_eq!(outcome(&field("msedge", &["https://github.com.evil.io/"], true), true), Some(elsewhere));
         assert_eq!(outcome(&field("msedge", &[], true), true), Some(nowhere));
         assert_eq!(outcome(&field("", &[], true), true), Some(nowhere));
+    }
+
+    #[test]
+    fn a_websites_login_never_goes_into_an_apps_own_window() {
+        let refused = check(&field("GitHub.com", &[], true), "github.com", true).unwrap_err();
+        assert_eq!(refused.outcome, Outcome::WrongSite { in_page: false });
+        assert!(format!("{:#}", refused.error).contains("not in a page of github.com"), "{:#}", refused.error);
+        assert!(check(&field("Slack", &[], true), "slack", true).is_ok(), "an app's login goes into the app");
     }
 
     #[test]

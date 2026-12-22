@@ -230,7 +230,8 @@ page URL (macOS AX `AXWebArea`/`AXURL`, through the screen helper's `focusedFiel
 Linux AT-SPI `DocURL` and Windows the UI Automation documents around the field, both read
 by the host: [computer use](computer-use.md#tools)) and whether the field is a password
 field. Anything that can't be read refuses. The host refuses unless the page host is the site or a
-subdomain (or, without a page, the app name equals the site), and types a password
+subdomain (or, for an app's login, one whose `site` has no dot, the app's name is the site: a
+website's login goes only into that website's page), and types a password
 only into a password field. Clients manage logins with `credentialLogins`,
 `credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.
 

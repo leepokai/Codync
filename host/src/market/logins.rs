@@ -88,10 +88,15 @@ pub fn remove(store: &Store, id: &str) -> Result<()> {
     save_all(store, &items)
 }
 
-/// Whether the focused window belongs to the login's site: the page's host is the
-/// site or one of its subdomains; without a page, the app's name is the site.
+/// Whether a login is a website's (`github.com`), not an app's (`slack`).
+pub fn is_website(site: &str) -> bool {
+    site.contains('.')
+}
+
+/// Whether the focused window belongs to the login's site: a website's page, whose host is the site or one of its
+/// subdomains, or the app of that name. A website's login goes into its pages only, whatever the app is called.
 pub fn matches(site: &str, url: Option<&str>, app: &str) -> bool {
-    let by_app = !app.is_empty() && app.eq_ignore_ascii_case(site);
+    let by_app = !is_website(site) && !app.is_empty() && app.eq_ignore_ascii_case(site);
     let Some(url) = url.filter(|url| !url.is_empty()) else { return by_app };
     // Parsed as a browser would: the site's name elsewhere in the address (a path, a fragment, a
     // `data:` page's content, a user name) is not the page's host.
@@ -149,6 +154,13 @@ mod tests {
         for page in ["data:text/html,<input type=password>", "about:blank", "not an address"] {
             assert!(!matches("slack", Some(page), "Slack"), "{page}");
         }
+    }
+
+    #[test]
+    fn a_websites_login_belongs_in_its_pages_only() {
+        assert!(matches("zoom.us", Some("https://zoom.us/signin"), "zoom.us"));
+        assert!(!matches("zoom.us", None, "zoom.us"), "the app's own window");
+        assert!(!matches("zoom.us", Some("file:///app/sign-in.html"), "zoom.us"), "the app's own files");
     }
 
     #[test]

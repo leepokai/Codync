@@ -679,7 +679,7 @@ fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> 
             let PropertyDefinition::Property(key, value) = prop else {
                 bail!("The workflow meta must be a literal");
             };
-            if key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8()) != Some("title") {
+            if key_text(key, interner) != Some("title") {
                 bail!("The workflow meta must be a literal");
             }
             title = Some(expect_string(value, interner)?);
@@ -1018,7 +1018,7 @@ fn label_only(expr: &Expression, interner: &Interner) -> bool {
         return false;
     }
     let PropertyDefinition::Property(key, _) = &props[0] else { return false };
-    key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8()) == Some("label")
+    key_text(key, interner) == Some("label")
 }
 
 fn static_effect(
@@ -1081,7 +1081,7 @@ fn output_spec(
     let mut text_in = None;
     for prop in object.properties() {
         let PropertyDefinition::Property(key, value) = prop else { return None };
-        let key = key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8())?;
+        let key = key_text(key, interner)?;
         match key {
             "target" => target = string_lit(value, interner),
             "botId" => bot = string_lit(value, interner),
@@ -1210,6 +1210,11 @@ fn text(interner: &Interner, sym: Sym) -> String {
     interner.resolve_expect(sym).utf8().unwrap_or("").to_owned()
 }
 
+/// The text of a plain (non-computed) property key.
+fn key_text<'a>(key: &PropertyName, interner: &'a Interner) -> Option<&'a str> {
+    key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8())
+}
+
 fn node_comments(src: &str) -> Vec<String> {
     let mut out = Vec::new();
     let bytes = src.as_bytes();
@@ -1250,7 +1255,7 @@ fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {
     let Expression::ObjectLiteral(object) = expr else { return None };
     for prop in object.properties() {
         let PropertyDefinition::Property(key, value) = prop else { continue };
-        if key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8()) == Some("schema") {
+        if key_text(key, interner) == Some("schema") {
             return literal_json(value, interner);
         }
     }
@@ -1278,7 +1283,7 @@ fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
             let mut map = Map::new();
             for prop in object.properties() {
                 let PropertyDefinition::Property(key, value) = prop else { return None };
-                let key = key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8())?.to_owned();
+                let key = key_text(key, interner)?.to_owned();
                 map.insert(key, literal_json(value, interner)?);
             }
             Some(Value::Object(map))

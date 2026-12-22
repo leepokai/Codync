@@ -481,6 +481,9 @@ pub enum Retired {
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
+    /// Kept running since an earlier turn, the agent refused a new session with an internal error of no category (its
+    /// files gone from under it): it starts again once, where before 2.65.0 every message failed until it stopped.
+    SessionRefused,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
@@ -552,6 +555,11 @@ pub enum ProjectWithheld {
 /// `project_folder_withheld`: a bot's `agent` session started without one of the bot's projects, and why.
 pub fn project_folder_withheld(hub: &Hub, agent: &str, reason: ProjectWithheld) {
     capture(hub, Event::ProjectFolderWithheld, obj(json!({"agent": agent, "reason": reason})));
+}
+
+/// `parting_pass_cut`: a bot's reply on `agent` ended in a pass after saying something, which was cut from it.
+pub fn parting_pass_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::PartingPassCut, obj(json!({"agent": agent})));
 }
 
 /// How a session that may begin as a fork of another began: a fork, or new and why.

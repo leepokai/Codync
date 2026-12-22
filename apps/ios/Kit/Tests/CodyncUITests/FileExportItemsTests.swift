@@ -19,15 +19,19 @@ private func written(_ data: Data, name: String) throws -> URL {
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let items = FileExportItems.items(url)
     let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
-    let file = try #require(items.first as? ExportFile)
-    let photo = try #require(items.last as? ExportPhoto)
-    // An image item is what makes iOS list Save Image; Photos gets the GIF's own bytes, so it stays animated.
-    #expect(photo.activityViewControllerPlaceholderItem(controller) is UIImage)
-    #expect(photo.activityViewController(controller, itemForActivityType: .saveToCameraRoll) as? Data == gif)
-    #expect(file.activityViewController(controller, itemForActivityType: .saveToCameraRoll) == nil)
-    // Every other destination gets the file, once.
-    #expect(file.activityViewController(controller, itemForActivityType: .airDrop) as? URL == url)
-    #expect(photo.activityViewController(controller, itemForActivityType: .airDrop) == nil)
+    // One item: two would make the sheet offer "Save 2 Images" and save the picture twice.
+    #expect(items.count == 1)
+    let picture = try #require(items.first as? ExportPicture)
+    // An image placeholder is what makes iOS list Save Image; Photos gets the GIF's own bytes, so it stays animated.
+    #expect(picture.activityViewControllerPlaceholderItem(controller) is UIImage)
+    #expect(picture.activityViewController(controller, itemForActivityType: .saveToCameraRoll) as? Data == gif)
+    // Every other destination gets the file.
+    #expect(picture.activityViewController(controller, itemForActivityType: .airDrop) as? URL == url)
+    #expect(picture.activityViewController(controller, itemForActivityType: nil) as? URL == url)
+    // The sheet's header names the file and shows the picture.
+    let header = try #require(picture.activityViewControllerLinkMetadata(controller))
+    #expect(header.title == "dance.gif")
+    #expect(header.imageProvider != nil)
 }
 
 @MainActor @Test func downloadedDocumentIsSharedAsItsFile() throws {

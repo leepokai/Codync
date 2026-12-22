@@ -386,3 +386,16 @@ fn an_alias_claude_code_lists_by_its_full_id_is_still_selected() {
     let refused = adapter.set_model(&session, "claude-gone-1");
     assert_eq!(refused["error"]["data"]["errorKind"], "model_not_found", "{refused:#}");
 }
+
+/// A Claude Code that quits (or hangs) at `set_model` refused nothing: its answer says so, or the host would read a
+/// model the list doesn't name as one Claude Code dropped, and clear it from the bot.
+#[test]
+fn a_claude_code_that_quits_at_set_model_refused_no_model() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUITS_ON", "fable")]);
+    let session = adapter.open_session(&json!({}));
+    let answer = adapter.set_model(&session, "fable");
+    assert_eq!(answer["error"]["data"]["errorKind"], "no_answer", "{answer:#}");
+}

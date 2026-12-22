@@ -6,7 +6,7 @@ use super::config::{self, Config};
 use super::launch::{self, Start};
 use super::process::{Out, Process, Refused};
 use super::{Reader, tool_call};
-use crate::acp::AUTH_REQUIRED;
+use crate::acp::{AUTH_REQUIRED, NO_ANSWER};
 use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RESOURCE_NOT_FOUND, RpcError};
 use crate::native::to_acp;
@@ -336,7 +336,8 @@ impl Session {
         let asked = listed.as_deref().unwrap_or(model);
         let answer = match self.process.control(json!({"subtype": "set_model", "model": asked})).await {
             Ok(answer) => answer,
-            Err(e) if listed.is_none() && e.is::<Refused>() => {
+            Err(e) if !e.is::<Refused>() => return Err(RpcError::kind(NO_ANSWER, format!("{e:#}"))),
+            Err(_) if listed.is_none() => {
                 return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
             }
             Err(e) => return Err(e.into()),

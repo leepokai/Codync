@@ -10,8 +10,9 @@ hooks still run), and an `interrupt` with `cancel_queued` drops them unechoed an
 that it cancelled them, with no `result`; `FAKE_CLAUDE_INTERRUPTED`: an `interrupt` writes the capture's first `result`,
 as the end of the turn it stopped. `FAKE_CLAUDE_MODELS`: `initialize` answers with that JSON model list, and
 `set_model` takes a model the list names by value or `resolvedModel`, or an alias of `FAKE_CLAUDE_ALIASES` (JSON, alias
-to model id), answering with the model it runs, and refuses any other as Claude Code does. `claude auth status` says
-signed out. Every other control request is answered with an empty success.
+to model id), answering with the model it runs, and refuses any other as Claude Code does; `FAKE_CLAUDE_QUITS_ON`: it
+exits at `set_model` of that model, unanswered. `claude auth status` says signed out. Every other control request is
+answered with an empty success.
 """
 
 import json
@@ -59,6 +60,8 @@ for raw in sys.stdin:
             answer = {"still_queued": [], "cancelled": queued}
             queued = []
         response = {"subtype": "success", "request_id": message["request_id"], "response": answer}
+        if request.get("subtype") == "set_model" and request.get("model") == os.environ.get("FAKE_CLAUDE_QUITS_ON"):
+            sys.exit(1)
         if MODELS is not None and request.get("subtype") in ("initialize", "set_model"):
             answer = model_answer(request)
             response["response"] = answer

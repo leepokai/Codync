@@ -11,6 +11,12 @@ export const NOW = Date.UTC(2026, 5, 17, 9, 41)
 /** The version every screenshot says it runs, so a release changes none of them. */
 export const VERSION = '9.0.0'
 
+/** What a host of today can do that the website's demo leaves out, so its pages show every control. */
+export const hello = {
+  workflows: true, startThread: true, threadsWithoutBot: true, workflowThreads: true, threadLogins: true, threadFiles: true, routineFolder: true, threadModel: true, threadAgent: true, threadFollow: true,
+  threadOptions: true, renameThreads: true, routineRunsTalk: true, chatModel: true, notificationLevels: true, credentialsReset: true, mcpAccess: true,
+}
+
 const minutes = (now: number, ago: number) => now - ago * 60_000
 
 function routines(now: number): RoutineListing {

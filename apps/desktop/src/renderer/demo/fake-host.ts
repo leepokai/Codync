@@ -17,6 +17,12 @@ import { changedSandbox, demoSandbox } from './sandbox'
 
 const TYPING_MS = 1500
 
+/** More than the demo has: what the host also says it can do, and answers that come before the demo's own. */
+export interface MoreStory {
+  hello: object
+  answer(computer: story.DemoComputer, method: string, body: Record<string, unknown>): object | null
+}
+
 export class FakeHost {
   private rev = 0
   private seq = 0
@@ -40,8 +46,8 @@ export class FakeHost {
   constructor(
     readonly version: string,
     private readonly computer: story.DemoComputer,
-    /** Answers before the demo's own: what the UI screenshots add (screens.ts). */
-    private readonly beyond: ((computer: story.DemoComputer, method: string, body: Record<string, unknown>) => object | null) | null = null,
+    /** What the UI screenshots add to the demo (screens.ts); null on the website. */
+    private readonly more: MoreStory | null = null,
     now = Date.now(),
   ) {
     // A change goes out as the host's `network` event, like a member's presence would.
@@ -92,7 +98,7 @@ export class FakeHost {
       ...[...this.bots.values()].filter((b) => b.rev > since).map((b) => ({ rev: b.rev, line: { type: 'bot', rev: b.rev, bot: this.botJSON(b) } })),
       ...this.entries.filter((e) => e.rev > since).map((e) => ({ rev: e.rev, line: { type: 'entry', rev: e.rev, entry: e } })),
     ].sort((a, b) => a.rev - b.rev)
-    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null, network: this.network.current }
+    const hello = { type: 'hello', hostId: this.hostId, computerId: this.computer.id, rev: this.rev, usage: story.usage(Date.now()), screen: null, network: this.network.current, ...this.more?.hello }
     let open = true
     const listener = (line: string) => open && onData(line)
     setTimeout(() => {
@@ -222,14 +228,14 @@ export class FakeHost {
 
   async call(method: string, b: Record<string, unknown>): Promise<unknown> {
     const str = (k: string) => (typeof b[k] === 'string' ? (b[k] as string) : '')
-    const answered = this.beyond?.(this.computer, method, b) ?? this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
+    const answered = this.more?.answer(this.computer, method, b) ?? this.network.call(method, b) ?? this.mcpClients.call(method, b) ?? catalog.call(method, b)
     if (answered) return answered
     switch (method) {
       case 'hello':
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
-          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, workflows: this.beyond !== null, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
-          urls: [], backends: [
+          version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
+          ...this.more?.hello, urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
           ],

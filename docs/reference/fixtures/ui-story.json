@@ -22,7 +22,6 @@
     "maxThreadsLimit": 99,
     "botExport": true,
     "planThreads": true,
-    "workflows": true,
     "sandbox": {
      "support": "full"
     },
@@ -31,6 +30,23 @@
     "threadKeepDays": 30,
     "botThreadStatus": false,
     "autoResend": true,
+    "workflows": true,
+    "startThread": true,
+    "threadsWithoutBot": true,
+    "workflowThreads": true,
+    "threadLogins": true,
+    "threadFiles": true,
+    "routineFolder": true,
+    "threadModel": true,
+    "threadAgent": true,
+    "threadFollow": true,
+    "threadOptions": true,
+    "renameThreads": true,
+    "routineRunsTalk": true,
+    "chatModel": true,
+    "notificationLevels": true,
+    "credentialsReset": true,
+    "mcpAccess": true,
     "urls": [],
     "backends": [
      {
@@ -227,7 +243,24 @@
         "rows": []
        }
       ]
-     }
+     },
+     "workflows": true,
+     "startThread": true,
+     "threadsWithoutBot": true,
+     "workflowThreads": true,
+     "threadLogins": true,
+     "threadFiles": true,
+     "routineFolder": true,
+     "threadModel": true,
+     "threadAgent": true,
+     "threadFollow": true,
+     "threadOptions": true,
+     "renameThreads": true,
+     "routineRunsTalk": true,
+     "chatModel": true,
+     "notificationLevels": true,
+     "credentialsReset": true,
+     "mcpAccess": true
     },
     {
      "type": "entry",
@@ -5149,7 +5182,6 @@
     "maxThreadsLimit": 99,
     "botExport": true,
     "planThreads": true,
-    "workflows": true,
     "sandbox": {
      "support": "full"
     },
@@ -5158,6 +5190,23 @@
     "threadKeepDays": 30,
     "botThreadStatus": false,
     "autoResend": true,
+    "workflows": true,
+    "startThread": true,
+    "threadsWithoutBot": true,
+    "workflowThreads": true,
+    "threadLogins": true,
+    "threadFiles": true,
+    "routineFolder": true,
+    "threadModel": true,
+    "threadAgent": true,
+    "threadFollow": true,
+    "threadOptions": true,
+    "renameThreads": true,
+    "routineRunsTalk": true,
+    "chatModel": true,
+    "notificationLevels": true,
+    "credentialsReset": true,
+    "mcpAccess": true,
     "urls": [],
     "backends": [
      {
@@ -5354,7 +5403,24 @@
         "rows": []
        }
       ]
-     }
+     },
+     "workflows": true,
+     "startThread": true,
+     "threadsWithoutBot": true,
+     "workflowThreads": true,
+     "threadLogins": true,
+     "threadFiles": true,
+     "routineFolder": true,
+     "threadModel": true,
+     "threadAgent": true,
+     "threadFollow": true,
+     "threadOptions": true,
+     "renameThreads": true,
+     "routineRunsTalk": true,
+     "chatModel": true,
+     "notificationLevels": true,
+     "credentialsReset": true,
+     "mcpAccess": true
     },
     {
      "type": "entry",

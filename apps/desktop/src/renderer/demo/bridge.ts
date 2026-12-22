@@ -3,7 +3,7 @@ import type { SSHState } from '@shared/ssh'
 import { FakeHost } from './fake-host'
 import { demoOnly } from './notice'
 import { draftFilesDatabase } from '../store/draft-files'
-import { answer, VERSION } from './screens'
+import * as screens from './screens'
 import { macBook, macMini } from './story'
 import { version as released } from '../../../package.json'
 
@@ -16,9 +16,9 @@ const LOCAL_URL = 'http://demo.invalid'
 const MINI_URL = 'http://mini.demo.invalid'
 /** Built for the UI screenshots (vite.demo.config.ts), not for the website. */
 const screenshots = import.meta.env.MODE === 'screenshots'
-const version = screenshots ? VERSION : released
-const beyond = screenshots ? answer : null
-const hosts = new Map([[LOCAL_URL, new FakeHost(version, macBook, beyond)], [MINI_URL, new FakeHost(version, macMini, beyond)]])
+const version = screenshots ? screens.VERSION : released
+const more = screenshots ? screens : null
+const hosts = new Map([[LOCAL_URL, new FakeHost(version, macBook, more)], [MINI_URL, new FakeHost(version, macMini, more)]])
 const hostAt = (url: string) => hosts.get(new URL(url).origin)!
 const none = () => () => {}
 /** What only the installed app does: the demo notice, and the call does nothing. */
@@ -81,7 +81,8 @@ const bridge: CodyncBridge = {
     install() {},
     restart() {},
     async call(baseURL, _token, method, body) {
-      await new Promise((r) => setTimeout(r, 30))
+      // As long as a real host takes; a screenshot has no answer to wait for once the page is still.
+      await new Promise((r) => setTimeout(r, screenshots ? 0 : 30))
       try {
         return await hostAt(baseURL).call(method, (body ?? {}) as Record<string, unknown>)
       } catch (e) {

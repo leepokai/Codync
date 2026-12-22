@@ -39,7 +39,7 @@ export async function story() {
   try {
     const computers = []
     for (const computer of [macBook, macMini]) {
-      const host = new FakeHost(screens.VERSION, computer, screens.answer)
+      const host = new FakeHost(screens.VERSION, computer, screens)
       const events = await said(host)
       const bots = events.flatMap((event) => (event.type === 'bot' ? [event.bot] : []))
       const ids = async (method) => (await host.call(method, {}))

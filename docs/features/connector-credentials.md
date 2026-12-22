@@ -227,13 +227,13 @@ is resumed with the login's id. The `computer` tool `type_login {login, field}`
 types it into the focused field and returns only the outcome (or, with Linux's
 portal tools, a screenshot). Before typing, the focused field is read: the app, the
 page URL (macOS AX `AXWebArea`/`AXURL`, through the screen helper's `focusedField`;
-Linux AT-SPI `DocURL` and Windows the UI Automation documents around the field, both read
-by the host: [computer use](computer-use.md#tools)) and whether the field is a password
+Linux AT-SPI `DocURL` and Windows the browser's UI Automation controls around the field, both
+read by the host: [computer use](computer-use.md#tools)) and whether the field is a password
 field. Anything that can't be read refuses. The host refuses unless the page host is the site or a
-subdomain (or, for an app's login, one whose `site` has no dot, the app's name is the site: a
-website's login goes only into that website's page), and types a password
-only into a password field. Clients manage logins with `credentialLogins`,
-`credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.
+subdomain, on the site's port when it names one (`10.0.0.1:8006`), or, for an app's login (one
+whose `site` has no dot and no port), the app's name is the site: a website's login goes only into
+that website's page. It types a password only into a password field. Clients manage logins with
+`credentialLogins`, `credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.
 
 Terminal password prompts (sudo, ssh) are not covered: they aren't password fields
 to the accessibility API. The same-user boundary above applies.

@@ -151,7 +151,7 @@ While a bot uses the computer, the **Computer** button in its chat pulses. Tap i
 
 When a bot needs to sign in to a website or app, it can ask you with a card in the chat. Enter **Username or email** and **Password or op:// reference**, then **Save**. You can also add them under **Extensions → Credentials → Sign-ins**.
 
-The bot then types the sign-in into the page itself and never sees the password. Codync types a website's sign-in only into a page of that site (or one of its subdomains), an app's sign-in only into the app of that name, and a password only into a password field. Sign-ins are encrypted on the computer like [connector credentials](/docs/connectors-and-skills).
+The bot then types the sign-in into the page itself and never sees the password. Codync types a website's sign-in only into a page of that site (or one of its subdomains; a site saved with a port, like `10.0.0.1:8006`, only on that port), an app's sign-in only into the app of that name, and a password only into a password field. Sign-ins are encrypted on the computer like [connector credentials](/docs/connectors-and-skills).
 
 On Linux, Codync sees which page that is only when the browser shows it to accessibility tools. With X11 or Sway, Firefox does. Chrome, Edge and other browsers built on Chromium do when they are started with `--force-renderer-accessibility`. With GNOME, also run `gsettings set org.gnome.desktop.interface toolkit-accessibility true` once and restart the browser. Otherwise Codync types nothing and tells the bot why.
 

@@ -61,7 +61,7 @@ for raw in sys.stdin:
         response = {"subtype": "success", "request_id": message["request_id"], "response": answer}
         if MODELS is not None and request.get("subtype") in ("initialize", "set_model"):
             answer = model_answer(request)
-            response = {"subtype": "success", "request_id": message["request_id"], "response": answer}
+            response["response"] = answer
             if answer is None:
                 response = {"subtype": "error", "request_id": message["request_id"],
                             "error": f"Model '{request.get('model')}' not found", "error_code": "not_found"}

@@ -1188,11 +1188,24 @@ pub fn doing(hub: &Hub, cfg: &BotConfig) -> Vec<Doing> {
 }
 
 /// Whether `task` needs the user: it works (or is a plan resting between turns) and its thread waits on them (a card,
-/// a sign-in), or it is a plan whose start card waits.
+/// a sign-in, a limit's reset), or it is a plan whose start card waits.
 pub(super) fn asks_user(hub: &Hub, task: &Task) -> bool {
     super::plan::awaits_start(&hub.store, task)
         || (task.status == Status::Working || task.kind == Kind::Plan && task.status == Status::Done)
-            && task.thread.as_deref().is_some_and(|thread| hub.runtime(thread).status == BotStatus::NeedsYou)
+            && task.thread.as_deref().is_some_and(|thread| thread_asks_user(hub, thread))
+}
+
+/// Whether thread `thread` waits on the user: its runtime says so while a card of its still waits
+/// (`Store::thread_card_waits`), or a usage limit's reset holds it (which shows as needing the user too,
+/// `phase::decide`). A card that went without its thread hearing (a rewind of its bot's chat took it) leaves no
+/// Needs you behind (#847).
+pub(super) fn thread_asks_user(hub: &Hub, thread: &str) -> bool {
+    hub.runtime(thread).status == BotStatus::NeedsYou
+        && (crate::agent::fallback::resend::waits(&hub.store, thread)
+            || hub.store.thread_card_waits(thread).unwrap_or_else(|error| {
+                tracing::warn!(thread, error = format!("{error:#}"), "couldn't read a thread's waiting cards");
+                true
+            }))
 }
 
 /// How `cfg` stands to what shows it outside its chat (a Live Activity, an ongoing notification), given its
@@ -1622,6 +1635,9 @@ mod tests {
         task("working", json!({"startedAt": 9}));
         let rt = hub.outside_runtime(&cfg);
         assert_eq!((rt.status, rt.started_at), (BotStatus::Working, Some(9)), "since its task began");
+        let data = json!({"decision": true, "status": "pending", "question": "Ship?"});
+        hub.add_entry(&crate::store::Lane::main("thread-out"), crate::store::EntryKind::Notice, 1, &data)
+            .expect("a card");
         hub.set_runtime("thread-out", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(stands(), BotStatus::NeedsYou, "its thread's card waits");
         // The same on the wire, beside the chat's own status.
@@ -1795,6 +1811,28 @@ mod tests {
         hub.set_runtime("thread-b", |r| r.status = BotStatus::NeedsYou);
         hub.set_runtime("thread-c", |r| r.status = BotStatus::NeedsYou);
         assert_eq!(seats(), [true, true, false], "as the dispatcher counts them; the user's thread takes none");
+    }
+
+    #[test]
+    fn a_thread_needs_the_user_only_while_one_of_its_cards_waits() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let cfg = crate::chat::calls::context::tests::bot("b-847", "Mika", "/tmp");
+        hub.store.save_bot(&cfg).expect("saved");
+        let task = json!({"id": "i1", "title": "Work", "brief": "x", "status": "working", "order": 1, "createdAt": 5,
+            "startedAt": 9, "thread": "thread-847"});
+        hub.store.kv_set(&key(&cfg.id), &json!([task]).to_string()).expect("saved");
+        let stands = || (wire(&hub, &cfg)[0]["status"].clone(), hub.outside_runtime(&cfg).status);
+        // Its question card, in its bot's chat, and the thread waiting on it between turns.
+        let data = json!({"decision": true, "status": "pending", "question": "Ship?", "choices": ["Ship", "Wait"],
+            "asker": "tool", "thread": {"id": "thread-847", "title": "Work"}, "task": "i1", "author": "b-847"});
+        let card = hub.add_entry(&crate::store::Lane::main(&cfg.id), crate::store::EntryKind::Notice, 1, &data);
+        let card = card.expect("the card");
+        hub.set_runtime("thread-847", |r| r.status = BotStatus::NeedsYou);
+        assert_eq!(stands(), (json!("needsYou"), BotStatus::NeedsYou), "its card waits");
+        // A rewind of the bot's chat takes the card back; the thread's actor isn't told, so its status stays.
+        hub.rewind_entries(&cfg.id, card.seq, card.turn).expect("rewound");
+        assert_eq!(hub.runtime("thread-847").status, BotStatus::NeedsYou);
+        assert_eq!(stands(), (json!("working"), BotStatus::Working), "no card waits on the user any more");
     }
 
     #[test]

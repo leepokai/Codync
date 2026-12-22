@@ -24,6 +24,7 @@ Codync/
 ├── apps/
 │   ├── project.yml            # XcodeGen source of truth for every Apple target
 │   ├── Codync.xcodeproj/      # Generated Xcode project
+│   ├── ci_scripts/            # Xcode Cloud hooks (ci_post_clone.sh: trusts package plugins); must sit beside Codync.xcodeproj
 │   ├── shared/Config/         # {dev,main}.plist: environment for the iPhone, Android and desktop apps
 │   ├── ios/                   # App/, Views/, Resources/, Widgets/, NotificationService/, Share/ (share sheet), WhatsNew.md (App Store notes)
 │   │   └── Kit/               # The iPhone app's Swift package

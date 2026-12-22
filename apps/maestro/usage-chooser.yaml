@@ -68,5 +68,6 @@ onFlowComplete:
           file: usage-chooser.js
           env:
             STEP: dragged
+      - assertTrue: ${output.moved}
 - tapOn: "Done"
 - assertNotVisible: "On by default for the agents your bots run."

@@ -1,139 +1,240 @@
-// Checks tools/maestro-run.mjs: what it reads from a flow's header, and how it splits flows into runs.
-import { spawnSync } from 'node:child_process'
+// Checks tools/maestro-run.mjs: what it reads from Maestro's reports, and whole runs against stand-in phones and a
+// stand-in Maestro (phone-stand-ins.mjs), alone and beside each other: node tools/maestro-run-test.mjs
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
-import { androidPair, driverLost, failedFlows, needsReboot, narrow, outcomes, planRuns, readFlow, reduceMotionBack, repeated, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { once } from 'node:events'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { basename, dirname, join } from 'node:path'
+import { describe, test } from 'node:test'
+import { reduceMotionBack } from './maestro-phones.mjs'
+import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
+import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
+import { until } from './until.mjs'
 
-const flow = (env, clearsState = false, file = 'f.yaml', alone = false) => ({ file, tags: [], env, clearsState, alone })
+const junit = '<testsuite><testcase id="a" name="a"></testcase><testcase id="b" name="b"><failure>x</failure></testcase></testsuite>'
 
-// Missing Maestro must give the same actionable requirement as an unsupported CLI version.
-const missingCli = spawnSync(process.execPath, [join(import.meta.dirname, 'maestro-run.mjs'), '--android-sandboxes', 'a,b', '--tags', 'onboarding', '--dry-run'], {
-  env: { ...process.env, PATH: '', CI: '' }, encoding: 'utf8',
+test('a mistyped number stops the run', () => {
+  assert.equal(retryCount(), 0)
+  assert.equal(retryCount('2'), 2)
+  for (const bad of ['-1', '1.5', 'x', '']) assert.throws(() => retryCount(bad))
+  assert.equal(minuteLimit(), null)
+  assert.equal(minuteLimit('30'), 30)
+  for (const bad of ['0', '-1', 'x', '']) assert.throws(() => minuteLimit(bad), /--minutes is/)
 })
-assert.equal(missingCli.status, 1)
-assert.match(missingCli.stderr, /requires local Apple Silicon Maestro 2\.13\.0/)
 
-// Two named sandboxes divide the selected flows once. No alias may share a host or device.
-const boxes = ['a', 'b'].map((name, i) => ({ name, token: name, serial: `emulator-${5554 + 2 * i}`, port: 19300 + i }))
-const selected = ['a.yaml', 'b.yaml', 'c.yaml'].map((file) => flow({}, false, file))
-const pair = androidPair(boxes, selected)
-assert.deepEqual(pair.map(({ box, ids, flows }) => [box.name, ...ids, ...flows.map((f) => f.file)]),
-  [['a', 'emulator-5554', 'a.yaml', 'c.yaml'], ['b', 'emulator-5556', 'b.yaml']])
-for (const key of Object.keys(boxes[0])) {
-  for (const value of [null, boxes[0][key]]) {
-    assert.throws(() => androidPair([boxes[0], { ...boxes[1], [key]: value }], selected), /Missing or shared/)
+test("a setup script is ready on a whole line, which gives the run's variables", () => {
+  assert.deepEqual(setupEnv('ready\n-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), { CHAIN_IOS: 'abc', CHAIN_ANDROID: 'd-1' })
+  // A chunk that ends mid-line would cut the last value short.
+  assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_AND'), false)
+  assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
+  assert.equal(setupReady('rea'), false)
+  assert.equal(setupReady('ready\n'), true)
+})
+
+test('the report gives each flow its outcome; a failed attempt with none failed them all', () => {
+  assert.deepEqual(failedFlows(junit), ['b'])
+  assert.deepEqual(outcomes(['/f/a.yaml', '/f/b.yaml'], junit, false), [{ flow: 'a.yaml', ok: true }, { flow: 'b.yaml', ok: false }])
+  assert.deepEqual(outcomes(['/f/a.yaml'], null, true), [{ flow: 'a.yaml', ok: true }])
+  assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+  assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+})
+
+test('a driver that went away asks for a fresh simulator, an ordinary failure only before a retry', () => {
+  for (const said of ['Device became unreachable during tap', 'Device became unreachable while processing deviceInfo', 'iOS driver not ready in time, consider increasing timeout',
+    'java.lang.IllegalStateException: An error was encountered processing the command (domain=FBSOpenApplicationServiceErrorDomain, code=1)']) {
+    assert.equal(driverLost(`<failure>${said}</failure>`), true, said)
+  }
+  assert.equal(driverLost('<failure>Assertion is false: &quot;4 / 12&quot; is visible</failure>'), false)
+  assert.equal(driverLost(null), false)
+  const failed = [{ flow: 'a.yaml', ok: false }]
+  // The driver can die after its last flow, which no report says.
+  assert.equal(needsReboot(1, failed, '<failure>Assertion is false</failure>'), true)
+  assert.equal(needsReboot(0, failed, '<failure>Assertion is false</failure>'), false)
+  assert.equal(needsReboot(0, failed, '<failure>Device became unreachable during tap</failure>'), true)
+})
+
+test('Reduce Motion goes back to what it was, unset included', () => {
+  assert.deepEqual(reduceMotionBack(null), ['delete', 'com.apple.Accessibility', 'ReduceMotionEnabled'])
+  assert.deepEqual(reduceMotionBack('0\n'), ['write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', 'false'])
+  assert.equal(reduceMotionBack('1\n').at(-1), 'true')
+})
+
+/**
+ * Notes when it starts and ends and what it was given, takes `TAKES` ms and writes a report. The flows in `$HOME/fails.json`
+ * (name → how the report puts it) fail once. Stopped, it takes a moment to end, as Maestro does.
+ */
+const MAESTRO = `#!${process.execPath}
+const { appendFileSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const args = process.argv.slice(2)
+const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const home = process.env.MAESTRO_OPTS.match(/-Duser.home="(.*)"/)[1]
+const run = { device: option('--device'), port: option('--port') ?? option('--driver-host-port'), output: option('--debug-output'), home, homeThere: existsSync(home),
+  key: existsSync(home + '/.android/adbkey'), flows: args.filter((a) => a.endsWith('.yaml')).map((a) => a.split('/').at(-1).replace('.yaml', '')), hostPort: args.find((a) => a.startsWith('HOST_PORT='))?.slice(10) }
+const note = (event) => appendFileSync(process.env.HOME + '/runs.jsonl', JSON.stringify({ event, at: Date.now(), ...run }) + '\\n')
+// sleep-ok: the stand-in takes this long to do its work.
+const later = (event, code, ms) => setTimeout(() => { note(event); process.exit(code) }, ms)
+note('start')
+process.on('SIGTERM', () => { clearTimeout(done); later('stopped', 143, 200) })
+// sleep-ok: the same.
+const done = setTimeout(() => {
+  const file = process.env.HOME + '/fails.json'
+  const fails = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
+  rmSync(file, { force: true })
+  writeFileSync(option('--output'), '<testsuite>' + run.flows.map((f) => '<testcase id="' + f + '" name="' + f + '">' + (fails[f] ? '<failure>' + fails[f] + '</failure>' : '') + '</testcase>').join('') + '</testsuite>')
+  console.log('[Passed] flow (1s)')
+  later('end', Object.keys(fails).length ? 1 : 0, 0)
+}, Number(process.env.TAKES ?? 300))
+`
+
+const version = JSON.parse(readFileSync(join(root, 'tools/maestro.json'), 'utf8')).version
+
+/** A computer with sandboxes a, b, … of this worktree, each with its running iPhone and Android, and the stand-in Maestro. */
+function lab(names) {
+  const ios = names.map((name, i) => ({ name: `Codync ${name}`, serial: `0000000${i}-0000-4000-8000-000000000000`, on: true }))
+  const android = names.map((name, i) => ({ name: `codync-${name}`, serial: `emulator-${5554 + 2 * i}`, on: true }))
+  const mac = computer({ ios, android })
+  names.forEach((name, i) => sandbox(mac.home, name, root, { port: 19390 + i }))
+  const bin = join(mac.home, '.cache/codync-maestro', version, 'maestro/bin/maestro')
+  mkdirSync(dirname(bin), { recursive: true })
+  writeFileSync(bin, MAESTRO, { mode: 0o755 })
+  mkdirSync(join(mac.home, '.android'))
+  writeFileSync(join(mac.home, '.android/adbkey'), 'key')
+  const notes = () => (existsSync(join(mac.home, 'runs.jsonl')) ? readFileSync(join(mac.home, 'runs.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  return {
+    ...mac, ios, android, notes,
+    run: (args, env) => mac.start('tools/maestro-run.mjs', args, { CODYNC_MAX_PHONES: '3', ...env }),
+    /** Each Maestro run: what it was given, from when to when. */
+    runs: () => notes().filter((n) => n.event === 'start').map((start) => ({ ...start, end: notes().find((n) => n.event !== 'start' && n.output === start.output)?.at })),
+    started: (count) => until(() => notes().filter((n) => n.event === 'start').length >= count, { timeout: 30_000, every: 50, what: `${count} Maestro run(s) starting` }),
   }
 }
-assert.throws(() => androidPair(boxes.slice(1), selected), /two Android/)
-assert.throws(() => androidPair(boxes, selected.slice(1, 2)), /two flows/)
-for (const special of [{ alone: true }, { setup: 'helper.mjs' }]) {
-  assert.throws(() => androidPair(boxes, [...selected, special]), /separately/)
+
+const overlap = (a, b) => a.at < b.end && b.at < a.end
+const FLOW = ['--flows', 'new-session.yaml']
+const passes = async ({ ended }) => {
+  const { status, stdout, stderr } = await ended
+  assert.equal(status, 0, stdout + stderr)
+  return stdout
 }
 
-// A header's tags, the stand-ins it names (paths under the checkout) and the values only a person gives.
-const read = readFlow(`# Runs it:
-#   maestro test -e HOST_PORT=<port> -e HOST_TOKEN="$(cat t)" -e TASK_AGENT="$PWD/host/tests/fixtures/work_agent.py" \\
-#     -e LOGIN_PROFILE=<login profile> apps/maestro
-appId: x
-tags:
-  - tasks
-  - smoke
----
-- launchApp:
-    clearState: true
-`)
-assert.deepEqual(read.tags, ['tasks', 'smoke'])
-assert.equal(read.clearsState, true)
-assert.equal(read.env.LOGIN_PROFILE, null)
-assert.match(read.env.TASK_AGENT, /host\/tests\/fixtures\/work_agent\.py$/)
-assert.equal('HOST_PORT' in read.env, false)
-// clearState named only in a comment doesn't clear.
-assert.equal(readFlow('# welcome, whose clearState undoes that\nappId: x\n---\n- launchApp\n').clearsState, false)
-
-// After the flows that clear the app, a simulator's Reduce Motion goes back to what it was, unset included.
-assert.deepEqual(reduceMotionBack(null), ['delete', 'com.apple.Accessibility', 'ReduceMotionEnabled'])
-assert.deepEqual(reduceMotionBack('0\n'), ['write', 'com.apple.Accessibility', 'ReduceMotionEnabled', '-bool', 'false'])
-assert.equal(reduceMotionBack('1\n').at(-1), 'true')
-
-// Flows naming one variable for different scripts go in runs of their own; those that clear state come last.
-const runs = planRuns([flow({ FIXTURE_AGENT: '/a' }, false, 'a'), flow({}, true, 'w'), flow({ FIXTURE_AGENT: '/b' }, false, 'b'), flow({ FIXTURE_AGENT: '/a', TASK_AGENT: '/t' }, false, 'c')])
-assert.deepEqual(runs.map((r) => r.flows.map((f) => f.file)), [['a', 'c'], ['b'], ['w']])
-assert.deepEqual(runs[0].env, { FIXTURE_AGENT: '/a', TASK_AGENT: '/t' })
-assert.equal(runs.at(-1).clearsState, true)
-
-// A flow that runs alone gets a run of its own, after the shared runs and before those that clear state.
-assert.equal(readFlow('# maestro-run: alone. It reads the host\'s usage.\nappId: x\n---\n- launchApp\n').alone, true)
-const alone = planRuns([flow({}, true, 'w'), flow({ TASK_AGENT: '/t' }, false, 'u', true), flow({}, false, 'a'), flow({}, false, 'h', true)])
-assert.deepEqual(alone.map((r) => [r.flows.map((f) => f.file), r.alone]), [[['a'], false], [['u'], true], [['h'], true], [['w'], false]])
-assert.deepEqual(alone[1].env, { TASK_AGENT: '/t' })
-
-// A flow with a setup script gets a run of its own, after the shared runs and before those that run alone; the script's
-// `-e` line becomes the run's variables.
-const setupFlow = readFlow('# maestro-run: setup chain-continue-setup.mjs\nappId: x\n---\n- launchApp\n')
-assert.equal(setupFlow.setup, 'chain-continue-setup.mjs')
-assert.equal(read.setup, null)
-const withSetup = planRuns([flow({}, false, 'h', true), { ...flow({}, false, 's'), setup: 'x.mjs' }, flow({}, false, 'a')])
-assert.deepEqual(withSetup.map((r) => [r.flows.map((f) => f.file), r.setup]), [[['a'], null], [['s'], 'x.mjs'], [['h'], null]])
-assert.deepEqual(setupEnv('ready\n-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), { CHAIN_IOS: 'abc', CHAIN_ANDROID: 'd-1' })
-// Ready only on a whole line: a chunk that ends mid-line would cut the last value short.
-assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_AND'), false)
-assert.equal(setupReady('-e CHAIN_IOS=abc -e CHAIN_ANDROID=d-1\n'), true)
-assert.equal(setupReady('rea'), false)
-assert.equal(setupReady('ready\n'), true)
-
-// A burn-in runs each run again, in order; without --repeat, once.
-assert.deepEqual(repeated(['a', 'b'], '3'), ['a', 'b', 'a', 'b', 'a', 'b'])
-assert.deepEqual(repeated(['a']), ['a'])
-assert.throws(() => repeated(['a'], '0'), /--repeat is a whole number from 1/)
-
-// What CI narrows: the flows it can't run, one kind of state at a time, a shard.
-assert.equal(readFlow('# maestro-run: not in CI: needs a real account.\nappId: x\n---\n- launchApp\n').notInCI, true)
-assert.equal(read.notInCI, false)
-const many = ['a', 'b', 'c', 'd', 'e'].map((file) => ({ ...flow({}, file === 'e', file), notInCI: file === 'b' }))
-const names = (options) => narrow(many, options).map((f) => f.file)
-assert.deepEqual(names({}), ['a', 'b', 'c', 'd', 'e'])
-assert.deepEqual(names({ ci: true, state: 'keeping' }), ['a', 'c', 'd'])
-assert.deepEqual(names({ ci: true, state: 'keeping', shard: '2/2' }), ['c'])
-assert.deepEqual(names({ state: 'clearing' }), ['e'])
-// A mistyped choice stops the run instead of passing with nothing run.
-assert.equal(retryCount(), 0)
-assert.equal(retryCount('2'), 2)
-for (const bad of ['-1', '1.5', 'x', '']) assert.throws(() => retryCount(bad))
-for (const options of [{ shard: '7/6' }, { shard: '0/6' }, { shard: 'x' }, { state: 'clear' }]) assert.throws(() => narrow(many, options))
-
-// A retry runs only what the report says failed.
-assert.deepEqual(failedFlows('<testsuite><testcase id="a" name="a" status="SUCCESS"/><testcase id="b" name="b" status="ERROR"><failure>no</failure></testcase><testcase id="c" name="c" status="SUCCESS"></testcase></testsuite>'), ['b'])
-
-// Every flow in apps/maestro reads, and the smoke flows are the ones that clear state.
-const dir = resolve(import.meta.dirname, '../apps/maestro')
-for (const file of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
-  const f = readFlow(readFileSync(join(dir, file), 'utf8'))
-  if (f.tags.includes('smoke')) assert.equal(f.clearsState, true, `${file}: a smoke flow that keeps the app's state would run beside the area flows`)
-  // A stand-in agent its scripts start is named in its own header: run without the flow that names it (another shard,
-  // --flows), the script would start `python3 'undefined'` (outside-limit.yaml and thinking-orb.yaml on CI, 2026-12-11).
-  const text = readFileSync(join(dir, file), 'utf8')
-  const scripts = [...new Set(text.match(/[\w-]+\.js\b/g) ?? [])].filter((s) => existsSync(join(dir, s)))
-  const used = new Set([text, ...scripts.map((s) => readFileSync(join(dir, s), 'utf8'))].flatMap((t) => t.match(/\b[A-Z][A-Z0-9]*_AGENT\b/g) ?? []))
-  for (const name of used) assert.ok(f.env[name], `${file}: its scripts start ${name}; name it in the header as -e ${name}="$PWD/host/tests/…"`)
+/** Its last word is `why`; Node may have said before it that its SQLite is experimental. */
+const failsWith = async (ended, why) => {
+  const { status, stderr } = await ended
+  assert.deepEqual([status, stderr.trim().split('\n').at(-1)], [1, why])
 }
 
-// Each flow's outcome per attempt for the job summary: from the JUnit report; with none, a failed attempt failed them all.
-const junit = '<testsuite><testcase id="a" name="a"></testcase><testcase id="b" name="b"><failure>x</failure></testcase></testsuite>'
-assert.deepEqual(outcomes(['/f/a.yaml', '/f/b.yaml'], junit, false), [{ flow: 'a.yaml', ok: true }, { flow: 'b.yaml', ok: false }])
-assert.deepEqual(outcomes(['/f/a.yaml'], null, true), [{ flow: 'a.yaml', ok: true }])
-assert.deepEqual(outcomes(['/f/a.yaml'], null, false), [{ flow: 'a.yaml', ok: false, unreported: true }])
-assert.deepEqual(outcomes(['/f/a.yaml'], '<testsuite></testsuite>', false), [{ flow: 'a.yaml', ok: false, unreported: true }])
+// Each on a computer of its own, so a few at a time.
+describe('whole runs', { skip, concurrency: 4 }, () => {
+  test("one run's two phones go side by side, each with a Maestro that shares nothing with the other", async () => {
+    const mac = lab(['a'])
+    const said = await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android']))
+    const [ios, android] = mac.runs().sort((x, y) => x.device.localeCompare(y.device))
+    assert.ok(overlap(ios, android))
+    assert.equal(ios.device, mac.ios[0].serial)
+    assert.equal(ios.port % 100, 0)
+    // Straight to the emulator, whatever else adb lists.
+    assert.deepEqual([android.device, android.port], ['localhost:5555', '5555'])
+    assert.notEqual(ios.output, android.output)
+    assert.equal(dirname(ios.output), join(mac.home, '.maestro/tests'))
+    assert.notEqual(ios.home, android.home)
+    assert.deepEqual([ios.homeThere, ios.key, android.key, ios.hostPort], [true, true, true, '19390'])
+    assert.equal(existsSync(ios.home) || existsSync(android.home), false, 'their home folders go with them')
+    assert.equal(readFileSync(join(mac.home, '.android/adbkey'), 'utf8'), 'key', 'the real key stays')
+    assert.match(said, /^\[ios 00000000-0000\] \[Passed\] flow/m)
+    assert.match(said, /^\[android emulator-5554\] \[Passed\] flow/m)
+  })
 
-console.log('maestro-run: ok')
+  test('runs on different sandboxes go side by side, on ports of their own', async () => {
+    const mac = lab(['a', 'b', 'c'])
+    await Promise.all([['a', 'ios'], ['b', 'ios'], ['c', 'android']].map(([name, phone]) => passes(mac.run([...FLOW, '--name', name, '--phones', phone], { TAKES: '3000' }))))
+    const runs = mac.runs()
+    assert.equal(runs.length, 3)
+    for (const [i, run] of runs.entries()) for (const other of runs.slice(i + 1)) assert.ok(overlap(run, other), `${run.device} and ${other.device}`)
+    assert.equal(new Set(runs.map((r) => r.port)).size, 3)
+  })
 
-// A report whose driver went away mid-run asks for a fresh simulator; an ordinary failure doesn't.
-assert.equal(driverLost('<failure message="Unable to set permissions for app x: Failed to connect to /127.0.0.1:7001"/>'), true)
-assert.equal(driverLost('<failure message="Unable to launch app com.pokai.Codync.ios.dev"/>'), true)
-assert.equal(driverLost('<failure message="Assertion is false: &quot;4 / 12&quot; is visible"/>'), false)
-assert.equal(driverLost(null), false)
-// A retry gets a fresh boot even when the report names no driver error; the last attempt only when it does.
-const failedCheck = [{ flow: 'a.yaml', ok: false }]
-assert.equal(needsReboot(1, failedCheck, '<failure message="Assertion is false"/>'), true)
-assert.equal(needsReboot(0, failedCheck, '<failure message="Assertion is false"/>'), false)
-assert.equal(needsReboot(0, failedCheck, '<failure message="Failed to connect to /127.0.0.1:7001"/>'), true)
+  test('a second run on a sandbox waits for the first, on its other phone too', async () => {
+    const mac = lab(['a'])
+    const first = mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { TAKES: '1500' })
+    await mac.started(1)
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), /Waiting for another run of a \(ios\) to end/)
+    await passes(first)
+    const [one, two] = mac.runs()
+    assert.equal(overlap(one, two), false)
+  })
+
+  test('a run past what the computer carries waits for room instead of failing', async () => {
+    const mac = lab(['a', 'b'])
+    const room = { CODYNC_MAX_PHONES: '1' }
+    const first = mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { ...room, TAKES: '1500' })
+    await mac.started(1)
+    assert.match(await passes(mac.run([...FLOW, '--name', 'b', '--phones', 'android'], room)), /Waiting for room: a \(ios\) is first, and 1 phone can run flows at once here/)
+    await passes(first)
+    const [one, two] = mac.runs()
+    assert.equal(overlap(one, two), false)
+  })
+
+  test("a killed run's place is free again", async () => {
+    const mac = lab(['a'])
+    const { child, ended } = mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { TAKES: '3000' })
+    await mac.started(1)
+    child.kill('SIGKILL')
+    await ended
+    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+  })
+
+  test('a stopped run stops its Maestro, puts the simulator back and leaves the queue', async () => {
+    const mac = lab(['a'])
+    const { child, ended } = mac.run(['--flows', 'welcome.yaml', '--name', 'a', '--phones', 'ios'], { TAKES: '30000' })
+    await mac.started(1)
+    child.kill('SIGTERM')
+    await failsWith(ended, 'Stopped by SIGTERM.')
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'stopped'])
+    const id = mac.ios[0].serial
+    assert.deepEqual(mac.log('ios'), [`emptied the Keychain of ${id}`, `write com.apple.Accessibility ReduceMotionEnabled -bool true on ${id}`, `delete com.apple.Accessibility ReduceMotionEnabled on ${id}`])
+    // Its time limit ends it the same way.
+    await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], { TAKES: '30000' }).ended, 'Stopped: its 0.01 minutes are up.')
+    assert.equal(mac.notes().at(-1).event, 'stopped')
+  })
+
+  test('a flow that runs alone goes to one phone after the other, and flows that clear the app come last', async () => {
+    const mac = lab(['a'])
+    await passes(mac.run(['--flows', 'mcp-access.yaml,new-session.yaml,welcome.yaml', '--name', 'a', '--phones', 'ios,android']))
+    const runs = mac.runs()
+    assert.deepEqual(runs.map((r) => r.flows[0]), ['new-session', 'new-session', 'mcp-access', 'mcp-access', 'welcome', 'welcome'])
+    assert.equal(overlap(runs[2], runs[3]), false)
+    for (const [i, run] of runs.entries()) for (const later of runs.slice(i + 1)) if (run.flows[0] !== later.flows[0]) assert.equal(overlap(run, later), false)
+  })
+
+  test('a retry runs what failed, on a simulator booted again, and the results note both attempts', async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ history: 'Device became unreachable during tap' }))
+    const results = join(mac.home, 'results.jsonl')
+    await passes(mac.run(['--flows', 'new-session.yaml,history.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1', '--results', results]))
+    assert.deepEqual(mac.runs().map((r) => r.flows), [['history', 'new-session'], ['history']])
+    assert.deepEqual(mac.log('ios'), [`stopped ${mac.ios[0].serial}`])
+    assert.deepEqual(readFileSync(results, 'utf8').trim().split('\n').map((l) => JSON.parse(l)),
+      [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
+  })
+
+  test("one phone's failure fails the run and leaves the other phone to finish", async () => {
+    const mac = lab(['a'])
+    writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'new-session': 'Assertion is false' }))
+    await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android'], { TAKES: '500' }).ended, '1 Maestro run(s) failed.')
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'start', 'end', 'end'])
+  })
+
+  test('a port a killed driver still holds is passed over', async () => {
+    const mac = lab(['a'])
+    const leftover = createServer().listen(28_100, '127.0.0.1')
+    // Taken already, by a real run on this computer: the same case.
+    await Promise.race([once(leftover, 'listening'), once(leftover, 'error')])
+    try {
+      await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+      const { port } = mac.runs()[0]
+      assert.ok(port > 28_100 && port % 100 === 0, port)
+    } finally {
+      leftover.close()
+    }
+  })
+})

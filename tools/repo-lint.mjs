@@ -302,7 +302,7 @@ const suppressWithoutReason = (src) => {
 }
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
-const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
+const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-*.mjs', 'tools/android-emulator.mjs',
   'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/test-phone.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']

@@ -17,7 +17,10 @@ on:
       - "apps/maestro/**"
       - "apps/shared/**"
       - "host/**"
-      - "tools/maestro-run.mjs"
+      - "tools/maestro*"
+      - "tools/android-emulator.mjs"
+      - "tools/sandbox-phones.mjs"
+      - "tools/test-phone.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -32,7 +35,10 @@ on:
       - "apps/maestro/**"
       - "apps/shared/**"
       - "host/**"
-      - "tools/maestro-run.mjs"
+      - "tools/maestro*"
+      - "tools/android-emulator.mjs"
+      - "tools/sandbox-phones.mjs"
+      - "tools/test-phone.mjs"
       - "tools/ci-burn-in.mjs"
       - "tools/ci-e2e-summary.mjs"
       - "tools/ci-e2e-*.sh"
@@ -51,9 +57,6 @@ permissions:
   contents: read
 
 env:
-  # The version the flows are written against, and its release archive's checksum.
-  MAESTRO_VERSION: 2.1.0
-  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
   # A month's last build: BtbN keeps those for two years and deletes the daily ones after two weeks.
   FFMPEG_BUILD: autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1
   FFMPEG_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
@@ -268,12 +271,9 @@ jobs:
         run: |
           chmod +x host/target/debug/codync-host
           tools/ci-e2e-host.sh
+      # The version and checksum in tools/maestro.json, where tools/maestro-run.mjs then finds it.
       - name: Install Maestro
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+        run: node tools/maestro-install.mjs
       - name: Let the runner use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -345,12 +345,11 @@ jobs:
         if: failure()
         with:
           name: android-e2e-shard-${{ matrix.id }}
-          # Maestro's report per flow (its commands, the screen when one failed), the screenshots the flows took,
-          # the emulator's log and the host's.
+          # Maestro's folder per run (each flow's commands, its screenshots, the screen when it failed), the emulator's
+          # log and the host's.
           path: |
             ${{ runner.temp }}/logcat.txt
             ~/.maestro/tests
-            *.png
             ~/.codync-dev-*/host.log
           include-hidden-files: true
           retention-days: 14

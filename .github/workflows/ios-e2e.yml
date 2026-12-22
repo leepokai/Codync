@@ -24,11 +24,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  # The version the flows are written against, and its release archive's checksum.
-  MAESTRO_VERSION: 2.1.0
-  MAESTRO_SHA256: 973c34d5dfeb5e746cebf128df8a8003ff471b6146b23cbbac41c9aa36df1066
-
 jobs:
   # The app and the host are built once, side by side, for every simulator job: each shard building its own took
   # about 35 minutes of a macOS runner before its first flow. The shards test the commit the app was built from.
@@ -134,10 +129,9 @@ jobs:
           name: ios-e2e-host
           path: host/target/debug
       - name: Boot a simulator and install the app
-        # tools/maestro-run.mjs looks for the booted `Codync <checkout folder>`.
+        # The checkout folder's own, as a worktree's: the one tools/maestro-run.mjs looks for.
         run: |
-          DEVICE=$(xcrun simctl create "Codync $(basename "$PWD")" "iPhone 17")
-          xcrun simctl bootstatus "$DEVICE" -b
+          DEVICE=$(node tools/ios-simulator.mjs start)
           mkdir "$RUNNER_TEMP/app"
           tar -C "$RUNNER_TEMP/app" -xf "$RUNNER_TEMP/ios-app.tar"
           xcrun simctl install "$DEVICE" "$(find "$RUNNER_TEMP/app" -maxdepth 1 -name '*.app' | head -1)"
@@ -154,12 +148,9 @@ jobs:
         run: |
           chmod +x host/target/debug/codync-host
           tools/ci-e2e-host.sh
+      # The version and checksum in tools/maestro.json, where tools/maestro-run.mjs then finds it.
       - name: Install Maestro
-        run: |
-          curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "https://github.com/mobile-dev-inc/Maestro/releases/download/cli-$MAESTRO_VERSION/maestro.zip"
-          echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | shasum -a 256 -c
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+        run: node tools/maestro-install.mjs
       # A step limit of its own, inside the job's, so a run that goes long still ends with its summary and artifacts
       # (about 8 minutes of setup before it, 2 of summary and upload after). 90 cut off shard 5's retry run mid-flow
       # four times on 2026-12-14, when a slow runner's first pass alone took 60 minutes.
@@ -167,9 +158,6 @@ jobs:
         timeout-minutes: 105
         env:
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          # Maestro's iOS driver missed its start time on a busy runner after a simulator boot ("iOS driver not
-          # ready in time"); five minutes, in milliseconds.
-          MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: tools/ci-e2e-flows.sh --all --shard "$SHARD" --results "$RUNNER_TEMP/maestro-results.jsonl"
       # The failed flows on the checks page, without opening the log; also when the job was cut off.
       - name: Summary

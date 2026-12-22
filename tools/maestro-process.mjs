@@ -27,9 +27,9 @@ function maestroHome() {
 }
 
 const environment = (home) => ({
-  // Five minutes: Maestro's own limits (15 s on Android, two minutes on the iPhone) run out on a busy computer, as CI's
-  // are just after a simulator boots ("iOS driver not ready in time").
-  MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000',
+  // Ten minutes: Maestro's own limits (15 s on Android, two minutes on the iPhone) run out on a busy computer ("iOS
+  // driver not ready in time"). On CI's Mac just after a simulator's first boot the driver came up in 5 min 25 s.
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: '600000',
   ...process.env,
   MAESTRO_OPTS: `${process.env.MAESTRO_OPTS ?? ''} -Duser.home="${home}"`,
   // A new home folder looks like a first run each time: no usage data, update check or advertisements.

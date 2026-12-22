@@ -629,10 +629,6 @@ button.bubble-quote:focus-visible {
   background: var(--field);
   overflow-wrap: anywhere;
 }
-.round-report-title > :first-child {
-  flex: none;
-  margin-top: 2px;
-}
 .round-report-line {
   gap: 2px 8px;
 }

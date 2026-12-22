@@ -636,7 +636,7 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         }
         // A login profile's `in_use` (removing one bots still run on), `unsupported` (an account for an agent that
         // keeps one sign-in).
-        // `read_only`: a routine's run or another bot's request. `not_started`, `gone`: no thread to write to.
+        // `read_only`: a plan thread's permissions. `not_started`, `gone`: no thread to write to.
         // `unsupported`: a quote or a call.
         // `not_installed`, `signed_out`: a thread switched to an agent or login that can't run it.
         // `empty`, `too_long`: the name it was given.

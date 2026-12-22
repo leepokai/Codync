@@ -480,6 +480,8 @@ pub enum Event {
     ThreadBackground,
     /// A call got a second card in its turn: the agent sent `tool_call` again for one that had ended (`agent`).
     ToolCardRepeated,
+    /// The host ended a subagent's calls its agent never ends itself (`agent`, `when`, `steps`).
+    SubagentStepsClosed,
     /// A Codync tool call shown by its tool's own name, as no sentence matched it (`reason`, `server`, `tool`; never its arguments).
     ToolTitleFallback,
     /// A thread's agent, or one in a bot's chat, began a turn by itself (`agent`, `chat`).
@@ -1002,6 +1004,7 @@ impl Event {
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",
             Self::ToolCardRepeated => "tool_card_repeated",
+            Self::SubagentStepsClosed => "subagent_steps_closed",
             Self::ToolTitleFallback => "tool_title_fallback",
             Self::ThreadAgentTurn => "thread_agent_turn",
             Self::OwnTurnUnshown => "own_turn_unshown",

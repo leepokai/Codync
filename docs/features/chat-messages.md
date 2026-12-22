@@ -214,6 +214,12 @@ until an update sends it again) on the launch; other calls carry neither. A step
 shown stays where it is. The facts come from Claude's adapter only
 ([Claude Code](../upstream-agents/claude-code.md#subagents)); other agents' steps stay one flat list.
 
+Devin names the subagent that made a call but never says the call ended. The host keeps that subagent's id on the
+entry (`subagentId`) and, as the subagent ends, ends the calls it left open with its outcome; a call that comes after
+that ends at once (`agent/bot/subagents.rs`, [Devin CLI](../upstream-agents/devin.md)). So all of a subagent's steps
+show as running until it ends, and all as failed when it failed, whatever each one did. Those of a subagent whose end
+doesn't come within the turn (one in the background, or one Devin never says ended) end with the turn.
+
 ### Tool calls
 
 An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's

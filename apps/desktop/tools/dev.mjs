@@ -8,10 +8,10 @@
 // DevTools protocol on the sandbox port + 10000, gives the host the stand-in agent CLIs and keeps
 // the app's windows off the screen (--headed shows them), --onboarding shows the welcome flow (a
 // sandbox starts past it), --list shows every sandbox (and Clerk test accounts no sandbox here owns),
-// --prune --name <name> stops just that sandbox and its Android emulator, keeping data.
+// --prune --name <name> stops just that sandbox and its iPhone simulator and Android emulator, keeping data.
 // --prune alone first cleans up merged worktrees, what removals cut short left, what removed worktrees left running and
 // the test devices no session holds (tools/cleanup-dev-leftovers.py), then deletes the sandboxes whose worktree is gone
-// with their Clerk test accounts and iPhone simulators, then those ownerless accounts, and exits 1 unless every
+// with their Clerk test accounts and test phones, then those ownerless accounts, and exits 1 unless every
 // account is gone (prune.mjs).
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -24,8 +24,8 @@ import { parseArgs } from 'node:util'
 import { deleteTestAccount, deleteUser, listUsers, mintTicket, thisComputer } from './dev-account.mjs'
 import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
-import { avdExists, avdName, deleteAvd, serialOf } from '../../../tools/android-emulator.mjs'
-import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts, sandboxSimulator } from '../src/shared/dev-sandbox.ts'
+import { deletePhones, phoneHint, phonesHere } from '../../../tools/sandbox-phones.mjs'
+import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts } from '../src/shared/dev-sandbox.ts'
 
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const root = resolve(desktop, '../..')
@@ -75,7 +75,7 @@ const isFree = async (port) => (await bindable(port)) && !(await answers(port))
 
 async function firstFreePort() {
   for (const port of sandboxPorts(sandboxes().map((s) => s.port))) if (await isFree(port)) return port
-  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune (it needs CODYNC_CLERK_SECRET_KEY; without it delete the ~/.codync-dev-<name> folders and their Codync <name> simulators by hand)')
+  return fail('Every sandbox port (19300-19399) is taken. Delete old sandboxes: npm run dev -- --prune (it needs CODYNC_CLERK_SECRET_KEY; without it delete the ~/.codync-dev-<name> folders and their phones by hand: docs/guides/dev-app.md#worktree-sandboxes)')
 }
 
 /** The host this worktree's code builds (or `CODYNC_HOST_BIN`), compiled for Codync Dev. */
@@ -104,47 +104,6 @@ function startApp(env = process.env) {
   return { child, stop }
 }
 
-function simctl(...args) {
-  const r = spawnSync('xcrun', ['simctl', ...args], { encoding: 'utf8' })
-  if (r.status !== 0) throw new Error(`xcrun simctl ${args[0]}: ${r.error?.message ?? (r.stderr || r.stdout).trim()}`)
-  return r.stdout
-}
-
-/** The sandbox's iPhone simulators: none off macOS or without Xcode (the Command Line Tools have no simctl). */
-function sandboxSimulators(name) {
-  if (process.platform !== 'darwin' || spawnSync('xcrun', ['--find', 'simctl']).status !== 0) return []
-  return Object.values(JSON.parse(simctl('list', 'devices', '--json')).devices).flat().filter((d) => d.name === sandboxSimulator(name))
-}
-
-/** Deletes the sandbox's iPhone simulators and Android emulator; true when there were any. Async, so a failure reaches the prune step's `.catch`. */
-async function deleteSimulators(name) {
-  const mine = sandboxSimulators(name)
-  for (const { udid, state } of mine) {
-    if (state !== 'Shutdown') simctl('shutdown', udid)
-    simctl('delete', udid)
-  }
-  return (await deleteAvd(avdName(name))) || mine.length > 0
-}
-
-/** The sandbox's simulator once it exists (its udid is what `phone-account --ios` takes), else the command that creates it, to run once: simctl allows two of a name. */
-function simulatorHint(name) {
-  try {
-    const [existing] = sandboxSimulators(name)
-    if (existing) return `"${existing.name}" ${existing.udid}`
-  } catch (e) {
-    console.error(`Simulator lookup skipped: ${e.message}`)
-  }
-  return `xcrun simctl create "${sandboxSimulator(name)}" "iPhone 17"`
-}
-
-/** The sandbox's Android emulator once it runs (its serial is what `phone-account --android` takes), else the command that boots it, making it first. */
-function emulatorHint(name) {
-  const avd = avdName(name)
-  const serial = serialOf(avd)
-  if (serial) return `"${avd}" ${serial}`
-  return `node tools/android-emulator.mjs start ${name}${avdExists(avd) ? '' : '  (makes "' + avd + '" first)'}`
-}
-
 /** --list shows every sandbox and the Clerk test accounts no sandbox here owns; --prune stops what removed worktrees left running, deletes the sandboxes whose worktree is gone, then those accounts, and exits 1 when anything stayed. */
 async function listAndPrune() {
   // First: a gone worktree's host still running would keep its sandbox. A worktree whose `.git` went is gone too: what
@@ -157,7 +116,7 @@ async function listAndPrune() {
   const out = { log: console.log, error: console.error }
   if (flags.prune) {
     const remove = (home) => rmSync(home, { recursive: true, force: true })
-    ok = (await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deleteSimulators, remove, ...out })) && ok
+    ok = (await pruneSandboxes(all.filter((s) => s.gone && !s.running), { deleteAccount: deleteTestAccount, deletePhones, remove, ...out })) && ok
   }
   // After the prune, so the accounts of sandboxes it kept still have their folder.
   const accounts = await pruneOrphanAccounts(() => sandboxes().map((s) => s.name), { computer: thisComputer, listUsers, deleteUser, ...out }, { dryRun: !flags.prune })
@@ -257,8 +216,7 @@ async function sandbox() {
   const command = `CODYNC_HOME="${home}" "${host}"`
   console.log(`\nCodync Dev (${name}): a sandbox on port ${port}, data in ${home}${cloud.note}`)
   console.log(`  pair a phone or simulator  ${command} pair --port ${port}`)
-  if (process.platform === 'darwin') console.log(`  its iPhone simulator       ${simulatorHint(name)}`)
-  console.log(`  its Android emulator       ${emulatorHint(name)}`)
+  for (const phone of phonesHere()) console.log(`${`  its ${phone.kind}`.padEnd(29)}${phoneHint(phone, name)}`)
   console.log(`  terminal UI                ${command} tui --port ${port}`)
   if (cdp) console.log(`  DevTools protocol          127.0.0.1:${cdp}`)
   for (const hint of cloud.hints) console.log(hint)
@@ -276,7 +234,7 @@ async function sandbox() {
   if (account) {
     appEnv.CODYNC_DEV_SIGN_IN_TICKET = account.token
     console.log(`  test account               ${account.email}`)
-    console.log(`  sign a phone into it       npm run phone-account -- --ios <simulator udid> | --android <adb serial> --name ${name}\n`)
+    console.log(`  sign a phone into it       npm run phone-account -- --ios | --android --name ${name}\n`)
   }
   app = startApp(appEnv)
   if (cdp && !windows) saveRecord(hostProcess.pid, app.child.pid)

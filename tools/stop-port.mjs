@@ -4,14 +4,15 @@
 //   node tools/stop-port.mjs <port> [<port>…]   the processes listening on each port
 //   node tools/stop-port.mjs --sandbox [--dir <worktree>] [--name <name>]
 //                                               this worktree's `npm run dev` sandbox: its host (whose exit stops the
-//                                               app and local cloud with it) and the matching Android emulator
+//                                               app and local cloud with it), iPhone simulator and Android emulator
 // Exits 0 once every port is free, 1 when one is still taken after SIGKILL.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { avdName, isWorktreeAvd, stopAvd } from './android-emulator.mjs'
 import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { SANDBOX_PREFIX, sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
+import { stopPhones } from './sandbox-phones.mjs'
 
 const run = (cmd, args) => {
   try {
@@ -79,8 +80,6 @@ export const stopPort = async (port, log = console.log, expectedPid) => {
   return left.length === 0
 }
 
-const prefix = '.codync-dev-'
-
 // A killed supervisor cannot close Electron. On Unix dev.mjs gives electron-vite and its
 // children a dedicated process group. Check that group before signalling a DevTools listener.
 export async function stopDevTools(port, appGroup) {
@@ -98,15 +97,14 @@ export async function stopDevTools(port, appGroup) {
 export function sandboxOf(worktree, name, home = homedir()) {
   const matches = []
   for (const folder of readdirSync(home)) {
-    if (!folder.startsWith(prefix) || (name !== undefined && folder !== prefix + name)) continue
+    if (!folder.startsWith(SANDBOX_PREFIX) || (name !== undefined && folder !== SANDBOX_PREFIX + name)) continue
     const file = join(home, folder, 'sandbox.json')
     if (!existsSync(file)) continue
     const record = JSON.parse(readFileSync(file, 'utf8'))
-    if (resolve(record.worktree) === worktree) matches.push({ ...record, name: folder.slice(prefix.length) })
+    if (resolve(record.worktree) === worktree) matches.push({ ...record, name: folder.slice(SANDBOX_PREFIX.length) })
   }
   if (matches.length < 2) return matches[0]
-  const standard = basename(worktree).replace(/[^A-Za-z0-9._-]+/g, '-')
-  const found = matches.find((box) => box.name === standard)
+  const found = matches.find((box) => box.name === sandboxName(basename(worktree)))
   if (!found) throw new Error('Several sandboxes belong to this worktree. Specify --name <name>.')
   return found
 }
@@ -122,8 +120,7 @@ async function stopSandbox(args) {
   if (!Number.isInteger(port) || port < 19300 || port > 19399) throw new Error('Invalid sandbox port.')
   // The host exit stops Electron and its cloud. Never signal a new listener on a stale sandbox port.
   if (!await stopPort(port, console.log, hostPid ?? null)) throw new Error(`Could not stop ${name}.`)
-  const avd = avdName(name)
-  if (isWorktreeAvd(avd) && await stopAvd(avd)) console.log(`Stopped Android emulator ${avd}`)
+  await stopPhones(name)
   if (box.appGroup) await stopDevTools(port + 10000, box.appGroup)
 }
 

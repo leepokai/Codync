@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -46,6 +47,13 @@ export const CHECKS = [
     name: 'maestro-short-wait',
     run: (src) => maestroShortWaits(src),
     message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
+  },
+  {
+    name: 'package-checks-off',
+    pattern: PACKAGE_CHECKS_OFF,
+    // Where the names are listed and tried.
+    paths: ['.', ':(exclude)tools/hooks/bash-guard.mjs', ':(exclude)tools/hooks/bash-guard-test.mjs', ':(exclude)tools/repo-lint-test.mjs'],
+    message: 'Leave Xcode\'s and SwiftPM\'s checks on package code on: a plugin or macro runs code on the computer that builds. Read what it runs, list it in tools/swift-plugins.json, and run tools/trust-swift-plugins.py before the build (tools/xcodebuild.sh does): docs/guides/dependency-updates.md#package-plugins.',
   },
   {
     name: 'suppress-reason',
@@ -303,6 +311,7 @@ const suppressWithoutReason = (src) => {
 
 /** The e2e code: tests and the scripts that boot and drive them. Playwright's `waitForTimeout` is ESLint's (apps/desktop). */
 const E2E_PATHS = ['tools/ci-e2e-*.sh', 'tools/ci-ios-hang-samples.sh', 'tools/maestro-run*.mjs', 'tools/android-emulator.mjs',
+  'tools/ios-simulator.mjs', 'tools/sandbox-phones*.mjs', 'tools/test-phone.mjs',
   'tools/agent-upstream', 'apps/maestro/*.mjs', 'apps/maestro/*.js', 'apps/desktop/e2e', 'apps/android/app/src/androidTest',
   '.github/workflows/*e2e*.yml']
 const FIXED_SLEEP = String.raw`(^|[^A-Za-z0-9_.])(sleep [0-9$"(]|sleep\(|setTimeout\()|\.sleep\(|SystemClock\.sleep|Thread\.sleep|(^|[^A-Za-z0-9_.])delay\(|usleep|Task\.sleep`

@@ -346,7 +346,10 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
             Event::LoginProfileChanged
         }
         // Choices are counted by the actor after publication/delivery, including legacy text replies.
-        "installHostUpdate" => Event::HostUpdateInstalled,
+        "installHostUpdate" => {
+            p.insert("keeps_work".into(), crate::agent::shim::shim().is_some().into());
+            Event::HostUpdateInstalled
+        }
         // Never the computer's name, the connector's address or the invite.
         "networkCreate" | "networkJoin" => {
             p.insert("via".into(), (if method == "networkCreate" { "create" } else { "invite" }).into());
@@ -643,7 +646,9 @@ pub fn failed(event: Event, mut p: Map<String, Value>, error: &anyhow::Error) ->
         // An artifact's `input` (no path or title), `unknown_artifact` (an id it doesn't have), `unreadable` (the HTML
         // file).
         // A voice request's `timeout`, `unreachable`, `busy` (503 or 429), `refused` (another error).
+        // A host update's `bot_working`, `setup_running` (`hub::cut_off::CutOff`): what it would cut off.
         Event::LoginProfileChanged
+        | Event::HostUpdateInstalled
         | Event::WorkMessaged
         | Event::ThreadModelSwitched
         | Event::ThreadOptionsSet

@@ -434,7 +434,10 @@ without the host. `hello.sandbox` says what this computer holds (`support`, `gap
 do happens outside: the computer's screen tools, tools on another computer, connectors, and messages to a bot that
 isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
 Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
-settings page, and keep the default.
+settings page, and keep the default. On Linux a sandboxed agent stops with the host, mid-turn too, since the host puts
+its locked files back: the next host starts it again to resume its turn, and
+[an update waits](../guides/updates.md#what-an-update-waits-for) for a turn it runs. On macOS it goes on through a
+restart, unless its network is limited.
 
 ### A bot's network
 
@@ -478,6 +481,8 @@ once more itself, so where an allowed name leads is then that proxy's to decide.
   threads, on another agent too, since any of them would be a way out for the rest. One whose agent's own sandbox holds it
   follows that one's network instead. A dev server follows the user's choice even then.
 - **The proxy can't start**: the turn ends with the reason. If it stops, nothing connects.
+- **A host restart**: the proxy ends with its host, so the agent stops with it, on macOS too, and starts again to resume
+  its turn. [An update waits](../guides/updates.md#what-an-update-waits-for) for a turn it runs.
 
 | Computer | Network limit |
 | --- | --- |

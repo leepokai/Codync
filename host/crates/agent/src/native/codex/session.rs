@@ -8,7 +8,7 @@ use super::config::{self, Config};
 use super::input;
 use super::question;
 use super::skills::{self, Skill};
-use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request, UnmatchedApproval};
+use crate::acp::{AUTH_REQUIRED, Acp, Incoming, Request};
 use crate::events::{Event, ToolCall, ToolContent, TurnEnd, TurnOutcome};
 use crate::native::serve::{Client, INTERNAL_ERROR, INVALID_PARAMS, RpcError};
 use crate::native::to_acp;
@@ -550,17 +550,13 @@ impl Session {
     /// told apart gets a card of its own, marked with why (`_meta.codync.unmatchedApproval`).
     async fn tool_approval(&self, params: &Value) -> Value {
         let meta = &params["_meta"];
-        let (server, tool) = (params["serverName"].as_str(), meta["tool_name"].as_str());
+        let (server, tool, arguments) = (&params["serverName"], &meta["tool_name"], &meta["tool_params"]);
         // Titled as other agents title an MCP call, so a plan thread's gate knows Codync's own tools.
-        let title = format!("{} ({} MCP Server)", tool.unwrap_or("a tool"), server.unwrap_or("an"));
+        let title = format!("{} ({} MCP Server)", tool.as_str().unwrap_or("a tool"), server.as_str().unwrap_or("an"));
         // A request with no thread is the session's own.
         let thread = params["threadId"].as_str().unwrap_or(&self.id);
-        let claimed = match (server, tool) {
-            (Some(server), Some(tool)) => self.mcp_calls.lock().await.claim(thread, server, tool, &meta["tool_params"]),
-            _ => Err(UnmatchedApproval::NoCall),
-        };
-        let raw = json!({"server": params["serverName"], "tool": meta["tool_name"], "arguments": meta["tool_params"],
-            "message": params["message"]});
+        let claimed = self.mcp_calls.lock().await.claim(thread, server, tool, arguments);
+        let raw = json!({"server": server, "tool": tool, "arguments": arguments, "message": params["message"]});
         let call = match claimed {
             Ok(id) => pending_call(&id.into(), "other", &title, &raw),
             Err(why) => {

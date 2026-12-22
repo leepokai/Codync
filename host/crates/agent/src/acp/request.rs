@@ -139,9 +139,9 @@ pub struct Permission {
 /// Why an approval went on no running tool call: the agent's request didn't name one, and none could be told apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnmatchedApproval {
-    /// No running call of that tool on the request's thread had no card yet.
+    /// No running call of that tool on the request's thread was still without a card.
     NoCall,
-    /// Several did, and none had the request's arguments.
+    /// Several were, and none had the request's arguments.
     Ambiguous,
 }
 
@@ -154,11 +154,7 @@ impl UnmatchedApproval {
     }
 
     fn parse(value: &Value) -> Option<Self> {
-        match value.as_str()? {
-            "no_call" => Some(Self::NoCall),
-            "ambiguous" => Some(Self::Ambiguous),
-            _ => None,
-        }
+        [Self::NoCall, Self::Ambiguous].into_iter().find(|why| value == why.as_str())
     }
 }
 

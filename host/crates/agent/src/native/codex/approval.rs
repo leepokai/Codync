@@ -8,6 +8,7 @@
 //! a card. One it can't tell apart gets a card of its own.
 
 use crate::acp::UnmatchedApproval;
+use crate::native::text;
 use serde_json::{Map, Value, json};
 
 /// The running MCP calls of every thread of the session (a subagent's included), from `item/started` until they
@@ -32,7 +33,6 @@ impl McpCalls {
     pub fn saw(&mut self, line: &Value) {
         let params = &line["params"];
         let item = &params["item"];
-        let text = |v: &Value| v.as_str().map(str::to_owned);
         match line["method"].as_str() {
             Some("item/started") if item["type"] == "mcpToolCall" => {
                 let (Some(id), Some(thread), Some(server), Some(tool)) =
@@ -53,29 +53,24 @@ impl McpCalls {
 
     /// The call on `thread` an approval of `server`'s `tool` with `arguments` is about, now carrying its card: the
     /// oldest one without a card and with the same arguments, else the only one without a card. Why none, when it
-    /// can't tell.
+    /// can't tell. A request that names no server or tool is about none.
     pub fn claim(
         &mut self,
         thread: &str,
-        server: &str,
-        tool: &str,
+        server: &Value,
+        tool: &Value,
         arguments: &Value,
     ) -> Result<String, UnmatchedApproval> {
-        let open: Vec<usize> = (0..self.0.len())
-            .filter(|&i| {
-                let c = &self.0[i];
-                !c.claimed && c.thread == thread && c.server == server && c.tool == tool
-            })
-            .collect();
-        let at = match open.iter().find(|&&i| self.0[i].arguments == *arguments) {
-            Some(&same) => same,
-            None => match open[..] {
-                [only] => only,
-                [] => return Err(UnmatchedApproval::NoCall),
-                _ => return Err(UnmatchedApproval::Ambiguous),
-            },
+        let running = self.0.iter_mut();
+        let mut open: Vec<&mut McpCall> =
+            running.filter(|c| !c.claimed && c.thread == thread && *server == c.server && *tool == c.tool).collect();
+        let at = match (open.iter().position(|c| c.arguments == *arguments), open.len()) {
+            (Some(same), _) => same,
+            (None, 1) => 0,
+            (None, 0) => return Err(UnmatchedApproval::NoCall),
+            (None, _) => return Err(UnmatchedApproval::Ambiguous),
         };
-        let call = &mut self.0[at];
+        let call = open.swap_remove(at);
         call.claimed = true;
         Ok(call.id.clone())
     }
@@ -110,55 +105,61 @@ pub fn reply(picked: Option<&str>, meta: &Value) -> Value {
 mod tests {
     use super::*;
 
-    fn started(calls: &mut McpCalls, thread: &str, id: &str, tool: &str, arguments: Value) {
+    fn started(calls: &mut McpCalls, thread: &str, id: &str, tool: &str, arguments: &Value) {
         let item = json!({"id": id, "type": "mcpToolCall", "server": "demo", "tool": tool, "arguments": arguments,
             "status": "inProgress"});
         calls.saw(&json!({"method": "item/started", "params": {"threadId": thread, "item": item}}));
     }
 
+    fn claim(calls: &mut McpCalls, thread: &str, tool: &str, arguments: &Value) -> Result<String, UnmatchedApproval> {
+        calls.claim(thread, &"demo".into(), &tool.into(), arguments)
+    }
+
     #[test]
     fn an_approval_claims_the_call_with_its_arguments_and_each_call_takes_one_card() {
         let mut calls = McpCalls::default();
-        started(&mut calls, "t", "c0", "echo", json!({"text": "one"}));
-        started(&mut calls, "t", "c1", "echo", json!({"text": "two"}));
-        started(&mut calls, "t", "c2", "echo", json!({"text": "two"}));
+        started(&mut calls, "t", "c0", "echo", &json!({"text": "one"}));
+        started(&mut calls, "t", "c1", "echo", &json!({"text": "two"}));
+        started(&mut calls, "t", "c2", "echo", &json!({"text": "two"}));
         let (one, two) = (json!({"text": "one"}), json!({"text": "two"}));
-        assert_eq!(calls.claim("t", "demo", "echo", &two), Ok("c1".into()), "the oldest with the same arguments");
-        assert_eq!(calls.claim("t", "demo", "echo", &two), Ok("c2".into()), "an identical call gets its own card");
-        assert_eq!(calls.claim("t", "demo", "echo", &one), Ok("c0".into()));
-        assert_eq!(calls.claim("t", "demo", "echo", &one), Err(UnmatchedApproval::NoCall), "every call has its card");
+        assert_eq!(claim(&mut calls, "t", "echo", &two), Ok("c1".into()), "the oldest with the same arguments");
+        assert_eq!(claim(&mut calls, "t", "echo", &two), Ok("c2".into()), "an identical call gets its own card");
+        assert_eq!(claim(&mut calls, "t", "echo", &one), Ok("c0".into()));
+        assert_eq!(claim(&mut calls, "t", "echo", &one), Err(UnmatchedApproval::NoCall), "every call has its card");
     }
 
     #[test]
     fn other_arguments_claim_only_a_call_that_stands_alone() {
         let mut calls = McpCalls::default();
-        started(&mut calls, "t", "c0", "echo", json!({"text": "one"}));
-        started(&mut calls, "t", "c1", "echo", json!({"text": "two"}));
+        started(&mut calls, "t", "c0", "echo", &json!({"text": "one"}));
+        started(&mut calls, "t", "c1", "echo", &json!({"text": "two"}));
         let shown = json!({"text": "as Codex showed it"});
-        assert_eq!(calls.claim("t", "demo", "echo", &shown), Err(UnmatchedApproval::Ambiguous), "never a guess");
-        assert_eq!(calls.claim("t", "demo", "echo", &json!({"text": "one"})), Ok("c0".into()));
-        assert_eq!(calls.claim("t", "demo", "echo", &shown), Ok("c1".into()), "the only one left");
+        assert_eq!(claim(&mut calls, "t", "echo", &shown), Err(UnmatchedApproval::Ambiguous), "never a guess");
+        assert_eq!(claim(&mut calls, "t", "echo", &json!({"text": "one"})), Ok("c0".into()));
+        assert_eq!(claim(&mut calls, "t", "echo", &shown), Ok("c1".into()), "the only one left");
     }
 
     #[test]
     fn an_approval_claims_only_a_running_call_of_its_own_thread_and_tool() {
         let mut calls = McpCalls::default();
         let args = json!({});
-        started(&mut calls, "sub", "s0", "echo", args.clone());
-        started(&mut calls, "t", "c0", "other", args.clone());
-        assert_eq!(calls.claim("t", "demo", "echo", &args), Err(UnmatchedApproval::NoCall), "a subagent's call");
-        assert_eq!(calls.claim("t", "elsewhere", "other", &args), Err(UnmatchedApproval::NoCall), "another server");
-        assert_eq!(calls.claim("sub", "demo", "echo", &args), Ok("s0".into()), "the subagent's own approval");
+        started(&mut calls, "sub", "s0", "echo", &args);
+        started(&mut calls, "t", "c0", "other", &args);
+        assert_eq!(claim(&mut calls, "t", "echo", &args), Err(UnmatchedApproval::NoCall), "a subagent's call");
+        for server in [json!("elsewhere"), Value::Null] {
+            assert_eq!(calls.claim("t", &server, &"other".into(), &args), Err(UnmatchedApproval::NoCall), "{server}");
+        }
+        assert_eq!(claim(&mut calls, "sub", "echo", &args), Ok("s0".into()), "the subagent's own approval");
 
-        started(&mut calls, "t", "c1", "echo", args.clone());
+        started(&mut calls, "t", "c1", "echo", &args);
         calls.saw(&json!({"method": "item/completed", "params": {"threadId": "t", "item": {"id": "c1"}}}));
-        assert_eq!(calls.claim("t", "demo", "echo", &args), Err(UnmatchedApproval::NoCall), "it completed");
+        assert_eq!(claim(&mut calls, "t", "echo", &args), Err(UnmatchedApproval::NoCall), "it completed");
 
-        started(&mut calls, "t", "c2", "echo", args.clone());
-        started(&mut calls, "sub", "s1", "echo", args.clone());
+        started(&mut calls, "t", "c2", "echo", &args);
+        started(&mut calls, "sub", "s1", "echo", &args);
         calls.saw(&json!({"method": "turn/completed", "params": {"threadId": "t", "turn": {"id": "u"}}}));
-        assert_eq!(calls.claim("t", "demo", "echo", &args), Err(UnmatchedApproval::NoCall), "its turn ended");
-        assert_eq!(calls.claim("sub", "demo", "echo", &args), Ok("s1".into()), "another thread's turn goes on");
+        assert_eq!(claim(&mut calls, "t", "echo", &args), Err(UnmatchedApproval::NoCall), "its turn ended");
+        assert_eq!(claim(&mut calls, "sub", "echo", &args), Ok("s1".into()), "another thread's turn goes on");
     }
 
     #[test]

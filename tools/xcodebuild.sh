@@ -8,7 +8,9 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 # Quoted for Xcode's list parsing, so a path with spaces stays one entry.
 maps="\"$root=/^wt\""
 
-exec xcodebuild "$@" \
+# -skipPackagePluginValidation: package build-tool plugins (SwiftTerm's) run without the Xcode
+# trust prompt a command-line build can't answer; docs/guides/dependency-updates.md#package-plugins.
+exec xcodebuild -skipPackagePluginValidation "$@" \
   COMPILATION_CACHE_ENABLE_CACHING=YES \
   COMPILATION_CACHE_CAS_PATH="${CODYNC_CAS_PATH:-$HOME/Library/Developer/Xcode/DerivedData/CompilationCache.noindex}" \
   COMPILATION_CACHE_LIMIT_SIZE="${CODYNC_CAS_LIMIT:-40G}" \

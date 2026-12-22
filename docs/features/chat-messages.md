@@ -57,6 +57,15 @@ default browser. The phones open it with the system (`openURL`, `UriHandler`). O
 reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
 mail link labels only; it has no pointer tooltip or link-opening action.
 
+A link reference definition (`[label]: destination`) counts on the phones only when the
+parentheses in a bare destination are balanced, as CommonMark has it (commonmark-java 0.32+ on
+Android): `[a]: https://x.dev/p(` stays as text, and a valid definition shows nothing. Foundation
+on the iPhone accepts unbalanced ones too, so `MarkdownLinkReferences.swift` escapes such a line's
+`[` before `MarkdownInline.parse`; Android's `MarkdownText.inline` skips the
+`LinkReferenceDefinition` nodes it parses. Known gap: on the iPhone a reply with Windows line
+endings (CRLF) has only its first line checked, since Swift reads `\r\n` as one character, so a
+later unbalanced line is still hidden there as a definition.
+
 ## Web citations from Codex
 
 Codex's models cite a web page with a marker of their own: U+E200 `cite`, each source's id (`turn0search1`) after

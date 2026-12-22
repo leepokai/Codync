@@ -1,16 +1,19 @@
 //! Two bots' conversation: a group whose members are exactly the two sides (`BotConfig::conversation`), which a
-//! `message_bot` request opens and the user reads and writes like any group. Each request is a message there, and each
+//! `send_message` request opens and the user reads and writes like any group. Each request is a message there, and each
 //! of this computer's two bots gets a row in its own chat linking to it. The request wakes only its recipient, in its
 //! chat for the conversation (`chat::group::speak`), and stays open until the recipient answers it
-//! (`message_bot(replyTo)`, or anything it says to its peer from there), or its turns there are over with nothing left
-//! running ([`turn_ended`]), which sends its last words instead, so a sender always hears.
+//! (`send_message` with `replyTo`, or anything it says to its peer from there), or its turns there are over with nothing
+//! left running ([`turn_ended`]), which sends its last words instead, so a sender always hears.
+//!
+//! A side can be a thread, or an outside party (an app, a session, a cloud assistant). A thread an outside party
+//! started is itself its side of their conversation ([`with_app`]).
 
 use super::{RequestStatus, no_reply};
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
 use crate::chat::group::{GroupTurn, TurnKind, chats};
-use crate::chat::work::{self, peer::FROM, thread_reply::Asker};
+use crate::chat::work::{self, external::StartedBy, peer::FROM, thread_reply::Asker};
 use crate::hub::Hub;
 use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
@@ -141,8 +144,10 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
         .iter()
         .filter(|m| hub.store.bot(m).ok().flatten().is_some_and(|row| row.config.is_thread()))
         .count();
+    let outside = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_some());
     match threads {
         0 => "bot_bot",
+        1 if outside => "outside_thread",
         1 => "bot_thread",
         _ => "thread_thread",
     }
@@ -161,6 +166,27 @@ pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let row =
         if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
     super::Hold::message(message).with_row(row)
+}
+
+/// What this computer's rules let the outside party `from` do with `thread` now: what they give it on the
+/// thread's bot, or for a thread without one on any agent, and between it and the app that started the thread.
+fn thread_rule(hub: &Hub, from: &Sender, thread: &BotConfig) -> Level {
+    let Ok(Some(owner)) = hub.store.bot(thread.owner()) else { return Level::Ask };
+    let owner = owner.config;
+    if let Sender::App(id) = from
+        && !crate::chat::team::control::clients::reaches_threads(&hub.store, id, &owner)
+    {
+        return Level::Deny;
+    }
+    let rows = crate::access::rows_for(hub, from);
+    let on_owner = if owner.plain {
+        crate::access::level(&rows, from, &[])
+    } else {
+        crate::access::on_bot_in(&rows, from, &owner, hub.network.handle_of(&owner.id).as_deref())
+    };
+    let started = work::external::of_thread(&hub.store, thread).and_then(|by| by.sender(&hub.store));
+    let between = started.and_then(|to| crate::access::between_apps(&crate::access::load(&hub.store), from, &to));
+    on_owner.min(between.unwrap_or(Level::Allow))
 }
 
 /// What this computer's rules let the peer `rule` names do with `bot` now.
@@ -186,7 +212,10 @@ fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
             }
         }
         PeerRule::Sender { from } => {
-            let Some(sender) = Sender::parse(from) else { return Level::Ask };
+            let Some(sender) = Sender::parse(&hub.store, from) else { return Level::Ask };
+            if cfg.in_box() {
+                return thread_rule(hub, &sender, &cfg);
+            }
             if let Sender::App(id) = &sender
                 && !crate::chat::team::control::clients::reaches(&hub.store, id, &cfg.id)
             {
@@ -220,6 +249,10 @@ impl<'a> Side<'a> {
             Self::Bot(bot) => &bot.name,
             Self::Peer { name, .. } => name,
         }
+    }
+
+    fn is_bot(self) -> bool {
+        matches!(self, Self::Bot(_))
     }
 
     fn peer(self) -> Option<Peer> {
@@ -342,7 +375,19 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
 pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfig> {
     let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).ok_or_else(|| anyhow!("no bot {id}"));
     let (bot, thread) = (row(bot)?, row(thread)?);
-    let mut talk = between(hub, &bot, Side::Bot(&thread), Access::Allow)?;
+    began_with(hub, between(hub, &bot, Side::Bot(&thread), Access::Allow)?, task)
+}
+
+/// The conversation between `thread` and the outside party `by` that started it, which `thread_launch` opens: made with
+/// `task` as its origin.
+pub fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &str) -> Result<BotConfig> {
+    let (id, name, rule) = super::assistant::party(hub, by)?;
+    let party = Side::Peer { id: &id, name: &name, rule: &rule };
+    began_with(hub, between(hub, thread, party, Access::Allow)?, task)
+}
+
+/// `talk` with `task` as what opened it, unless another did.
+fn began_with(hub: &Hub, mut talk: BotConfig, task: &str) -> Result<BotConfig> {
     if let Some(c) = talk.conversation.as_mut().filter(|c| c.origin.is_none()) {
         c.origin = Some(task.to_owned());
         save(hub, &talk)?;
@@ -356,7 +401,7 @@ fn announce(hub: &Hub, conversation: &BotConfig, bot: &BotConfig) {
     let other = match peer.and_then(|p| p.rule.as_ref()) {
         None => "local",
         Some(PeerRule::Computer { .. }) => "computer",
-        Some(PeerRule::Sender { from }) => match Sender::parse(from) {
+        Some(PeerRule::Sender { from }) => match Sender::parse(&hub.store, from) {
             Some(Sender::App(_)) => "app",
             Some(Sender::Session(_)) => "session",
             Some(Sender::Cloud(_)) | None => "cloud",
@@ -549,7 +594,8 @@ pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<S
     let rows: Vec<(String, Side<'_>, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
         .into_iter()
         .filter_map(|(side, other, new_turn)| match side {
-            Side::Bot(bot) if new_turn == 1 && bot.in_box() && request.asker.is_none() => None,
+            // Its bot asks about its finished work: the thread hears nothing of it.
+            Side::Bot(bot) if new_turn == 1 && bot.in_box() && request.asker.is_none() && other.is_bot() => None,
             Side::Bot(bot) => {
                 let chat = thread.clone().filter(|_| new_turn == 0).unwrap_or_else(|| bot.id.clone());
                 Some((chat, other, new_turn))

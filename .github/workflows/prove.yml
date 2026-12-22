@@ -75,7 +75,7 @@ jobs:
           packages: platform-tools
       - if: steps.plan.outputs.android == 'true'
         run: |
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
           install -D .github/gradle/maven-central-mirror.init.gradle ~/.gradle/init.d/maven-central-mirror.init.gradle
       - id: run
         name: The tests, with and without the fix

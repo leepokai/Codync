@@ -2232,6 +2232,8 @@
   "Waiting for a computer": "コンピューターを待っています",
   "Your bots will appear once connected. Manage computers to see connection progress.": "接続されるとボットが表示されます。接続の進行状況は「コンピュータの管理」で確認できます。",
   "Your cloud computer is updating…": "クラウドのコンピューターを更新中…",
+  "Your cloud computer didn't update": "クラウドのコンピューターを更新できませんでした",
+  "Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.": "クラウドのコンピューターはまだ Codync {minimum} 以降になっていません。このアプリは試し続けます。このままなら、設定の「問題を報告する」から知らせてください。",
   "Your remote computers": "リモートのコンピューター",
   "ssh-agent / SSH config": "ssh-agent / SSH 設定",
   "{name} remembered it": "{name} が記憶しました",

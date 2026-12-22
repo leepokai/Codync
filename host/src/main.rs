@@ -672,6 +672,11 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     };
     let listener =
         tokio::net::TcpListener::bind((bind, port)).await.with_context(|| format!("binding {bind}:{port}"))?;
+    // Answers at once, `starting` until the API is ready: a slow start (many bots) isn't a host that doesn't answer.
+    // Peer addresses: some settings may only be changed from this computer.
+    let startup = api::Startup::default();
+    let app = startup.router().into_make_service_with_connect_info::<std::net::SocketAddr>();
+    let mut server = tokio::spawn(axum::serve(listener, app).into_future());
     // Logging isn't up yet, so a failure has nowhere to go: `logging::rotate_loop` looks again at once and tells.
     let _ = tokio::task::spawn_blocking(|| logging::rotate(&service::data_dir().join("host.log"))).await?;
     logging::init();
@@ -707,17 +712,16 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     watchdog::start(&hub, service::data_dir(), service::started_by_service());
     let agent_checks = background::start(&hub, bind);
     tokio::spawn(commit_identity_upgrade());
+    startup.ready(api::router(hub.clone()));
     tracing::info!(version = env!("CARGO_PKG_VERSION"), %bind, port, "codync-host listening");
-    // Peer addresses: some settings may only be changed from this computer.
-    let app = api::router(hub.clone()).into_make_service_with_connect_info::<std::net::SocketAddr>();
     // SSE/WebSocket clients can stay connected forever. Stop agents immediately
     // on the signal instead of waiting for those connections to finish.
-    let server = axum::serve(listener, app).into_future();
-    tokio::pin!(server);
     tokio::select! {
-        result = &mut server => result?,
+        result = &mut server => result??,
         () = shutdown_signal() => {},
     }
+    // No new connections while agents stop (the spawned server would keep accepting).
+    server.abort();
     hub.shutdown().await;
     background::stop_agent_checks(agent_checks).await;
     codync_agent::acp::stop_all().await;

@@ -96,6 +96,15 @@ pub struct Principal {
     pub via: Option<String>,
     /// The session on this computer a call without a token came from: its `clientRequestId`s are its own.
     pub session: Option<String>,
+    /// Where the answers to what it sends wait (none in a call that sends nothing).
+    pub inbox: Option<Inbox>,
+}
+
+/// Where a caller's answers wait, and whose running requests they are (`assistant::Asker`).
+#[derive(Clone, Debug)]
+pub struct Inbox {
+    pub asker: String,
+    pub mailbox: String,
 }
 
 impl Principal {
@@ -113,6 +122,7 @@ impl Principal {
             plain_threads: true,
             via: None,
             session: None,
+            inbox: None,
         }
     }
 
@@ -188,6 +198,12 @@ pub fn has_scope(store: &Store, id: &str, scope: Scope) -> bool {
 /// Whether active, non-expired app `id` may reach `bot` at all (its access rules then say how far).
 pub fn reaches(store: &Store, id: &str, bot: &str) -> bool {
     working(store, id).is_some_and(|c| c.bots.iter().any(|b| b == "*" || b == bot))
+}
+
+/// Whether active, non-expired app `id` may reach the threads of `bot` ([`reaches`]), or for the box of threads without
+/// a bot, may have those.
+pub fn reaches_threads(store: &Store, id: &str, bot: &BotConfig) -> bool {
+    if bot.plain { working(store, id).is_some_and(|c| c.plain_threads) } else { reaches(store, id, &bot.id) }
 }
 
 /// App `id`, unless it was disconnected or its token expired.

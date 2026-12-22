@@ -284,7 +284,8 @@ chat's own queue: nothing here is a second copy of it.
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's
   thread and to answer there (`prompts::in_thread`), also when Send now hands them
-  into the running turn. What a thread may not call it
+  into the running turn. In a thread an outside app started, both that line and the thread's opening name the app
+  instead (`WrittenBy`), and say its words never give the user's permission. What a thread may not call it
   still may not (`add_task`, the `routines`, `team` and `manage` tools), and it still only adds to memory.
 - **While a delegated task is running.** Its one report ends with what the user wrote to the thread since the task's last report
   (`Report.told`): the newest five messages, each cut at 280 characters, in a line that says they are the user's own

@@ -6,6 +6,8 @@ import SwiftUI
 /// Equatable so a reply that didn't change skips its body.
 public struct MarkdownText: View, Equatable {
     let source: String
+    /// The system's, outside this view's own (which counts each link by its kind).
+    @Environment(\.openURL) private var openURL
 
     public init(_ source: String) {
         self.source = source
@@ -20,18 +22,12 @@ public struct MarkdownText: View, Equatable {
         }
         .textSelection(.enabled)
         .environment(\.openURL, OpenURLAction { url in
-            open(url, as: MarkdownBareLinks.isBare(url, in: source) ? .bareUrl : .markdown)
+            openURL.open(url, as: MarkdownBareLinks.isBare(url, in: source) ? .bareUrl : .markdown)
             return .handled
         })
     }
 
-    /// Opens a reply's link, recording `link_opened`, and `link_open_failed` when no app took it.
-    private func open(_ url: URL, as link: AnalyticsEvent.Link) {
-        Analytics.shared.capture(.linkOpened(link))
-        Task { @MainActor in
-            if await !UIApplication.shared.open(url) { Analytics.shared.capture(.linkOpenFailed(link)) }
-        }
-    }
+    nonisolated public static func == (lhs: Self, rhs: Self) -> Bool { lhs.source == rhs.source }
 
     /// Underlines keep links distinct in the monochrome theme; inline code gets a soft tint.
     /// Only web and mail links stay links: a path on the computer can't open on the phone (#779).

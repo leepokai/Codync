@@ -11,9 +11,12 @@ enum MarkdownBareLinks {
         static let name = "codync.bareLink"
     }
 
+    /// Built once: every block of every reply runs it, and building one loads its patterns.
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
     /// Links the bare addresses in `text`'s runs that have no link and aren't code.
     static func link(_ text: inout AttributedString) {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
+        guard let detector else { return }
         // Found first, as character offsets: setting an attribute invalidates the runs' indices.
         var found: [(offset: Int, count: Int, url: URL)] = []
         for run in text.runs where run.link == nil && run.inlinePresentationIntent?.contains(.code) != true {

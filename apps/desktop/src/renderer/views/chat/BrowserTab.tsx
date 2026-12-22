@@ -2,7 +2,7 @@ import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { devServerAddress } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
-import { previewAddress } from '@shared/panel-layout'
+import { newMultiTab, previewAddress } from '@shared/panel-layout'
 import { IconButton } from '../../components/Controls'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -20,7 +20,7 @@ const shown = new Map<string, string>()
 export function browserTabFor(botId: string, link: string): string | null {
   const address = previewAddress(link, location.origin)
   if (!address) return null
-  const tab = `browser:${crypto.randomUUID().slice(0, 8)}`
+  const tab = newMultiTab('browser')
   shown.set(`${botId}/${tab}`, address)
   analytics.track({ event: 'preview_opened', from: 'link' })
   return tab

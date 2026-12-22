@@ -65,11 +65,14 @@ function without(pane: PanelPane, view: string): PanelPane {
   return { tabs, shown: pane.shown === view ? (tabs[Math.min(at, tabs.length - 1)] ?? null) : pane.shown }
 }
 
+/** A new tab of a multi view (`browser:k3x9`). */
+export const newMultiTab = (view: MultiView) => `${view}:${crypto.randomUUID().slice(0, 8)}`
+
 /** Shows `view` in pane `at`, as a new tab after its others unless it has one there. A view has one tab: it leaves the
  * other pane. Without `at`: in the pane that has its tab, else the first. A multi view (`MULTI_VIEWS`) always opens a
  * new tab of its own. */
 export function showView(layout: PanelLayout, picked: string, at?: number): PanelLayout {
-  const view = isMultiView(picked) ? `${picked}:${crypto.randomUUID().slice(0, 8)}` : picked
+  const view = isMultiView(picked) ? newMultiTab(picked) : picked
   const has = layout.findIndex((p) => p.tabs.includes(view))
   const target = at ?? Math.max(has, 0)
   return layout.map((pane, i) => (i === target ? { tabs: pane.tabs.includes(view) ? pane.tabs : [...pane.tabs, view], shown: view } : without(pane, view)))

@@ -87,6 +87,40 @@ extension BotStore {
         return hello?.canUpdate == true ? .available(last: hostUpdate) : .unavailable
     }
 
+    /// How long the cloud may take to move this computer to the host this app needs; it takes seconds when it works.
+    static let cloudUpdateWait: Duration = .seconds(10 * 60)
+
+    /// Keeps `cloudUpdateStalled` in step with how long `awaitsCloudUpdate` has held (#802).
+    func watchCloudUpdate() {
+        let awaiting = Observations { [weak self] in self?.awaitsCloudUpdate ?? false }
+        cloudUpdateWatch = Task { [weak self] in
+            await Self.stallAfter(Self.cloudUpdateWait, awaiting) { stalled in
+                guard let self, self.cloudUpdateStalled != stalled else { return }
+                Motion.animate { self.cloudUpdateStalled = stalled }
+            }
+        }
+    }
+
+    /// Calls `setStalled(true)` once `awaiting` has stayed true for `wait`, and `setStalled(false)` whenever it
+    /// changes: a computer that comes back, or drops the link while it restarts, starts the wait again.
+    static func stallAfter(_ wait: Duration, _ awaiting: some AsyncSequence<Bool, Never>,
+                           setStalled: @escaping @MainActor (Bool) -> Void) async {
+        var last: Bool?
+        var timer: Task<Void, Never>?
+        for await waits in awaiting where waits != last {
+            last = waits
+            timer?.cancel()
+            setStalled(false)
+            if waits {
+                timer = Task {
+                    try? await Task.sleep(for: wait)
+                    if !Task.isCancelled { setStalled(true) }
+                }
+            }
+        }
+        timer?.cancel()
+    }
+
     /// Asks the computer to update itself; the notice follows along until its version changes.
     public func requestHostUpdate() {
         Motion.animate { hostUpdate = .requested(at: .now) }

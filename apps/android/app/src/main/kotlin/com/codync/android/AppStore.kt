@@ -116,6 +116,7 @@ class AppStore internal constructor(
         }
         draftBook = book
         keepThreadList()
+        contextScope.launch { watchCloudUpdate(state.map { it.awaitsCloudUpdate }) { stalled -> mutableState.update { it.copy(cloudUpdateStalled = stalled) } } }
         refresh()
         mutableState.update { it.copy(loading = false) }
     }

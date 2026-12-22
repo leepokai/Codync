@@ -136,3 +136,38 @@ import Testing
     #expect(L10n.tr("Update Codync", preference: .zhHant) == "更新 Codync")
     #expect(L10n.tr("Update", preference: .zhHant) == "更新")
 }
+
+/// A cloud computer the cloud never moves to the host this app needs stops reading as updating after the wait (#802).
+@MainActor @Test func aCloudUpdateThatNeverLandsStopsReadingAsUpdating() async throws {
+    let (storage, suite) = context()
+    defer { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    let fake = FakeRemote(.ready(.relay))
+    await fake.setHello(helloJSON(version: "2.2.0"))
+    let store = BotStore(computer: randomComputer("Cloud"), storage: storage, appVersion: VersionMismatch.minHost) { _ in fake }
+    defer { store.retire() }
+    store.cloudHosting = CloudHosting(provider: "boat", providerName: "Boat", region: "EU", state: .running)
+    store.setActive(true)
+    #expect(await until { store.isCloudUpdating })
+    #expect(store.connectionLabel == "Updating…")
+
+    var stalled: [Bool] = []
+    let watch = Task { @MainActor in
+        await BotStore.stallAfter(.milliseconds(50), Observations { store.awaitsCloudUpdate }) { stalled.append($0) }
+    }
+    defer { watch.cancel() }
+    #expect(await until { stalled == [false, true] })
+    store.cloudUpdateStalled = true
+    #expect(!store.isCloudUpdating)
+    #expect(store.isCloudUpdateStalled)
+    #expect(store.connectionLabel == "Needs update")
+    #expect(UpdateNeededText.cloudStalled(minimum: "2.26.0")
+        == "Your cloud computer hasn't moved to Codync 2.26.0 or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.")
+
+    // It came back on the host this app needs: nothing is stalled.
+    await fake.setHello(helloJSON(version: VersionMismatch.minHost))
+    await fake.set(.connecting)
+    await fake.set(.ready(.relay))
+    #expect(await until { store.mismatch == nil })
+    #expect(await until { stalled.last == false })
+    #expect(!store.isCloudUpdateStalled)
+}

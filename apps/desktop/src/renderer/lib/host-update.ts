@@ -30,6 +30,36 @@ export function offerHostUpdate(update: HostUpdate | null, canUpdate: boolean, n
   return canUpdate ? { kind: 'available', last: update } : { kind: 'unavailable' }
 }
 
+/**
+ * Says a cloud computer's update stalled once it has waited `wait` ms behind this app (`note(true)` all along): the cloud's
+ * update takes seconds, so one that never lands stops reading as under way (#802). Every change of `note` clears it, so a
+ * computer that comes back, or drops the link while it restarts, starts the wait again.
+ */
+export class CloudUpdateWait {
+  #waits: boolean | null = null
+  #timer: ReturnType<typeof setTimeout> | null = null
+  readonly #onStalled: (stalled: boolean) => void
+  readonly #wait: number
+
+  constructor(onStalled: (stalled: boolean) => void, wait = HOST_UPDATE_WAIT) {
+    this.#onStalled = onStalled
+    this.#wait = wait
+  }
+
+  note(waits: boolean) {
+    if (waits === this.#waits) return
+    this.#waits = waits
+    this.stop()
+    this.#onStalled(false)
+    if (waits) this.#timer = setTimeout(() => this.#onStalled(true), this.#wait)
+  }
+
+  stop() {
+    if (this.#timer) clearTimeout(this.#timer)
+    this.#timer = null
+  }
+}
+
 /** The words every client uses for a version mismatch (iOS, the TUI and this app). */
 export const updateNeededText = {
   /** `cloud`: a Codync Cloud computer, which the cloud updates by itself. */
@@ -47,6 +77,13 @@ export const updateNeededText = {
       ? fill(trNow('{host} needs Codync {version} or newer.'), { host, version: m.minimum })
       : fill(trNow('Codync on {host} is {version}; that computer needs Codync {minimum} or newer.'), { host, version: m.version, minimum: m.minimum })
     return instructions ? `${needs} ${updateNeededText.how(os)}` : needs
+  },
+  /** A cloud computer whose update never landed (`BotMirror.isCloudUpdateStalled`). */
+  cloudStalledTitle() {
+    return trNow("Your cloud computer didn't update")
+  },
+  cloudStalled(minimum: string) {
+    return fill(trNow("Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings."), { minimum })
   },
   /** How to update Codync on a computer this app can't update; `cloud`: a Codync Cloud computer, which updates by itself. */
   how(os: string | null | undefined, cloud = false) {

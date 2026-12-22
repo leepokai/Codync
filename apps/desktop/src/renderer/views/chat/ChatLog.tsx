@@ -74,7 +74,7 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   }, [firstShown, items])
 
   // `revealed`: the shown rows reach back to its entry, and it scrolls into the middle, or from its start when it is
-  // taller than the view.
+  // taller than the room between the title and the message box.
   const [revealing, setRevealing] = useState<{ entryId: string } | null>(null)
   useEffect(() => {
     if (!revealed) return
@@ -90,7 +90,9 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     const el = scroller.current
     if (!el || !revealing) return
     const row = el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)
-    row?.scrollIntoView({ block: row.clientHeight > el.clientHeight ? 'start' : 'center' })
+    row?.scrollIntoView({ block: 'center' })
+    const top = el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).scrollPaddingTop)
+    if (row && row.getBoundingClientRect().top < top) row.scrollIntoView({ block: 'start' })
     if (el.scrollHeight - el.scrollTop - el.clientHeight >= 8) setFollowing(false)
   }, [revealing])
 

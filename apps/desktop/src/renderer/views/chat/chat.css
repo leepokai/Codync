@@ -98,6 +98,8 @@
   height: 100%;
   overflow-y: auto;
   overflow-anchor: none;
+  /* A row brought into view clears what sits over the list, as `.transcript-content` does. */
+  scroll-padding: 64px 0 var(--composer-height, 70px);
 }
 /* The scrolling body of the trace sheet, under its header. */
 .chat-scroll {

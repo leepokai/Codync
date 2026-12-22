@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(draw(&[&handed, &lost], 80), [" · Handed out Fix login ›"]);
     }
 
-    fn settled(conclusion: Value) -> Entry {
+    fn settled(conclusion: &Value) -> Entry {
         let mut row = link_entry("completed");
         row.data = json!({"text": "Settled with Owen: Done.", "conclusion": conclusion});
         row
@@ -352,14 +352,14 @@ mod tests {
         with_conversation(&mut app);
         let mut conclusion = json!({"conversation": "c", "from": "Owen", "to": "Egan", "topic": "Friday's release",
             "text": "Ship it at three.", "level": "ask"});
-        let said = settled(conclusion.clone());
+        let said = settled(&conclusion);
         assert_eq!(drawn(&app, &[&said], 80), [" · O Owen · Friday's release · Settled  Ask ›"], "never what was said");
         assert_eq!(drawn(&app, &[&link_entry("completed"), &said], 80).len(), 1);
         assert_eq!(drawn(&app, &[&said], 34), [" · O Owen · Frid… · Settled  Ask ›"]);
         assert_eq!(drawn(&app, &[&said], 28), [" · O Owen · Settled  Ask ›"], "too little of it left to say anything");
         assert_eq!(drawn(&app, &[&said], 24), [" · O O… · Settled  Ask ›"], "then the name gives way");
         conclusion["topic"] = json!(null);
-        assert_eq!(drawn(&app, &[&settled(conclusion.clone())], 80), [" · O Owen · Settled  Ask ›"]);
+        assert_eq!(drawn(&app, &[&settled(&conclusion)], 80), [" · O Owen · Settled  Ask ›"]);
         // A message still open: it hasn't settled yet, whatever an exchange before it came to.
         assert_eq!(drawn(&app, &[&link_entry("sent"), &said], 80), [" · Messaged O Owen · Working  Ask ›"]);
 
@@ -370,7 +370,7 @@ mod tests {
         handed.data["conversation"]["status"] = "failed".into();
         assert_eq!(drawn(&app, &[&handed, &said], 80), [" × O Owen · Failed  Ask ›"]);
         conclusion["failed"] = json!(true);
-        let failed = settled(conclusion);
+        let failed = settled(&conclusion);
         assert_eq!(drawn(&app, &[&failed], 80), [" × O Owen · Failed  Ask ›"]);
     }
 
@@ -378,7 +378,7 @@ mod tests {
     fn a_conclusion_with_no_conversation_to_open_shows_under_its_capsule() {
         let mut app = app_with_bots();
         let home = |conversation: &str| {
-            settled(json!({"conversation": conversation, "from": "Export", "to": "Egan", "topic": null,
+            settled(&json!({"conversation": conversation, "from": "Export", "to": "Egan", "topic": null,
                 "text": "Out of disk.", "level": "allow", "failed": true}))
         };
         let (alone, gone) = (home(""), home("c"));

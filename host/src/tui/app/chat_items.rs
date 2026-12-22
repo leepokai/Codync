@@ -37,7 +37,7 @@ impl Lead {
         Some(Self {
             entry: first.id.clone(),
             conversation: last.conversation().map(str::to_owned),
-            anchor: Some(last).filter(|_| concluded).and_then(anchor).or_else(|| run.iter().find_map(anchor)),
+            anchor: concluded.then_some(last).and_then(anchor).or_else(|| run.iter().find_map(anchor)),
             concluded,
         })
     }

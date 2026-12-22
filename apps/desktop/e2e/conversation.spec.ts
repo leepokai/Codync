@@ -96,7 +96,7 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await page.reload()
     for (const name of [sender, receiver]) bots.push((await workBot(page, name)).id)
     await page.locator('.roster-row', { hasText: sender }).click()
-    await typeMessage(page, `MESSAGE ${bots[1]}|REPORTS:12 is the release ready?`)
+    await typeMessage(page, `MESSAGE ${bots[1]}|REPORTS:40 is the release ready?`)
 
     // Who, what it was about, how it ended and the level: never the conclusion itself.
     const settled = page.locator('.transcript .conversation-settled')
@@ -106,12 +106,18 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await page.screenshot({ path: test.info().outputPath('capsule-settled.png'), animations: 'disabled' })
 
     await link.click()
-    const card = page.locator('.details-panel .side-chat .round-report').first()
+    const panel = page.locator('.details-panel .side-chat')
+    const card = panel.locator('.round-report').first()
     await expect(card.locator('.round-report-title')).toHaveText('Review')
     await expect(card.locator('.round-report-line').first()).toContainText(`Conclusion → ${sender}`)
     await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
-    await expect(card.getByText('Report line 1:')).toBeInViewport()
     await expect(card.locator('.message-fold-toggle').first()).toHaveText('Show less')
+    // Taller than the panel, it is read from its message's start, clear of the title over the list.
+    await expect(card.getByText('Report line 1:')).toBeInViewport()
+    await expect(card.getByText('Report line 40:')).not.toBeInViewport()
+    const row = panel.locator('.chat-row', { has: card })
+    const title = panel.locator('.conversation-header')
+    await expect.poll(async () => (await row.boundingBox())!.y - (await title.boundingBox())!.y - (await title.boundingBox())!.height).toBeGreaterThan(0)
     await page.screenshot({ path: test.info().outputPath('conclusion-card.png'), animations: 'disabled' })
     await card.locator('.message-fold-toggle').first().click()
     await expect(card.locator('.message-fold').first()).toHaveClass(/folded/)

@@ -26,6 +26,18 @@ impl App {
         self.came_from = from;
     }
 
+    /// The conversation the capsule's row `e` leads to, at the message it is about where that is loaded.
+    pub(in crate::tui) fn open_exchange(&mut self, e: &Entry) {
+        let Some(conversation) = e.conversation() else { return };
+        self.open_conversation(conversation);
+        if self.selected.as_deref() == Some(conversation)
+            && let Some(anchor) = e.data["conversationAnchor"].as_str()
+            && self.lane(conversation).iter().any(|e| e.id == anchor)
+        {
+            self.pick = Some(anchor.to_owned());
+        }
+    }
+
     /// Back to the chat the conversation on screen was opened from, if it was.
     pub(in crate::tui) fn leave_conversation(&mut self) -> bool {
         if !self.bot().is_some_and(|b| b.conversation) {
@@ -250,14 +262,8 @@ impl App {
                 }
             }
             KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
-                if let Some(conversation) = picked.as_ref().and_then(Entry::conversation) {
-                    self.open_conversation(conversation);
-                    if self.selected.as_deref() == Some(conversation)
-                        && let Some(anchor) = picked.as_ref().and_then(|e| e.data["conversationAnchor"].as_str())
-                        && self.lane(conversation).iter().any(|e| e.id == anchor)
-                    {
-                        self.pick = Some(anchor.to_owned());
-                    }
+                if let Some(e) = &picked {
+                    self.open_exchange(e);
                 }
             }
             // `o`: the thread that asked (`↵` replies, as on any message).

@@ -1,7 +1,7 @@
 //! Display copies of real deliveries. Store notices so unread prompt history never replays them.
 use super::{Report, Task, level, thread_reply};
 use crate::{
-    chat::team::conversation,
+    chat::team::{RequestStatus, conversation},
     hub::Hub,
     store::{BotConfig, EntryKind, Lane},
 };
@@ -15,7 +15,7 @@ pub(super) fn incoming(hub: &Hub, thread: &BotConfig, task: &Task, data: &mut Va
     }
     let owner = thread.owner();
     let talk = conversation::handed(hub, owner, &thread.id, &task.id)?;
-    data["conversation"] = json!({"id":talk.id,"name":hub.bot_name(owner),"incoming":true,"status":"completed"});
+    data["conversation"] = conversation::target(&talk.id, &hub.bot_name(owner), None, true, RequestStatus::Completed);
     Ok(Some(talk.id))
 }
 
@@ -32,17 +32,19 @@ pub(super) fn mirror(
     level::stamp(&mut data, access);
     thread_reply::sign(hub, author, &mut data);
     let key = format!("exchange:{group}:{kind}:{source}");
-    hub.add_entry_once(&key, &Lane::main(group), EntryKind::Notice, hub.store.max_turn(group) + 1, &data).inspect_err(
-        |_| {
-            let props = json!({"kind":kind});
-            crate::analytics::capture(
-                hub,
-                crate::analytics::Event::ExchangeRecordFailed,
-                props.as_object().cloned().unwrap_or_default(),
-            );
-        },
-    )?;
+    hub.add_entry_once(&key, &Lane::main(group), EntryKind::Notice, hub.store.max_turn(group) + 1, &data)
+        .inspect_err(|_| unrecorded(hub, kind))?;
     Ok(())
+}
+
+/// A message of `kind` isn't on show in its conversation, or, an `answer`, on the thread's side of it.
+pub(super) fn unrecorded(hub: &Hub, kind: &str) {
+    let props = json!({"kind":kind});
+    crate::analytics::capture(
+        hub,
+        crate::analytics::Event::ExchangeRecordFailed,
+        props.as_object().cloned().unwrap_or_default(),
+    );
 }
 
 pub(super) fn assigned(hub: &Hub, group: &str, bot: &str, task: &Task) -> Result<()> {

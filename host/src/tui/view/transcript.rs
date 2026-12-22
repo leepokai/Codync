@@ -115,7 +115,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, &info, width);
             }
-            Item::Conversation(run) => conversation_line(&mut out, app, b, &run, width),
+            Item::Conversation(run) => conversation_line(&mut out, app, &b.id, &b.id, &run, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -207,6 +207,19 @@ fn group_task_text(e: &Entry) -> Option<String> {
 pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) -> Vec<Line<'static>> {
     let mut out = Built { thread: true, ..Built::default() };
     entry_lines(&mut out, app, b, e, &HashMap::new(), width);
+    out.lines
+}
+
+/// The lines of a conversation's capsule on the page of `owner`'s thread `thread`, as a chat draws one.
+pub(super) fn thread_capsule_lines(
+    app: &App,
+    thread: &str,
+    owner: &str,
+    run: &[&Entry],
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut out = Built { thread: true, ..Built::default() };
+    conversation_line(&mut out, app, thread, owner, run, width);
     out.lines
 }
 
@@ -358,10 +371,6 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         Kind::Notice => {
             let from = out.lines.len();
-            if e.capsule() {
-                conversation_line(out, app, b, &[e], width);
-                return;
-            }
             let text = if let Some(line) = folder_trust_line(e) {
                 line
             } else if let Some(status) = e.data["connectionRequest"]["status"].as_str() {
@@ -556,10 +565,21 @@ pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
-/// A conversation's capsule: `run`, never empty, the rows in a row that lead to it ("· Messaged O Owen Ask ›",
-/// "· Asked by Fix login · Waiting for you ›"): who, the level they have there, and how it stands, never what was said.
-/// What it settled on goes under it. A click or `↵` opens it.
-fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width: usize) {
+/// The side a capsule in `lane` (a chat, or a thread of the bot `owner`) names, whose mark it shows: a bot's or a
+/// thread's id, none for one that isn't on this computer. A thread that isn't a side itself is there through its bot:
+/// what it asked in that bot's conversation the bot answered, and what the bot wrote for it went to the other side.
+fn other_side<'a>(talk: &'a Bot, links: &[&serde_json::Value], lane: &'a str, owner: &'a str) -> Option<&'a str> {
+    let side = if talk.members.iter().any(|m| m == lane) { lane } else { owner };
+    if side != lane && talk.peer.is_none() && links.iter().any(|l| l["incoming"] == true || l["lead"] == "asked") {
+        return Some(owner);
+    }
+    talk.members.iter().map(String::as_str).find(|m| *m != side)
+}
+
+/// A conversation's capsule in `lane`, a chat or a thread of the bot `owner`: `run`, never empty, the rows in a row
+/// that lead to it ("· Messaged O Owen Ask ›", "· Asked by Fix login · Waiting for you ›"): who, the level they have
+/// there, and how it stands, never what was said. What it settled on goes under it. A click or `↵` opens it.
+fn conversation_line(out: &mut Built, app: &App, lane: &str, owner: &str, run: &[&Entry], width: usize) {
     let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
     let links: Vec<&serde_json::Value> =
         run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
@@ -607,11 +627,11 @@ fn conversation_line(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width:
     };
     let name =
         links.last().and_then(|l| l["name"].as_str()).or_else(|| conclusion?["from"].as_str()).unwrap_or_default();
-    let name = talk.and_then(|c| c.counterparts.get(&b.id)).map_or(name, String::as_str);
+    let name = talk.and_then(|c| c.counterparts.get(lane)).map_or(name, String::as_str);
     let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
     let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
     let level = level.and_then(level_word).map(|word| format!("  {}", tr(word)));
-    let peer = talk.and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
+    let peer = talk.and_then(|c| other_side(c, &links, lane, owner)).and_then(|id| app.bots.get(id));
     let state = state.map(|word| format!(" · {}", tr(word)));
     // What follows the name is never cut off: the name gives way to it.
     let after: usize = [&application, &state, &level].into_iter().flatten().map(|s| w(s)).sum();

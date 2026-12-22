@@ -386,7 +386,9 @@ A grouped capsule opens at its first available anchor. Clients that cannot locat
 still open the conversation. They never use text matching or timestamps to pick a substitute.
 The header keeps the participants and access level. Long messages expand in place. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
-host relays use this same entry point. A typed user message always breaks the run.
+host relays use this same entry point, and so do the answers to what it asked: another thread's, another bot's (here
+or on another computer) and its own chat's. An answer's capsule opens at the question it answers. A typed user message
+always breaks the run.
 
 | Exchange | Local result |
 | --- | --- |
@@ -399,7 +401,8 @@ A card's `delivery` indicates routing (`home` or `history`), never a read receip
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
   after it starts the next one.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
-  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron. A thread that
+  isn't a side itself (its task came from the conversation) shows its own bot's mark for what it asked there.
 - **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
   thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
@@ -418,8 +421,11 @@ A card's `delivery` indicates routing (`home` or `history`), never a read receip
 
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
 `queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
-(`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, text,
-level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
+(`team::conversation::{Link, link, mark}`). In a thread, a `user` entry the host wrote (`from: "host"`) with that object
+is a row too: what its bot told it (`work::exchange::incoming`), and an answer to what it asked
+(`team::conversation::link_answer`), whose `status` is its request's and whose `conversationAnchor` is the question's
+message. `text` stays what the thread's agent reads. A conclusion is a notice with `data.conclusion`: `{conversation,
+from, text, level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 

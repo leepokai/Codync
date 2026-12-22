@@ -129,7 +129,49 @@ test("a thread that asks another bot is named over its question in the bots' con
     await page.locator('.transcript .conversation-capsule', { hasText: 'From' }).click()
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
-    await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()
+    // Its answer came as that conversation's capsule too, not as a quote.
+    await expect(page.locator('.transcript .conversation-capsule', { hasText: reviewer }).last()).toContainText(/From|2 messages with/)
+    await expect(page.locator('.work-thread-quote')).toHaveCount(0)
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("what another thread or bot answers is their conversation's capsule, which opens on the question and the answer", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, sibling, reviewer] = [`Fix login ${stamp}`, `Rate limits ${stamp}`, `Reviewer e2e ${stamp}`]
+  const bots: string[] = []
+  try {
+    bots.push(await bypassBot(page, `Answers e2e ${stamp}`), await bypassBot(page, reviewer))
+    const working = async (title: string) => {
+      type Row = { id: string; title: string; status: string; thread: string }
+      const row = async () => (await api<{ bot: { work: Row[] } }>(page, 'updateBot', { id: bots[0] })).bot.work.find((t) => t.title === title)
+      await api(page, 'send', { botId: bots[0], text: `ADD ${title}|HOLD:on` })
+      await expect.poll(async () => (await row())?.status, { timeout: 20_000 }).toBe('working')
+      return (await row())!
+    }
+    const [asked, asking] = [await working(sibling), await working(asker)]
+    await openPage(page, 'Threads')
+    await page.locator(`[data-thread-row="${asker}"]`).click()
+    const ask = (to: string, text: string) => api(page, 'chatCall', { botId: asking.thread, name: 'send_message', arguments: { to, text } })
+    const capsule = (name: string) => page.locator('.transcript .conversation-capsule', { hasText: name })
+
+    await ask(`thread:${asked.id}`, 'what will you change?')
+    await expect(capsule(sibling)).toContainText('2 messages with', { timeout: 20_000 })
+    await ask(`bot:${bots[1]}`, 'is the redirect safe?')
+    await expect(capsule(reviewer)).toContainText('2 messages with', { timeout: 20_000 })
+    await expect(page.locator('.transcript .conversation-capsule')).toHaveCount(2)
+    await expect(page.locator('.work-thread-quote')).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('answered.png') })
+
+    // The words are there: the question it opens on, and the answer under it.
+    await capsule(sibling).click()
+    const talk = page.locator('.details-panel .side-chat .transcript:visible')
+    await expect(talk.getByText('what will you change?', { exact: true })).toBeInViewport()
+    await expect(talk.getByText('Heard thread: what will you change?', { exact: true })).toBeVisible()
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -168,7 +210,7 @@ test("two threads that ended days ago still open what they said to each other", 
     await openPage(page, 'Threads')
 
     await page.locator(`[data-thread-row="${asker}"]`).click({ timeout: 15_000 })
-    await page.locator('.conversation-capsule', { hasText: asked }).click({ timeout: 15_000 })
+    await page.locator('.conversation-capsule', { hasText: asked }).first().click({ timeout: 15_000 })
     await expect(page.locator('.details-panel .side-chat .transcript')).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

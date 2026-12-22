@@ -3,8 +3,9 @@ Google Play release notes for the Android app. Write it in the change that bumps
 a `## <version>` section with one `### <locale>` per Play language (zh-Hant, published as zh-TW;
 en-US), listing what Android users notice, each under Play's 500 characters. Keep what they notice
 most and fold small fixes into the last line: a release PR into main with a longer one fails
-(tools/store_release.py). tools/play-submit.py reads the released version's section; a version without one gets the PRs' "What's New: Android" bullets,
-else a generic "Bug fixes and improvements" line. Delete old sections.
+(tools/store_release.py). tools/play-submit.py reads the released version's section; a version
+without one gets the PRs' "What's New: Android" bullets, else a generic "Bug fixes and
+improvements" line. Delete old sections.
 -->
 
 ## 2.65.0
@@ -24,7 +25,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Bot and thread conversations show as one capsule. Tap to read.
 - Camera in the + menu.
 - Compact while idle sums up long chats to save usage.
-- Updating a Mac or Linux computer waits for fewer bots.
+- Updating a Mac or Linux computer no longer waits for every bot.
 - Fewer crashes, less memory, better slow networks and voice.
 
 ## 2.64.3

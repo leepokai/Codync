@@ -335,11 +335,13 @@
 
 /* Where scrolling content meets chrome (a header, the composer, a list's end) it fades out into the fill behind,
    blurring as it goes, like iOS's scroll edge effect. One treatment for every edge: `.scroll-edge.top` / `.bottom` is
-   an element its view places over the chrome (the view sets its box: `inset`, `height`), and `.scroll-edges` gives a
-   scroll view both edges as sticky pseudo-elements. Over the first `--edge-solid` of its box (from the chrome's side) it
+   an element over the chrome (page-frame.css sets its box: `inset`, `height`), and `.scroll-edges` gives a scroll view
+   both edges as sticky pseudo-elements. Only PageFrame.tsx places them. Over the first `--edge-solid` of its box (from the chrome's side) it
    is the fill itself, so nothing reads through the chrome's title; past it the fill eases out along a scrim curve (no
    linear ramp, which shows a band where it ends) down to nothing at the box's far edge. `--edge-fill` is the fill
-   the content sits on (default the page's `--background`, which it lies over, for a tinted fill in a sheet). */
+   the content sits on (default the page's `--background`, which it lies over, for a tinted fill in a sheet). A scroll view
+   that stacks its rows with a gap or has room under them says so in `--edge-gap` and `--edge-end`, so its edges take no
+   space of their own and the bottom one sits at its very end. */
 .scroll-edge,
 .scroll-edges::before,
 .scroll-edges::after {
@@ -398,12 +400,12 @@
 }
 .scroll-edges::before {
   top: 0;
-  margin-bottom: calc(-1 * var(--edge-size));
+  margin-bottom: calc(-1 * (var(--edge-size) + var(--edge-gap, 0px)));
   animation-range: 0 24px;
 }
 .scroll-edges::after {
-  bottom: 0;
-  margin-top: calc(-1 * var(--edge-size));
+  bottom: calc(-1 * var(--edge-end, 0px));
+  margin-top: calc(-1 * (var(--edge-size) + var(--edge-gap, 0px)));
   animation-direction: reverse;
   animation-range: calc(100% - 24px) 100%;
 }

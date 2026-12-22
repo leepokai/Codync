@@ -11,6 +11,7 @@ import { AnchoredPanel } from '../../components/Menu'
 import { ModalHeader, Sheet, SheetPage, useDismiss } from '../../components/Overlay'
 import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { cacheSwitches } from '../../lib/compaction-options'
 import { computerUseImpossible, computerUseNote } from '../../lib/screen-capability'
 import { useStore } from '../../store/context'
@@ -221,7 +222,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
   ) : null
 
   return (
-    <div className="bot-form scroll-edges">
+    <ScrollPage className="bot-form">
       <div className="bot-form-content">
         <CardSection title="Instructions" fold="bot.instructions">{instructions}</CardSection>
         <CardSection title="Agent" fold="bot.agent">
@@ -386,7 +387,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
           }}
         />
       </Sheet>
-    </div>
+    </ScrollPage>
   )
 }
 

@@ -38,6 +38,8 @@ export type Screen =
   | 'workflowEditor'
 
 /** Outbound links, by what they lead to. */
+/** Which settled approval line: one request's own, or the folded line of several that ended alike. */
+export type ApprovalRow = 'single' | 'grouped'
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
 
 /** What was done in the full-size picture viewer. */
@@ -202,6 +204,8 @@ export type AnalyticsEvent =
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
   | { event: 'markdown_marker_shown' }
+  /** A settled approval line's outcome ran past the line (`row`: one request's or a folded run's), once per app session. */
+  | { event: 'approval_outcome_overflow'; row: ApprovalRow }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

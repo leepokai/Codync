@@ -11,6 +11,7 @@ import { Button, IconButton, ResizeHandle } from '../components/Controls'
 import { Dialog, ModalHeader, Sheet } from '../components/Overlay'
 import { AnchoredMenu, type MenuItem } from '../components/Menu'
 import { Icon } from '../components/Icon'
+import { ListFrame } from '../components/PageFrame'
 import { HStack, Spacer } from '../components/Stack'
 import { noVisits, step, visit } from '../lib/visits'
 import { NO_BAR_SLOTS, WindowBar, WindowBarSlots } from './WindowBar'
@@ -639,9 +640,7 @@ function ChatSplitView() {
         <>
           <aside ref={sidebar} className={`sidebar ${resizing ? 'resizing' : ''}`} style={{ width }} inert={listHidden}>
             {/* Keeps its width while the sidebar opens or closes: the list slides under the edge instead of squeezing. */}
-            <div className="sidebar-content" style={{ width: listWidth }}>
-              <div className="scroll-edge top sidebar-edge" />
-              <div className="sidebar-header drag">
+            <ListFrame width={listWidth} header={<>
                 <Icon name={pageIcon(page)} size={18} weight="semibold" className="sidebar-title crowded" />
                 <Text size="title3" weight="semibold" tone="text" truncate className="sidebar-title crowded">{tr(list.title)}</Text>
                 <Spacer />
@@ -651,7 +650,7 @@ function ChatSplitView() {
                   {list.add}
                 </HStack>
                 {list.menu ? <AnchoredMenu open={newMenu} onClose={() => setNewMenu(false)} anchor={newButton} items={list.menu} /> : null}
-              </div>
+              </>}>
               {page === 'bots' ? (
                 <div className="roster" ref={listRef} tabIndex={0} onKeyDown={onListKey}>
                   <BotRoster roster={roster}
@@ -685,7 +684,7 @@ function ChatSplitView() {
                   />
                 </div>
               )}
-            </div>
+            </ListFrame>
           </aside>
           <ResizeHandle label={tr('Resize sidebar')} width={width} min={0} max={listMax} edge="trailing" onResize={resizeSidebar} onDragging={setResizing} />
         </>

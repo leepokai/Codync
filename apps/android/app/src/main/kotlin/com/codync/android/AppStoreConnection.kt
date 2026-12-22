@@ -130,6 +130,10 @@ fun AppStore.connect() {
                                         val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
                                         try {
                                             consumeEvents(active, cursor)
+                                        } catch (_: StartedOver) {
+                                            // The mirror is back at rev 0: its whole roster first (a bot later in the
+                                            // batch is not all of it), then the catch-up from there.
+                                            readRoster(active, rosterVersions(hello)); refresh()
                                         } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                     }
                                 }
@@ -168,26 +172,38 @@ internal fun conversationStamp(hello: JsonObject): String = hello.text("schema")
 private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObject, iconEpoch: Long): String? {
     val mirror = requireNotNull(database)
     val hostVersion = hello.text("version")
-    val versions = BuildConfig.VERSION_NAME + "/" + hostVersion.orEmpty()
-    val (dropped, otherHost) = withContext(Dispatchers.IO) {
+    val versions = rosterVersions(hello)
+    val (dropped, reset) = withContext(Dispatchers.IO) {
         val changed = mirror.setStamp(requireNotNull(hello.text("hostId")), conversationStamp(hello), hostVersion)
         mirror.applyIconReply(MirrorEvent.Icons(hello["icons"]?.let(::decodeCustomIcons).orEmpty(),
             hello["iconsRevision"]?.jsonPrimitive?.longOrNull ?: 0), iconEpoch)
         changed to mirror.tookReset()
     }
+    reset?.let { Analytics.capture(AnalyticsEvent.MirrorStartedOver(it, MirrorResetMoment.Connect)) }
     // Dropped chats page their earlier messages again; another host's older threads go.
-    mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd).let { s -> if (otherHost) s.forgettingOlderThreads() else s } }
+    mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd).let { s -> if (reset != null) s.forgettingOlderThreads() else s } }
     noteHello(hello)
-    // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. With no bots
-    // held, load the current roster without moving the event cursor before consuming that stream. After an app or host
-    // update the bots held are read again beside the catch-up; the conversation stays.
+    // The stamp may have emptied the mirror: what it holds now decides, not the bots shown before (#1391).
+    refresh()
+    // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. With no bot
+    // the Bots list shows, load the current roster without moving the event cursor before consuming that stream. After
+    // an app or host update the bots held are read again beside the catch-up; the conversation stays.
     when {
-        state.value.bots.isEmpty() -> readRoster(active, versions)
+        showsNoBots(state.value.bots) -> readRoster(active, versions)
         withContext(Dispatchers.IO) { mirror.rosterStale(versions) } -> return versions
         else -> mutableState.update { it.copy(rosterLoaded = true) }
     }
     return null
 }
+
+/** The app and host versions a roster read is held under: an update to either reads it again. */
+private fun rosterVersions(hello: JsonObject): String = BuildConfig.VERSION_NAME + "/" + hello.text("version").orEmpty()
+
+/**
+ * Whether the Bots list would say "No bots yet" with [bots]: none it lists, hidden ones included (a mirror that kept only
+ * conversations between bots shows none either).
+ */
+internal fun showsNoBots(bots: List<Bot>): Boolean = roster(bots).isEmpty() && hiddenBots(bots).isEmpty()
 
 /** The computer's whole roster, read without moving the event cursor (bot writes keep the newer rev), under [versions]. */
 private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: String) {
@@ -213,8 +229,11 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
-            val startedOver = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch); tookReset() } }
-            if (startedOver) mutableState.update { it.forgettingOlderThreads() }
+            val startedOver = withContext(Dispatchers.IO) { requireNotNull(database).applyStream(batch) }
+            startedOver?.let {
+                Analytics.capture(AnalyticsEvent.MirrorStartedOver(it, MirrorResetMoment.Stream))
+                mutableState.update { s -> s.forgettingOlderThreads() }
+            }
             forgetSeenThreads(batch)
             refresh()
             receiveArtifacts(batch)
@@ -232,6 +251,9 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             hearCalls(batch)
             acknowledgeVisible(readAfter(batch, reading))
             readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
+            // This stream was opened at the old cursor and brings nothing below it: the bots the reset dropped come back
+            // only from a stream at rev 0, where `applyStream` left the cursor (#1391).
+            if (startedOver != null) throw StartedOver()
             if (resync) throw Resync()
         }
     } finally { source.cancel() }
@@ -359,3 +381,6 @@ private suspend fun AppStore.reconcileMailbox(active: EncryptedChannel) {
 
 /** The host asked for the stream to start over from the mirror's cursor (or the mirror rewound). */
 private class Resync : IOException()
+
+/** The mirror started over in the middle of the stream: subscribe again from rev 0. */
+private class StartedOver : IOException()

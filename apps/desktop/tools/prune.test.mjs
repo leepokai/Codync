@@ -8,7 +8,7 @@ const recorder = () => {
   return r
 }
 const box = (name) => ({ name, home: `/home/.codync-dev-${name}` })
-const noSimulators = async () => false
+const noPhones = async () => {}
 
 test('a sandbox whose Clerk test account can\'t be checked or deleted keeps its folder and fails the prune', async () => {
   const r = recorder()
@@ -17,7 +17,7 @@ test('a sandbox whose Clerk test account can\'t be checked or deleted keeps its 
     if (name === 'clerk-down') throw new Error('Clerk DELETE /users/u: 500')
     return name === 'had-one'
   }
-  const ok = await pruneSandboxes(['no-key', 'had-one', 'clerk-down', 'never-had'].map(box), { deleteAccount, deleteSimulators: noSimulators, ...r.out })
+  const ok = await pruneSandboxes(['no-key', 'had-one', 'clerk-down', 'never-had'].map(box), { deleteAccount, deletePhones: noPhones, ...r.out })
   assert.equal(ok, false)
   assert.deepEqual(r.removed, ['/home/.codync-dev-had-one', '/home/.codync-dev-never-had'])
   assert.match(r.errors[0], /Kept the sandbox no-key: its Clerk test account wasn't deleted \(no Clerk secret key\)/)
@@ -25,16 +25,16 @@ test('a sandbox whose Clerk test account can\'t be checked or deleted keeps its 
   assert.match(r.logs[1], /never-had .*which had no Clerk test account/)
 })
 
-test('a failed simulator delete keeps the folder too', async () => {
+test('a test phone that can\'t be deleted keeps the folder too', async () => {
   const r = recorder()
-  const ok = await pruneSandboxes([box('a')], { deleteAccount: async () => true, deleteSimulators: async () => { throw new Error('busy') }, ...r.out })
+  const ok = await pruneSandboxes([box('a')], { deleteAccount: async () => true, deletePhones: async () => { throw new Error('busy') }, ...r.out })
   assert.equal(ok, false)
   assert.deepEqual(r.removed, [])
 })
 
 test('every deleted sandbox is a successful prune', async () => {
   const r = recorder()
-  assert.equal(await pruneSandboxes([box('a')], { deleteAccount: async () => true, deleteSimulators: async () => true, ...r.out }), true)
+  assert.equal(await pruneSandboxes([box('a')], { deleteAccount: async () => true, deletePhones: noPhones, ...r.out }), true)
   assert.deepEqual(r.removed, ['/home/.codync-dev-a'])
 })
 

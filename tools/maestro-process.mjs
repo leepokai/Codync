@@ -36,15 +36,24 @@ const environment = (home) => ({
   MAESTRO_CLI_NO_ANALYTICS: '1', MAESTRO_DISABLE_UPDATE_CHECK: 'true', MDEV_CI: 'codync',
 })
 
+/** What Maestro says when its driver never came up on the phone, which is before any flow: the iPhone's, then Android's. */
+const NEVER_UP = /iOS driver not ready in time|Android driver did not start up in time|instrumentation could not be initialized/
+
 /**
- * Runs `maestro <args>` to its end, its lines starting with `mark`; resolves to whether everything passed. `signal`
- * stops it with SIGTERM, on which it takes its driver off the phone.
+ * Runs `maestro <args>` to its end, its lines starting with `mark`; resolves to whether everything `passed` and whether
+ * its driver came `up` at all. `signal` stops it with SIGTERM, on which it takes its driver off the phone.
  */
 export function runMaestro(bin, args, mark, signal) {
   const home = maestroHome()
   return new Promise((done, reject) => {
     const child = spawn(bin, args, { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
-    for (const out of ['stdout', 'stderr']) createInterface({ input: child[out] }).on('line', (line) => process[out].write(`${mark}${line}\n`))
+    let up = true
+    for (const out of ['stdout', 'stderr']) {
+      createInterface({ input: child[out] }).on('line', (line) => {
+        process[out].write(`${mark}${line}\n`)
+        if (NEVER_UP.test(line)) up = false
+      })
+    }
     let killer
     const stop = () => {
       child.kill('SIGTERM')
@@ -53,7 +62,7 @@ export function runMaestro(bin, args, mark, signal) {
     }
     signal.addEventListener('abort', stop, { once: true })
     child.once('error', reject)
-    child.once('close', (code) => done(code === 0))
+    child.once('close', (code) => done({ passed: code === 0, up }))
     child.once('close', () => {
       clearTimeout(killer)
       signal.removeEventListener('abort', stop)

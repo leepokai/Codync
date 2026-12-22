@@ -62,7 +62,8 @@ test('Reduce Motion goes back to what it was, unset included', () => {
 
 /**
  * Notes when it starts and ends and what it was given, takes `TAKES` ms and writes a report. The flows in `$HOME/fails.json`
- * (name → how the report puts it) fail once. Stopped, it takes a moment to end, as Maestro does.
+ * (name → how the report puts it) fail once, and its driver doesn't come up as many times as `$HOME/down` says. Stopped,
+ * it takes a moment to end, as Maestro does.
  */
 const MAESTRO = `#!${process.execPath}
 const { appendFileSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
@@ -78,6 +79,13 @@ note('start')
 process.on('SIGTERM', () => { clearTimeout(done); later('stopped', 143, 200) })
 // sleep-ok: the same.
 const done = setTimeout(() => {
+  const down = process.env.HOME + '/down'
+  const times = existsSync(down) ? Number(readFileSync(down, 'utf8')) : 0
+  if (times) {
+    writeFileSync(down, String(times - 1))
+    console.error('iOS driver not ready in time, consider increasing timeout')
+    return later('never up', 1, 0)
+  }
   const file = process.env.HOME + '/fails.json'
   const fails = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
   rmSync(file, { force: true })
@@ -88,6 +96,8 @@ const done = setTimeout(() => {
 `
 
 const version = JSON.parse(readFileSync(join(root, 'tools/maestro.json'), 'utf8')).version
+
+const jsonLines = (file) => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
 
 /** A computer with sandboxes a, b, … of this worktree, each with its running iPhone and Android, and the stand-in Maestro. */
 function lab(names) {
@@ -100,7 +110,7 @@ function lab(names) {
   writeFileSync(bin, MAESTRO, { mode: 0o755 })
   mkdirSync(join(mac.home, '.android'))
   writeFileSync(join(mac.home, '.android/adbkey'), 'key')
-  const notes = () => (existsSync(join(mac.home, 'runs.jsonl')) ? readFileSync(join(mac.home, 'runs.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+  const notes = () => (existsSync(join(mac.home, 'runs.jsonl')) ? jsonLines(join(mac.home, 'runs.jsonl')) : [])
   return {
     ...mac, ios, android, notes,
     run: (args, env) => mac.start('tools/maestro-run.mjs', args, { CODYNC_MAX_PHONES: '3', ...env }),
@@ -248,9 +258,25 @@ else console.log('up')
     const results = join(mac.home, 'results.jsonl')
     await passes(mac.run(['--flows', 'new-session.yaml,history.yaml', '--name', 'a', '--phones', 'ios', '--retries', '1', '--results', results]))
     assert.deepEqual(mac.runs().map((r) => r.flows), [['history', 'new-session'], ['history']])
-    assert.deepEqual(mac.log('ios'), [`stopped ${mac.ios[0].serial}`])
-    assert.deepEqual(readFileSync(results, 'utf8').trim().split('\n').map((l) => JSON.parse(l)),
+    const id = mac.ios[0].serial
+    assert.deepEqual(mac.log('ios'), [linksAnswered(id), `stopped ${id}`, linksAnswered(id)])
+    assert.deepEqual(jsonLines(results),
       [{ flow: 'history.yaml', ok: false, attempt: 1 }, { flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'history.yaml', ok: true, attempt: 2 }])
+  })
+
+  test('a driver that never came up is started once more, which is no try of the flows', async () => {
+    const mac = lab(['a'])
+    const results = join(mac.home, 'results.jsonl')
+    const run = () => mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--results', results])
+    writeFileSync(join(mac.home, 'down'), '1')
+    await passes(run())
+    // Not a second time in a row: then the simulator is booted again, for the run after.
+    writeFileSync(join(mac.home, 'down'), '2')
+    await failsWith(run().ended, '1 Maestro run(s) failed.')
+    assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'never up', 'start', 'end', 'start', 'never up', 'start', 'never up'])
+    const id = mac.ios[0].serial
+    assert.deepEqual(mac.log('ios'), [...Array(4).fill(linksAnswered(id)), `stopped ${id}`])
+    assert.deepEqual(jsonLines(results), [{ flow: 'new-session.yaml', ok: true, attempt: 1 }, { flow: 'new-session.yaml', ok: false, unreported: true, attempt: 1 }])
   })
 
   test("one phone's failure fails the run and leaves the other phone to finish", async () => {

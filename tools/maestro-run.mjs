@@ -88,39 +88,56 @@ export function outcomes(files, report, passed) {
 const shown = (args) => `maestro ${args.map((a) => (a.startsWith('HOST_TOKEN=') ? 'HOST_TOKEN=…' : a)).join(' ')}`
 
 /**
+ * One Maestro on a phone for `files`. Resolves to whether they all `passed`, whether its driver came `up` at all, and its
+ * JUnit `report` (null when it wrote none).
+ */
+async function maestroOn({ phone, lane, mark }, files, envArgs, { sandbox, bin, signal }) {
+  signal.throwIfAborted()
+  mustStillRun(phone)
+  const { device, options } = await reach(phone, lane)
+  await endLeftover(device)
+  await answerLinks(phone)
+  const output = outputFolder(sandbox, phone)
+  const report = join(output, 'report.xml')
+  const args = ['--device', device, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]
+  console.log(`${mark}${shown(args)}`)
+  const { passed, up } = await runMaestro(bin, args, mark, signal)
+  // A stopped run's flows neither passed nor failed.
+  signal.throwIfAborted()
+  if (!passed) {
+    console.log(`${mark}Maestro's log, report and screenshots: ${output}`)
+    await endLeftover(device)
+  }
+  const text = existsSync(report) ? readFileSync(report, 'utf8') : null
+  return { passed, up: up || text !== null, report: text }
+}
+
+/**
  * Runs `files` on one phone, and what failed once more per retry (the JUnit report names it; without one, all of them).
  * Appends each attempt's outcomes to `results` when given. Resolves to whether everything passed in the end.
  */
-async function drive({ phone, lane, mark }, files, envArgs, { sandbox, bin, retries, results, signal }) {
+async function drive(seat, files, envArgs, options) {
+  const { retries, results } = options
   for (let attempt = 1, left = retries; ; attempt += 1, left -= 1) {
-    signal.throwIfAborted()
-    mustStillRun(phone)
-    const { device, options } = await reach(phone, lane)
-    await endLeftover(device)
-    await answerLinks(phone)
-    const output = outputFolder(sandbox, phone)
-    const report = join(output, 'report.xml')
-    const args = ['--device', device, ...options, 'test', '--debug-output', output, '--flatten-debug-output', '--format', 'junit', '--output', report, ...envArgs, ...files]
-    console.log(`${mark}${shown(args)}`)
-    const passed = await runMaestro(bin, args, mark, signal)
-    // A stopped run's flows neither passed nor failed.
-    signal.throwIfAborted()
-    const text = existsSync(report) ? readFileSync(report, 'utf8') : null
-    const reached = outcomes(files, text, passed)
+    let ended = await maestroOn(seat, files, envArgs, options)
+    // No flow ran, so that was none of their tries. The phone isn't booted again for it: a simulator that had only just
+    // booted is what kept the driver from coming up (CI, 2026-12-22).
+    if (!ended.up) {
+      console.log(`\n${seat.mark}== Maestro's driver never came up: starting it once more`)
+      ended = await maestroOn(seat, files, envArgs, options)
+    }
+    const { passed, report } = ended
+    const reached = outcomes(files, report, passed)
     if (results) appendFileSync(results, reached.map((o) => `${JSON.stringify({ ...o, attempt })}\n`).join(''))
     if (passed) return true
-    console.log(`${mark}Maestro's log, report and screenshots: ${output}`)
     // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
     // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
-    if (needsReboot(left, reached, text)) {
-      await endLeftover(device)
-      await bootAgain(phone)
-    }
+    if (needsReboot(left, reached, report)) await bootAgain(seat.phone)
     if (!left) return false
-    const failed = text ? failedFlows(text) : []
+    const failed = report ? failedFlows(report) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))
     if (again.length) files = again
-    console.log(`\n${mark}== Retrying ${files.map((f) => basename(f)).join(', ')}`)
+    console.log(`\n${seat.mark}== Retrying ${files.map((f) => basename(f)).join(', ')}`)
   }
 }
 

@@ -133,6 +133,8 @@ test("a thread that asks another bot is named over its question in the bots' con
     bots.push(await bypassBot(page, asker), await bypassBot(page, reviewer))
     const title = `Fix login ${stamp}`
     const taskId = await openThread(page, bots[0]!, title)
+    // A message sent while its first turn runs would join that turn.
+    await expect(page.locator('.transcript')).toContainText('same session')
     await api(page, 'send', { botId: bots[0], taskId, text: `BOTQ:${bots[1]} is the redirect safe?;`, clientNonce: `n${stamp}` })
     const asked = page.locator('.conversation-capsule', { hasText: reviewer })
     await expect(asked).toBeVisible()

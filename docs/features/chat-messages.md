@@ -160,7 +160,8 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
 - **Its report**: read by the bot's side session in its (bot, thread) conversation; the conclusion comes to the chat
   as a host-started turn (`HostTurn::Conclusions`) whose reply is the bot's ordinary message, after an info notice
-  `Settled with <title>: …`. The prompt is `from: host`, shows no bubble, and isn't the user's words to memory.
+  `Settled with <title>: …`, which clients draw as the conversation's [capsule](conversations.md#capsule). The prompt is
+  `from: host`, shows no bubble, and isn't the user's words to memory.
 - **A report with no conversation to take it**: the same notice and turn, the report's words as its conclusion
   (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 

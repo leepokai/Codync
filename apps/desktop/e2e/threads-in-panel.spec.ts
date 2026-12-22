@@ -7,7 +7,9 @@ useEnglish()
 // (docs/design/ui-conventions.md, "Threads open beside the user"). host/tests/fixtures/work_agent.py: `CHATQ` asks the
 // chat, `PEERQ` another thread, so a chat's row leads to a conversation, that to a thread, and that to the next.
 
-const tabs = (page: Page) => sidePanel(page).locator('.panel-tab').evaluateAll((all) => all.map((t) => t.textContent))
+const CONVERSATION = '[data-symbol="bubble.left.and.bubble.right"]'
+/** The open tabs, a conversation's by its kind alone: its name turns into what it was about once it settles. */
+const tabs = (page: Page) => sidePanel(page).locator('.panel-tab').evaluateAll((all, talk) => all.map((t) => (t.querySelector(talk) ? 'Conversation' : t.textContent)), CONVERSATION)
 const shownTab = (page: Page) => sidePanel(page).getByRole('tab', { selected: true })
 const shownThread = (page: Page) => sidePanel(page).locator('.thread-chat').filter({ visible: true })
 const asker = (page: Page, title: string) => sidePanel(page).locator('.side-chat button.thread-name', { hasText: title }).filter({ visible: true }).first()
@@ -50,9 +52,8 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
     await asker(page, second).click({ timeout: 30_000 })
     await expect(shownTab(page)).toHaveText(second)
     await onPage(page, 'Bots')
-    const open = await tabs(page)
-    expect(open).toHaveLength(6)
-    expect([open[0], open[1], open[3], open[5]]).toEqual(['Details', 'Memory', first, second])
+    const open = ['Details', 'Memory', 'Conversation', first, 'Conversation', second]
+    expect(await tabs(page)).toEqual(open)
     await page.screenshot({ path: test.info().outputPath('deep.png') })
 
     // One that is open is shown, not opened twice.
@@ -72,12 +73,12 @@ test('from a chat, each thread and conversation deeper opens as a tab beside the
 
     // Closing goes back the way it came, one by one.
     await closeShown(page)
-    await expect(shownTab(page)).toHaveText(open[4]!)
+    await expect(shownTab(page).locator(CONVERSATION)).toBeVisible()
     await closeShown(page)
     await expect(shownTab(page)).toHaveText(first)
     await closeShown(page)
-    await expect(shownTab(page)).toHaveText(open[2]!)
-    expect(await tabs(page)).toEqual(['Details', 'Memory', open[2]])
+    await expect(shownTab(page).locator(CONVERSATION)).toBeVisible()
+    expect(await tabs(page)).toEqual(['Details', 'Memory', 'Conversation'])
     await onPage(page, 'Bots')
 
     // On the Threads page, the list picks what is in the middle; deeper from there opens in that thread's own panel.
@@ -129,9 +130,7 @@ test("another bot's thread, and a group member's, open beside the chat they are 
     await expect.poll(() => tabs(page)).toEqual(['Details'])
     await rosterRow(page, answers).click()
     await expect(shownTab(page)).toHaveText(title)
-    // Not by the conversation's name: it is what it is about once that is known.
-    const again = await tabs(page)
-    expect([again.length, again.at(-1)]).toEqual([beside.length, title])
+    expect(await tabs(page)).toEqual(beside)
 
     // A group: its Details hold its bots, the member's thread opens beside them.
     const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: room, kind: 'group', members: [owner.id, other.id] })

@@ -180,8 +180,8 @@ pub struct Hub {
     pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
-    pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
+    /// Held while what a conversation's side has waiting, or its draft, changes hands (`chat::team::conclusion`).
+    pub(crate) unsettled: Mutex<()>,
     /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
     pub(crate) handing_home: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -285,7 +285,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
-            unsettled: crate::chat::team::conclusion::Unsettled::default(),
+            unsettled: Mutex::new(()),
             handing_home: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),

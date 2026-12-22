@@ -129,4 +129,4 @@ every session. A [group](../features/groups-and-replies.md) has no agent of its 
 
 ## Conversation submissions
 
-A settled exchange advances the fork boundary even without a private submission. Display copies of delegated instructions and reports stay out of unread model history. See [conclusions](../features/conversations.md#conclusions).
+A settled exchange advances the fork boundary even without a private submission. What a side submitted waits in the store until its home has it, whatever turns the side takes meanwhile. Display copies of delegated instructions and reports stay out of unread model history. See [conclusions](../features/conversations.md#conclusions).

@@ -46,7 +46,7 @@ initiative instead of waiting to be asked. Everything about it lives in the host
   connected services, tells the user what deserves their attention or takes a step for them, asks for access it
   lacks (once), and otherwise returns `(pass)`, which is silent. It is an ordinary routine: the user changes its
   times, pauses or deletes it in the bot's routines, and a [worktree sandbox](../guides/dev-app.md#worktree-sandboxes)
-  pauses it at every start. Its id is kept in kv `lead.checkIn`; a scheduled run of it is
+  pauses it at every start. Its id is kept in kv `lead.checkIn`, where the sandbox's start finds it; a scheduled run of it is
   cancelled while the lead has **Hold background work near usage limit** on and its agent is past that percent
   (`usage::background_waits`, 75% unless moved, read as [the usage guard](work.md#the-usage-guard) reads it; one of the
   bot's [usage brakes](usage-limits.md#usage-brakes), off by default; `background_waited` `work: check_in`), so it

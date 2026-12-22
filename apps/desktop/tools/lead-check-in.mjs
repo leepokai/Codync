@@ -3,15 +3,14 @@
 // every start, since a sandbox folder from an earlier run may have it on.
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-
-const CHECK_IN = 'Check in'
+import { DatabaseSync } from 'node:sqlite'
 
 /** Pauses the lead's *Check in* on the sandbox host on `port` (data in `home`) as soon as the host has made it, which it
- *  does some time after it starts, and stops a run of it under way. Another bot's routine of that name stays on.
+ *  does some time after it starts, and stops a run of it under way. Another routine of that name stays on.
  *  Resolves to whether it was on. */
 export async function pauseCheckIn({ port, home }) {
   const host = connect(port, readFileSync(join(home, 'token'), 'utf8').trim())
-  const { botId, id, enabled } = await leadCheckIn(host)
+  const { botId, id, enabled } = keptCheckIn(home) ?? (await newCheckIn(host))
   if (!enabled) return false
   await host.call('setRoutineEnabled', { botId, id, enabled: false })
   // A run that came due while the sandbox was off started with the host.
@@ -23,16 +22,30 @@ export async function pauseCheckIn({ port, home }) {
   return true
 }
 
-/** The lead's *Check in*, once both are there: the host makes the bot, then the routine with a line in the bot's chat. */
-async function leadCheckIn(host) {
+/** The *Check in* the host has made, by the id it keeps of it: the user may have renamed it, or made another bot the
+ *  lead, which leaves it with the first one. Null before the host made it; a deleted one is off. */
+function keptCheckIn(home) {
+  const store = new DatabaseSync(join(home, 'codync.db'), { readOnly: true })
+  try {
+    const kept = (key) => store.prepare('SELECT v FROM kv WHERE k = ?').get(key)?.v
+    const id = kept('lead.checkIn')
+    if (!id) return null
+    return JSON.parse(kept('routines.v1')).routines.find((routine) => routine.id === id) ?? { enabled: false }
+  } finally {
+    store.close()
+  }
+}
+
+/** The *Check in* of a lead the host is yet to make, its first routine: it makes the bot, then the routine with a line
+ *  in the bot's chat. */
+async function newCheckIn(host) {
   let lead = null
   for await (const { type, bot, entry } of host.events()) {
     // The stream skipped some events: read it from the start again.
-    if (type === 'resync') return leadCheckIn(host)
+    if (type === 'resync') return newCheckIn(host)
     if (type === 'bot' && bot.lead && !bot.deleted && bot.id !== lead) lead = bot.id
     else if (type !== 'entry' || entry.botId !== lead || !entry.data.routineId) continue
-    const { routines } = await host.call('routines', { botId: lead })
-    const checkIn = routines.find((routine) => routine.name === CHECK_IN)
+    const { routines: [checkIn] } = await host.call('routines', { botId: lead })
     if (checkIn) return checkIn
   }
 }

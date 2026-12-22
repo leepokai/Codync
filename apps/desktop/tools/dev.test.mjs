@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync,
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { json, text } from 'node:stream/consumers'
 import { test } from 'node:test'
 import { until } from '../../../tools/until.mjs'
@@ -13,14 +14,17 @@ const repository = join(import.meta.dirname, '../../..')
 const TOKEN = 'stand-in-token'
 const skip = process.platform === 'win32' && 'the programs a sandbox starts are stand-in scripts here'
 
-/** The part of a host that pausing a routine touches, on loopback as the real one has it: bots, their routines and the
- *  event stream. `make` adds a bot with one routine; `stopped` lists the tasks it was asked to stop. */
+/** The part of a host that pausing a routine touches, as the real one has it: bots, their routines and the event stream
+ *  on loopback, and its store. `make` adds a bot with one routine, which is the *Check in* when it's the first lead's;
+ *  `stopped` lists the tasks it was asked to stop. */
 function standInHost() {
   const [bots, routines, stopped] = [[], [], []]
+  let checkIn = null
   const unsaved = new Map()
   const streams = new Set()
   const line = (event) => `data: ${JSON.stringify(event)}\n\n`
   const send = (event) => streams.forEach((stream) => stream.write(line(event)))
+  const told = (bot) => ({ type: 'bot', bot: { work: [], ...bot } })
   /** The real host saves a bot's routine right after it tells of the bot, so whoever asks at once finds none yet. */
   const save = (botId) => {
     if (!unsaved.has(botId)) return
@@ -47,7 +51,7 @@ function standInHost() {
     if (pathname === '/health') return response.end('{}')
     if (request.headers.authorization !== `Bearer ${TOKEN}`) return response.writeHead(401).end('invalid token')
     if (pathname === '/events') {
-      response.write([{ type: 'hello' }, ...bots.map((bot) => ({ type: 'bot', bot }))].map(line).join(''))
+      response.write([{ type: 'hello' }, ...bots.map(told)].map(line).join(''))
       return streams.add(response.on('close', () => streams.delete(response)))
     }
     try {
@@ -66,9 +70,20 @@ function standInHost() {
       server.closeAllConnections()
     },
     make(bot, routine) {
-      bots.push({ work: [], ...bot })
+      bots.push(bot)
+      if (bot.lead) checkIn ??= routine.id
       unsaved.set(bot.id, Object.assign(routine, { botId: bot.id }))
-      send({ type: 'bot', bot: bots.at(-1) })
+      send(told(bot))
+    },
+    /** Its store in the folder `data`, as it is when a host starts on it. */
+    store(data) {
+      for (const { id } of bots) save(id)
+      const db = new DatabaseSync(join(data, 'codync.db'))
+      db.exec('CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL)')
+      const keep = db.prepare('INSERT OR REPLACE INTO kv VALUES (?, ?)')
+      keep.run('routines.v1', JSON.stringify({ routines }))
+      if (checkIn) keep.run('lead.checkIn', checkIn)
+      db.close()
     },
   }
 }
@@ -103,6 +118,7 @@ async function startSandbox(t, { root, home, bin, data }, host) {
   const port = await host.listen(0)
   host.close()
   mkdirSync(data, { recursive: true })
+  host.store(data)
   writeFileSync(join(data, 'token'), TOKEN)
   writeFileSync(join(data, 'sandbox.json'), JSON.stringify({ worktree: root, port }))
   rmSync(join(home, 'app-started'), { force: true })
@@ -164,6 +180,21 @@ test('a Check in that came due while the sandbox was off is stopped, and no othe
   await soon('the missed run being stopped', () => host.stopped.length)
   assert.deepEqual(host.stopped, ['missed-run'])
   assert.equal(child.exitCode, null, 'the sandbox goes on')
+})
+
+test('the Check in goes by the id its host keeps, not by its name or by which bot leads now', { skip }, async (t) => {
+  const host = standInHost()
+  const work = (id) => [{ id: `${id}-run`, status: 'working', source: { kind: 'routine', id } }]
+  const checkIn = { id: 'check-in', name: 'Morning look', enabled: true }
+  const own = { id: 'own', name: 'Check in', enabled: true }
+  const first = { id: 'first', lead: true, work: work('check-in') }
+  host.make(first, checkIn)
+  // The user made another bot the lead: the Check in, renamed since, stays with the first one.
+  first.lead = false
+  host.make({ id: 'lead', lead: true, work: work('own') }, own)
+  await startSandbox(t, worktree(t), host)
+  await soon('a run being stopped', () => host.stopped.length)
+  assert.deepEqual({ checkIn: checkIn.enabled, own: own.enabled, stopped: host.stopped }, { checkIn: false, own: true, stopped: ['check-in-run'] })
 })
 
 test("a sandbox that can't pause Check in stops and says so", { skip }, async (t) => {

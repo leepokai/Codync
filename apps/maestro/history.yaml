@@ -15,20 +15,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: history.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - extendedWaitUntil:
     visible: "Reply 160"

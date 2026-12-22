@@ -30,6 +30,9 @@ onFlowComplete:
           commands:
             - launchApp:
                 appId: com.pokai.Codync.android.dev
+      - extendedWaitUntil:
+          visible: ${output.providers.name}
+          timeout: 60000
       - tapOn: ${output.providers.name}
       - tapOn: "Model"
       - runFlow: subflows/model-panel-shown.yaml
@@ -66,6 +69,9 @@ onFlowComplete:
           commands:
             - launchApp:
                 appId: com.pokai.Codync.android.dev
+      - extendedWaitUntil:
+          visible: ${output.providers.name}
+          timeout: 60000
       - tapOn: ${output.providers.name}
       - extendedWaitUntil:
           visible: ".*Comet · South.*"

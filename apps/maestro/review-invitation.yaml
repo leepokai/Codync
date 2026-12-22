@@ -23,6 +23,9 @@ onFlowComplete:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitation.v1": "<7b2270726f6d707473223a332c227265717565737473223a5b5d2c2272657175657374656456657273696f6e73223a5b5d7d>"
+      - extendedWaitUntil:
+          visible: ${output.bot.name}
+          timeout: 60000
       - tapOn: ${output.bot.name}
       - tapOn: "Queue a message for.*"
       - inputText: "fourth"

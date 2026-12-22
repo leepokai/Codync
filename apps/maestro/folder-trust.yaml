@@ -19,6 +19,9 @@ tags:
           appId: com.pokai.Codync.ios.dev
           arguments:
             "-reviewInvitationOff": true
+      - extendedWaitUntil:
+          visible: "Trust ios"
+          timeout: 60000
       - tapOn: "Trust ios"
 - runFlow:
     when:
@@ -26,6 +29,9 @@ tags:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+      - extendedWaitUntil:
+          visible: "Trust android"
+          timeout: 60000
       - tapOn: "Trust android"
 - extendedWaitUntil:
     visible: "Not now"

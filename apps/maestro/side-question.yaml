@@ -12,20 +12,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: side-question.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "Ask .*"
 - inputText: "/"

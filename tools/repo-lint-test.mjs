@@ -174,6 +174,14 @@ try {
     write('apps/maestro/a.yaml', waits(between, second))
     check(names().includes('maestro-short-wait') === flagged, `a ${second} ms wait after one of 30000 ms${between ? ' and more' : ''}: ${names()}`)
   }
+  // A tap on a bot the flow made, right after the app started, has only Maestro's own 17 seconds.
+  const start = '- runFlow:\n    when:\n      platform: iOS\n    commands:\n      - launchApp:\n          appId: x\n          arguments:\n            "-a": true\n'
+  const bot = '- tapOn: ${output.bot.name}\n'
+  for (const [flow, flagged] of [[start + bot, true], [`- launchApp\n- runScript: x.js\n${bot}`, true], [`- runFlow: subflows/bot-list.yaml\n${bot}`, false],
+    [`${start}- extendedWaitUntil:\n    visible: \${output.bot.name}\n    timeout: 60000\n${bot}`, false], [`${start}- runFlow:\n    file: subflows/open.yaml\n${bot}`, false], [`${start}- tapOn: "Settings"\n${bot}`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-first-tap') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',

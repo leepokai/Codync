@@ -14,20 +14,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: fallback-banner.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}, view details"
 - tapOn: "Settings"

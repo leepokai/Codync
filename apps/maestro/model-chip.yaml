@@ -13,20 +13,7 @@ onFlowComplete:
         CLEANUP: "true"
 ---
 - runScript: model-chip.js
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.ios.dev
-          arguments:
-            "-reviewInvitationOff": true
-- runFlow:
-    when:
-      platform: Android
-    commands:
-      - launchApp:
-          appId: com.pokai.Codync.android.dev
+- runFlow: subflows/bot-list.yaml
 - tapOn: ${output.bot.name}
 - tapOn: "Model"
 # The panel opens straight on the agent's models under a navigation bar (Close, the agent as the title's menu, the
@@ -80,6 +67,9 @@ onFlowComplete:
       - launchApp:
           appId: com.pokai.Codync.android.dev
           stopApp: true
+- extendedWaitUntil:
+    visible: ${output.group.name}
+    timeout: 60000
 - tapOn: ${output.group.name}
 - extendedWaitUntil:
     visible: "Ask everyone.*"

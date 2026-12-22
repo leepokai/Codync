@@ -31,6 +31,9 @@ onFlowComplete:
           appId: com.pokai.Codync.android.dev
           arguments:
             appLanguage: "zh-Hans"
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 60000
 - tapOn: ${output.bot.name}
 - tapOn: "${output.bot.name}，查看详情"
 - tapOn: "设置"

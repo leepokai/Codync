@@ -56,6 +56,11 @@ export const CHECKS = [
     message: `A Maestro \`extendedWaitUntil\` for something to show gives it at least ${MAESTRO_MIN_WAIT_MS} ms of its own: it returns as soon as it shows, and a CI phone takes several times longer than this Mac. Right after another wait its timeout is that one's plus its own time: Maestro counts both from the last action before them. A probe that may find nothing is \`optional: true\`; a shorter wait the flow needs says why on a \`wait-ok: <reason>\` comment in its block or the line above (docs/guides/test-stack.md#flaky-specs).`,
   },
   {
+    name: 'maestro-first-tap',
+    run: (src) => maestroFirstTaps(src),
+    message: 'A Maestro flow that has just started the app waits for the bot or group it made before tapping it: `runFlow: subflows/bot-list.yaml` starts the app and waits for the bot in `output.bot`, or give the tap an `extendedWaitUntil` with a timeout of 60000. The list comes once the app has reached its computer, and a tap alone looks for 17 seconds (docs/guides/test-stack.md#flaky-specs).',
+  },
+  {
     name: 'suppress-reason',
     run: (src) => suppressWithoutReason(src),
     message: 'Say why on a `//` comment on the same line or the line above the @Suppress / @SuppressLint (docs/guides/clean-code.md#lint-rules).',
@@ -364,6 +369,20 @@ const maestroShortWaits = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap(
     const shows = block.some((b) => /^\s*visible:/.test(b))
     const excused = block.some((b) => /^\s*optional:\s*true/.test(b) || b.includes('wait-ok:')) || [line, lines[i - 1] ?? ''].some((l) => l.includes('wait-ok:'))
     return own < MAESTRO_MIN_WAIT_MS && shows && !excused ? [`${file}:${i + 1}:timeout ${timeout}${own < timeout ? `, ${Math.max(own, 0)} of its own` : ''}`] : []
+  })
+})
+
+/** A tap on something the flow made (`${…}`) as the first thing after the app was started, with no wait before it. */
+const maestroFirstTaps = (src) => src.list(['apps/maestro/**/*.yaml']).flatMap((file) => {
+  let started = false
+  return src.read(file).split('\n').flatMap((line, i) => {
+    // Another subflow looks at the screen itself; a `runFlow` with its own commands, or a script, doesn't.
+    if (/^\s*(-\s+runFlow|file):\s*\S+\.yaml/.test(line)) started = false
+    const command = line.match(/^\s*-\s+(\w+)/)?.[1]
+    if (command === 'launchApp') started = true
+    if (!started || !command || ['launchApp', 'runFlow', 'runScript', 'evalScript'].includes(command)) return []
+    started = false
+    return /^\s*-\s+tapOn:.*\$\{/.test(line) ? [`${file}:${i + 1}:${line.trim()}`] : []
   })
 })
 

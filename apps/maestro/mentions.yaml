@@ -27,6 +27,9 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.group}
+    timeout: 60000
 - tapOn: ${output.group}
 - tapOn: "Ask everyone.*"
 - inputText: "@"

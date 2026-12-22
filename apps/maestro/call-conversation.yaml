@@ -25,6 +25,9 @@ onFlowComplete:
     commands:
       - launchApp:
           appId: com.pokai.Codync.android.dev
+- extendedWaitUntil:
+    visible: ${output.bot.name}
+    timeout: 60000
 - tapOn: ${output.bot.name}
 # A short call: the header (the bot, the time and the length), then everything said, read from the top.
 # A slow CI runner is still scrolling the chat to its end: a tap then lands on the call below.

@@ -45,6 +45,9 @@ onFlowComplete:
           commands:
             - launchApp:
                 appId: com.pokai.Codync.android.dev
+      - extendedWaitUntil:
+          visible: ${output.profiles.name}
+          timeout: 60000
       - tapOn: ${output.profiles.name}
       - tapOn: "${output.profiles.name}, view details"
       - tapOn: "Settings"

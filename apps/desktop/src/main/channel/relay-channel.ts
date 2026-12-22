@@ -1,3 +1,4 @@
+import type { RelaySocketDrop } from '../../shared/analytics'
 import type { CallError, RelayAbsence, RelayPresence, VersionRefusal } from '../../shared/ipc'
 import { deviceHello, FrameCodec, unb64url, type DeviceKey } from './crypto.ts'
 
@@ -30,6 +31,8 @@ export interface ChannelSetup {
   onRefused: () => void
   /** Each presence the relay sends: whether the computer is connected, or on its way. */
   onPresence: (presence: RelayPresence) => void
+  /** A socket this end gave up on: one that went silent, or one dropped because the computer woke from sleep. */
+  onDropped: (cause: RelaySocketDrop) => void
 }
 
 type Inner = { id: number; ok?: unknown; err?: { status?: number; message?: string }; ev?: unknown; end?: boolean }
@@ -52,9 +55,13 @@ interface Sub {
 }
 
 const PING = '{"t":"ping"}'
-const HEARTBEAT = 30_000
-/** Nothing heard for this long (the relay answers every ping): the socket is dead. */
-const SILENCE = 75_000
+/**
+ * The relay answers each ping itself without waking its Durable Object (`setWebSocketAutoResponse`, cloud/src/relay.ts),
+ * so pinging often costs a cloud computer nothing and finds a dead socket sooner.
+ */
+const HEARTBEAT = 15_000
+/** Nothing heard for this long (the relay answers every ping, so two missed): the socket is dead. */
+const SILENCE = 35_000
 const HANDSHAKE = 10_000
 /** Nothing has used it for this long: let go of it. */
 const IDLE = 15_000
@@ -163,6 +170,19 @@ export class RelayChannel {
     this.socket?.close(1000)
   }
 
+  /**
+   * The computer woke from sleep: the socket from before may be half-open, with nothing to say so until `SILENCE`.
+   * It goes now, what was sent on it ends (subscribers subscribe again), and what waits dials at once, past any backoff.
+   */
+  wake() {
+    if (this.refusal) return
+    this.abandon('wake')
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = null
+    this.backoff = 0
+    if (this.attended && !this.socket && (this.calls.size || this.subs.size)) this.open()
+  }
+
   /** Ends everything (signed out). */
   close() {
     this.refuse({ status: 0, message: 'Signed out.' }, false)
@@ -211,7 +231,7 @@ export class RelayChannel {
     socket.addEventListener('close', (e) => this.socket === socket && this.closed(e.code ?? 1006))
     socket.addEventListener('error', () => this.socket === socket && socket.close(BROKEN))
     this.heartbeat = setInterval(() => {
-      if (Date.now() - this.heard > SILENCE) socket.close(BROKEN)
+      if (Date.now() - this.heard > SILENCE) this.abandon('silent')
       // A socket still opening (a slow network) has nothing to ping yet; silence closes it if it never opens.
       else if (socket.readyState === WebSocket.OPEN) socket.send(PING)
     }, HEARTBEAT)
@@ -315,6 +335,16 @@ export class RelayChannel {
     this.drop(this.lost())
     this.state = 'idle'
     if (this.attended && (this.calls.size || this.subs.size)) this.again()
+  }
+
+  /** Gives up on the socket now, as if it closed: a half-open socket's close event may come late or never. */
+  private abandon(cause: RelaySocketDrop) {
+    const socket = this.socket
+    if (!socket) return
+    this.setup.onDropped(cause)
+    this.closed(BROKEN)
+    // Its own close event, if one comes, finds it already let go.
+    socket.close(BROKEN)
   }
 
   private stopTimers() {

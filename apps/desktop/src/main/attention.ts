@@ -10,6 +10,7 @@ const CHECK_MS = 30_000
 
 let attended = false
 const listeners = new Set<(attended: boolean) => void>()
+const wakeListeners = new Set<() => void>()
 
 export const isAttended = () => attended
 
@@ -17,6 +18,15 @@ export const isAttended = () => attended
 export function onAttention(cb: (attended: boolean) => void) {
   listeners.add(cb)
   return () => void listeners.delete(cb)
+}
+
+/**
+ * Calls `cb` each time the computer wakes from sleep, whether or not attention changed: a socket from before the
+ * sleep may be half-open. The returned function stops it.
+ */
+export function onWake(cb: () => void) {
+  wakeListeners.add(cb)
+  return () => void wakeListeners.delete(cb)
 }
 
 function setAttended(now: boolean) {
@@ -44,10 +54,15 @@ export function watchAttention(window: BrowserWindow) {
   for (const event of ['show', 'hide', 'minimize', 'restore'] as const) window.on(event as 'show', check)
   const events = ['lock-screen', 'unlock-screen', 'suspend', 'resume'] as const
   for (const event of events) powerMonitor.on(event as 'suspend', check)
+  const woke = () => {
+    for (const cb of wakeListeners) cb()
+  }
+  powerMonitor.on('resume', woke)
   const timer = setInterval(check, CHECK_MS)
   window.on('closed', () => {
     setAttended(false)
     clearInterval(timer)
     for (const event of events) powerMonitor.off(event as 'suspend', check)
+    powerMonitor.off('resume', woke)
   })
 }

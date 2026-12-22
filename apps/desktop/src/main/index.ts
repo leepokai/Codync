@@ -292,7 +292,7 @@ if (yieldsToInstall()) {
     registerScreenIPC()
     registerCloud(account)
     registerCloudAccess(account)
-    registerChannels(account)
+    registerChannels(account, (event) => void track(host, event))
     registerSSH(() => BrowserWindow.getAllWindows(), (event) => track(host, event))
     registerSSHConfig()
     // Calls use the microphone (realtime voice); nothing else asks for permissions.

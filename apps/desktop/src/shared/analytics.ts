@@ -78,6 +78,8 @@ export type VoiceFailure = 'none' | 'microphone' | 'connection' | 'provider'
 
 /** What came of a window whose page crashed: it loaded again, or crashed too often and stays down. */
 export type WindowRecoveryOutcome = 'reloaded' | 'gave_up'
+/** `silent`: nothing heard past the heartbeat's limit; `wake`: dropped when the computer woke from sleep, in case it was half-open. */
+export type RelaySocketDrop = 'silent' | 'wake'
 /** How the ask before Reach from anywhere turns on ended. */
 export type ReachOutcome = 'added' | 'own_relay' | 'cancelled' | 'failed'
 /** Why a computer couldn't be added to the account: the cloud couldn't be reached, it refused, or the host failed. */
@@ -214,6 +216,8 @@ export type AnalyticsEvent =
   | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
+  /** The channel to a cloud computer gave up on its relay socket (#1459). */
+  | { event: 'relay_socket_dropped'; cause: RelaySocketDrop }
   /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
   | { event: 'cloud_update_stalled' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */

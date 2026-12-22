@@ -67,7 +67,7 @@ export function DecisionCard({ entry, answering, respond, reply, sendNow }: {
           </VStack>
         ) : (
           <HStack gap={8}>
-            <VStack gap={4} className="decision-settled">
+            <VStack gap={4} grow>
               <HStack gap={6}>
                 <Icon name={status === 'answered' ? 'checkmark' : 'clock'} size={10} color="var(--secondary)" />
                 <Text as="div" size="caption" weight="medium" tone="secondary" className="decision-outcome">

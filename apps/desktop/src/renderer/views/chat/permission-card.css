@@ -144,11 +144,6 @@ button.decision-option:hover:not(:disabled),
 .decision-own:focus-within {
   background: var(--field);
 }
-/* What was picked, and under it that the agent has yet to read it. */
-.decision-settled {
-  flex: 1;
-  min-width: 0;
-}
 /* The other answers while one is on its way. */
 .decision-option.dimmed {
   opacity: 0.4;

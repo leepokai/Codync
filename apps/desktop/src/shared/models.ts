@@ -864,11 +864,15 @@ export interface Entry {
   updatedAt: number
 }
 
+/** A message of the user's waiting behind the bot's work: the computer hasn't given it to the agent yet. */
+export function isQueued(e: Entry): boolean {
+  return e.kind === 'user' && e.data.status === 'queued'
+}
+
 /** Whether the views list `e`: not a message taken back (`unqueue`), nor an option pressed on a choice card that the
  *  agent hasn't read yet, which only its card shows (`answerWaits`). */
 export function isShown(e: Entry): boolean {
-  const waitsOnCard = e.kind === 'user' && e.data.status === 'queued' && e.data.from === 'decision'
-  return !e.data.removed && !waitsOnCard
+  return !e.data.removed && !(isQueued(e) && e.data.from === 'decision')
 }
 
 const shownOf = new WeakMap<Entry[], Entry[]>()

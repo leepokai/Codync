@@ -103,3 +103,22 @@ func markdownStrongPreservesCodeEscapesAndUnrelatedSyntax(source: String) throws
     #expect(links.map(\.0) == ["web", "mail"])
     #expect(text.runs.filter { $0.underlineStyle != nil }.map { String(text[$0.range].characters) } == ["web", "mail"])
 }
+
+/// Android's commonmark-java: a link reference definition counts only with balanced parentheses in its destination.
+@MainActor @Test(arguments: [
+    ("[a]: https://x.dev/p()\n[a]", "a", ["https://x.dev/p()"]),
+    ("[a]: https://x.dev/p(\n[a]", "[a]: https://x.dev/p(\n[a]", []),
+    ("[a]: https://x.dev/p)\n[a]", "[a]: https://x.dev/p)\n[a]", []),
+    ("[a]: https://x.dev/p\\(\n[a]", "a", ["https://x.dev/p("]),
+    ("[a]: <https://x.dev/p(>\n[a]", "a", ["https://x.dev/p("]),
+    ("[a]: https://x.dev/p(\n[b]: https://x.dev/q\n[b]", "[a]: https://x.dev/p(\n[b]: https://x.dev/q\n[b]", []),
+    ("[b]: https://x.dev/q\n[a]: https://x.dev/p(\n[b]", "[a]: https://x.dev/p(\nb", ["https://x.dev/q"]),
+])
+func linkReferencesNeedBalancedParentheses(example: (String, String, [String])) {
+    let text = MarkdownText.inline(example.0)
+    #expect(String(text.characters) == example.1)
+    // A bare URL left as text is still autolinked; only labels count here.
+    let labelled = text.runs.compactMap { run in run.link.map { (String(text[run.range].characters), $0.absoluteString) } }
+        .filter { $0.0 != $0.1 }.map(\.1)
+    #expect(labelled == example.2)
+}

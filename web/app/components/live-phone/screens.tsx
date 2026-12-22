@@ -251,7 +251,7 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
         {p.title}
       </span>
       <span className="flex items-center gap-[6px] text-[12px]" style={{ color: palette.tertiary }}>
-        <Desktop size={14} weight="fill" /> Runs on MacBook-Pro-3 · trailmix
+        <Desktop size={14} weight="fill" /> Runs on MacBook Pro · trailmix
       </span>
       <button
         type="button"

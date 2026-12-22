@@ -45,6 +45,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
 - 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
+- 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
@@ -83,6 +84,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 - Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
 - Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
+- A cloud computer that hasn't finished updating after 10 minutes no longer shows as updating forever: the app says it didn't update and where to report it.
 
 ## 2.64.3
 ### zh-Hant

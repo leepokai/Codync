@@ -83,6 +83,7 @@ export class BotSync extends BotMirror {
     this.retireDrafts()
     this.stopTransport()
     if (this.saveTimer) clearTimeout(this.saveTimer)
+    this.cloudUpdateWait.stop()
     this.onRosterChanged = null
     this.onAlert = null
     this.onComputerChanged = null

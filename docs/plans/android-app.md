@@ -86,6 +86,10 @@ device acceptance, and the account flows on main (they were walked on dev; main 
   empties its chats and the catch-up fills them, where the iPhone refetches underneath what it shows: doing the
   same means marking the rows the computer sent again across restarts, left out while a schema change stays rare
   (`MirrorDatabase.setStamp`, [compatibility](../reference/compatibility.md)).
+- **A cloud update that never lands**: the iPhone's 10-minute wait starts over when the app goes to the background;
+  Android's runs on there (`cloudUpdateWaitRuns` in `AppStoreHostUpdate.kt`), so an update that landed meanwhile can
+  still be reported as stalled, and its card shown until the computer answers again
+  ([compatibility](../reference/compatibility.md#what-each-client-does)).
 - **Shortcuts actions** (Open Live Mode, Send Text to Bot) are Apple App Intents; Android's counterparts are
   **Talk to Codync** in the app icon's shortcuts (the lead, by Settings → Shortcuts → Lead to call); sharing from
   another app is the same on both ([iOS Shortcuts](../features/ios-shortcuts.md), [share to a bot](../features/share-to-bot.md), `LiveShortcut.kt`).

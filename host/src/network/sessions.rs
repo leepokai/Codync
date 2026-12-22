@@ -600,6 +600,17 @@ fn default_address(caller: &Caller) -> String {
     crate::network::handle(&format!("{folder}-{agent}"))
 }
 
+/// Each session's address, by its key; an error when the store can't say.
+pub(super) fn addresses(store: &Store) -> Result<HashMap<String, String>> {
+    #[derive(Deserialize)]
+    struct Named {
+        address: String,
+    }
+    let Some(saved) = store.kv_read(KV_SESSIONS)? else { return Ok(HashMap::new()) };
+    let all: HashMap<String, Named> = serde_json::from_str(&saved).context("couldn't understand the sessions")?;
+    Ok(all.into_iter().map(|(key, session)| (key, session.address)).collect())
+}
+
 fn load(store: &Store) -> BTreeMap<String, Session> {
     store.kv_get(KV_SESSIONS).and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
 }

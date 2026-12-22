@@ -33,7 +33,7 @@ pub enum Await {
     User,
     /// Its `ask_chat` question, while its call waits for the bot's answer.
     Chat,
-    /// Another bot's answer to a routine run's `message_bot` (`thread_reply`).
+    /// Another bot's answer to a routine run's `send_message` (`thread_reply`).
     Bot,
     /// Its turn waits to go out again: a usage limit's reset, the network.
     Resend,

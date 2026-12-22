@@ -31,6 +31,12 @@ pub fn numbered(base: &str, taken: usize, free: impl Fn(&str) -> bool) -> String
         .expect("a number is free")
 }
 
+/// The address name of the bot `id` called `name`: its name's, or the first numbered one no other bot or session was
+/// ever given (`given`: every name handed out so far, and to whom).
+pub fn name_of(id: &str, name: &str, given: &HashMap<String, String>) -> String {
+    numbered(&handle(name), given.len(), |h| given.get(h).is_none_or(|holder| holder == id))
+}
+
 /// Address names both ways, for the bots this computer offers.
 #[derive(Default)]
 pub struct Handles {
@@ -39,12 +45,12 @@ pub struct Handles {
 }
 
 impl Handles {
-    /// Names for `(bot id, bot name)`: its name's, or the first numbered one no other bot was ever
-    /// given. `given` (name → bot) holds every name handed out so far and takes the new ones.
+    /// Names for `(bot id, bot name)` ([`name_of`]). `given` (name → bot) holds every name handed out so far and
+    /// takes the new ones.
     pub fn of(bots: impl IntoIterator<Item = (String, String)>, given: &mut HashMap<String, String>) -> Self {
         let mut handles = Self::default();
         for (id, name) in bots {
-            let free = numbered(&handle(&name), given.len(), |h| given.get(h).is_none_or(|bot| *bot == id));
+            let free = name_of(&id, &name, given);
             given.insert(free.clone(), id.clone());
             handles.to_bot.insert(free.clone(), id.clone());
             handles.to_handle.insert(id, free);

@@ -181,7 +181,7 @@ The design these refer to is [sandbox for outside sources](external-sandbox.md).
 - **D22. Not isolated's disclosure**: how concrete, a second confirmation, a lasting "Not isolated" mark, lowering
   outside levels while chosen? **Concrete examples, a second confirmation, the lasting mark; no automatic lowering**
   (waits for the owner).
-- **D23. Which sources**: app threads only, or also `message_bot` conversations, other computers and cloud
+- **D23. Which sources**: app threads only, or also `send_message` conversations, other computers and cloud
   assistants? **All outside sources; this computer stays out by default.**
 - **D24. What the MCP API returns**: a boolean, or full / partial / off / unsupported with a reason? Paths? The tools
   it may use? Checkable before a call? In the tool descriptions? A warning when off? **The state with a reason, the

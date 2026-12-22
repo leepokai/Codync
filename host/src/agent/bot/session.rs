@@ -190,8 +190,8 @@ impl Actor {
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
-        // is its own chat's: both (there `message_bot` is refused in a room, `work::acting_as`); a thread's side
-        // session the thread's.
+        // is its own chat's: both (there `send_message` to a bot is refused in a room, `work::acting_as`); a thread's
+        // side session the thread's.
         let bots_own = !cfg.is_thread() || !source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.

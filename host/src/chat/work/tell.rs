@@ -100,7 +100,7 @@ pub(super) fn tell_closing(
         if passed == Passed::Told && ended == Ended::Reopen && task.id == words_id && !task.status.ended() {
             anyhow::bail!("task is already active");
         }
-        // A fresh delegation expects a report, unlike a reply to ask_chat or message_bot.
+        // A fresh delegation expects a report, unlike a reply to send_message.
         if ended == Ended::Reopen && passed == Passed::Told {
             task.reply_to = tasks::ReplyTo::Source;
         }
@@ -270,12 +270,12 @@ pub(super) fn named(args: &Value) -> Result<&str> {
 }
 
 /// What the host posts to a thread for its bot, as its transcript marks it: `from: host` and `relay`; `botReply` for
-/// another bot's answer to a routine run's `message_bot` (`super::thread_reply`).
+/// another bot's answer to a routine run's `send_message` (`super::thread_reply`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Passed {
     /// Words passed on (`tell_thread`), which the task keeps.
     Told,
-    /// Another bot's answer to the thread's `message_bot` request (`super::thread_reply`), never kept. `here`: one of
+    /// Another bot's answer to the thread's `send_message` request (`super::thread_reply`), never kept. `here`: one of
     /// this computer's own bots answered, so its own access row holds the turn that reads it (`level::from_own`).
     Replied { here: bool },
 }

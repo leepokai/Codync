@@ -560,7 +560,7 @@ pub(super) fn session_replied(hub: &Hub, session: &Session, reply_to: &str, to: 
         }
         Answer::WrongBot(asker) => {
             let handle = hub.network.handle_of(&asker).unwrap_or(asker);
-            anyhow::bail!("letter {reply_to} came from {handle}: answer it with botId {handle}");
+            anyhow::bail!("letter {reply_to} came from {handle}: answer it with to \"bot:{handle}\"");
         }
         Answer::Unknown => return Ok(false),
     };
@@ -824,7 +824,7 @@ fn replied(
         hold: super::Hold::message(access),
         entry: Some(entry.clone()),
         elsewhere: true,
-        via: super::Via::MessageBot,
+        via: super::Via::ToBot,
     };
     let asker = super::conversation::asker(hub, &entry);
     super::send_reply(hub, &sender, origin.as_deref(), asker.as_ref(), reply);

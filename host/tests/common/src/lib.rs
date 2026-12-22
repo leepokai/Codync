@@ -80,7 +80,11 @@ pub async fn serve_on(home: &Path, env: &[(&str, &std::ffi::OsStr)], port: Optio
                 Ok(()) => return (child, base),
                 Err(e) => last = e,
             }
-            assert!(Instant::now() < deadline, "{}", not_started(&log, &last));
+            if Instant::now() >= deadline {
+                // Nobody else holds it yet: left running, it outlives the test.
+                stop(&mut child);
+                panic!("{}", not_started(&log, &last));
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         assert!(Instant::now() < deadline, "{}", not_started(&log, &last));

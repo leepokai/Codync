@@ -79,17 +79,30 @@ def write(path, data):
     part.replace(path)
 
 
+def running(process):
+    """Whether the command or anything left in its process group still runs."""
+    if process.poll() is None:
+        return True
+    try:
+        os.killpg(process.pid, 0)
+    except (ProcessLookupError, PermissionError):  # macOS answers PermissionError when only zombies are left
+        return False
+    return True
+
+
 def stop(process):
-    """Ends the command and everything in its process group."""
-    for sig, grace in ((signal.SIGTERM, GRACE), (signal.SIGKILL, None)):
+    """Ends the command and everything in its process group: what is left GRACE seconds after being asked is killed."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
         try:
             os.killpg(process.pid, sig)
         except (ProcessLookupError, PermissionError):
             pass
-        try:
-            return process.wait(grace)
-        except subprocess.TimeoutExpired:
-            continue
+        deadline = time.monotonic() + GRACE
+        while running(process) and time.monotonic() < deadline:
+            time.sleep(0.1)
+        if not running(process):
+            break
+    return process.wait()
 
 
 def supervise(folder):

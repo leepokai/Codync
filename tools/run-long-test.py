@@ -87,6 +87,17 @@ code, out, _ = call("--budget", "0", "--", "sleep 300")
 assert code == 2, out
 code, out, _ = call("--stop", folder(out))
 assert code == 1 and out.startswith("RUN stopped "), out
+# A child that ignores SIGTERM outlives the command's own end, not the stop.
+stubborn = pathlib.Path(TMP.name, "stubborn")
+child_code = f"trap '' TERM; echo $$ > {stubborn}; while :; do sleep 1; done"
+code, out, _ = call("--budget", "0", "--", f"bash -c {shlex.quote(child_code)} & wait")
+assert code == 2, out
+pid = pid_in(stubborn)
+code, out, _ = call("--stop", folder(out))
+left = alive(pid)
+if left:
+    os.kill(pid, signal.SIGKILL)
+assert code == 1 and out.startswith("RUN stopped ") and not left, f"still running after the stop: {out}"
 
 # The agent that started it is gone: nobody will read the result, so the command ends as a foreground one would.
 mine = pathlib.Path(TMP.name, "orphan")

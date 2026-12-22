@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach } from './sandbox.ts'
+import { api, attach, keepPrefs } from './sandbox.ts'
 
 // #779: a bot names a report it wrote as an ordinary Markdown link to its absolute path. Nothing on the computer opens
 // from a chat (files reach it through send_file), so the label shows as plain text rather than a link that does nothing.
@@ -32,6 +32,8 @@ test('a Markdown link to a file on the computer reads as plain text', async () =
 // in a Browser tab beside the chat (through `previewAddress`, as a typed address) or in the system browser.
 test('a bare web address in a reply is a link that opens beside the chat', async () => {
   const { browser, page } = await attach()
+  // Open in Codync adds a Browser tab to the panel's layout, which the sandbox keeps for the specs after this one.
+  const restore = await keepPrefs(page, ['panelLayout'])
   const name = `Bare link ${Date.now()}`
   let botId: string | undefined
   try {
@@ -57,6 +59,7 @@ test('a bare web address in a reply is a link that opens beside the chat', async
     await expect(page.locator('.browser-address')).toHaveValue(address)
     await expect(page.locator('.browser-frame')).toHaveAttribute('src', address)
   } finally {
+    await restore()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }

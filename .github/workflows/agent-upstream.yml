@@ -7,7 +7,7 @@
 # Claude routine. Pull requests that change the check or the host's agent code run every agent, and so does each push to
 # a release branch: that run is the release gate's agent check (tools/pr-gate.py RELEASE_CHECKS), so no release runs it
 # on a computer that lacks some agents' CLIs (docs/guides/development.md#github-releases). Cursor, which no mock can
-# stand in for, runs one real turn on its cheapest model in a job of its own (`cursor`), the only one given its key.
+# stand in for, runs one real turn on a model its plan includes in a job of its own (`cursor`), the only one given its key.
 name: agent-upstream
 
 on:
@@ -146,7 +146,7 @@ jobs:
         run: cargo test -p codync-agent --lib -- --ignored --nocapture real_registry_builds_start_from_their_install
 
   # Cursor's one real turn (accepted.json `real`): aimock can't stand in for Cursor's own RPC, so it calls the model on the
-  # account behind CURSOR_API_KEY, pinned to the cheapest model. Only this job has the agent-upstream environment, and
+  # account behind CURSOR_API_KEY, pinned to one its plan includes. Only this job has the agent-upstream environment, and
   # only its last step sees the key, so none of the other agents' CLIs (check, above) ever runs beside it.
   cursor:
     needs: final

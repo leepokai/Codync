@@ -89,8 +89,22 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
 fun List<Entry>.joinedBy(entry: Entry): Boolean =
     !entry.conversationId.isNullOrEmpty() && firstOrNull()?.conversationId == entry.conversationId && lastOrNull()?.conclusion == null
 
-/** The conversation this notice leads to, null for any other entry: a message of it, or what it settled on. */
+/** The side of this conversation the capsule of [entries] names, whose mark it shows; null for one that isn't on this
+ *  computer. [owner]: the bot whose chat or thread it is in. A thread that isn't a side itself is there through its bot:
+ *  what it asked in that bot's conversation the bot answered, and what the bot wrote for it went to the other side. */
+fun Bot.otherSide(entries: List<Entry>, owner: String): String? {
+    val lane = entries.firstOrNull()?.botId ?: owner
+    val side = if (lane in members) lane else owner
+    val answered = side != lane && conversation?.peer == null &&
+        entries.mapNotNull { it.conversationLink }.any { it.incoming || it.lead == ConversationLead.Asked }
+    return if (answered) owner else members.firstOrNull { it != side }
+}
+
+/** The message in the conversation this entry is about, where its capsule opens it. */
 val Entry.conversationAnchor: String? get() = data.word("conversationAnchor")
+
+/** The conversation this entry leads to: a message of it, or what it settled on; null for one that isn't a notice or words
+ *  the host put in a thread. */
 val Entry.conversationId: String? get() = conversationLink?.id ?: conclusion?.conversation
 
 private fun JsonObject.word(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull

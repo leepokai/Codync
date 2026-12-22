@@ -76,3 +76,25 @@ private func talk(waiting: Int = 0) throws -> Bot {
     relay.botId = "t"
     #expect(ConversationCapsule([relay], conversation: conversation).name == "Tests")
 }
+
+@Test func capsuleShowsTheMarkOfTheSideItNames() throws {
+    // In thread `t` of Egan, unless `lane` says otherwise.
+    func side(_ members: String, _ more: String, lane: String = "t", peer: String = "null") throws -> String? {
+        var row = try link("completed", more)
+        row.botId = lane
+        let json = #"{"id":"c1","kind":"group","members":\#(members),"conversation":{"threads":[],"peer":\#(peer)}}"#
+        return try ConversationCapsule.otherSide([row], in: JSONDecoder().decode(Bot.self, from: Data(json.utf8)), owner: "egan")
+    }
+    let asked = #","lead":"asked""#
+    let answer = #","incoming":true"#
+    #expect(try side(#"["egan","owen"]"#, "", lane: "egan") == "owen", "the bot's own chat")
+    #expect(try side(#"["egan","t"]"#, asked) == "egan", "its own bot's chat")
+    #expect(try side(#"["t","u"]"#, answer) == "u", "another thread")
+    #expect(try side(#"["owen","t"]"#, "") == "owen", "another bot")
+    // Not a side itself: the conversation its task came from, where its own bot answers.
+    #expect(try side(#"["owen","egan"]"#, asked) == "egan")
+    #expect(try side(#"["owen","egan"]"#, answer) == "egan")
+    #expect(try side(#"["egan","owen"]"#, "") == "owen", "what its bot wrote for it")
+    #expect(try side(#"["owen"]"#, answer, peer: #"{"id":"app:cursor","name":"Cursor"}"#) == "owen", "an outside app's thread")
+    #expect(try side(#"["egan"]"#, answer, peer: #"{"id":"owen@desk","name":"Owen"}"#) == nil, "a bot on another computer")
+}

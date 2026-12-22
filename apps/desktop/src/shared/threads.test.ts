@@ -61,7 +61,7 @@ test('a quote says whose words it is, and that its turn was lowered only when th
   assert.deepEqual(line({ mcp: { label: 'Cursor', client: 'c' }, held: 'auto' }), ['From Cursor', 'Held to Auto for this turn'])
   assert.deepEqual(line({ from: 'host', fromThread: from }), ['From thread Release note'])
   assert.deepEqual(line({ from: 'host', relay: true }), ['From the chat'])
-  assert.deepEqual(line({ from: 'host', botReply: true }), ['From another bot'])
+  assert.deepEqual(line({ from: 'host', botReply: true }), ['From another bot or thread'])
   assert.deepEqual(line({ from: 'host' }), [], "the host's own words, a new brief, name nobody")
   // A level this app doesn't know says nothing; the message's own level alone is no lowering.
   assert.deepEqual(line({ mcp: { label: 'Cursor', client: 'c' }, held: 'sometimes' }), ['From Cursor'])

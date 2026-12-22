@@ -1,11 +1,11 @@
 import CodyncKit
 import SwiftUI
 
-/// A conversation in a chat or a thread that is one of its sides: who it is with, the level held there and how it
-/// stands, never what was said. A tap opens it. What it settled on goes under it.
+/// A conversation in a chat or a thread of the bot `owner`: who it is with, the level held there and how it stands,
+/// never what was said. A tap opens it. What it settled on goes under it.
 struct ConversationCapsuleRow: View {
-    let botId: String
-    /// A run of notices that lead to one conversation, oldest first; never empty.
+    let owner: String
+    /// A run of messages that lead to one conversation, oldest first; never empty.
     let entries: [Entry]
     var open: ((String) -> Void)?
     @Environment(BotStore.self) private var model
@@ -40,7 +40,9 @@ struct ConversationCapsuleRow: View {
         let quiet = capsule.failed ? Palette.danger : Palette.secondary
         return HStack(spacing: 6) {
             if capsule.failed { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.danger) }
-            if let other = conversation?.members.first(where: { $0 != botId }) { ConversationSide(id: other, conversation: conversation) }
+            if let conversation, let other = ConversationCapsule.otherSide(entries, in: conversation, owner: owner) {
+                ConversationSide(id: other, conversation: conversation)
+            }
             Text(L10n.fill(L10n.tr(capsule.lead), ["count": String(capsule.count)])).foregroundStyle(quiet)
             Text(capsule.name).fontWeight(.semibold).foregroundStyle(capsule.failed ? Palette.danger : Palette.text)
             if let place = capsule.place { Text(L10n.fill(L10n.tr("on {computer}"), ["computer": place])) }

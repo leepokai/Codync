@@ -225,6 +225,24 @@ fn outcome_name(outcome: TurnOutcome, error: Option<&str>) -> &'static str {
     }
 }
 
+/// When the host ended the calls of a subagent that its agent never ends itself (Devin).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepsClosed {
+    /// As the agent said their subagent ended.
+    WithSubagent,
+    /// As they came, after that.
+    Late,
+    /// Only with the turn, their subagent's end never heard: their spinners ran until then, the bug (#867).
+    WithTurn,
+}
+
+/// `subagent_steps_closed`: how many calls of a subagent the host ended because its agent left them open, and when.
+/// Never what they are.
+pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: usize) {
+    capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
+}
+
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
 /// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart. What the turn was doing then: `tool`, the kind
 /// of a tool call still running (`execute`, `other`, ...); `streaming`, `text` or `thought` when it was writing one;
@@ -463,6 +481,9 @@ pub enum Retired {
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,
+    /// Kept running since an earlier turn, the agent refused a new session with an internal error of no category (its
+    /// files gone from under it): it starts again once, where before 2.65.0 every message failed until it stopped.
+    SessionRefused,
     /// A sandboxed plan thread's turn ended where its settings can only be put back afterwards (Landlock): the next turn
     /// starts a new process, whose sandbox takes them as they are then.
     SandboxTurnEnded,
@@ -518,6 +539,27 @@ pub enum IdleHold {
 /// `agent_idle_held`: a bot's idle `agent` kept running, with its sessions, for what it runs detached.
 pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
+}
+
+/// Why a bot's session started without one of its projects (`project_folder_withheld`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectWithheld {
+    /// The agent takes no folders besides its own (`additionalDirectories`): one that holds to its workspace refuses
+    /// the project's files, the bug of #803.
+    Unsupported,
+    /// A project isn't a folder on this computer (moved or deleted).
+    Missing,
+}
+
+/// `project_folder_withheld`: a bot's `agent` session started without one of the bot's projects, and why.
+pub fn project_folder_withheld(hub: &Hub, agent: &str, reason: ProjectWithheld) {
+    capture(hub, Event::ProjectFolderWithheld, obj(json!({"agent": agent, "reason": reason})));
+}
+
+/// `parting_pass_cut`: a bot's reply on `agent` ended in a pass after saying something, which was cut from it.
+pub fn parting_pass_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::PartingPassCut, obj(json!({"agent": agent})));
 }
 
 /// How a session that may begin as a fork of another began: a fork, or new and why.
@@ -947,6 +989,21 @@ pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
 mod tests {
     use super::*;
     use codync_mem::cache_ttl::{CacheTtl, Source};
+
+    /// #803's failure event names the agent and why, never the project's path.
+    #[test]
+    fn a_withheld_project_names_the_agent_and_why_not_the_folder() {
+        let sent = crate::analytics::tests::queued(|hub| {
+            project_folder_withheld(hub, "antigravity", ProjectWithheld::Unsupported);
+            project_folder_withheld(hub, "claude", ProjectWithheld::Missing);
+        });
+        let props: Vec<_> = sent
+            .iter()
+            .filter(|e| e["event"] == "project_folder_withheld")
+            .map(|e| (e["properties"]["agent"].clone(), e["properties"]["reason"].clone()))
+            .collect();
+        assert_eq!(props, [(json!("antigravity"), json!("unsupported")), (json!("claude"), json!("missing"))]);
+    }
 
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {

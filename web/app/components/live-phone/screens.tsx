@@ -251,7 +251,7 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
         {p.title}
       </span>
       <span className="flex items-center gap-[6px] text-[12px]" style={{ color: palette.tertiary }}>
-        <Desktop size={14} weight="fill" /> Runs on MacBook-Pro-3 · trailmix
+        <Desktop size={14} weight="fill" /> Runs on MacBook Pro · trailmix
       </span>
       <button
         type="button"
@@ -367,7 +367,7 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
               {author.name}
             </span>
           )}
-          <p className="py-[10px] text-[17px] leading-[22px]" style={{ color: palette.text }}>
+          <p className="rounded-[22px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
             <Inline text={entry.text} />
           </p>
         </div>

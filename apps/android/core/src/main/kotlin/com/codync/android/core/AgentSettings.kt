@@ -52,8 +52,8 @@ import kotlinx.serialization.Serializable
             choices.add(if (available.any { it.group != null }) 1 else choices.size, ModelChoice(selected, selected))
         return choices
     }
-    /** What a chip calls the model [id]: by its name where several providers list theirs, else by its id. */
-    fun chipName(id: String): String = models.firstOrNull { it.id == id }?.group?.label ?: id
+    /** What a chip calls the model [id]: its name (a provider's model by its label), as the desktop's chip; an unlisted one by its id. */
+    fun chipName(id: String): String = models.firstOrNull { it.id == id }?.label ?: id
     fun normalize(selected: String?): String? = selected?.takeIf { it.isNotBlank() && it != agentDefault?.id }
 }
 /** A row of a model picker: [name] as its row says it, under the heading of its [provider] (null: none), and [label] as the
@@ -77,6 +77,19 @@ fun AgentModels?.selected(model: String?): AgentModel? =
 /** The settings shown for [model]: none on Default unless the agent gives its default model settings. */
 fun AgentModels?.settings(model: String?): List<ModelOption> =
     if (listValue(model).isNotEmpty() || this?.defaultModelOptions == true) selected(model)?.options.orEmpty() else emptyList()
+
+/** The effort level [model] runs at with [options], by its name, as the panel's slider rests (iOS `effortName`): null where
+ *  its settings have no effort. */
+fun AgentModels?.effortName(model: String?, options: Map<String, String>): String? =
+    settings(model).firstOrNull { it.isReasoning }?.let { it.values.getOrNull(it.restingLevel(options[it.id]))?.name }
+
+/** What a model chip says for [model] (the desktop's chip): the model's name ([default] for the agent's own), then the
+ *  effort level it runs at; null for the agent's own with no effort shown. Before the list comes, the model's id. */
+fun AgentModels?.chipText(model: ThreadSetup.Model, default: String): String? {
+    val name = model.id?.let { this?.chipName(it) ?: it }
+    val effort = effortName(model.id, model.options) ?: return name
+    return listOf(name ?: default, effort).joinToString(" · ")
+}
 
 /** Whether Standard / Fast shows for [backend]: the agent offers it, it is [on], or [bot]'s sessions on that agent do. */
 fun AgentModels?.showsFast(backend: String, on: Boolean, bot: Bot?): Boolean =

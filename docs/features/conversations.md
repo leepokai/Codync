@@ -392,6 +392,9 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
+A click or tap on a capsule, and on the thread named in the conversation it opens, opens over or beside where the user is:
+on the desktop as tabs of the panel ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
+
 Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
 time and sender, including a thread's source where available. The last message of each settled exchange anchors
 the local sides' **Conclusion** cards. Each names its destination and shows the level at settlement.
@@ -494,6 +497,10 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 - **One check for the rounds**, on the receiving bot (`team::limit::rounds`).
 - **A thread's question is a message of the conversation** (`ask_chat::say`), at the level its turn carried. A task
   started in two bots' conversation asks there, and the message names the thread (`data.fromThread`).
+- **A thread's messages carry its title whatever became of its task** (`thread_reply::sign`): no client lists a thread, so
+  one that isn't named reads "A deleted bot". A report is written once its task has ended, and a message an earlier host
+  saved without the name gets it as it is read (`timeline::wire`), its task in the box or archived. Only a removed thread
+  has none.
 
 ## Decided (2026-12-18)
 

@@ -101,10 +101,6 @@
 .panel-tab[data-held] {
   opacity: 0.55;
 }
-/* A thread in a tab: the tabs above are its band, so its top neither moves the window nor blocks a click. */
-.panel-pane .thread-chat .top-chrome {
-  -webkit-app-region: no-drag;
-}
 .panel-tab-close {
   flex: none;
   display: flex;
@@ -126,14 +122,7 @@
   display: flex;
   flex-direction: column;
   padding-bottom: 24px;
-}
-/* Its bottom edge sits at the pane's edge: a sticky edge stops short of the padding, which would leave a clear strip
-   under the fade. */
-.details-panel .details-scroll::after {
-  bottom: -24px;
-}
-.details-panel .details-scroll.flush::after {
-  bottom: 0;
+  --edge-end: 24px;
 }
 /* In a pane the view takes what the tabs leave; a web page fills it to the edges. */
 .panel-pane > .details-scroll {
@@ -143,6 +132,7 @@
 }
 .panel-pane > .details-scroll.flush {
   padding-bottom: 0;
+  --edge-end: 0px;
   overflow: hidden;
 }
 .panel-pane > .details-scroll:focus {

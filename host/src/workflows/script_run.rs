@@ -233,7 +233,7 @@ fn interpret_local(script: &str, payload: String, calls: HashMap<i64, Call>) -> 
             .register_global_property(js_string!("args"), args, Attribute::all())
             .map_err(|e| anyhow::anyhow!("{e}"))?;
         let value = context.eval(Source::from_bytes(script.as_bytes())).map_err(|e| message_of(&e))?;
-        let () = context.run_jobs();
+        context.run_jobs().map_err(|e| message_of(&e))?;
         if let Some(object) = value.as_object()
             && let Ok(promise) = JsPromise::from_object(object.clone())
         {
@@ -551,7 +551,7 @@ fn js_parallel(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
             break;
         };
         called.push(func.call(&JsValue::undefined(), &[], context)?);
-        let () = context.run_jobs();
+        context.run_jobs()?;
     }
     drop(defer);
     let mut values = Vec::new();
@@ -600,7 +600,7 @@ fn js_pipeline(_this: &JsValue, args: &[JsValue], context: &mut Context) -> JsRe
         let defer = DeferFatal::start();
         for (index, value) in current.iter().enumerate() {
             called.push(func.call(&JsValue::undefined(), &[value.clone(), JsValue::from(index)], context)?);
-            let () = context.run_jobs();
+            context.run_jobs()?;
         }
         drop(defer);
         let mut next = Vec::new();
@@ -976,7 +976,7 @@ fn bounded_json(value: &JsValue, context: &mut Context) -> Option<Value> {
     let function = global.get(js_string!("__codync_json"), context).ok()?;
     let function = function.as_object()?;
     let walked = function.call(&JsValue::undefined(), &[value.clone(), JsValue::from(0)], context).ok()?;
-    walked.to_json(context).ok()
+    walked.to_json(context).ok().flatten()
 }
 
 fn rewrite(src: &str) -> String {
@@ -1017,7 +1017,7 @@ fn strip_export(src: &str, from: &str, to: &str) -> String {
 }
 
 fn arg_string(args: &[JsValue], index: usize) -> String {
-    args.get(index).and_then(JsValue::as_string).map(boa_engine::JsString::to_std_string_lossy).unwrap_or_default()
+    args.get(index).and_then(JsValue::as_string).map(|s| s.to_std_string_lossy()).unwrap_or_default()
 }
 
 fn object_string(value: Option<&JsValue>, key: &str, context: &mut Context) -> String {
@@ -1025,7 +1025,7 @@ fn object_string(value: Option<&JsValue>, key: &str, context: &mut Context) -> S
     object
         .get(js_string!(key), context)
         .ok()
-        .and_then(|v| v.as_string().map(boa_engine::JsString::to_std_string_lossy))
+        .and_then(|v| v.as_string().map(|s| s.to_std_string_lossy()))
         .unwrap_or_default()
 }
 

@@ -157,8 +157,8 @@ computer and team locks). A successful run alerts with its
 reply through normal encrypted push delivery; a failed or interrupted one leaves a
 "Routine could not finish" notice. Returning `(pass)` or no text completes silently, and so does a reply whose
 last non-blank line is `(pass)` or ends a sentence with it, as in "Doesn't qualify. (pass)" or "不符合條件。(pass)"
-(`chat::group::ends_in_pass`, routine turns only); the text before it stays in the run's steps. A status line such
-as "- lint (pass)" is still a report and is posted.
+(`chat::group::ends_in_pass`, routine turns only; any other reply loses just the token); the text before it stays in
+the run's steps. A status line such as "- lint (pass)" is still a report and is posted.
 Replying to a run's result goes to the bot's main session, with the result quoted. A test run can run a paused routine. Pausing or
 deleting cancels pending runs; work already running can finish. Deleting a bot
 cancels its pending work. Missed intervals coalesce rather than replaying a backlog.

@@ -10,21 +10,6 @@
   padding-bottom: 14px;
   scroll-timeline: --roster block;
 }
-/* The list's top edge (`.scroll-edge`): one box from the window's top to 42px below the header (54px tall, as .roster's
-   padding), so nothing changes where the header ends. It sits beside the header, not in it, so it isn't a window drag
-   area over the list's first row; it comes in as the roster scrolls under the header and at rest stays off the first row. */
-.sidebar-edge {
-  position: absolute;
-  z-index: 2;
-  inset: 0 0 auto;
-  height: 96px;
-  --edge-fill: var(--surface);
-  --edge-solid: 38px;
-  opacity: 0;
-  animation: edge-shown linear both;
-  animation-timeline: --roster;
-  animation-range: 0 24px;
-}
 .sidebar-header .sidebar-header-action {
   border-radius: 50% !important;
   border: 1px solid var(--chrome-stroke);

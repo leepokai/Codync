@@ -73,15 +73,16 @@ export class FakeHost {
       if (!bot) continue
       const startedAt = now - t.at * 60_000
       const [task] = normalizeWork([{
-        id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: startedAt + t.ran * 60_000,
+        id: `task-${t.id}`, title: t.title, status: t.status, thread: t.id, createdAt: startedAt, startedAt, endedAt: t.ran ? startedAt + t.ran * 60_000 : null,
         result: t.result ?? '', talk: t.origin === 'user' || Boolean(t.routine), source: t.routine ? { kind: 'routine', id: t.routine } : null, origin: t.origin, dot: t.dot ?? null,
         ...(t.plan ? { kind: 'plan', hold: 'sandbox', seat: false, planDoc: { version: 1, title: t.plan.title, savedAt: startedAt + 60_000 }, ...(t.status === 'done' ? { planOpen: true } : {}) } : {}),
+        ...t.row,
       }])
       if (task) bot.work = [...bot.work, task]
       if (t.plan) this.plans.set(`task-${t.id}`, { ...t.plan, savedAt: startedAt + 60_000 })
       t.said.forEach((line, at) => {
         const time = startedAt + at * 60_000
-        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: line.kind === 'notice' ? { style: 'info', text: '', conversation: line.conversation } : { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 && !t.plan ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
+        this.threadEntries.push({ id: `${t.id}-${at}`, botId: t.id, kind: line.kind, data: line.kind === 'notice' ? { style: 'info', text: line.text, conversation: line.conversation } : { text: line.text, ...(line.kind === 'agent' ? { final: true } : { from: at === 0 && !t.plan ? 'host' : undefined }) }, seq: ++this.seq, rev: ++this.rev, turn: 1, createdAt: time, updatedAt: time })
       })
     }
   }
@@ -235,10 +236,11 @@ export class FakeHost {
         return {
           hostId: this.hostId, computerId: this.computer.id, signKey: '', boxKey: '', cloud: null, name: this.computer.name,
           version: this.version, minApp: this.version, os: 'macos', device: this.computer.device, home: '/Users/demo', projects: true, threadPlace: true, worktreeFill: true, threadFolders: true, unlimitedThreads: true, maxThreadsLimit: MAX_THREADS, botExport: true, planThreads: true, sandbox: { support: 'full' }, rev: this.rev, analytics: this.analytics, threadKeepDays: this.threadKeepDays, botThreadStatus: this.botThreadStatus, autoResend: this.autoResend,
-          ...this.more?.hello, urls: [], backends: [
+          urls: [], backends: [
             { id: 'claude', name: 'Claude Code', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '' },
             { id: 'codex', name: 'Codex', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '' },
           ],
+          ...this.more?.hello,
         }
       case 'accessRequests':
       case 'pairingRequests':

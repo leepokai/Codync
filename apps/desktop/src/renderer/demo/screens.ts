@@ -1,18 +1,36 @@
-import type { LibraryItem } from '@shared/artifacts'
-import type { RoutineListing } from '../views/routines/routine'
-import type { RunSummary, WorkflowDetail, WorkflowSummary } from '../views/workflows/workflow'
-import { macBook, type DemoComputer } from './story'
+import type { Artifact, LibraryItem } from '@shared/artifacts'
+import type { Backend } from '@shared/models'
+import type { MemoryView } from '../store/memory-store'
+import { emptyDraft, type RoutineListing, type RoutineSchedulePreview } from '../views/routines/routine'
+import type { RunDetail, RunSummary, WorkflowDetail, WorkflowStep, WorkflowSummary } from '../views/workflows/workflow'
+import { computers, files, report, REPORT_SHA } from './screens-chats'
+import type { DemoComputer } from './story'
+
+export { computers, NOW } from './screens-chats'
 
 // What the UI screenshots show beyond the website's demo: a page the demo leaves empty is drawn with something on it
 // (docs/guides/ui-screenshots.md). Read-only, and on the MacBook Pro only, so an empty page is pictured too.
 
-/** The moment every screenshot is taken at. */
-export const NOW = Date.UTC(2026, 5, 17, 9, 41)
 /** The version every screenshot says it runs, so a release changes none of them. */
 export const VERSION = '9.0.0'
 
+/** Its agents with their logos and more than one login each, and one that isn't installed. */
+const backends: Backend[] = [
+  {
+    id: 'claude', name: 'Claude Code', registry: 'claude-acp', description: 'Anthropic\'s coding agent', available: true, installed: true, signedIn: true, agentMcp: true, command: 'claude', installHint: '',
+    defaultLoginProfile: { name: null, email: 'sam@example.com' }, loginProfileSignIn: 'terminal', loginKeys: ['ANTHROPIC_API_KEY'],
+    loginProfiles: [
+      { id: 'work', kind: 'account', name: 'Work', label: 'Work', email: 'sam@pace.example.com', signedIn: true },
+      { id: 'key', kind: 'apiKey', name: 'API key', signedIn: false, vars: ['ANTHROPIC_API_KEY'] },
+    ],
+  },
+  { id: 'codex', name: 'Codex', registry: 'codex-acp', description: 'OpenAI\'s coding agent', available: true, installed: true, signedIn: true, agentMcp: true, command: 'codex', installHint: '', loginProfileSignIn: 'terminal', loginProfiles: [] },
+  { id: 'gemini', name: 'Gemini CLI', registry: 'gemini', description: 'Google\'s coding agent', available: false, installed: false, curated: true, canInstall: true, command: 'gemini', installHint: '' },
+]
+
 /** What a host of today can do that the website's demo leaves out, so its pages show every control. */
 export const hello = {
+  backends,
   workflows: true, startThread: true, threadsWithoutBot: true, workflowThreads: true, threadLogins: true, threadFiles: true, routineFolder: true, threadModel: true, threadAgent: true, threadFollow: true,
   threadOptions: true, renameThreads: true, routineRunsTalk: true, chatModel: true, notificationLevels: true, credentialsReset: true, mcpAccess: true,
 }
@@ -62,20 +80,70 @@ function workflows(now: number): WorkflowDetail[] {
   return [review, triage]
 }
 
+/** Every schedule reads as Monday's: the Weekly release starts on it. */
+const schedule = (now: number): RoutineSchedulePreview => ({
+  draft: { ...emptyDraft(), calendarStyle: 'weekly', zone: 'UTC', expression: '0 9 * * 1' },
+  triggers: [{ type: 'cron', expression: '0 9 * * 1', timeZone: 'UTC' }],
+  summary: 'Every Monday at 9:00 AM',
+  nextRunAt: now + 5 * 86_400_000,
+})
+
+/** The run waiting for the user: its first two steps done, the approval asking. */
+function run(now: number): RunDetail {
+  const step = (nodeId: string, kind: string, title: string, more: Partial<WorkflowStep>): WorkflowStep => ({ id: `step-${nodeId}`, nodeId, kind, title, attempt: 1, requestId: '', status: 'done', input: '', passes: 1, truncated: false, startedAt: minutes(now, 41), endedAt: minutes(now, 38), ...more })
+  return {
+    ...runs(now)[0]!, graph: workflows(now)[0]!.graph,
+    steps: [
+      step('notes', 'agent', 'Relay', { botId: 'relay', output: 'Weekly totals first, then the New Year week fix. All tests pass.' }),
+      step('tests', 'condition', 'Condition', { branch: 'yes' }),
+      step('ship', 'approval', 'Ship it?', { status: 'approval', input: 'Weekly totals first, then the New Year week fix. All tests pass.', endedAt: null }),
+    ],
+  }
+}
+
 const runs = (now: number): RunSummary[] => [
   { id: 'flow-run-12', number: 12, source: 'schedule', status: 'approval', startedAt: minutes(now, 41) },
   { id: 'flow-run-11', number: 11, source: 'manual', status: 'done', startedAt: minutes(now, 10_004), endedAt: minutes(now, 10_000) },
 ]
 
+const artifact = (now: number): Artifact => ({ id: 'pace-report', botId: 'atlas', title: 'Weekly pace report', size: 18_420, sha256: '', createdAt: minutes(now, 45), updatedAt: minutes(now, 45) })
+
 const library = (now: number): LibraryItem[] => [
-  { kind: 'artifact', at: minutes(now, 30), artifact: { id: 'pace-report', botId: 'scout', title: 'Weekly pace report', size: 18_420, sha256: '', createdAt: minutes(now, 30), updatedAt: minutes(now, 30) } },
+  { kind: 'artifact', at: minutes(now, 45), artifact: artifact(now) },
   { kind: 'file', at: minutes(now, 1_500), entryId: 's6', file: { id: 'file-csv', name: 'weekly-totals.csv', size: 2_304, sha256: '' } },
 ]
 
+/** Quill's memory: what every bot shares, its own notes, and dreams, the last of which failed. */
+function memory(now: number): MemoryView {
+  const file = { bot: 'quill', hash: 'demo', deleted: false, updatedAt: minutes(now, 2_000) }
+  return {
+    shared: true, yours: { used: 212, cap: 400 }, bot: { used: 1_130, cap: 1_200 }, projectMemory: null, memoryRev: 1,
+    files: {
+      yours: { files: [{ ...file, bot: null, name: 'health/running.md', description: 'How the user trains; read before planning a week', tokens: 180 }], folder: '' },
+      bot: { files: [{ ...file, name: 'pace/decisions.md', description: 'Why the chart starts twelve weeks ago; read before changing it', tokens: 2_140 }, { ...file, name: 'release.md', description: 'Release steps and where the checklist lives', tokens: 96 }], folder: '' },
+    },
+    dreams: [
+      { id: 2, at: minutes(now, 700), undone: false, added: [{ id: 11, text: 'The chart starts twelve weeks ago, in kilometers.' }], archived: [{ id: 4, text: 'The chart starts at the first run.' }], files: [{ name: 'pace/decisions.md', shared: false, version: 3 }] },
+      { id: 1, at: minutes(now, 3_200), undone: true, added: [{ id: 7, text: 'Runs are kept in UTC.' }], archived: [] },
+    ],
+    dreamFailure: { at: minutes(now, 60), error: 'Claude Code is out of usage until this evening.', failures: 2 },
+  }
+}
+
 /** `computer`'s answer to a method the website's demo leaves empty; null where the demo's own stands. */
 export function answer(computer: DemoComputer, method: string, body: Record<string, unknown>, now = Date.now()): object | null {
-  if (computer !== macBook) return null
+  if (method === 'routineSchedule') return schedule(now)
+  if (computer.id !== computers[0]!.id) return null
   switch (method) {
+    case 'readUpload':
+    case 'readFile': {
+      const data = files[String(body.fileId ?? body.uploadId)] ?? btoa('A made-up file.')
+      return { data, size: atob(data).length }
+    }
+    case 'readArtifact':
+      return { data: btoa(report), size: report.length, artifact: { ...artifact(now), size: report.length, sha256: REPORT_SHA } }
+    case 'memory':
+      return body.botId === 'quill' ? memory(now) : null
     case 'routines':
       return body.botId === 'scout' || !body.botId ? routines(now) : null
     case 'library':
@@ -84,6 +152,10 @@ export function answer(computer: DemoComputer, method: string, body: Record<stri
       return { workflows: workflows(now).map(({ graph: _, webhooks: _w, phases: _p, ...summary }): WorkflowSummary => summary) }
     case 'workflow':
       return { workflow: workflows(now).find((workflow) => workflow.id === body.id) }
+    case 'workflowRun':
+      return { run: run(now) }
+    case 'startCall':
+      return { instructions: '', tools: [] }
     case 'workflowRuns':
       return { runs: body.id === 'flow-release' ? runs(now) : [], hasMore: false }
     default:

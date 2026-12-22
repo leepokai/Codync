@@ -156,6 +156,14 @@ try {
   write('docs/other/g.md', 'gh run watch\n')
   check(!names().includes('ci-polling'), `lets the gate's --watch, a reasoned line and other docs pass: ${names()}`)
   for (const path of ['.claude/workflows/w.js', '.agents/skills/a/SKILL.md', 'docs/guides/g.md', 'docs/other/g.md']) rmSync(join(repo, path))
+  // What may take longer than 4 minutes is run by tools/run-long.py, never under a long foreground timeout.
+  for (const long of ['timeout 300 npm test', 'timeout 1200 npm run e2e', 'timeout ${seconds} npm run e2e']) {
+    write('.claude/workflows/w.js', `const step = \`run \\\`${long}\\\`\`\n`)
+    check(names().includes('long-wait'), `flags ${long} in a workflow: ${names()}`)
+  }
+  write('.claude/workflows/w.js', "const step = 'timeout 120 node plan.mjs, timeout 240 npm test, python3 tools/run-long.py --limit 1200 -- npm test, --timeout 5000'\n")
+  check(!names().includes('long-wait'), `lets a short timeout and run-long.py pass: ${names()}`)
+  rmSync(join(repo, '.claude/workflows/w.js'))
   // A Maestro flow that waits for a passing notice, or waits under 10 s for something to show, fails; a probe
   // (`optional`), a reasoned short wait, a wait for something to go and a comment naming the notice pass.
   write('apps/maestro/a.yaml', '- runFlow:\n    commands:\n      - assertVisible: "Copied"\n')

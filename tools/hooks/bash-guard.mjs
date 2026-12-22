@@ -7,6 +7,8 @@
 // - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
 // - CI is waited for by `tools/pr-gate.py --watch`, never polled from the model: each wake re-reads the whole context
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
+// - No foreground call holds the agent for more than 4 minutes: a workflow step's or subagent's prompt cache lives 5,
+//   so after a longer one its whole context is written again. tools/run-long.py waits in pieces, stopping nothing.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -14,7 +16,8 @@ import { fileURLToPath } from 'node:url'
 
 const PKILL_FIX = 'Stop it by port or PID instead: `node tools/stop-port.mjs <port>` (or `--sandbox` for this worktree\'s `npm run dev`), `kill <pid>` of a process you started, or `pkill -x <exact process name>`. If a pattern is unavoidable, bracket its first letter so it cannot match your own shell: `pkill -f "[s]erve --port 19398"`.'
 const NO_VERIFY_FIX = 'Fix what the hook (pre-commit, pre-push) reports and run it again (docs/guides/development.md#pre-commit-checks); a check that is wrong gets fixed in .githooks, not skipped.'
-const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
+const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>`, one workflow run with `python3 tools/pr-gate.py --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground with the Bash tool\'s timeout at 300000 (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
+const LONG_FIX = 'Run it as `python3 tools/run-long.py --limit <seconds> -- \'<command>\'` with the Bash tool\'s timeout at 300000: it goes on in the background, the call returns when it ends or after 4 minutes, and while its line says running you run its `rerun=` command again; only --limit stops it. To wait for a lock, a log or a server: `-- \'until <check>; do sleep 5; done\'`. A top-level session may use run_in_background instead (docs/guides/clean-code.md#waiting-for-anything-else).'
 const XCODEBUILD_FIX = 'Build through `tools/xcodebuild.sh` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
 
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
@@ -106,9 +109,12 @@ export const parse = (text) => {
           if (line.trim() === delimiter) break
         }
       }
+    } else if (c === '&' && ('<>'.includes(text[i - 1] || ' ') || text[i + 1] === '>')) {
+      // `2>&1`, `&> log`: part of a redirect, which ends no command.
+      add(text[i++])
     } else if (';&|()`'.includes(c)) {
-      // `a & b`, not `a && b`, `2>&1` or `&> log`.
-      background = c === '&' && !'&<>'.includes(text[i - 1] ?? '') && !'&>'.includes(text[i + 1] ?? '')
+      // `a & b`, not `a && b`.
+      background = c === '&' && text[i - 1] !== '&' && text[i + 1] !== '&'
       endCommand()
       i++
     } else if (/\s/.test(c)) {
@@ -130,7 +136,9 @@ const SHELLS = new Set(['bash', 'sh', 'zsh'])
  * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
  * (`bash tools/x.sh`) or its `-c` text read as commands of their own. `vars` holds the variables set so far.
  */
-export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
+export const programs = (text, vars = {}) => parse(text).flatMap((words) => programsOf(words, vars))
+
+const programsOf = (words, vars) => {
   let k = 0
   const own = { ...vars }
   for (;;) {
@@ -150,8 +158,28 @@ export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
     k++
     while (words[k]?.startsWith('-')) k++
   }
-  return k < words.length ? [{ name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background }] : []
-})
+  if (k === words.length) return []
+  const program = { name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background }
+  return [program, ...handedOver(program)]
+}
+
+/** The arguments `program` gives the repository's Python script `script` (`python3 -I tools/<script> …`), or null. */
+const scriptArgs = ({ name, args }, script) => {
+  if (name === script) return args
+  if (!/^python[\d.]*$/.test(name)) return null
+  const at = args.findIndex((arg) => !arg.startsWith('-'))
+  return at >= 0 && basename(args[at]) === script ? args.slice(at + 1) : null
+}
+
+/** The programs run-long.py runs for `program`, in the background: shell text when it is one argument, else its words. */
+const handedOver = (program) => {
+  const args = scriptArgs(program, 'run-long.py')
+  const at = args?.indexOf('--') ?? -1
+  if (at < 0) return []
+  const command = args.slice(at + 1)
+  const inner = command.length === 1 ? programs(command[0], program.vars) : programsOf(command, program.vars)
+  return inner.map((one) => ({ ...one, background: true }))
+}
 
 /** Why `command` would match its own shell, or null. */
 export const selfMatching = (command) => {
@@ -252,12 +280,17 @@ const sleepSeconds = (args) => args.reduce((sum, arg) => {
 }, 0)
 // `timeout`'s options that take the next word as their value.
 const TIMEOUT_VALUE_OPTIONS = new Set(['-s', '-k', '--signal', '--kill-after'])
+/** Where `timeout`'s duration stands in its arguments. */
+const durationAt = (args) => {
+  let k = 0
+  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
+  return k
+}
 /** The program a `timeout <duration> <program> …` runs, else the program itself. */
 const unwrapTimeout = (program) => {
   if (program.name !== 'timeout') return program
   const { args } = program
-  let k = 0
-  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
+  const k = durationAt(args)
   return k + 1 < args.length ? { ...program, name: basename(args[k + 1]), args: args.slice(k + 2) } : program
 }
 
@@ -279,7 +312,49 @@ export const pollsCi = (command, { background = false } = {}) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX]]
+// The longest one foreground call may hold the agent, in seconds: tools/pr-gate.py's BUDGET and tools/run-long.py's WAIT.
+const LONGEST_WAIT = 240
+// What the Bash tool's timeout needs beyond that wait, for the last check and the logs, and what it is when not given (ms).
+const CHECK_ROOM = 60_000
+const BASH_TIMEOUT = 120_000
+
+/** The seconds a call of one of the two waiting scripts holds the agent at most, or null for any other program. */
+const boundedWait = (program) => {
+  const gate = scriptArgs(program, 'pr-gate.py')
+  const args = gate ? (gate.includes('--watch') ? gate : null) : scriptArgs(program, 'run-long.py')
+  if (!args) return null
+  const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args
+  const value = (flag) => Number(own.find((arg) => arg.startsWith(`${flag}=`))?.split('=')[1] ?? own[own.indexOf(flag) + 1] ?? NaN)
+  const given = (flag) => own.some((arg) => arg === flag || arg.startsWith(`${flag}=`))
+  const budget = given('--budget') ? value('--budget') : LONGEST_WAIT
+  return given('--hold') ? Math.min(budget, value('--hold')) : budget
+}
+
+/** Why `command` could hold the agent past LONGEST_WAIT, or be cut off in a wait of its own, or null. `background`: the
+ * Bash tool's run_in_background; `timeout`: its timeout in milliseconds. */
+export const holdsTooLong = (command, { background = false, timeout } = {}) => {
+  // run-long.py is for macOS and Linux only.
+  if (background || process.platform === 'win32') return null
+  const foreground = programs(command).filter((program) => !program.background)
+  const waits = foreground.map((program) => boundedWait(unwrapTimeout(program))).filter((seconds) => seconds !== null)
+  if (waits.length) {
+    const longest = Math.max(...waits)
+    if (longest > LONGEST_WAIT) return `\`--budget ${longest}\` in the foreground waits longer than the ${LONGEST_WAIT} s a prompt cache allows.`
+    const given = timeout ?? BASH_TIMEOUT
+    return longest * 1000 + CHECK_ROOM <= given ? null
+      : `This waits up to ${longest} s, so the Bash tool's timeout (${given / 1000} s) would cut it off before its answer: give it 300000 and run the same command again.`
+  }
+  for (const { name, args } of foreground) {
+    const seconds = name === 'timeout' ? sleepSeconds(args.slice(durationAt(args)).slice(0, 1)) : 0
+    if (seconds > LONGEST_WAIT) return `A foreground \`timeout ${seconds}\` may hold this turn for ${Math.round(seconds / 60)} minutes, and past 4 the prompt cache is gone: your whole context is written again.`
+  }
+  if ((timeout ?? 0) > LONGEST_WAIT * 1000) {
+    return `A foreground call with a ${timeout / 1000} s timeout may hold this turn for longer than 4 minutes, and past that the prompt cache is gone: your whole context is written again. Give it 240000 at most when it is shorter than that.`
+  }
+  return null
+}
+
+const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const main = () => {
   let input
@@ -292,7 +367,7 @@ const main = () => {
   if (typeof command !== 'string') return
   const background = input.tool_input.run_in_background === true
   for (const [check, fix] of CHECKS) {
-    const why = check(command, { background })
+    const why = check(command, { background, timeout: input.tool_input.timeout })
     if (why) {
       process.stderr.write(`${why} ${fix}\n`)
       process.exit(2)

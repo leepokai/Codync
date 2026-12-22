@@ -1,10 +1,10 @@
 // Self-check for the Bash guard hook: node tools/hooks/bash-guard-test.mjs
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pollsCi, selfMatching, skipsHooks, strayXcodeBuild } from './bash-guard.mjs'
+import { holdsTooLong, pollsCi, selfMatching, skipsHooks, strayXcodeBuild } from './bash-guard.mjs'
 
 // An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
@@ -126,8 +126,52 @@ for (const ok of [
 ]) check(!pollsCi(ok), `allows: ${ok}`)
 check(pollsCi('sleep 60 && echo done'), 'refuses a sleep before &&')
 check(pollsCi('sleep 60 2>&1'), 'refuses a sleep with a redirect')
+check(!pollsCi('sleep 600 > log 2>&1 & echo started'), 'a redirect before & keeps the command in the background')
+check(pollsCi('sleep 60 &> log'), 'refuses a sleep with its output sent away')
 check(!pollsCi('sleep 600', { background: true }), 'allows a background sleep')
 check(pollsCi('gh run watch 1', { background: true }), 'refuses gh run watch in the background too')
+
+// No foreground call holds the agent past the 4 minutes its prompt cache allows; tools/run-long.py waits in pieces.
+const RUN = 'python3 tools/run-long.py'
+for (const [bad, given] of [
+  ['cargo test', 600_000],
+  ['until grep -q "^exit=" /tmp/e2e.log; do sleep 10; done', 590_000],
+  ['cd host && lockf -k /tmp/x.lock nice -n 10 cargo build 2>&1 | tail -2', 241_000],
+  ['timeout 590 cargo test', undefined],
+  ['timeout -k 5 10m npm run e2e', undefined],
+  // The waiting scripts: a longer budget, or a tool timeout that ends before their answer.
+  ['python3 tools/pr-gate.py 12 --watch --budget 540', 600_000],
+  ['python3 tools/pr-gate.py 12 --watch', undefined],
+  [`${RUN} --budget=900 -- 'cargo test'`, 1_000_000],
+  [`cd host && ${RUN} --limit 1800 -- 'cargo test'`, 240_000],
+  [`${RUN} --wait /tmp/codync-run-x`, undefined],
+]) check(holdsTooLong(bad, { timeout: given }), `refuses at ${given}: ${bad}`)
+for (const [ok, given] of [
+  ['cargo test', undefined],
+  ['cargo test', 240_000],
+  ['timeout 240 cargo test', undefined],
+  ['timeout 900 npm run build > log 2>&1 &', undefined],
+  ['git commit -m "docs: timeout 900 cargo test"', undefined],
+  ['python3 tools/pr-gate.py 12', undefined],
+  ['python3 tools/pr-gate.py 12 --watch --approve-ci abc', 300_000],
+  ['python3 tools/pr-gate.py 12 --watch', 600_000],
+  ['python3 tools/pr-gate.py 12 --watch --hold 180', 240_000],
+  [`${RUN} --limit 1800 -- 'timeout 900 cargo test'`, 300_000],
+  [`${RUN} --limit 1800 -- timeout 900 cargo test --budget 9000`, 300_000],
+  [`python3 -I /repo/tools/run-long.py --wait /tmp/codync-run-x`, 300_000],
+]) check(!holdsTooLong(ok, { timeout: given }), `allows at ${given}: ${ok}: ${holdsTooLong(ok, { timeout: given })}`)
+check(!holdsTooLong('python3 tools/pr-gate.py 12 --watch --budget 6600', { background: true, timeout: 7_200_000 }), 'a top-level session waits longer in the background')
+// One number, three files: a script that waits longer than the guard allows would be refused, or cut off.
+for (const [file, line] of [['pr-gate.py', /^BUDGET = 240$/m], ['run-long.py', /^WAIT = 240$/m], ['hooks/bash-guard.mjs', /^const LONGEST_WAIT = 240$/m]]) {
+  check(line.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')), `${file} waits 240 s, as the others`)
+}
+// What run-long.py runs is held to the other rules, except that it may sleep.
+check(!pollsCi(`${RUN} -- 'until curl -s localhost:1; do sleep 30; done'`), 'a wait loop may sleep inside run-long.py')
+check(pollsCi(`${RUN} -- 'gh run watch 1'`), 'no CI polling inside run-long.py')
+check(pollsCi(`${RUN} -- gh pr checks 1 --watch`), 'nor as separate words')
+check(selfMatching(`python3 -I tools/run-long.py --limit 9 -- 'pkill -f "serve --port 1"'`), 'no self-matching pkill inside run-long.py')
+check(skipsHooks(`${RUN} -- git commit --no-verify -m x`), 'no skipped hooks inside run-long.py')
+check(strayXcodeBuild(`${RUN} -- 'xcodebuild -scheme iOS build'`), 'no stray Apple build inside run-long.py')
 
 // As Claude Code runs it: JSON on stdin, exit 2 and a message naming the fix.
 const hook = fileURLToPath(new URL('./bash-guard.mjs', import.meta.url))
@@ -140,6 +184,8 @@ r = call('gh pr checks 12 --watch')
 check(r.status === 2 && r.stderr.includes('pr-gate.py <pr> --watch'), `hook blocks CI polling with the fix: ${r.status} ${r.stderr}`)
 r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'sleep 60', run_in_background: true } }), encoding: 'utf8' })
 check(r.status === 0, `hook passes a background sleep: ${r.status} ${r.stderr}`)
+r = spawnSync(process.execPath, [hook], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'cargo test', timeout: 600000 } }), encoding: 'utf8' })
+check(r.status === 2 && r.stderr.includes('tools/run-long.py --limit'), `hook blocks a long foreground call with the fix: ${r.status} ${r.stderr}`)
 r = call('ls')
 check(r.status === 0, `hook passes other commands: ${r.status}`)
 

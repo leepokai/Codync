@@ -17,8 +17,8 @@ Planned 2026-11-06, not built. Phones can view and control macOS and Linux compu
 | --- | --- |
 | Capture | `d3d12screencapturesrc` (or `d3d11screencapturesrc`) in place of `pipewiresrc` |
 | Encoding | A Windows encoder list ahead of the software ones: `mfh264enc`, then the vendor encoders, then `openh264enc` or `x264enc` |
-| Input | `SendInput`, through a maintained crate such as `enigo`, since the helper forbids `unsafe` |
-| Host | `serve_helpers` is empty on Windows: accept the helper on a named pipe (`screen/cua.rs` already uses one), start the helper beside the host as on Linux, and make `graphical_session` true |
+| Input | `SendInput`, through a maintained crate such as `enigo`, since the helper forbids `unsafe`. The helper applies its viewers' input itself, as on Linux |
+| Host | `serve_helpers` is empty on Windows: accept the helper on a named pipe (`screen/cua.rs` already uses one; the [split](computer-use-split.md#phases) moves that into `codync-computer`), start the helper beside the host as on Linux, and make `graphical_session` true |
 | Packaging | Bundle the needed GStreamer plugins in both installers |
 | Clients | Remove "phone screen viewing is not yet supported" from setup; update [desktop app](../architecture/desktop-app.md) and the user manual |
 | Analytics | `screen_*` events gain nothing new, but failures need a Windows `stage` |

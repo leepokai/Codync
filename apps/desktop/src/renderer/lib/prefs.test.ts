@@ -40,3 +40,21 @@ test("Threads' old Sort by status on starts the list grouped by status, once; of
     assert.deepEqual([...off.map], [['threadsGroup', '"bot"']])
   }
 })
+
+test('Conversation text is 12 px by default, and every text size scales the app and Markdown headings and code alike', async () => {
+  const set = new Map<string, string>()
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: { documentElement: { style: { setProperty: (name: string, value: string) => void set.set(name, value) } } },
+  })
+  const { applyTextSize, prefs, TEXT_SIZES } = await import('./prefs.ts')
+  // The type ramp and the Markdown sizes in the CSS are drawn for this size.
+  applyTextSize(prefs.textSize.get())
+  assert.deepEqual([set.get('--conversation'), set.get('--chat'), set.get('--scale')], ['12px', '12px', '1'])
+  for (const size of TEXT_SIZES) {
+    applyTextSize(size)
+    assert.equal(set.get('--chat'), `${size}px`)
+    assert.equal(Number(set.get('--scale')), size / 12)
+    assert.equal(set.get('--chat-scale'), set.get('--scale'))
+  }
+})

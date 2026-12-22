@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use super::super::app::{App, Bot, Click, Editor, Entry, Mark, SlashAction, Status, match_ranges};
-use super::super::l10n::tr;
+use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
@@ -14,7 +14,7 @@ use super::queue::queue_band;
 use super::set_cursor;
 use super::style::{rgb, spin, theme};
 use super::time::elapsed;
-use super::transcript::{Built, build_chat};
+use super::transcript::{Built, build_chat, level_word};
 
 pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let t = theme();
@@ -46,15 +46,22 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
-    // A conversation is named by its two sides already.
+    // A conversation is named by its two sides already: the level held there follows.
     if b.conversation {
+        if let Some(level) = b.level.as_deref().and_then(level_word) {
+            put(buf, x, r.y, room, &format!(" {} ", tr(level)), t.chip());
+        }
     } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
         put(buf, x, r.y, room, &truncate(&format!("group · {}", names.join(", ")), usize::from(room)), t.secondary);
     } else if !narrow {
-        let mode = match b.mode.as_deref() {
+        let (agent_id, profile) = b
+            .agent_step
+            .as_deref()
+            .map_or((b.backend.as_str(), b.login_profile.as_deref()), |agent| (agent, b.step_login_profile.as_deref()));
+        let mode = match b.running_mode.as_deref().or(b.mode.as_deref()) {
             None => "ask",
-            Some(id) => app.mode_name(&b.backend, b.login_profile.as_deref(), id),
+            Some(id) => app.mode_name(agent_id, profile, id),
         };
         let fast = match (b.fast_mode, b.fast_refusal().is_some()) {
             (true, true) => " · ⚡ refused",
@@ -102,6 +109,11 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let typing = app.typing && app.overlays.is_empty();
     let rule = if typing { t.text } else { t.line };
     hline(buf, r.x, box_top, r.width, rule);
+    // Held below Allow, what the user types in a conversation is held too; the bot's own chat never is.
+    if let Some(level) = b.level.as_deref().and_then(level_word).filter(|level| b.conversation && *level != "Allow") {
+        let held = l10n::fill(&tr("You type at {level} here too"), &[("level", &tr(level))]);
+        put(buf, r.x + 2, box_top, r.width.saturating_sub(4), &format!(" {held} · p {} ", tr("Private chat")), t.dim);
+    }
     hline(buf, r.x, box_top + qh + fh + ch + 1, r.width, rule);
     if let Some(quote) = quote {
         let quote = super::roster::plain(&quote);

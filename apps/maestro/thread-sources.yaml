@@ -1,6 +1,6 @@
 # Whose words a thread got, and which thread asked the chat (docs/features/work.md, docs/features/mcp-access.md): the
-# question of a thread the user started leaves a row in the bot's chat that opens the thread, the chat's answer there says
-# "From the chat", and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
+# question of a delegated thread leaves a row in the bot's chat that opens their conversation, which leads on to the
+# thread, the answer there links back to the named bot, and an outside app's message is a quote naming the app and the level its turn was lowered to, whose
 # card offers no "Always allow". The phone must already be paired with the host (a worktree's sandbox,
 # docs/guides/dev-app.md#worktree-sandboxes):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
@@ -19,12 +19,18 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*Message from.*Keep it ${output.run}.*"
+    visible: ".*Handed out.*Keep it ${output.run}.*"
     timeout: 30000
 - takeScreenshot: thread-sources-chat
-- tapOn: ".*Message from.*Keep it ${output.run}.*"
+- tapOn: ".*Handed out.*Keep it ${output.run}.*"
+# Their conversation: the question is the thread's, whose name leads on to it.
 - extendedWaitUntil:
-    visible: ".*From the chat.*"
+    visible: ".*From thread Keep it ${output.run}.*"
+    timeout: 20000
+- takeScreenshot: thread-sources-conversation
+- tapOn: ".*From thread Keep it ${output.run}.*"
+- extendedWaitUntil:
+    visible: ".*From,? ${output.bot.name},? Allow.*"
     timeout: 20000
 - runScript:
     file: thread-sources.js
@@ -41,7 +47,10 @@ onFlowComplete:
     timeout: 30000
 - assertNotVisible: "Always.*"
 - takeScreenshot: thread-sources-held
-- tapOn: "Allow"
+# The card's, not the level on the capsule above.
+- tapOn:
+    text: "Allow"
+    below: ".*Held to Ask for this turn.*"
 # The decided card's line still says "Allow": the turn's answer is what shows it went through.
 - extendedWaitUntil:
     visible: ".*same session; approved.*"

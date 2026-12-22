@@ -26,7 +26,17 @@ model panel's `+`) opens at that agent. The phones have the same tab (`AgentLogi
 sheet links to that agent's login profiles as a page of its own, where a bot's **Add login profile…** opens it. Every place
 that picks an agent picks its login with it: the desktop's model panel (`views/bots/ModelPicker.tsx`, its rail's seats from
 `loginSeats` in `views/bots/seats.ts`: a bot's settings, a fallback, Thread settings' threads' agent, a chat's message
-box, a new thread) and the phones' agent picker list each agent once per login. A new thread sends its pick as
+box, a new thread) and the phones' agent picker list each agent once per login, and only the logins there are to run on: the default one while
+the agent's `defaultLogin` says so (signed in, or the CLI installed and not known to be signed out;
+`login_profiles::annotate`), then the signed-in login profiles, and always the one in use. An agent without a login (a
+registry agent nobody signed in to) isn't listed until it gets one: Extensions lists every agent, to install and sign in
+to. A registry agent Codync doesn't know by name is never `installed`, so its default login is listed only once a check
+found it signed in (**Set up** or **Check again** on its Extensions sheet opens a session) or a prompt got through. That
+is kept in memory (`backends::sign_in`), and `refresh_sign_in` checks only the agents Codync knows, so after a host
+restart it is off the lists until it is checked again; an API key login profile keeps the agent listed. The terminal
+UI's bot form steps through the same agents and logins, but has no Custom command entry: a bot on one starts there, and
+once stepped away from it can't be stepped back to (closing the form without saving keeps it). An older host sends
+no `defaultLogin`: any default login not known to be signed out counts. A new thread sends its pick as
 `startThread`'s `setup.loginProfile` (`""` the default login) where `hello.threadLogins` says the host takes it. A chat's sign-in
 card for one login profile still opens that agent's sheet on it. The section shows for every agent, installed
 or not: any agent takes an API key, while **Add account** needs the agent's own CLI on the computer.
@@ -43,7 +53,7 @@ documentation gives for several accounts.
 | Codex | `CODEX_HOME` | its CLI, [in the browser or with a device code](#where-a-sign-in-ends) | `auth.json` in the slot | A new slot reads as signed out beside a signed-in computer login (macOS, 0.167.0) |
 | OpenCode | `XDG_DATA_HOME`, `XDG_STATE_HOME`; `OPENCODE_AUTH_CONTENT` cleared | its CLI | `opencode/auth.json` in the data folder (its database in 2.x) | The same (macOS, 1.19.5) |
 | Pi | `PI_CODING_AGENT_DIR` | its CLI (`/login`) | `auth.json` in the slot | The slot lists only what its own logins offer (macOS) |
-| Google Antigravity | `GEMINI_HOME`, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/antigravity-oauth-token` or `jetski-cli-oauth-token` for `agy`, and `antigravity-acp/acp_token.json` or `acp_business_token.json` for the legacy `.par`; without the storage variables, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); no second Google account signed in yet |
+| Google Antigravity | `GEMINI_HOME`, `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`, `AGY_ACP_FORCE_FILE_STORAGE=1` | its ACP server (`authenticate`: a browser on the computer) | `antigravity-acp/antigravity-oauth-token` or `jetski-cli-oauth-token` for `agy`, and `antigravity-acp/acp_token.json` or `acp_business_token.json` for the legacy `.par`; without the storage variables, the Keychain | The server answers "Authentication required" on a new slot beside a signed-in own login (macOS, server 1.5.0); with a stand-in Google sign-in, the slot's token was written to its own folder and used for its requests, the default login's left as it was (Linux, `agy` 1.6.1); no second real Google account signed in yet |
 | Devin | `XDG_DATA_HOME`, `XDG_STATE_HOME` | its CLI | `devin/credentials.toml` in the data folder | Not run: the CLI isn't installed here |
 | Gemini CLI | `GEMINI_CLI_HOME`; `GEMINI_FORCE_ENCRYPTED_FILE_STORAGE=false` | its CLI | `.gemini/oauth_creds.json` under the slot | Read from its source (0.66.0), not run |
 
@@ -210,7 +220,7 @@ ways (`backends::browser_login_command`). Someone on a phone whose workspace ref
 API: `addLoginProfile` (with `kind`), `renameLoginProfile`, `removeLoginProfile`, `setLoginProfileKeys`,
 `loginShellVariables`; `agentSetup` (a terminal sign-in), `agentAuthenticate` (the agent's own, for an agent whose
 `loginProfileSignIn` is `browser`) and `agentAuth` with `loginProfile`; each agent's `loginProfiles`,
-`defaultLoginProfile`, `loginProfileSignIn` and `loginKeys` in `hello.backends`; `loginProfile` on a bot, on each of
+`defaultLoginProfile`, `defaultLogin`, `loginProfileSignIn` and `loginKeys` in `hello.backends`; `loginProfile` on a bot, on each of
 its fallbacks, on `agentStep`, on each `resting` entry and on a sign-in card. All additive, so no `minApp` change.
 
 ## Tests

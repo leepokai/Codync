@@ -1,5 +1,6 @@
+import { TextInput } from '../../components/Primitives'
 import { useCallback, useState } from 'react'
-import type { AccountApproval, PairingInfo } from '@shared/models'
+import type { AccountApproval, PairingInfo, ScreenState } from '@shared/models'
 import { newSSHProfile, type SSHProfile } from '@shared/ssh'
 import { Button, CardSection, ChoicePicker, IconButton, Reveal, Switch, ValueRow } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -8,6 +9,7 @@ import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { limitCloudName, offlineCloudStatus, placementLine, type StatusLine } from '../../lib/cloud-computer'
 import { useModel } from '../../lib/observable'
+import { capabilityRow } from '../../lib/screen-capability'
 import { useAccount } from '../../store/account'
 import { analytics } from '../../store/analytics'
 import type { CloudComputer } from '../../store/cloud'
@@ -213,11 +215,12 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
               <IconButton title="Voice chat" icon="waveform" selected={showVoice} disabled={!online} onClick={() => setShowVoice((s) => !s)} />
             ) : null}
             {store !== app.local && store.screen ? (
-              <IconButton title="Screen" icon="display" disabled={!app.canOpenScreen(store)} onClick={() => app.openScreen(store.computer.id)} />
+              <IconButton title="Remote screen" icon="display" disabled={!app.canOpenScreen(store)} onClick={() => app.openScreen(store.computer.id)} />
             ) : null}
             <IconButton title="Reconnect" icon="arrow.clockwise" onClick={() => store.restartStream()} />
             <IconButton title="Pair phone" icon="qrcode" selected={showPairing} disabled={!online} onClick={() => setShowPairing((s) => !s)} />
           </div>,
+          ...(online && store.screen ? capabilityRows(store.screen, tr) : []),
           // Until the host gives its cloud status, there's no way to tell its relay or account.
           ...(cloud
             ? [
@@ -351,6 +354,14 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
   )
 }
 
+/** What bots and viewers can do with the computer's screen, and why not. */
+function capabilityRows(screen: ScreenState, tr: (text: string) => string) {
+  return ([['computerUse', 'Computer use'], ['remoteScreen', 'Remote screen']] as const).map(([feature, label]) => {
+    const row = capabilityRow(screen, feature, tr)
+    return row ? <ValueRow key={feature} label={label} detail={row.why} value={tr(row.value)} /> : null
+  })
+}
+
 /**
  * An account computer this app isn't authorized on, or one it uses under an earlier identity (`olderCopy`). An
  * offline one can be removed: a computer that was reset or given away never comes back under that identity. A
@@ -433,7 +444,7 @@ function SSHProfileEditor({ profile: initial, isNew }: { profile: SSHProfile; is
   const field = (label: string, value: string, set: (v: string) => void, prompt: string) => (
     <HStack gap={12} className="settings-row">
       <Text tone="text">{label}</Text>
-      <input className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
+      <TextInput className="settings-field" aria-label={label} placeholder={prompt} value={value} spellCheck={false} onChange={(e) => set(e.target.value)} />
     </HStack>
   )
 

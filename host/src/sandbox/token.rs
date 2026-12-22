@@ -18,6 +18,8 @@ pub(crate) enum Kind {
     Plan,
     /// An outside app's thread below Allow (`Profile::AppThread`).
     App,
+    /// A bot's whose user turned Codync's sandbox on (`Profile::Bot`), and its threads'.
+    Bot,
 }
 
 impl Kind {
@@ -25,11 +27,12 @@ impl Kind {
         match self {
             Self::Plan => "plan",
             Self::App => "app",
+            Self::Bot => "bot",
         }
     }
 
     fn of_word(word: &str) -> Option<Self> {
-        [Self::Plan, Self::App].into_iter().find(|kind| kind.word() == word)
+        [Self::Plan, Self::App, Self::Bot].into_iter().find(|kind| kind.word() == word)
     }
 }
 
@@ -47,11 +50,46 @@ impl Grant {
     /// (`Actor::mcp_servers`), never another bot's or the user's own (`updateBot`, `agentCall`). An app's thread
     /// calls `teamCall` as its app (`chat::team::app_call`).
     pub(crate) fn allows(&self, method: &str) -> bool {
-        let servers = matches!(method, "chatCall" | "memoryCall" | "computerCall" | "computerTools");
+        // `mcpListing`: what the bot's chat got from a connector or project server, which its session lists in its place.
+        // `awaitAction`: what one of its own calls did, after the host restarted under it.
+        let servers = matches!(
+            method,
+            "chatCall" | "memoryCall" | "computerCall" | "computerTools" | "mcpListing" | "awaitAction"
+        );
         match self.kind {
-            Kind::Plan => servers,
+            // It only reads on the user's other computers (`remote_work::home`); an app's thread, which lists those tools
+            // as its bot's chat does, reaches none of them.
+            Kind::Plan => servers || method == "remoteCall",
             Kind::App => servers || matches!(method, "workflowCall" | "teamCall"),
+            // Every server a bot's session may get, and what their processes report. Never `updateBot` or
+            // `setBotSandbox`: its Sandbox setting is the user's, and what `manageCall` may change is checked there.
+            Kind::Bot => {
+                servers
+                    || Self::names_connector(method)
+                    || matches!(
+                        method,
+                        "remoteCall"
+                            | "mcpListed"
+                            | "workflowCall"
+                            | "teamCall"
+                            | "routineCall"
+                            | "manageCall"
+                            | "connectorCall"
+                            | "composioCall"
+                            | "projectMcpFailed"
+                            | "track"
+                    )
+            }
         }
+    }
+
+    /// Whether `method` acts on the connector its `id` names, reading its credentials among them: for one of the bot's
+    /// own only (`api::http::scoped`).
+    pub(crate) fn names_connector(method: &str) -> bool {
+        matches!(
+            method,
+            "connectorRuntime" | "connectorTarget" | "connectorHealth" | "connectorFailed" | "connectorRan"
+        )
     }
 }
 
@@ -92,11 +130,21 @@ mod tests {
         assert_eq!(check("secret", &token), Some(plan.clone()));
         assert_eq!(check("other", &token), None, "another host's");
         assert_eq!(check("secret", &token.replace("plan", "bot")), None, "another kind");
+        assert_eq!(check("secret", &token.replace("plan", "root")), None, "no such kind");
         assert_eq!(check("secret", &token.replace("thread-1", "b1")), None, "nor its bot changed");
         assert_eq!(check("secret", "secret"), None);
         assert!(plan.allows("chatCall") && plan.allows("memoryCall"));
         assert!(!plan.allows("updateBot") && !plan.allows("teamCall") && !plan.allows("connectorCall"));
-        assert!(!plan.allows("workflowCall"));
+        assert!(!plan.allows("workflowCall") && plan.allows("remoteCall"));
+        // A connector's keys and target are the host's to give, never a sandboxed session's to read; what it lists
+        // (`mcp::listed`) it may.
+        for kind in [Kind::Plan, Kind::App] {
+            let grant = Grant { bot: "thread-1".into(), kind };
+            for method in ["connectorRuntime", "connectorTarget", "composioCall", "mcpListed", "connectorFailed"] {
+                assert!(!grant.allows(method), "{method}");
+            }
+            assert!(grant.allows("mcpListing"));
+        }
     }
 
     #[test]
@@ -107,8 +155,21 @@ mod tests {
         let as_plan = token.replacen(".app.", ".plan.", 1);
         assert_eq!(check("secret", &as_plan), None, "its kind is signed");
         assert!(app.allows("chatCall") && app.allows("workflowCall") && app.allows("teamCall"));
-        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules"] {
+        for method in ["agentCall", "networkHook", "manageCall", "updateBot", "setAccessRules", "remoteCall"] {
             assert!(!app.allows(method), "{method}");
+        }
+    }
+
+    /// What another computer's bots may do here, its sandbox included, is the user's: no session's token sets it.
+    #[test]
+    fn no_sandboxed_token_changes_a_remote_grant_or_a_bots_settings() {
+        for kind in [Kind::Plan, Kind::App, Kind::Bot] {
+            let grant = Grant { bot: "b1".into(), kind };
+            for method in
+                ["setRemoteGrants", "setBotComputer", "remoteGrants", "setBotSandbox", "updateBot", "createBot"]
+            {
+                assert!(!grant.allows(method), "{method}");
+            }
         }
     }
 }

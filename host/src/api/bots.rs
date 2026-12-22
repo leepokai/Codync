@@ -12,7 +12,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// The methods a bot's MCP servers call the host's tools through.
-const BOT_TOOL_CALLS: [&str; 5] = ["routineCall", "memoryCall", "chatCall", "teamCall", "manageCall"];
+const BOT_TOOL_CALLS: [&str; 6] = ["routineCall", "memoryCall", "chatCall", "teamCall", "manageCall", "remoteCall"];
 
 /// Where a message's files go and are read back from: `bot`'s chat, or with `task` the thread of that task of the
 /// bot's, which the thread's agent reads them from.
@@ -131,12 +131,21 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             }
             answer
         }
+        "remoteCall" => {
+            let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
+            let session = b["session"].as_str().unwrap_or_default();
+            let id = b["callId"].as_str().map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+            crate::remote_work::home::tool_call(hub, bot, name, &b["arguments"], session, &id).await
+        }
         "memoryCall" => {
             crate::chat::memory::tool_call(hub, str_arg(&b, "botId")?, str_arg(&b, "name")?, &b["arguments"]).await?
         }
         "chatCall" => {
             let (bot, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
             // A thread's `tell_thread` and `work_status` are its own, to its siblings (`work::peer`).
+            if name == work::TELL || name == "ask_chat" {
+                bail!("use send_message with a recipient");
+            }
             let peer = work::peer::takes(hub, bot, name)?;
             if !peer {
                 work::refuse_chat_only(hub, bot, name)?;
@@ -147,8 +156,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 work::call(hub, bot, name, &b["arguments"]).await?
             } else if work::plan::tools::is_plan_tool(name) {
                 work::plan::tools::call(hub, bot, name, &b["arguments"])?
-            } else if name == work::ask_chat::TOOL {
-                work::ask_chat::ask(hub, bot, &b["arguments"]).await?
+            } else if name == "report_conclusion" {
+                crate::chat::team::conclusion::submission::submit(hub, bot, &b["arguments"])?
+            } else if name == "send_message" {
+                crate::chat::send::call(hub, bot, &b["arguments"]).await?
             } else if crate::chat::profile::TOOLS.contains(&name) {
                 // A group chat's call changes its bot, as one from the bot's own chat does.
                 crate::chat::profile::call(hub, &work::chat_owner(hub, bot), name, &b["arguments"]).await?
@@ -198,6 +209,9 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         }
         "teamCall" => {
             let (caller, name) = (str_arg(&b, "botId")?, str_arg(&b, "name")?);
+            if name != "list_bots" {
+                bail!("use chat.send_message with a recipient");
+            }
             let bot = work::acting_as(hub, caller, name)?;
             crate::chat::team::call_async(hub, &bot, caller, name, &b["arguments"]).await?
         }
@@ -306,7 +320,10 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             let before = b["beforeSeq"].as_i64().unwrap_or(i64::MAX);
             let limit = b["limit"].as_i64().unwrap_or(100).clamp(1, 500);
-            json!({"entries": hub.store.history(bot, before, limit)?})
+            let entries = hub.store.history(bot, before, limit)?;
+            let shown: Vec<_> =
+                entries.iter().map(|e| crate::chat::team::conclusion::timeline::wire(&hub.store, e)).collect();
+            json!({"entries":shown})
         }
         // Notices between a bot and one peer (the newest 200), for the read-only bot conversation sheet.
         "createBot" => {
@@ -383,6 +400,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             hub.delete_bot(str_arg(&b, "botId")?)?;
             json!({})
         }
+        // The user's answer on a folder trust card (`market::folder_trust`): `trust` true lets the bot's agent trust
+        // the folder from now on, false is Not now.
+        "answerFolderTrust" => {
+            let id = str_arg(&b, "entryId")?.to_owned();
+            let trust = b["trust"].as_bool().context("`trust` is required")?;
+            let hub = hub.clone();
+            tokio::task::spawn_blocking(move || crate::market::folder_trust::answer(&hub, &id, trust)).await??
+        }
         // The user's answer about using the bot's default project's own agent config in its chat (`on`), from the
         // chat's offer (`via` `offer`) or its settings.
         "setProjectSettings" => {
@@ -407,6 +432,20 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
                 str_arg(&b, "error")?,
             )?;
             json!({})
+        }
+        // A bot as it is now, its agent's own settings read again: they change without the host (a settings page opening).
+        "botSandbox" => {
+            let (hub, id) = (hub.clone(), str_arg(&b, "botId")?.to_owned());
+            let bot = tokio::task::spawn_blocking(move || hub.bot_value(&id)).await?;
+            json!({"bot": bot.context("unknown bot")?})
+        }
+        // The user's change of the bot's Sandbox setting (`hold`, `writable`, `isolateApps`; one left out stays). Only
+        // their own clients send it: no sandboxed session's token may (`sandbox::Grant`), and no tool does.
+        "setBotSandbox" => {
+            let id = str_arg(&b, "botId")?.to_owned();
+            let change = serde_json::from_value(b["change"].clone()).context("a Sandbox change")?;
+            let hub = hub.clone();
+            json!({"bot": tokio::task::spawn_blocking(move || crate::sandbox::set(&hub, &id, change)).await??})
         }
         // The user makes this bot the lead, in place of the one before.
         "setLead" => {
@@ -551,7 +590,7 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             let bot = str_arg(&b, "botId")?;
             match hub.store.bot(bot)? {
                 Some(row) if row.config.is_group() => crate::chat::group::stop(hub, bot),
-                _ => hub.send_cmd(bot, Cmd::Stop)?,
+                _ => hub.stop_bot(bot)?,
             }
             json!({})
         }
@@ -704,12 +743,14 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "editHandoff" | "keepConversation" => crate::chat::handoff::call(hub, method, &b)?,
         "react" => {
             let e = hub.react(str_arg(&b, "entryId")?, str_arg(&b, "emoji")?)?;
-            json!({"entry": e})
+            json!({"entry": crate::chat::team::conclusion::timeline::wire(&hub.store, &e)})
         }
         // A press on a decision card (`request_decision`): the choice is the bot's answer and the user's message.
         "respondDecision" => {
             crate::chat::decision::respond(hub, str_arg(&b, "entryId")?, str_arg(&b, "option")?, None).await?
         }
+        // The bridge asks what a call whose answer broke off did (`crate::actions`).
+        crate::actions::AWAIT => crate::actions::await_call(hub, str_arg(&b, "botId")?, str_arg(&b, "callId")?).await?,
         "respondPermission" => {
             let entry_id = str_arg(&b, "entryId")?;
             let e = hub.store.entry(entry_id).ok_or_else(|| anyhow!("unknown card"))?;

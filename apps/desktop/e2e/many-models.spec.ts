@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { api, attach, dropLoginProfile, sandbox, signedInAccount, standInAgent, typeMessage } from './sandbox.ts'
+import { api, attach, dropLoginProfile, NO_STAND_INS, sandbox, signedInAccount, standInAgent, typeMessage } from './sandbox.ts'
 
-test.skip(process.platform === 'win32', 'The stand-in agent is a script: not on Windows.')
+test.skip(process.platform === 'win32', NO_STAND_INS)
 
 const COUNT = 1200
 
@@ -36,7 +36,7 @@ test('an agent with over a thousand models lists them all, and one whose setting
     expect(list.models.at(-1)).toMatchObject({ options: [], optionsError: expect.stringContaining('took too long') })
 
     // One read in time has its effort.
-    const search = panel.getByRole('textbox', { name: 'Search models' })
+    const search = panel.getByRole('combobox', { name: 'Search models' })
     const effort = panel.getByRole('radiogroup', { name: 'Effort' })
     await search.fill('Variant 1')
     await panel.getByRole('option', { name: /^Variant 1(?!\d)/ }).click()

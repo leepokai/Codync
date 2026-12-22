@@ -8,6 +8,10 @@ import com.codync.android.core.VoiceFailureKind
 import com.codync.android.core.VoiceStuck
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -110,6 +114,31 @@ class AnalyticsTest {
         assertEquals(PairingFailure.Timeout, PairingFailure.of(IOException("Late", java.net.SocketTimeoutException())))
         assertEquals(PairingFailure.Unreachable, PairingFailure.of(IOException("Offline")))
         assertEquals(PairingFailure.Other, PairingFailure.of(IllegalArgumentException("Use Start over")))
+        assertEquals(PairingFailure.Unauthorized, PairingFailure.of(SecurityException("This computer's identity changed.")))
+    }
+
+    @Test fun `a pairing that failed as other says what it ran into, as on the iPhone`() {
+        fun json(error: Throwable) = JsonObject(AnalyticsEvent.PairingFailed.of(error).properties).toString()
+        assertEquals("""{"reason":"other","cause":"no_direct_address"}""", json(PairingStop(PairingCause.NoDirectAddress, "No address")))
+        assertEquals("""{"reason":"other","cause":"no_certificate"}""", json(PairingStop(PairingCause.NoCertificate, "Offline")))
+        assertEquals("""{"reason":"other","cause":"short_code_needs_account"}""", json(PairingStop(PairingCause.ShortCodeNeedsAccount, "Sign in")))
+        assertEquals("""{"reason":"other","cause":"cloud"}""", json(CloudError(404, "notFound")))
+        assertEquals("""{"reason":"other","cause":"host"}""", json(HostError(500, "Broken")))
+        assertEquals("""{"reason":"other","cause":"decode"}""", json(kotlinx.serialization.SerializationException("Bad JSON")))
+        assertEquals("""{"reason":"other","cause":"other"}""", json(IllegalStateException("Odd")))
+        // Other reasons carry no cause.
+        assertEquals("""{"reason":"unreachable"}""", json(IOException("Offline")))
+    }
+
+    @Test fun `a sign-in error says what it ran into, never its text`() {
+        assertEquals(SignInCause.Provider, SignInCause.of(IllegalStateException("access_denied"), provider = true, answered = false))
+        assertEquals(SignInCause.Network, SignInCause.of(RuntimeException("Failed", java.net.UnknownHostException()), provider = false, answered = false))
+        assertEquals(SignInCause.Refused, SignInCause.of(null, provider = false, answered = true))
+        assertEquals(SignInCause.Other, SignInCause.of(null, provider = false, answered = false))
+        assertEquals("""{"provider":"google","reason":"error","cause":"refused"}""",
+            JsonObject(AnalyticsEvent.SignInFailed(SignInProvider.Google, SignInFailure.Error, SignInCause.Refused).properties).toString())
+        assertEquals("""{"provider":"google","reason":"cancelled"}""",
+            JsonObject(AnalyticsEvent.SignInFailed(SignInProvider.Google, SignInFailure.Cancelled).properties).toString())
     }
 
     @Test fun `a refused Boat key is told apart from a save that failed`() {
@@ -185,5 +214,14 @@ class AnalyticsTest {
         var t = start
         while (t <= start + 24 * 60 * minute) { assertEquals(second, session.id(t)); t += 20 * minute }
         assert(session.id(t) != second)
+    }
+    @Test fun `a roster read is reported when it finished past the old limit or went quiet, and not otherwise`() {
+        val quiet = IOException("The computer stopped sending its bots.",
+            runBlocking { runCatching { withTimeout(1) { awaitCancellation() } }.exceptionOrNull() as TimeoutCancellationException })
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Stalled, 41), AnalyticsEvent.RosterReadSlow.of(quiet, 41_500))
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25), AnalyticsEvent.RosterReadSlow.of(null, 25_000))
+        assertEquals("""{"outcome":"finished","seconds":25}""", JsonObject(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25).properties).toString())
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(null, 3_000))
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(IOException("The event subscription ended."), 30_000))
     }
 }

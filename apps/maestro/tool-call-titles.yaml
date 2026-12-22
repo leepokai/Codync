@@ -34,8 +34,7 @@ onFlowComplete:
     visible: "Opened the pull request."
     timeout: 60000
 - waitForAnimationToEnd
-- longPressOn: "Opened the pull request."
-- tapOn: "Show what it did"
+- tapOn: "Full conversation"
 - extendedWaitUntil:
     visible: "Add task: Fix login redirect"
     timeout: 10000

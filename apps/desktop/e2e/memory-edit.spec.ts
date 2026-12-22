@@ -85,3 +85,41 @@ test("the user edits the bot's MEMORY.md in place, writes a note, and edits, ren
     await browser.close()
   }
 })
+
+test('a note past the recommended size, or without a description, saves with a warning', async () => {
+  const { browser, page } = await attach()
+  const name = `Memory warn e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await echoBot(page, name)).id
+    await rosterRow(page, name).click()
+    const details = await openDetails(page, 'Memory')
+    await details.getByRole('tab', { name: 'This bot', exact: true }).click()
+
+    // About 2,500 tokens: saved, and the layer says it is over the recommended size.
+    const body = '- The deploy checklist runs every step in order.\n'.repeat(200)
+    await details.getByRole('button', { name: 'New note', exact: true }).click()
+    const create = page.getByRole('dialog', { name: 'New note' })
+    await create.getByRole('textbox', { name: 'Name', exact: true }).fill('ops/deploy.md')
+    await create.getByRole('textbox', { name: 'Description', exact: true }).fill('How deploys run')
+    await create.getByRole('textbox', { name: 'Body', exact: true }).fill(body)
+    await create.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(create).toBeHidden()
+    await expect(details.getByText('Saved. This note is over 2,000 tokens.')).toBeVisible()
+    await expect.poll(() => content(page, botId!, 'ops/deploy.md')).toContain('deploy checklist')
+
+    // Its text rewritten without the frontmatter: saved, with the missing description named.
+    await details.getByRole('button', { name: /^ops\// }).click()
+    await expect(details.locator('.memory-note-row').filter({ hasText: 'deploy.md' })).toContainText(/tokens, over the recommended 2000/)
+    await details.locator('.memory-note-row').filter({ hasText: 'deploy.md' }).getByText('deploy.md', { exact: true }).click()
+    const note = page.getByRole('dialog', { name: 'deploy.md' })
+    await note.getByText('- The deploy checklist runs every step in order.').first().click()
+    await note.getByRole('textbox').fill('- Deploys go out on Tuesdays\n')
+    await note.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(note.getByText('Saved. This note has no description: add one saying when to read it.')).toBeVisible()
+    await expect.poll(() => content(page, botId!, 'ops/deploy.md')).toBe('- Deploys go out on Tuesdays\n')
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

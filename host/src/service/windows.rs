@@ -44,6 +44,7 @@ pub fn start() -> Result<()> {
 fn spawn_supervisor(program: &Path, args: &[String]) -> Result<()> {
     // No inherited pipes: the supervisor never exits, and whoever ran `install` (the app) would
     // wait on them forever.
+    keep_std_handles_from_children();
     let spawn = |flags| {
         Command::new(program)
             .args(args)
@@ -58,6 +59,25 @@ fn spawn_supervisor(program: &Path, args: &[String]) -> Result<()> {
         .or_else(|_| spawn(detached))
         .with_context(|| format!("starting {}", program.display()))?;
     Ok(())
+}
+
+/// `Stdio::null()` only sets the child's own std handles: Rust's `Command` on Windows still passes every inheritable
+/// handle of this process on to it, and this process's stdout and stderr are the pipes whoever ran `install` reads. Held
+/// open by the supervisor, which never exits, they kept the app's `execFile` waiting out its 2-minute limit after every
+/// install (#1275). This process starts nothing that needs them, so none of its std handles is inherited any more.
+fn keep_std_handles_from_children() {
+    use std::os::windows::io::AsRawHandle as _;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    let streams =
+        [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()];
+    for handle in streams.into_iter().filter(|h| !h.is_null()) {
+        // SAFETY: `handle` is one of this process's own std handles, open for its whole life; only its inherit flag
+        // changes.
+        if unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) } == 0 {
+            // Not a handle that can be inherited (a console): nothing would keep it open.
+            tracing::debug!(error = format!("{:#}", std::io::Error::last_os_error()), "kept a std handle inheritable");
+        }
+    }
 }
 
 /// Refuse to replace one installation while restarting a service owned by another.
@@ -91,6 +111,25 @@ pub fn install(port: u16) -> Result<()> {
         );
     }
     spawn_supervisor(&supervisor, &args)
+}
+
+/// Where Windows keeps a Run entry's on/off, as Task Manager's Startup apps switch sets it.
+const STARTUP_APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+/// Whether Windows starts the host at sign-in. The desktop app keeps it in step with its Open at login
+/// (docs/guides/updates.md#at-login); the Run entry stays, so the app still finds and starts the service.
+pub fn set_login_start(on: bool) -> Result<()> {
+    windows_registry::CURRENT_USER
+        .create(STARTUP_APPROVED)
+        .and_then(|key| key.set_bytes(VALUE, windows_registry::Type::Bytes, &startup_approved(on)))
+        .with_context(|| format!("setting HKCU\\{STARTUP_APPROVED}\\{VALUE}"))
+}
+
+/// The value's first byte is 2 for on and 3 for off; the rest is when it was turned off (left 0).
+const fn startup_approved(on: bool) -> [u8; 12] {
+    let mut value = [0; 12];
+    value[0] = if on { 2 } else { 3 };
+    value
 }
 
 /// Best effort: every step tolerates "already gone".

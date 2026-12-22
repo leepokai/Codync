@@ -46,10 +46,10 @@ pub enum Handed {
     Artifact,
     /// `request_decision`'s card.
     Decision,
+    /// An approval card of Codync's own action (`crate::actions`).
+    Approval,
     /// The user's press on a card (`respondDecision`).
     Choice,
-    /// `answer_thread`'s `forUser`.
-    Answer,
 }
 
 /// The caller's end: past its time, or dropped before the actor claimed the command (the request went away: the

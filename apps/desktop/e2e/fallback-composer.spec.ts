@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { signedOutBot } from './fallback-bot.ts'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, standInAgent, workAgent, workBot } from './sandbox.ts'
+import { api, attach, openDetails, standInAgent, taskRow, workAgent, workBot } from './sandbox.ts'
 
 type Bot = { backend: string; status?: string; model: string | null; agentStep?: unknown; fallbacks: { backend: string; model: string | null }[] }
 
@@ -36,7 +36,7 @@ test("the message box's model chip shows the fallback in use, and a model picked
     await expect(panel.locator('.model-picker-permissions[aria-haspopup]')).toHaveCount(0)
     await expect(panel.getByRole('radiogroup', { name: 'Fast mode' })).toHaveCount(0)
 
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-step-model')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-step-model')
     await panel.getByRole('option', { name: /e2e-step-model/ }).click()
     await expect.poll(async () => (await current()).backend).toBe('codex')
     expect((await current()).model).toBe('e2e-step-model')
@@ -114,7 +114,7 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
 
     await page.locator('.roster-row', { hasText: name }).click()
     const details = await openDetails(page, 'Details')
-    await details.locator('.work-row[data-work-status]', { hasText: 'On a step' }).locator('.work-row-open').click()
+    await taskRow(details, 'On a step').locator('.work-row-open').click()
     const thread = details.locator('.thread-chat')
     const chip = thread.locator('.composer-toolbar .thread-option[title="Model"]')
     await expect(chip.locator('.model-picker-mark')).toBeVisible()
@@ -122,7 +122,7 @@ test('a thread on a fallback shows that step in its model chip, a model picked t
     const panel = page.locator('.model-picker')
     await expect(panel.locator('.model-picker-agent[aria-pressed="true"]')).toHaveAttribute('aria-label', /^Codex/)
     await expect(panel.locator('.model-picker-status').getByRole('button', { name: 'Switch back' })).toBeVisible()
-    await panel.getByRole('textbox', { name: 'Search models' }).fill('e2e-thread-step')
+    await panel.getByRole('combobox', { name: 'Search models' }).fill('e2e-thread-step')
     await panel.getByRole('option', { name: /e2e-thread-step/ }).click()
     await expect.poll(async () => (await task())?.model?.id).toBe('e2e-thread-step')
     expect((await task())?.runsOn, 'Codex heads its chain now').toBe('codex')

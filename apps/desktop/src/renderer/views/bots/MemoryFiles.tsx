@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useState, type ReactElement } from 'react'
 import { CardForm, CardSection } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -27,11 +28,11 @@ export function NoteTree({ tree, open, items }: { tree: NoteFolder<MemoryFile>; 
   }
   const rows = (folder: NoteFolder<MemoryFile>, depth: number): ReactElement[] => [
     ...folder.folders.flatMap((f) => [
-      <button key={f.path} className="press memory-folder-row fade-in" style={{ paddingLeft: depth * 16 }} aria-expanded={opened.has(f.path)} onClick={() => toggle(f.path)}>
+      <Action key={f.path} className="press memory-folder-row fade-in" style={{ paddingLeft: depth * 16 }} aria-expanded={opened.has(f.path)} onClick={() => toggle(f.path)}>
         <IconSlot width={12} tone="secondary"><Icon name={opened.has(f.path) ? 'chevron.down' : 'chevron.right'} size={9} weight="semibold" /></IconSlot>
         <Text weight="medium" truncate grow>{f.name}/</Text>
         <Text tone="tertiary" tabular>{f.count}</Text>
-      </button>,
+      </Action>,
       ...(opened.has(f.path) ? rows(f, depth + 1) : []),
     ]),
     ...folder.files.map((file) => <NoteRow key={file.name} file={file} depth={depth} open={() => open(file.name)} items={items} />),
@@ -46,13 +47,13 @@ function NoteRow({ file, depth, open, items }: { file: MemoryFile; depth: number
   const tr = useTr()
   const menu = useContextMenu()
   return <HStack align="flex-start" gap={8} className="memory-note-row fade-in">
-    <button className="press memory-content" style={{ paddingLeft: depth * 16 }} onClick={open} onContextMenu={items ? menu.onContextMenu : undefined}>
+    <Action className="press memory-content" style={{ paddingLeft: depth * 16 }} onClick={open} onContextMenu={items ? menu.onContextMenu : undefined}>
       <Text truncate>{baseName(file.name)}</Text>
       {file.description ? <Text size="caption" tone="secondary" lines={2}>{file.description}</Text> : null}
       {file.tokens > NOTE_CAP
-        ? <Text size="caption" tone="attention">{tr('{tokens} tokens, over the {cap} cap').replace('{tokens}', String(file.tokens)).replace('{cap}', String(NOTE_CAP))}</Text>
+        ? <Text size="caption" tone="attention">{tr('{tokens} tokens, over the recommended {cap}').replace('{tokens}', String(file.tokens)).replace('{cap}', String(NOTE_CAP))}</Text>
         : null}
-    </button>
+    </Action>
     {items && <>
       <MoreButton items={() => items(file)} />
       <AnchoredMenu open={menu.open} point={menu.point} onClose={menu.close} items={() => items(file)} />

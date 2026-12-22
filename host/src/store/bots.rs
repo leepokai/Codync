@@ -142,6 +142,7 @@ impl Store {
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
+        c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [format!("conversation.cards.{id}.")])?;
         // A plan thread's plans (`chat::plan`).
         c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
@@ -155,27 +156,36 @@ impl Store {
             [format!("fallback.*.{id}"), format!("fallback.*.{id}.*")],
         )?;
         // ponytail: snapshots of replaced sessions stay until the bot goes; prune by session if kv grows.
+        // With the servers each session opened with and what it knows of its connectors (`opened_servers`,
+        // `market::told`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2",
-            [format!("context.{id}.*"), format!("context.epoch.{id}.*")],
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k GLOB ?3 OR k GLOB ?4",
+            [
+                format!("context.{id}.*"),
+                format!("context.epoch.{id}.*"),
+                format!("context.servers.{id}.*"),
+                format!("connectors.*.{id}.*"),
+            ],
         )?;
-        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, cache
-        // life and the session kept over a long card (`agent::bot::compaction`).
+        // Its conversations as compaction tracks them, their summaries, its window, its agent's own size, its
+        // sessions' cache TTLs and the rebase its next turn follows (`agent::bot::compaction`, `cache_ttl`, `rebase`).
         c.execute(
-            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k = ?5 OR k = ?6",
+            "DELETE FROM kv WHERE k GLOB ?1 OR k GLOB ?2 OR k = ?3 OR k = ?4 OR k GLOB ?5 OR k = ?6",
             [
                 format!("compaction.{id}.*"),
                 format!("compaction.summary.{id}.*"),
                 format!("context.window.{id}"),
                 format!("compaction.own.{id}"),
-                format!("cache.life.{id}"),
-                format!("compaction.longKept.{id}"),
+                format!("cache.{id}.*"),
+                format!("rebase.after.{id}"),
             ],
         )?;
         // A thread's context use (`chat::work::context_use`).
         c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
         // The versions of its folder its turns started from (`agent::versions::at_key`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
+        // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         c.commit()?;
@@ -428,11 +438,13 @@ mod tests {
             notification_level: None,
             projects: vec![],
             project_settings: None,
+            sandbox: crate::sandbox::Sandbox::default(),
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec![],
             skills: vec![],
             computer: false,
             manage_team: false,
+            agent_messaging: false,
             offered_to_network: true,
             reachable_by_assistants: true,
             created_by: None,
@@ -446,6 +458,8 @@ mod tests {
             dream_idle_minutes: None,
             dream_batch: None,
             compaction: codync_mem::compaction::Threshold::Early,
+            idle_compaction: true,
+            cache_warming: false,
             auto_name: false,
             thread_of: None,
             max_threads: None,
@@ -530,13 +544,15 @@ mod tests {
             "compaction.summary.b1.s1",
             "context.window.b1",
             "compaction.own.b1",
-            "cache.life.b1",
-            "compaction.longKept.b1",
+            "cache.b1.s1",
+            "rebase.after.b1",
+            "sandbox-held:b1",
         ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();
         }
         s.kv_set("context.window.b10", "1").unwrap();
+        s.kv_set("cache.b10.s1", "1").unwrap();
         s.insert_entry(&Lane::main("b1"), EntryKind::Agent, 3, &reply).unwrap();
         assert_eq!(s.totals().unread, 1);
         s.delete_bot("b1").unwrap();
@@ -544,6 +560,7 @@ mod tests {
         assert_eq!((s.kv_get("fallback.session.b1.codex"), s.kv_get("fallback.on.b1")), (None, None));
         assert!(compaction.iter().all(|k| s.kv_get(k).is_none()), "its compaction records");
         assert!(s.kv_get("context.window.b10").is_some(), "another bot's window");
+        assert!(s.kv_get("cache.b10.s1").is_some(), "another bot's cache TTL");
         assert!(s.kv_get("fallback.on.b10").is_some(), "another bot's");
         assert!(s.insert_entry(&Lane::main("b1"), EntryKind::Notice, 3, &reply).is_err());
         s.save_bot(&cfg).unwrap();

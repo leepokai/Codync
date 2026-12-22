@@ -6,6 +6,10 @@ The iPhone app stays native SwiftUI; its package moved from `kit/` into `apps/io
 
 The desktop, iPhone and terminal clients page a conversation's history on their own;
 reaching the end of a history response determines when there are no earlier messages.
+On the desktop, an earlier page keeps the row the reader was at in place, with up to 40 older rows above it
+(`views/chat/chat-pages.ts`: a time separator the page took away stands for the row after it); a page that
+took the row away entirely falls back to the newest 40 rows and goes to Error tracking (`EarlierPageLostRow`, mechanism `chat-load-earlier`, the
+row's kind as its value).
 
 ## Why
 
@@ -25,7 +29,7 @@ reaching the end of a history response determines when there are no earlier mess
 | `src/main/` | Main process: host service (`host-controller.ts`), loopback HTTP/SSE proxy (`host-proxy.ts`), menu bar/tray, windows, account sign-in (Clerk Frontend API, `account.ts`), cloud API and device key (`cloud.ts`), updates (`updates.ts`), SSH tunnels (`ssh.ts`), Codync Screen agent (`screen.ts`), on-device speech (`speech.ts`) and its [voice input shortcut](../features/voice-call.md#voice-input-shortcut) (`voice-shortcut.ts`), browser sign-in callbacks (`auth.ts`), the [notch island](../features/notch-island.md) window (`island.ts`), system notifications for host alerts (`notifications.ts`, [desktop notifications](../design/push-and-live-activity.md#desktop-app)), [error tracking](../features/analytics.md#error-tracking) (`error-reports.ts`) and reloading a crashed window (`renderer-recovery.ts`) |
 | `src/preload/` | The `window.codync` bridge (types in `src/shared/ipc.ts`) |
 | `src/renderer/store/` | `BotStore` (port of kit's; `bot-store.ts` actions over `bot-sync.ts` events stream and `bot-mirror.ts` state; the events that came in while the window was busy are applied together and drawn once, `client/event-batch.ts`, so bots that write faster than the window draws never pile up), `AppModel` (window state, approvals), `CloudModel` (claims, cloud default), `AccountSession`, `ScreenSession` (another computer's screen over WebRTC, `screen-session.ts`) |
-| `src/renderer/components/` | Design system: controls, overlays (sheets, dialogs, menus), SF Symbol icons, character avatars, thinking orbs. Their behavior (focus trap and return, keyboard navigation, Escape and outside-click dismissal, anchored positioning, ARIA) is [Base UI](https://base-ui.com)'s (`@base-ui/react`): `Sheet` and `Dialog` are its `Dialog`, `AnchoredMenu` its `Menu` (with `FilterProvider` for a searchable one, `SubmenuRoot` for a submenu beside a row), `AnchoredPanel` (a panel of its own beside an anchor) its `Popover`, `Switch` its `Switch`, `SegmentedChoice` and `TabChoice` its `Tabs`, `ChipChoice` its `RadioGroup`. The look stays ours (theme tokens, `overlay.css` / `controls.css` on Base UI's `data-*` states); what every layer shares (window drag strips standing down, close requests, Escape) is in `layer.tsx`; only this folder imports Base UI (ESLint) |
+| `src/renderer/components/` | Design system: controls, overlays (sheets, dialogs, menus), SF Symbol icons, character avatars, thinking orbs. Their behavior (focus trap and return, keyboard navigation, Escape and outside-click dismissal, anchored positioning, ARIA) is [Base UI](https://base-ui.com)'s (`@base-ui/react`): `Sheet` and `Dialog` are its `Dialog`, `AnchoredMenu` its `Menu` (with `FilterProvider` for a searchable one, `SubmenuRoot` for a submenu beside a row), `AnchoredPanel` (a panel of its own beside an anchor) its `Popover`, `Switch` its `Switch`, `SegmentedChoice` and `TabChoice` its `Tabs`, `ChipChoice` its `RadioGroup`. Forms, buttons, inputs, toolbars, search lists, tabs, tooltips and audio sliders use `Primitives.tsx`, `FilterList.tsx` and `Choices.tsx`. The app and demo share CSS with [shared tokens and Base UI states](../guides/desktop-styles.md); what every layer shares (window drag strips standing down, close requests, Escape) is in `layer.tsx`; only this folder imports Base UI (ESLint) |
 | `src/renderer/views/` | Screens, mirroring kit's folders (`thread/`, `bots/`, `marketplace/`, `settings/`, `routines/`, `call/`, `screen/`); ⌘F find in the open chat is `FindBar.tsx` over `use-conversation-find.ts`, which searches what messages say in the transcript (`data-find-root`; only text under `data-find-text`, as on the phones and the terminal; `data-find-block` keeps a table cell's text to itself) and paints matches with CSS custom highlights (`lib/transcript-find.ts`), keeping the current match as messages load and scrolling it into view on both axes (`lib/find-position.ts`) |
 | `src/package.json` | `{"type": "module"}`: Node's test runner (`npm test`, `--experimental-strip-types`) loads `src/` as ES modules instead of reparsing each file with a `MODULE_TYPELESS_PACKAGE_JSON` warning. The app's own `package.json` stays without `type`: electron-vite picks the main and preload output format from it, and the Playwright specs in `e2e/` use `__dirname`. So `e2e/fixture-command.test.ts` still prints that warning once per `npm test` |
 | `native/speech-macos/` | `codync-speech`, a Swift helper running SFSpeechRecognizer for on-device calls |
@@ -33,6 +37,16 @@ reaching the end of a history response determines when there are no earlier mess
 
 The renderer owns all state; closing the window hides it, so the menu bar keeps its data.
 HTTP to the host leaves from the main process (the loopback API has no CORS).
+
+Every 5 s the main process checks its host (`src/shared/host-setup.ts`, used by `host-controller.ts`): something
+answers on the port, it is a Codync host of this environment, its token reads, and (not against a `CODYNC_PORT` dev
+host) it runs this app's own host binary, same contents and path. Another build is replaced right away with
+`codync-host install`, which stops the old service and waits for it to exit first, once per build (again once the
+app's host has answered in between): one still answering after that isn't a service the app can stop, and the window
+names its path. The app reads its own host binary's hash again before replacing, keeping the last good one, and retries
+an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
+with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
+([analytics events](../reference/analytics-events.md)).
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files
@@ -94,6 +108,11 @@ The TUI connects to one host at a time, so it keeps its single roster.
 - **On-device speech** is macOS only; Linux calls use OpenAI or Gemini on the user's key.
 - **Host**: the Mac app bundles `codync-host` in `Contents/Resources`; Linux uses the installed
   host (an AppImage's mount path changes on every launch, so a service can't point into it).
+- **Linux launcher**: `install.sh --app` writes `codync.desktop` (`Icon=codync`, the hicolor icons
+  copied out of the AppImage with `--appimage-extract`, which needs no FUSE) and deletes the
+  `com.pokai.Codync.desktop` older installs wrote. GNOME ties the window to the entry named after
+  its Wayland app ID, which Electron takes from the app's name since `package.json` has no
+  `desktopName`; another name shows Codync twice in the Dock (`tools/install-sh-test.mjs` checks both).
 - **Windows** (x64 or ARM64, per-user NSIS install; the installer is signed through SignPath once the Foundation's release certificate is issued, until then SmartScreen warns once: [Windows signing](../guides/development.md#windows-signing)) bundles
   `codync-host.exe` and `codync-hostw.exe` in `resources/`. `codync-host install` writes the
   per-user Run key (`HKCU\…\Run\CodyncHost`), which starts `codync-hostw.exe` at sign-in: a

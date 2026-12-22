@@ -5,28 +5,35 @@
 //! microseconds, so async callers use them directly; the one bulk read (a fresh
 //! client's catch-up) is capped per bot, and the history search runs through `spawn_blocking`.
 
+mod actions;
 mod archive;
 mod bots;
 mod devices;
+mod durable;
 mod entries;
 mod limits;
 mod memory;
 mod model;
 mod plans;
+mod remote_activity;
 mod schema;
 mod workspaces;
 
+pub use actions::{ActionRow, ActionState, Move};
 pub use archive::Archived;
 pub use bots::Badge;
 pub use devices::{Device, DeviceAccount, DeviceSource, Scope};
+pub(crate) use durable::{Durable, Put, Reason, Unreadable, no_upgrade};
 pub use entries::INTERRUPTED;
 pub use limits::{Limit, LimitKey, Limits, Scale};
 pub use model::{
     AVATAR_COLORS, AVATAR_SHAPES, BRAKE_PERCENTS, BRAKE_STEP, BotConfig, BotKind, BotRow, Conversation, DreamModelRule,
-    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, ProjectChoice,
-    THREAD_PREFIX, WorktreeMode, is_group_chat_id, is_side_id, message_text, run_session_key,
+    Entry, EntryKind, Fallback, GROUP_CHAT_PREFIX, Lane, MAX_THREADS, NotificationLevel, Peer, PeerRule, ProjectChoice,
+    THREAD_PREFIX, WorktreeMode, group_chat_member, is_group_chat_id, is_side_id, is_thread_side_id, message_text,
+    run_session_key,
 };
 pub use plans::Plan;
+pub use remote_activity::RemoteActivity;
 pub use schema::SCHEMA;
 
 use crate::LockExt;
@@ -78,6 +85,29 @@ impl Store {
         let c = self.db.locked();
         c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         Ok(())
+    }
+
+    /// Publish a side's conclusion and advance the exchange boundary together. Concurrent ends of the same
+    /// exchange may each publish their own conclusion, but each side publishes at most once.
+    pub(crate) fn save_conclusion(
+        &self,
+        settled: &str,
+        newest: i64,
+        boundary: &str,
+        entries: &[(String, serde_json::Value)],
+        set: &[(String, String)],
+    ) -> Result<Option<Vec<Entry>>> {
+        const ADVANCE: &str =
+            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2";
+        let mut db = self.db.locked();
+        let tx = db.transaction()?;
+        if tx.execute(ADVANCE, params![settled, newest])? == 0 {
+            return Ok(None);
+        }
+        let updated = Self::write_entries_kv(&tx, entries, &[], set, &[])?;
+        tx.execute(ADVANCE, params![boundary, newest])?;
+        tx.commit()?;
+        Ok(Some(updated))
     }
 
     /// Sets `k` to `new` only while it still holds `old`; answers whether it did.

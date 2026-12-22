@@ -14,7 +14,7 @@ Every bot uses **About you** unless you turn it off for that bot; its threads do
 Each layer has two kinds of file:
 
 - **MEMORY.md**: the index, one short rule or fact per line, or one line pointing to a note. Every session starts with it in full. It has a size limit, and the app shows how much is in use: about 400 tokens for the shared About you layer and 1,200 for a bot's own, with at most 150 per line. Codync estimates tokens as one per Chinese, Japanese or Korean character and one per four other characters.
-- **Notes**: the detail, one point per note, sorted by topic. Each kind of work you give the bot has a folder of its own, whether it's one of the bot's projects (named after the project's folder, such as `my-app/`) or something else (`job-applications/`, `trip-kyoto/`). In it: `decisions.md` (decisions, problems and their fixes, where the work stands), `feedback/` (how you want that work done: the rule, why, and how to apply it) and `reference/` (where things are). What holds across all your work sits at the top in `feedback/` and `reference/`. What's about you goes only in About you, in folders such as `health/allergies.md`; a bot's own memory doesn't take notes like that. The bot picks the topic a note belongs to and starts a new folder when none fits. In MEMORY.md, lines about one topic sit under its own heading. The bot sees the list of its notes and reads one when its topic comes up; when there are too many to list in about 1,000 tokens, it sees each folder's count and the notes changed last, and finds the rest by searching. A note holds up to about 2,000 tokens, in folders up to 3 deep. There's no limit on how many notes a bot keeps, and none is archived or deleted on its own.
+- **Notes**: the detail, one point per note, sorted by topic. Each kind of work you give the bot has a folder of its own, whether it's one of the bot's projects (named after the project's folder, such as `my-app/`) or something else (`job-applications/`, `trip-kyoto/`). In it: `decisions.md` (decisions, problems and their fixes, where the work stands), `feedback/` (how you want that work done: the rule, why, and how to apply it) and `reference/` (where things are). What holds across all your work sits at the top in `feedback/` and `reference/`. What's about you goes only in About you, in folders such as `health/allergies.md`; a bot's own memory doesn't take notes like that. The bot picks the topic a note belongs to and starts a new folder when none fits. In MEMORY.md, lines about one topic sit under its own heading. The bot sees the list of its notes and reads one when its topic comes up; when there are too many to list in about 1,000 tokens, it sees each folder's count and the notes changed last, and finds the rest by searching. A note should hold up to about 2,000 tokens, in folders up to 3 deep. There's no limit on how many notes a bot keeps, and none is archived or deleted on its own.
 
 The files are in `~/.codync/shared-memory/` (About you) and `~/.codync/bots/<bot id>/bot-memory/` (each bot), in your user folder.
 
@@ -26,10 +26,12 @@ To change what a bot remembers, edit it on the **Memory** tab ([below](#editing-
 
 What a bot may change depends on where it's working:
 
-- **In its own chat, answering you:** it can add, change or remove anything. Its MEMORY.md may grow to twice its limit there, so what you ask it to remember is never turned away for lack of room.
-- **Everywhere else** (routines, [threads](/docs/conversations#work), [group chats](/docs/groups), conversations with [other bots](/docs/teamwork) and the turns where their answers come back): it can only add lines, within the limit. When MEMORY.md is full, it writes a note instead.
+- **In its own chat, answering you:** it can add, change or remove anything.
+- **Everywhere else** (routines, [threads](/docs/conversations#work), [group chats](/docs/groups), conversations with [other bots](/docs/teamwork) and the turns where their answers come back): it can only add lines.
 
-Every change is checked first. Memory can't take in hidden characters, links that carry instructions, planted instructions, passwords, keys, or ID or card numbers. A change that breaks a rule is put back, and the bot is told why.
+Every change is checked first. Memory can't take in hidden characters, links that carry instructions, planted instructions, or secrets: keys and tokens (found with the same rules as the gitleaks scanner), a password written after the word "password", and card or ID numbers that pass their checksum. A sentence that only mentions a password or an API key, such as "Password reset uses argon2id", is fine. A change that breaks a rule is put back, and the bot is told why, including what kind of secret was found (never the secret itself).
+
+The sizes (about 400 tokens for About you's MEMORY.md, 1,200 for a bot's, 2,000 for a note) are recommendations. A change past one is saved, and the bot is reminded to move detail into notes or split a note. A note should start with a description saying when to read it; one without is saved too, with a reminder. If a MEMORY.md grows past twice its size, a session starts with only the lines that fit and the bot is told the rest is in the file.
 
 A bot can also search its memory and its chat history. History search covers only the bot's own chat; group chats it took part in aren't included.
 
@@ -65,7 +67,7 @@ A note opens as the whole file; tap it to edit. **+** next to **Notes** makes a 
 
 In the terminal UI, press `e` to edit what the Memory sheet shows; the keys for each action are listed at the bottom of the sheet.
 
-What you add is checked like a bot's change: hidden characters, links that carry instructions, planted instructions, passwords, keys and ID or card numbers are refused, with the reason. Going over a limit only warns: the change is saved, and dreaming moves detail out of a full MEMORY.md later.
+What you add is checked like a bot's change: hidden characters, links that carry instructions, planted instructions and secrets are refused, with the reason. Going over a recommended size, or a note without a description, only warns: the change is saved, and dreaming moves detail out of a full MEMORY.md later.
 
 A line you write in the app counts as yours, but unlike one you edit on the computer, dreaming may change it later, only when something you say after your edit calls for it.
 
@@ -95,7 +97,7 @@ Dreaming runs in a session of its own, away from the chat, by default on the bot
 
 At the top of the **Dreams** tab you can change how dreaming runs:
 
-- **Agent:** **Same as this bot** (the default) follows the bot's agent, also when you move the bot to another one. **Pick one** runs dreaming on an agent, login and model you choose, for example a small Codex model for a Claude Code bot, whatever agent the bot is on later.
+- **Agent:** **Same as this bot** (the default) follows the bot's agent, also when you move the bot to another one. **Pick one** runs dreaming on an agent, login and model you choose, for example a small Codex model for a Claude Code bot, whatever agent the bot is on later. It starts on the bot's own agent and login, or for a bot on a custom command on the first agent with a login.
 - **Model** (with Same as this bot): **Same as the bot**, **Cheapest** (the default: the agent's newest cheap model, Haiku on Claude Code; for an agent without a known cheap model, the bot's own, and the picker says so) or **Per agent**, a model for each agent the bot may be on (an agent you leave on Cheapest runs its cheapest). Moving the bot to another agent keeps all of these.
 - **Runs after quiet time:** 5, 10, 20 (the default), 30 or 60 minutes.
 - **Messages a run:** 5, 10, 15 (the default), 25 or 40.
@@ -155,8 +157,8 @@ The terminal UI says the same in the memory sheet's note.
 The bot's chat, its memory and the agent's session are separate things.
 
 - **New session** gives the agent a fresh context. The chat stays in the app, and memory carries over: every new session starts with MEMORY.md in full and the list of notes.
-- **During a session,** when memory changes (by another bot sharing About you, dreaming, or your own edit), the bot is told with its next message which memory files changed, and reads them when they matter. The session that made a change isn't told of it. After a compaction it's told again which files changed since the session began; a new session has the whole memory again.
-- **Compaction:** on Auto, the default, the agent summarizes a full conversation itself. The bot keeps the instructions its session started with, and its next message tells it again what the summary may have dropped: changes to its profile and which memory files changed. With another [Summarize long chats](/docs/bots#summarize-long-chats) choice, Codync has the agent summarize sooner: dreaming runs first, so what you said reaches memory before it's summarized, and the same happens afterwards. Sometimes Codync starts a fresh conversation with a summary card instead. See [Fresh conversations](/docs/conversations#fresh-conversations).
+- **During a session,** when memory changes (by another bot sharing About you, dreaming, or your own edit), the bot is told with its next message which memory files changed, and reads them when they matter. The session that made a change isn't told of it. After the agent's own compaction it's told again which files changed since the session began; after one Codync runs, and in a new session, it has the whole memory again.
+- **Compaction:** on Auto, the default, the agent summarizes a full conversation itself. The bot keeps the instructions its session started with, and its next message tells it again what the summary may have dropped: changes to its profile and which memory files changed. When Codync has the agent summarize (sooner, with another [Summarize long chats](/docs/bots#summarize-long-chats) choice; while you're away, with **Compact while idle**; or your own `/compact`), dreaming runs first, so what you said reaches memory before it's summarized, and the agent then starts again in the same conversation with the bot's latest instructions and memory. Sometimes Codync starts a fresh conversation with a summary card instead. See [Fresh conversations](/docs/conversations#fresh-conversations).
 - If the agent has deleted an old session, the bot starts fresh, and its memory is still there.
 
 ## Limits

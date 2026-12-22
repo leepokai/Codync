@@ -3,10 +3,12 @@
 use super::LIMITS;
 use crate::usage::Window;
 
-/// The `### Quota Limits` part of the ACP server's `/usage` report. `None`: it has no numbers this
-/// time, or its format changed. A plan with no limits at all is an empty reading.
+/// The quota part of the ACP server's `/usage` report: `### Quota Limits` up to agy 1.5.29, `### Quota` since (1.5.32),
+/// up to the next heading. `None`: it has no numbers this time, or its format changed. A plan with no limits at all,
+/// or a login with no plan quota (an API key), is an empty reading.
 pub(super) fn parse_report(text: &str) -> Option<Vec<Window>> {
-    let (_, limits) = text.split_once("### Quota Limits")?;
+    let (_, quota) = text.split_once("### Quota")?;
+    let limits = quota.split_once("\n### ").map_or(quota, |(limits, _)| limits);
     let mut group = "";
     let mut windows = Vec::new();
     for line in limits.lines() {
@@ -16,7 +18,8 @@ pub(super) fn parse_report(text: &str) -> Option<Vec<Window>> {
             windows.push(window);
         }
     }
-    let none_to_report = ["Not applicable", "No quota limits"].iter().any(|text| limits.contains(text));
+    let none_to_report =
+        ["Not applicable", "No quota limits", "quota is not available"].iter().any(|text| limits.contains(text));
     (!windows.is_empty() || none_to_report).then_some(windows)
 }
 
@@ -97,5 +100,18 @@ mod tests {
     fn a_login_with_no_limits_is_an_empty_reading() {
         assert_eq!(parse_report("### Quota Limits\n- Not applicable for current authentication method."), Some(vec![]));
         assert_eq!(parse_report("### Quota Limits\n- No quota limits reported."), Some(vec![]));
+    }
+
+    /// agy 1.5.32's `/usage`: the session's tokens, then `### Quota`, which on an API key names no plan.
+    const REPORT_1_5_32_API_KEY: &str = "### Session\n- Context: 0 / 1048576 tokens (0%)\n- Total tokens: 0\n\n### Quota\n\
+        - Account quota is not available with a Gemini API key; see https://aistudio.google.com/usage for the key's usage.\n";
+
+    #[test]
+    fn the_quota_heading_of_agy_1_5_32_is_read() {
+        assert_eq!(parse_report(REPORT_1_5_32_API_KEY), Some(vec![]), "an API key has no plan quota: an empty reading");
+        let signed_in = REPORT.replace("### Quota Limits", "### Quota");
+        assert_eq!(parse_report(&signed_in), parse_report(REPORT), "the same limits under the new heading");
+        let followed = format!("{signed_in}\n### Tips\n- **Weekly Limit Remaining:** 1% remaining\n");
+        assert_eq!(parse_report(&followed), parse_report(REPORT), "a later section's lines aren't limits");
     }
 }

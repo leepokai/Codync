@@ -57,6 +57,21 @@ class ConnectionRequestCardTest {
         compose.onNodeWithText("Connect").assertDoesNotExist()
     }
 
+    @Test fun aFolderTrustRequestShowsItsWholeTextAndBothAnswersUntilAnswered() {
+        val text = "Cursor wants to trust /fixture/project. Trusting it lets that folder's .cursor settings (MCP servers, rules) load."
+        val request = mutableStateOf(ConnectionRequest("folderTrust", "pending", "Cursor", bot.id, backend = "cursor", folder = "/fixture/project"))
+        compose.setContent { Hosted { ConnectionRequestCard(card(request.value, text), online, store, { _, _ -> fail("Not an app") }, { _, _ -> fail("Not a connector") }) } }
+        compose.onNodeWithText(text).assertIsDisplayed()
+        compose.onNodeWithText("Trust").assertIsEnabled()
+        compose.onNodeWithText("Not now").assertIsEnabled()
+        compose.runOnUiThread { request.value = request.value.copy(status = "ready") }
+        compose.onNodeWithText("Trusted").assertIsDisplayed()
+        compose.onNodeWithText("Trust").assertDoesNotExist()
+        compose.runOnUiThread { request.value = request.value.copy(status = "declined") }
+        compose.onNodeWithText("Not trusted").assertIsDisplayed()
+        compose.onNodeWithText("Not now").assertDoesNotExist()
+    }
+
     @Test fun aRequestForAnUnknownBotAsksForANewerApp() {
         val entry = card(ConnectionRequest("secret", "pending", "Fixture key", "elsewhere"))
         compose.setContent { Hosted { ConnectionRequestCard(entry, online, store, { _, _ -> }, { _, _ -> }) } }

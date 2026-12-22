@@ -59,6 +59,7 @@ export function AccessOnboarding({ onContinue, onBack }: { onContinue: (ready: b
             {access.step === 'unavailable' ? <AccessNotice title="Codync Screen is missing" icon="desktopcomputer.trianglebadge.exclamationmark">Install the full Codync desktop app to finish setup.</AccessNotice> : null}
             {access.error ? <AccessNotice title="Couldn’t finish setup" icon="exclamationmark.circle" error>{access.error}</AccessNotice> : null}
             {['capture', 'input', 'portal'].includes(page.id) && ['enable', 'helper', 'background'].includes(access.step)
+              && !accessPageReady(page.id, access.step, access.screen)
               ? <div className="access-onboarding-prerequisite"><Button kind="secondary" onClick={() => setSelection('helper')}>{tr('Enable Codync Screen')}</Button></div> : null}
           </>}
         </div>)}

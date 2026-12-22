@@ -9,7 +9,8 @@ use crate::backends::antigravity::Cli;
 use crate::usage::Window;
 use crate::usage::reading::Stage;
 
-const TIMEOUT: Duration = Duration::from_secs(20);
+/// `agy usage` asks Google for the login's eligibility and then its quota: 20 s cut off slow but working readings.
+const TIMEOUT: Duration = Duration::from_secs(45);
 
 /// The login whose CLI token files are in `slot`, read with a private `HOME` holding copies of only those files.
 pub(super) async fn file_login_reading(cli: &Cli, slot: &Path) -> Result<Option<Vec<Window>>, Stage> {
@@ -71,7 +72,12 @@ async fn run(mut cmd: tokio::process::Command) -> Result<Option<Vec<Window>>, St
     )?;
     let stdout = crate::shell::strip_ansi(&String::from_utf8_lossy(&output.stdout));
     let stderr = crate::shell::strip_ansi(&String::from_utf8_lossy(&output.stderr));
-    classify(&stdout, &stderr, output.status.success())
+    let classified = classify(&stdout, &stderr, output.status.success());
+    if let Err(stage) = classified {
+        let (stdout, stderr) = (stdout.len(), stderr.len());
+        tracing::debug!(?stage, stdout, stderr, status = ?output.status, "agy usage gave no reading");
+    }
+    classified
 }
 
 /// What a run of `agy usage --json` said: its windows, `Ok(None)` for a login that is missing or dead (nothing to

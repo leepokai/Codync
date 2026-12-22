@@ -203,3 +203,26 @@ import Testing
     #expect(bot.threadsAgent.login == AgentLogin(backend: "codex"), "Thread settings: the threads' agent")
     #expect(ThreadSetup.Model(of: bot.threadsAgent) == ThreadSetup.Model(id: "gpt-5"))
 }
+
+@Test func modelsOfSeveralProvidersListUnderTheirHeadings() throws {
+    let data = Data(#"""
+    {"models":[{"id":"auto","name":"Auto"},
+     {"id":"or/gpt","name":"GPT-5.4","group":{"name":"OpenRouter","model":"GPT-5.4","label":"GPT-5.4 · OpenRouter"}},
+     {"id":"or/glm","name":"GLM-5","group":{"name":"OpenRouter","model":"GLM-5","label":"GLM-5"}},
+     {"id":"gpt","name":"GPT-5.4","group":{"name":"OpenAI","model":"GPT-5.4","label":"GPT-5.4 · OpenAI"}}],"currentModelId":"or/glm"}
+    """#.utf8)
+    let catalog = try JSONDecoder().decode(AgentModels.self, from: data)
+    let choices = AgentModels.choices(catalog, selection: "gone")
+    // A saved model the list lacks comes before the first provider.
+    #expect(choices.map(\.id) == ["", "gone", "auto", "or/gpt", "or/glm", "gpt"])
+    #expect(choices.map(\.name) == ["Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"])
+    #expect(choices.last?.label == "GPT-5.4 · OpenAI")
+    // The closed chip: a name where providers are listed, else the model's id as before.
+    #expect(["gpt", "or/glm", "auto", "gone"].map(catalog.chipName) == ["GPT-5.4 · OpenAI", "GLM-5", "auto", "gone"])
+    #expect(AgentModels.headings(choices) == ["or/gpt": "OpenRouter", "gpt": "OpenAI"])
+    let found = choices.filter { $0.matches("openrouter") }
+    #expect(found.map(\.id) == ["or/gpt", "or/glm"])
+    let plain = try JSONDecoder().decode(AgentModels.self, from: Data(#"{"models":[{"id":"a","name":"A"}]}"#.utf8))
+    #expect(AgentModels.choices(plain, selection: "gone").map(\.id) == ["", "a", "gone"])
+    #expect(AgentModels.headings(AgentModels.choices(plain, selection: nil)).isEmpty)
+}

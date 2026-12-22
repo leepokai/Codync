@@ -42,6 +42,16 @@ and `tertiary` are the ink at about 70% and 50%; hairlines are the ink at 8% (`b
 the line around a text field); hover and chosen fills are the ink at 5–8% (`field`). The primary button is an ink
 pill (`accent-fill`) with the ground's color as its text.
 
+The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same values in both) is starker: light
+ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink `#f2f2f2`. The
+user's bubble is `#e2e2e2` / `#363636`, an agent's cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws the light
+values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary`, `tertiary` and
+`codeBackground`.
+
+Known limit: in dark mode a code block's fill (`codeBackground`, `#111111`) in an agent's reply lies straight on the
+`#0a0a0a` ground, since the reply has no bubble. That is about 1.05:1, so the block's edge barely shows; its text
+(`#f2f2f2`, about 17:1) reads clearly.
+
 ## Type
 
 The ramp is the platform's (macOS / iOS text styles; desktop `--text-*`, scaled by the user's text size; on the desktop body 14, callout and menus 13, caption 12, section titles 16–18, page titles 20, body weight 430):
@@ -114,6 +124,15 @@ two cards next to each other read as one family:
   ([lint rules](../guides/clean-code.md#lint-rules)). The terminal can't draw the orb and keeps its braille spinner. One exception: the
   iPhone's native `List` screens (bot list, Usage, Manage computers, the model panel) keep the system `.refreshable`
   control, which can't take a custom view; the chat's own pull-to-refresh shows `Spinner`.
+
+## The conversation capsule
+
+A pill 28 tall, `field` fill, no line, centred in the transcript: the one row that stands for what two sides said to each
+other ([contents](../features/conversations.md#capsule)). Words in `footnote`, `secondary`; the other side's name
+semibold in `text`. Working is the thinking orb, waiting on the user words in `attention` and the amber orb, failed in `danger` with a warning mark.
+The level is always there, a symbol and a word in `secondary`: `lock.open` Allow, `checkmark.shield` Auto, `hand.raised`
+Ask. What it settled on is a `footnote` line under it. In the conversation's header the same capsule is larger. It is
+not the [command capsule](#slash-commands), which is smaller and stands in text.
 
 ## Slash commands
 

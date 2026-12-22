@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -6,11 +7,10 @@ import { HStack, IconSlot, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useScreenViewed } from '../../store/analytics'
 import { useStore } from '../../store/context'
-import { errorText, followUpLine, isActiveRun, runLabel, scheduleLine, type FollowUp, type Routine, type RoutineListing, type RoutineRun } from './routine'
+import { errorText, followUpLine, isActiveRun, runLabel, scheduleLine, waitingLine, type FollowUp, type Routine, type RoutineListing, type RoutineRun } from './routine'
 import { RoutineEditorView } from './RoutineEditorView'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
-
 
 /** The open editor: on a routine, or (`routineId` null) setting up a new one. `id` is one per opening. */
 interface EditorTarget {
@@ -94,6 +94,8 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
   const summary = (routine: Routine) => {
     const active = runs.find((r) => r.routineId === routine.id && isActiveRun(r))
     if (active) return runLabel(active)
+    const waiting = waitingLine(routine, tr)
+    if (waiting) return waiting
     if (routine.lastError) return tr('Schedule needs attention')
     const last = runs.find((r) => r.routineId === routine.id)
     if (last && ['failed', 'interrupted'].includes(last.status)) return tr('Last run {status}').replaceAll('{status}', () => runLabel(last).toLowerCase())
@@ -149,10 +151,10 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <VStack gap={8}>
             {routines.map((routine) => (
               <HStack key={routine.id} gap={12} className="outlined-card routines-card">
-                <button className="routine-row" onClick={() => open(routine.id)}>
+                <Action className="routine-row" onClick={() => open(routine.id)}>
                   <Text tone="text">{routine.name}</Text>
-                  <Text size="caption" tone={routine.lastError ? 'danger' : 'secondary'}>{summary(routine)}</Text>
-                </button>
+                  <Text size="caption" tone={routine.lastError || routine.needsSetup ? 'danger' : 'secondary'}>{summary(routine)}</Text>
+                </Action>
                 <HStack as="span" align="stretch" aria-label={routine.name}>
                   <Switch on={routine.enabled} disabled={busy || store.isOffline} onChange={(on) => void action('setRoutineEnabled', routine, on)} />
                 </HStack>

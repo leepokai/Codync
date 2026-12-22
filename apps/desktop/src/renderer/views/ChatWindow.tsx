@@ -28,7 +28,7 @@ import type { BotStore } from '../store/bot-store'
 import { useComputerRoster } from '../store/computer-roster'
 import { withOlderThreads } from '../store/older-threads'
 import { BotRoster } from './BotRoster'
-import { NavRail, OpenBot, OpenExtensions, OpenThread, pageIcon, type AppPage } from './NavRail'
+import { NavRail, OpenBot, OpenExtensions, OpenNetwork, OpenThread, pageIcon, type AppPage } from './NavRail'
 import { ThreadDetail, ThreadList, canStartThread, type ThreadPick } from './ThreadsPage'
 import { botItems, threadItems, workflowItems } from './search-items'
 import { ComputerFilterHeader, computerSelection } from './ComputerFilterHeader'
@@ -73,7 +73,6 @@ import { fitSidebar, sidebarMax } from './sidebar-width'
 import './chat-window.css'
 import './sidebar-header.css'
 import { useTr } from '../lib/use-language'
-
 
 /** Opens the bot the tray or a notification names (`computerId/botId`). */
 function openRef(app: AppModel, key: string) {
@@ -376,8 +375,9 @@ function ChatSplitView() {
     setExtensionsFocus(focus ? { ...focus } : null)
     setPage('extensions')
   }
+  const openNetwork = () => setPage('network')
 
-  const create = (kind: CreateTarget['kind']) => {
+  const create =(kind: CreateTarget['kind']) => {
     // The selected bot's computer if it's online, else this computer, else any online one.
     const target = firstAmong(onlineStores, [selectedStore, app.local])
     if (target) setCreating({ kind, computerId: target.computer.id })
@@ -624,6 +624,7 @@ function ChatSplitView() {
     <OpenExtensions.Provider value={openExtensions}>
     <OpenBot.Provider value={openBot}>
     <OpenThread.Provider value={openTask}>
+    <OpenNetwork.Provider value={openNetwork}>
     <div className={`split ${context ? 'covered' : ''}`}>
       <WindowBar
         back={step(visits, -1) ? () => travel(-1) : null}
@@ -789,6 +790,7 @@ function ChatSplitView() {
       <Dialog open={errorMessage !== null} title={tr('Something went wrong')} message={errorMessage} actions={[]} cancel="OK" onClose={() => app.clearErrors()} />
       <SignInCodeDialog />
     </div>
+    </OpenNetwork.Provider>
     </OpenThread.Provider>
     </OpenBot.Provider>
     </OpenExtensions.Provider>

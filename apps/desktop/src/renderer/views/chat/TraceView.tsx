@@ -12,12 +12,12 @@ import { useScreenViewed } from '../../store/analytics'
 import { MarkdownText } from './Markdown'
 import { CodeBox, DiffView, ParamRows } from './PermissionCard'
 import { ToolMark } from './ToolMark'
-import { toolParams, toolTitle } from './tool-labels'
+import { ComputerTag } from './ComputerTag'
+import { toolComputer, toolParams, toolTitle } from './tool-labels'
 import { useFollowEnd } from './follow-end'
 import { nestedSteps, runningTurn, subagentLine, traceTurns } from './trace-turns'
 import './trace.css'
 import { useTr } from '../../lib/use-language'
-
 
 /**
  * "Full conversation": everything the agent did (narration, thinking, tool calls with output
@@ -163,13 +163,18 @@ export function ToolRow({ data }: { data: EntryData }) {
   const hasBody = !!data.output || !!data.diffs?.length || !!params
   const title = toolTitle(data, tr) ?? data.title ?? 'Tool'
   const subagent = subagentLine(data.subagent, tr)
+  const computer = toolComputer(data)
   const label = (
     <HStack as="span" gap={8} grow>
       <IconSlot width={18} tone="secondary">
         <ToolMark data={data} size={10} fallback={toolIcon(data.toolKind)} />
       </IconSlot>
       <VStack gap={2} grow>
-        <Text size="subheadline" tone="text" lines={2}>{title === 'Tool' ? tr('Tool') : title}</Text>
+        <HStack gap={6}>
+          <Text size="subheadline" tone="text" lines={2}>{title === 'Tool' ? tr('Tool') : title}</Text>
+          {/* A remote tool's computer, beside its name. */}
+          {computer ? <ComputerTag name={computer} /> : null}
+        </HStack>
         {subagent ? <Text size="footnote" tone="tertiary" truncate>{subagent}</Text> : null}
       </VStack>
       {data.status === 'completed' ? (

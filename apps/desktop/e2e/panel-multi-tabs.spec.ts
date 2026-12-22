@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, echoBot, openPage, setPref, sidePanel, withPrefs } from './sandbox.ts'
+import { api, attach, echoBot, holdTask, openPage, rosterRow, setPref, shoot, sidePanel, taskRow, withPrefs, workBot } from './sandbox.ts'
 
 // Browser and Terminal open a new tab each time they are picked; each terminal is its own shell, ended with its tab.
 test('picking Browser or Terminal again opens another tab', async () => {
@@ -45,12 +45,135 @@ test('picking Browser or Terminal again opens another tab', async () => {
     // Closing a terminal's tab ends its shell.
     const [, second] = (await page.evaluate(() => JSON.parse(localStorage.getItem('panelLayout') ?? '[]')) as { tabs: string[] }[])[0]!.tabs
     const { term } = await api<{ term: string }>(page, 'botTerminal', { botId, tab: second })
+    // A narrow tab (a small window: Windows CI's) shows its close button only while hovered, as a user's pointer does.
+    await tabs.nth(1).hover()
     await panel.getByRole('button', { name: 'Close Terminal 2', exact: true }).click()
     await expect(tabs).toHaveText(['Terminal', 'Browser', 'Browser 2'])
     await expect.poll(() => api(page, 'termInput', { term, data: btoa('x') }).then(() => 'open', () => 'gone')).toBe('gone')
   } finally {
     await restore()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// A terminal takes the focus when it is picked, but not from a tab the arrow keys are on.
+test('the arrow keys show the tab beside the one in focus, and keep going', async ({}, info) => {
+  const { browser, page } = await attach()
+  await setPref(page, 'macAccountOnboardingCompleted', true)
+  const layout = [{ tabs: ['details', 'computer', 'terminal:keys', 'memory', 'settings'], shown: 'details' }]
+  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: layout })
+  const name = `Arrow tabs ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await echoBot(page, name)).id
+    await rosterRow(page, name).click()
+    await page.locator('.title-pill').click()
+    const panel = sidePanel(page)
+    const strip = panel.locator('.panel-tabs-row')
+    const tab = (title: string) => strip.getByRole('tab', { name: title, exact: true })
+    const shows = async (title: string) => {
+      const picked = tab(title)
+      await expect(picked).toHaveAttribute('aria-selected', 'true')
+      await expect(picked).toBeFocused()
+      await expect(picked).toBeInViewport({ ratio: 0.9 })
+    }
+    await tab('Details').click()
+    await shows('Details')
+    await page.keyboard.press('ArrowRight')
+    await shows('Computer')
+    await expect(panel.locator('.computer-tab-header')).toBeVisible()
+    await shoot(panel, info.outputPath('computer.png'))
+    await page.keyboard.press('ArrowRight')
+    await expect(panel.locator('.terminal-tab .xterm')).toBeVisible()
+    await shows('Terminal')
+    await page.keyboard.press('ArrowRight')
+    await shows('Memory')
+    await page.keyboard.press('ArrowRight')
+    await shows('Settings')
+    // Past the end it goes round.
+    await page.keyboard.press('ArrowRight')
+    await shows('Details')
+    await page.keyboard.press('ArrowLeft')
+    await shows('Settings')
+
+    // Neither pressing a tab to drag it nor tabbing onto one shows it: only a click or the arrows do.
+    await tab('Memory').hover()
+    await page.mouse.down()
+    await expect(tab('Memory')).toBeFocused()
+    await expect(tab('Settings')).toHaveAttribute('aria-selected', 'true')
+    await page.mouse.up()
+    await shows('Memory')
+    // The memory card's own pages follow the arrows too.
+    const pages = panel.getByRole('tablist', { name: 'Memory', exact: true }).getByRole('tab')
+    await pages.first().click()
+    await page.keyboard.press('ArrowRight')
+    await expect(pages.nth(1)).toHaveAttribute('aria-selected', 'true')
+    await expect(pages.nth(1)).toBeFocused()
+    const tabOntoStrip = async () => {
+      await panel.getByRole('button', { name: 'Open a view', exact: true }).click()
+      await expect(panel.locator('.panel-chooser')).toBeVisible()
+      await expect(async () => {
+        await page.keyboard.press('Shift+Tab')
+        await expect(strip.locator('[role="tab"]:focus')).toHaveCount(1, { timeout: 100 })
+      }).toPass()
+      await expect(panel.locator('.panel-chooser')).toBeVisible()
+    }
+    const caret = panel.locator('.terminal-tab textarea')
+    await tabOntoStrip()
+    // A terminal opened from there by its key, or by Enter on its tab, takes the caret: only the arrows go on past it.
+    await page.keyboard.press('t')
+    await expect(tab('Terminal 2')).toHaveAttribute('aria-selected', 'true')
+    await expect(caret).toBeFocused()
+    await tabOntoStrip()
+    await expect(tab('Terminal 2')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(caret).toBeFocused()
+
+    // A click on a terminal's tab still puts the caret in it.
+    await tab('Terminal').click()
+    await expect(caret).toBeFocused()
+  } finally {
+    await restore()
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// A thread's message box takes the focus when its tab is clicked, but not from a tab the arrow keys are on.
+test("the arrow keys go on past a thread's tab, and a click on it still puts the caret in its message box", async () => {
+  const { browser, page } = await attach()
+  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details', 'memory'], shown: 'details' }] })
+  const name = `Arrow thread ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await workBot(page, name)).id
+    await holdTask(page, botId, name)
+    await rosterRow(page, name).click()
+    await page.locator('.title-pill').click()
+    const panel = sidePanel(page)
+    const tabs = panel.locator('.panel-tabs-row').getByRole('tab')
+    await taskRow(panel, name).click()
+    const box = panel.locator('.thread-chat .composer-field').getByRole('textbox')
+    await expect(box).toBeFocused()
+    await expect(tabs).toHaveCount(3)
+    await tabs.filter({ hasText: 'Memory' }).click()
+    await expect(box).toHaveCount(0)
+    for (const [key, title] of [['Home', 'Details'], ['End', name], ['ArrowRight', 'Details'], ['ArrowLeft', name], ['ArrowLeft', 'Memory']]) {
+      await page.keyboard.press(key)
+      const picked = tabs.filter({ hasText: title })
+      await expect(picked).toHaveAttribute('aria-selected', 'true')
+      if (title === name) await expect(box).toBeVisible()
+      await expect(picked).toBeFocused()
+    }
+    await tabs.filter({ hasText: name }).click()
+    await expect(box).toBeFocused()
+  } finally {
+    await restore()
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
     await browser.close()
   }
 })

@@ -5,6 +5,7 @@
 import * as api from "./api";
 import { ApiError, type Ctx } from "./api";
 import { checkAppFloor, parseApp } from "./app-versions";
+import { idleAccountsCron } from "./idle-accounts";
 import type { ComputerRelay } from "./relay";
 import { nudgeReleaseGate } from "./release-gate";
 import { icon, MAX_ICON_BYTES } from "./routes/icons";
@@ -39,6 +40,8 @@ export interface Env {
   DEVICE_CERT_KEY?: string;
   /** "1": the relay and public webhooks are only for computers in an account (`relayNeedsAccount`). */
   RELAY_NEEDS_ACCOUNT?: string;
+  /** "1": a deleted account's row keeps no email (`forgetsDeletedEmail`). */
+  FORGET_DELETED_EMAIL?: string;
   /** GitHub token (Actions: write) that wakes the release gate; unset outside production. */
   RELEASE_GATE_TOKEN?: string;
   /** Codync Cloud, on each user's own provider account: the keys that seal the API keys users give it (`secrets.ts`;
@@ -71,6 +74,10 @@ export interface Env {
    * "dev" marks them `env: dev` (main otherwise). */
   POSTHOG_HOST?: string;
   ANALYTICS_ENV?: string;
+  /** dev only: "delete" lets the daily run delete idle dev accounts, from `IDLE_ACCOUNTS_DELETE_FROM` (UTC,
+   * `2027-01-18T08:10Z`) on; otherwise it only lists them (`idle-accounts.ts`). */
+  IDLE_ACCOUNTS?: string;
+  IDLE_ACCOUNTS_DELETE_FROM?: string;
 }
 
 type Handler = (c: Ctx, params: string[]) => Promise<unknown>;
@@ -81,6 +88,8 @@ const MAX_REQUEST = 128 * 1024;
 /** wrangler.toml's crons, matched exactly: one that matches neither throws. */
 const SWEEP_CRON = "*/15 * * * *";
 const RELEASE_GATE_CRON = "*/5 * * * *";
+/** dev only. */
+const IDLE_ACCOUNTS_CRON = "40 3 * * *";
 
 const ID = "([A-Za-z0-9_-]{1,64})";
 const routes: [string, RegExp, Handler][] = [
@@ -173,6 +182,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env): Promise<void> {
     if (controller.cron === RELEASE_GATE_CRON) await nudgeReleaseGate(env);
     else if (controller.cron === SWEEP_CRON) await api.sweep(env, Date.now());
+    else if (controller.cron === IDLE_ACCOUNTS_CRON) await idleAccountsCron(env, Date.now());
     else throw new Error(`unknown cron ${controller.cron}`);
   },
 } satisfies ExportedHandler<Env>;

@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import type { DecisionStatus, Entry } from '@shared/models'
 import { HStack, VStack } from '../../components/Stack'
@@ -48,7 +49,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
         {pending ? (
           <VStack gap={2} className="decision-options">
             {choices.map((choice, i) => (
-              <button
+              <Action
                 key={`${i}-${choice}`}
                 className={answering === null || answering === choice ? 'decision-option' : 'decision-option dimmed'}
                 disabled={answering !== null}
@@ -57,7 +58,7 @@ export function DecisionCard({ entry, answering, respond, reply }: {
                 <OptionBadge>{answering === choice ? <Spinner size={12} /> : i + 1}</OptionBadge>
                 <Text size="body" weight={suggested === i ? 'semibold' : 'regular'} tone="text" className="decision-option-label">{choice}</Text>
                 {suggested === i ? <Text size="caption" tone="tertiary">{trNow('Suggested')}</Text> : null}
-              </button>
+              </Action>
             ))}
             {/* A plan's start card is answered in words by the plan thread's own message box. */}
             {d.thread || d.planStart || d.ownWords === false ? null : <OwnAnswer disabled={answering !== null} reply={reply} />}
@@ -100,7 +101,7 @@ function OwnAnswer({ disabled, reply }: { disabled: boolean; reply: (text: strin
   return (
     <div className={disabled ? 'decision-option decision-own dimmed' : 'decision-option decision-own'}>
       <OptionBadge><Icon name="pencil" size={11} /></OptionBadge>
-      <input
+      <TextInput
         value={text}
         placeholder={prompt}
         aria-label={prompt}

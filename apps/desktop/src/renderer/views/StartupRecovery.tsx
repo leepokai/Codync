@@ -9,7 +9,6 @@ import { useSSH } from './settings/ssh-model'
 import './startup-recovery.css'
 import { useTr } from '../lib/use-language'
 
-
 /** Saved remote computers remain visible while no computer is ready for a chat. */
 export function StartupRecovery({ manage }: { manage: () => void }) {
   const tr = useTr()

@@ -436,3 +436,26 @@ async fn a_jump_enters_a_conversation_of_two_bots_only_for_a_card() {
     app.jump(Mark::Need);
     assert_eq!(app.selected.as_deref(), Some("c"));
 }
+
+#[tokio::test]
+async fn a_grant_requests_card_is_allowed_with_a_and_declined_with_d() {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let card = |id: &str, action_kind: &str| {
+        let v = json!({"botId": "lead", "id": id, "seq": 1, "turn": 1, "kind": "permission",
+            "data": {"title": "lead on laptop asks to use this computer: files", "status": "pending", "action": "a1",
+                "actionKind": action_kind, "options": [{"optionId": "allow", "name": "", "kind": "allow_once"},
+                {"optionId": "deny", "name": "", "kind": "reject_once"}]}});
+        Entry::parse(&v).expect("a full entry parses").1
+    };
+    for (key, option) in [('d', "deny"), ('a', "allow")] {
+        let mut app = test_app();
+        app.bots.insert("lead".into(), Bot::parse(&json!({"id": "lead", "name": "Lead"})).expect("a bot"));
+        app.selected = Some("lead".into());
+        let e = card("g", "remoteGrant");
+        assert!(e.is_grant_request());
+        app.entries.entry("lead".into()).or_default().insert(e.seq, e);
+        app.on_key(KeyEvent::from(KeyCode::Char(key)));
+        assert_eq!(app.answering.get("g").map(String::as_str), Some(option), "{key}");
+    }
+    assert!(!card("c", "devServer").is_grant_request(), "another action's card keeps y / n");
+}

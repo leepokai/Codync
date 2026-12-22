@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { isAudioName, isImageName, type Attachment, type SharedFile } from '@shared/models'
 import { Icon } from '../../components/Icon'
@@ -36,9 +37,9 @@ export function AttachmentList({ attachments, botId, menu }: { attachments: Atta
       {attachments.map((file) =>
         isImageName(file.name) ? (
           <ImageContextMenu key={file.id} source={{ file, botId }} menu={menu}>
-            <button className="attachment-image-button" aria-label={file.name} onClick={() => setViewing(file)}>
+            <Action className="attachment-image-button" aria-label={file.name} onClick={() => setViewing(file)}>
               <AttachmentImage source={{ file, botId }} fit="thumbnail" />
-            </button>
+            </Action>
           </ImageContextMenu>
         ) : (
           <AttachmentCard key={file.id} file={file} menu={menu} />

@@ -1,7 +1,7 @@
 # Agents that outlive a host restart
 
 A bot's agent runs under a **shim**, so a host that stops (an update, a reinstall, a restart while developing Codync
-with Codync) doesn't stop the agent: mid-turn it keeps working, idle it keeps what it runs in the background (a
+with Codync, and also a crash, a watchdog abort or `kill -9`) doesn't stop the agent: mid-turn it keeps working, idle it keeps what it runs in the background (a
 command started with Claude Code's `run_in_background`, a dev server), and the next host takes it over where it is. This is containerd's shim applied to ACP: a small process holds the agent's stdio, and the host
 that drives it can come and go.
 
@@ -42,26 +42,104 @@ One JSON object per line (`shim::ToShim`, `shim::FromShim`).
 
 - The shim numbers every line the agent writes and holds what the host hasn't confirmed: the host confirms what it
   handled every 300 ms (`Ack { ack }`, sent when it moved on), so an attached shim holds only the last moment's
-  lines. An `ack` lower than one already given changes nothing. `Attach { ack }` replays what came after `ack`;
-  before it, `Hello` gives the agent's pid, the next JSON-RPC id the host may use, and the
-  host's requests whose answer it hasn't read.
+  lines. An `ack` lower than one already given changes nothing. The host confirms a line only once the actor row
+  records what it did ([below](#the-actor-row-written-as-it-changes)), so after a crash the next host replays exactly
+  what the row doesn't hold. `Attach { ack }` replays what came after `ack`; before it, `Hello` gives the agent's pid,
+  the next JSON-RPC id the host may use, the host's requests whose answer it hasn't read, and `acked`, the last line an
+  earlier host confirmed: a row behind it isn't taken over (that host confirmed lines its row doesn't hold). A shim
+  from before this field sends none, and is taken over as before.
 - The agent's requests that no host answered (a permission card, a question) are sent again to every host that
-  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host expires
-  them at start (`expire_pending`) and, once it has taken the agent over, marks them `askedAgain` ("Asked again
-  below", no buttons) beside the new cards the re-sent requests make, reported as `card_asked_again`. A host that
-  can't take the agent over leaves them plainly expired. Nothing of the agent's own ties an idle agent to its host:
-  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards, so only
-  Codync's own approval cards (`Answer::Codync`) tie it, until they become stored actions
-  ([host handoff state](../plans/host-handoff-state.md)). The shim puts back what the agent said of a tool call before into each tool call update and
+  attaches, until one answers. The leaving host records the cards they wait on (`Kept::cards`); the next host keeps
+  them open at start (`expire_pending_but`), and each request the shim sends again comes back to its card
+  (`agent/bot/kept_cards.rs`: a permission by its `toolCallId`, a question by its parameters, `data.request`) before
+  the bot's mode or a ceiling could answer it, so no second card shows (`card_kept` `bound`). A card no request comes
+  back to within 10 s of the take-over, or every one when the agent isn't taken over, expires (`card_kept`
+  `expired`). Clients still read `askedAgain` ("Asked again below") from a host before 2.65.0, which made a new card
+  beside the old one. Nothing of the agent's own ties an idle agent to its host:
+  outside a turn its requests are answered at once (`answer_background`) and a turn's end expires its cards. Codync's
+  own approval cards don't either: they are stored actions (`host/src/actions/`, [host handoff
+  state](../plans/host-handoff-state.md#approval-cards-as-stored-actions)), rows that outlive the host. One a kept
+  agent's call waits on stays open at start (its bridge asks `awaitAction` with the call's `callId` and gets the
+  result once the user answers); one whose agent went with the host (a crash, a failed take-over) expires; one approved
+  but not run runs once; one cut off while it ran is checked by its key, else fails "interrupted by a host restart;
+  check before retrying". The shim puts back what the agent said of a tool call before into each tool call update and
   permission request it holds (`acp::calls`), so a host that never read the call's start still shows its kind and
   diff.
-- **Only `Detach { ack }` leaves the agent running.** A connection that ends any other way (the host crashed, or
-  dropped the agent) stops it, so a crash never leaves an agent behind and the next host resumes the turn as before.
-- A write to a host that fails as it closes reads what the host sent last first: a `Detach` still unread leaves the
-  agent running.
-- A detached shim waits `UNATTENDED` (10 minutes) for a host to attach again, then stops its agent. An agent that ends
-  while no host is attached is reported to the next one that attaches within that time.
+- **However the connection ends, the agent stays** ([decision 1](../plans/host-handoff-state.md#decisions)): a
+  `Detach`, or a host that crashed, hung until the watchdog aborted it, or was killed. Only `Kill` stops it at once.
+  A host that lets an agent go without detaching sends `Kill`: `Acp`'s link does as it is dropped (a panic in a bot's
+  actor too), unless the shim already said the agent ended.
+- A write to a host that fails as it closes reads what the host sent last first: a `Kill` still unread stops the
+  agent, an `Ack` still unread counts.
+- A shim with no host waits `UNATTENDED` (10 minutes) for one to attach again, then stops its agent (and the next
+  host resumes the turn the old way). An agent that ends while no host is attached is reported to the next one that
+  attaches within that time.
+- One host at a time: a newer connection replaces the one before it, and the data folder's lock
+  (`service::lock_host`) keeps a second host from starting beside one that is hung but alive.
 - `Kill` stops the agent and its tree, then the shim exits and removes its socket.
+
+## No agent left behind
+
+Claude Code and Codex run in a session of their own under Codync's adapter (`codync-host agent-native`), so killing the
+adapter's tree never reached them. On 2026-12-17 a Mac at a load of about 700 restarted its host three times, and three
+`claude` processes went on in their worktrees, two of them beside the agent the next host had started on the same
+session. What holds now:
+
+- **The record.** `<data dir>/shims/<id>.pids`, beside the socket (`shim/record.rs`), names the shim, the agent it
+  runs and each CLI the adapter starts (the shim hands the adapter its path in `CODYNC_AGENT_RECORD`, which goes no
+  further). Each is a pid with when it started, so a process that took the pid later is never touched. An agent
+  started without a shim (one that couldn't start) has a record too.
+- **A whole session is ended, not its leader.** A CLI that exits by itself may leave an MCP server or a command in its
+  session; that session is waited for and ended too, as are the sessions the CLI's commands ran in while it still ran at
+  the cleanup. A session's id goes to no new process while anything is left in it. For a CLI gone before the cleanup, its
+  session may have emptied and its id gone to another program, so it is ended only if something in it started within 10 s
+  of the CLI, as its MCP servers do (`AT_START`: pids are given in turn, and all of them don't come round in that time),
+  the adapter didn't note it as `ended` (it does once it stopped one) and the system hasn't started again since (`boot`
+  on each line).
+- **The shim** stops its agent as `Acp::kill` does. When its 10 s run out, the sessions under the adapter are noted too and
+  the adapter is killed. However the adapter went (a crash of its own too), what the record still names is ended with it
+  (`Process::kill`), and only then does the host learn that the agent is gone. The record goes with it.
+- **The next host** goes through every socket and record no kept agent names (`shim::kill`): it waits for a shim still
+  stopping its agent (75 s at most, then kills it) and ends what is left. It answers its apps meanwhile; only starting an
+  agent waits (`cleared`), for any bot, until all of it is gone. An agent found alive after its shim is reported as
+  `orphan_agents_stopped`.
+- Whatever is ended this way had its input closed already and gets 5 s to exit by itself first (Claude Code may be saving
+  a refreshed sign-in).
+
+Limits: a program an agent detached for good (its parent gone, in a session of its own), or a command in a session of
+its own whose CLI was gone before the cleanup, can't be told for the agent's any more and runs on, as after any stop. So
+does what is left in such a CLI's session when all of it started more than 10 s after the CLI. An
+adapter in the OS sandbox (a plan thread's) can't write the record, as Codync's data folder is read-only there at most:
+its CLI is still ended when the adapter runs out of time, but not when the adapter itself is killed or crashes. On
+Windows the agent's job ends with the host, so there is no record.
+
+## The actor row, written as it changes
+
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 4: `running` marks a row written
+while the host ran, version 1 upgrades with `running: false`, and version 2 with no limit notice held back) is written while the host runs, not
+only as it stops, so the next host takes the agent over however this one ended:
+
+- at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
+  bot reads as idle, via `sync_row`), and at once when an incoming line or command changes its shape (tie, a tool call,
+  a new text segment, a plan, a permission request or question, a sent message: `row_shape`), so few lines are replayed
+  after a crash;
+- an entry a line makes (reply text, a thought, a tool call, a plan) has an id made of its shim's socket name, line
+  number and kind (`Acp::line`), so a line replayed because the host died before the row recorded it finds its entry rather than
+  adding a second;
+- the shim is told a line was handled only after the row holding its effect is written. Lines are numbered under the
+  lock they reach the inbox under, so the row's `ack` is exact;
+- a prompt's answer that arrived before the turn's end went through holds back only its own line: earlier updates are
+  still recorded and confirmed, while the prompt answer stays held in the shim until `finish_turn` clears the turn;
+- while something ties the agent to this host (`shim::Tie`: a stop the agent hasn't answered, a steer, a compaction, a
+  turn of the agent's own, a group or workflow turn, a switch, keeper grants, a plan thread's sandbox, a ceiling over an
+  idle agent, a prompt not out yet) there is no row: the next host stops the agent as one no row names, and resumes
+  its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
+  once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
+  after a crash.
+- When the agent goes (stopped, restarted, exited) the row is deleted.
+
+Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state
+changes, plus one per entry-making line; an idle agent that says nothing writes nothing. Each lookup is by its key.
 
 ## Leaving an agent and taking it over
 
@@ -76,19 +154,24 @@ resumes in a new sandboxed start. Nor does it take over a turn this computer's o
 agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread idle while its task still works (on a background subagent) has no
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
+- **Local conversation turns** (`agent/bot/side_turn.rs`): a local `send_message` to `bot:<id>` request or reply keeps its delivery,
+  conversation, hops, read position, start and hold in the actor row only. A host starts these side actors by id,
+  then `team::restart` restores the requests they took and skips replies they already read. Only then can a side
+  replay agent output. Its rule and floor must still give it the same hold. Otherwise the agent stops before
+  the request fails or an undelivered reply goes back to the queue. No ordinary chat resume prompt goes to a side.
 - **As the host stops** (`leave_running`): a turn the next host would resume anyway (`resumes()`, marked in flight)
   is left running when nothing tying it to this process would be lost: no routine run, compaction, joined steer or
   turn of the agent's own, no stop the user (or a rewind) asked for that the agent hasn't answered yet (`cancel`: the
   next host wouldn't know of it and would let the turn go on, so the agent stops with this host), no prompt still to go out (`opening`), no switch waiting for the turn to end (`restart_after_turn`: another agent, model or
   folder, or a stale process that can't reopen its session), and no keeper grants. The actor flushes what it streamed, detaches (`ack`: the line before
-  the first message still unread in its inbox) and saves a record (`agent.kept.<bot>` in kv) with the socket, the
+  the first message still unread in its inbox) and saves a record (the actor row: `Durable` kind `actor` in the `durable` table, `store/durable.rs`) with the socket, the
   turn's `session/prompt` id and its number in the chat (messages queued meanwhile hold the ones after it), the
   `initialize` answer, the login profile it runs on (held again by the next host, so it isn't removed under the
   agent) and what the turn has shown so far (tool entries, plan, sent
   messages, the text it was streaming, which the next chunk goes on). A turn whose prompt was answered already isn't
   left: it ends here. The record is written after the detach; a failed save stops the agent.
 - **An idle agent** (no turn runs) is left the same way, in the bot's own session, when nothing waits on this process:
-  no approval card of Codync's own (`Answer::Codync`; the agent's own cards are asked again, above), request, group or routine turn, network rule's ceiling over the work it goes on with
+  no request, group or routine turn, network rule's ceiling over the work it goes on with
   (`ceiling`: the ceiling lives in memory, so the next host would answer its requests under the bot's own mode),
   compaction, steer, turn of the agent's own, unanswered stop (`cancel`), session still opening (`opening`), and no
   restart it is due for (`restart_before_turn` / `restart_after_turn`, or a spent session). Its record has no prompt or turn. A thread's idle agent is
@@ -105,11 +188,11 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   session isn't opened again. `bot_mode` names the bot's mode `mode_set` was true of: the next host counts it as set
   only while the bot still works in that mode, so a mode change that didn't reach the actor is set before its next turn. Without them, a bot whose mode isn't one that carries over (Bypass permissions) found
   no modes for the session and its next turn didn't start ("Claude Code doesn't have bypassPermissions"; 2026-12-12, a
-  release thread kept with work in the background through two host restarts). A record from a host that didn't keep
-  them leaves the session's modes unread (`Conn::modes_unread`): the bot's mode is asked for as it is, reported as
-  `approvals_sync_failed` stage `unread`.
+  release thread kept with work in the background through two host restarts). A record from an older host that didn't keep
+  them doesn't read (its upgrade arm refuses it, `handoff_restore_failed`): the agent is stopped and the turn resumed the
+  old way.
 - **As the next host starts** (`Adoptions::restore`, before any actor): records are read, and every shim none of them
-  names is stopped, waited for before any actor starts. A record stays in kv until its actor takes it, so a kept turn counts as resumable however long
+  names is stopped, waited for before any agent starts ([no agent left behind](#no-agent-left-behind)). A record stays until its actor takes it, so a kept turn counts as resumable however long
   it has run (`inflight::resumable`; cut-off turns older than an hour are otherwise dropped), for the bot and for its
   task's thread alike. A bot's actor then takes its record (`take_over`): it attaches, waits on the same
   `session/prompt` answer, and the turn goes on with what the agent says next (a thread's task finishes and reports
@@ -124,9 +207,11 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
 - A taken-over agent's next turn starts a fresh process, set up and loaded by this host (`restart_when_free`), unless
   the agent still runs work in the background then, which a restart would end: that turn goes on in the same agent,
   and the one after checks again.
-- Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes)
-  stops the kept agent **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two
-  agents.
+- Anything that can't be taken over (another agent now, the shim gone, a record no actor claims within 2 minutes, a
+  row behind what the shim was told, a record whose agent is tied to the host that wrote it) stops the kept agent
+  **before** the turn is resumed the old way (`resume_interrupted`), so no session ever has two agents. A crash takes
+  the same path as a clean stop: the row the crashed host last wrote is the record. A row stays until the actor that
+  takes it writes its own, so a host that crashes during the take-over leaves it to the next.
 
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
 listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
@@ -136,21 +221,28 @@ an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-e
 turn ran on (on `left`, `adopted`, and a `failed` as the host stopped) and `task: working` for a thread that stopped
 with the host while its task still worked, and a host whose bots' agents run without shims (`unavailable`).
 
-`codync-host uninstall` stops every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
-bot's agent goes on until a host is back, or for `UNATTENDED` after it.
+`codync-host uninstall` and `codync-host quit` (the app's full Quit) stop every kept agent. `codync-host stop` doesn't: an update stops the host that way, so a
+bot's agent goes on until a host is back, or for `UNATTENDED` after it. Neither does a crash.
+
+Windows has no shim: a crash there stops the agent with the host, and the turn resumes the old way, as before.
 
 ## Tests
 
-`cargo test -p codync-agent shim` (the shim and its protocol) and `host/tests/agent_kept_e2e.rs` (a real host
-restarted mid-turn, two hours in, the reply it was streaming going on in the same message, a permission asked again
-through two restarts, the old card of a permission or a question the agent waits on marked asked again after a
-clean restart and left expired after a crash, a crash that resumes as before, a record for another agent or one that can't be read stopping
-the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
+`cargo test -p codync-agent shim` (the shim and its protocol, an app that crashed coming back to its agent, a record
+behind what the shim was told refused) and `host/tests/agent_kept_e2e.rs` (a real host restarted mid-turn, cleanly or
+killed, two hours in, the reply it was streaming going on in the same message; a crash in the middle of a streamed
+reply with tool calls, every chunk and call showing once; a watchdog abort; six bots taken over after one crash; no
+host for longer than the shim waits, which resumes the turn the old way; a permission's card kept through a clean
+restart and a crash; a card whose agent is gone after a crash expiring and its turn resuming; a record for another
+agent or one that can't be read stopping the kept agent before the turn resumes, a message queued meanwhile leaving the taken-over turn its number, a
 switch waiting for the turn to end stopping the agent with the host, an idle agent and the command it runs detached
-outliving a restart and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
+outliving a restart or a crash and its next turn going on in it, what it asks while no host runs reaching the next one, an idle
 agent with nothing in the background starting again before its next turn, a Bypass permissions bot's kept session
 taking its next turn in that mode, from a record with its modes or without), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
-`mcp`'s `host_call` tests, plus
+`host/tests/orphan_agents_e2e.rs` (Claude Code's and Codex's adapter killed, too slow to stop its agent when its shim is
+told to, or killed with the host and the shim: the agent and its command stop, and the turn resumes only then),
+`host/tests/handoff_e2e.rs` (a queued message, a stopped turn and Codync's own approval cards, each through a clean
+restart and a crash), `mcp`'s `host_call` tests, plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
 `a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and
 `a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart`.

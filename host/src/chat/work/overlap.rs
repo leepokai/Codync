@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, OnceLock};
 
 /// The field of a host entry's `data` that marks the notice.
 pub const FIELD: &str = "overlap";
@@ -91,9 +91,10 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
             side(task, top, base)
                 .inspect_err(|error| {
                     tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't read a thread's changes");
-                    failed(hub, &task.id, Stage::Read);
+                    failed(hub, &task.id, Stage::Read, Reason::of_git());
                 })
                 .ok()
+                .flatten()
         })
         .collect();
     for (i, later) in sides.iter().enumerate() {
@@ -105,7 +106,7 @@ pub(super) fn look(hub: &Arc<Hub>, bot: &BotConfig, tasks: &[Task]) {
                 Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(task = later.task.id, error = format!("{error:#}"), "couldn't try a merge");
-                    failed(hub, &later.task.id, Stage::Merge);
+                    failed(hub, &later.task.id, Stage::Merge, Reason::of_git());
                 }
             }
         }
@@ -125,33 +126,58 @@ fn place<'a>(hub: &Hub, task: &'a Task) -> Option<(String, Option<&'a str>)> {
 }
 
 /// `task`'s work in `checkout`; `base`: the commit its worktree started from, none in the project's own folder, where
-/// only its uncommitted changes are its own.
-fn side<'a>(task: &'a Task, checkout: String, base: Option<&str>) -> Result<Side<'a>> {
+/// only its uncommitted changes are its own. None in a repository with no commit yet: nothing to merge.
+fn side<'a>(task: &'a Task, checkout: String, base: Option<&str>) -> Result<Option<Side<'a>>> {
     let top = checkout.as_str();
-    let repo = git(top, &["rev-parse", "--path-format=absolute", "--git-common-dir"])?;
+    if !has_commit(top, "HEAD")? {
+        return Ok(None);
+    }
+    let repo = path(top, &["rev-parse", "--git-common-dir"])?;
     // The project's own branch, as the repository's checkout has it and as its remote does: what a thread merged in
     // from there isn't its own work. Read from the worktree's own repository, which may not be the bot's folder.
     let project: Vec<String> = ["HEAD", "@{upstream}"]
         .iter()
         .filter_map(|rev| git(top, &["--git-dir", &repo, "rev-parse", "--verify", "-q", rev]).ok())
         .collect();
-    let index = git(top, &["rev-parse", "--path-format=absolute", "--git-path", "codync-overlap.index"])?;
+    let index = path(top, &["rev-parse", "--git-path", "codync-overlap.index"])?;
     let head = git(top, &["rev-parse", "HEAD"])?;
     let stashed = plan::stash_commit(Path::new(top), Path::new(&index))?;
     let now = if stashed.is_empty() { head.clone() } else { stashed };
     let committed = match base {
-        Some(base) => {
+        // A base that's gone (the history rewritten, the commit collected): none of its commits can be told apart.
+        Some(base) if has_commit(top, base)? => {
             let mut log = vec!["log", "--no-merges", "--no-renames", "--name-only", "--pretty=format:", "-z"];
             log.extend([head.as_str(), "--not", base]);
             log.extend(project.iter().map(String::as_str));
             git(top, &log)?
         }
         // ponytail: in the project's folder its commits look like the project's own; record HEAD at start if missed.
-        None => String::new(),
+        _ => String::new(),
     };
     let uncommitted = git(top, &["diff", "--no-renames", "--name-only", "-z", &head, &now])?;
     let own = names(&committed).chain(names(&uncommitted)).collect();
-    Ok(Side { task, top: checkout, repo, now, own })
+    Ok(Some(Side { task, top: checkout, repo, now, own }))
+}
+
+/// Whether `rev` names a commit the repository at `top` has. An error when git can't read the repository at all (a
+/// worktree deleted or moved), not just "no".
+fn has_commit(top: &str, rev: &str) -> Result<bool> {
+    let mut verify = crate::git::blocking_command(Path::new(top));
+    verify.args(["rev-parse", "--verify", "-q", &format!("{rev}^{{commit}}")]);
+    let out = verify.output().context("running git rev-parse")?;
+    // 0: it does; 1: no such commit (an unborn HEAD, a collected one); anything else: git couldn't look.
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => bail!("git rev-parse --verify {rev} failed: {}", String::from_utf8_lossy(&out.stderr).trim()),
+    }
+}
+
+/// The path git prints for `args` in `top`, made absolute and real: relative in a repository's own checkout, absolute
+/// in a linked worktree. Not `--path-format=absolute`, which git before 2.31 prints back as part of the path.
+fn path(top: &str, args: &[&str]) -> Result<String> {
+    let joined = Path::new(top).join(git(top, args)?);
+    Ok(dunce::canonicalize(&joined).unwrap_or(joined).to_string_lossy().into_owned())
 }
 
 /// The files of a `-z` list.
@@ -255,7 +281,7 @@ fn tell(hub: &Arc<Hub>, bot: &BotConfig, other: &Task, told: &Task, files: BTree
         Ok(false) => {}
         Err(error) => {
             tracing::warn!(task = told.id, error = format!("{error:#}"), "couldn't tell a thread of a conflict");
-            failed(hub, &told.id, Stage::Tell);
+            failed(hub, &told.id, Stage::Tell, Reason::Other);
         }
     }
 }
@@ -281,13 +307,49 @@ impl Stage {
     }
 }
 
+/// Why a look for a conflict failed (`thread_overlap_failed`'s `reason`).
+#[derive(Clone, Copy)]
+enum Reason {
+    /// Git older than 2.38, which has no `git merge-tree --write-tree`.
+    OldGit,
+    Other,
+}
+
+impl Reason {
+    /// Why git failed: this computer's git is too old, or something else.
+    fn of_git() -> Self {
+        static OLD: OnceLock<bool> = OnceLock::new();
+        let old = *OLD.get_or_init(|| {
+            git(&std::env::temp_dir().to_string_lossy(), &["version"])
+                .ok()
+                .and_then(|v| version(&v))
+                .is_some_and(|v| v < (2, 38))
+        });
+        if old { Self::OldGit } else { Self::Other }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::OldGit => "old_git",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// Git's major and minor version in what `git version` prints (`git version 2.39.5 (Apple Git-154)`).
+fn version(printed: &str) -> Option<(u32, u32)> {
+    let mut parts = printed.split_whitespace().nth(2)?.split('.');
+    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+}
+
 /// Reports `stage` failing for `task`, once a host run: the look comes back every few minutes.
-fn failed(hub: &Hub, task: &str, stage: Stage) {
+fn failed(hub: &Hub, task: &str, stage: Stage, reason: Reason) {
     if !hub.work.overlap_failures.locked().insert((task.to_owned(), stage)) {
         return;
     }
     let mut properties = Map::new();
     properties.insert("stage".into(), Value::from(stage.as_str()));
+    properties.insert("reason".into(), Value::from(reason.as_str()));
     analytics::capture(hub, Event::ThreadOverlapFailed, properties);
 }
 
@@ -297,7 +359,7 @@ fn said(other: &Task, files: &[String], show_title: bool) -> String {
     if files.len() > NAMED {
         named = format!("{named} and {} more", files.len() - NAMED);
     }
-    let (id, tell) = (&other.id, super::tools::TELL);
+    let (id, tell) = (&other.id, "use send_message to thread:");
     let who = if show_title {
         // One line, whatever the title holds.
         let title = other.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -310,7 +372,7 @@ fn said(other: &Task, files: &[String], show_title: bool) -> String {
     format!(
         "Codync noticed that you and {who} changed the same lines: merged now, these would \
          conflict: {named}. If your change goes the opposite way to theirs, not only through the same lines \
-         (they split a function you are folding back, say), {tell} it once: what you are doing and why. If it \
+         (they split a function you are folding back, say), {tell}{id} once: what you are doing and why. If it \
          is only the same lines, carry on, and whoever merges second resolves it. This needs no reply."
     )
 }
@@ -451,7 +513,7 @@ mod tests {
         let told = notices(&hub, "thread-b");
         assert_eq!(told.len(), 1, "once: {told:?}");
         assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
-        assert!(told[0].contains("opposite way") && told[0].contains("tell_thread it once"), "{told:?}");
+        assert!(told[0].contains("opposite way") && told[0].contains("use send_message to thread:"), "{told:?}");
         for quiet in ["notes.md", "Cargo.lock", "shared.txt"] {
             assert!(!told[0].contains(quiet), "{quiet}: {told:?}");
         }
@@ -560,6 +622,51 @@ mod tests {
         let told = notices(&hub, "thread-b");
         assert_eq!(told.len(), 1, "{told:?}");
         assert!(told[0].contains("OAuth") && told[0].contains("code.txt"), "{told:?}");
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    fn overlap_failures(hub: &Hub) -> Vec<Value> {
+        hub.analytics.take_events().into_iter().filter(|e| e["event"] == "thread_overlap_failed").collect()
+    }
+
+    #[tokio::test]
+    async fn a_thread_in_a_repository_with_no_commit_yet_is_skipped_quietly() {
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, true, |_| {});
+        let empty = root.join("empty");
+        std::fs::create_dir_all(&empty).expect("folder");
+        run(&empty, &["init", "-q", "-b", "main"]);
+        write(&empty, "code.txt", "new\n");
+        let thread = BotConfig { thread_of: Some("b1".into()), ..bot("thread-a", "Mika", &empty.to_string_lossy()) };
+        hub.store.save_bot(&thread).expect("saved");
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        assert_eq!(overlap_failures(&hub), Vec::<Value>::new());
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
+    async fn a_thread_whose_worktree_was_deleted_is_counted_as_a_failure() {
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup(&root);
+        std::fs::remove_dir_all(root.join("a")).expect("removed");
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        assert_eq!(overlap_failures(&hub).len(), 1);
+        std::fs::remove_dir_all(&root).expect("removed");
+    }
+
+    #[tokio::test]
+    async fn a_base_that_is_gone_counts_as_no_commits_of_its_own() {
+        // The commits the worktrees started from were collected: their uncommitted changes still clash.
+        let root = std::env::temp_dir().join(format!("codync-overlap-{}", uuid::Uuid::new_v4()));
+        let (hub, owner) = setup_with(&root, false, |task| {
+            task["worktree"]["base"] = json!("0123456789abcdef0123456789abcdef01234567");
+        });
+        clash(&root, &root.join("a"));
+        look(&hub, &owner, &tasks::load(&hub.store, "b1"));
+        let told = notices(&hub, "thread-b");
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].contains("code.txt"), "{told:?}");
+        assert_eq!(overlap_failures(&hub), Vec::<Value>::new());
         std::fs::remove_dir_all(&root).expect("removed");
     }
 }

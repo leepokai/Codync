@@ -4,8 +4,7 @@
 > answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
 
 **Status: phases and settling Built** (2026-12-05); the mailbox (§2), `grace`, `stopped`/`parked` phases and the
-dev server changes are still proposed. The owner asked for a design of a thread's lifecycle and of its inbox and
-outbox ("要設計一下 thread 的生命週期和 thread 的 inbox outbox"). Decisions waiting for the owner are under
+dev server changes are still proposed. Remaining decisions are under
 [open questions](#open-questions).
 
 **What was built** (the source of truth is now [work: phases](../features/work.md#phases-and-whose-move-it-is)), and how it
@@ -224,7 +223,7 @@ Clients show the phase in the status line: "Working" / "In the background · <na
 
 Today a [dev server](../features/dev-servers.md) started with `start_dev_server` is the host's child and outlives the
 agent; one the agent started itself keeps the agent alive (`background_work`); a server never holds the task
-working (`DevServers::agent_serves`).
+working (`DevServers::agent_serving_commands`; only commands beyond those that left a server listening do, `background_tasks::awaited`).
 
 Proposed: a server records the task that started it (`DevServer.task`). When the task ends, its servers **keep
 running** and the report item lists them (name, port, URL) with a Stop action in every client; they stop when the
@@ -319,8 +318,8 @@ the same session, as a reopen does today (`thread::post_to` → `reopen`).
 
 ### Delivery, ack, order, dedup, retries
 
-- **To the chat** (out): `queued` items of a bot go out in one coordinator turn (`HostTurn::TaskReport` grows into
-  `HostTurn::Mail`), in `created_at` order, each thread's in `seq`. The prompt names each item's id. `delivered` when
+- **To the chat** (out): `queued` items of a bot go out in one coordinator turn (then `HostTurn::TaskReport`, since replaced by the
+  conversation's conclusion, [work](../features/work.md#report), would grow into `HostTurn::Mail`), in `created_at` order, each thread's in `seq`. The prompt names each item's id. `delivered` when
   the turn starts; `done` when it ends normally. A turn that fails, is stopped, or is cut by a restart puts its items
   back to `queued` (`attempts + 1`); after 3 attempts the item is posted in the chat as a notice (today's
   `"<title>" finished in the background: …`) and marked `done` with `shown: notice`. The ack is "the consuming turn

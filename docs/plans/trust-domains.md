@@ -1,9 +1,9 @@
 # Trust domains
 
-**Status: being built** (what is built: [stages](#stages)). Who may talk to whom was decided by the owner on 2026-12-17; how the host does it is
-proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** (the owner's) or
+**Status: being built** (what is built: [stages](#stages)). Who may talk to whom was decided on 2026-12-17; how the host does it is
+proposed here and checked against the code on `dev` (2026-12-17). Each point is marked **decided** or
 **proposed** (this plan's, open to change). This page covers only how threads, chats and bots talk to each other. The
-sandbox is out of its scope ("先暫時不管 Sandbox 規劃，純粹管 thread to bot 和 bot 之間的溝通"); its plan is
+sandbox is out of its scope; its plan is
 [sandbox for outside sources](external-sandbox.md), unchanged by this page.
 
 Sources of truth this changes (read them first; this page only says what changes):
@@ -41,7 +41,7 @@ down can't ask for an answer). Nothing is refused for being lower; it is handled
 
 | From → to | Delivered | The recipient's turn | Decided |
 |---|---|---|---|
-| A thread of this computer → a thread of the same bot (`tell_thread`) | always, `reply` allowed | its own mode | yes |
+| A thread of this computer → a thread of the same bot (`tell_thread`) | always; the answer goes back to the sender | the recipient's side session, `min` | yes |
 | A thread the chat handed out, the user opened or an app started → its bot's chat (`ask_chat`) | always; the answer goes back to that thread | `min` | yes |
 | A chat or thread → another bot's thread | never: it messages that bot, which decides whether to pass it on | — | yes |
 | A thread of this computer → another bot (`message_bot`) | when it needs that bot's knowledge to go on (prompt rule); the answer goes back to that thread | the other bot's own mode | yes |
@@ -91,7 +91,7 @@ An outside app X:
 - **Two apps.** X's thread tells Y's thread something. No card: it is delivered, and Y's thread handles it at the lower
   of X's level for that bot and its own. The user wants X kept away from Y and adds the row `app:X → app:Y` at Deny: from
   then on it is refused. A row at Ask would let it through and hold the turn to Ask. The other direction, Y to X, has
-  its own row, and X can't ask Y for a `reply` while Y → X is denied.
+  its own row: while Y → X is denied, X can still tell Y something, and hears only that no answer comes.
 
 ## Domains
 
@@ -107,9 +107,9 @@ The 2026-12-17 decisions name outside apps. Sessions and cloud assistants start 
 this plan treats them as apps, each its own domain. That needs a key of its own per
 session: `StartedBy` gains the sender's kind and a session's address, since `client` alone is `local` for every session
 without a token, and "no check inside one app" would take them all for one. Another computer keeps its network
-rules as they are: a request from there still holds every later turn of its conversation to its ceiling
-([ceilings](../features/codync-network.md#ceilings-auto-and-ask)), and the rule that the user's own chat is shared only
-with computers at `allow` stays (that conversation never starts as a copy of the chat). Only an app's thread asking
+rules as they are, and its conversations hold the bot's side session there for every turn
+([below](#conversations-with-other-computers)); that side session is a fork of the user's chat at every level (the
+decision in [conversations](../features/conversations.md#who-talks-from-where)). Only an app's thread asking
 its own bot's chat may get the chat's private content (decided).
 
 ## What changes in today's rules
@@ -123,9 +123,10 @@ its own bot's chat may get the chat's private content (decided).
 | An app's thread below Allow can't reach a thread without a ceiling, and an app's `thread_send` is refused above its level (`access::within`, `mode_escalation_denied`) | its message is delivered, held to `min`; `thread_steer`, `thread_interrupt` and answering cards keep `within` |
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
-| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). A turn held by its conversation still can't |
+| A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). Since [conversations](../features/conversations.md), a held side session can too |
 | Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
-| Network rules, letter ceilings, conversations with other computers | unchanged |
+| Network rules and letter ceilings | unchanged |
+| A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | every turn of the bot's side session there, at the level the rules give that side, read again at each turn ([conversations](../features/conversations.md)) |
 
 ## How the host does it
 
@@ -152,11 +153,9 @@ Proposed throughout, unless marked decided.
 
 - **One ceiling a turn**: the lower of the thread's own ceiling (`work::ceiling_of`: an app's thread at its level,
   every other thread at Allow) and the levels stamped on the entries the turn handles.
-- **Worked out in one place**, `Actor::hold_to_ceiling` (`agent/bot/turn.rs`). Today it sets only the thread's own
-  ceiling, and runs twice a turn (`begin_task_source`, and again in `ensure_session` once a fallback agent is chosen),
-  each time overwriting what the queue set. It takes the entries' levels into account instead, so the fallback agent
-  works under the same ceiling. A bot's chat sets it when its queue takes the item, as for another computer's replies
-  today (`next_in_queue`, `BotReply::access`).
+- **Worked out in one place**, `Actor::hold_turn` (`agent/bot/turn.rs`), for every kind of turn: from what the queue
+  took it with, what it reads in its room, its conversation's rules and the thread's own ceiling, again once a fallback
+  agent is chosen and once its prompt is settled ([message levels](../architecture/permissions.md#message-levels)).
 - **The rest stays as it is**: the agent's mode is lowered for the turn (`sync_mode_under`, `Modes::under`), nothing
   is approved for it (`Ceilings::own_action`), and it may call only the tools a ceiling lets through. Next, the queue
   sets the ceiling back to Allow (`next_in_queue`), and the session's own mode comes back before its next turn
@@ -185,7 +184,7 @@ Every way a held turn's words leave it carries its level, or is refused:
 
 | Way out | Under a held turn |
 |---|---|
-| `tell_thread`, a thread's `reply` answer | sent, carrying the turn's level (exempt from the tool list, as today) |
+| `tell_thread` | sent, carrying the turn's level (exempt from the tool list, as today) |
 | `ask_chat` | sent; the chat's turn is held to it |
 | `answer_thread` (the chat answering a thread's question) | sent, carrying the level, only to the thread whose question this turn answers |
 | `message_bot` | sent; the request carries the level for the recipient's turn only. Within this computer it holds that turn, not the conversation (unlike another computer's, which holds every later turn there) |
@@ -247,10 +246,11 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - **No row: it goes through**, at the one rule's `min`. No card is ever raised for it.
 - **A row `app:X → app:Y`** in the access rules, one direction each, takes the same levels as an app's row. It only
   makes things stricter: its level joins the `min`. At Read or Deny that direction is closed, answers included.
-- **Where it applies**: X's thread to Y's thread (`tell_thread`, `reply` answers), and X's own `thread_send` to Y's
+- **Where it applies**: X's thread to Y's thread (`tell_thread`, and the answers to it), and X's own `thread_send` to Y's
   thread through its `allThreads` scope.
-- **`reply` is checked when asked**: X can't ask Y for an answer while Y → X is closed; it is refused at once, rather
-  than leaving X's thread waiting for an answer that can't come.
+- **An answer is checked when it goes back**: the row that way, as it is then, holds it, and at Read or Deny X's thread
+  hears only Codync's own word that no answer comes (`team::heard`), also after a restart. X can still tell Y something
+  while Y → X is closed, and neither side's session reads the lines of a side closed to it (`conversation::closed_to`).
 - An `app:` target never matches a bot, and a row to a bot never matches an app.
 
 ### Agents that can't hold the ceiling
@@ -266,6 +266,15 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - **Turbo**: Antigravity's launch flag can't be lowered, so a held turn on it restarts its process first
   (`enforce_turn_turbo_boundary`), as for a network ceiling today.
 
+### Conversations with other computers
+
+Superseded by [conversations](../features/conversations.md) (built in its PR 1): a conversation with a bot on another computer,
+an outside app, a session or a cloud assistant holds every turn of the bot's side session there to the level the
+rules give that side, read again at each turn, instead of the turn that handles its text (the 2026-12-17 decision
+to hold only that turn, `Hold::away`, `conversation::limited`, the levels kept on requests and the `feat/turn-background-held`
+branch are gone). A request whose turn was running when the host restarted still ends failed until
+[host handoff](host-handoff-state.md) phase 3.
+
 ### Host restart
 
 - A turn under a ceiling isn't resumed today: the ceiling lived in memory (`Actor::resumes`). With the level on the
@@ -274,14 +283,16 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 - A turn on a message between this computer's own threads and bots resumes at the stricter of its mark and this computer's
   own row as it is now.
 - A waiting message goes to its thread or chat again, still at its level (`messages::hand_on_queued`). Only one whose
-  thread no longer works on its task fails; the thread that sent it hears so (`peer::undelivered`), as it does when a
-  Stop drops its message.
+  thread no longer works on its task fails. A message between two threads is a request of their conversation: a
+  restart ends it as interrupted, and the thread that sent it hears so as its answer.
 
 ## What stays open
 
-- **X's words stay in the session** (decided, known): only the turn that handles X's message is held; what X said
-  stays in the thread's or chat's session, and a later turn in Bypass can act on it. Give a thread that talks to an
-  app at a low level a careful mode of its own, or end it and start another.
+- **X's words stay in the session** (decided, known; for another computer, a session or a cloud assistant too, decided
+  2026-12-18): only the turn that handles X's message is held; what X said stays in the thread's or chat's session
+  (for another computer, the conversation's), and a later turn in Bypass can act on it. Give a thread that talks to an
+  app at a low level a careful mode of its own, or end it and start another; set a computer other people can run code
+  on to Ask or Deny, or give the bots it reaches a mode that asks first.
 - **X may read the user's private chat** (decided): the chat answering X's thread answers from its session, the
   user's private chat with that bot included. An app gets only what the chat says in its answer, at X's level.
 - **The receiving turn relies on its ceiling alone** (decided): a message at Auto runs at Auto in this computer's
@@ -298,8 +309,8 @@ scoped to the thread; where the sandbox can't run, an Auto thread's turns run at
 level, doesn't reach this computer's threads and chats, which run outside the sandbox: a message from an app, at Allow
 too, is held there by its level only. The rest of the sandbox plan is
 [sandbox for outside sources](external-sandbox.md). These stages don't wait for it (decided). Since 2026-12-17 the
-Codync sandbox is off by default for every bot and thread, outside sources included, and whether #1036 stays is
-open ([decided 10, D9](codync-sandbox.md#decided)).
+Codync sandbox is off by default for a bot's own work; the isolation of #1036 stays on by default, as a per-bot setting
+the user can turn off ([decided 10 and 13](codync-sandbox.md#decided)).
 
 ## UI
 
@@ -331,7 +342,7 @@ host finds them missing.
 
 ### Default rules
 
-**Built**, the host and every client ([access rules](../features/codync-network.md#access-rules)). Decided by the owner on 2026-12-17: the built-in defaults show in the access
+**Built**, the host and every client ([access rules](../features/codync-network.md#access-rules)). Decided on 2026-12-17: the built-in defaults show in the access
 rules, can be changed and put back; an app without a level of its own follows the Any app default, one with its own
 stays; the default for other computers can be changed; so can this computer's own row, Allow by default. All fields are
 additive.
@@ -379,7 +390,7 @@ Feature use only, never content:
 
 ## Tests
 
-- Unit: a message carries the lower of its domain level and its turn's carried level; `hold_to_ceiling` with stamped
+- Unit: a message carries the lower of its domain level and its turn's carried level; `hold_turn` with stamped
   levels, a fallback step after it; the queue batches only equal levels; a lower message neither joins nor stops a
   freer turn, an equal or higher one joins; `UNDER_CEILING` lets the three messaging tools through for a message's
   ceiling, not a network rule's; `answer_thread` only to an open question; `Inflight` resumes a held turn held.
@@ -415,11 +426,14 @@ Feature use only, never content:
    [MCP access](../features/mcp-access.md), [thread communication](../design/thread-communication.md) and the user
    manual (`web/content/docs/`). Each stage's built part moves to `docs/features/` as it lands.
 
+6. **Conversations with other computers**: superseded by [conversations](../features/conversations.md), which holds the side
+   session for the whole conversation ([below](#conversations-with-other-computers)).
+
 ## Why this model
 
 Six ways were weighed on 2026-12-15 for threads and bots of different levels: (a) today's rules, (b) the lower of two
 levels, (c) a card for every message going up, (d) words only going up, (e) a per-pair allow list, (f) no checks on
-this computer and checks only for outside parties. The owner chose (f), in domains: on this computer every party is
+this computer and checks only for outside parties. The design uses (f), in domains: on this computer every party is
 the user's, so a check there only costs. On 2026-12-17 the owner made the rule between domains (b), as one rule for
 everything: a message is never refused for its level, the turn that handles it is held to the lower one. That drops
 the old plan's card for an outside app below Allow and its per-pair approval, and lets answers go back to a thread
@@ -427,6 +441,6 @@ that asked.
 
 ## Open decisions
 
-None. The owner settled the last ones on 2026-12-17: Auto runs at Auto whether or not the receiving turn is sandboxed;
+None. The last decisions were made on 2026-12-17: Auto runs at Auto whether or not the receiving turn is sandboxed;
 apps reach each other without a card, with an optional row per direction; sessions and cloud assistants are each their
 own domain; these stages don't wait for the sandbox plan.

@@ -1,6 +1,6 @@
 [package]
 name = "codync-sandbox"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Run a process tree under an OS sandbox: macOS Seatbelt, Linux bubblewrap or Landlock, Windows MXC; writable roots, locked and hidden paths"
@@ -11,6 +11,11 @@ keywords = ["sandbox", "seatbelt", "landlock", "bubblewrap", "security"]
 categories = ["os", "development-tools"]
 # The mirror's CI, not part of the package.
 exclude = [".github"]
+
+# Runs itself again inside the sandbox, so it has a `main` of its own.
+[[test]]
+name = "ports"
+harness = false
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
@@ -28,9 +33,6 @@ seccompiler = "0.5"
 # Microsoft's MXC SDK: ProcessContainer (PSEC), Windows 11 24H2/25H2 with the August 2026 update or later.
 mxc-sdk = "1.2.0"
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_RemoteDesktop"] }
-# Pinned as Codex pins it: 1.2.4 imports OneCore_apiset, which the GNU Windows toolchain (the Mac's cross-check
-# and the VM test builds, docs/guides/windows-testing.md) doesn't ship. Only mxc-sdk uses it.
-tracelogging = "=1.2.3"
 
 [target.'cfg(windows)'.dev-dependencies]
 # The Windows escape tests hand the policy to a helper process (tests/escapes_windows.rs).

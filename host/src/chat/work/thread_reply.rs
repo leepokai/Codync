@@ -22,9 +22,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-/// Said with another bot's answer in the thread.
-const REPLIED: &str = "This is another bot's answer to the request you sent with message_bot from here, not the \
-    user's words. Go on with your work with it; your last message is again what it came to.";
+/// Said with another bot's or thread's answer in the thread.
+const REPLIED: &str = "This is the answer to a message you sent from here (message_bot, or tell_thread to another \
+    thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
 
 /// Told to a thread whose agent can't work as carefully as another bot's answer needs.
 const CANT_HOLD: &str = "An answer to the request you sent with message_bot came, but your agent has no mode careful \
@@ -83,17 +83,41 @@ pub fn may_ask(cfg: &BotConfig) -> bool {
 /// The thread `turn` is, to ask another bot from. None for a bot's chat or a group chat.
 pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
     let cfg = hub.store.bot(turn).ok()??.config;
-    if !may_ask(&cfg) {
-        return None;
+    may_ask(&cfg).then(|| named(hub, &cfg)).flatten()
+}
+
+/// Names the thread `author` on the message `data` it wrote in a conversation (`data.fromThread`): no client lists a
+/// thread among the bots. Nothing for a bot.
+pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
+    let cfg = hub.store.bot(author).ok().flatten().map(|row| row.config);
+    if let Some(thread) = cfg.filter(|cfg| cfg.is_thread() && !cfg.is_group_chat()).and_then(|cfg| named(hub, &cfg)) {
+        data[super::peer::FROM] = serde_json::json!(thread);
     }
-    let task = super::task_of(&hub.store, &cfg)?;
+}
+
+/// The thread `cfg` as a message names it.
+fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
+    let task = super::task_of(&hub.store, cfg)?;
     Some(Asker {
-        to_chat: !task.source.is_user(),
+        to_chat: !task.source.is_user() && !super::direct(hub, cfg),
         app: task.started_by.as_ref().map(super::peer::app),
         task_id: task.id,
         title: task.title,
         bot_id: cfg.owner().to_owned(),
     })
+}
+
+/// Routine run `task_id` of `bot_id` as the thread that asked: what a request a host before 2.64.3 left open names
+/// (`request.run`). A run's answer goes to its bot's chat when the run can't take it.
+pub fn of_run(hub: &Hub, bot_id: &str, task_id: &str) -> Asker {
+    let title = tasks::load(&hub.store, bot_id).into_iter().find(|t| t.id == task_id).map(|t| t.title);
+    Asker {
+        task_id: task_id.to_owned(),
+        title: title.unwrap_or_default(),
+        bot_id: bot_id.to_owned(),
+        app: None,
+        to_chat: true,
+    }
 }
 
 /// `thread` sent `request`, which it waits for the answer to. Called before the request can be answered, so an answer
@@ -145,6 +169,7 @@ pub fn answer(hub: &Arc<Hub>, asker: &Asker, request: &str, text: &str, hops: u8
         if let Some(thread) = &thread {
             closed(hub, thread, request);
         }
+        Ok(())
     };
     let by = task.as_ref().and_then(|t| t.started_by.as_ref());
     let record = |outcome| super::level::record_cross_domain(hub, None, by, "answer", Level::of(hold.carried), outcome);
@@ -241,12 +266,12 @@ mod tests {
         let run = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "r").expect("the run");
         assert_eq!(phase::of(&hub, &run), Some(Phase::Awaiting(Await::Bot)), "its row says so");
         assert!(phase::busy(&hub, "thread-r"));
-        let fine = "Rev replied to your message_bot request q1 (\"look\"):\n\nfine";
+        let fine = "Rev replied to your send_message request q1 (\"look\"):\n\nfine";
         assert!(answer(&hub, &asker("r"), "q1", fine, 3, Hold::FREE, true));
         assert!(waits(&hub, "thread-r"), "one more answer to come");
         assert_eq!(posted(&hub, "thread-r")[0]["text"], fine);
         assert_eq!(hub.work.hops("thread-r"), 3, "a request it sends next is one more round");
-        let gone = "Ana couldn't finish your message_bot request q2 (\"x\"): gone";
+        let gone = "Ana couldn't finish your send_message request q2 (\"x\"): gone";
         assert!(answer(&hub, &asker("r"), "q2", gone, 1, Hold::FREE, true));
         assert!(!waits(&hub, "thread-r"));
         assert_eq!(hub.work.hops("thread-r"), 3, "the chain's count never goes back");
@@ -376,7 +401,7 @@ mod tests {
             ended: Ended::Refuse,
             hold: Hold::message(Access::Ask),
         };
-        tell::tell_closing(&hub, "b1", "a", &words, || {}).expect("told");
+        tell::tell_closing(&hub, "b1", "a", &words, || Ok(())).expect("told");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
         assert!(docs.relayed.is_empty(), "{:?}", docs.relayed);
         let posted = hub.store.history("thread-1", i64::MAX, 5).expect("read");
@@ -395,7 +420,7 @@ mod tests {
 
     #[test]
     fn the_run_hears_the_answer_as_another_bots_not_the_users() {
-        let heard = framed(&Asked::said("Rev replied to your message_bot request q1:\n\nfine"));
+        let heard = framed(&Asked::said("Rev replied to your send_message request q1:\n\nfine"));
         let open = format!("<{}>", Tag::BotReply.name());
         assert!(heard.starts_with(&open) && heard.contains("not the user's words"), "{heard}");
     }

@@ -70,7 +70,9 @@ What their issues taught, and the answer here:
   shows: the bot's own agent and fallbacks, or Thread settings' threads' agent and theirs. A login whose list hasn't
   come (the rows and the head's picker load their logins' lists) and that runs its default model already is shown but
   can't be picked ("Model list not loaded"), so no step is added twice for the host to drop. In a row, the models other
-  steps run on its login can't be picked, and its agent list leaves out a login whose models all run elsewhere. A host
+  steps run on its login can't be picked: the desktop dims them (tooltip *Already in this list*; one still takes the
+  highlight under the pointer), the phones say so beside them, and the terminal skips them. The row's agent list
+  leaves out a login whose models all run elsewhere. A host
   from before 2.64.3 refuses a fourth fallback ("a bot has at most 3 fallbacks"); the apps show that error by the form
   and keep the draft ([compatibility](../reference/compatibility.md)).
 - Everything else is the bot's for every step: folder, approvals, connectors, skills, computer use, memory, fast mode

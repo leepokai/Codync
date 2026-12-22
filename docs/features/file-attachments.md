@@ -137,7 +137,8 @@ Updated clients show a filename, size, file icon and download action. File exten
 only selects the icon; it never restricts saving or changes bytes. Desktop uses its
 native Save dialog, iPhone hands the verified temporary file to the native share
 sheet (including Save to Files; a picture also offers Save Image, which hands Photos the file's own
-bytes so a GIF stays animated and asks for add-only access the first time, `NSPhotoLibraryAddUsageDescription`), Android saves it to Downloads/Codync through MediaStore
+bytes so a GIF stays animated; the system saves it without a permission prompt, though the share sheet
+needs `NSPhotoLibraryAddUsageDescription` in the app), Android saves it to Downloads/Codync through MediaStore
 (no storage permission from Android 10, its minimum; a name already there gets a number) and offers
 Share (the system share sheet, which holds no save of its own) as a separate action in the card's
 menu, the Library row's menu and the picture viewer, and the terminal's selected-message `f` action saves

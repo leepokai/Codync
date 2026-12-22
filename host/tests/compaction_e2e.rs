@@ -4,7 +4,8 @@
 
 use common::host::Host;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
+use std::ffi::OsStr;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A fixture bot that Codync summarizes for: Early, since by default the agent decides.
 async fn early_bot(host: &Host, name: &str, mode: &str) -> String {
@@ -413,4 +414,70 @@ async fn a_queued_compaction_runs_only_while_still_due() {
     release(&host, &off);
     reaches_agent(&host, &off, "third").await;
     assert_eq!(compactions(&host, &off), 0);
+}
+
+/// What the host has recorded of the bot's conversation in its first session.
+fn conversation(host: &Host, bot: &str) -> Value {
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let key = format!("compaction.{bot}.s1");
+    let record = db.query_row("SELECT v FROM kv WHERE k = ?1", [key], |row| row.get::<_, String>(0));
+    record.map_or(Value::Null, |v| serde_json::from_str(&v).expect("a record"))
+}
+
+fn minutes_ago(minutes: u64) -> u128 {
+    let then = SystemTime::now() - Duration::from_secs(minutes * 60);
+    then.duration_since(UNIX_EPOCH).expect("after 1970").as_millis()
+}
+
+/// A turn that leaves `used` tokens in use, then `minutes` with nobody there: once the host has recorded the turn, its
+/// end is moved back in that record.
+async fn left_alone(host: &Host, bot: &str, used: u64, minutes: u64) {
+    host.reply(bot, &format!("USAGE {used} SIZE 1000000")).await;
+    common::eventually("the turn is recorded", Duration::from_secs(10), async || {
+        let c = conversation(host, bot);
+        c["used"] == used && c["lastTurn"].as_u64().is_some_and(|at| u128::from(at) > minutes_ago(1))
+    })
+    .await;
+    away(host, bot, minutes);
+}
+
+fn away(host: &Host, bot: &str, minutes: u64) {
+    let mut record = conversation(host, bot);
+    record["lastTurn"] = json!(minutes_ago(minutes));
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let key = format!("compaction.{bot}.s1");
+    db.execute("UPDATE kv SET v = ?2 WHERE k = ?1", [key, record.to_string()]).expect("the record is moved back");
+}
+
+/// *Compact while idle* at the time and from the size the user chose: not before either, then once, in an agent started
+/// again for it (nothing keeps one waiting for hours), and not again however long the chat is left after that.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
+    // Its agent stops a second after a turn, and the host looks every second whether the chat is due.
+    let host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", OsStr::new("1"))]).await;
+    let bot = host.fixture_bot("Idle", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "hello").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 120, "idleCompactionSize": 80_000})).await;
+
+    left_alone(&host, &bot, 70_000, 130).await;
+    host.reply(&bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "70k is short of the user's 80k");
+    left_alone(&host, &bot, 90_000, 110).await;
+    host.reply(&bot, "back again").await;
+    assert_eq!(compactions(&host, &bot), 0, "110 minutes is short of the user's two hours");
+
+    left_alone(&host, &bot, 90_000, 110).await;
+    let starts = host.requests(&bot, "initialize");
+    let agent = starts.last().expect("an agent started")["pid"].to_string();
+    common::eventually("the idle agent stopped", Duration::from_secs(30), async || !common::alive(&agent)).await;
+    away(&host, &bot, 121);
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], true);
+    assert!(host.requests(&bot, "initialize").len() > starts.len(), "an agent started again for it");
+
+    left_alone(&host, &bot, 30_000, 600).await;
+    reaches_agent(&host, &bot, "much later").await;
+    assert_eq!(compactions(&host, &bot), 1, "{:?}", host.prompts(&bot));
 }

@@ -109,6 +109,9 @@ pub struct Bot {
     /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
     /// and Codync starts a new session with a summary.
     pub idle_compaction_via: Option<String>,
+    /// Compact while idle's time and size, with what the host says of them; `None` from a host without them, or where
+    /// the bot has no such switch.
+    pub idle_choices: Option<super::IdleChoices>,
     /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
     pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
@@ -414,6 +417,7 @@ impl Bot {
             agent_compact_size: v["agentCompactSize"].as_u64(),
             idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
             idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
+            idle_choices: super::IdleChoices::parse(v),
             cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),

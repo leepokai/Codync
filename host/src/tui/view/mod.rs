@@ -13,6 +13,7 @@ mod fallbacks;
 mod forms;
 mod goto;
 mod help;
+mod idle;
 mod kofi;
 mod lead_agent;
 mod mcp_access;

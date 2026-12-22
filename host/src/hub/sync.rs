@@ -26,7 +26,7 @@ impl Hub {
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         // *Compact while idle* sits beside it, and goes where it goes.
-        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg));
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg, row.session_id.as_deref()));
         for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
             v[key] = value;
         }

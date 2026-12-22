@@ -308,6 +308,9 @@ pub enum Field {
     Compaction(Scope),
     /// Compact while idle (`idleCompaction`), after the chat's Summarize; only where Codync summarizes its chats.
     IdleCompaction,
+    /// How long the chat is idle first (`idleCompactionAfter`) and from what size on (`idleCompactionSize`), after
+    /// Compact while idle, while it is on; only on a host that has them.
+    Idle(super::IdlePart),
     /// Keep the cache warm (`cacheWarming`), after Compact while idle; only for an agent that sends keep-warm pings.
     CacheWarming,
     Notify,
@@ -330,7 +333,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 55] = [
+pub const FIELDS: [Field; 57] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -342,6 +345,8 @@ pub const FIELDS: [Field; 55] = [
     // compact there too.
     Field::Compaction(Scope::Chat),
     Field::IdleCompaction,
+    Field::Idle(super::IdlePart::Time),
+    Field::Idle(super::IdlePart::Size),
     Field::CacheWarming,
     Field::Permissions(Scope::Chat),
     Field::Fallbacks,
@@ -476,6 +481,8 @@ pub struct Form {
     pub idle_compaction: Option<super::AgentSwitch>,
     /// What it runs: the agent's own compact command, or `None` for a new session with a summary.
     pub idle_compaction_via: Option<String>,
+    /// Its time and size; `None` for a host without them.
+    pub idle_choices: Option<super::IdleChoices>,
     /// Keep the cache warm; `None` for an agent without keep-warm pings.
     pub cache_warming: Option<super::AgentSwitch>,
     pub color: usize,

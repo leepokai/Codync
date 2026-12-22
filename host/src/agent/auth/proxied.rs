@@ -260,8 +260,8 @@ mod tests {
         let env: BTreeMap<String, String> = vars.into_iter().collect();
         assert_eq!((env["ANTHROPIC_API_KEY"].as_str(), env["MY_FLAG"].as_str()), (PLACEHOLDER, "1"));
         assert!(!grants.is_empty() && env.contains_key("ANTHROPIC_BASE_URL"));
-        assert!(super::super::launch_sets(&store, "claude", Some(id), "ANTHROPIC_API_KEY"));
-        assert!(!super::super::launch_sets(&store, "claude", None, "ANTHROPIC_API_KEY"));
+        let sets = |profile| !super::super::launch_sets(&store, "claude", profile, &["ANTHROPIC_API_KEY"]).is_empty();
+        assert!(sets(Some(id)) && !sets(None));
 
         super::super::forget_env(&store, &slot).unwrap();
         assert!(names(&store, &slot).unwrap().is_empty() && !crate::market::vault::saved(&store, &slot).unwrap());
@@ -285,7 +285,7 @@ mod tests {
         );
         assert_eq!(saved_env(&store, "claude").unwrap(), ["ANTHROPIC_API_KEY", "OTHER"]);
         // What tells whether the process runs on a key: the saved one, unless a login profile leaves it out.
-        let sets = |profile| super::super::launch_sets(&store, "claude", profile, "ANTHROPIC_API_KEY");
+        let sets = |profile| !super::super::launch_sets(&store, "claude", profile, &["ANTHROPIC_API_KEY"]).is_empty();
         assert!(sets(None) && !sets(Some("a1")));
     }
 }

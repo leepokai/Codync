@@ -93,6 +93,11 @@ impl Threshold {
         }
     }
 
+    /// A size the user chose as a window of `window` tokens takes it (0, not known yet: as it is).
+    pub(super) fn held(tokens: u64, window: u64) -> u64 {
+        if window == 0 { tokens } else { Self::Tokens(tokens).trigger(window).unwrap_or(tokens) }
+    }
+
     /// The context use that compacts a conversation in a window of `window` tokens at the end of a turn; `None` when
     /// the user turned that off. A window too small for a size gets Early's.
     pub(super) fn trigger(self, window: u64) -> Option<u64> {

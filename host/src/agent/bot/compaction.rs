@@ -62,7 +62,7 @@ fn command_of(store: &Store, cfg: &BotConfig, adapter: Adapter) -> Option<String
 }
 
 /// The adapter a backend runs, before its agent has answered.
-fn harness_adapter(backend: &str) -> Adapter {
+pub(super) fn harness_adapter(backend: &str) -> Adapter {
     match backend {
         "claude" => Adapter::Claude,
         "codex" => Adapter::Codex,
@@ -388,11 +388,9 @@ impl Actor {
         if c.last_turn == 0 {
             return;
         }
-        let now = now_ms();
-        let ttl = self.cache_ttl();
-        let at = self.threshold();
-        if rules::rollover_due(&c, at, ttl, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
-            let reason = if ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
+        let (now, idle) = (now_ms(), self.idle());
+        if rules::rollover_due(&c, &idle, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+            let reason = if idle.ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
         }
     }
@@ -407,14 +405,14 @@ impl Actor {
         c
     }
 
-    /// The user changed when the chat is summarized: a fresh conversation the new setting doesn't call for is
-    /// withdrawn, and the old one goes on.
+    /// The user changed when the chat is summarized, at its limit or while idle: a fresh conversation the new setting
+    /// doesn't call for is withdrawn, and the old one goes on.
     pub(super) fn threshold_changed(&self) {
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
-        let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
-        if !rules::rollover_due(&c, at, self.cache_ttl(), now)
-            && !matches!(rules::at_turn_end(&c, at, now), Decision::Rollover(_))
+        let (c, idle, now) = (self.conversation(sid), self.idle(), now_ms());
+        if !rules::rollover_due(&c, &idle, now)
+            && !matches!(rules::at_turn_end(&c, idle.threshold, now), Decision::Rollover(_))
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
         }
@@ -450,11 +448,10 @@ impl Actor {
         if let Some(sid) = self.session_id.clone()
             && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
         {
-            let c = self.settle_kept(&sid);
-            let ttl = self.cache_ttl();
-            if rules::rollover_due(&c, self.threshold(), ttl, now_ms()) {
+            let (c, idle, now) = (self.settle_kept(&sid), self.idle(), now_ms());
+            if rules::rollover_due(&c, &idle, now) {
                 let reason =
-                    if ttl.cold(now_ms() - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
+                    if idle.ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
                 self.draft_handoff(&sid, reason);
             }
         }
@@ -547,8 +544,13 @@ mod tests {
             "any agent that told its window"
         );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
-        let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage);
-        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), five, 2 * 3_600_000));
+        let idle = rules::Idle {
+            compaction: rules::IdleCompaction::RECOMMENDED,
+            threshold: threshold(&store, &cfg, None),
+            ttl: CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage),
+            pays_from: rules::LARGE,
+        };
+        assert!(!rules::rollover_due(&cold, &idle, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
     }
 }

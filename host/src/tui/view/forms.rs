@@ -6,8 +6,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{
-    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads,
-    network_label, tilde,
+    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, IdlePart, SHAPES, Scope,
+    Threads, network_label, tilde,
 };
 use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
@@ -229,6 +229,7 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             let saved = app.bots.get(&f.bot_id).map_or_else(|| agent_name.to_owned(), |b| app.agent_name(&b.backend));
             idle_detail(f.idle_compaction, f.idle_compaction_via.as_deref(), &saved)
         }
+        Field::Idle(part) => super::idle::help(f.idle_choices()?, part, f.sizes(Scope::Chat)),
         Field::CacheWarming => {
             tr("Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.").into_owned()
         }
@@ -402,6 +403,8 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::Compaction(Scope::Chat) => "Summarize",
             Field::Compaction(Scope::Threads) => "Threads' summarize",
             Field::IdleCompaction => "Compact while idle",
+            Field::Idle(IdlePart::Time) => "Idle time",
+            Field::Idle(IdlePart::Size) => "Chat size",
             Field::CacheWarming => "Keep the cache warm",
             Field::Notify => "Notify",
             Field::NotifyLevel => "Notification level",
@@ -778,6 +781,10 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::IdleCompaction | Field::CacheWarming => {
                 put(buf, vx, y, vw, &agent_switch_value(f.agent_switch(*field)), t.text.patch(base));
             }
+            Field::Idle(part) => {
+                let value = f.idle_choices().map(|c| super::idle::value(c, *part)).unwrap_or_default();
+                put(buf, vx, y, vw, &format!("‹ {value} ›"), t.text.patch(base));
+            }
             Field::Computer => {
                 let s = switch(f.computer);
                 let status = super::computer_access::status(&app.screen, app.online);
@@ -883,6 +890,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::AgentMessaging
         | Field::IdleCompaction
         | Field::CacheWarming => "space on / off · tab next",
+        Field::Idle(IdlePart::Time) => "←→ change · type minutes · tab next",
         Field::Skills => "←→ move · space toggle · i details · tab next",
         Field::Agent => "←→ change · ↵ install / sign in · tab next",
         Field::LoginProfile => "←→ change · ↵ add login profile · tab next",
@@ -904,6 +912,7 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::Shape
         | Field::Permissions(_)
         | Field::Compaction(_)
+        | Field::Idle(IdlePart::Size)
         | Field::Notify
         | Field::NotifyLevel
         | Field::Computer

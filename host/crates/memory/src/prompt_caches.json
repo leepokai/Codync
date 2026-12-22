@@ -1,0 +1,1017 @@
+{
+  "$comment": "What each provider says of its prompt cache, which cache each agent's requests get, and why. Facts only: the recommended time and size are worked out from them. The fields, and how to check them again: docs/reference/prompt-caches.md",
+  "caches": [
+    {
+      "id": "claude-1h",
+      "name": "Claude",
+      "provider": "Anthropic",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": 60,
+      "atMostMinutes": 60,
+      "readExtends": true,
+      "minTokens": 512,
+      "price": { "model": "anthropic/claude-opus-5-6", "read": 0.05, "write": 2, "output": 5, "documentedWrite": true },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://code.claude.com/docs/en/prompt-caching",
+          "quote": "Unless you choose a TTL yourself, Claude Code requests the one-hour TTL only on a Claude subscription within your plan's included usage."
+        },
+        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" },
+        { "url": "https://platform.claude.com/docs/en/about-claude/pricing" }
+      ],
+      "checked": "2026-12-22",
+      "note": "Claude Code on a Claude plan, within its included usage. Counted from the start of the last request that used it. Older models need a longer prompt than 512 tokens (up to 4,096)."
+    },
+    {
+      "id": "claude-5m",
+      "name": "Claude",
+      "provider": "Anthropic",
+      "reached": [ "credits", "api", "gateway" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": 512,
+      "price": { "model": "anthropic/claude-opus-5-6", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://code.claude.com/docs/en/agent-sdk/cost-tracking",
+          "quote": "Cache entries for your own turns use a 5-minute TTL by default when you authenticate with an API key or run on Amazon Bedrock"
+        },
+        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" },
+        {
+          "url": "https://code.claude.com/docs/en/prompt-caching",
+          "quote": "so Claude Code drops the main conversation to the five-minute TTL, which charges a lower rate for cache writes"
+        },
+        {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "quote": "Cached entries have a minimum lifetime of 5 minutes (standard) or 1 hour (extended), after which they are promptly, though not immediately, deleted."
+        },
+        {
+          "url": "https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+          "quote": "By default, the cache expires after 5 minutes, but you can extend this to 1 hour"
+        },
+        {
+          "url": "https://vercel.com/docs/ai-gateway/models-and-providers/automatic-caching",
+          "quote": "Anthropic cache entries expire after five minutes by default."
+        },
+        { "url": "https://opencode.ai/docs/zen", "quote": "Claude Opus 5.6 $4.00 $20.00 $0.20 $5.00" }
+      ],
+      "checked": "2026-12-22",
+      "note": "What a request gets that asks for no time: an API key, usage credits past a plan's limit, and gateways that pass requests on (OpenRouter, Vercel, OpenCode Zen, whose write price is the five-minute one)."
+    },
+    {
+      "id": "claude-bedrock",
+      "name": "Claude",
+      "provider": "Anthropic",
+      "reached": [ "bedrock" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": 512,
+      "price": { "model": "amazon-bedrock/global.anthropic.claude-opus-5-5", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
+          "quote": "If no `ttl` value is provided, the default 5-minute caching behavior applies."
+        },
+        {
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
+          "quote": "If no cache hits occur within the TTL window, your cache expires."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "An hour can be asked for."
+    },
+    {
+      "id": "claude-vertex",
+      "name": "Claude",
+      "provider": "Anthropic",
+      "reached": [ "vertex" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": 512,
+      "price": { "model": "google-vertex-anthropic/claude-opus-5-6@default", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/prompt-caching",
+          "quote": "By default, the cache has a five-minute lifetime or time to live (TTL)."
+        },
+        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" }
+      ],
+      "checked": "2026-12-22",
+      "note": "An hour can be asked for."
+    },
+    {
+      "id": "claude-foundry",
+      "name": "Claude",
+      "provider": "Anthropic",
+      "reached": [ "foundry" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": 512,
+      "price": { "model": "azure/claude-opus-5-6", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/claude-models",
+          "quote": "Extended 1-hour cache duration for less frequently accessed but important context, complementing the standard 5-minute cache."
+        },
+        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" }
+      ],
+      "checked": "2026-12-22",
+      "note": "An hour can be asked for."
+    },
+    {
+      "id": "gpt-30m",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "api", "gateway" ],
+      "atLeastMinutes": 30,
+      "atMostMinutes": 1440,
+      "readExtends": true,
+      "minTokens": 1024,
+      "price": { "model": "openai/gpt-6.3-astra", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://developers.openai.com/api/docs/guides/prompt-caching",
+          "quote": "A 30-minute read refreshes coverage to at least 30 minutes after that read."
+        },
+        { "url": "https://developers.openai.com/api/docs/guides/your-data", "quote": "not retained after the 24-hour expiration" },
+        {
+          "url": "https://openrouter.ai/docs/guides/best-practices/prompt-caching",
+          "quote": "Cached prefixes have a minimum 30-minute TTL by default"
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "GPT-5.6 and later. Twelve hours can be asked for, counted from the write; a read doesn't extend those."
+    },
+    {
+      "id": "gpt-chatgpt",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": 30,
+      "atMostMinutes": 1440,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "openai/gpt-6.3-astra", "read": 0.05, "write": 1, "output": 5, "documentedWrite": true },
+      "evidence": "measured",
+      "sources": [
+        { "url": "https://learn.chatgpt.com/docs/pricing", "quote": "Codex credit billing has no separate cache-write charge." },
+        { "url": "https://developers.openai.com/api/docs/guides/prompt-caching" }
+      ],
+      "checked": "2026-12-22",
+      "note": "OpenAI states no time for a ChatGPT sign-in, so this is what Codex's own session logs show (October to December 2026, one computer, GPT-6.3 Astra): of 526 requests after a pause of more than two minutes, 505 of the 507 that came within an hour read most of their input from the cache, and 15 of 17 within four hours; the two after more than four hours didn't. The 24 hours are the API's."
+    },
+    {
+      "id": "gpt-24h",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "api", "gateway" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": 1440,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "openai/gpt-5.5", "read": 0.1, "write": 1, "output": 6 },
+      "evidence": "documented",
+      "sources": [
+        { "url": "https://developers.openai.com/api/docs/guides/prompt-caching", "quote": "Typically around 30 minutes, up to 24 hours" },
+        {
+          "url": "https://developers.openai.com/api/docs/guides/prompt-caching",
+          "quote": "Extended retention typically keeps entries available for around 30 minutes and can retain them for up to 24 hours."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "GPT-5.5, and older models with extended retention (their default without Zero Data Retention). \"Typically\" promises no least time."
+    },
+    {
+      "id": "gpt-in-memory",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "api" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": 60,
+      "readExtends": true,
+      "minTokens": null,
+      "price": { "model": "openai/gpt-5.4", "read": 0.1, "write": 1, "output": 6 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://developers.openai.com/api/docs/guides/prompt-caching",
+          "quote": "Entries typically remain active for around 5 to 10 minutes of inactivity, up to one hour."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "Models before GPT-5.5 with Zero Data Retention, or asked to keep the cache in memory."
+    },
+    {
+      "id": "gpt-azure",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "azure" ],
+      "atLeastMinutes": 30,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": 1024,
+      "price": { "model": "azure/gpt-6.3-astra", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
+          "quote": "A cached prefix remains eligible for reuse for at least the selected TTL, but the service might retain it longer."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "GPT-5.6 and later; 30 minutes is the default."
+    },
+    {
+      "id": "gpt-azure-older",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "azure" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": 60,
+      "readExtends": true,
+      "minTokens": 1024,
+      "price": { "model": "azure/gpt-5.4", "read": 0.1, "write": 1, "output": 6 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
+          "quote": "The system typically clears caches within 5 to 10 minutes of inactivity and always removes them within one hour of the cache's last use."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "GPT-5.4 and older. GPT-5.5 is kept up to 24 hours there."
+    },
+    {
+      "id": "gpt-bedrock",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "bedrock" ],
+      "atLeastMinutes": 30,
+      "atMostMinutes": null,
+      "readExtends": true,
+      "minTokens": 1024,
+      "price": { "model": "amazon-bedrock/us.openai.gpt-6.3-astra", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
+          "quote": "Cached prefixes remain available for reuse for at least 30 minutes, long enough to cover the burst of calls a single agent run generates."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "GPT-5.6 and later; nothing is said of older ones there."
+    },
+    {
+      "id": "gpt-vertex",
+      "name": "GPT",
+      "provider": "OpenAI",
+      "reached": [ "vertex" ],
+      "atLeastMinutes": 30,
+      "atMostMinutes": null,
+      "readExtends": true,
+      "minTokens": 1024,
+      "price": null,
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.cloud.google.com/gemini/platform/models/partner-models/openai",
+          "quote": "By default, a cache entry has a minimum lifetime of 30 minutes."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "gemini",
+      "name": "Gemini",
+      "provider": "Google",
+      "reached": [ "api", "gateway" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": 1440,
+      "readExtends": null,
+      "minTokens": 4096,
+      "price": { "model": "google/gemini-4-neon", "read": 0.05, "write": 1, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://ai.google.dev/gemini-api/docs/caching",
+          "quote": "Implicit cache entries remain isolated to your project, with a best-effort time to live (TTL) of up to 24 hours in memory (RAM)."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "Best effort: no least time. From 2027-01-12 Gemini 4 is kept at least five minutes after each read there, and writes cost 1.25 times the input."
+    },
+    {
+      "id": "gemini-vertex",
+      "name": "Gemini",
+      "provider": "Google",
+      "reached": [ "vertex" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": 1440,
+      "readExtends": false,
+      "minTokens": 4096,
+      "price": { "model": "google-vertex/gemini-4-neon", "read": 0.05, "write": 1, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.cloud.google.com/gemini/platform/resources/zero-data-retention",
+          "quote": "It's deleted no later than 24 hours after it's written."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "Counted from the write; most entries go earlier."
+    },
+    {
+      "id": "gemini-code-assist",
+      "name": "Gemini",
+      "provider": "Google",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [ { "url": "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/token-caching.md" } ],
+      "checked": "2026-12-22",
+      "note": "Gemini CLI on a Google account: its docs say it creates no cache there."
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "provider": "Google",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [ { "url": "https://antigravity.google/llms.txt" } ],
+      "checked": "2026-12-22",
+      "note": "None of the pages listed there gives a time or a price of a cache."
+    },
+    {
+      "id": "grok",
+      "name": "Grok",
+      "provider": "xAI",
+      "reached": [ "subscription", "api", "gateway" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "xai/grok-4.7", "read": 0.25, "write": 1, "output": 3 },
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices",
+          "quote": "Cache entries can be evicted at any time due to server load or restarts."
+        },
+        { "url": "https://docs.grok.com/build/agents-window/models/grok-4-7" }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "kimi-5m",
+      "name": "Kimi",
+      "provider": "Moonshot AI",
+      "reached": [ "api" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": null,
+      "price": { "model": "moonshotai/kimi-k3.1-pro", "read": 0.1, "write": 1, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://platform.kimi.ai/docs/guide/context-caching",
+          "quote": "valid for 5 minutes, and each hit resets the validity to 5 minutes"
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "Kimi K3 and later. An hour can be asked for."
+    },
+    {
+      "id": "kimi-code",
+      "name": "Kimi",
+      "provider": "Moonshot AI",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://www.kimi.com/code/docs/en/kimi-code/whats-new.html",
+          "quote": "Resuming a long-idle session or sending a message after a long idle stretch now shows a reminder that the context cache may have expired"
+        },
+        { "url": "https://github.com/MoonshotAI/kimi-code/blob/main/apps/kimi-code/src/utils/cache-hint-config.ts" }
+      ],
+      "checked": "2026-12-22",
+      "note": "Kimi's server tells its own client a time for each model; no page does."
+    },
+    {
+      "id": "qwen-5m",
+      "name": "Qwen",
+      "provider": "Alibaba Cloud",
+      "reached": [ "api", "gateway" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": 1024,
+      "price": { "model": "alibaba/qwen4-max", "read": 0.0502, "write": 1.25, "output": 3 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
+          "quote": "The default validity period of Explicit Cache is 5 minutes, reset on each hit."
+        },
+        {
+          "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
+          "quote": "if not hit within 5 minutes, the system automatically clears the cache block"
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "The explicit cache, which a request has to ask for. Qwen4 can keep an hour."
+    },
+    {
+      "id": "qwen-implicit",
+      "name": "Qwen",
+      "provider": "Alibaba Cloud",
+      "reached": [ "api", "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": 1024,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
+          "quote": "Automatically managed by the system with no fixed validity period; the system periodically clears cache data that has not been used for a long time."
+        },
+        { "url": "https://www.alibabacloud.com/help/en/model-studio/coding-plan" }
+      ],
+      "checked": "2026-12-22",
+      "note": "What a request gets that asks for no cache."
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "provider": "DeepSeek",
+      "reached": [ "api" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "deepseek/deepseek-v4-flash", "read": 0.02, "write": 1, "output": 4 },
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://api-docs.deepseek.com/guides/kv_cache/",
+          "quote": "Once the cache is no longer in use, it will be automatically cleared, usually within a few hours to a few days."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "glm",
+      "name": "GLM",
+      "provider": "Z.ai",
+      "reached": [ "api", "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "zai/glm-5.4", "read": 0.186, "write": 1, "output": 3.14 },
+      "evidence": "unstated",
+      "sources": [
+        { "url": "https://docs.z.ai/help/faq", "quote": "how long cached content is retained, etc.) has not yet been announced." },
+        { "url": "https://docs.z.ai/devpack/overview" }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "minimax",
+      "name": "MiniMax",
+      "provider": "MiniMax",
+      "reached": [ "api", "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "minimax/MiniMax-M4", "read": 0.0625, "write": 1, "output": 3.88 },
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://platform.minimax.io/docs/m-plan/model-pairing-guide",
+          "quote": "If you come back to a session after leaving it for a while, the old cache is already invalid."
+        },
+        { "url": "https://platform.minimax.io/docs/api-reference/text-prompt-caching" }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "doubao",
+      "name": "Doubao",
+      "provider": "ByteDance",
+      "reached": [ "api" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": 1024,
+      "price": { "model": "volcengine/doubao-seed-2-2-turbo-261215", "read": 0.05, "write": 1, "output": 5 },
+      "evidence": "unstated",
+      "sources": [ { "url": "https://docs.volcengine.com/docs/82379/1398933?lang=zh", "quote": "缓存容量、淘汰策略、分布式路由、前缀稳定性和模型门槛都会影响实际命中，系统无法保证每次命中。" } ],
+      "checked": "2026-12-22",
+      "note": "The implicit cache."
+    },
+    {
+      "id": "hunyuan",
+      "name": "Hunyuan",
+      "provider": "Tencent",
+      "reached": [ "api" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [ { "url": "https://cloud.tencent.com/document/product/1823/131410", "quote": "超过 TTL 后，缓存的 KV 数据将被淘汰，后续请求需要重新计算。" } ],
+      "checked": "2026-12-22",
+      "note": "The page never says how long the TTL is."
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "provider": "Mistral AI",
+      "reached": [ "api", "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": 64,
+      "price": { "model": "mistral/mistral-large-4", "read": 0.1, "write": 1, "output": 3 },
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://docs.mistral.ai/llms/inference/conversations/advanced/prompt-caching/llms.txt",
+          "quote": "`prompt_cache_key` increases the chance of a cache hit, but it doesn't guarantee one."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "poolside",
+      "name": "Poolside",
+      "provider": "Poolside",
+      "reached": [ "api", "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [ { "url": "https://docs.poolside.ai/llms.txt" } ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "copilot",
+      "name": "Copilot",
+      "provider": "GitHub",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "github-copilot/gpt-6.3-astra", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://docs.github.com/en/copilot/tutorials/optimize-ai-usage",
+          "quote": "Caches expire after a period of inactivity. How long depends on the model and Copilot surface, and for some models it can be just a few minutes."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "copilot-gemini",
+      "name": "Gemini",
+      "provider": "GitHub",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": 1440,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "github-copilot/gemini-4-neon", "read": 0.05, "write": 1, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.github.com/en/copilot/reference/ai-models/model-hosting",
+          "quote": "Cached data is encrypted and held for up to 24 hours."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "provider": "Cursor",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": null,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "unstated",
+      "sources": [
+        {
+          "url": "https://docs.grok.com/build/agents-window/account/teams/agentic-settings",
+          "quote": "Default model policy, Claude prompt caching TTL"
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "Teams can set the time for Claude; the page gives neither its values nor its default."
+    },
+    {
+      "id": "cursor-gpt",
+      "name": "GPT",
+      "provider": "Cursor",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": 30,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": { "model": "openai/gpt-6.3-astra", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.grok.com/build/agents-window/models/gpt-6-3-astra",
+          "quote": "Cache writes use a 30-minute TTL and are billed at 1.25x the uncached input rate."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "GPT-6.3 Astra; other models' pages give no time."
+    },
+    {
+      "id": "codebuddy-claude",
+      "name": "Claude",
+      "provider": "Tencent CodeBuddy",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": 60,
+      "atMostMinutes": null,
+      "readExtends": null,
+      "minTokens": null,
+      "price": null,
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://www.codebuddy.ai/docs/cli/env-vars",
+          "quote": "which extends their prompt cache TTL from 5 minutes to 1 hour and significantly reduces credit consumption."
+        }
+      ],
+      "checked": "2026-12-22",
+      "note": "On by default. The Chinese page says it of Claude models only."
+    },
+    {
+      "id": "cortex-claude",
+      "name": "Claude",
+      "provider": "Snowflake",
+      "reached": [ "subscription" ],
+      "atLeastMinutes": 5,
+      "atMostMinutes": 5,
+      "readExtends": true,
+      "minTokens": null,
+      "price": { "model": "anthropic/claude-opus-5-5", "read": 0.05, "write": 1.25, "output": 5 },
+      "evidence": "documented",
+      "sources": [
+        {
+          "url": "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-rest-api",
+          "quote": "with a 5-minute TTL. A maximum of 4 cache breakpoints can be set per request."
+        },
+        {
+          "url": "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-rest-api",
+          "quote": "Cached content not accessed within the TTL window is evicted."
+        }
+      ],
+      "checked": "2026-12-22"
+    }
+  ],
+  "routes": [
+    { "agents": [ "claude" ], "access": "subscription", "cache": "claude-1h" },
+    { "agents": [ "claude" ], "access": "api", "cache": "claude-5m" },
+    { "agents": [ "claude" ], "access": "bedrock", "cache": "claude-bedrock" },
+    { "agents": [ "claude" ], "access": "vertex", "cache": "claude-vertex" },
+    { "agents": [ "claude" ], "access": "foundry", "cache": "claude-foundry" },
+    { "agents": [ "codex" ], "access": "subscription", "cache": "gpt-chatgpt" },
+    { "agents": [ "codex" ], "access": "api", "cache": "gpt-30m" },
+    { "agents": [ "gemini" ], "access": "subscription", "cache": "gemini-code-assist" },
+    { "agents": [ "gemini" ], "access": "api", "cache": "gemini" },
+    { "agents": [ "gemini" ], "access": "vertex", "cache": "gemini-vertex" },
+    { "agents": [ "antigravity" ], "cache": "antigravity" },
+    { "agents": [ "grok" ], "cache": "grok" },
+    { "agents": [ "kimi" ], "models": [ "kimi-code/*" ], "cache": "kimi-code" },
+    { "agents": [ "kimi" ], "models": [ "*kimi-k3*" ], "cache": "kimi-5m" },
+    { "agents": [ "qwen" ], "models": [ "claude*(anthropic)" ], "cache": "claude-5m" },
+    { "agents": [ "vibe" ], "models": [ "mistral*", "devstral*" ], "cache": "mistral" },
+    { "agents": [ "dsh" ], "models": [ "*deepseek*" ], "cache": "deepseek" },
+    { "agents": [ "minimax" ], "models": [ "minimax*" ], "cache": "minimax" },
+    { "agents": [ "poolside" ], "cache": "poolside" },
+    { "agents": [ "doubao" ], "cache": "doubao" },
+    { "agents": [ "copilot" ], "models": [ "gemini*" ], "cache": "copilot-gemini" },
+    { "agents": [ "copilot" ], "cache": "copilot" },
+    { "agents": [ "cursor" ], "models": [ "*gpt-6.3-astra*" ], "cache": "cursor-gpt" },
+    { "agents": [ "cursor" ], "cache": "cursor" },
+    { "agents": [ "codebuddy", "workbuddy" ], "models": [ "claude*" ], "cache": "codebuddy-claude" },
+    { "agents": [ "cortex" ], "models": [ "*claude*" ], "cache": "cortex-claude" },
+    { "agents": [ "opencode", "kilo", "pi" ], "models": [ "anthropic/claude*" ], "cache": "claude-5m" },
+    { "agents": [ "opencode" ], "models": [ "opencode/claude*" ], "cache": "claude-5m" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "openrouter/anthropic/claude*" ], "cache": "claude-5m" },
+    { "agents": [ "kilo" ], "models": [ "kilo/anthropic/claude*" ], "cache": "claude-5m" },
+    { "agents": [ "goose", "cline" ], "models": [ "anthropic/claude*" ], "cache": "claude-5m" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "amazon-bedrock/*claude*" ], "cache": "claude-bedrock" },
+    { "agents": [ "opencode", "kilo" ], "models": [ "google-vertex-anthropic/claude*" ], "cache": "claude-vertex" },
+    {
+      "agents": [ "opencode", "kilo", "pi", "omp" ],
+      "models": [ "openai/gpt-5.6*", "openai/gpt-6*", "openrouter/openai/gpt-5.6*", "openrouter/openai/gpt-6*" ],
+      "cache": "gpt-30m"
+    },
+    {
+      "agents": [ "hermes" ],
+      "models": [ "openai:gpt-5.6*", "openai:gpt-6*", "openrouter:openai/gpt-5.6*", "openrouter:openai/gpt-6*" ],
+      "cache": "gpt-30m"
+    },
+    { "agents": [ "goose", "cline" ], "models": [ "openai/gpt-5.6*", "openai/gpt-6*" ], "cache": "gpt-30m" },
+    {
+      "agents": [ "opencode", "kilo" ],
+      "models": [ "opencode/gpt-5.6*", "opencode/gpt-6*", "kilo/openai/gpt-5.6*", "kilo/openai/gpt-6*" ],
+      "cache": "gpt-30m"
+    },
+    {
+      "agents": [ "opencode", "kilo", "pi", "omp" ],
+      "models": [ "openai/gpt-5*", "openai/gpt-4*", "openrouter/openai/gpt-5*" ],
+      "cache": "gpt-24h"
+    },
+    {
+      "agents": [ "opencode", "kilo", "pi", "omp" ],
+      "models": [ "amazon-bedrock/*gpt-5.6*", "amazon-bedrock/*gpt-6*" ],
+      "cache": "gpt-bedrock"
+    },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "google/gemini*" ], "cache": "gemini" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "google-vertex/gemini*" ], "cache": "gemini-vertex" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "xai/grok*" ], "cache": "grok" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "moonshotai/kimi-k3*", "moonshotai-cn/kimi-k3*" ], "cache": "kimi-5m" },
+    { "agents": [ "opencode" ], "models": [ "openrouter/qwen/*" ], "cache": "qwen-5m" },
+    { "agents": [ "kilo" ], "models": [ "alibaba/qwen*" ], "cache": "qwen-5m" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "deepseek/*" ], "cache": "deepseek" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "zai/*", "zai-coding-plan/*" ], "cache": "glm" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "minimax/*" ], "cache": "minimax" },
+    { "agents": [ "opencode", "kilo", "pi", "omp" ], "models": [ "mistral/*" ], "cache": "mistral" },
+    { "agents": [ "opencode" ], "models": [ "github-copilot/*" ], "cache": "copilot" }
+  ],
+  "agents": [
+    {
+      "id": "claude",
+      "asks": "An hour on a Claude plan, within its included usage; five minutes with a key, on usage credits, or on another cloud. Its own settings change that, and Codync reads those first.",
+      "sources": [
+        {
+          "url": "https://code.claude.com/docs/en/prompt-caching",
+          "quote": "Unless you choose a TTL yourself, Claude Code requests the one-hour TTL only on a Claude subscription within your plan's included usage."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "codex",
+      "asks": "No time. A ChatGPT sign-in is billed differently from a key.",
+      "sources": [ { "url": "https://learn.chatgpt.com/docs/pricing", "quote": "Codex credit billing has no separate cache-write charge." } ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "gemini",
+      "asks": "Creates no cache of its own: Google's automatic one with a key, none stated on a Google account.",
+      "sources": [
+        {
+          "url": "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/token-caching.md",
+          "quote": "the Code Assist API does not support cached content creation at this time"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "antigravity",
+      "asks": "Nothing stated.",
+      "sources": [ { "url": "https://antigravity.google/llms.txt" } ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "grok",
+      "asks": "No time: xAI's automatic cache.",
+      "sources": [
+        {
+          "url": "https://docs.grok.com/developers/advanced-api-usage/prompt-caching/best-practices",
+          "quote": "Cache entries can be evicted at any time due to server load or restarts."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "kimi",
+      "asks": "No time. Its own sign-in's models are `kimi-code/...`; any other name is a provider the user set up with a key.",
+      "sources": [
+        {
+          "url": "https://github.com/MoonshotAI/kimi-code/blob/main/docs/en/configuration/config-files.md",
+          "quote": "[models.\"kimi-code/k3\"]"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "qwen",
+      "asks": "No time for Claude with an Anthropic key (`cacheRetention` can ask for an hour). Its Qwen models get an explicit cache with a DashScope key and none on the subscription, which the model's id doesn't tell.",
+      "sources": [
+        {
+          "url": "https://github.com/QwenLM/qwen-code/blob/main/packages/core/src/core/contentGenerator.ts",
+          "quote": "(spec default is 5m)"
+        },
+        {
+          "url": "https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md",
+          "quote": "The Qwen Subscription provider injects no `cache_control` breakpoints"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "vibe",
+      "asks": "No time: Mistral's automatic cache. A model goes by the name the user gave it.",
+      "sources": [ { "url": "https://github.com/mistralai/mistral-vibe/blob/main/vibe/acp/utils.py", "quote": "value=model.alias" } ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "dsh",
+      "asks": "No time: DeepSeek's automatic cache.",
+      "sources": [
+        {
+          "url": "https://api-docs.deepseek.com/guides/kv_cache/",
+          "quote": "Once the cache is no longer in use, it will be automatically cleared, usually within a few hours to a few days."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "minimax",
+      "asks": "No time; its own code counts on five minutes with a key and on nothing with its own sign-in.",
+      "sources": [
+        {
+          "url": "https://github.com/MiniMax-AI/minimax-code/blob/main/packages/harness/src/agent-host/execution/turn-state-layer/prefix-freeze.ts",
+          "quote": "Managed routes and the Responses protocol have no measured value yet"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    { "id": "poolside", "asks": "Nothing stated.", "sources": [ { "url": "https://docs.poolside.ai/llms.txt" } ], "checked": "2026-12-22" },
+    {
+      "id": "doubao",
+      "asks": "Nothing stated of the agent; the provider's automatic cache.",
+      "sources": [ { "url": "https://docs.volcengine.com/docs/82379/1398933?lang=zh", "quote": "系统无法保证每次命中" } ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "copilot",
+      "asks": "Chosen for each request (\"adaptive\"), without saying which.",
+      "sources": [ { "url": "https://github.com/github/copilot-cli/blob/main/changelog.md", "quote": "Keep Anthropic prompt caching adaptive" } ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "cursor",
+      "asks": "Stated for GPT-6.3 Astra only.",
+      "sources": [
+        {
+          "url": "https://docs.grok.com/build/agents-window/models/gpt-6-3-astra",
+          "quote": "Cache writes use a 30-minute TTL and are billed at 1.25x the uncached input rate."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "codebuddy",
+      "asks": "An hour for Claude, unless CODEBUDDY_DISABLE_PROMPT_CACHING_1H turns that off.",
+      "sources": [
+        {
+          "url": "https://www.codebuddy.ai/docs/cli/env-vars",
+          "quote": "which extends their prompt cache TTL from 5 minutes to 1 hour and significantly reduces credit consumption."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "workbuddy",
+      "asks": "An hour for Claude, unless CODEBUDDY_DISABLE_PROMPT_CACHING_1H turns that off.",
+      "sources": [
+        {
+          "url": "https://www.codebuddy.ai/docs/cli/env-vars",
+          "quote": "which extends their prompt cache TTL from 5 minutes to 1 hour and significantly reduces credit consumption."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "cortex",
+      "asks": "No time.",
+      "sources": [
+        {
+          "url": "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-rest-api",
+          "quote": "with a 5-minute TTL. A maximum of 4 cache breakpoints can be set per request."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "opencode",
+      "asks": "No time, unless the user's config sets one.",
+      "sources": [
+        {
+          "url": "https://opencode.ai/docs/models",
+          "quote": "OpenCode doesn't send a cache lifetime by default, so each provider uses its own default, such as five minutes on Anthropic."
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "kilo",
+      "asks": "No time, and its own gateway adds none.",
+      "sources": [
+        {
+          "url": "https://github.com/Kilo-Org/kilocode/blob/main/packages/opencode/src/provider/transform.ts",
+          "quote": "cacheControl: { type: \"ephemeral\" }"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "goose",
+      "asks": "Five minutes, unless GOOSE_CACHE_TTL says an hour. A bare model id doesn't tell the provider.",
+      "sources": [
+        {
+          "url": "https://github.com/aaif-goose/goose/blob/main/documentation/docs/guides/environment-variables.md",
+          "quote": "Sets the Anthropic prompt-cache TTL. `1h` keeps the cached prefix alive across idle gaps"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "cline",
+      "asks": "No time. A bare model id doesn't tell the provider.",
+      "sources": [
+        {
+          "url": "https://github.com/cline/cline/blob/main/sdk/packages/llms/src/providers/routing/utils.ts",
+          "quote": "{ type: \"ephemeral\" as const }"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "pi",
+      "asks": "No time, unless PI_CACHE_RETENTION says long. Its pings can keep a Claude cache longer; Codync has them off by default.",
+      "sources": [
+        {
+          "url": "https://github.com/earendil-works/pi/blob/main/packages/ai/src/api/anthropic-messages.ts",
+          "quote": "const ttl = retention === \"long\" && getAnthropicCompat(model).supportsLongCacheRetention ? \"1h\" : undefined;"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "omp",
+      "asks": "An hour for Claude on a Claude plan, five minutes with a key, which the model's id doesn't tell.",
+      "sources": [
+        {
+          "url": "https://github.com/can1357/oh-my-pi/blob/main/packages/ai/src/providers/anthropic.ts",
+          "quote": "API keys default to cheap 5m writes; OAuth (Claude Code seats) matches Claude"
+        }
+      ],
+      "checked": "2026-12-22"
+    },
+    {
+      "id": "hermes",
+      "asks": "Five minutes for Claude, an hour once those ran out; no time for the others. It pings an idle chat up to three times.",
+      "sources": [
+        {
+          "url": "https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/configuration.mdx",
+          "quote": "The chat moves to `1h` the first time its 5-minute cache expires"
+        }
+      ],
+      "checked": "2026-12-22"
+    }
+  ]
+}

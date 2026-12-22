@@ -1,0 +1,386 @@
+//! What each provider says of its prompt cache: how long it keeps one, and what reading it, writing it and writing a
+//! summary cost. `prompt_caches.json` holds only what was found, where and when, checked again now and then
+//! ([how](../../../../docs/reference/prompt-caches.md)); what follows from it (the recommended time,
+//! [`crate::compaction::When`], and size, [`Price::pays_from`]) is worked out here, so new facts move it by themselves.
+//! A conversation's own turns know better, and go first ([`crate::cache_ttl::Source`]).
+
+use crate::cache_ttl::{CacheTtl, Source};
+use crate::compaction::LARGE;
+use serde::Deserialize;
+use std::sync::LazyLock;
+
+const SCANNED: &str = include_str!("prompt_caches.json");
+
+/// What a summary takes to write, and what a compaction leaves for the next message to write to a new cache (the
+/// agent's own opening and the summary), in tokens: a long summary, and the middle of what Codex (some 30k) and Claude
+/// Code (some 70k) were seen to go on with.
+const SUMMARY: f64 = 8_000.0;
+const LEFT: f64 = 50_000.0;
+
+/// How an agent reaches its model, where what it knows of the sign-in tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    /// The provider's own plan (Claude Pro and Max, ChatGPT).
+    Subscription,
+    /// The provider's API, with a key.
+    Api,
+    Bedrock,
+    Vertex,
+    Foundry,
+}
+
+/// One provider's cache, as one way to reach it has it.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptCache {
+    pub id: String,
+    /// Its models, by the name people know them by ("Claude").
+    pub name: String,
+    /// Kept at least this long after its last use, and at most this long; null where the provider doesn't say.
+    at_least_minutes: Option<u32>,
+    at_most_minutes: Option<u32>,
+    price: Option<Price>,
+}
+
+/// What a token costs, as a multiple of an uncached input token's price.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Price {
+    /// Read from the cache.
+    pub read: f64,
+    /// Written to it.
+    pub write: f64,
+    pub output: f64,
+}
+
+/// Which cache the requests of some agents get: by their sign-in and model where those decide, the first that fits.
+#[derive(Debug, Deserialize)]
+struct Route {
+    agents: Vec<String>,
+    /// None: however it signs in.
+    access: Option<Access>,
+    /// Patterns of the agents' own model ids, `*` for any text; none: whatever the model, known or not.
+    #[serde(default)]
+    models: Vec<String>,
+    /// The [`PromptCache::id`].
+    cache: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct Scan {
+    caches: Vec<PromptCache>,
+    routes: Vec<Route>,
+}
+
+static SCAN: LazyLock<Scan> =
+    LazyLock::new(|| serde_json::from_str(SCANNED).expect("prompt_caches.json is checked by this module's tests"));
+
+/// What was found of the cache that agent `agent` gets for `model` (its id as the agent lists it; none: not known),
+/// reached through `access` (none: not known). None where nothing says which provider's it is.
+pub fn find(agent: &str, access: Option<Access>, model: Option<&str>) -> Option<&'static PromptCache> {
+    let model = model.map(str::to_lowercase);
+    let route = SCAN.routes.iter().find(|r| {
+        r.agents.iter().any(|a| a == agent)
+            && r.access.is_none_or(|a| access == Some(a))
+            && (r.models.is_empty() || model.as_deref().is_some_and(|m| r.models.iter().any(|p| fits(p, m))))
+    })?;
+    SCAN.caches.iter().find(|c| c.id == route.cache)
+}
+
+/// The agents the file has a route for, for some model at least; one with several comes up as often.
+pub fn agents() -> impl Iterator<Item = &'static str> {
+    SCAN.routes.iter().flat_map(|r| &r.agents).map(String::as_str)
+}
+
+/// Whether `id` fits `pattern`, where `*` stands for any text.
+fn fits(pattern: &str, id: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == id,
+        Some((start, rest)) => id
+            .strip_prefix(start)
+            .is_some_and(|after| after.char_indices().any(|(i, _)| fits(rest, &after[i..])) || fits(rest, "")),
+    }
+}
+
+impl PromptCache {
+    /// How long it lasts; [`CacheTtl::unknown`] where the provider says neither bound.
+    pub fn ttl(&self) -> CacheTtl {
+        let ms = |minutes: u32| i64::from(minutes) * 60_000;
+        if self.at_least_minutes.is_none() && self.at_most_minutes.is_none() {
+            return CacheTtl::unknown();
+        }
+        let warm_for = self.at_least_minutes.map_or(CacheTtl::unknown().warm_for, ms);
+        CacheTtl::between(warm_for, self.at_most_minutes.map(ms), Source::Default)
+    }
+
+    /// The recommended size: from how much context on an idle conversation is worth compacting.
+    pub fn pays_from(&self) -> u64 {
+        self.price.and_then(Price::pays_from).unwrap_or(LARGE)
+    }
+}
+
+impl Price {
+    /// The least context, in steps of 10k from [`LARGE`] up to a million tokens, that costs less to compact while it is
+    /// cached than to write to a new cache once it isn't. Compacting reads it from the cache, writes the summary and has
+    /// the next message write what is left; not compacting has that message write all of it again. None where that is
+    /// never so.
+    pub fn pays_from(self) -> Option<u64> {
+        let pays = |used: &u32| {
+            let used = f64::from(*used);
+            used * self.read + SUMMARY * self.output + LEFT * self.write <= used * self.write
+        };
+        (1..=100_u32).map(|n| n * 10_000).filter(|used| u64::from(*used) >= LARGE).find(pays).map(u64::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::compaction::When;
+    use std::collections::HashSet;
+
+    /// The whole file as it must be: every field spelled right, every fact with its source and date.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct File {
+        #[serde(rename = "$comment")]
+        _comment: String,
+        caches: Vec<Entry>,
+        routes: Vec<EntryRoute>,
+        agents: Vec<EntryAgent>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    #[expect(clippy::option_option, reason = "a fact not found is written as null, never left out")]
+    struct Entry {
+        id: String,
+        name: String,
+        provider: String,
+        reached: Vec<Reached>,
+        #[serde(deserialize_with = "written")]
+        at_least_minutes: Option<Option<u32>>,
+        #[serde(deserialize_with = "written")]
+        at_most_minutes: Option<Option<u32>>,
+        #[serde(deserialize_with = "written")]
+        read_extends: Option<Option<bool>>,
+        #[serde(deserialize_with = "written")]
+        min_tokens: Option<Option<u32>>,
+        #[serde(deserialize_with = "written")]
+        price: Option<Option<EntryPrice>>,
+        evidence: Evidence,
+        sources: Vec<FactSource>,
+        checked: String,
+        #[serde(default)]
+        note: String,
+    }
+
+    /// How a cache is reached: an [`Access`], or a service between the agent and the provider.
+    #[derive(Debug, PartialEq, Eq, Hash, Clone, Copy, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Reached {
+        Subscription,
+        Credits,
+        Api,
+        Bedrock,
+        Vertex,
+        Foundry,
+        Azure,
+        Gateway,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct EntryPrice {
+        /// The model it was read for: its provider and id on models.dev.
+        model: String,
+        read: f64,
+        write: f64,
+        output: f64,
+        /// The write price is the documentation's: models.dev lists only the default time's.
+        #[serde(default)]
+        documented_write: bool,
+    }
+
+    #[derive(Debug, PartialEq, Eq, Deserialize)]
+    #[serde(rename_all = "lowercase")]
+    enum Evidence {
+        /// The provider says so.
+        Documented,
+        /// Read off real sessions, where the provider doesn't say.
+        Measured,
+        /// Its pages were read, and say neither bound.
+        Unstated,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct FactSource {
+        url: String,
+        /// Its words, as the page has them on one line; left out where the page was read and says nothing.
+        #[serde(default)]
+        quote: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EntryRoute {
+        agents: Vec<String>,
+        access: Option<Reached>,
+        #[serde(default)]
+        models: Vec<String>,
+        cache: String,
+    }
+
+    /// What one agent asks for by itself, which is why its requests get the caches its routes name.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct EntryAgent {
+        id: String,
+        asks: String,
+        sources: Vec<FactSource>,
+        checked: String,
+    }
+
+    /// A field that must be there, null or not.
+    #[expect(clippy::option_option, clippy::unnecessary_wraps, reason = "what serde's deserialize_with takes")]
+    fn written<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<Option<T>>, D::Error> {
+        Option::<T>::deserialize(d).map(Some)
+    }
+
+    fn file() -> File {
+        serde_json::from_str(SCANNED).expect("prompt_caches.json has only the fields it may")
+    }
+
+    /// The year, month and day of a `YYYY-MM-DD` date, to compare two; none for anything else.
+    fn date(text: &str) -> Option<(u16, u8, u8)> {
+        let parts: Vec<&str> = text.split('-').collect();
+        let [year, month, day] = parts[..] else { return None };
+        let shaped = [year.len(), month.len(), day.len()] == [4, 2, 2];
+        let read = (year.parse().ok()?, month.parse().ok()?, day.parse().ok()?);
+        (shaped && (1..=12).contains(&read.1) && (1..=31).contains(&read.2)).then_some(read)
+    }
+
+    fn assert_sourced(id: &str, sources: &[FactSource], checked: &str) {
+        assert!(date(checked).is_some_and(|d| d >= (2026, 12, 1)), "{id}: checked on {checked}");
+        assert!(!sources.is_empty(), "{id}: no source");
+        for source in sources {
+            assert!(source.url.starts_with("https://") && !source.url.contains(' '), "{id}: {}", source.url);
+            assert!(source.quote.trim() == source.quote && !source.quote.contains('\n'), "{id}: {}", source.quote);
+        }
+    }
+
+    #[test]
+    fn every_fact_names_its_source_and_the_day_it_was_checked() {
+        let File { caches, routes, agents, .. } = file();
+        let asked: HashSet<&str> = agents.iter().map(|a| a.id.as_str()).collect();
+        assert_eq!(asked.len(), agents.len(), "an agent is there twice");
+        let routed: HashSet<&str> = routes.iter().flat_map(|r| &r.agents).map(String::as_str).collect();
+        assert_eq!(asked, routed, "each agent with a route says what it asks for");
+        for agent in &agents {
+            assert!(!agent.asks.trim().is_empty(), "{}", agent.id);
+            assert_sourced(&agent.id, &agent.sources, &agent.checked);
+        }
+        let mut ids = HashSet::new();
+        for c in caches {
+            let id = c.id.as_str();
+            assert!(ids.insert(c.id.clone()), "{id}: twice");
+            assert!(!c.name.trim().is_empty() && !c.provider.trim().is_empty() && !c.reached.is_empty(), "{id}");
+            assert_sourced(id, &c.sources, &c.checked);
+            let bounds = (c.at_least_minutes.flatten(), c.at_most_minutes.flatten());
+            match c.evidence {
+                Evidence::Unstated => assert_eq!(bounds, (None, None), "{id}: a bound nobody states"),
+                Evidence::Documented => {
+                    assert!(bounds != (None, None), "{id}: neither bound is there: `unstated`");
+                    assert!(!c.sources[0].quote.is_empty(), "{id}: its first source has no quote");
+                }
+                Evidence::Measured => assert!(!c.note.is_empty(), "{id}: say what was measured in `note`"),
+            }
+            if let (Some(least), Some(most)) = bounds {
+                assert!(least <= most, "{id}: at least {least}, at most {most}");
+            }
+            assert!(bounds.0.is_none_or(|m| m > 0) && c.min_tokens.flatten().is_none_or(|n| n > 0), "{id}");
+            // Read for whoever maintains the file, not by the rules.
+            let _ = c.read_extends;
+        }
+    }
+
+    /// Lists them too, for whoever checked the facts again: `cargo test -p codync-mem recommended_time -- --nocapture`.
+    #[test]
+    fn every_cache_has_a_recommended_time_and_size() {
+        for c in file().caches {
+            let id = c.id.as_str();
+            let cache = SCAN.caches.iter().find(|known| known.id == c.id).expect("the same file");
+            let when = When::recommended(cache.ttl());
+            println!("{id}: {when:?}, from {} tokens on", cache.pays_from());
+            assert_eq!(when == When::Unknown, c.evidence == Evidence::Unstated, "{id}: {:?}", cache.ttl());
+            if let Some(price) = c.price.flatten() {
+                assert!(price.model.contains('/'), "{id}: {} is no models.dev provider/model", price.model);
+                assert!(price.read > 0.0 && price.read < price.write && price.write <= price.output, "{id}");
+                assert!(cache.price.and_then(Price::pays_from).is_some(), "{id}: compacting never pays");
+                // Read by tools/prompt-caches.mjs, not by the rules.
+                let _ = price.documented_write;
+            }
+            assert!((100_000..=1_000_000).contains(&cache.pays_from()), "{id}: {}", cache.pays_from());
+        }
+    }
+
+    #[test]
+    fn every_route_leads_to_a_cache_reached_that_way_and_none_hides_another() {
+        let File { caches, routes, .. } = file();
+        for (at, route) in routes.iter().enumerate() {
+            let label = format!("{:?} {:?} {:?}", route.agents, route.access, route.models);
+            assert!(!route.agents.is_empty(), "{label}: whose?");
+            let cache = caches.iter().find(|c| c.id == route.cache);
+            let cache = cache.unwrap_or_else(|| panic!("{label}: no cache {}", route.cache));
+            assert!(route.access.is_none_or(|a| cache.reached.contains(&a)), "{label}: {} isn't", cache.id);
+            for model in &route.models {
+                assert_eq!(*model, model.to_lowercase(), "{label}: ids are compared in lower case");
+            }
+            // Every agent and pattern of it is reached: no earlier route takes it whole.
+            let whole = [String::from("*")];
+            let models = if route.models.is_empty() { &whole[..] } else { &route.models };
+            for (agent, model) in route.agents.iter().flat_map(|a| models.iter().map(move |m| (a, m))) {
+                let earlier = routes[..at].iter().find(|earlier| {
+                    earlier.agents.contains(agent)
+                        && (earlier.access.is_none() || earlier.access == route.access)
+                        && (earlier.models.is_empty() || earlier.models.iter().any(|e| fits(e, model)))
+                });
+                assert!(earlier.is_none(), "{label}: {agent} never gets here for {model}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_pattern_fits_the_agents_own_ids() {
+        assert!(fits("anthropic/*", "anthropic/claude-opus-5-6") && !fits("anthropic/*", "openrouter/anthropic/x"));
+        assert!(fits("*claude*", "openrouter/anthropic/claude-sonnet-5-6") && fits("*claude*", "claude"));
+        assert!(fits("*/gpt-6*", "openai/gpt-6.3-astra") && !fits("*/gpt-6*", "gpt-6.3-astra"));
+        assert!(fits("a*b*c", "a-b-b-c") && !fits("a*b*c", "a-c"));
+        assert!(fits("kimi", "kimi") && !fits("kimi", "kimi-k3"));
+    }
+
+    #[test]
+    fn a_large_conversation_pays_for_its_summary_where_writing_costs_more_than_reading() {
+        let hour = Price { read: 0.05, write: 2.0, output: 5.0 };
+        assert_eq!(hour.pays_from(), Some(100_000), "less is quick to read again, whatever the price");
+        let dear_output = Price { read: 0.1, write: 1.0, output: 8.0 };
+        assert_eq!(dear_output.pays_from(), Some(130_000));
+        assert_eq!(Price { read: 1.0, write: 1.0, output: 5.0 }.pays_from(), None, "nothing cached to save");
+    }
+
+    #[test]
+    fn the_two_agents_codync_adapts_are_known_by_their_sign_in() {
+        let ttl = |agent: &str, access: Option<Access>| find(agent, access, None).map(PromptCache::ttl);
+        let exact = |ms| Some(CacheTtl::exact(ms, Source::Default));
+        assert_eq!(ttl("claude", Some(Access::Subscription)), exact(CacheTtl::ONE_HOUR));
+        for paid in [Access::Api, Access::Bedrock, Access::Vertex, Access::Foundry] {
+            assert_eq!(ttl("claude", Some(paid)), exact(CacheTtl::FIVE_MINUTES), "{paid:?}");
+        }
+        for access in [Access::Subscription, Access::Api] {
+            let half_hour = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
+            assert_eq!(ttl("codex", Some(access)), Some(half_hour), "{access:?}");
+        }
+        assert_eq!(ttl("no-such-agent", None), None);
+    }
+}

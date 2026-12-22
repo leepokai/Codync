@@ -658,6 +658,15 @@ pub enum RebaseCause {
     Wake,
     /// A message came, which waits for the rebase.
     Message,
+    /// Another turn of the chat is about to begin (a follow-up, another bot's reply), which waits for it too.
+    NextTurn,
+}
+
+impl RebaseCause {
+    /// Whether it is a turn about to begin in the chat, which the rebase goes before.
+    pub fn returning(self) -> bool {
+        matches!(self, Self::Message | Self::ThreadEnd | Self::NextTurn)
+    }
 }
 
 /// How a rebase folded the conversation in (`rebase`'s `via`).
@@ -693,6 +702,16 @@ pub enum RebaseOutcome {
     Skipped(RebaseHeld),
 }
 
+/// Whose choice the time and the size of an idle chat's compaction were (`rebase`'s `time`, `idle_minutes` and
+/// `size_from`), so what is recommended shows against what people pick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IdleBy {
+    pub own_time: bool,
+    /// How long the chat was to sit idle; none where nothing tells how long its cache lasts.
+    pub minutes: Option<i64>,
+    pub size: codync_mem::compaction::SizeFrom,
+}
+
 /// One rebase, as `rebase` reports it: never the patches' text.
 pub struct Rebase<'a> {
     pub agent: &'a str,
@@ -703,6 +722,8 @@ pub struct Rebase<'a> {
     pub patches: &'a [crate::prompt::PatchKind],
     /// The context was past the size alone rebases it for.
     pub size: bool,
+    /// Set for one whose size and idle time made it due.
+    pub idle: Option<IdleBy>,
     pub outcome: RebaseOutcome,
 }
 
@@ -721,6 +742,11 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
         "reasons": reasons, "outcome": outcome});
     if let RebaseOutcome::Skipped(held) = r.outcome {
         p["held"] = json!(held);
+    }
+    if let Some(IdleBy { own_time, minutes, size }) = r.idle {
+        p["time"] = (if own_time { "own" } else { "recommended" }).into();
+        p["idle_minutes"] = minutes.into();
+        p["size_from"] = size.as_str().into();
     }
     capture(hub, Event::Rebase, p.as_object().cloned().unwrap_or_default());
 }
@@ -1083,7 +1109,7 @@ mod tests {
     fn a_rebase_says_why_it_ran_and_what_held_one() {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::hub;
-        use codync_mem::compaction::Cache;
+        use codync_mem::compaction::{Cache, SizeFrom};
         let hub = hub();
         let patches = [crate::prompt::PatchKind::Connectors, crate::prompt::PatchKind::Settings];
         let ran = Rebase {
@@ -1093,10 +1119,12 @@ mod tests {
             via: RebaseVia::Compact,
             patches: &patches,
             size: true,
+            idle: Some(IdleBy { own_time: true, minutes: Some(120), size: SizeFrom::Recommended }),
             outcome: RebaseOutcome::Done,
         };
         rebase(&hub, &ran);
-        rebase(&hub, &Rebase { cache: Cache::Cold, outcome: RebaseOutcome::Skipped(RebaseHeld::Threads), ..ran });
+        let held = RebaseOutcome::Skipped(RebaseHeld::Threads);
+        rebase(&hub, &Rebase { cache: Cache::Cold, idle: None, outcome: held, ..ran });
         let mut rx = hub.analytics.rx.locked().take().expect("nothing read it yet");
         let mut events = Vec::new();
         while let Ok(super::super::Msg::Event(event)) = rx.try_recv() {
@@ -1107,7 +1135,11 @@ mod tests {
             (&events[0]["cause"], &events[0]["via"], &events[0]["outcome"]),
             (&json!("message"), &json!("compact"), &json!("done"))
         );
-        assert!(events[0].get("held").is_none());
+        assert_eq!(
+            (&events[0]["time"], &events[0]["idle_minutes"], &events[0]["size_from"]),
+            (&json!("own"), &json!(120), &json!("recommended"))
+        );
+        assert!(events[0].get("held").is_none() && events[1].get("time").is_none());
         assert_eq!(
             (&events[1]["cache"], &events[1]["outcome"], &events[1]["held"]),
             (&json!("cold"), &json!("skipped"), &json!("threads"))

@@ -332,6 +332,8 @@ fn follow(store: &Store, cfg: &BotConfig, tasks: &[Task], thread: &mut BotConfig
     thread.codync_memory = cfg.codync_memory;
     thread.remember_person = cfg.remember_person;
     thread.idle_compaction = cfg.idle_compaction;
+    thread.idle_compaction_after = cfg.idle_compaction_after;
+    thread.idle_compaction_size = cfg.idle_compaction_size;
     thread.cache_warming = cfg.cache_warming;
     let chain = crate::agent::fallback::threads(cfg);
     let own = tasks::own_of(tasks, &thread.id);
@@ -461,7 +463,7 @@ fn align_threads(hub: &Hub) {
             if moved && !was.plan {
                 analytics::thread_fallbacks_stale(hub, &was.backend);
             }
-            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_compaction, c.cache_warming);
+            let rest = |c: &BotConfig| (c.computer, c.manage_team, c.compaction, c.idle_choice(), c.cache_warming);
             (stale || moved || rest(&was) != rest(&aligned)).then_some(aligned)
         })
         .collect();
@@ -1728,17 +1730,18 @@ mod tests {
         hub.store.save_bot(&thread).expect("saved");
         let switches = || {
             let c = hub.store.bot("thread-1").expect("read").expect("a thread").config;
-            (c.idle_compaction, c.cache_warming)
+            (c.idle_choice(), c.cache_warming)
         };
 
         let off = BotConfig { cache_warming: false, idle_compaction: false, ..cfg.clone() };
         hub.store.save_bot(&off).expect("saved");
         bot_changed(&hub, &off);
-        assert_eq!(switches(), (false, false));
+        assert_eq!(switches(), ((false, None, None), false));
 
-        hub.store.save_bot(&cfg).expect("saved");
+        let own = BotConfig { idle_compaction_after: Some(120), idle_compaction_size: Some(150_000), ..cfg.clone() };
+        hub.store.save_bot(&own).expect("saved");
         align_threads(&hub);
-        assert_eq!(switches(), (true, true), "at host start too");
+        assert_eq!(switches(), ((true, Some(120), Some(150_000)), true), "at host start too");
     }
 
     fn working(id: &str, thread: &str) -> Task {

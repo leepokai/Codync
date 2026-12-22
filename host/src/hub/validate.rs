@@ -2,6 +2,7 @@
 
 use crate::store::BotConfig;
 use anyhow::{Result, bail};
+use codync_mem::compaction::Threshold;
 
 pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
     if cfg.name.trim().is_empty() {
@@ -43,7 +44,14 @@ pub(crate) fn validate(cfg: &BotConfig) -> Result<()> {
             brakes.end()
         );
     }
-    cfg.compaction.check().map_err(anyhow::Error::msg)?;
+    let minutes = crate::agent::idle_compaction::MINUTES;
+    if cfg.idle_compaction_after.is_some_and(|after| !minutes.contains(&after)) {
+        let (least, most) = (minutes.start(), minutes.end());
+        bail!("idleCompactionAfter is {least} to {most} minutes, or null for the recommended time");
+    }
+    for size in [Some(cfg.compaction), cfg.idle_compaction_size.map(Threshold::Tokens)].into_iter().flatten() {
+        size.check().map_err(anyhow::Error::msg)?;
+    }
     crate::agent::fallback::check(cfg)?;
     // Thread settings: the threads' agent and its fallbacks hold to the rules a bot's own do.
     known_step("threads' agent", cfg.thread_agent.as_ref())?;
@@ -76,6 +84,27 @@ fn known_step(what: &str, step: Option<&crate::store::Fallback>) -> Result<()> {
 mod tests {
     use super::*;
     use crate::store::Fallback;
+
+    #[test]
+    fn a_time_and_a_size_for_compact_while_idle_are_ones_the_apps_offer() {
+        crate::agent::init_runtime();
+        let base: BotConfig =
+            serde_json::from_value(serde_json::json!({"id": "b", "name": "B", "backend": "claude"})).expect("a bot");
+        let after = |minutes| validate(&BotConfig { idle_compaction_after: minutes, ..base.clone() });
+        for ok in [None, Some(5), Some(37), Some(1440)] {
+            after(ok).unwrap_or_else(|e| panic!("{ok:?}: {e}"));
+        }
+        for bad in [0, 4, 1441] {
+            assert!(after(Some(bad)).is_err(), "{bad} minutes");
+        }
+        let size = |tokens| validate(&BotConfig { idle_compaction_size: tokens, ..base.clone() });
+        for ok in [None, Some(50_000), Some(400_000)] {
+            size(ok).unwrap_or_else(|e| panic!("{ok:?}: {e}"));
+        }
+        for bad in [40_000, 125_000] {
+            assert!(size(Some(bad)).is_err(), "{bad} tokens");
+        }
+    }
 
     #[test]
     fn dreamings_agent_and_models_must_be_known_and_named() {

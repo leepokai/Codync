@@ -20,7 +20,7 @@ pub enum Source {
     Limits,
     /// What the agent was started with (its environment or config).
     Setting,
-    /// The provider's documented default for the agent's model.
+    /// What the provider documents for the agent's sign-in and model ([`crate::prompt_caches`]).
     Default,
     /// Learned from turns after a pause.
     Observed,
@@ -70,6 +70,11 @@ impl CacheTtl {
     /// Nothing known: five minutes is the least any provider keeps a cache, and nothing says when it goes.
     pub fn unknown() -> Self {
         Self::between(Self::FIVE_MINUTES, None, Source::Unknown)
+    }
+
+    /// Whether the session's own turns, or its account's state, said it: what it started with doesn't stand beside it.
+    pub fn learned(self) -> bool {
+        matches!(self.source, Source::Usage | Source::Limits | Source::Observed)
     }
 
     /// Whether its lower bound is one an agent may wait on: exact, or learned from turns, not a guess.

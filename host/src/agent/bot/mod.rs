@@ -63,6 +63,7 @@ mod tools_change;
 mod turn;
 mod updates;
 
+pub(crate) use cache_ttl::{KnownCache, known_cache};
 pub use cmd::{Cmd, Refresh, StartedBy};
 use cmd::{HostTurn, Queued};
 use codync_agent::mcp_names::Renamed;

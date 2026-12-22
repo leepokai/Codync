@@ -439,8 +439,8 @@ public struct Hello: Codable, Sendable {
     /// The user may rename their threads (`renameWork`), and a thread's work row carries how full its context is.
     /// Missing on older hosts.
     public var renameThreads: Bool?
-    /// A routine's run takes messages like any thread (`talk` false only before its thread is there). Missing on
-    /// older hosts, whose runs take none.
+    /// A routine's run takes messages like any thread (`talk` false only before its thread is there), and can be
+    /// renamed. Missing on older hosts, whose runs take none and keep their name.
     public var routineRunsTalk: Bool?
     /// How many days after a thread last finished the computer deletes it, 0 never (`setThreadKeepDays`). Missing on
     /// older hosts, which don't list older threads (`olderThreads`) either.

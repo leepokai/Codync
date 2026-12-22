@@ -226,7 +226,7 @@ data class AppState(
     internal val threadOptions: Boolean get() = hello?.get("threadOptions")?.jsonPrimitive?.booleanOrNull == true
     /** Whether a thread can be renamed here (`renameWork`); false before hello or on older hosts. */
     internal val renamesThreads: Boolean get() = hello?.get("renameThreads")?.jsonPrimitive?.booleanOrNull == true
-    /** Whether a routine's run takes messages here like any thread (`hello.routineRunsTalk`). */
+    /** Whether a routine's run takes messages here, and can be renamed, like any thread (`hello.routineRunsTalk`). */
     internal val routineRunsTalk: Boolean get() = hello?.get("routineRunsTalk")?.jsonPrimitive?.booleanOrNull == true
     internal val home: String get() = hello?.get("home")?.jsonPrimitive?.contentOrNull.orEmpty()
 

@@ -21,7 +21,7 @@ pub const BATCH: u32 = 15;
 const MESSAGE_CHARS: usize = 4_000;
 /// How often an idle bot checks whether its daily time review is due.
 const REVIEW_CHECK: Duration = Duration::from_hours(1);
-/// How long a bot stays quiet before a run where the host's clock starts none: longer than any host runs.
+/// The quiet time where the host's clock starts no run: longer than any host stays up.
 const NEVER: Duration = Duration::from_hours(24 * 365);
 
 /// How often a bot dreams: its own settings, else the defaults.
@@ -819,9 +819,9 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_quiet_bot_dreams_by_itself_unless_its_host_is_a_tests() {
         use crate::chat::calls::context::tests::{bot, hub};
-        for tests_host in [false, true] {
+        for by_clock in [true, false] {
             let hub = hub();
-            if !tests_host {
+            if by_clock {
                 hub.run_built_in_schedules();
             }
             hub.store.save_bot(&bot("b", "Ann", "/work")).expect("saved");
@@ -829,7 +829,7 @@ mod tests {
             let said = said.expect("said").seq;
             let dreamer = super::spawn_dreamer(hub.clone(), "b".into());
             tokio::time::sleep(Duration::from_hours(48)).await;
-            assert_eq!(super::bookmark(&hub.store, "b"), if tests_host { 0 } else { said });
+            assert_eq!(super::bookmark(&hub.store, "b"), if by_clock { said } else { 0 });
             // A new session asks for one, wherever it is.
             assert!(dreamer.send(super::DreamEvent::Flush).is_ok());
             tokio::time::sleep(Duration::from_secs(1)).await;

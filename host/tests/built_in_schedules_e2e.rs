@@ -21,6 +21,12 @@ async fn ran(host: &Host, bot: &str, routine: &str, times: usize) {
     .await;
 }
 
+/// Saves `routine`, due every second from now on: its id.
+async fn save_due_every_second(host: &Host, mut routine: Value) -> String {
+    routine["triggers"] = json!([{"type": "interval", "seconds": 1}]);
+    host.call("saveRoutine", routine).await["routine"]["id"].as_str().expect("a saved routine's id").to_owned()
+}
+
 /// The bot every new host makes, on a scripted agent, and the routine the host gave it, due every second from now on.
 async fn lead_with_its_check_in(host: &Host) -> (String, String) {
     let mut found = None;
@@ -33,12 +39,11 @@ async fn lead_with_its_check_in(host: &Host) -> (String, String) {
         found.is_some()
     })
     .await;
-    let (lead, mut routine) = found.expect("waited for above");
+    let (lead, routine) = found.expect("waited for above");
     let agent = common::fixture_command("routine_agent.py", "");
     host.call("updateBot", json!({"id": lead, "backend": "custom", "command": agent})).await;
-    routine["triggers"] = json!([{"type": "interval", "seconds": 1}]);
-    let saved = host.call("saveRoutine", routine).await;
-    (lead, saved["routine"]["id"].as_str().expect("the routine keeps its id").to_owned())
+    let check_in = save_due_every_second(host, routine).await;
+    (lead, check_in)
 }
 
 #[tokio::test]
@@ -49,9 +54,7 @@ async fn a_tests_host_runs_the_check_in_only_when_asked_or_told_to_keep_its_cloc
     let mut host = Host::start().await;
     let (lead, check_in) = lead_with_its_check_in(&host).await;
     // A routine the test made keeps its schedule. It is due as often as the check-in, and since later.
-    let own =
-        json!({"botId": lead, "name": "Own", "instruction": "Mine", "triggers": [{"type": "interval", "seconds": 1}]});
-    let own = host.call("saveRoutine", own).await["routine"]["id"].as_str().expect("a new routine's id").to_owned();
+    let own = save_due_every_second(&host, json!({"botId": lead, "name": "Own", "instruction": "Mine"})).await;
     ran(&host, &lead, &own, 2).await;
     assert_eq!(started(&host, &lead, &check_in).await, Vec::<Value>::new(), "nobody asked for a check-in");
 

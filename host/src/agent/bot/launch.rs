@@ -145,15 +145,18 @@ fn model_choice<'a>(
     (model, options)
 }
 
-/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit) stays
-/// what it was, so a session that never answered isn't read as a model the agent dropped (`model_refused`).
+/// The agent didn't take `model`: refused (an error answer), `NoModel`; any other failure (it timed out or quit, as an
+/// adapter says of the agent behind it with [`acp::NO_ANSWER`]) stays what it was, so a session that never answered
+/// isn't read as a model the agent dropped (`model_refused`).
 fn model_error(model: &str, e: anyhow::Error) -> anyhow::Error {
     tracing::warn!(model, error = format!("{e:#}"), "couldn't set model");
     let message = format!("Couldn't select model {model}");
-    if e.chain().any(|cause| cause.downcast_ref::<acp::RpcError>().is_some()) {
-        return acp::Failure::error(acp::FailureKind::NoModel, format!("{message}: {e:#}"));
-    }
-    e.context(message)
+    let Some(answer) = e.chain().find_map(|cause| cause.downcast_ref::<acp::RpcError>()) else {
+        return e.context(message);
+    };
+    let unanswered = answer.kind.as_deref() == Some(acp::NO_ANSWER);
+    let kind = if unanswered { acp::FailureKind::Timeout } else { acp::FailureKind::NoModel };
+    acp::Failure::error(kind, format!("{message}: {e:#}"))
 }
 
 /// The agent refused option `id`=`value` of `model` (an effort level that model doesn't have).
@@ -382,6 +385,13 @@ mod tests {
         let hung = model_error("gpt-old", acp::Failure::error(acp::FailureKind::Timeout, "no answer"));
         assert_eq!(kind(&hung), Some(acp::FailureKind::Timeout));
         assert_eq!(format!("{hung:#}"), "Couldn't select model gpt-old: no answer");
+        let quiet = acp::RpcError {
+            code: acp::INTERNAL_ERROR,
+            message: "Claude Code didn't answer set_model within 30s".into(),
+            kind: Some(acp::NO_ANSWER.into()),
+        };
+        let behind_adapter = model_error("fable", quiet.into());
+        assert_eq!(kind(&behind_adapter), Some(acp::FailureKind::Timeout), "the agent behind its adapter hung");
     }
 
     #[tokio::test]

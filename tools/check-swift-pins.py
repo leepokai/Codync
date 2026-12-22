@@ -9,8 +9,9 @@ Agreement: a package URL pinned in more than one place (apps/project.yml, every 
 requirement everywhere, and the Xcode project's tracked Package.resolved holds every package the project resolves
 (its remote packages and those of its local ones), at each exact pin's version. Every package plugin we reviewed
 (tools/swift-plugins.json) was reviewed at the commit Package.resolved holds. A mismatch exits 1. Newer releases: for
-each remote package in apps/project.yml, the highest non-draft, non-prerelease release on GitHub, once it is COOLDOWN_DAYS old (as Dependabot's cooldown, docs/guides/dependency-updates.md). A newer one is a
-warning; a network or API error is a warning too, never a failure. GITHUB_TOKEN (or GH_TOKEN) raises the rate limit.
+each remote package in apps/project.yml, the highest non-draft, non-prerelease release on GitHub, once it is
+COOLDOWN_DAYS old (as Dependabot's cooldown, docs/guides/dependency-updates.md). A newer one is a warning; a network
+or API error is a warning too, never a failure. GITHUB_TOKEN (or GH_TOKEN) raises the rate limit.
 """
 
 import argparse

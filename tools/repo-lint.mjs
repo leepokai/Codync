@@ -52,7 +52,7 @@ export const CHECKS = [
     name: 'package-checks-off',
     pattern: PACKAGE_CHECKS_OFF,
     // Where the names are listed and tried.
-    paths: ['.', ...['tools/hooks/bash-guard.mjs', 'tools/hooks/bash-guard-test.mjs', 'tools/repo-lint-test.mjs'].map((file) => `:(exclude)${file}`)],
+    paths: ['.', ':(exclude)tools/hooks/bash-guard.mjs', ':(exclude)tools/hooks/bash-guard-test.mjs', ':(exclude)tools/repo-lint-test.mjs'],
     message: 'Leave Xcode\'s and SwiftPM\'s checks on package code on: a plugin or macro runs code on the computer that builds. Read what it runs, list it in tools/swift-plugins.json, and run tools/trust-swift-plugins.py before the build (tools/xcodebuild.sh does): docs/guides/dependency-updates.md#package-plugins.',
   },
   {

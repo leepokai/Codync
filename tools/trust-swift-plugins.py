@@ -30,8 +30,9 @@ def xcode_home():
     return Path(os.environ.get("CFFIXED_USER_HOME") or pwd.getpwuid(os.getuid()).pw_dir)
 
 
-def store():
-    return xcode_home() / "Library/org.swift.swiftpm/security/plugins.json"
+def store(home):
+    """Where Xcode keeps its list, under `home`."""
+    return home / "Library/org.swift.swiftpm/security/plugins.json"
 
 
 def merged(reviewed, trusted):
@@ -63,7 +64,7 @@ def trust(reviewed, path):
 
 def main():
     reviewed = json.loads(REVIEWED.read_text())  # tools/check-swift-pins.py checks what it holds.
-    path = store()
+    path = store(xcode_home())
     try:
         trust(reviewed, path)
     except ValueError as error:

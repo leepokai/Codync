@@ -71,9 +71,10 @@ def build(scratch, dep, version, reviewed=None):
     })
     env = {**os.environ, "CODYNC_CAS_PATH": str(app / "cas")}
     if reviewed:
-        env["CFFIXED_USER_HOME"] = str(app / "home")
+        home = app / "home"
+        env["CFFIXED_USER_HOME"] = str(home)
         trust.trust([{"packageIdentity": dep.name, "targetName": "StampPlugin", "fingerprint": reviewed}],
-                    app / "home/Library/org.swift.swiftpm/security/plugins.json")
+                    trust.store(home))
     run = subprocess.run([TOOLS / "xcodebuild.sh", "build", "-scheme", "App", "-destination", "generic/platform=macOS",
                           "-derivedDataPath", "build/dd"], cwd=app, env=env, capture_output=True, text=True, check=False)
     return run.returncode == 0, run.stdout + run.stderr, any((app / "build/dd").rglob("Stamp.swift"))

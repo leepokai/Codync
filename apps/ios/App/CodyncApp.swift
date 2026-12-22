@@ -350,7 +350,7 @@ final class AppStore {
     private static func makeAccounts(_ storage: SharedStore.Context, session: AccountSession) -> (AccountStore, CloudClient?) {
         let identity = storage.accountID == nil ? nil : try? DeviceIdentity.load(context: storage)
         let cloud = session.cloudClient(for: storage.accountID, identity: identity)
-        let accounts = AccountStore(storage: storage, cloud: cloud)
+        let accounts = accountStore(storage, cloud)
         accounts.onConnected = { store in
             PushRegistrar.shared.syncDevice(with: store)
             store.onUsageChanged = { _, _ in WidgetCenter.shared.reloadTimelines(ofKind: "CodyncUsage") }
@@ -377,6 +377,14 @@ final class AppStore {
         // Signed in: make this iPhone known to the account, then list its computers.
         if cloud != nil { Task { [weak accounts] in await accounts?.refreshCloud() } }
         return (accounts, cloud)
+    }
+
+    private static func accountStore(_ storage: SharedStore.Context, _ cloud: CloudClient?) -> AccountStore {
+        #if DEBUG
+        // The made-up computers the app's pictures are taken of.
+        if let story = UIStory.current { return story.accounts() }
+        #endif
+        return AccountStore(storage: storage, cloud: cloud)
     }
 
     /// Takes back this iPhone's account access to a computer (its grant), and forgets the computer here.

@@ -29,9 +29,11 @@ extension BotStore {
     }
 
     /// Per app, context and computer (`SharedStore.Context.erase()` removes a context's files).
-    private var cacheURL: URL {
-        URL.cachesDirectory.appending(path: "codync-mirror-\(Bundle.main.bundleIdentifier ?? "app")-\(storage.id)-\(computer.id).json")
+    static func cacheURL(of computer: ComputerID, in storage: SharedStore.Context) -> URL {
+        URL.cachesDirectory.appending(path: "codync-mirror-\(Bundle.main.bundleIdentifier ?? "app")-\(storage.id)-\(computer).json")
     }
+
+    private var cacheURL: URL { Self.cacheURL(of: computer.id, in: storage) }
 
     func loadCache() {
         // A cache synced under another stamp still shows at once; the next hello fetches everything

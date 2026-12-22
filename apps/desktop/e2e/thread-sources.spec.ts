@@ -107,6 +107,11 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     // There the question is the thread's, named by its bot and itself; that leads on to the thread.
     const asker = page.locator('.details-panel .side-chat button.asking-thread', { hasText: `Keep redirect ${stamp}` }).first()
     await expect(asker).toContainText('From thread Keep redirect')
+    // The report too, which came once its work was over.
+    const talk = page.locator('.details-panel .side-chat')
+    await expect(talk.locator('.author-label', { hasText: `From thread Keep redirect ${stamp}` })).toHaveCount(2)
+    await expect(talk).not.toContainText('A deleted bot')
+    await page.screenshot({ path: test.info().outputPath('named.png') })
     await asker.click()
     const incoming = page.getByRole('button', { name: `From ${name}`, exact: true })
     await expect(incoming).toBeVisible()
@@ -217,14 +222,15 @@ test("two threads that ended days ago still open what they said to each other", 
     writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-old'), '')
     await expect.poll(standing, { timeout: 20_000 }).toEqual({ [asked]: 'done', [asker]: 'done' })
 
-    // Two days on: the bot's work carries the last day's ended threads, the Threads list the older ones too.
-    hostStore((db) => {
+    // Two days on: the bot's work carries the last day's ended threads, the Threads list the older ones too. Again until
+    // it holds: the host may be writing the same row, once the last report is read.
+    const twoDaysOn = () => hostStore((db) => {
       const key = `work.${botId}`
       const tasks = JSON.parse((db.prepare('SELECT v FROM kv WHERE k = ?').get(key) as { v: string }).v) as { endedAt: number }[]
       for (const task of tasks) task.endedAt = Date.now() - 2 * 24 * 3_600_000
       db.prepare('UPDATE kv SET v = ? WHERE k = ?').run(JSON.stringify(tasks), key)
     })
-    expect(await work()).toEqual([])
+    await expect.poll(() => { twoDaysOn(); return work() }, { timeout: 20_000 }).toEqual([])
     // The app's on-device copy still has them as work: read the bots from the host again.
     await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('codync-mirror-')).forEach((k) => localStorage.removeItem(k)))
     await page.reload()

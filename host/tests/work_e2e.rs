@@ -259,6 +259,10 @@ async fn a_task_starts_from_its_brief_alone_and_its_report_comes_back_as_a_turn(
         .filter_map(|e| e["data"]["text"].as_str())
         .collect();
     assert_eq!(finals, ["Report Fix the login: briefed; no chat"]);
+    // In its conversation the report is the thread's, by name, though its work was over before it was handed on.
+    let talk = history(&host, &conversation_of(&host, &done).await).await;
+    let report = talk.iter().find(|e| e["data"]["exchange"] == "report").expect("the report");
+    assert_names_thread(report, &bot, &done);
 
     host.reply(&bot, "STATUS").await;
     let status = reply(&host, &bot, "Status:").await;
@@ -3115,6 +3119,13 @@ async fn said_in_chat(host: &Host, bot: &str, words: &str) -> String {
     .await
 }
 
+/// `message`, in a conversation, says it is from the thread of `bot`'s `task` (a work row), which no client lists.
+fn assert_names_thread(message: &Value, bot: &str, task: &Value) {
+    assert_eq!(message["data"]["author"], task["thread"], "{message}");
+    let named = json!({"taskId": task["id"], "title": task["title"], "botId": bot});
+    assert_eq!(message["data"]["fromThread"], named, "{message}");
+}
+
 /// The conversation of `bot` with the thread of `task` (a work row), once it is there.
 async fn conversation_of(host: &Host, task: &Value) -> String {
     wait("the thread's conversation", async || {
@@ -3844,6 +3855,9 @@ async fn a_finished_thread_answers_from_a_fork_even_when_all_seats_are_taken() {
     let after = task(&host, &bot, "Ship", "done").await;
     assert_eq!(after["result"], done["result"]);
     assert_eq!(concluded(&host, done["thread"].as_str().unwrap()).await.len(), 0);
+    let talk = history(&host, &conversation_of(&host, &done).await).await;
+    let answer = talk.iter().find(|e| e["data"]["text"] == "Heard thread: status please").expect("its answer");
+    assert_names_thread(answer, &bot, &done);
     release(&host, &bot, "occupied");
     task(&host, &bot, "Occupied", "done").await;
 }

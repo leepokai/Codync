@@ -506,9 +506,6 @@ sides that are threads, which no list shows) and, for a side elsewhere, `peer.la
   working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
   message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
   its requests first (`conversation::forget_bot`), so that capsule reads **Failed**.
-- **A finished thread's report is headed "A deleted bot"** in its conversation, on every client. The host names the
-  thread that wrote a message by the task it works on (`thread_reply::sign`), and a report is recorded once that task is
-  over, so it comes without `data.fromThread`.
 
 ## Analytics
 

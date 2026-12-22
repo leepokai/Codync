@@ -1523,9 +1523,10 @@ brief of a task its own chat handed out included (`exchange::incoming`), and eve
 An answer that failed or was cancelled is the capsule's **Failed**; why is in the conversation. One that waits for the
 thread's next step shows as it will once read.
 
-A message the user didn't type and that no conversation has is a quote in the thread's transcript, with one small line
-over it, the same words on every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit `ThreadTold.swift`, Android
-core `ThreadTold.kt`, TUI `view/thread.rs`):
+A message the user didn't type and that no conversation has is a quote in the thread's transcript, and so is what an
+outside app writes into the thread it started, which [their conversation](conversations.md#an-outside-party-and-a-thread)
+has too. One small line is over it, the same words on every client (`toldLine`: desktop `shared/threads.ts`, CodyncKit
+`ThreadTold.swift`, Android core `ThreadTold.kt`, TUI `view/thread.rs`):
 
 - **Who**: **From thread …** (`fromThread`) and **From <app>'s thread …** (`fromThread.app`), only on what was stored
   before 2.65.0 (what one thread tells another is their capsule now), **From <app>** (an outside app's own message,

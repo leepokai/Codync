@@ -6,22 +6,27 @@ sessions, as an agent that loads its MCP tools upfront and can reopen its sessio
 them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` command, compacts; one containing
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
-never gets one). Every request is appended to `requests.jsonl` in the working directory, with the process it reached.
+never gets one). A `compact` file there has it compact its last session by itself, whatever runs (and takes it).
+Every request is appended to `requests.jsonl` in the working directory, with the process it reached.
 """
 import json
 import os
 import re
 import sys
+import threading
 import time
 
 mode = sys.argv[1] if len(sys.argv) > 1 else "reporting"
 parent = os.getppid()
 sessions = 0
 compactions = 0
+latest = None
+writing = threading.Lock()
 
 
 def send(value):
-    print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
+    with writing:
+        print(json.dumps({"jsonrpc": "2.0", **value}), flush=True)
 
 
 def update(session, value):
@@ -42,10 +47,21 @@ def compact(session):
         update(session, {"sessionUpdate": "usage_update", "used": 20000, "size": 1000000})
 
 
+def compact_when_told():
+    while True:
+        if latest and os.path.exists("compact"):
+            os.remove("compact")
+            compact(latest)
+        time.sleep(0.05)
+
+
+threading.Thread(target=compact_when_told, daemon=True).start()
+
 for line in sys.stdin:
     request = json.loads(line)
     method = request.get("method")
     params = request.get("params", {})
+    latest = params.get("sessionId", latest)
     with open("requests.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps({"method": method, "params": params, "pid": os.getpid()}) + "\n")
     if method == "initialize":

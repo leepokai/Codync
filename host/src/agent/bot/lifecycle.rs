@@ -235,6 +235,7 @@ impl Actor {
             && self.active_workflow.is_none()
             && self.cancel_deadline.is_none()
             && !self.runs_in_background()
+            && !self.agent_compacts()
     }
 
     /// A thread's session is spent once its turn is. When it was the only session open and nothing waits, the agent
@@ -290,6 +291,7 @@ impl Actor {
     /// Stops the agent's process: what it ran in the background goes with it (`background_lost`).
     pub(super) async fn kill_agent(&mut self) {
         let Some(conn) = self.conn.take() else { return };
+        self.agent_compacting = None;
         self.forget_row();
         conn.acp.kill().await;
         self.background_lost();

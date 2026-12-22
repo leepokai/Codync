@@ -481,3 +481,25 @@ async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
     reaches_agent(&host, &bot, "much later").await;
     assert_eq!(compactions(&host, &bot), 1, "{:?}", host.prompts(&bot));
 }
+
+/// An agent that compacts the chat by itself while no turn runs is heard: the chat says so, and Codync doesn't compact
+/// it a second time for the size it had before.
+#[tokio::test]
+async fn a_compaction_the_agent_ran_at_rest_is_not_run_again() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Own idle", "instructions_agent.py", "claude").await;
+    host.reply(&bot, "hello").await;
+    offered(&host, &bot).await;
+    host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 30})).await;
+    left_alone(&host, &bot, 150_000, 10).await;
+    std::fs::write(host.workspace(&bot).join("compact"), "").expect("tell the agent to compact");
+    let line = notice(&host, &bot, "compaction").await;
+    assert_eq!(line["data"]["compaction"]["byHost"], false, "the agent's own");
+    common::eventually("the smaller chat is recorded", Duration::from_secs(10), async || {
+        conversation(&host, &bot)["used"] != 150_000
+    })
+    .await;
+    away(&host, &bot, 60);
+    reaches_agent(&host, &bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "{:?}", host.prompts(&bot));
+}

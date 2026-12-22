@@ -633,10 +633,11 @@ pub fn work_started_late(hub: &Hub, count: usize) {
     capture(hub, Event::WorkStartedLate, p.as_object().cloned().unwrap_or_default());
 }
 
-/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit), under which of
-/// the user's thresholds. Codync's own compactions are `rebase`s.
-pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold) {
-    let p = json!({"agent": agent, "threshold": threshold.kind()});
+/// `context_compacted`: a bot's agent summarized its chat by itself (mid-turn, at its context limit, or `idle`: with no
+/// turn running, which Codync keeps off in every agent that has a setting for it), under which of the user's
+/// thresholds. Codync's own compactions are `rebase`s.
+pub fn context_compacted(hub: &Hub, agent: &str, threshold: codync_mem::compaction::Threshold, idle: bool) {
+    let p = json!({"agent": agent, "threshold": threshold.kind(), "idle": idle});
     capture(hub, Event::ContextCompacted, p.as_object().cloned().unwrap_or_default());
 }
 
@@ -686,6 +687,8 @@ pub enum RebaseHeld {
     /// A turn, or a card waiting on the user.
     Turn,
     Queue,
+    /// The agent compacts the chat by itself.
+    Compacting,
     /// Work the agent runs detached.
     Background,
     /// One of the bot's threads works.

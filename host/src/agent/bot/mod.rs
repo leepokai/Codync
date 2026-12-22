@@ -160,6 +160,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         unfiled: codex_section::Unfiled::default(),
         compacted_away: HashSet::new(),
         compacting: None,
+        agent_compacting: None,
         rebase_ended: None,
         settings_waiting: false,
         ticked_at: 0,
@@ -491,6 +492,9 @@ struct Actor {
     /// The running turn is a rebase's compaction (`rebase`): the host's, or the user's own `/compact`.
     #[handoff(live = "a compaction ties the agent to the host (`Tie::Compaction`)")]
     compacting: Option<rebase::Rebase>,
+    /// When the agent began a compaction of the chat by itself, with no turn running (`compaction::agent_compacts`).
+    #[handoff(derived = "the agent's own report, whose end a taken-over agent reports too")]
+    agent_compacting: Option<Instant>,
     /// The rebase whose compaction turn just ended, and whether it went through: the agent stops and the session
     /// starts over once the turn is over (`finish_rebase`).
     #[handoff(derived = "set and read as one turn ends")]
@@ -1214,6 +1218,7 @@ for line in sys.stdin:
             unfiled: super::codex_section::Unfiled::default(),
             compacted_away: std::collections::HashSet::new(),
             compacting: None,
+            agent_compacting: None,
             rebase_ended: None,
             settings_waiting: false,
             ticked_at: 0,

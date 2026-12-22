@@ -4,6 +4,7 @@
 //! it decides.
 
 use std::collections::HashMap;
+use std::time::Duration;
 
 use super::fallback::context_window;
 use super::rebase::Rebase;
@@ -18,6 +19,9 @@ use serde_json::{Value, json};
 
 /// Context use below which a fall isn't read as a compaction: a short session has little to summarize.
 const COMPACTED_FROM: u64 = 20_000;
+/// How long a compaction the agent began by itself at rest is waited for: longer than any summary takes, so one whose
+/// end it never reports doesn't hold Codync's own for good.
+const AGENT_COMPACTS: Duration = Duration::from_mins(10);
 
 /// Whether Codync summarizes the bot's chat ahead of time, so the apps offer the user a [`Threshold`] for it: its
 /// agent is Claude Code or Codex, or any other agent once it has reported its context window (ACP `usage_update`),
@@ -194,36 +198,52 @@ impl Actor {
         self.record(&own_size_key(&self.cfg.id), was, own, "couldn't record Claude Code's own size");
     }
 
-    /// The agent reported its context use.
-    pub(super) fn track_usage(&mut self, used: u64, size: u64) {
-        let Some(sid) = self.turn_session.clone() else { return };
+    /// The turn running in session `sid`, if one is: a workflow step's runs in a session of its own, with the chat's at
+    /// rest beside it.
+    pub(super) fn turn_in(&self, sid: &str) -> Option<i64> {
+        self.turn.filter(|_| self.turn_session.as_deref() == Some(sid))
+    }
+
+    /// Whether the agent began a compaction of the chat by itself, at rest, and hasn't said it ended: Codync's own
+    /// waits for it, for a while.
+    pub(super) fn agent_compacts(&self) -> bool {
+        self.agent_compacting.is_some_and(|since| since.elapsed() < AGENT_COMPACTS)
+    }
+
+    /// The agent reported the context use of its session `sid`.
+    pub(super) fn track_usage(&mut self, sid: &str, used: u64, size: u64) {
         // A thread's header shows how full its conversation is.
-        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid.as_str()) {
+        if crate::store::is_side_id(&self.cfg.id) && self.session_id.as_deref() == Some(sid) {
             crate::chat::work::context_use::record(&self.hub, &self.cfg.id, used, size);
         }
         let Some(conn) = self.conn.as_mut() else { return };
-        let inferred = record_usage(&mut conn.usage, &sid, used, size);
+        let inferred = record_usage(&mut conn.usage, sid, used, size);
         if !conn.reports_compaction && inferred {
-            self.compacted(&format!("usage-{}", now_ms()), None);
+            self.compacted(sid, &format!("usage-{}", now_ms()), None);
             // The report that showed the compaction is already from after it.
             if let Some(conn) = self.conn.as_mut() {
-                conn.usage.insert(sid, (used, size));
+                conn.usage.insert(sid.to_owned(), (used, size));
             }
+        }
+        // A turn's readings are recorded as it ends (`after_turn`); at rest nothing else would.
+        if self.turn_in(sid).is_none() && used > 0 {
+            let mut c = self.conversation(sid);
+            c.usage(used, size);
+            self.save_conversation(sid, &c);
         }
     }
 
-    /// The agent summarized its context: the next turn is told again what the summary may have dropped (see
+    /// The agent summarized its session `sid`: the next turn is told again what the summary may have dropped (see
     /// `context`, `memory::compacted`), a harness that got its instructions in its first message gets them again, and
-    /// the chat shows the summary. One Codync didn't start (the agent's own, mid-turn at its limit) is
+    /// the chat shows the summary. One Codync didn't start (the agent's own, mid-turn at its limit, or at rest) is
     /// `context_compacted`; the rebase condition applies once its turn ends.
-    pub(super) fn compacted(&mut self, id: &str, summary: Option<String>) {
-        let Some(sid) = self.turn_session.clone() else { return };
-        match context::bump_epoch(&self.hub.store, self.cfg.owner(), &sid, id) {
+    pub(super) fn compacted(&mut self, sid: &str, id: &str, summary: Option<String>) {
+        match context::bump_epoch(&self.hub.store, self.cfg.owner(), sid, id) {
             Ok(true) => {}
             // The same compaction reported again; Claude's adapter carries the summary on one of its reports.
             Ok(false) => {
                 if let Some(summary) = summary {
-                    self.keep_summary(&sid, &summary);
+                    self.keep_summary(sid, &summary);
                 }
                 return;
             }
@@ -234,32 +254,37 @@ impl Actor {
         }
         // Its last reading is from before the summary: the next one gives what the compaction left.
         if let Some(conn) = self.conn.as_mut() {
-            conn.usage.remove(&sid);
+            conn.usage.remove(sid);
         }
-        if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), &sid) {
+        if let Err(error) = memory::compacted(&self.hub.store, self.cfg.owner(), sid) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the compaction");
         }
-        self.compacted_away.insert(sid.clone());
-        self.fork_compacted(&sid);
-        crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
-        crate::market::told::compacted(&self.hub.store, &self.cfg.id, &sid);
+        self.compacted_away.insert(sid.to_owned());
+        self.fork_compacted(sid);
+        crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, sid);
+        crate::market::told::compacted(&self.hub.store, &self.cfg.id, sid);
+        let turn = self.turn_in(sid);
         if self.compacting.is_none() {
-            crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold());
+            crate::analytics::context_compacted(&self.hub, &self.cfg.backend, self.threshold(), turn.is_none());
         }
         // The user's own `/compact` is theirs, not the host's: it doesn't count toward the loop guard.
         let by_host = self.compacting.as_ref().is_some_and(|r| r.cause != RebaseCause::Manual);
-        let mut c = self.conversation(&sid);
+        let mut c = self.conversation(sid);
         c.compacted(by_host, now_ms());
-        self.save_conversation(&sid, &c);
+        self.save_conversation(sid, &c);
         let _ = self.dreamer.send(memory::DreamEvent::Flush);
         let data = json!({
             "text": "Earlier context was summarized to make room.",
             "style": "info",
             "compaction": {"summary": Value::Null, "byHost": by_host},
         });
-        self.compaction_notice = self.add(EntryKind::Notice, self.turn.unwrap_or(0), data).map(|e| e.id);
+        let notice = match turn {
+            Some(turn) => self.add(EntryKind::Notice, turn, data),
+            None => self.add_between_turns(EntryKind::Notice, &data),
+        };
+        self.compaction_notice = notice.map(|e| e.id);
         if let Some(summary) = summary {
-            self.keep_summary(&sid, &summary);
+            self.keep_summary(sid, &summary);
         }
     }
 
@@ -354,8 +379,8 @@ impl Actor {
             && !cancelled
             && self.compaction_notice.is_none()
             && self.conn.as_ref().is_some_and(|c| !c.reports_compaction);
-        if unconfirmed {
-            self.compacted(&format!("command-{}", now_ms()), None);
+        if unconfirmed && let Some(sid) = self.turn_session.clone() {
+            self.compacted(&sid, &format!("command-{}", now_ms()), None);
         }
         let failure = match done {
             Err(_) => Some(CompactionFailure::TurnFailed),

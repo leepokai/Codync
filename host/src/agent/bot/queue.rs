@@ -985,6 +985,7 @@ mod turbo_tests {
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
+    use codync_agent::acp::Incoming;
     use codync_agent::modes::BYPASS as TURBO;
     use codync_mem::cache_ttl::CacheTtl;
     use codync_mem::compaction::{self as rules, SizeFrom};
@@ -1618,7 +1619,7 @@ mod turbo_tests {
         // Its servers change while the agent runs (the `chat` server would list `open_plan`), and the agent compacts
         // by itself: that keeps its process and its session's servers, as it always did.
         fixture.actor.cfg.lead = true;
-        fixture.actor.compacted("own", None);
+        fixture.actor.compacted(SID, "own", None);
         run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
         // Its description changes while warm: a warm patch now, its opening's at the rebase.
         fixture.actor.cfg.description = "Ships releases".into();
@@ -1806,6 +1807,99 @@ mod turbo_tests {
         assert_eq!(actor.queue.len(), 1, "the follow-up waits");
         finish(&mut fixture, &done_tx, &mut done_rx).await;
         assert_eq!(fixture.actor.conversation(SID).compactions, 1);
+    }
+
+    /// The agent sends `update` of the chat's session while no turn runs in it.
+    async fn hears(actor: &mut Actor, update: Value) {
+        let update = codync_agent::events::Update::parse(&json!({"sessionId": SID, "update": update}));
+        actor.on_incoming(Some(Incoming::Update(update))).await;
+    }
+
+    /// The chat's notices that its context was summarized.
+    fn compaction_notices(actor: &Actor) -> Vec<Value> {
+        let entries = actor.hub.store.history(&actor.cfg.id, i64::MAX, 50).expect("the chat");
+        entries.into_iter().map(|mut e| e.data["compaction"].take()).filter(Value::is_object).collect()
+    }
+
+    #[tokio::test]
+    async fn a_compaction_the_agent_runs_at_rest_holds_codyncs_own_and_leaves_nothing_for_it() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-agents-own");
+        let mut cfg = turbo_cfg("idle-agents-own", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let actor = &mut fixture.actor;
+        a_rebase_can_come(actor);
+        left(actor, 150_000, 56);
+        let compaction =
+            |status: &str| json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status});
+
+        hears(actor, compaction("in_progress")).await;
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "one is running");
+        assert!(actor.conversation(SID).rebase_held);
+        hears(actor, compaction("completed")).await;
+        let c = actor.conversation(SID);
+        assert_eq!((c.compactions, c.used), (1, 0));
+        assert!(c.host_compactions.is_empty(), "the agent's, not Codync's");
+        let notices = compaction_notices(actor);
+        assert_eq!(notices.len(), 1, "the chat says so, once");
+        assert_eq!(notices[0]["byHost"], false);
+        // It reports what the summary left with no turn running either.
+        hears(actor, json!({"sessionUpdate": "usage_update", "used": 30_000, "size": 1_000_000})).await;
+        assert_eq!(actor.conversation(SID).used, 30_000);
+        actor.rebase_input();
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "small again: nothing left to compact");
+    }
+
+    #[tokio::test]
+    async fn the_chats_compaction_is_its_own_while_a_workflow_step_runs_in_another_session() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-beside-step");
+        let mut cfg = turbo_cfg("idle-beside-step", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let actor = &mut fixture.actor;
+        left(actor, 150_000, 10);
+        (actor.turn, actor.turn_session) = (Some(9), Some("step".to_owned()));
+        let compaction =
+            |status: &str| json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status});
+
+        hears(actor, compaction("in_progress")).await;
+        assert!(actor.agent_compacts(), "Codync's own waits for it");
+        hears(actor, compaction("completed")).await;
+        hears(actor, json!({"sessionUpdate": "usage_update", "used": 30_000, "size": 1_000_000})).await;
+        let c = actor.conversation(SID);
+        assert_eq!((c.compactions, c.used), (1, 30_000));
+        assert_eq!(actor.conversation("step").compactions, 0, "not the step's");
+        assert_eq!(compaction_notices(actor).len(), 1, "said in the chat");
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_compacts_at_rest_and_only_says_the_new_size_is_heard_too() {
+        // Hermes: no compaction of its is ever reported, only a chat that holds less.
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-agents-size");
+        let mut cfg = turbo_cfg("idle-agents-size", &dir, None, false);
+        cfg.mode = Some("default".into());
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "first", &done_tx, &mut done_rx).await;
+        let actor = &mut fixture.actor;
+        a_rebase_can_come(actor);
+        let holds = |used: u64| json!({"sessionUpdate": "usage_update", "used": used, "size": 1_000_000});
+        hears(actor, holds(150_000)).await;
+        left(actor, 150_000, 56);
+        assert!(compaction_notices(actor).is_empty());
+
+        hears(actor, holds(40_000)).await;
+        let c = actor.conversation(SID);
+        assert_eq!((c.compactions, c.used), (1, 40_000));
+        assert_eq!(compaction_notices(actor).len(), 1);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "not compacted a second time");
     }
 
     #[tokio::test]
@@ -2177,7 +2271,7 @@ mod turbo_tests {
             .expect("turbo turn starts");
         assert!(fixture.actor.turn_turbo);
 
-        fixture.actor.on_incoming(Some(codync_agent::acp::Incoming::Closed { stderr_tail: "boom".into() })).await;
+        fixture.actor.on_incoming(Some(Incoming::Closed { stderr_tail: "boom".into() })).await;
         assert!(fixture.actor.conn.is_none(), "crash clears conn");
 
         fixture.actor.report_turn(false, Some(&anyhow!("process exited")), "error");

@@ -106,8 +106,8 @@ impl Actor {
     }
 
     /// What holds a rebase that is otherwise due: a turn or a card waiting on the user, something queued (but the turn
-    /// it is checked ahead of, `RebaseCause::returning`), work the agent runs detached, a thread of the bot's at work, or an
-    /// agent taken over from the last host still to be replaced.
+    /// it is checked ahead of, `RebaseCause::returning`), a compaction the agent began by itself, work it runs detached,
+    /// a thread of the bot's at work, or an agent taken over from the last host still to be replaced.
     async fn rebase_held(&self, cause: RebaseCause) -> Option<RebaseHeld> {
         let busy = self.turn.is_some()
             || !self.perms.is_empty()
@@ -120,6 +120,8 @@ impl Actor {
             Some(RebaseHeld::Turn)
         } else if !cause.returning() && !self.queue.is_empty() {
             Some(RebaseHeld::Queue)
+        } else if self.agent_compacts() {
+            Some(RebaseHeld::Compacting)
         } else if self.runs_detached().await {
             Some(RebaseHeld::Background)
         } else if crate::chat::work::threads_working(&self.hub.store, &self.cfg.id) {

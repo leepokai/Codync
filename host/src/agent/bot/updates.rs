@@ -49,17 +49,21 @@ impl Actor {
                     _ => String::new(),
                 };
                 self.conn = None;
+                self.agent_compacting = None;
                 self.forget_row();
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
             Some(Incoming::Update(update)) => {
-                if !self.on_session_wide(&update).await
-                    && update.session.as_deref() == self.turn_session.as_deref()
-                    && self.turn.is_some()
-                {
+                if self.on_session_wide(&update).await {
+                    // Heard, whatever runs.
+                } else if self.turn.is_some() && update.session == self.turn_session {
                     self.on_update(update.event);
+                } else if let Some(sid) = update.session.filter(|sid| self.session_id.as_ref() == Some(sid)) {
+                    // The chat's own session, with no turn running in it: only what the agent did to its context by
+                    // itself counts (it compacted an idle chat, or counted it again), as no turn's end records it.
+                    self.on_context(&sid, update.event);
                 }
             }
             Some(Incoming::Notification { .. }) => {}
@@ -201,23 +205,9 @@ impl Actor {
                 self.set_activity(&working);
             }
             Event::ToolUpdated(call) => self.change_tool(*call),
-            Event::Compaction(compaction) => {
-                if let Some(conn) = self.conn.as_mut() {
-                    conn.reports_compaction = true;
-                }
-                // Claude's adapter carries the summary on one of its completed updates.
-                if compaction.done {
-                    self.compacted(&compaction.id, compaction.summary);
-                }
-            }
-            Event::Usage(usage) => {
-                if let Some(info) = &usage.claude_rate_limit {
-                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
-                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
-                    self.note_overage(info);
-                }
-                if let Some(used) = usage.used {
-                    self.track_usage(used, usage.size.unwrap_or(0));
+            event @ (Event::Compaction(_) | Event::Usage(_)) => {
+                if let Some(sid) = self.turn_session.clone() {
+                    self.on_context(&sid, event);
                 }
             }
             Event::Plan { entries } => {
@@ -231,6 +221,35 @@ impl Actor {
                             self.plan_entry = Some(e.id);
                         }
                     }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// What the agent reports of the context of its session `sid`: that it compacts it, or how full it is.
+    fn on_context(&mut self, sid: &str, event: Event) {
+        match event {
+            Event::Compaction(compaction) => {
+                if let Some(conn) = self.conn.as_mut() {
+                    conn.reports_compaction = true;
+                }
+                // Claude's adapter carries the summary on one of its completed updates.
+                if compaction.done {
+                    self.agent_compacting = None;
+                    self.compacted(sid, &compaction.id, compaction.summary);
+                } else if self.turn_in(sid).is_none() {
+                    self.agent_compacting = Some(Instant::now());
+                }
+            }
+            Event::Usage(usage) => {
+                if let Some(info) = &usage.claude_rate_limit {
+                    let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
+                    crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_overage(info);
+                }
+                if let Some(used) = usage.used {
+                    self.track_usage(sid, used, usage.size.unwrap_or(0));
                 }
             }
             _ => {}

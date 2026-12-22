@@ -276,6 +276,28 @@ for phone, tool in zip(mod.PHONES, ("ios-simulator", "android-emulator")):
     source = (ROOT / f"tools/{tool}.mjs").read_text()
     assert f"kind: '{phone.kind}'" in source and f"prefix: '{phone.prefix}'" in source, phone.kind
 
+# --after-merge from the merged worktree's own copy of the script, as after a merge: removing the worktree takes the
+# script's folder, and the steps after it still know the repository.
+with tempfile.TemporaryDirectory() as scratch:
+    repo, own = P(scratch).resolve() / "repo", P(scratch).resolve() / "own"
+    git = lambda *a: mod.git(repo, "-c", "user.name=t", "-c", "user.email=t@t", *a)  # noqa: E731
+    (repo / "tools").mkdir(parents=True)
+    (repo / "tools/cleanup-dev-leftovers.py").write_bytes((ROOT / "tools/cleanup-dev-leftovers.py").read_bytes())
+    (repo / ".gitignore").write_text("__pycache__/\n")
+    git("init", "-q", "-b", "dev")
+    git("add", ".")
+    git("commit", "-qm", "a")
+    git("update-ref", "refs/remotes/origin/dev", "dev")
+    git("worktree", "add", "-q", "-b", "fix/own", str(own))
+    own_spec = importlib.util.spec_from_file_location("own", own / "tools/cleanup-dev-leftovers.py")
+    own_mod = importlib.util.module_from_spec(own_spec)
+    own_spec.loader.exec_module(own_mod)
+    # Nothing of this computer's is looked at or touched: only the worktrees the last step asks git for.
+    own_mod.HOST_HOMES, own_mod.processes = (), list
+    own_mod.clean_processes = own_mod.prune_sandboxes = own_mod.clean_simulators = lambda *_: None
+    own_mod.running_avds, own_mod.avd_names = set, list
+    assert own_mod.after_merge_step(own, own_mod.main_checkout()) == "removed" and not own.exists()
+
 if sys.platform != "darwin":
     print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")
     sys.exit(0)

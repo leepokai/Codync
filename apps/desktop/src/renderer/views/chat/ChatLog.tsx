@@ -5,7 +5,7 @@ import { usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
 import { isMine, rowIn, useRowArrivals } from './arrivals'
 import type { ChatItem } from './chat-items'
-import { PAGE, rowIndex, startOf } from './chat-pages'
+import { earlierPageLostRow, PAGE, rowIndex, startOf } from './chat-pages'
 import { MacChatButton } from './MacChatButton'
 
 /** The message box floats over the rows: its height is the room they leave under the last one. */
@@ -104,10 +104,12 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     let list = all
     let at = start
     if (at === 0) {
-      const anchor = list[0]?.id
+      const anchor = list[0]
       if (!(await loadOlder())) filling.current = false
       list = fresh()
-      at = anchor ? Math.max(0, rowIndex(list, anchor)) : 0
+      const found = anchor ? rowIndex(list, anchor.id) : -1
+      if (anchor && found < 0) earlierPageLostRow(anchor.kind)
+      at = Math.max(0, found)
     }
     if (at > 0) setFirstShown(list[Math.max(0, at - PAGE)]!.id)
     setLoadingEarlier(false)

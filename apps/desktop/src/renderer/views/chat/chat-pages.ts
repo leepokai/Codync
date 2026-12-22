@@ -21,3 +21,10 @@ export function startOf(list: ChatItem[], first: string | null) {
   const found = first ? rowIndex(list, first) : -1
   return found >= 0 ? found : Math.max(0, list.length - PAGE)
 }
+
+/**
+ * An earlier page that took away the row the reader was at, so the view falls back to the newest `PAGE` rows (#1385):
+ * to Error tracking, with the kind of row it was (`entry`, `routineRuns`, `requests`, …), never its content.
+ */
+export const earlierPageLostRow = (kind: ChatItem['kind']) =>
+  window.codync.app.reportError({ process: 'desktop-renderer', type: 'EarlierPageLostRow', mechanism: 'chat-load-earlier', value: kind, frames: [] })

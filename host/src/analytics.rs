@@ -208,9 +208,14 @@ pub enum ApprovalsStage {
 
 /// `bot_model_dropped`: a session of a bot on `agent` opened on the agent's default model, as it no longer offers the
 /// bot's (`agent::bot::model_refused`); `cleared` when the bot's stored model was cleared (a thread's comes from its bot
-/// and isn't). Never which model: a custom one's name can be the user's own.
-pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool) {
-    let p = Map::from_iter([("agent".to_owned(), agent.into()), ("cleared".to_owned(), cleared.into())]);
+/// and isn't), `alias` when that model names a family (`fable`), not one version. Never which model: a custom one's name
+/// can be the user's own.
+pub fn bot_model_dropped(hub: &Hub, agent: &str, cleared: bool, alias: bool) {
+    let p = Map::from_iter([
+        ("agent".to_owned(), agent.into()),
+        ("cleared".to_owned(), cleared.into()),
+        ("alias".to_owned(), alias.into()),
+    ]);
     capture(hub, Event::BotModelDropped, p);
 }
 
@@ -403,6 +408,20 @@ pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOu
 }
 
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
+    capture(hub, Event::NetworkSession, session_properties(action, kind));
+}
+
+/// `network_session` `registered`: a session's first call. `named`: whether its MCP client named itself, where its MCP
+/// server says; one that didn't is `other` whatever agent it is, and is never woken (#1395).
+pub fn network_session_registered(hub: &Hub, kind: codync_network::AgentKind, named: Option<bool>) {
+    let mut p = session_properties(SessionAction::Registered, kind);
+    if let Some(named) = named {
+        p.insert("named".into(), named.into());
+    }
+    capture(hub, Event::NetworkSession, p);
+}
+
+fn session_properties(action: SessionAction, kind: codync_network::AgentKind) -> Map<String, Value> {
     let action = match action {
         SessionAction::Registered => "registered",
         SessionAction::Renamed => "renamed",
@@ -423,11 +442,7 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::Redelivered => "redelivered",
         SessionAction::ReplyLost => "reply_lost",
     };
-    capture(
-        hub,
-        Event::NetworkSession,
-        Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())]),
-    );
+    Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())])
 }
 
 pub struct Analytics {

@@ -8,7 +8,10 @@ after them, as a Claude Code that died; `FAKE_CLAUDE_HOOK_DROP`: user messages g
 hooks still run), and an `interrupt` with `cancel_queued` drops them unechoed and writes the capture's first `result`;
 `FAKE_CLAUDE_QUEUED_DROP`: user messages get no lines (still queued), and an `interrupt` with `cancel_queued` answers
 that it cancelled them, with no `result`; `FAKE_CLAUDE_INTERRUPTED`: an `interrupt` writes the capture's first `result`,
-as the end of the turn it stopped. `claude auth status` says signed out. Every other control request is
+as the end of the turn it stopped. `FAKE_CLAUDE_MODELS`: `initialize` answers with that JSON model list, and
+`set_model` takes a model the list names by value or `resolvedModel`, or an alias of `FAKE_CLAUDE_ALIASES` (JSON, alias
+to model id), answering with the model it runs, and refuses any other as Claude Code does; `FAKE_CLAUDE_QUITS_ON`: it
+exits at `set_model` of that model, unanswered. `claude auth status` says signed out. Every other control request is
 answered with an empty success.
 """
 
@@ -32,6 +35,21 @@ def write(line):
     sys.stdout.flush()
 
 
+MODELS = json.loads(os.environ.get("FAKE_CLAUDE_MODELS", "null"))
+ALIASES = json.loads(os.environ.get("FAKE_CLAUDE_ALIASES", "{}"))
+
+
+def model_answer(request):
+    """`initialize`'s or `set_model`'s answer from `FAKE_CLAUDE_MODELS`; `None`: the model is refused."""
+    if request.get("subtype") == "initialize":
+        return {"models": MODELS}
+    model = request.get("model")
+    listed = next((m for m in MODELS if model in (m.get("value"), m.get("resolvedModel"))), None)
+    if listed:
+        return {"model": listed.get("resolvedModel", model)}
+    return {"model": ALIASES[model]} if model in ALIASES else None
+
+
 queued = []
 for raw in sys.stdin:
     message = json.loads(raw)
@@ -42,6 +60,14 @@ for raw in sys.stdin:
             answer = {"still_queued": [], "cancelled": queued}
             queued = []
         response = {"subtype": "success", "request_id": message["request_id"], "response": answer}
+        if request.get("subtype") == "set_model" and request.get("model") == os.environ.get("FAKE_CLAUDE_QUITS_ON"):
+            sys.exit(1)
+        if MODELS is not None and request.get("subtype") in ("initialize", "set_model"):
+            answer = model_answer(request)
+            response["response"] = answer
+            if answer is None:
+                response = {"subtype": "error", "request_id": message["request_id"],
+                            "error": f"Model '{request.get('model')}' not found", "error_code": "not_found"}
         write(json.dumps({"type": "control_response", "response": response}))
         stops = "FAKE_CLAUDE_HOOK_DROP" in os.environ and request.get("cancel_queued")
         if request.get("subtype") == "interrupt" and (stops or "FAKE_CLAUDE_INTERRUPTED" in os.environ):

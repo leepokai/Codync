@@ -66,14 +66,6 @@ pub enum TurboTurn {
     Requested,
 }
 
-/// Outcome of an Antigravity Turbo launch or pre-turn enforcement check (`turbo_launch`).
-#[derive(Clone, Copy)]
-pub enum TurboLaunch<'a> {
-    Started,
-    Failed(&'a anyhow::Error),
-    Refused(&'static str),
-}
-
 /// A turn that ended, as its actor knows it (`turn_finished`).
 #[derive(Clone, Copy)]
 pub struct TurnEnd<'a> {
@@ -193,24 +185,6 @@ pub fn turn_finished(hub: &Hub, bot: &BotConfig, turn: TurnEnd<'_>) {
 /// the bot's *Keep the cache warm*, `agent`: the user's own agent config or the agent's own).
 pub fn cache_warming_applied(hub: &Hub, p: &Value) {
     capture(hub, Event::CacheWarmingApplied, p.as_object().cloned().unwrap_or_default());
-}
-
-/// `turbo_launch`: whether an Antigravity Turbo launch started after handshake, failed to start, or was refused
-/// before sending a prompt; never paths or raw errors.
-pub fn turbo_launch(hub: &Hub, outcome: TurboLaunch<'_>) {
-    let mut p = json!({"agent": "antigravity"});
-    match outcome {
-        TurboLaunch::Started => p["outcome"] = "started".into(),
-        TurboLaunch::Failed(error) => {
-            p["outcome"] = "failed".into();
-            p["error"] = failure_kind(error).0.into();
-        }
-        TurboLaunch::Refused(reason) => {
-            p["outcome"] = "refused".into();
-            p["reason"] = reason.into();
-        }
-    }
-    capture(hub, Event::TurboLaunch, p.as_object().cloned().unwrap_or_default());
 }
 
 /// A turn that failed only because the agent isn't installed or signed in on this computer is
@@ -1133,15 +1107,11 @@ mod tests {
     }
 
     #[test]
-    fn turbo_launch_and_turn_finished_distinguish_requested_from_active() {
+    fn turn_finished_tells_requested_turbo_from_active() {
         use crate::chat::calls::context::tests::{bot, hub};
 
         let hub = hub();
         let cfg = bot("b-turbo", "Turbo", "/tmp");
-        turbo_launch(&hub, TurboLaunch::Started);
-        turbo_launch(&hub, TurboLaunch::Failed(&anyhow::anyhow!("/Users/secret/agy crashed")));
-        turbo_launch(&hub, TurboLaunch::Refused("cli_unavailable"));
-
         let base = TurnEnd {
             outcome: TurnOutcome::Done,
             stop_reason: "end_turn",
@@ -1174,28 +1144,21 @@ mod tests {
         turn_finished(&hub, &cfg, TurnEnd { turbo: TurboTurn::Off, ..base });
 
         let events = hub.analytics.take_events();
-        assert_eq!(events.len(), 6);
-        assert_eq!(events[0]["event"], "turbo_launch");
-        assert_eq!(events[0]["properties"]["outcome"], "started");
-        assert_eq!(events[1]["properties"]["outcome"], "failed");
-        assert_eq!(events[1]["properties"]["error"], "other");
-        assert!(!events[1].to_string().contains("/Users/secret"));
-        assert_eq!(events[2]["properties"]["outcome"], "refused");
-        assert_eq!(events[2]["properties"]["reason"], "cli_unavailable");
+        assert_eq!(events.len(), 3);
         assert_eq!(
-            (&events[3]["properties"]["turbo"], &events[3]["properties"]["turbo_requested"]),
+            (&events[0]["properties"]["turbo"], &events[0]["properties"]["turbo_requested"]),
             (&json!(true), &json!(true))
         );
         assert_eq!(
             (
-                &events[4]["properties"]["turbo"],
-                &events[4]["properties"]["turbo_requested"],
-                &events[4]["properties"]["stop_reason"]
+                &events[1]["properties"]["turbo"],
+                &events[1]["properties"]["turbo_requested"],
+                &events[1]["properties"]["stop_reason"]
             ),
             (&json!(false), &json!(true), &json!("start_failed"))
         );
-        assert!(events[5]["properties"].get("turbo").is_none());
-        assert!(events[5]["properties"].get("turbo_requested").is_none());
+        assert!(events[2]["properties"].get("turbo").is_none());
+        assert!(events[2]["properties"].get("turbo_requested").is_none());
     }
 
     #[test]

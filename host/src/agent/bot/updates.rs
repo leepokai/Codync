@@ -18,13 +18,13 @@ use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
-/// with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -> Value {
+/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
+/// `held`: pending, with the agent's own options (`chat::side` posts a side agent's this way too).
+pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
     let mut detail = json!({"output": "", "diffs": []});
     merge_tool_content(&mut detail, tool.content.as_deref());
-    json!({
+    let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
@@ -36,7 +36,11 @@ pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
         "selected": Value::Null,
-    })
+    });
+    if held.is_ceiling() {
+        hold_permission_card(&mut card, held);
+    }
+    card
 }
 
 impl Actor {
@@ -290,11 +294,8 @@ impl Actor {
                 self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
             })
             .unwrap_or_else(|| "Use a tool".into());
-        let mut data = permission_card(&permission, &title, &self.cfg.cwd);
         let held = self.hub.ceilings.access(&self.cfg.id);
-        if held.is_ceiling() {
-            hold_permission_card(&mut data, held);
-        }
+        let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);

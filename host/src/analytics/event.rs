@@ -245,8 +245,9 @@ pub enum Event {
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
     AgentServerStarted,
-    /// A Turbo-mode Antigravity launch started, failed, or was refused before prompt dispatch
-    /// (`outcome`: `started`/`failed`/`refused`; `error` or `reason`, never content or paths).
+    /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
+    /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
+    /// never content or paths).
     TurboLaunch,
     /// Once, on the first start of a host without Codync's former Antigravity Bypass permissions
     /// (`agent::bypass_to_turbo`): how many saved bots (and their threads' setting) went on as Turbo (`turbo`) and how

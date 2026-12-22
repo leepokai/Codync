@@ -33,7 +33,7 @@ pub mod mailbox;
 pub mod remote;
 mod requests;
 pub mod restart;
-pub use ceilings::{Ceilings, Hold, ceiling_of};
+pub use ceilings::{Ceilings, Hold, access_allows_automatic_approval, ceiling_of};
 pub(crate) use remote::expire_loop;
 pub use requests::Requests;
 

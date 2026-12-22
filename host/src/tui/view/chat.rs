@@ -54,7 +54,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let room = sx.saturating_sub(x + 2);
     if b.conversation {
         if let Some(level) = held {
-            put(buf, x, r.y, held_width, &level, t.chip());
+            put(buf, x, r.y, room, &level, t.chip());
         }
     } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
@@ -513,22 +513,26 @@ mod tests {
     async fn a_conversations_title_has_both_names_whole_and_what_it_is_held_to() {
         use crate::tui::app::{Msg, test_app};
         use serde_json::json;
-        let title = |width: u16, level: &str| {
+        let title = |width: u16, level: &str, status: &str| {
             let mut app = test_app();
             app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "Release manager ⇄ Reviewer",
-                "kind": "group", "members": [], "conversation": {"level": level}}})));
+                "kind": "group", "members": [], "status": status, "conversation": {"level": level}}})));
             app.selected = Some("c".into());
             let area = Rect::new(0, 0, width, 12);
             let mut buf = Buffer::empty(area);
             chat(&mut buf, area, &mut app, false);
             (0..width).map(|x| buf[(x, 0)].symbol()).collect::<String>().trim_end().to_owned()
         };
-        let whole = title(50, "allow");
+        let whole = title(50, "allow", "idle");
         assert!(whole.ends_with("Release manager ⇄ Reviewer"), "Allow isn't written out: {whole}");
-        let held = title(50, "ask");
+        let held = title(50, "ask", "idle");
         assert!(held.contains("Release manager ⇄ Reviewer ") && held.ends_with(" Ask"), "{held}");
-        let cut = title(30, "ask");
+        let cut = title(30, "ask", "idle");
         assert!(cut.contains("Release") && cut.contains('…') && cut.ends_with(" Ask"), "the names give way: {cut}");
+        for width in 18..60 {
+            let waits = title(width, "ask", "needsYou");
+            assert!(waits.ends_with("◆ needs you"), "nothing covers how it stands, at {width}: {waits}");
+        }
     }
 
     #[test]

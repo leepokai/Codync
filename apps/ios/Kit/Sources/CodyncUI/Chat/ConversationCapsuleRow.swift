@@ -10,6 +10,7 @@ struct ConversationCapsuleRow: View {
     let entries: [Entry]
     let open: (PushedChat) -> Void
     @Environment(BotStore.self) private var model
+    @Environment(\.rowWillToggle) private var rowWillToggle
     /// Its card is open under it.
     @State private var shown = false
 
@@ -39,6 +40,7 @@ struct ConversationCapsuleRow: View {
         if let conversation {
             open(PushedChat(id: conversation.id, anchor: capsule.anchor))
         } else {
+            rowWillToggle()
             Motion.animate { shown.toggle() }
         }
     }

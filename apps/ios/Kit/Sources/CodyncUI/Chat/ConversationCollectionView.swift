@@ -20,6 +20,10 @@ class ConversationCollectionView: UICollectionView {
     }
     var atEndChanged: (() -> Void)?
     private(set) var updatingViewport = false
+    /// The row the reader is opening or closing something in, and its height so far, until other rows come or go.
+    var toggled: (row: UIView, height: CGFloat)?
+    /// That row's new height moved the list or its end: whether it still follows is decided again.
+    var toggledRowResized: (() -> Void)?
     private var needsViewportFollow = false
     private(set) var scrollingToEnd = false
     private var displayLink: CADisplayLink?
@@ -78,7 +82,17 @@ class ConversationCollectionView: UICollectionView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        followToggledRow()
         if following { pinToEnd() }
+    }
+
+    /// What the reader opens is read from its start: at the end of the chat, the list follows it down only until the
+    /// row's start is at the top.
+    private func followToggledRow() {
+        guard let (row, height) = toggled, row.frame.height != height, !movedByReader else { return }
+        toggled = (row, row.frame.height)
+        if following { contentOffset.y = min(max(contentOffset.y, row.frame.minY - adjustedContentInset.top), endOffset) }
+        toggledRowResized?()
     }
 
     override func didMoveToWindow() {
@@ -89,12 +103,14 @@ class ConversationCollectionView: UICollectionView {
 
     func pinToEnd() {
         // Every caller must yield to UIKit until the drag and its rubber-band return finish.
-        guard !scrollingToEnd, !isTracking, !isDragging, !isDecelerating else { return }
+        guard !scrollingToEnd, !movedByReader else { return }
         needsViewportFollow = false
         let end = endOffset
         if abs(contentOffset.y - end) > 0.5 { contentOffset.y = end }
         atEnd = following
     }
+
+    private var movedByReader: Bool { isTracking || isDragging || isDecelerating }
 
     func followingAfterScroll(from previousOffset: CGFloat) -> Bool {
         // Returning from overscroll moves upward too, but is not reading older messages.

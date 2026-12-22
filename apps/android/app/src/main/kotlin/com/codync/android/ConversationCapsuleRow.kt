@@ -52,9 +52,10 @@ import com.codync.android.design.*
     val hint = tr(if (inPlace == null) "Open conversation" else if (shown) "Show less" else "Show more")
     // In a thread opened over a chat, maybe over this very conversation: the sheet makes way for it.
     val closeSheet = LocalDismissModal.current
+    val rowWillToggle = LocalRowWillToggle.current
     val open = {
         if (conversation != null || !shown) Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null, capsule.conclusion != null))
-        if (conversation != null) { closeSheet(); store.openExchange(conversation.id, capsule.anchor) } else shown = !shown
+        if (conversation != null) { closeSheet(); store.openExchange(conversation.id, capsule.anchor) } else { rowWillToggle(); shown = !shown }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.plainButton(enabled = conversation != null || inPlace != null, action = open)

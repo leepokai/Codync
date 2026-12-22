@@ -37,6 +37,7 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
         className={failed ? 'press conversation-capsule failed' : 'press conversation-capsule'}
         title={tr(!inPlace ? 'Open conversation' : shown ? 'Show less' : 'Show more')}
         aria-expanded={inPlace ? shown : undefined}
+        data-toggles-row={inPlace ? true : undefined}
         disabled={!conversation && !inPlace}
         onClick={() => {
           if (!inPlace || !shown) analytics.track({ event: 'conversation_opened', from: 'row', found: !!conversation, concluded: !!conclusion })

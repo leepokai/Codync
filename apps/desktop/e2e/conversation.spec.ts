@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, openDetails, sandbox, setPref, typeMessage, workBot } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, sandbox, setPref, setViewport, typeMessage, workBot } from './sandbox.ts'
 
 // A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with message_bot.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/work_agent.py')
@@ -89,6 +89,7 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
   const { browser, page } = await attach()
   const stamp = Date.now()
   const [sender, receiver] = [`Settle sender ${stamp}`, `Settle receiver ${stamp}`]
+  const cdp = await page.context().newCDPSession(page)
   const bots: string[] = []
   let conversation: string | undefined
   try {
@@ -132,13 +133,27 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     conversation = history.find((e) => e.data.conversation)?.data.conversation?.id
     await api(page, 'deleteBot', { botId: conversation })
     await expect(link).toHaveAttribute('aria-expanded', 'false')
+    // The whole answer is on screen under the capsule, the chat at its end, with less room left than the card takes: the
+    // card is read from its start, its capsule still over it, and closed again the chat is back at its end.
+    const chat = page.locator('.transcript-frame', { has: page.locator('.conversation-settled') })
+    await expect(chat.locator('.message.agent').getByText('Report line 40:')).toBeVisible()
+    await setViewport(cdp, 1100, 2000)
+    await chat.locator('.transcript').evaluate((el) => el.scrollTo({ top: el.scrollHeight }))
+    const jump = chat.locator('.jump-to-latest')
+    await expect(jump).toBeHidden()
+    await expect(link).toBeInViewport()
     await link.click()
-    await expect(settled.locator('.round-report')).toBeVisible()
     await expect(settled.locator('.round-report')).toContainText('Report line 1:')
+    await animationsDone(settled)
+    await expect(settled.getByText('Report line 1:')).toBeInViewport()
+    await expect(link).toBeInViewport()
+    await expect(jump).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('conclusion-in-place.png'), animations: 'disabled' })
     await link.click()
     await expect(settled.locator('.round-report')).toBeHidden()
+    await expect(jump).toBeHidden()
   } finally {
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
     for (const botId of bots) {
       await api(page, 'stop', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})

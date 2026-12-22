@@ -25,6 +25,11 @@ struct ConversationReveal: Equatable {
     let step: Int
 }
 
+extension EnvironmentValues {
+    /// What a row calls right before the reader opens or closes something in it: opened, it is read from its start.
+    @Entry var rowWillToggle: @MainActor () -> Void = {}
+}
+
 /// A conversation's scrolling list, in UIKit (a collection view of hosted SwiftUI rows): only
 /// the rows on screen exist, and a changed row re-renders alone. It opens at the newest
 /// message and follows it (`following`) as messages arrive and replies grow. Scrolling away
@@ -124,10 +129,11 @@ private struct ConversationCollection: UIViewRepresentable {
             let cell = UICollectionView.CellRegistration<UICollectionViewCell, String> { [weak self, weak view] cell, _, id in
                 guard let self else { return }
                 cell.backgroundConfiguration = .clear()
-                cell.contentConfiguration = UIHostingConfiguration { [weak view] in
+                cell.contentConfiguration = UIHostingConfiguration { [weak view, weak cell] in
                     ConversationCell(content: contents[id] ?? AnyView(EmptyView()))
                         .contentShape(Rectangle())
                         .onTapGesture { [weak view] in view?.dismissComposerKeyboard() }
+                        .environment(\.rowWillToggle) { [weak view, weak cell] in view?.toggled = cell.map { ($0, $0.frame.height) } }
                         .environment(\.self, environment)
                         // A reused cell starts fresh (no state carried over from another row).
                         .id(id)
@@ -137,6 +143,7 @@ private struct ConversationCollection: UIViewRepresentable {
             dataSource = UICollectionViewDiffableDataSource(collectionView: view) { view, indexPath, id in
                 view.dequeueConfiguredReusableCell(using: cell, for: indexPath, item: id)
             }
+            view.toggledRowResized = { [weak self] in self?.settle() }
             self.view = view
             return view
         }
@@ -173,6 +180,8 @@ private struct ConversationCollection: UIViewRepresentable {
             }
 
             let ids = rows.map(\.id)
+            // Its cell may be another row's from here on.
+            if ids != old { view.toggled = nil }
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(ids)

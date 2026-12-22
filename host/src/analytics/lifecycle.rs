@@ -286,9 +286,8 @@ pub fn remote_screen_finished(hub: &Hub, key: &str, ended: &crate::screen::Ended
 
 /// `login_typed`: how a bot's `type_login` ended. Never the site, the page or anything of the login.
 pub fn login_typed(hub: &Hub, outcome: crate::screen::LoginOutcome) {
-    let mut p = Map::new();
-    p.insert("outcome".into(), serde_json::json!(outcome));
-    capture(hub, Event::LoginTyped, p);
+    let p = serde_json::json!(outcome);
+    capture(hub, Event::LoginTyped, p.as_object().cloned().unwrap_or_default());
 }
 
 /// `screen_peer_refused`: a process on `screen.sock` that wasn't Codync's helper (`side: host`), or

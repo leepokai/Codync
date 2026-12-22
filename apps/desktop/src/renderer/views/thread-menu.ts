@@ -37,16 +37,17 @@ export interface ThreadMenuActions {
  * while it runs, and Switch back while it runs on a fallback; First, Cut in and Drop while it waits, and first Start anyway and the usage guard's setting for one it
  * holds; Try again and Drop once it ended), then what can be copied: its title, and where it works (its worktree's
  * branch, else its folder, `home` as `~`) over Copy path, which copies the full path.
- * `canStart`: the bot can start another thread now. Only what applies is listed.
+ * `canStart`: the bot can start another thread now; `routineRunsTalk`: the computer renames a routine's run too
+ * (`canRename`). Only what applies is listed.
  */
-export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, home: string, act: ThreadMenuActions): MenuItem[] {
+export function threadMenuItems(bot: Bot, task: WorkTask, canStart: boolean, home: string, routineRunsTalk: boolean, act: ThreadMenuActions): MenuItem[] {
   const { box } = workSections(bot.work, bot.maxThreads)
   const at = box.findIndex((t) => t.id === task.id)
   const path = wherePath(task)
   const where = whereLine(task, home)
   const go: MenuItem[] = [
     ...(task.thread ? [{ title: 'Open thread', icon: 'arrow.triangle.branch', action: act.open }] : []),
-    ...(act.rename && canRename(task) ? [{ title: 'Rename', icon: 'pencil', action: act.rename }] : []),
+    ...(act.rename && canRename(task, routineRunsTalk) ? [{ title: 'Rename', icon: 'pencil', action: act.rename }] : []),
     ...(task.pr ? [{ title: 'Open pull request', icon: 'arrow.triangle.pull', action: () => act.openLink(task.pr!.url) }] : []),
     // The box of threads without a bot has no chat of its own.
     ...(bot.plain ? [] : [{ title: asksInChat(task) ? 'Answer in chat' : 'Open chat', icon: 'bubble.left', action: act.openChat }]),

@@ -10,6 +10,7 @@ import { isLive, setupFor, setupStatus } from '@shared/agent-setups'
 import { useStore } from '../../store/context'
 import { Icon } from '../../components/Icon'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { ScrollPage } from '../../components/PageFrame'
 import type { ConnectorCatalog } from './connector-catalog'
 import { EXTENSION_SECTIONS, type ExtensionSection, type MarketConnector, type MarketSkill } from './market-models'
 import { ItemGrid, LoadMoreRow, MarketRow, ServiceLogo, SkeletonGrid, SkillGlyph, TileIcon } from './pieces'
@@ -40,7 +41,7 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
     <>
       <SetupNotices agents={agents} onOpen={(b) => (b ? onAgent(b, true) : onAddNode())} />
       {needsNode ? <NodeNotice onAdd={onAddNode} /> : null}
-      <div className="market-panel-scroll scroll-edges fade-in">
+      <ScrollPage className="market-panel-scroll fade-in">
         {agents.length === 0 ? (
           <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agents yet.')}</Text>
         ) : (
@@ -48,7 +49,7 @@ export function AgentsPanel({ agents, query, needsNode, onAddNode, onAgent }: {
             {agents.map((b) => <AgentCard key={b.id} backend={b} onClick={() => onAgent(b)} />)}
           </div>
         )}
-      </div>
+      </ScrollPage>
     </>
   )
 }
@@ -73,7 +74,7 @@ export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onOpe
         icon={<TileIcon name="point.3.connected.trianglepath.dotted" />}
         onAdd={onAddConnector}
       />
-      <div className="market-panel-scroll scroll-edges fade-in">
+      <ScrollPage className="market-panel-scroll fade-in">
         {catalog.loading ? (
           <SkeletonGrid />
         ) : rows.length === 0 && !catalog.hasMore ? (
@@ -99,7 +100,7 @@ export function ConnectorsPanel({ catalog, query, isAdded, onAddConnector, onOpe
             {catalog.cursor !== null ? <LoadMoreRow cursor={catalog.cursor} failed={catalog.error !== null} onLoad={() => void catalog.loadMore()} /> : null}
           </>
         )}
-      </div>
+      </ScrollPage>
     </>
   )
 }
@@ -125,7 +126,7 @@ export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWrit
         icon={<TileIcon name="square.and.pencil" />}
         onAdd={onWriteSkill}
       />
-      <div className="market-panel-scroll scroll-edges fade-in">
+      <ScrollPage className="market-panel-scroll fade-in">
         {loading ? (
           <SkeletonGrid />
         ) : skills.length === 0 ? (
@@ -146,7 +147,7 @@ export function SkillsPanel({ skills, loading, query, isAdded, busySkill, onWrit
             ))}
           </ItemGrid>
         )}
-      </div>
+      </ScrollPage>
     </>
   )
 }

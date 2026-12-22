@@ -126,7 +126,7 @@ Codync/
 | Screen bridge and built-in MCP tools | `host/src/screen/`, `mcp.rs` |
 | Swift transport and cloud API | `apps/ios/Kit/Sources/CodyncKit/Client/` |
 | Account aggregation / one host mirror | `apps/ios/Kit/Sources/CodyncUI/Store/AccountStore.swift` / `BotStore.swift` (+ `BotStore+Connection`, `+Sync`, `+Sending`, `+Actions`, `+Plugins`, `+Cache`, `+Shortcuts`); `BackgroundWrite.swift` (the mirror cache and Live Activity icons written off the main thread, in order, with background time) |
-| iPhone chat, replies, composer and trace | `apps/ios/Kit/Sources/CodyncUI/Chat/` |
+| iPhone chat, replies, composer and working steps | `apps/ios/Kit/Sources/CodyncUI/Chat/` |
 | Reusable iPhone UI chrome | `apps/ios/Kit/Sources/CodyncUI/Chrome.swift`, `Controls.swift`, `MenuItem.swift` (system menus: `MenuItem`, `.contextActions`, `DropdownMenu`), `SystemDialogs.swift` (system dialogs: `.confirmation`, `.notice`), `Dialog.swift` (`.textPrompt`), `Platform.swift` |
 | iOS navigation, pairing, account, settings, computer management | `apps/ios/Views/RootView.swift`, `BotListView.swift`, `ThreadsTab.swift`, `ChooseComputerView.swift`, `PairingView.swift`, `AccountSwitcherView.swift`, `SettingsView.swift`, `ComputersView.swift`, `ComputerConnectionRows.swift` |
 | Apple account sessions / public environment config | `apps/ios/App/AccountSession.swift`, `apps/shared/Config/` |

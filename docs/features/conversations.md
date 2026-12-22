@@ -394,6 +394,9 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
+A click or tap on a capsule, and on the thread named in the conversation it opens, opens over or beside where the user is:
+on the desktop as tabs of the panel ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
+
 The host preserves actual delegation, follow-up and original report messages as display records keyed by
 their source. They appear in sequence alongside actual replies and never enter the prompt history a second
 time. Do not infer missing historical exchanges from XML, timestamps or task status. The host still strips

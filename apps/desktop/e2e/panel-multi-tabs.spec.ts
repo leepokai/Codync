@@ -159,7 +159,8 @@ test("the arrow keys go on past a thread's tab, and a click on it still puts the
     await expect(tabs).toHaveCount(3)
     await tabs.filter({ hasText: 'Memory' }).click()
     await expect(box).toHaveCount(0)
-    for (const [key, title] of [['Home', 'Details'], ['End', name], ['ArrowRight', 'Details'], ['ArrowLeft', name], ['ArrowLeft', 'Memory']]) {
+    // The thread's tab is beside Details, which it was opened from.
+    for (const [key, title] of [['Home', 'Details'], ['ArrowRight', name], ['ArrowRight', 'Memory'], ['ArrowLeft', name], ['ArrowLeft', 'Details'], ['End', 'Memory']]) {
       await page.keyboard.press(key)
       const picked = tabs.filter({ hasText: title })
       await expect(picked).toHaveAttribute('aria-selected', 'true')

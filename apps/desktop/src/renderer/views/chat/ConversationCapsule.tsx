@@ -14,8 +14,8 @@ import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { Conclusion } from './ConclusionCards'
 import { anchorOf, capsule, cardOf, otherSide } from './conversation-state'
-import { OpenConversation } from './DetailsPanel'
 import { LevelMark } from './LevelMark'
+import { OpenBeside } from './panel-opener'
 
 /** A conversation in a chat or a thread of the bot `owner`, from the run of its messages there: who it is with, how it
  * stands and what it is held to, then what it was about; never what was said. Opens it, at the card of what it settled
@@ -23,7 +23,7 @@ import { LevelMark } from './LevelMark'
 export function ConversationCapsule({ owner, entries }: { owner: string; entries: Entry[] }) {
   const tr = useTr()
   const store = useStore()
-  const open = useContext(OpenConversation)
+  const beside = useContext(OpenBeside)
   const [shown, setShown] = useState(false)
   const id = entries.findLast((e) => e.data.conversation)?.data.conversation!.id ?? entries.at(-1)!.data.conclusion?.conversation
   const conversation = id ? store.bots.get(id) : undefined
@@ -38,12 +38,12 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
         title={tr(!inPlace ? 'Open conversation' : shown ? 'Show less' : 'Show more')}
         aria-expanded={inPlace ? shown : undefined}
         data-toggles-row={inPlace ? true : undefined}
-        disabled={!conversation && !inPlace}
+        disabled={conversation ? !beside : !inPlace}
         onClick={() => {
           if (!inPlace || !shown) analytics.track({ event: 'conversation_opened', from: 'row', found: !!conversation, concluded: !!conclusion })
           if (conversation) {
             store.jumpToExchange(conversation.id, anchorOf(entries))
-            open(conversation.id)
+            beside?.conversation(conversation.id)
           } else setShown(!shown)
         }}
       >

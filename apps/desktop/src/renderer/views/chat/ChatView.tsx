@@ -34,8 +34,10 @@ import { fill } from '@shared/fill'
 import { outsideQueue, waitingMessages } from './queued-messages'
 import { ChatSidePanel, useSidePanel } from './ChatSidePanel'
 import { WindowBarSlots } from '../WindowBar'
-import { DetailsPanel, OpenConversation, OpenPanelThread, panelThreads, showPanelView, type DetailsTab } from './DetailsPanel'
-import { conversationTab, threadTab } from '@shared/panel-layout'
+import { DetailsPanel } from './DetailsPanel'
+import { OpenBeside, panelOpener } from './panel-opener'
+import { panelKind } from './panel-views'
+import { isOwnTab } from '@shared/panel-layout'
 import { PanelBarButtons } from './PanelBarButtons'
 import { TraceView } from './TraceView'
 import { workingSteps } from './trace-turns'
@@ -82,8 +84,10 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const [routineRequest, setRoutineRequest] = useState(0)
   const root = useRef<HTMLDivElement>(null)
   // Beside the conversation whenever both fit, the conversation narrowing to make room; otherwise it covers it.
-  const panel = useSidePanel(root, botId)
-  const { change: changePanel, toggle: toggleDetails, openArtifact, beside, artifact: artifactId } = panel
+  const group = !!bot && isGroup(bot)
+  const kind = panelKind(store, bot)
+  const panel = useSidePanel(root, botId, kind)
+  const { change: changePanel, toggle: toggleDetails, openArtifact, beside: fits, artifact: artifactId } = panel
   // The chat window remounts this per conversation (`key`), so each one opened counts.
   useScreenViewed('chat')
 
@@ -93,9 +97,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   const devServers = devServerSummary(bot?.devServers ?? [])
   // The title's port leads to its row, whichever page the inspector was left on.
   const openFromTitle = useCallback(() => {
-    if (devServers.kind !== 'none') showPanelView('details')
-    toggleDetails()
-  }, [devServers.kind, toggleDetails])
+    if (devServers.kind !== 'none' && !panel.open) panel.tabs.show('details')
+    else toggleDetails()
+  }, [devServers.kind, panel.open, panel.tabs, toggleDetails])
 
   useEffect(
     () =>
@@ -107,20 +111,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
 
   const openTrace = useCallback(() => setShowTrace(true), [])
 
-  const showDetails = useCallback((tab: DetailsTab) => {
-    showPanelView(tab)
-    changePanel({ open: true })
-  }, [changePanel])
-  // A thread of this bot's (a `Planning · …` notice's) opens as a tab of the panel, beside the conversation.
-  const openPanelThread = useCallback((taskId: string) => {
-    const found = panelThreads(store.bots.get(botId)).some((t) => t.id === taskId)
-    if (found) showDetails(threadTab(taskId))
-    return found
-  }, [store, botId, showDetails])
-
-  // A conversation between bots opens beside the chat; a group has no panel tabs, so there it takes the window.
-  const group = !!bot && isGroup(bot)
-  const openConversation = useCallback((id: string) => (group ? store.setSelection(id) : showDetails(conversationTab(id))), [group, store, showDetails])
+  const showDetails = panel.tabs.show
+  // A thread, a plan or a conversation between bots opens beside the chat, a group's too.
+  const beside = useMemo(() => panelOpener(store, showDetails, kind.shared ? botId : null), [store, showDetails, kind.shared, botId])
 
   // Which chat a conversation that takes the window belongs to: the bot's own.
   const homeChat = bot?.conversation ? bot.members.find((id) => store.bots.has(id)) : undefined
@@ -138,18 +131,18 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
   // The chat beside the panel at the card a task that needs the user waits on (the one its row reads).
   const [reveal, setReveal] = useState<Reveal | null>(null)
   const openCard = useCallback((taskId: string) => {
-    if (!beside) changePanel({ open: false })
+    if (!fits) changePanel({ open: false })
     setReveal({ taskId })
-  }, [beside, changePanel])
+  }, [fits, changePanel])
   const member = editingMember ? store.bots.get(editingMember) : undefined
 
-  const shareBot = () => {
-    if (bot) setTemplateDraft(draftOf(bot))
-  }
+  const shareBot = !bot || group ? undefined : () => setTemplateDraft(draftOf(bot))
   const details = (
     <DetailsPanel
       key={routineRequest}
       botId={botId}
+      panel={panel}
+      kind={kind}
       routineId={routineId}
       docked={bar.end !== null}
       editGroup={() => setEditingGroup(true)}
@@ -167,7 +160,7 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
         header={<>
           {/* The window's bar holds the bot, what runs it, and the panel's toggle with the open panel's own buttons
               before it; nothing while another page covers the conversation. */}
-          {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && !isGroup(bot)} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} toggle={toggleDetails} /></>, bar.end) : null}
+          {bar.end ? createPortal(<><IconButton title="Full conversation" icon="list.bullet" onClick={openTrace} /><PanelBarButtons open={panel.open && !!bot && (!group || panel.layout.some((p) => p.tabs.some(isOwnTab)))} filled={panel.filled} setFilled={panel.setFilled} share={shareBot} split={panel.tabs.split} toggle={toggleDetails} /></>, bar.end) : null}
           {bar.title ? createPortal(<>
           <Action className={`title-pill ${calling ? 'hidden-by-call' : ''}`} inert={calling} onClick={openFromTitle} aria-label={tr('{name}, view details').replaceAll('{name}', () => bot?.name ?? tr('Conversation'))} title={tr('View conversation details')}>
             <HStack as="span" gap={7}>
@@ -214,11 +207,9 @@ export const ChatView = memo(function ChatView({ botId }: { botId: string }) {
           {artifactId ? <ArtifactView botId={botId} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
         </>}
       >
-        <OpenConversation.Provider value={openConversation}>
-          <OpenPanelThread.Provider value={openPanelThread}>
-            <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
-          </OpenPanelThread.Provider>
-        </OpenConversation.Provider>
+        <OpenBeside.Provider value={beside}>
+          <Transcript botId={botId} reveal={reveal} onReply={store.mismatch ? undefined : setReplyTo} onRewind={onRewind} openRoutine={presentRoutine} openAgent={presentAgent} openArtifact={openArtifact} openCall={setCallLine} />
+        </OpenBeside.Provider>
       </PageFrame>
       {panel.frame ? <ChatSidePanel {...panel.frame}>{details}</ChatSidePanel> : null}
       <RewindDialog target={rewinding} onClose={() => setRewinding(null)} />

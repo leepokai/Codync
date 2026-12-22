@@ -422,7 +422,7 @@ export class BotSync extends BotMirror {
       case 'threadKeepDays':
         this.showThreadKeepDays(event.days)
         // Sent once the computer deleted threads, the choice the same or not: list them again.
-        this.olderThreads.reset()
+        this.olderThreads.reset(true)
         break
       case 'network':
         this.setNetwork(event.network)

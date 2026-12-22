@@ -26,6 +26,7 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
     let mut options = claude_options(cfg, sandboxed);
     codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
+    crate::agent::own_servers::claude_options(&mut options);
     acp::claude::session_meta(system, &options)
 }
 
@@ -56,9 +57,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if !crate::agent::session_messaging::open(cfg) {
         acp::claude::refuse_peer_sessions(&mut settings);
     }
-    let mut options = json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}});
-    crate::agent::own_servers::claude_options(&mut options);
-    options
+    json!({"settings": settings, "extraArgs": {"thinking-display": "summarized"}})
 }
 
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;

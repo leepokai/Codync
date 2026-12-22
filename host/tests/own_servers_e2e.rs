@@ -25,8 +25,10 @@ impl Drop for Computer {
 impl Computer {
     async fn start(env: &[(&str, &OsStr)]) -> Self {
         let files = std::env::temp_dir().join(format!("codync-own-servers-e2e-{}", uuid::Uuid::new_v4()));
-        std::fs::create_dir_all(&files).expect("a folder");
+        std::fs::create_dir_all(files.join("project")).expect("a folder");
         std::fs::write(files.join("config.toml"), "[mcp_servers.tracker]\ncommand = \"tracker\"\n").expect("written");
+        std::fs::write(files.join("project/.mcp.json"), r#"{"mcpServers": {"docs": {"command": "docs"}}}"#)
+            .expect("written");
         let turn = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("crates/agent/src/native/fixtures/claude-2.1.337-background-heard.jsonl");
         let args = files.join("claude.jsonl");
@@ -36,9 +38,6 @@ impl Computer {
             ("FAKE_CLAUDE_ARGS", args.as_os_str()),
         ];
         let host = Host::start_with(&[&agents, env].concat()).await;
-        std::fs::create_dir_all(files.join("project")).expect("a folder");
-        std::fs::write(files.join("project/.mcp.json"), r#"{"mcpServers": {"docs": {"command": "docs"}}}"#)
-            .expect("written");
         let added =
             host.call("installConnector", json!({"name": "Notes", "command": common::python(), "args": []})).await;
         let connector = added["connector"]["id"].as_str().expect("the added connector's id").to_owned();
@@ -57,7 +56,7 @@ impl Computer {
         let said = "Please always explain things to me concisely in Traditional Chinese.";
         self.host.call("send", json!({"botId": bot, "text": said})).await;
         common::eventually(&format!("{agent}'s turn ends"), Duration::from_mins(1), async || {
-            self.started(agent)[0].is_some() && common::bot(&self.host.snapshot().await, &bot)["status"] == "idle"
+            self.started(agent)[0].is_some() && common::steer::idle(&self.host, &bot).await
         })
         .await;
         self.host.call("newSession", json!({"botId": bot})).await;

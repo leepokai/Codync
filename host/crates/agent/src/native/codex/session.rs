@@ -665,11 +665,10 @@ fn thread_params(start: Start<'_>, params: &Value, history: bool) -> Value {
 /// Adds Codync's MCP `servers` to the `config` overrides: in the `mcp_servers` table of a client that sent one, which
 /// would replace them otherwise (Codex applies the overrides in no set order).
 fn add_servers(config: &mut Map<String, Value>, servers: &Value) {
-    for (name, server) in input::mcp_servers(servers) {
-        match config.get_mut("mcp_servers").and_then(Value::as_object_mut) {
-            Some(table) => table.insert(name, server),
-            None => config.insert(format!("mcp_servers.{name}"), server),
-        };
+    let servers = input::mcp_servers(servers);
+    match config.get_mut("mcp_servers").and_then(Value::as_object_mut) {
+        Some(table) => table.extend(servers),
+        None => config.extend(servers.into_iter().map(|(name, server)| (format!("mcp_servers.{name}"), server))),
     }
 }
 

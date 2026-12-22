@@ -36,7 +36,7 @@ flowchart TD
 Any number of rounds, no cap. Each round:
 
 1. **The reviewers read the head**: Claude, Codex and Greptile ([the reviewers](after-code-change.md#the-reviewers)), and CI runs only the fast jobs ([which jobs run when](#which-jobs-run-when)).
-2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then.
+2. **Wait until all of them are in** on this head: `python3 tools/pr-gate.py <n> --watch --approve-ci <sha>` settles only then. One call waits 4 minutes at most, shorter than a step's prompt cache lives, and is run again as its line says ([waiting for CI](clean-code.md#waiting-for-ci)); a build or test run here is waited for the same way, with `tools/run-long.py`.
 3. **Fix every real finding and red check together, then push once** ([one push a round](#one-push-a-round)), each finding answered in its thread. Before the push, the [host tests of what changed](#host-tests-before-each-push) run here when `host/` changed.
 
 It ends when no reviewer has an open real finding and every fast check is green: the gate then exits 6, `final_due`. It stops unmerged only on a finding that needs the user, a real one the writer can't fix, or rounds that change nothing on the same commit.

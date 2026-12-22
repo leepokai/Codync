@@ -71,6 +71,11 @@ export const CHECKS = [
     message: 'Tell agents to wait for CI with `python3 tools/pr-gate.py <pr> --watch --approve-ci <sha>` (one run: `--run <id> --watch`), rerunning the `rerun=` command it prints on exit 2: `gh pr checks --watch`, `gh run watch`, a bare `gh event listen`, a `sleep` of 30 s or more and the gate\'s old `--wait` wake the model for nothing (docs/guides/clean-code.md#waiting-for-ci). A line that must name one (the rule itself) says why with `watch-ok:` on it or the line above.',
   },
   {
+    name: 'long-wait',
+    run: (src) => unexcused(src, LONG_WAIT, WAIT_RULE_PATHS, 'watch-ok:'),
+    message: 'Tell agents to run what may take longer than 4 minutes as `python3 tools/run-long.py --limit <seconds> -- \'<command>\'`, not under `timeout <seconds>` in the foreground: the wait outlives a workflow step\'s 5-minute prompt cache, and tools/hooks/bash-guard.mjs refuses it (docs/guides/clean-code.md#waiting-for-anything-else).',
+  },
+  {
     name: 'agent-file-length',
     run: (src) => tooLong(src, ['AGENTS.md'], 110),
     message: 'AGENTS.md holds only rules needed on every task: move reference detail into docs/ and leave a one-line pointer (AGENTS.md, keeping this file short).',
@@ -342,6 +347,8 @@ const fixedSleep = (src) => unexcused(src, FIXED_SLEEP, E2E_PATHS, 'sleep-ok:')
 const WAIT_RULE_PATHS = ['.claude/workflows', '.agents/skills', 'docs/guides']
 /** Ways of waiting for CI that wake the model for nothing: watching commands, a long sleep, the gate's old `--wait`. */
 const CI_POLL = String.raw`gh pr checks[^|;&]*--watch|gh run watch|gh event listen|(^|[^A-Za-z0-9_.])sleep +([3-9][0-9]|[0-9]{3,})|pr-gate\.py[^|;&]*--wait|--wait [0-9]`
+/** A foreground `timeout` of more than 240 s, also one a workflow script fills in (`timeout ${seconds}`). */
+const LONG_WAIT = String.raw`(^|[^A-Za-z0-9_.-])timeout +(24[1-9]|2[5-9][0-9]|[3-9][0-9]{2}|[0-9]{4,}|[$][{])`
 /** A CI-polling line in the agents' instructions with no `watch-ok:` reason. */
 const ciPolling = (src) => unexcused(src, CI_POLL, WAIT_RULE_PATHS, 'watch-ok:')
 

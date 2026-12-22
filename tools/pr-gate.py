@@ -38,8 +38,8 @@ evidence): there is no deferring it. `unhandled` lists what's left, the worst fi
 --watch waits without waking the agent (docs/guides/clean-code.md#waiting-for-ci): it re-checks when a pull request event
 arrives (`gh event listen`; every 30 s instead when that preview feature fails) and every 5 minutes regardless (a reply,
 a resolved thread or a Greptile score edit sends no event), retries a failed GitHub call itself, and prints one line
-only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (480: a foreground shell
-call's 10 minutes, with room for the last check and the logs) run out; that line's `rerun=` is the exact command to run again on
+only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (240: a workflow
+step's prompt cache lives 5 minutes) run out; that line's `rerun=` is the exact command to run again on
 exit 2 or 3 (a wrong command line exits 64). --hold SECONDS waits at most that long, and keeps a settled verdict back until a pull
 request event (a reviewer answering a reply). The full state goes
 to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.
@@ -173,7 +173,7 @@ REVIEWED = re.compile(r"\]\(https://github\.com/[^/\s]+/[^/\s]+/commit/([0-9a-f]
 
 # --watch (watch()): how long one call may wait, how often it re-checks with and without events, how long it lets a
 # burst of events (several check suites ending together) settle, and the cap on each failing job's log tail.
-BUDGET = 480
+BUDGET = 240
 # A gh call that hangs is a failed call: retried, never a silent stall.
 GH_TIMEOUT = 60
 # Exit code of a wrong command line, apart from every gate verdict.
@@ -187,9 +187,10 @@ AFTER_ERROR = 5
 # Where the details and log tails go: a folder of this user's, never the working directory, which may be an outside
 # contributor's worktree whose files (a committed `.codync` symlink) would steer the writes off it.
 DETAILS = pathlib.Path(tempfile.gettempdir()) / f"codync-gate-{getattr(os, 'getuid', lambda: 'user')()}"
-# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this stays
-# inside a foreground shell call's 10 minutes, and the verdict is printed even when they run out.
-LOG_ROOM = 60
+# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this ends
+# 15 s before the 5 minutes a foreground shell call gets, so the verdict is printed even when they run out (a gh call
+# that hangs lasts until STOP; with no time between them the shell call ended first, with no line at all).
+LOG_ROOM = 45
 # When set (time.monotonic()), no gh call runs past it: watch() sets it to its budget's end plus LOG_ROOM.
 STOP = None
 EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",

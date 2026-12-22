@@ -541,8 +541,8 @@ impl App {
             }
             KeyCode::Char('T') => s.full = !s.full,
             // `R`: a new name for it, the phones' Rename (`N` denies a card).
-            KeyCode::Char('R') if task.is_some() && self.renames() => {
-                let fields = rename_fields(s.bot.clone(), task.as_ref().expect("checked above"));
+            KeyCode::Char('R') if let Some(task) = task.as_ref().filter(|t| self.renames(t)) => {
+                let fields = rename_fields(s.bot.clone(), task);
                 self.overlays.push(Overlay::Thread(s));
                 self.overlays.push(Overlay::Fields(Box::new(fields)));
                 return None;
@@ -601,9 +601,10 @@ impl App {
 
 /// `R` on a thread: its title in a field of its own.
 impl App {
-    /// The user may rename a thread here (any, a routine's run too): the host takes `renameWork` (`hello.renameThreads`).
-    pub(in crate::tui) fn renames(&self) -> bool {
-        self.rename_threads
+    /// The user may rename `task` here: the host takes `renameWork` (`hello.renameThreads`) and doesn't refuse it for
+    /// this one (`WorkTask::can_rename`).
+    pub(in crate::tui) fn renames(&self, task: &WorkTask) -> bool {
+        self.rename_threads && task.can_rename(self.routine_runs_talk)
     }
 
     /// `bot`'s task `task` took the name `title`: an older thread on its Details page, which no `work` brings again,
@@ -747,6 +748,36 @@ mod tests {
         let waiting = WorkTask { thread: None, ..app.bots["a"].work[0].clone() };
         app.open_thread("a", &waiting);
         assert!(app.overlays.is_empty());
+    }
+
+    #[tokio::test]
+    async fn r_renames_a_routines_run_only_where_the_host_does_and_another_bots_request_never() {
+        let mut app = test_app();
+        let task = |id: &str, source: Value| {
+            let thread = format!("thread-{id}");
+            json!({"id": id, "title": "Digest", "status": "done", "thread": thread, "source": source})
+        };
+        let work = [
+            task("own", Value::Null),
+            task("run", json!({"kind": "routine", "id": "r"})),
+            task("asked", json!({"kind": "request", "id": "mika"})),
+        ];
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        // The tasks whose thread page opens the name field on `R`, on a host that says `hello`.
+        let mut renamed = |hello: Value| -> Vec<String> {
+            app.on_msg(Msg::Reply(After::Hello, Ok(hello)));
+            let mut work = app.bots["a"].work.clone();
+            work.retain(|task| {
+                app.overlays.clear();
+                app.open_thread("a", task);
+                key(&mut app, 'R');
+                matches!(app.overlays.last(), Some(Overlay::Fields(_)))
+            });
+            work.into_iter().map(|task| task.id).collect()
+        };
+        assert_eq!(renamed(json!({"version": "2.60.0", "renameThreads": true})), ["own"], "it refuses the others");
+        let talks = json!({"version": "2.63.0", "renameThreads": true, "routineRunsTalk": true});
+        assert_eq!(renamed(talks), ["own", "run"]);
     }
 
     /// The open transcript's sheet.

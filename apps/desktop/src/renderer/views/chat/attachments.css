@@ -206,6 +206,7 @@
   margin: 0;
   padding: 4px 16px 16px;
   overflow: auto;
+  --edge-end: 16px;
   font: var(--text-caption) / 1.6 var(--mono);
   color: var(--text);
   white-space: pre-wrap;

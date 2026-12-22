@@ -272,6 +272,7 @@ public struct ThreadList: View {
         guard let store = store(item.of) else { return [] }
         return ThreadMenu(
             task: task, bot: bot, home: store.hello?.home ?? "", enabled: !store.isOffline,
+            routineRunsTalk: store.routineRunsTalk,
             openThread: task.thread == nil ? nil : { thread = ThreadTarget(of: item.of, task: task) },
             openChat: { openChat(item.of, task) },
             rename: store.renamesThreads ? { renaming = ThreadRename(store: store, botId: bot.id, task: task) } : nil,

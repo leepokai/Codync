@@ -65,6 +65,11 @@ tags:
 - waitForAnimationToEnd
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Manage computers"
-- assertVisible: "Connection"
+# On a Mac not set up for computer use, the two rows that say so put this one below the iPhone's screen (GitHub's Macs
+# since 2026-12-19); a long computer name pushes it further down.
+- scrollUntilVisible:
+    element: "Connection"
+    centerElement: true
+    timeout: 60000
 - assertVisible: "Wi-Fi/Tailscale only"
 - assertNotVisible: "Add to account"

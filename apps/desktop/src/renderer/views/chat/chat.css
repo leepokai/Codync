@@ -522,8 +522,6 @@ button.bubble-quote:focus-visible {
 .conversation-title {
   position: relative;
   justify-self: stretch;
-  align-items: center;
-  gap: 8px;
   display: flex;
   justify-content: center;
 }

@@ -444,7 +444,8 @@ function MessageActions({ visible, className, reactions, reply, rewind, copy, la
   return (
     <div
       className={`message-actions ${className} ${shown ? 'shown' : ''}`}
-      onFocus={() => setFocused(true)}
+      // Only where the keyboard put it: a clicked button keeps the focus after the pointer left the message.
+      onFocus={(event) => setFocused(event.target.matches(':focus-visible'))}
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
     >
       <Action ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>

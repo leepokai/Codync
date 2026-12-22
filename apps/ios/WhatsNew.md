@@ -47,6 +47,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫，展開後從開頭讀起。
 - 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
+- Bot 傳來的圖片，下載後在分享選單裡可以「儲存影像」存到照片，只存一張；GIF 會保留動畫。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name. Each round ends with a conclusion card titled with what it was about; under it, who it was for and which ones stay in history. A long one folds.
@@ -87,6 +88,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly, read from their start.
 - Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
 - A cloud computer that hasn't finished updating after 10 minutes no longer shows as updating forever: the app says it didn't update and where to report it.
+- A picture a bot sends can now be saved to Photos: download it and pick Save Image in the share sheet. It saves once, and a GIF stays animated.
 
 ## 2.64.3
 ### zh-Hant

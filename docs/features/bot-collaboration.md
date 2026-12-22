@@ -192,4 +192,4 @@ A bot made this way records its creator (`createdBy`, next to `createdAt`); clie
 - `host/tests/team_e2e.rs`: a real host and MCP subprocess, with scripted ACP agents, covering discovery → message → recipient approval → reply turn in the sender's chat → client sync, and a chain past 8 handoffs pausing at the usage brake. No paid provider calls.
 - `host/src/chat/manage.rs` (+ its stored action in `host/src/actions/`, its card `Cmd::ShowAction` in `agent/bot/updates.rs`): team management; `host/tests/manage_e2e.rs` walks an allowed `create_bot`, a denied `update_bot`, and cards that end when the turn stops or the agent cancels the call, through the real `manage` MCP process.
 
-Run `cargo test` and `cargo clippy --all-targets -- -D warnings` in `host/`.
+Run `cargo test` and `cargo clippy --workspace --all-targets -- -D warnings` in `host/`.

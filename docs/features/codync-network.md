@@ -229,7 +229,9 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   reserved in the bots' address book (kv `network_handles`, owner `session:<key>`), so no bot or session ever takes
   it, also after `set_name` retires it. The same session id gets the same address and its waiting mail; the agent's
   title never changes it. A session unseen for 30 days with no mail waiting is forgotten (its address stays
-  reserved), so coming back after that gives it a new address.
+  reserved), so coming back after that gives it a new address. Under whichever address it goes by, it is the same
+  party: the [rules](#access-rules) that name it and the threads it started stay its own (`network/addresses.rs`, the
+  address book read back: whom an address was given to and what they go by now).
 - **Title and busy/idle**: read from the agent's own files, off the async workers (Claude Code's session registry,
   Codex's `session_index.jsonl`): the title on each of the session's calls, cached with it; busy/idle each time
   another session lists it, never stored. Display only.
@@ -380,8 +382,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
   [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
   hands to its threads or tells them, a thread's report, the answer to a thread's question, or group chats.
-- **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
-  the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
+- **What can't be read is `deny`**: an unreadable table, address book, network default or own row never lets anyone in
+  further than the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
   from `deny` for everyone, as shown.
 - **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this computer's
   bots (`access::between_apps`), one direction each. A pair without one goes by `app:* → app:*`, `allow` unless
@@ -393,6 +395,12 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
 - `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).
+- **A row stays with whom it was made for.** An address in one stands for the session or bot it was given to: the table
+  is read with the address they go by now (`access::follow`), after a session's `set_name`, its return once it was
+  forgotten, or a bot's rename, and the apps show that one. A row for an earlier address stays behind once one of its
+  kind (in its network) names the address of now: the later one is the user's word. `network::publish` gives each
+  network's node those rules before it offers the new address. `set_name` never gives a session an address a row names
+  already: it is numbered, as on a clash.
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
   `send_message` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is

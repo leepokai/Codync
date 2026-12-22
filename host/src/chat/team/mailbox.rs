@@ -108,9 +108,10 @@ fn set_name(hub: &Hub, s: &Session, args: &Value) -> Result<Value> {
     if s.address == base || s.named.as_deref() == Some(base.as_str()) {
         return Ok(whoami(hub, s));
     }
-    let owner = format!("session:{}", s.key);
-    let renamed =
-        hub.network.sessions.rename(&hub.store, &s.key, &base, || hub.network.reserve(&hub.store, &base, &owner))?;
+    // Its rules go with it. Those the user made for a name nobody had are no session's to take on by itself.
+    let ruled = crate::access::sessions_named(&crate::access::load(&hub.store));
+    let reserve = || hub.network.reserve(&hub.store, &base, &s.key, &ruled);
+    let renamed = hub.network.sessions.rename(&hub.store, &s.key, &base, reserve)?;
     // An overlapping retry found the name already taken by this session: nothing changed.
     if renamed.address != s.address {
         tracing::info!(kind = s.kind.as_str(), "a session took another address");

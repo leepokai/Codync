@@ -129,7 +129,8 @@ thread decides who answers:
 
 - **Each party is its own** (decided 2026-12-22): a coding agent's session is a party, so a thread another session
   started answers from its side session too, though both count as "a session on this computer" for `thread_list` and
-  `thread_steer`.
+  `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
+  (`access::Sender::parse`).
 - A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
   as between threads. An ended thread's result is in `thread_read`.
 - An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
@@ -138,8 +139,9 @@ thread decides who answers:
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
   the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), so it outlives a host restart; a side session's running answer doesn't, as a
-  bot's doesn't. Deleting the bot answers whatever its threads still owed, as cancelled. A message whose turn turns out
-  to need a mode the thread's agent doesn't have (`cant_hold`, found only as the turn starts) fails by itself.
+  bot's doesn't. Deleting the bot, or taking a thread that waits again out of the box, answers whatever was still owed,
+  as cancelled. A message whose turn turns out to need a mode the thread's agent doesn't have (`cant_hold`, found only
+  as the turn starts) fails by itself.
 - The side session is held to the party's rule for the thread's bot, the rule between the two apps, the thread's own
   ceiling and the call's `accessLimit` (the conversation's floor).
 - `thread_launch` opens the conversation, with its message as the first. The thread shows a capsule that leads there and

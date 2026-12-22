@@ -17,6 +17,7 @@ mod tests;
 pub use switches::{assistants_on, open_to_cloud, reset_cloud, set_assistants, set_open_to_cloud, switched};
 
 use crate::LockExt;
+use crate::network::addresses::{Addresses, session_now};
 use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail, ensure};
 use codync_network::rules::ANY;
@@ -281,8 +282,9 @@ impl Sender {
         format!("{}{id}", kind.prefix())
     }
 
-    /// The sender a row's `from` names, when it names one sender (not `*`, not another computer).
-    pub fn parse(word: &str) -> Option<Self> {
+    /// The sender a row's `from` or a thread's `startedBy` names, when it names one (not `*`, not another computer): a
+    /// session by the address it goes by now, so it is the same sender whatever it was called.
+    pub fn parse(store: &Store, word: &str) -> Option<Self> {
         let row = Row::new(word, ANY, Level::Deny);
         let who = row.who().to_owned();
         if who.is_empty() || who == ANY {
@@ -290,7 +292,7 @@ impl Sender {
         }
         match row.kind() {
             Kind::Cloud => Some(Self::Cloud(who)),
-            Kind::Session => Some(Self::Session(who)),
+            Kind::Session => Some(Self::Session(session_now(store, &who))),
             Kind::App => Some(Self::App(who)),
             Kind::Computer => None,
         }
@@ -344,10 +346,53 @@ pub fn load(store: &Store) -> Vec<Row> {
 /// [`load`], failing when the database does: a change never replaces a table it couldn't read.
 fn read(store: &Store) -> Result<Vec<Row>> {
     let Some(text) = store.kv_read(KV)? else { return Ok(Vec::new()) };
-    Ok(serde_json::from_str(&text).unwrap_or_else(|error| {
+    let mut rows = serde_json::from_str(&text).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't understand the access rules; everyone is refused");
         closed(store)
-    }))
+    });
+    follow(store, &mut rows)?;
+    Ok(rows)
+}
+
+/// Names each agent here in `rows` by the address it goes by now: a session on either side, and a bot in another
+/// computer's row (every other row names a bot by its id). A row stays with whom the user made it for, unless they made
+/// one for the address of now since: then those for an earlier one stay behind with it.
+fn follow(store: &Store, rows: &mut [Row]) -> Result<()> {
+    let from_one = |r: &Row| r.kind() == Kind::Session && r.who() != ANY;
+    let to_one = |r: &Row| r.to != ANY && r.to_app().is_none();
+    if !rows.iter().any(|r| from_one(r) || to_one(r)) {
+        return Ok(());
+    }
+    let book = Addresses::read(store)?;
+    let made = rows.to_vec();
+    for r in rows {
+        if from_one(r)
+            && let Some(now) = book.session(r.who())
+        {
+            let now = Sender::Session(now.to_owned()).word();
+            if !made.iter().any(|m| m.from.eq_ignore_ascii_case(&now)) {
+                r.from = now;
+            }
+        }
+        if !to_one(r) {
+            continue;
+        }
+        let kind = r.kind();
+        let now = if kind == Kind::Computer { book.now(&r.to)? } else { book.session(&r.to).map(str::to_owned) };
+        let beside = |m: &&Row| m.kind() == kind && m.network == r.network;
+        if let Some(now) = now
+            && !made.iter().filter(beside).any(|m| m.to.eq_ignore_ascii_case(&now))
+        {
+            r.to = now;
+        }
+    }
+    Ok(())
+}
+
+/// The sessions' addresses `rows` name, on either side.
+pub fn sessions_named(rows: &[Row]) -> Vec<String> {
+    let from = rows.iter().filter(|r| r.kind() == Kind::Session).map(Row::who);
+    from.chain(rows.iter().map(|r| r.to.as_str())).filter(|name| *name != ANY).map(str::to_lowercase).collect()
 }
 
 /// Deny for every sender the table is about, in place of one that can't be read: the defaults would let in whom the

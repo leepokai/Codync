@@ -24,6 +24,7 @@ use crate::chat::work::external::{Asked, StartedBy};
 use crate::chat::work::{SEND, peer};
 use crate::hub::Hub;
 use crate::network::Recipient;
+use crate::network::addresses::{Addresses, session_holder};
 use crate::network::sessions::{Caller, Live, Mail, Session};
 use crate::remote::cloud::{self, CloudStatus};
 use crate::store::BotConfig;
@@ -54,13 +55,14 @@ fn cloud_id(client: &str) -> String {
 /// How the outside party `by`, whose thread messages a bot, is shown and kept as a conversation's other side: the one
 /// its own messages to that bot are in.
 pub(super) fn party(hub: &Hub, by: &StartedBy) -> Result<(String, String, crate::store::PeerRule)> {
-    let sender = by.sender().ok_or_else(|| anyhow!("the app that started this thread isn't known any more"))?;
+    let sender =
+        by.sender(&hub.store).ok_or_else(|| anyhow!("the app that started this thread isn't known any more"))?;
     let rule = crate::store::PeerRule::Sender { from: sender.word() };
     let (id, name) = match &sender {
         Sender::Cloud(client) => (cloud_id(client), by.label.clone()),
         Sender::Session(address) => {
-            let key = hub.network.sessions.by_address(&hub.store, address).map(|s| s.key);
-            (format!("session:{}", key.as_deref().unwrap_or(address)), format!("{address} (this computer)"))
+            let holder = Addresses::read(&hub.store)?.holder(address).map(str::to_owned);
+            (holder.unwrap_or_else(|| sender.word()), format!("{address} (this computer)"))
         }
         Sender::App(_) => (sender.word(), by.label.clone()),
     };
@@ -390,8 +392,8 @@ impl Asker {
         .await?;
         // It calls, so it runs: online where its agent doesn't say more and its process can be told.
         let live = Live::of_busy(info.busy).or(running.is_some().then_some(Live::Online));
-        let owner = format!("session:{}", caller.key());
-        let reserve = || hub.network.reserve(&hub.store, &base, &owner);
+        let key = caller.key();
+        let reserve = || hub.network.reserve(&hub.store, &base, &key, &[]);
         let (s, registered) = hub.network.sessions.register(&hub.store, caller, info.title, running, reserve)?;
         let woke = hub.network.sessions.set_live(&s.key, live);
         // The apps show it: a new session, a new title, one forgotten, or what its agent does now.
@@ -410,7 +412,7 @@ impl Asker {
         Ok(Self {
             rows: rules::rows_for(hub, &sender),
             sender,
-            id: owner,
+            id: session_holder(&key),
             name: format!("{} (this computer)", s.address),
             who: format!("{}, a {} session on this computer that isn't a Codync bot,", s.address, s.kind.as_str()),
             handle: s.address.clone(),

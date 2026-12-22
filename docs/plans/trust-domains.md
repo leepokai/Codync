@@ -124,7 +124,7 @@ its own bot's chat may get the chat's private content (decided).
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
 | A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). Since [conversations](../features/conversations.md), a held side session can too |
-| Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
+| Sessions without a token are one principal (`local`) | each session its own domain, whatever address it goes by (`Sender::Session`, the one it goes by now) |
 | Network rules and letter ceilings | unchanged |
 | A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | every turn of the bot's side session there, at the level the rules give that side, read again at each turn ([conversations](../features/conversations.md)) |
 

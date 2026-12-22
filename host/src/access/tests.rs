@@ -578,3 +578,72 @@ async fn what_cant_be_read_is_never_wider_than_the_user_set() {
     set_open_to_cloud(&hub.store, "b1", true).unwrap();
     assert_eq!(level(&load(&hub.store), &Sender::App("x".into()), &[]), Level::Deny);
 }
+
+/// An address book: the bot b1, `coder` now, was `reviewer`; the session s1, `api-claude-2` now, was `api-claude`; and
+/// `web-claude` was a session's that is forgotten.
+fn addresses(s: &Store) {
+    let book = serde_json::json!({"reviewer": "b1", "coder": "b1", "api-claude": "session:claude-code:s1",
+        "api-claude-2": "session:claude-code:s1", "web-claude": "session:claude-code:gone"});
+    s.kv_set("network_handles", &book.to_string()).unwrap();
+    let session = serde_json::json!({"claude-code:s1": {"key": "claude-code:s1", "kind": "claude-code",
+        "address": "api-claude-2", "cwd": "/work/api", "title": null, "temporary": false, "seen": 1}});
+    s.kv_set("network_sessions", &session.to_string()).unwrap();
+    s.save_bot(&BotConfig { name: "Coder".into(), ..bot("b1") }).unwrap();
+}
+
+/// A rule names an agent here by its address, and holds for whom that was given to: a bot after its rename, a session
+/// that came back under another one, and never whoever is called alike.
+#[test]
+fn a_row_stays_with_whom_its_address_was_given_to() {
+    let s = store();
+    addresses(&s);
+    let theirs = |to: &str| Row { network: Some("n".into()), ..Row::new("*@laptop", to, Level::Deny) };
+    change(&s, |rows| {
+        rows.extend([
+            Row::new("session:api-claude", "b1", Level::Deny),
+            Row::new("session:web-claude", "*", Level::Ask),
+            theirs("reviewer"),
+            theirs("api-claude"),
+            theirs("nobody"),
+        ]);
+        Ok(())
+    })
+    .unwrap();
+    let rows = load(&s);
+    assert_eq!(level(&rows, &Sender::parse(&s, "session:api-claude").unwrap(), &["b1"]), Level::Deny);
+    assert_eq!(level(&rows, &Sender::Session("api-claude-2".into()), &["b1"]), Level::Deny);
+    assert_eq!(
+        level(&rows, &Sender::parse(&s, "session:web-claude").unwrap(), &[]),
+        Level::Ask,
+        "forgotten: as it was"
+    );
+    let to: Vec<String> = network_rules(&s, "n").into_iter().map(|rule| rule.to_agent).collect();
+    assert_eq!(to, ["coder", "api-claude-2", "nobody"]);
+}
+
+/// The user made rules for the address of now since: those for an earlier one don't come back over them.
+#[test]
+fn a_rule_for_the_address_of_now_wins_over_one_for_an_earlier_address() {
+    let s = store();
+    addresses(&s);
+    let theirs = |from: &str, to: &str, access| Row { network: Some("n".into()), ..Row::new(from, to, access) };
+    let rows = [
+        Row::new("session:api-claude", "b1", Level::Allow),
+        Row::new("session:api-claude-2", "*", Level::Deny),
+        theirs("lead@laptop", "reviewer", Level::Allow),
+        theirs("*", "coder", Level::Deny),
+    ];
+    s.kv_set(KV, &serde_json::to_string(&rows).unwrap()).unwrap();
+    assert_eq!(load(&s), rows, "as they were");
+    assert_eq!(level(&load(&s), &Sender::Session("api-claude-2".into()), &["b1"]), Level::Deny);
+}
+
+/// The address book can't be read, so whom a rule names can't be told: everyone is refused, as with the table itself.
+#[test]
+fn rows_whose_agents_cant_be_told_refuse_everyone() {
+    let s = store();
+    let named = [Row::new("session:api-claude", "*", Level::Allow)];
+    s.kv_set(KV, &serde_json::to_string(&named).unwrap()).unwrap();
+    s.kv_set("network_handles", "not json").unwrap();
+    assert_eq!(level(&load(&s), &Sender::Session("api-claude".into()), &[]), Level::Deny);
+}

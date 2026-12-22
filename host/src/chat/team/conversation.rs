@@ -184,7 +184,7 @@ fn thread_rule(hub: &Hub, from: &Sender, thread: &BotConfig) -> Level {
     } else {
         crate::access::on_bot_in(&rows, from, &owner, hub.network.handle_of(&owner.id).as_deref())
     };
-    let started = work::external::of_thread(&hub.store, thread).and_then(|by| by.sender());
+    let started = work::external::of_thread(&hub.store, thread).and_then(|by| by.sender(&hub.store));
     let between = started.and_then(|to| crate::access::between_apps(&crate::access::load(&hub.store), from, &to));
     on_owner.min(between.unwrap_or(Level::Allow))
 }
@@ -212,7 +212,7 @@ fn peer_rule(hub: &Hub, rule: &PeerRule, bot: &str) -> Level {
             }
         }
         PeerRule::Sender { from } => {
-            let Some(sender) = Sender::parse(from) else { return Level::Ask };
+            let Some(sender) = Sender::parse(&hub.store, from) else { return Level::Ask };
             if cfg.in_box() {
                 return thread_rule(hub, &sender, &cfg);
             }
@@ -401,7 +401,7 @@ fn announce(hub: &Hub, conversation: &BotConfig, bot: &BotConfig) {
     let other = match peer.and_then(|p| p.rule.as_ref()) {
         None => "local",
         Some(PeerRule::Computer { .. }) => "computer",
-        Some(PeerRule::Sender { from }) => match Sender::parse(from) {
+        Some(PeerRule::Sender { from }) => match Sender::parse(&hub.store, from) {
             Some(Sender::App(_)) => "app",
             Some(Sender::Session(_)) => "session",
             Some(Sender::Cloud(_)) | None => "cloud",

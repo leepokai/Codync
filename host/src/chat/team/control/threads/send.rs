@@ -57,7 +57,7 @@ pub async fn send(hub: &Arc<Hub>, me: &Caller<'_>, args: &Value) -> Result<Value
         return Err(invalid("clientRequestId is at most 200 characters"));
     }
     // Another session's or app's thread is that party's, also where this one may see and steer it.
-    let own = work::level::same_domain(Some(&by), target.started_by.as_ref());
+    let own = work::level::same_domain(&hub.store, Some(&by), target.started_by.as_ref());
     let sending = Sending { bot, task, title: target.title.clone(), text, now, resume, by, level };
     let (hub2, p) = (hub.clone(), me.principal.clone());
     tokio::task::spawn_blocking(move || {

@@ -2,9 +2,7 @@
 //! computer, Apps, each network's computers and this computer's own threads and bots, every row with the levels it can
 //! take; and `setAccessRules`, the whole table at once (loopback only, like the network rules it holds).
 
-use super::{
-    Kind, LOCAL_DEFAULT, Level, Row, assistants_on, check, counts, filled_in, load, local_level, network_rules,
-};
+use super::{Kind, LOCAL_DEFAULT, Level, Row, assistants_on, check, counts, filled_in, load, local_level};
 use crate::hub::Hub;
 use anyhow::{Context, Result};
 use codync_network::rules::ANY;
@@ -197,14 +195,9 @@ pub async fn set(hub: &Hub, rows: &Value, local: &Value) -> Result<Value> {
     Ok(crate::network::status(hub))
 }
 
-/// After a change to the table: each network's node gets its rows, the apps and the network what changed, and the
-/// cloud status whether assistants are let in.
+/// After a change to the table: each network's node gets its rows (`network::publish`), the apps and the network what
+/// changed, and the cloud status whether assistants are let in.
 pub fn applied(hub: &Hub) {
-    for slot in hub.network.slots() {
-        if let Err(error) = slot.node.set_rules(network_rules(&hub.store, &slot.id)) {
-            tracing::warn!(network = slot.name, error = format!("{error:#}"), "couldn't apply a network's rules");
-        }
-    }
     crate::remote::cloud::update_status(hub, |s| s.assistants = assistants_on(&hub.store));
     let rows = load(&hub.store);
     tracing::info!(rows = rows.len(), "access rules changed");

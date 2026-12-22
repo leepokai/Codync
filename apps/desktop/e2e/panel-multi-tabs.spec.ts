@@ -83,9 +83,11 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
       await expect(picked).toBeFocused()
       await expect(picked).toBeInViewport({ ratio: 0.9 })
     }
+    // Read before the first click in the panel: Playwright scrolls what it clicks into view, and the chat view with it.
+    await expect(tab('Details')).toBeInViewport({ ratio: 0.9 })
+    expect(await view.getAttribute('data-scrolled')).toBeNull()
     await tab('Details').click()
     await shows('Details')
-    expect(await view.getAttribute('data-scrolled')).toBeNull()
     await page.keyboard.press('ArrowRight')
     await shows('Computer')
     await expect(panel.locator('.computer-tab-header')).toBeVisible()

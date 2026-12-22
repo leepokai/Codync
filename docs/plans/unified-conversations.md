@@ -11,7 +11,7 @@ party ⇄ a bot or thread, and groups. A group is the same as the others, except
 | Term | Meaning |
 |---|---|
 | **home** | A bot's own chat with the user, or a thread's own session |
-| **owner** | Of a task: the user, and whoever handed it out, which is its bot (from its chat, a page or a routine) or an outside party. A bot's forks act for it |
+| **owner** | Who may change and steer a task: the user, its bot, and the outside party that started it. A bot's forks act for it. A thread the user started is theirs alone |
 | **fork** | A copy of a home that talks for it, for one round (today's side session) |
 | **page** | What one set of participants said to each other over time. A group the user made is its own page, even when a page of the same bots exists |
 | **round** | One talk on a page, from its first words until nobody has a turn left to take |
@@ -51,7 +51,7 @@ What the new words do depends on the task alone:
 |---|---|
 | Waits | Become part of its brief |
 | Works | Are read at its thread's next step, and it goes on in the same session |
-| Ended or failed, or its bot stopped it | Have the same thread take up the work again, once one is free, and report again |
+| Ended or failed, or its bot stopped it | Have the same thread take up the work again when there is room, and report again |
 | Was stopped by the user | Are refused, with the reason |
 
 - An outside party has the same three for the threads it started: `thread_launch`, `thread_update` and `thread_steer`.
@@ -115,7 +115,7 @@ the task, and has its bot put it there when the user was the one who asked.
 | What comes back | Who reads it |
 |---|---|
 | An answer, also a late one | The asker's fork, on the page it asked from |
-| A report of finished work | The fork of whoever handed it out, on the page it was handed out from (for a home's work, the page with the thread), and on the page of any question that waits for it |
+| A report of finished work | The fork of whoever handed it out or updated it, on the page that was done from. For a home's work that is the page with the thread |
 | A follow-up, the user's answer to a card | Whoever set it: the fork on that page, or the home itself |
 | What the watchdog saw | The fork that asked or handed out the work; in a talk the user opened, the user |
 
@@ -130,6 +130,15 @@ back opens a round, the fork answers there, and the answer goes to whoever asked
 same. A thread's task isn't over while a question of its own is waiting: if "under way" closed the question, the thread
 would end and report before its answer came.
 
+**Nothing waits for itself.** Now that a question can wait for work, two circles have to be cut:
+
+- A thread asked, and what its question starts or updates is its own task, or one that follows it. That work can't end
+  first, so the question doesn't wait for it. What was said is the answer, and an update of the task that asked is the
+  answer by itself.
+- A thread that waits for an answer keeps one of the bot's places today (`maxThreads`). With one place, the work it
+  waits for could never start. So it gives the place up while it only waits, and is first in line once the answer is
+  there.
+
 **One matter reaches a home one way.** A conclusion is something to know. `update_task` is something to do. So a
 thread's fork takes home no change to its work: that comes as the task, once it is decided. Otherwise the thread would
 hear it twice, and the first time before its chat, or the user, had decided.
@@ -140,7 +149,7 @@ submits only what its home needs and won't get otherwise:
 | Talk | Who takes what home |
 |---|---|
 | A chat asks its thread | The chat gets the conclusion. The thread gets an update at most |
-| A thread asks its chat | The thread gets the answer as its conclusion. The chat adds no `update_task` for the same thing, unless the work itself changes |
+| A thread asks its chat | The thread gets the answer as its conclusion or, when the work itself changes, as an update. Never both |
 | A report | The chat that handed out the work |
 | Two bots, or two threads | Whoever asked gets the conclusion. The other takes home only what it needs to know |
 
@@ -196,6 +205,7 @@ The same for a talk and for a task:
 | A thread an outside app started can't reach its bot's groups | Data isolation: the user let the app talk to that bot, not to the group |
 | What the user stopped, only the user takes up again. A name the user gave stays. The brakes in Limits hold. A routine is retried as the user set it | The user's choice |
 | A routine's result is shown in the chat as it is | The user's choice: they asked for that message |
+| A thread the user started can be asked by its bot, but not changed or stopped | The user's choice: it is theirs |
 | Naming nobody, the user still wakes one member; a bot wakes nobody | The user's choice: they are never left without an answer |
 | A group's record lights no dot | The user's choice: they read it there |
 | Letters and outside parties keep `replyTo` | Physical limit: their answer comes from another system |
@@ -271,9 +281,9 @@ no compatibility layer. Letters between computers keep their format.
 
 Two tables. `rounds`: page, number, opener, level, state, topic, conclusions, and per participant what it read and was
 told. `questions`: who asked, from which round, whom, the state with its reason, and the question the asking turn was
-itself answering. A task keeps the questions it was started or updated for, a card or follow-up the one it was set for.
-A task's later words become one list, each with who said it and when, and a stop keeps who made it: today there are two
-lists without either (`notes`, `relayed`), and a stop doesn't say whose it was. The upgrade:
+itself answering. A task keeps the pages and questions it was started or updated for, a card or follow-up the one it was
+set for. A task's later words become one list, each with who said it and when, and a stop keeps who made it: today there
+are two lists without either (`notes`, `relayed`), and a stop doesn't say whose it was. The upgrade:
 
 - turns waiting conclusions into records, still waking;
 - lets requests under way end or be sent again by today's restart rules;
@@ -324,7 +334,7 @@ thread](../features/work.md#talking-to-a-thread), and `replace` in [steering](..
 | 1 | **Rounds** for two bots: one open round per page, questions with their state, the level on the round, the opening, Stop, watchdog and restart, the upgrade, the real-agent test tool | The cycle above resolves, every restart point and the upgrade are tested, the old boundary code is gone |
 | 2 | **Records**: conclusions at once, the original words, the home's list, reading a page by its address. The capsule, the divider and the page's conclusion on every client | No bot's answer enters a chat directly, and no client draws a round twice |
 | 3 | **Threads and their work**: talk always with a thread's fork, `update_task`, `steer_task` without words; siblings, outside parties and the cloud connector. Titles that follow the work, and the brief with later words on every client | A thread's own session holds only what the user typed there, its work and what its forks brought home; no client shows an old title |
-| 4 | **What comes back**: reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone |
+| 4 | **What comes back**: reports, a thread's questions, late answers, follow-ups, cards and the watchdog on one way in | `ask_chat`, `thread_reply` and `peer` are gone, and a bot limited to one thread never waits for itself |
 | 5 | **Several recipients and groups**: lists in `to`, `group:<id>`, who answers the user, no @ between bots. Every client | The code only rooms used is gone; the user's own limits still hold |
 | 6 | Prompts tuned with real agents, the user manual, the website and its demo, dashboards, the version and store notes | The real-agent criteria hold |
 
@@ -342,8 +352,8 @@ losses. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_
 
 ## Real-agent tests
 
-Stand-in agents test delivery, restarts and levels. Whether a model follows the guidance needs a real one: the agents
-already installed on the maintainer's computer, in a sandbox, 20 runs each on Claude Code and Codex.
+Stand-in agents test delivery, restarts, levels and the circles above. Whether a model follows the guidance needs a real
+one: the agents already installed on the maintainer's computer, in a sandbox, 20 runs each on Claude Code and Codex.
 
 | Checked | Passes at |
 |---|---|

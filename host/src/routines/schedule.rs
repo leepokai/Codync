@@ -338,7 +338,7 @@ mod tests {
             fires("15 1,9 * * *", "America/New_York", "2026-10-31T12:00:00Z", 3),
             ["2026-10-31T13:15:00+00:00", "2026-11-01T05:15:00+00:00", "2026-11-01T14:15:00+00:00"]
         );
-        // A stepped minute runs in both passes of the repeated hour, as it did.
+        // A stepped minute runs in both passes of the repeated hour (croner 3 skipped the second pass).
         let half_hours = fires("*/30 * * * *", "America/New_York", "2026-11-01T04:50:00Z", 4);
         assert_eq!(
             half_hours,

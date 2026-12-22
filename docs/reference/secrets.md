@@ -106,7 +106,7 @@ agents' CLIs runs beside the key. A fork's pull request gets no secrets and skip
 
 | Secret | Environments | What it does | Lost or leaked |
 |---|---|---|---|
-| `CURSOR_API_KEY` | agent-upstream | A Grok Build API key (`codync-ci-agent-upstream`; Cursor's CLI keys moved to Grok Build) that the Cursor CLI runs one short turn on, pinned to the cheapest model in `tools/agent-upstream/accepted.json`; it expires, and a missing or refused key fails the job with its `renew` message | Delete it at grok.com/dashboard, make a new one, set it again |
+| `CURSOR_API_KEY` | agent-upstream | A Grok Build API key (`codync-ci-agent-upstream`; Cursor's CLI keys moved to Grok Build) that the Cursor CLI runs one short turn on, pinned in `tools/agent-upstream/accepted.json` to a model the account's plan includes; it expires, and a missing or refused key fails the job with its `renew` message | Delete it at grok.com/dashboard, make a new one, set it again |
 
 ## Sign-in providers (in Clerk)
 

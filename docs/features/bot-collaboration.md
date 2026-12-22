@@ -39,8 +39,10 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
   transcript too.
 - A thread's request names it: `data.fromThread {taskId, title, botId, app?}` on the request and on the rows. The clients
   put it after the author's name in the [words a thread's own quotes use](work.md#whose-words-a-thread-got), and it
-  opens the thread (`outside_thread_opened`, `kind`: `question`). A chat's and
-  each thread's messages in a row keep their own name over them; a bot's answer names no thread, a thread's names it too.
+  opens the thread, on the desktop [beside the user](../design/ui-conventions.md#threads-open-beside-the-user)
+  (`outside_thread_opened`, `kind`: `question`). A chat's and
+  each thread's messages in a row keep their own name over them; a bot's answer names no thread, a thread's names it
+  too, and so does all it says there after its work is over, its report included (`thread_reply::sign`).
 
 Notices an older host wrote (`delegationId`, `botMessage`) stay as plain text rows; nothing is migrated, and one left
 open is closed at start.
@@ -90,7 +92,7 @@ A group the user made forks the bot's chat the same way (`kind: room`).
 - Accepted requests survive the sender's completion, Stop, disconnection and deletion. Stop on the sender drops replies still queued for it; a deleted sender's replies are dropped (the conversation still shows the outcome).
 - **Stop in the conversation** cancels its open requests, and each sender is woken with the cancellation; a request stopped on another computer comes back the same way. A reply still waiting for its turn there goes to its sender's own chat, unless it is [held](codync-network.md#ceilings-auto-and-ask) below `allow`, as it came or by a rule lowered meanwhile: then it stays in the conversation (`team::reply_home`). That includes a request its recipient is taking up at that moment: `Requests::begin` marks it started while it stays among the open requests, and hands its turn nothing to run once a Stop ended it meanwhile (analytics `bot_request_stopped_starting`). Stop in a bot's own chat stops only that chat's turn. Deleting either bot deletes their conversation and cancels what was open.
 - Recipient startup failures, crashes, refusals and empty replies mark the request failed and come back to the sender as a failed reply.
-- Host restart (`host/src/chat/team/restart.rs`): a request between this computer's bots that hadn't started is sent again; one that had started stays open while tasks it added are unfinished, and otherwise fails with "Interrupted by host restart", since its work may be half done. Requests to or from another computer, or the cloud assistant, fail at start. A reply its sender's turn hadn't taken (`relaying`) is sent again, whole.
+- Host restart (`host/src/chat/team/restart.rs`): a request between this computer's bots that hadn't started is sent again. One that had started goes on in the same agent where the next host takes that agent over ([restart and the handoff](conversations.md#restart-and-the-handoff)); elsewhere it stays open while tasks it added are unfinished, and otherwise fails with "Interrupted by host restart", since its work may be half done. A message between a bot's threads (`tell_thread`) fails either way. Requests to or from another computer, or the cloud assistant, fail at start. A reply its sender's turn hadn't taken (`relaying`) is sent again, whole.
 
 ## Limits
 
@@ -190,4 +192,4 @@ A bot made this way records its creator (`createdBy`, next to `createdAt`); clie
 - `host/tests/team_e2e.rs`: a real host and MCP subprocess, with scripted ACP agents, covering discovery → message → recipient approval → reply turn in the sender's chat → client sync, and a chain past 8 handoffs pausing at the usage brake. No paid provider calls.
 - `host/src/chat/manage.rs` (+ its stored action in `host/src/actions/`, its card `Cmd::ShowAction` in `agent/bot/updates.rs`): team management; `host/tests/manage_e2e.rs` walks an allowed `create_bot`, a denied `update_bot`, and cards that end when the turn stops or the agent cancels the call, through the real `manage` MCP process.
 
-Run `cargo test` and `cargo clippy --all-targets -- -D warnings` in `host/`.
+Run `cargo test` and `cargo clippy --workspace --all-targets -- -D warnings` in `host/`.

@@ -240,11 +240,11 @@ async function main() {
     }, 60_000);
     check(true, `${offer.version} offers ${offer.latestVersion}`);
     const before = Date.now();
-    // Like on any computer, a working bot holds the update back until the owner says to go ahead (`force`, the
-    // bot's session resumes).
+    // Like on any computer, a turn the restart would cut off holds the update back until the owner says to go ahead
+    // (`force`, the bot's session resumes); a turn whose agent works on through the restart doesn't.
     const asked = await ch.call("installHostUpdate", {}).then(() => "scheduled", (e: Error) => e.message);
     if (asked !== "scheduled") {
-      check(asked.includes("A bot is working"), `held back while a bot works: ${asked}`);
+      check(asked.includes("is working and an update would interrupt it"), `held back while a bot works: ${asked}`);
       check((await ch.call("installHostUpdate", { force: true })).scheduled === true, "the update is scheduled anyway");
     }
     await waitFor("host on the latest release", async () => {

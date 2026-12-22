@@ -234,7 +234,7 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
              "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             "tools/security-scan.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
+             "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path
@@ -829,6 +829,8 @@ with tempfile.TemporaryDirectory() as scratch:
         assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
     finally:
         gate.subprocess.run, gate.STOP = saved_run, None
+# A last check that hangs until STOP still leaves time to print the verdict inside the shell call's 5 minutes.
+assert gate.BUDGET + gate.LOG_ROOM <= 300 - 15, (gate.BUDGET, gate.LOG_ROOM)
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

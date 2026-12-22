@@ -392,6 +392,9 @@ nothing tracks that work. The branch `feat/turn-background-held` is **deleted** 
 
 ## Capsule
 
+A click or tap on a capsule, and on the thread named in the conversation it opens, opens over or beside where the user is:
+on the desktop as tabs of the panel ([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)).
+
 Inside the conversation, the transcript follows the host's entry sequence (`seq`). Each message shows its
 time and sender, including a thread's source where available. The last message of each settled exchange anchors
 the local sides' **Conclusion** cards. Each names its destination and shows the level at settlement.
@@ -424,7 +427,9 @@ medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the 
 `views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
 can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
-host relays use this same entry point. A typed user message always breaks the run.
+host relays use this same entry point, and so do the answers to what it asked: another thread's, another bot's (here
+or on another computer) and its own chat's. An answer's capsule opens at the question it answers. A typed user message
+always breaks the run.
 
 | Exchange | Local result |
 | --- | --- |
@@ -435,31 +440,48 @@ host relays use this same entry point. A typed user message always breaks the ru
 A card's `delivery` indicates routing (`home` or `history`), never a read receipt. Older cards lack this field.
 
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
-  after it starts the next one.
+  after it starts the next one. Only the terminal lists a thread's steps as rows (`tui/app/thread_items.rs`), so there a
+  step between a question and its answer makes them two capsules.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
-  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron. A thread that
+  isn't a side itself (its task came from the conversation) shows its own bot's mark for what it asked there.
 - **Lead word**: **Handed out** (the bot gave a thread a task), **N messages with**, **Asked by** / **Asked** (a
   thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
   working (the thinking orb, no word; the terminal writes **Working**),
-  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
-  stands as its task does: a message that failed on the way doesn't make it failed.
+  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question to its bot's chat, while the
+  answer isn't in the same capsule). Work that was handed out stands as its task does: a message that failed on the way
+  doesn't make it failed.
 - **Level, always drawn** (decided): a symbol and a word in `secondary`: Allow `lock.open`, Auto
   `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
 - **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
   whose words they are and their level ("From Lead on laptop, at Ask").
-- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ in the terminal.
-  Conversations stay out of the bot lists.
+- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, `↵` or a click in the
+  terminal (on a thread's page only `↵`, on the capsule `tab` picked). Conversations stay out of the bot lists.
 - **In the conversation**: a larger capsule in the header (both sides, the name, the level), and under the message box
   "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
 `queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
-(`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, text,
-level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
+(`team::conversation::{Link, link, mark}`). In a thread, a `user` entry the host wrote (`from: "host"`) with that object
+is a row too: what its bot told it (`work::exchange::incoming`), and an answer to what it asked
+(`team::conversation::link_answer`), whose `status` is its request's and whose `conversationAnchor` is the question's
+message. `text` stays what the thread's agent reads. A conclusion is a notice with `data.conclusion`: `{conversation,
+from, text, level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
+
+### Known limits
+
+- **Two capsules name no message to open at**, so they open the conversation without going to one: work the chat handed
+  out (**Handed out**, `dispatch::show_handed_out`) and a question to the bot's own chat (**Asked**, and **Asked by** in
+  the chat, `ask_chat::add_rows`). The answer's row names the question, so a capsule that holds both opens there. The
+  terminal goes to a message only when it is already loaded (`open_exchange`); the others load older pages to find it.
+- **Deleting the bot that asked, while the other bot still works on it, leaves the capsule in the other bot's chat
+  working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
+  message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
+  its requests first (`conversation::forget_bot`), so that capsule reads **Failed**.
 
 ## Analytics
 
@@ -469,7 +491,8 @@ Feature use only, never content; the fields are in [analytics events](../referen
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops
 them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`, `conversation_opened`, `chat_asked` and
 `chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn of a bot's chat started held) and
-`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home).
+`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home). `answer_unlinked` must stay rare: a
+thread shows an answer's words as a quote only when the conversation they were given in is gone.
 
 ## Compatibility
 

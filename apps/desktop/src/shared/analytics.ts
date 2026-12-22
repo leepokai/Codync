@@ -38,6 +38,8 @@ export type Screen =
   | 'workflowEditor'
 
 /** Outbound links, by what they lead to. */
+/** Which settled approval line: one request's own, or the folded line of several that ended alike. */
+export type ApprovalRow = 'single' | 'grouped'
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
 
 /** What was done in the full-size picture viewer. */
@@ -58,6 +60,10 @@ export type ConnectStep = 'setup' | 'install' | 'sign_in'
 export type ConnectFailure = 'install' | 'sign_in' | 'verify' | 'other'
 
 export type SignInProvider = 'apple' | 'google' | 'github'
+/** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
+export type SecretKind = 'session' | 'device_key'
+/** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
+export type SecretNotKept = 'no_encryption' | 'unreadable'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
@@ -99,6 +105,9 @@ export type AnalyticsEvent =
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
+  /** ⌘V attached files to a message box (`files`: how many); `text` only on a paste with text too, whether it reached the
+   * field (`lost` is the dropped-text bug, always 0 since its fix), never the text. */
+  | { event: 'composer_files_pasted'; from: 'field'; files: number; outcome: 'attached' | 'failed'; error?: 'unreadable' | 'too_large'; text?: 'kept' | 'lost' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
@@ -107,6 +116,8 @@ export type AnalyticsEvent =
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
+  /** A secret wasn't kept at rest, once per run, kind and reason: the app signs in again after a restart. */
+  | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
   /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of
@@ -140,7 +151,7 @@ export type AnalyticsEvent =
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
-  /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
+  /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */
   | { event: 'plan_notice_opened'; panel: boolean }
   | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
@@ -196,6 +207,8 @@ export type AnalyticsEvent =
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
   | { event: 'markdown_marker_shown' }
+  /** A settled approval line's outcome ran past the line (`row`: one request's or a folded run's), once per app session. */
+  | { event: 'approval_outcome_overflow'; row: ApprovalRow }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

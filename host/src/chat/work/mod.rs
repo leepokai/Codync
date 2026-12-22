@@ -761,9 +761,9 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
 
 /// Thread `cfg`'s task still works, but nothing of it runs or waits any more (`why`): the host asks it for its report
 /// once ([`phase::Phase::Settling`]); its task fails if none comes by [`phase::SETTLE_DEADLINE_MS`]. Once only: a
-/// thread asked already isn't asked again.
-pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return };
+/// thread asked already isn't asked again. Whether it was asked now.
+pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
         let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };
@@ -774,9 +774,16 @@ pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
         Ok(true)
     });
     match asked {
-        Ok(true) => settled_event(hub, cfg, why, "asked"),
-        Ok(false) => {}
-        Err(error) => host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id),
+        Ok(asked) => {
+            if asked {
+                settled_event(hub, cfg, why, "asked");
+            }
+            asked
+        }
+        Err(error) => {
+            host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
+            false
+        }
     }
 }
 
@@ -1052,7 +1059,13 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         properties["planOpen"] = true.into();
     }
     if task.reply_to == tasks::ReplyTo::Thread {
-        properties["directReply"] = if task.report.is_some() { "unexpected_report" } else { "thread" }.into();
+        // A direct follow-up reopens its task (`restarted`): one tried again from its brief reports to its chat.
+        properties["directReply"] = match (task.restarted, task.report.is_some()) {
+            (false, _) => "tried_again",
+            (true, true) => "unexpected_report",
+            (true, false) => "thread",
+        }
+        .into();
     }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
@@ -1772,6 +1785,9 @@ mod tests {
         let earlier = saved[0].report.as_ref().expect("still pending");
         assert_eq!(earlier.outcome, Ok("original".into()));
         assert!(earlier.level.is_none());
+        // Tried again from its brief, it is no follow-up: ending in its thread is counted apart.
+        let again = Task { restarted: false, ..ended };
+        assert_eq!(finished_properties(&again, None)["directReply"], "tried_again");
     }
 
     #[test]

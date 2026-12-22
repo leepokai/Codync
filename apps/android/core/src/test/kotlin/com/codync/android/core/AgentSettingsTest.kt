@@ -41,10 +41,27 @@ class AgentSettingsTest {
         assertEquals("a saved model the list lacks comes before the first provider", listOf(null, "gone", "auto", "or/gpt", "or/glm", "gpt"), choices.map { it.id })
         assertEquals(listOf("Default · GLM-5", "gone", "Auto", "GPT-5.4", "GLM-5", "GPT-5.4"), choices.map { it.name })
         assertEquals("GPT-5.4 · OpenAI", choices.last().label)
-        assertEquals("the closed chip keeps the id of a model with no provider", listOf("GPT-5.4 · OpenAI", "GLM-5", "auto", "gone"),
+        assertEquals("the closed chip names the model as the desktop's does; an unlisted one by its id", listOf("GPT-5.4 · OpenAI", "GLM-5", "Auto", "gone"),
             listOf("gpt", "or/glm", "auto", "gone").map(catalog::chipName))
         assertEquals(mapOf<String?, String>("or/gpt" to "OpenRouter", "gpt" to "OpenAI"), choices.headings())
         assertEquals(listOf("or/gpt", "or/glm"), choices.filter { it.matches("openrouter") }.map { it.id })
+    }
+
+    @Test fun `the model chip names the model and the effort it runs at, as the desktop's chip`() {
+        val catalog = WireJson.decodeFromString<AgentModels>("""{"models":[
+            {"id":"deep","name":"Deep Model","options":[{"id":"effort","name":"Effort","default":"medium",
+              "values":[{"id":"low","name":"Low"},{"id":"medium","name":"Medium"},{"id":"high","name":"High"}]}]},
+            {"id":"plain","name":"Plain Model"}]}""")
+        assertEquals("the saved level", "Deep Model · High", catalog.chipText(ThreadSetup.Model("deep", mapOf("effort" to "high")), "Default"))
+        assertEquals("no override: the agent's own level", "Deep Model · Medium", catalog.chipText(ThreadSetup.Model("deep"), "Default"))
+        assertEquals("a level the model no longer lists", "Deep Model · Medium", catalog.chipText(ThreadSetup.Model("deep", mapOf("effort" to "xhigh")), "Default"))
+        assertEquals("a model without effort", "Plain Model", catalog.chipText(ThreadSetup.Model("plain"), "Default"))
+        assertNull("the agent's default with no settings shown", catalog.chipText(ThreadSetup.Model(), "Default"))
+        assertEquals("before the list comes, the id", "deep", (null as AgentModels?).chipText(ThreadSetup.Model("deep", mapOf("effort" to "high")), "Default"))
+        val withDefaults = catalog.copy(models = listOf(catalog.models[0].copy(id = "def", name = "Default (recommended)")) + catalog.models,
+            defaultModelOptions = true)
+        assertEquals("the agent's default shows its effort when the agent gives it settings", "Default · Low",
+            withDefaults.chipText(ThreadSetup.Model(null, mapOf("effort" to "low")), "Default"))
     }
 
     @Test fun `agent default folds into one choice while an unknown saved model survives`() {

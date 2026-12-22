@@ -22,10 +22,10 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
 
-/** A conversation in a chat or a thread that is one of its sides (iOS `ConversationCapsuleRow`): who it is with, the level
- *  held there and how it stands, never what was said. A tap opens it. What it settled on goes under it. [entries] is a run
- *  of notices that lead to one conversation, oldest first. */
-@Composable internal fun ConversationCapsuleRow(botId: String, entries: List<Entry>, state: AppState, store: AppStore) {
+/** A conversation in a chat or a thread of the bot [owner] (iOS `ConversationCapsuleRow`): who it is with, the level held
+ *  there and how it stands, never what was said. A tap opens it. What it settled on goes under it. [entries] is a run of
+ *  messages that lead to one conversation, oldest first. */
+@Composable internal fun ConversationCapsuleRow(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
     val id = entries.lastOrNull()?.conversationId
     val conversation = state.bots.firstOrNull { it.id == id }
     val capsule = conversationCapsule(entries, conversation)
@@ -43,7 +43,7 @@ import com.codync.android.design.*
         }.clearAndSetSemantics { contentDescription = label }.clip(CircleShape).background(Palette.field).padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-            ConversationSide(conversation?.members?.firstOrNull { it != botId }, conversation, state)
+            ConversationSide(conversation?.otherSide(entries, owner), conversation, state)
             Text(lead, style = Type.footnote, color = quiet, maxLines = 1)
             // The name gives way to what follows it, never the other way round.
             val who = buildAnnotatedString {

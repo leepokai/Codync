@@ -139,6 +139,7 @@ impl Actor {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
             }
             Cmd::TaskOver => {}
+            Cmd::CardsTakenBack { ids } => self.cards_taken_back(&ids).await,
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::ShowAction { kind, title, detail, action, reply } => {
                 reply.answer(|| self.show_action(kind, &title, &detail, &action));
@@ -2501,8 +2502,12 @@ mod late_tests {
         }
 
         fn messages(fixture: &TurboFixture) -> Vec<String> {
-            let sent =
-                fixture.actor.hub.store.search_messages(&fixture.actor.cfg.id, &[], None, 10).expect("read the chat");
+            let sent = fixture
+                .actor
+                .hub
+                .store
+                .search_messages(&[&fixture.actor.cfg.id], &[], None, 10)
+                .expect("read the chat");
             sent.iter().map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).collect()
         }
 

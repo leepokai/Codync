@@ -6,14 +6,15 @@ export const PAGE = 40
 const SEPARATOR = 'sep-'
 
 /**
- * Where the row `id` is in `list`, or -1. A time separator (`sep-<row>`, before that row) that an older page took away,
- * by bringing what was sent less than an hour before it, stands for its row.
+ * Where the row `id` is in `list`, or -1. An older page may have changed what leads there: a time separator
+ * (`sep-<row>`, before that row), gone once something was sent less than an hour before it, stands for its row, and a
+ * row that joined earlier ones in one line (a capsule, approvals, a routine's runs) for the line that holds it now.
  */
 export function rowIndex(list: ChatItem[], id: string) {
   const found = list.findIndex((i) => i.id === id)
-  if (found >= 0 || !id.startsWith(SEPARATOR)) return found
-  const row = id.slice(SEPARATOR.length)
-  return list.findIndex((i) => i.id === row)
+  if (found >= 0) return found
+  const row = id.startsWith(SEPARATOR) ? id.slice(SEPARATOR.length) : id
+  return list.findIndex((i) => i.id === row || ('entries' in i && i.entries.some((e) => e.id === row)))
 }
 
 /** Where the shown rows start: at the row `first`, or with the newest `PAGE` rows. */

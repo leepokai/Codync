@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("cleanup", ROOT / "tools/cleanup-dev-leftovers.py")
@@ -291,11 +292,11 @@ with tempfile.TemporaryDirectory() as scratch:
     own_spec = importlib.util.spec_from_file_location("own", own / "tools/cleanup-dev-leftovers.py")
     own_mod = importlib.util.module_from_spec(own_spec)
     own_spec.loader.exec_module(own_mod)
-    # Nothing of this computer's is looked at or touched: only the worktrees the last step asks git for.
-    own_mod.HOST_HOMES, own_mod.processes = (), list
-    own_mod.clean_processes = own_mod.prune_sandboxes = own_mod.clean_simulators = lambda *_: None
-    own_mod.running_avds, own_mod.avd_names = set, list
-    assert own_mod.after_merge_step(own, own_mod.main_checkout()) == "removed" and not own.exists()
+    # Nothing of this computer's is looked at or touched, its phones least of all: only the worktrees the last step asks
+    # git for. `patch` refuses a name the script no longer has, which would leave the real thing in place.
+    nothing = {"HOST_HOMES": (), "PHONES": (), "processes": list, "clean_processes": mock.DEFAULT, "prune_sandboxes": mock.DEFAULT}
+    with mock.patch.multiple(own_mod, **nothing):
+        assert own_mod.after_merge_step(own, own_mod.main_checkout()) == "removed" and not own.exists()
 
 if sys.platform != "darwin":
     print("cleanup-dev-leftovers: decision checks pass (process listing and the scratch repo are macOS only)")

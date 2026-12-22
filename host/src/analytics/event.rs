@@ -14,6 +14,8 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
+    /// ⌘V attached files to a desktop message box (`reported::Reported`).
+    ComposerFilesPasted,
     HostStarted,
     /// The desktop app's full Quit: carried out (stopping the host), canceled at its prompt, or its host wouldn't stop.
     AppQuit,
@@ -251,8 +253,9 @@ pub enum Event {
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
     AgentServerStarted,
-    /// A Turbo-mode Antigravity launch started, failed, or was refused before prompt dispatch
-    /// (`outcome`: `started`/`failed`/`refused`; `error` or `reason`, never content or paths).
+    /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
+    /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
+    /// never content or paths).
     TurboLaunch,
     /// Once, on the first start of a host without Codync's former Antigravity Bypass permissions
     /// (`agent::bypass_to_turbo`): how many saved bots (and their threads' setting) went on as Turbo (`turbo`) and how
@@ -294,6 +297,9 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
+    /// (`agent`, `reason`: `no_call`, `ambiguous`).
+    ApprovalUnmatched,
     DecisionAsked,
     DecisionAnswered,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
@@ -798,6 +804,7 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
+            Self::ComposerFilesPasted => "composer_files_pasted",
             Self::HostStarted => "host_started",
             Self::AppQuit => "app_quit",
             Self::HostLoginStartFailed => "host_login_start_failed",
@@ -936,6 +943,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionExpired => "decision_expired",

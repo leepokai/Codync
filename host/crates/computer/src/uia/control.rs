@@ -1,7 +1,7 @@
 //! Reads the focused control over UI Automation and writes into that same one. Windows has one focus, in the front
 //! window, so that's the only app it can read.
 
-use super::page::{self, Place};
+use super::page::{self, Kind};
 use crate::FocusedField;
 use anyhow::{Context, Result, anyhow, bail};
 use std::time::Duration;
@@ -13,8 +13,8 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
-    IUIAutomationValuePattern, UIA_DocumentControlTypeId, UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID,
-    UIA_ValuePatternId,
+    IUIAutomationValuePattern, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_ValuePatternId,
 };
 use windows::core::{BSTR, Interface, Owned, PWSTR};
 
@@ -141,21 +141,24 @@ fn read() -> Result<(FocusedField, IUIAutomationElement)> {
     // SAFETY: as above.
     let is_desktop = |element: &IUIAutomationElement| unsafe { ui.CompareElements(element, &desktop) };
     let mut element = focused.clone();
-    for depth in 0..MAX_DEPTH {
+    for _ in 0..MAX_DEPTH {
         if is_desktop(&element)?.as_bool() {
             return Ok((field, focused));
         }
         // SAFETY: as above.
         let parent = unsafe { walker.GetParentElement(&element) }?;
-        let place = match depth {
-            0 => Place::Field,
-            _ if is_desktop(&parent)?.as_bool() => Place::Window,
-            _ => Place::Between,
-        };
         // SAFETY: as above.
         let (kind, framework) = unsafe { (element.CurrentControlType()?, element.CurrentFrameworkId()?.to_string()) };
-        let document = kind == UIA_DocumentControlTypeId;
-        field.pages.extend(page::address(&framework, document, place, || value(&element))?);
+        let kind = if kind == UIA_DocumentControlTypeId {
+            Kind::Document
+        } else if [UIA_EditControlTypeId, UIA_ComboBoxControlTypeId].contains(&kind) {
+            Kind::Field
+        } else if is_desktop(&parent)?.as_bool() {
+            Kind::Window
+        } else {
+            Kind::Other
+        };
+        field.pages.extend(page::address(&framework, kind, || value(&element))?);
         element = parent;
     }
     bail!("the focused field is nested too deep to check")

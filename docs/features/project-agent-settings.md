@@ -5,7 +5,7 @@ agent reads its native config from the folder it starts in, so since bots moved 
 default project keeps for agents: `.mcp.json`, `CLAUDE.md`, `.claude/settings.json`, skills, `AGENTS.md`,
 `.codex/config.toml`. People keep this config native so the same setup works through Codync and over SSH with the
 CLI, so Codync brings the project's own files into the chat, **live** (links, read when the session starts, or files
-made again at every agent start), never as copies that drift. Host code: `host/src/agent/project_settings/`; the agent facts (which files each agent reads,
+made again before each session opens), never as copies that drift. Host code: `host/src/agent/project_settings/`; the agent facts (which files each agent reads,
 `.mcp.json`'s format) in `host/crates/agent/src/project_config.rs` and `project_mcp.rs`.
 
 The chat stays in the bot's folder and threads keep working in the project; this changes only what the chat's agent
@@ -29,12 +29,12 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
 
 - **Links** are symlinks. On Windows, where a symlink needs Developer Mode or the right to make one, a refused symlink
   (error 1314) becomes a junction for a folder (as live, and needing no right) and a copy for a file (written whole, or
-  not at all); each sync (before every agent start) remakes a copy that fell behind its project file, so the next
+  not at all); each sync (before each session opens) remakes a copy that fell behind its project file, so the next
   session still reads the project's file as it is. Never a hard link: an in-place edit of the project's file would
   change it too, and once that file was saved anew the bot's would match neither, reading as the user's. A copy is
   recorded as one, with the SHA-256 of what Codync put there: a copy the user edited in the bot's folder is theirs
   from then on, like a link they pointed elsewhere. A link that can't be made at all is left out, counted
-  (`project_settings_link_failed`, once per bot and reason a host run: every agent start tries again) and recorded,
+  (`project_settings_link_failed`, once per bot and reason a host run: every sync tries again) and recorded,
   and settings show it as *Couldn't link it*. Codync records the links it made, each with its target, in
   `<data>/bots/<id>/project-links.json` and only ever removes those, while they still point where it made them: one
   the user pointed elsewhere is theirs from then on. A link the user made at the place, even to the same project
@@ -55,8 +55,8 @@ the ones that are its own (a Claude Code bot that falls back to Codex finds Code
   `http` / `sse`) go to the session as they are, their `${VAR}`s filled in from the host's environment. Only for a
   Claude Code session: `.mcp.json` is Claude Code's file, so a bot whose agent isn't Claude Code doesn't list it in
   settings, isn't offered it, and its instructions don't mention its servers.
-- **When it is read**: links are made again before the bot's agent starts, so a skill added to the project later
-  appears at the next start; a linked file's edits apply at once, to the next session that reads it. A change of the
+- **When it is read**: links are made again before the chat opens a session (a new conversation, or one resumed when
+  the agent starts), so a skill added to the project later appears then; a linked file's edits apply at once, to the next session that reads it. A change of the
   answer, or of the default project, starts the agent again before its next turn (it resumes its session).
 - **The bot's instructions** say the chat uses its default project's settings, that their paths are relative to the
   project, and that a file of the bot's own of the same name comes first (`chat::context`).
@@ -71,10 +71,10 @@ command hooks isn't linked: Codync writes the project's file into the bot's fold
 (`codync_agent::project_hooks`): `CLAUDE_PROJECT_DIR` is the project, and a hook that starts in the bot's folder starts
 in the project. Nothing runs that didn't before: the same hooks, once the user allowed the project's settings.
 
-- The file is made again at each sync (before every agent start) when the project's changed, and a link takes its place
-  when the hooks go. An edit of the project's hooks therefore reaches the next agent start, not the running session. It
-  is recorded with the SHA-256 of what Codync wrote, readable by the user only (settings can hold secrets), and settings
-  show it as *Linked*.
+- The file is made again at each sync (before each session opens) when the project's changed, and a link takes its place
+  when the hooks go. An edit of the project's hooks therefore reaches the next conversation or agent start, not the
+  session under way. It is recorded with the SHA-256 of what Codync wrote, readable by the user only (settings can hold
+  secrets), and settings show it as *Linked*.
 - **An edit in the bot's folder stays there**: an *Always allow* writes its rule into `.claude/settings.local.json`,
   which is then the bot's own file when the project's has hooks (through a link it lands in the project's). Codync no
   longer copies the project's other settings over it, but keeps its hooks in step with the project's, and takes them
@@ -120,7 +120,7 @@ Codex; the path is the real one, without Windows' `\\?\` prefix. Codync follows 
 or its threads'), when the project is trusted in Codex, it adds the bot's folder as trusted too, and takes that entry
 out again when the link goes (only an entry it added). When the project isn't trusted, the file is still linked but
 settings show *Codex doesn't trust this project yet*, with how to fix it: open the project once with `codex` and trust
-it. The project is checked first, at every sync (before the agent starts, and when the answer or the default
+it. The project is checked first, at every sync (before a session opens, and when the answer or the default
 project changes): once the project isn't trusted (the user took it back, or the default project is another one),
 the entry Codync added for the bot's folder is taken out, so a project nobody trusted never reads through the bot's
 folder; an entry the user made for the folder is never touched. The config is each Codex login's the bot runs (its

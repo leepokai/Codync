@@ -1,7 +1,7 @@
 //! Each bot's `projectSettings` as its snapshot carries it. Building it scans the project and reads config files, and
 //! a snapshot is built under `Hub::emit_lock` (every event of every bot waits on it), so snapshots read it from here
 //! and never touch the disk: [`refresh`] builds it on a blocking thread whenever what it shows may have changed
-//! (`sync`: an answer, an agent start, the migration; `offer`: every create or update of a bot). A snapshot of a bot
+//! (`sync`: an answer, a session opening, the migration; `offer`: every create or update of a bot). A snapshot of a bot
 //! whose config changed since (or never seen) shows the last value it had, or null, and a blocking refresh then
 //! sends the bot again.
 
@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 pub struct Cache {
     bots: Mutex<HashMap<String, Cached>>,
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    /// The bots whose links failed for a reason this host run, reported once: every agent start syncs again.
+    /// The bots whose links failed for a reason this host run, reported once: every session that opens syncs again.
     reported: Mutex<HashSet<(String, LinkFailure)>>,
     /// The bots' hooks that failed this host run, by event and reason, reported once: a hook runs at every tool call.
     hooks: Mutex<HashSet<(String, String, HookReason)>>,

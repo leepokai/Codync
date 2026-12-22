@@ -47,8 +47,7 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use axum::routing::{get, post};
-    use std::future::ready;
-    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     async fn serve(startup: &Startup) -> String {
@@ -90,19 +89,13 @@ mod tests {
         let given_up = call().timeout(Duration::from_millis(200)).send().await.expect_err("no answer in time");
         assert!(given_up.is_timeout(), "{given_up}");
         // The host learns of it when the connection closes.
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while Arc::strong_count(&startup.0) > held {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("the call is dropped with its connection");
+        let dropped = async || Arc::strong_count(&startup.0) <= held;
+        common::eventually("the call is dropped with its connection", Duration::from_secs(10), dropped).await;
         let made = Arc::new(AtomicUsize::new(0));
-        let count = made.clone();
-        let send = post(move || ready(count.fetch_add(1, Relaxed).to_string()));
+        let send = post(move || async move { made.fetch_add(1, Ordering::Relaxed).to_string() });
         startup.ready(Router::new().route("/api/send", send));
-        assert_eq!(call().send().await.expect("an answer once ready").status(), StatusCode::OK);
-        assert_eq!(made.load(Relaxed), 1, "the call given up on was made too");
+        let made_before = call().send().await.expect("an answer once ready").text().await.expect("a body");
+        assert_eq!(made_before, "0", "the call given up on was made too");
     }
 
     #[tokio::test]

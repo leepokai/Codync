@@ -58,19 +58,17 @@ async fn a_call_made_while_the_next_host_starts_is_answered() {
     let mut host = Host::start().await;
     let hello =
         reqwest::Client::new().post(format!("{}/api/hello", host.base)).bearer_auth(&host.token).json(&json!({}));
-    let mut asked = None;
-    host.restart_on_same_port(|_| {
-        asked = Some(tokio::spawn(async move {
-            loop {
-                match hello.try_clone().expect("its body is in memory").send().await {
-                    Err(e) if e.is_connect() => tokio::time::sleep(Duration::from_millis(1)).await,
-                    answer => return answer,
-                }
+    // Gone before the call is made, so the next host is the one that answers it.
+    host.crash();
+    let call = async {
+        loop {
+            match hello.try_clone().expect("its body is in memory").send().await {
+                Err(e) if e.is_connect() => tokio::time::sleep(Duration::from_millis(1)).await,
+                answer => return answer.expect("an answer"),
             }
-        }));
-    })
-    .await;
-    let answer = asked.expect("asked between the hosts").await.expect("it doesn't panic").expect("an answer");
+        }
+    };
+    let (answer, ()) = tokio::join!(call, host.restart_on_same_port(|_| {}));
     assert_eq!(answer.status(), 200);
 }
 

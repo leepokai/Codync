@@ -26,6 +26,9 @@ internal val AppState.awaitsCloudUpdate: Boolean get() = mismatch is VersionMism
 /** The cloud is moving this computer to the host this app needs, and its update hasn't taken longer than it should. */
 internal val AppState.cloudUpdating: Boolean get() = awaitsCloudUpdate && !cloudUpdateStalled
 
+/** The cloud's update of this computer never landed: the card says so instead of spinning for good. */
+internal val AppState.cloudUpdateStuck: Boolean get() = awaitsCloudUpdate && cloudUpdateStalled
+
 private val AppState.updateWord get() = if (cloudUpdating) "Updating…" else "Needs update"
 
 /** An unreached cloud computer's line: a sleeping one wakes when messaged (not an error); a failed one is (iOS

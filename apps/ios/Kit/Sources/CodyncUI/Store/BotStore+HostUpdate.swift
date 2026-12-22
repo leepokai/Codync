@@ -87,14 +87,11 @@ extension BotStore {
         return hello?.canUpdate == true ? .available(last: hostUpdate) : .unavailable
     }
 
-    /// How long the cloud may take to move this computer to the host this app needs; it takes seconds when it works.
-    static let cloudUpdateWait: Duration = .seconds(10 * 60)
-
     /// Keeps `cloudUpdateStalled` in step with how long `awaitsCloudUpdate` has held (#802).
     func watchCloudUpdate() {
         let awaiting = Observations { [weak self] in self?.awaitsCloudUpdate ?? false }
         cloudUpdateWatch = Task { [weak self] in
-            await Self.stallAfter(Self.cloudUpdateWait, awaiting) { stalled in
+            await Self.stallAfter(.seconds(Self.hostUpdateWait), awaiting) { stalled in
                 guard let self, self.cloudUpdateStalled != stalled else { return }
                 Motion.animate { self.cloudUpdateStalled = stalled }
             }

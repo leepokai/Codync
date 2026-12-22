@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setPref } from './sandbox.ts'
+import { api, attach, openSteps, setPref } from './sandbox.ts'
 
 // A scripted agent that calls Codync's and outside MCP tools, and asks to approve one whose arguments hold a
 // token (host/tests/fixtures/mcp_tools_agent.py).
@@ -34,9 +34,7 @@ test('MCP tool calls read as sentences with their symbols, and their arguments o
     await page.screenshot({ path: test.info().outputPath('approval.png') })
 
     // The steps, read while it waits for the answer: every call in words, none by its raw name.
-    const pill = page.locator('.working').first()
-    await pill.locator('.working-toggle').click()
-    const steps = pill.locator('.working-steps')
+    const steps = await openSteps(page)
     await expect(steps).toContainText('Add task: Fix login redirect')
     await expect(steps).toContainText('Message thread: nope')
     await expect(steps).toContainText('Linear · Create issue')
@@ -81,9 +79,7 @@ for (const { backend, reads, others } of [
       await page.locator('.roster-row', { hasText: name }).click()
       await api(page, 'send', { botId, text: 'go' })
 
-      const pill = page.locator('.working').first()
-      await pill.locator('.working-toggle').click()
-      const steps = pill.locator('.working-steps')
+      const steps = await openSteps(page)
       await expect(steps).toContainText(`Add task: ${reads}`)
       await expect(steps.locator('[data-symbol="checklist"]')).toHaveCount(1)
       for (const title of others) await expect(steps).toContainText(title)

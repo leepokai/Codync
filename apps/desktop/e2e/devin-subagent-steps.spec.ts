@@ -1,7 +1,7 @@
 import { test, expect, type Locator } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, typeMessage, withPrefs } from './sandbox.ts'
+import { api, attach, openSteps, typeMessage, withPrefs } from './sandbox.ts'
 
 // A scripted agent that shows its subagents' calls as Devin does: no call ever says it ended, only its subagent does.
 // Its turn then waits on an approval card (host/tests/fixtures/devin_subagent_agent.py).
@@ -30,8 +30,8 @@ test('a Devin subagent’s steps end with it, while the turn goes on', async () 
     // The turn waits on its card: only what really still runs spins.
     const card = page.locator('.permission-card')
     await expect(card).toContainText('cargo build')
-    await page.locator('.working .working-toggle').click()
-    await expect.poll(() => readSteps(page.locator('.working-steps'))).toEqual([
+    const steps = await openSteps(page)
+    await expect.poll(() => readSteps(steps)).toEqual([
       ['cargo build', 'running'],
       ['Run subagent', 'done'],
       ['Read notes.txt', 'done'],

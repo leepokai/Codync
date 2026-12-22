@@ -543,6 +543,13 @@ export async function typeMessage(page: Page, text: string) {
   await box.press('Enter')
 }
 
+/** The running turn's steps in the open chat, its working line unfolded (with thinking details on). */
+export async function openSteps(page: Page): Promise<Locator> {
+  const line = page.locator('.working').first()
+  await line.locator('.working-toggle').click()
+  return line.locator('.working-steps')
+}
+
 /** Opens Settings from the rail, on its General page. */
 export async function openGeneralSettings(page: Page) {
   await openPage(page, 'Settings')

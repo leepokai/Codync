@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setPref } from './sandbox.ts'
+import { api, attach, openSteps, setPref } from './sandbox.ts'
 
 // A scripted agent that sends `tool_call` twice for one running call, as WorkBuddy does: first titled `Bash`, then
 // `printf beta`. It then uses the same id for a second call (host/tests/fixtures/repeated_tool_call_agent.py).
@@ -21,9 +21,7 @@ test('a tool call the agent sends twice is one step that completes', async () =>
     // `HOLD-TURN` keeps the turn going a few seconds after its calls, so the steps can be read.
     await api(page, 'send', { botId, text: 'HOLD-TURN' })
 
-    const pill = page.locator('.working').first()
-    await pill.locator('.working-toggle').click()
-    const steps = pill.locator('.working-steps')
+    const steps = await openSteps(page)
     await expect(steps.getByText('printf gamma', { exact: true })).toHaveCount(1)
     await expect(steps.getByText('printf beta', { exact: true })).toHaveCount(1)
     // The call's first title is gone with its card, and every step is ticked, none still working.

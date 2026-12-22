@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { api, attach, setPref } from './sandbox.ts'
+import { api, attach, openSteps, setPref } from './sandbox.ts'
 
 // A scripted agent that runs a foreground and a background subagent as Claude's adapter does
 // (host/tests/fixtures/subagent_agent.py).
@@ -21,9 +21,7 @@ test('a subagent’s steps sit under its launch, which says what it cost', async
     await api(page, 'send', { botId, text: 'go' })
 
     // While it works: the unfolded steps nest each subagent's calls under its launch, in order.
-    const pill = page.locator('.working').first()
-    await pill.locator('.working-toggle').click()
-    const live = pill.locator('.working-steps')
+    const live = await openSteps(page)
     await expect(live).toContainText('general-purpose · 42.3k tokens · 6 s')
     await expect(live).toContainText('Explore · in background')
     await expect(live.locator('.step-nested')).toHaveText(['ls -la', 'pwd'])
@@ -35,7 +33,7 @@ test('a subagent’s steps sit under its launch, which says what it cost', async
     // Once it replied, the steps leave with the working line, and the message has Copy beside its other actions.
     const answer = page.locator('.message.agent', { hasText: 'Both subagents are done.' }).last()
     await expect(answer).toBeVisible({ timeout: 20_000 })
-    await expect(pill).toHaveCount(0)
+    await expect(page.locator('.working')).toHaveCount(0)
     await answer.hover()
     await expect(answer.getByRole('button', { name: 'More message actions' })).toHaveCount(0)
     await expect(answer.getByRole('button', { name: 'Copy', exact: true })).toBeVisible()

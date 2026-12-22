@@ -4,6 +4,7 @@
 //! in updates of its own id, which no tool call has.
 
 use super::{Subagent, SubagentEnd};
+use crate::acp::text;
 use serde_json::Value;
 
 /// The id of the subagent that made this call.
@@ -28,8 +29,4 @@ pub(super) fn subagent(u: &Value) -> Option<Subagent> {
         background: started["isBackground"].as_bool(),
         ..Subagent::default()
     })
-}
-
-fn text(v: &Value) -> Option<String> {
-    v.as_str().map(str::to_owned)
 }

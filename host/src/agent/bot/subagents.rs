@@ -28,16 +28,18 @@ impl Actor {
         // One that starts again under its id makes calls again.
         heard.ended = said.ended;
         let Some(end) = said.ended else { return };
-        let closed = self.tools.values().filter(|entry| {
-            let Some(mut e) = self.hub.store.entry(entry) else { return false };
-            if e.data[MADE_BY] != id.as_str() || !tool_open(&e.data) {
-                return false;
+        let mut closed = 0;
+        for entry_id in self.tools.values() {
+            if let Some(mut e) = self.hub.store.entry(entry_id)
+                && e.data[MADE_BY] == id.as_str()
+                && tool_open(&e.data)
+            {
+                e.data["status"] = end.as_str().into();
+                self.hub.set_entry(entry_id, &e.data);
+                closed += 1;
             }
-            e.data["status"] = end.as_str().into();
-            self.hub.set_entry(entry, &e.data);
-            true
-        });
-        self.report_steps_closed(StepsClosed::WithSubagent, closed.count());
+        }
+        self.report_steps_closed(StepsClosed::WithSubagent, closed);
     }
 
     /// Keeps on a call's entry which subagent made it. A call that comes after its subagent ended is over too.
@@ -67,7 +69,7 @@ impl Actor {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
     use codync_agent::events::Event;

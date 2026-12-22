@@ -1080,6 +1080,11 @@ credited to its bot and made in the thread's session, for the bot's own tasks, a
   recorded as the bot's.
 - The thread's session knows what it wrote itself; the chat's hears of the change with its next message.
 
+Its `search_history` reads its bot's chat and the thread's own messages as one history, newest first (`own_chats` in
+`chat/memory/tools.rs`), so a thread whose session began again, or was compacted, can look up what it was told and what
+it reported. Another thread's messages stay out: asked to read back from one, it answers `no message <id> in your chat`
+(`memory_tool` `reason: unknown_message`; before 2.65.0 it answered that for the thread's own messages too).
+
 ## Where a thread works
 
 A bot lives in its **own folder** (`cwd`, always `agent::workspace::path`: `~/.codync/bots/<id>/workspace`): its chat,

@@ -30,6 +30,15 @@ async function exposeApp(page: Page) {
   })
 }
 
+/** [`exposeApp`], once the app has reached this computer's host: a window that just loaded hasn't yet. */
+async function exposeConnectedApp(page: Page) {
+  await exposeApp(page)
+  await page.waitForFunction(() => {
+    const local = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as { hello: Hello | null } | null | undefined
+    return Boolean(local?.hello)
+  }, undefined, { timeout: 60_000 })
+}
+
 /** The bots (and groups) this computer's host has, once the app has caught up with the host's events. */
 export async function localBots(page: Page) {
   await exposeApp(page)
@@ -73,7 +82,7 @@ async function botChangeAfter(rev: number) {
 /** Until the window loads again, shows this computer as one whose agents have no default login and that started no thread
  * without a bot yet: a developer's own CLIs are signed in, so no sandbox is such a computer by itself. */
 export async function withoutDefaultLogins(page: Page) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate(() => {
     type Host = { hello: { backends: { defaultLogin?: boolean }[] } | null; lastPlainThread(): Promise<null>; changed(): void }
     const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined
@@ -86,7 +95,7 @@ export async function withoutDefaultLogins(page: Page) {
 
 /** Until the window loads again, shows the agent `id` as the host lists it with `fields`: no test takes this computer's Node.js away. */
 export async function showAgentAs(page: Page, id: string, fields: Partial<Backend>) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate(([id, fields]) => {
     type Host = { hello: { backends: Backend[] } | null; changed(): void }
     const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined
@@ -111,7 +120,7 @@ export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */
 export async function standIn(page: Page, on: boolean) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate(([on, other]) => {
     const app = (window as unknown as { e2eApp(): App | undefined }).e2eApp()
     if (!app?.local) throw new Error('No app model with a local computer.')

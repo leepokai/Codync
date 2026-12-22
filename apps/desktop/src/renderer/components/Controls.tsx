@@ -3,6 +3,7 @@ import { Progress } from '@base-ui/react/progress'
 import { Collapsible } from '@base-ui/react/collapsible'
 import { Separator } from '@base-ui/react/separator'
 import { Action, TextInput } from './Primitives'
+import { ScrollPage } from './PageFrame'
 import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
@@ -226,9 +227,9 @@ export function ChoiceList<T extends string>({ label, selection, options, onChan
 /** A scrolling page of cards: the replacement for `Form` / grouped `List`. */
 export function CardForm({ children }: { children: ReactNode }) {
   return (
-    <div className="card-form scroll-edges">
+    <ScrollPage className="card-form">
       <div className="card-form-content">{children}</div>
-    </div>
+    </ScrollPage>
   )
 }
 

@@ -513,18 +513,17 @@ impl Actor {
                             self.routine_deadline = Some(Instant::now() + prepared.timeout);
                             let result = self.start_turn(prepared.lane, &[], &prepared.prompt, false, done_tx).await;
                             if let Err(error) = result {
-                                self.routine_deadline = None;
-                                self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
-                                self.active_workflow = None;
-                            } else if let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id) {
+                                self.start_error(error, done_tx).await;
+                            }
+                            // Still the step's turn, on the bot's own agent or the next in its list.
+                            if self.active_workflow.is_some()
+                                && let Err(error) = crate::workflows::agent_mark_started(&self.hub, &id)
+                            {
                                 tracing::warn!(error = format!("{error:#}"), "couldn't mark a workflow step started");
                             }
                         }
                         Ok(None) => self.active_workflow = None,
-                        Err(error) => {
-                            self.hub.workflows.finish(&self.hub, &id, None, Some(&format!("{error:#}")), false);
-                            self.active_workflow = None;
-                        }
+                        Err(error) => self.settle_step(None, Some(&format!("{error:#}")), false),
                     }
                     continue;
                 }
@@ -735,6 +734,7 @@ impl Actor {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
             self.failure_notice(e, &format!("Couldn't start the agent: {e:#}"), "start_failed");
         }
+        self.settle_step(None, Some(&format!("{e:#}")), false);
         let cant_hold = self.cfg.is_thread()
             && self.hub.ceilings.held(&self.cfg.id).is_from_message()
             && crate::agent::fallback::reason::of(e) == Some(crate::agent::fallback::Reason::ModeMissing);
@@ -2175,8 +2175,12 @@ mod late_tests {
         }
 
         fn messages(fixture: &TurboFixture) -> Vec<String> {
-            let sent =
-                fixture.actor.hub.store.search_messages(&fixture.actor.cfg.id, &[], None, 10).expect("read the chat");
+            let sent = fixture
+                .actor
+                .hub
+                .store
+                .search_messages(&[&fixture.actor.cfg.id], &[], None, 10)
+                .expect("read the chat");
             sent.iter().map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).collect()
         }
 

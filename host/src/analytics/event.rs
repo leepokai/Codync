@@ -190,6 +190,9 @@ pub enum Event {
     /// A stopped turn's agent didn't wind down within `CANCEL_GRACE`, so the host stopped its process (`agent::bot`).
     StopForced,
     TurnFinished,
+    /// A reply said something and then passed too ("Done. (pass)"), so the token was cut from it (`agent::bot::turn`);
+    /// it was shown until 2.65.0.
+    PartingPassCut,
     /// A turn moved on to the bot's next agent (`agent::fallback`).
     AgentFellBack,
     /// A turn failed where the chain couldn't move on for Codync's own lack (`cause`): nothing of the turn to send
@@ -352,6 +355,8 @@ pub enum Event {
     AnswerUnlinked,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
+    /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
+    ThreadMessageUnnamed,
     /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
     /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
@@ -706,6 +711,8 @@ pub enum Event {
     ThreadsHeadingMark,
     /// A desktop reply showed a `**` as it is: a bold that failed to pair up.
     MarkdownMarkerShown,
+    /// A desktop settled approval line's outcome ran past the line.
+    ApprovalOutcomeOverflow,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -892,6 +899,7 @@ impl Event {
             Self::TurnStopped => "turn_stopped",
             Self::StopForced => "stop_forced",
             Self::TurnFinished => "turn_finished",
+            Self::PartingPassCut => "parting_pass_cut",
             Self::AgentFellBack => "agent_fell_back",
             Self::FallbackMissed => "fallback_missed",
             Self::FallbackReasonMissing => "fallback_reason_missing",
@@ -958,6 +966,7 @@ impl Event {
             Self::ConclusionSubmitted => "conclusion_submitted",
             Self::AnswerUnlinked => "answer_unlinked",
             Self::ExchangeRecordFailed => "exchange_record_failed",
+            Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
@@ -1121,6 +1130,7 @@ impl Event {
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",
+            Self::ApprovalOutcomeOverflow => "approval_outcome_overflow",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

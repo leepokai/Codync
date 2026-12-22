@@ -132,11 +132,19 @@ fn build_trace(app: &App, b: &Bot, turn: i64, width: usize, full: bool) -> Vec<L
             let author = e.data["author"].as_str();
             if author.is_some() && author != speaker {
                 speaker = author;
-                let (name, color) = author.and_then(|a| app.bots.get(a)).map_or_else(
-                    || ("A deleted bot".to_owned(), "gray".to_owned()),
-                    |a| (a.name.clone(), a.color.clone()),
-                );
-                out.push(Line::from(Span::styled(format!(" {name}"), name_style(&color))));
+                // A thread isn't listed: its bot and its title, as a message it wrote here names them.
+                let from =
+                    map.values().find(|e| e.data["author"].as_str() == author && e.data["fromThread"].is_object());
+                let from = from.map(|e| &e.data["fromThread"]);
+                let owner = from.and_then(|from| from["botId"].as_str());
+                let listed = author.and_then(|a| app.bots.get(a)).or_else(|| app.bots.get(owner?));
+                let (name, color) =
+                    listed.map_or_else(|| (app.author_name(author), "gray"), |b| (b.name.clone(), &b.color));
+                let mut head = vec![Span::styled(format!(" {name}"), name_style(color))];
+                if let Some(title) = from.and_then(|from| from["title"].as_str()).filter(|title| !title.is_empty()) {
+                    head.push(Span::styled(format!(" · {}", truncate(title, text_rest(width))), theme().dim));
+                }
+                out.push(Line::from(head));
             }
         }
         push_nested(&mut out, app, e, depth, width, full);
@@ -354,5 +362,37 @@ fn push_plan(out: &mut Vec<Line<'static>>, e: &Entry, width: usize) {
             Span::styled(format!("{g} "), s),
             Span::styled(truncate(i["content"].as_str().unwrap_or_default(), width.saturating_sub(6)), t.secondary),
         ]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tui::app::Msg;
+    use crate::tui::net::Client;
+    use serde_json::json;
+
+    #[test]
+    fn a_threads_steps_carry_its_bots_name_and_its_title() {
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let mut app = App::new(Client::new("http://127.0.0.1:1", None), tx, String::new());
+        app.on_msg(Msg::Event(json!({"type":"bot","bot":{"id":"a","name":"Egan"}})));
+        app.on_msg(Msg::Event(json!({"type":"bot","bot":{"id":"c","name":"Talk","kind":"group","members":["a","t"]}})));
+        for (seq, kind, data) in [
+            (1, "tool", json!({"author": "t", "title": "Read auth.rs", "status": "completed"})),
+            (
+                2,
+                "agent",
+                json!({"author": "t", "text": "Done.", "final": true,
+                "fromThread": {"taskId": "t1", "title": "Fix login", "botId": "a"}}),
+            ),
+        ] {
+            let entry = json!({"id": format!("e{seq}"), "botId": "c", "seq": seq, "rev": seq, "turn": 1, "kind": kind,
+                "createdAt": seq, "updatedAt": seq, "data": data});
+            app.on_msg(Msg::Event(json!({"type": "entry", "rev": seq, "entry": entry})));
+        }
+        let lines = build_trace(&app, &app.bots["c"], 1, 80, false);
+        assert_eq!(lines[0].to_string(), " Egan · Fix login");
+        assert!(lines.iter().all(|line| !line.to_string().contains("deleted bot")));
     }
 }

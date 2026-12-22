@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '@shared/artifacts'
 import { DropdownMenu, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
+import { PageFrame } from '../../components/PageFrame'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
@@ -34,7 +35,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
   useEffect(() => store.artifacts.load(store.client, botId, artifactId), [store, store.client, botId, artifactId, newest])
   useScreenViewed('artifact', artifactId)
   return (
-    <div ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
+    <PageFrame ref={back} tabIndex={-1} className={cameBack ? 'artifact-layer' : 'artifact-layer fade-in'} onKeyDown={(e) => {
       // Escape leaves the artifact. A sheet, dialog or menu opened on top runs its own Escape first and
       // prevents this one (Base UI stops the key), and typing fields keep Escape for themselves.
       if (e.key !== 'Escape' || e.defaultPrevented) return
@@ -42,9 +43,8 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
       e.stopPropagation()
       close()
-    }}>
-      <div className="top-chrome">
-        <div className="scroll-edge top top-fade" />
+    }}
+      header={<>
         <div className="top-chrome-row">
           <MacChatButton className="ringed" title="Close artifact" icon="xmark" direction={[-1, 0]} onClick={close} />
           <Spacer />
@@ -55,7 +55,16 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
           ) : null}
         </div>
         {artifact ? <ArtifactTitle artifact={artifact} onError={setError} onDone={focusLayer} /> : null}
-      </div>
+      </>}
+      composerBelow
+      composer={<>
+        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
+        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
+            even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
+            to reply to. */}
+        {artifact?.entryId ? <Composer botId={botId} about={artifact} /> : null}
+      </>}
+    >
       <div className="artifact-body">
         {html ? (
           <ArtifactFrame id={artifactId} html={html} title={artifact?.title ?? ''} />
@@ -70,14 +79,7 @@ export function ArtifactView({ botId, artifactId, kept = false, close }: { botId
           </div>
         )}
       </div>
-      <div className="composer-dock">
-        {error ? <Text as="div" size="caption" tone="danger" role="alert" className="artifact-error">{error}</Text> : null}
-        {/* A message here replies to the artifact's card, so its bot knows which artifact (`chat::replies`), from this chat
-            even when the card is in another chat of its bot's; one published without a card (for another bot) has nothing
-            to reply to. */}
-        {artifact?.entryId ? <Composer botId={botId} about={artifact} /> : null}
-      </div>
-    </div>
+    </PageFrame>
   )
 }
 

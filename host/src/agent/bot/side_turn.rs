@@ -83,8 +83,17 @@ impl Actor {
             Delivery::Request(_) => return Err(Unkept::NotResumed),
             Delivery::Reply(id) => (TurnKind::Reply, None, Some(id.clone())),
         };
-        let asked =
-            Asked { kind, request, delivers, hold: read, hops: saved.hops, lead: None, fallback: None, question: None };
+        let asked = Asked {
+            kind,
+            request,
+            delivers,
+            hold: read,
+            hops: saved.hops,
+            lead: None,
+            fallback: None,
+            failed: false,
+            question: None,
+        };
         // The old room waiter ended with the host. complete_group routes the result through the rebuilt request.
         Ok((
             GroupTurn {

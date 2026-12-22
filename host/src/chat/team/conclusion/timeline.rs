@@ -319,6 +319,7 @@ mod tests {
                         said: Some(&raw),
                         hops: 0,
                         report: false,
+                        failed: false,
                         card_open: false,
                         waiting: &[],
                     },

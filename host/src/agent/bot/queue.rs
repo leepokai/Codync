@@ -869,6 +869,7 @@ impl Actor {
                 topic: draft.as_ref().and_then(|d| d.topic.as_deref()),
                 hops,
                 report,
+                failed: turn.asked.failed,
                 card_open,
                 waiting: &waiting,
             };
@@ -1068,6 +1069,7 @@ mod turbo_tests {
                 kind: TurnKind::Request,
                 hold: crate::chat::team::Hold::message(access),
                 fallback: None,
+                failed: false,
                 request: None,
                 delivers: None,
                 question: None,

@@ -21,9 +21,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 pub use words::{messages, outward};
 
-/// How much of a conclusion its home's transcript keeps beside the page that has it all.
+/// How much of a conclusion the line shows, in an app that draws no capsule.
 const LINE_BYTES: usize = 600;
-/// How much of one the home's turn reads, and its transcript keeps when it has no page.
+/// How much of one the home's turn reads and its transcript keeps.
 const MAX_BYTES: usize = 8000;
 pub fn ask() -> &'static str {
     "When you have the result, call report_conclusion with what your own chat or thread needs and a short shared topic. Reply separately to the other participant. Keep private results out of the reply."
@@ -127,13 +127,13 @@ impl Conclusion {
         Element::new(Tag::Conclusion).attr("from", &self.from).attr("level", self.level.word()).data(&self.text)
     }
 
-    /// What its capsule in `home`'s transcript draws (`data.conclusion`). The words are on the conversation's page;
-    /// without one, the capsule opens them itself, so all of them are here.
+    /// What its capsule in `home`'s transcript draws (`data.conclusion`). All its words: once its conversation is
+    /// deleted there is no page to open, and the capsule shows them itself.
     fn capsule(&self, store: &crate::store::Store, home: &str) -> Value {
-        let kept = if self.conversation.is_empty() { MAX_BYTES } else { LINE_BYTES };
         json!({
             "conversation": self.conversation, "from": self.from, "to": conversation::named_side(store, &self.conversation, home),
-            "topic": self.topic, "text": truncate(&self.text, kept), "level": self.level.word(), "failed": self.failed,
+            "topic": self.topic, "text": truncate(&self.text, MAX_BYTES), "level": self.level.word(),
+            "failed": self.failed,
         })
     }
 
@@ -154,6 +154,8 @@ pub struct Ended<'a> {
     pub hops: u8,
     /// It was asked for a task's report, which comes home by itself when it said nothing (`group::speak`).
     pub report: bool,
+    /// The task of that report didn't finish, whatever its thread works on by now.
+    pub failed: bool,
     /// A card waits there.
     pub card_open: bool,
     /// Requests whose turn hasn't begun.
@@ -172,6 +174,9 @@ pub struct Said {
     hops: u8,
     /// [`Ended::report`].
     report: bool,
+    /// [`Ended::failed`].
+    #[serde(default)]
+    failed: bool,
 }
 
 /// A query has no outstanding work in the original thread. Settle each side
@@ -243,6 +248,7 @@ impl Said {
             held: Level::of(hub.ceilings.access(side)),
             hops: ended.hops,
             report: ended.report,
+            failed: ended.failed,
             boundary: covered(&hub.store, group).unwrap_or(-1),
             through: hub.store.last_seq(group),
         }
@@ -343,7 +349,7 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64, de
         text: truncate(text, MAX_BYTES),
         level: Level::of(level),
         work: conversation::own_work(hub, talk),
-        failed: report && talk.members.iter().any(|side| work::failed(&hub.store, side)),
+        failed: said.failed,
         hops,
     };
     match timeline::keep(hub, &side, bot, newest, &conclusion, delivery) {
@@ -783,6 +789,7 @@ mod tests {
                         said,
                         hops: 0,
                         report: false,
+                        failed: false,
                         card_open: false,
                         waiting: &[],
                     },
@@ -889,19 +896,19 @@ mod tests {
         assert!(take(&hub, "b1").is_none());
     }
 
-    /// The chat's capsule says what the exchange was about and whether the task it reports failed, with a short copy of
-    /// the words; the card on the page has all of them.
+    /// The chat's capsule and the card on the page both say what the exchange was about, all of its words, and whether
+    /// the task it reports failed: as its report came, though the user has told the thread to go on since.
     #[tokio::test]
     async fn a_conclusions_capsule_and_card_say_what_it_was_about_and_whether_its_task_failed() {
         use crate::chat::calls::context::tests::{bot, hub};
-        for (status, failed) in [("done", false), ("failed", true)] {
+        for failed in [false, true] {
             let hub = hub();
             let thread = BotConfig { thread_of: Some("a".into()), ..bot("t", "Ada", "/tmp") };
             for cfg in [&bot("a", "Ada", "/tmp"), &thread] {
                 hub.store.save_bot(cfg).expect("saved");
             }
-            let tasks = json!([{"id": "task", "title": "Export", "brief": "x", "status": status, "order": 1,
-                "createdAt": 0, "endedAt": 1, "thread": "t"}]);
+            let tasks = json!([{"id": "task", "title": "Export", "brief": "x", "status": "working", "order": 1,
+                "createdAt": 0, "thread": "t", "replyTo": "thread"}]);
             hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
             let talk = conversation::handed(&hub, "a", "t", "task").expect("made");
             let report = json!({"final": true, "author": "t", "text": "report"});
@@ -917,6 +924,7 @@ mod tests {
                     said: Some("report"),
                     hops: 0,
                     report: true,
+                    failed,
                     card_open: false,
                     waiting: &[],
                 },
@@ -928,10 +936,9 @@ mod tests {
                 assert_eq!(shown["topic"], "Read-only folder", "{shown}");
                 assert_eq!((&shown["from"], &shown["to"]), (&json!("Export"), &json!("Ada")), "{shown}");
                 assert_eq!(shown["failed"], failed, "{shown}");
+                assert_eq!(shown["text"], words.trim(), "whole in both: the capsule shows it once the page is deleted");
             }
-            assert_eq!(card["text"], words.trim());
             assert_eq!(card["foldable"], true);
-            assert!(notice["conclusion"]["text"].as_str().is_some_and(|text| text.len() < words.len()));
             let events = hub.analytics.take_events();
             let settled = events.iter().find(|e| e["event"] == "conversation_settled").expect("counted");
             assert_eq!(settled["properties"]["topic"], true, "{settled}");
@@ -954,7 +961,16 @@ mod tests {
                 &hub,
                 "a",
                 &talk.id,
-                &Ended { topic: None, explicit: None, said: None, hops: 0, report, card_open: false, waiting: &[] },
+                &Ended {
+                    topic: None,
+                    explicit: None,
+                    said: None,
+                    hops: 0,
+                    report,
+                    failed: false,
+                    card_open: false,
+                    waiting: &[],
+                },
             );
             let events = hub.analytics.take_events();
             assert_eq!(events.iter().filter(|e| e["event"] == "conclusion_lost").count(), lost, "report: {report}");
@@ -985,6 +1001,7 @@ mod tests {
             said: Some("original"),
             hops: 0,
             report: true,
+            failed: false,
             card_open: false,
             waiting: &[],
         };
@@ -1010,6 +1027,7 @@ mod tests {
             said,
             hops: 0,
             report: false,
+            failed: false,
             card_open: false,
             waiting: &[],
         };
@@ -1055,8 +1073,16 @@ mod tests {
         let group = &talk.id;
         hub.add_entry(&Lane::main(group), EntryKind::User, 1, &json!({"text":"hi"}));
         let side = chats::id(group, "b");
-        let end =
-            Ended { said: None, explicit: None, topic: None, hops: 0, report: false, card_open: false, waiting: &[] };
+        let end = Ended {
+            said: None,
+            explicit: None,
+            topic: None,
+            hops: 0,
+            report: false,
+            failed: false,
+            card_open: false,
+            waiting: &[],
+        };
         let pending = Said::new(&hub, &side, group, Some(("only Bo".into(), true)), &end);
         hub.store.kv_set_json(&format!("{WAITING}{side}"), &pending).unwrap();
         turn_ended(&hub, "a", group, &end);
@@ -1087,6 +1113,7 @@ mod tests {
             said: Some(&early),
             hops: 0,
             report: false,
+            failed: false,
             card_open: true,
             waiting: &[],
         };

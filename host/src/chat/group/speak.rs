@@ -220,6 +220,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let mut asked = Asked::of(TurnKind::Report, Some(work::report_prompt(reports)), hops);
             asked.hold = team::Hold::message(access);
             asked.fallback = Some(came.join("\n\n")).filter(|text| !text.is_empty());
+            asked.failed = reports.last().is_some_and(|report| report.outcome.is_err());
             Some(asked)
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),
@@ -402,4 +403,32 @@ async fn answer_once(
         }
     }
     Ok((named.len(), last))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reports that waited for the same turn are named by the newest, so how it ended is the newest's too.
+    #[tokio::test]
+    async fn reports_read_in_one_turn_failed_when_the_newest_did() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let report = |outcome: Result<&str, &str>| Report {
+            task: "task".into(),
+            title: "Export".into(),
+            outcome: outcome.map(Into::into).map_err(Into::into),
+            hops: 0,
+            worktree: None,
+            told: vec![],
+            level: None,
+        };
+        let (done, cut) = (Ok("exported"), Err("its agent stopped"));
+        for (outcomes, failed) in
+            [(vec![done], false), (vec![cut], true), (vec![cut, done], false), (vec![done, cut], true)]
+        {
+            let why = Why::Reports(outcomes.iter().map(|outcome| report(*outcome)).collect());
+            let asked = asked(&hub, &Speak { member: "a".into(), why }).expect("read").expect("a turn");
+            assert_eq!(asked.failed, failed, "{outcomes:?}");
+        }
+    }
 }

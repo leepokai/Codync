@@ -447,7 +447,8 @@ the local sides' conclusions, on **one card an exchange** ([its look](../design/
 Another exchange continues below it. A remote side's home report stays on its computer.
 
 - **Title**: what the exchange was about (`report_conclusion`'s `topic`; the first side that named one), **Conclusion**
-  when neither did. A check, or in `danger` a warning mark when the task it reports failed.
+  when neither did. A check, or in `danger` a warning mark when the task it reports failed: as its report came, even
+  when its thread has been told to go on since.
 - **Whose it is**: **Conclusion → Ada** (`→ Ada` under a card called Conclusion), or **Ada · History only** for one that
   was kept here and never sent. A failed one starts with **Failed**.
 - **Level**: only below Allow, with whose words they are: "From Lead on laptop, at Ask".
@@ -511,8 +512,9 @@ and `failed`.
 is a row too: what its bot told it (`work::exchange::incoming`), and an answer to what it asked
 (`team::conversation::link_answer`), whose `status` is its request's and whose `conversationAnchor` is the question's
 message. `text` stays what the thread's agent reads. A conclusion is a notice with `data.conclusion`: `{conversation,
-from, to, topic, text, level, failed}`, `conversation` empty when none took the report. `text` is cut at 600 bytes where
-the page has the rest, at 8,000 without one. Older notices lack `to`, `topic` and `failed`. The conversation's own bot row carries `conversation`: `level`
+from, to, topic, text, level, failed}`, `conversation` empty when none took the report. `text` is all its words (8,000
+bytes at most): the capsule shows them itself once the conversation is deleted. Older notices lack `to`, `topic` and
+`failed`, and keep 600 bytes. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 

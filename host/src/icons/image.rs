@@ -45,14 +45,15 @@ pub(super) fn normalize(bytes: &[u8]) -> Result<Vec<u8>> {
 fn svg(bytes: &[u8]) -> Result<DynamicImage> {
     ensure!(bytes.len() <= MAX_SVG, "SVG images must be at most 256 KiB");
     // No filesystem resources, embedded images, fonts, scripts or network resources.
-    let options = resvg::usvg::Options {
-        image_href_resolver: resvg::usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
+    let resolvers = resvg::usvg::Resolvers {
+        image_href: resvg::usvg::ImageHrefResolver {
+            resolve_data: Box::new(|_, _, _, _| None),
+            resolve_string: Box::new(|_, _, _| None),
         },
         ..Default::default()
     };
-    let tree = resvg::usvg::Tree::from_data(bytes, &options).context("Choose a valid PNG, JPEG, WebP or SVG image")?;
+    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default(), &resolvers)
+        .context("Choose a valid PNG, JPEG, WebP or SVG image")?;
     let size = tree.size();
     ensure!(size.width() <= 4096.0 && size.height() <= 4096.0, "SVG dimensions exceed 4096 × 4096 pixels");
     let scale = 256.0 / size.width().max(size.height());

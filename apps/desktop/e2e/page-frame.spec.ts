@@ -134,7 +134,7 @@ test('What scrolls fades out under the header of every page, light and dark, and
     await expect.poll(signed, { timeout: 40_000 }).not.toBeNull()
     await page.locator('.transcript .conversation-capsule', { hasText: title }).last().click()
     const report = side.locator('.conversation-speaker', { hasText: title }).last()
-    await expect(report).toContainText(`Frame sender ${stamp}`)
+    await expect(report.locator('.author-label')).toHaveText(title)
     await expect(side.getByText('A deleted bot')).toHaveCount(0)
     await expectHeaderEdge(page, side, 'thread-conversation')
 

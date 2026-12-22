@@ -523,7 +523,9 @@ button.bubble-quote:focus-visible {
 .conversation-chevron.open {
   transform: rotate(180deg);
 }
-.conversation-level,
+.conversation-level {
+  flex: none;
+}
 .conversation-header {
   min-width: 0;
 }

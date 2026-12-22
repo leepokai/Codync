@@ -1002,15 +1002,17 @@ async fn a_report_the_side_session_says_nothing_to_comes_home() {
 }
 
 /// A thread goes on to its next task before its first report was read: that one comes home all the same, without
-/// waiting for the second, and each comes once.
+/// waiting for the second, and each comes once, named after its own task. In a conversation with another bot a report
+/// carries that bot's name.
 #[tokio::test]
 async fn a_report_comes_home_though_its_thread_works_on() {
     use crate::chat::work::{FromGroup, Report};
     let f = Fixture::new();
     working_threads(&f, &[("thread-u", None)]);
     let talk = conversation::handed(&f.hub, "a", "thread-u", "one").unwrap();
-    let from = FromGroup { id: talk.id, name: talk.name };
-    let reports = |task: &str, text: &str| {
+    let bot = |id: &str| f.hub.store.bot(id).unwrap().unwrap().config;
+    let peer = conversation::between(&f.hub, &bot("a"), Side::Bot(&bot("b")), Access::Allow).unwrap();
+    let reports = |talk: &BotConfig, task: &str, text: &str| {
         let report = Report {
             task: task.into(),
             title: task.into(),
@@ -1020,6 +1022,7 @@ async fn a_report_comes_home_though_its_thread_works_on() {
             told: Vec::new(),
             level: None,
         };
+        let from = FromGroup { id: talk.id.clone(), name: talk.name.clone() };
         crate::chat::group::speak::report(&f.hub, "a", &from, report);
     };
     let second = |status: &str| {
@@ -1030,13 +1033,22 @@ async fn a_report_comes_home_though_its_thread_works_on() {
         f.hub.store.kv_set("work.a", &json!([task("one", "done", 1), task("two", status, 2)]).to_string()).unwrap();
     };
     second("working");
-    reports("one", "SPEAK_SILENT FIRST");
+    reports(&talk, "one", "SPEAK_SILENT FIRST");
     f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("FIRST"))).await;
     second("done");
-    reports("two", "SPEAK_SILENT SECOND");
+    reports(&talk, "two", "SPEAK_SILENT SECOND");
     f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("SECOND"))).await;
+    reports(&peer, "three", "SPEAK_SILENT THIRD");
+    f.until(|| f.conclusions_of("a").iter().any(|p| p.contains("THIRD"))).await;
     let heard = f.conclusions_of("a");
-    assert_eq!(heard.iter().filter(|p| p.contains("FIRST")).count(), 1, "{heard:?}");
+    for (words, from) in [("FIRST", "one"), ("SECOND", "two"), ("THIRD", "b")] {
+        let named: Vec<bool> = heard
+            .iter()
+            .filter(|p| p.contains(words))
+            .map(|p| p.starts_with(&format!("<{} from=\"{from}\"", Tag::Conclusion.name())))
+            .collect();
+        assert_eq!(named, [true], "{words} once, from {from}: {heard:?}");
+    }
     f.shutdown().await;
 }
 

@@ -129,6 +129,8 @@ pub struct Ended<'a> {
     /// A private submission by this side, independent of any public messages.
     pub explicit: Option<&'a str>,
     pub topic: Option<&'a str>,
+    /// The title of the task whose report it read.
+    pub title: Option<&'a str>,
     /// How far into its chain it was (`limit::hops`).
     pub hops: u8,
     /// Its home waits for what it read, a task's report or the answer to what the chat itself asked, and gets it as it
@@ -145,6 +147,9 @@ pub struct Ended<'a> {
 #[derive(Serialize, Deserialize)]
 pub struct Said {
     topic: Option<String>,
+    /// [`Ended::title`].
+    #[serde(default)]
+    title: Option<String>,
     through: i64,
     /// The words, and whether the side submitted any of them: a report or answer as it came is nobody's submission.
     text: Option<(String, bool)>,
@@ -245,6 +250,7 @@ impl Said {
     fn new(hub: &Hub, side: &str, group: &str, text: Option<(String, bool)>, ended: &Ended<'_>) -> Self {
         Self {
             topic: ended.topic.map(str::to_owned),
+            title: ended.title.map(str::to_owned),
             submissions: text.as_ref().is_some_and(|(_, submitted)| *submitted).into(),
             text,
             // Held as strictly as the turn that said it, which may have read words held further than the conversation is.
@@ -263,6 +269,7 @@ impl Said {
         Self {
             text: Some((format!("{earlier}\n\n{text}"), *submitted || *submits)),
             topic: next.topic.or(self.topic),
+            title: next.title.or(self.title),
             through,
             submissions: self.submissions + next.submissions,
             held: self.held.min(next.held),
@@ -376,13 +383,15 @@ fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, newest: i64, delivery: Deliv
     };
     let delivery = if *written { delivery } else { Delivery::Original };
     let level = crate::access::stricter(conversation::level(hub, talk, bot), said.held.ceiling());
-    let from = other_side(hub, talk, bot);
+    let work = conversation::own_work(hub, talk);
+    // Another bot goes by its own name, also for a report of what it asked for.
+    let from = said.title.clone().filter(|_| work).unwrap_or_else(|| other_side(hub, talk, bot));
     let conclusion = Conclusion {
         conversation: group.to_owned(),
         from,
         text: text.clone(),
         level: Level::of(level),
-        work: conversation::own_work(hub, talk),
+        work,
         hops: said.hops,
     };
     match timeline::keep(hub, &side, bot, newest, &conclusion, delivery, said.topic.as_deref()) {
@@ -809,6 +818,7 @@ mod tests {
                     &talk,
                     &Ended {
                         topic: None,
+                        title: None,
                         explicit: said,
                         said,
                         hops: 0,
@@ -923,7 +933,16 @@ mod tests {
                 &hub,
                 "a",
                 &talk.id,
-                &Ended { topic: None, explicit: None, said: None, hops: 0, report, card_open: false, waiting: &[] },
+                &Ended {
+                    topic: None,
+                    title: None,
+                    explicit: None,
+                    said: None,
+                    hops: 0,
+                    report,
+                    card_open: false,
+                    waiting: &[],
+                },
             );
             let events = hub.analytics.take_events();
             assert_eq!(events.iter().filter(|e| e["event"] == "conclusion_lost").count(), lost, "report: {report}");
@@ -950,6 +969,7 @@ mod tests {
         assert!(!settled(&hub, &talk), "a question still belongs to the active round");
         let report = Ended {
             topic: None,
+            title: None,
             explicit: None,
             said: Some("original"),
             hops: 0,
@@ -975,6 +995,7 @@ mod tests {
         let side = chats::id(&talk.id, "b");
         let said = |said: Option<&'static str>| Ended {
             topic: None,
+            title: None,
             explicit: said,
             said,
             hops: 0,
@@ -1019,7 +1040,7 @@ mod tests {
 
     /// A turn that submitted `explicit` and left nothing open.
     fn submits(explicit: Option<&str>) -> Ended<'_> {
-        Ended { said: None, explicit, topic: None, hops: 0, report: false, card_open: false, waiting: &[] }
+        Ended { said: None, explicit, topic: None, title: None, hops: 0, report: false, card_open: false, waiting: &[] }
     }
 
     /// A card or a queued request brings a side another turn before its conversation settles: what each turn submitted
@@ -1134,8 +1155,16 @@ mod tests {
         let group = &talk.id;
         hub.add_entry(&Lane::main(group), EntryKind::User, 1, &json!({"text":"hi"}));
         let side = chats::id(group, "b");
-        let end =
-            Ended { said: None, explicit: None, topic: None, hops: 0, report: false, card_open: false, waiting: &[] };
+        let end = Ended {
+            said: None,
+            explicit: None,
+            topic: None,
+            title: None,
+            hops: 0,
+            report: false,
+            card_open: false,
+            waiting: &[],
+        };
         let pending = Said::new(&hub, &side, group, Some(("only Bo".into(), true)), &end);
         turn_ended(&hub, "a", group, &end);
         hub.store.kv_set_json(&waiting_key(&side), &pending).unwrap();
@@ -1162,6 +1191,7 @@ mod tests {
         let early = Element::new(Tag::Conclusion).data("early").to_string();
         let mut end = Ended {
             topic: None,
+            title: None,
             explicit: None,
             said: Some(&early),
             hops: 0,

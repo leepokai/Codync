@@ -95,6 +95,7 @@ impl Actor {
             hops: saved.hops,
             lead: None,
             fallback: saved.fallback.clone(),
+            title: None,
             question: None,
         };
         // The old room waiter ended with the host. complete_group routes the result through the rebuilt request.

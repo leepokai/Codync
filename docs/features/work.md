@@ -464,9 +464,8 @@ the session it has.
 
 When a thread's turn ends, its last message is its task's `result`, the thread's last message in its (bot, thread)
 conversation (`work::deliver`): the bot's side session there reads it, which settles that conversation though the
-thread may already work on its next task, and its
-conclusion is a turn of the chat (`Cmd::Conclusions`; conclusions that wait together are one turn,
-[conversations](conversations.md#conclusions)). A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
+thread may already work on its next task, and its conclusion, named after the task it reports on, is a turn of the chat
+(`Cmd::Conclusions`; conclusions that wait together are one turn, [conversations](conversations.md#conclusions)). A routine's run reopened by the bot reports the same way. Direct follow-ups to ended tasks stay in the thread.
 A task added from the bot's chat in a group reports back there instead, where the bot speaks up in the room
 ([groups](groups-and-replies.md#speaking-up-by-itself)). A report with no conversation to take it (the conversation
 couldn't be opened, the bot left the group, or its side session's turn there failed, said nothing or

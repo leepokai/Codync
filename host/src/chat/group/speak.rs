@@ -220,6 +220,7 @@ fn asked(hub: &Hub, speak: &Speak) -> Result<Option<Asked>> {
             let mut asked = Asked::of(TurnKind::Report, Some(work::report_prompt(reports)), hops);
             asked.hold = team::Hold::message(access);
             asked.fallback = Some(came.join("\n\n")).filter(|text| !text.is_empty());
+            asked.title = reports.last().map(|report| report.title.clone());
             Some(asked)
         }
         Why::FollowUp(id) => hub.routines.begin_follow_up(hub, &speak.member, id)?.map(Asked::follow_up),

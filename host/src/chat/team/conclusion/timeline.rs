@@ -242,6 +242,7 @@ mod tests {
                     &talk.id,
                     &Ended {
                         topic: None,
+                        title: None,
                         explicit: Some(&format!("report {id} {round}")),
                         said: Some(&raw),
                         hops: 0,

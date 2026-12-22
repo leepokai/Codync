@@ -31,6 +31,9 @@ class AnalyticsTest {
         assertEquals("channel_version_refused", AnalyticsEvent.ChannelVersionRefused(UpdateSide.Host).name)
         assertEquals("""{"needs":"host"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal(null, null))))
         assertEquals("""{"needs":"app"}""", json(AnalyticsEvent.ChannelVersionRefused.of(com.codync.android.core.VersionRefusal("99.0.0", "99.0.0"))))
+        // A cloud update that never landed (#802) says only that it stalled.
+        assertEquals("cloud_update_stalled", AnalyticsEvent.CloudUpdateStalled.name)
+        assertEquals("{}", json(AnalyticsEvent.CloudUpdateStalled))
         assertEquals("dev_server_action", AnalyticsEvent.DevServerAction(DevServerUse.Copy).name)
         assertEquals("""{"action":"copy"}""", json(AnalyticsEvent.DevServerAction(DevServerUse.Copy)))
         assertEquals("""{"outcome":"played"}""", json(AnalyticsEvent.VoiceNotePlayed(null)))

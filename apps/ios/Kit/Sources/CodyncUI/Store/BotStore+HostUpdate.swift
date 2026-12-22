@@ -103,6 +103,7 @@ extension BotStore {
         cloudUpdateWatch = Task { [weak self] in
             await Self.stallAfter(.seconds(Self.hostUpdateWait), awaiting) { stalled in
                 guard let self, self.cloudUpdateStalled != stalled else { return }
+                if stalled { Analytics.shared.capture(.cloudUpdateStalled) }
                 Motion.animate { self.cloudUpdateStalled = stalled }
             }
         }

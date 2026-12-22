@@ -165,6 +165,7 @@ export class BotMirror extends Observable {
   protected cloudUpdateWait = new CloudUpdateWait((stalled) => {
     if (stalled === this.cloudUpdateStalled) return
     this.cloudUpdateStalled = stalled
+    if (stalled) analytics.track({ event: 'cloud_update_stalled' })
     this.changed()
   })
   /** What the mirror was synced under (`syncStamp`): from the cache, then from each hello. Null: nothing held yet. */

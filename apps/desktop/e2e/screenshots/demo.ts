@@ -1,13 +1,12 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test as base, type Page } from '@playwright/test'
+import { NOW } from '../../src/renderer/demo/screens-chats.ts'
 import type { WindowCommand } from '../../src/shared/ipc.ts'
 
 const build = resolve(__dirname, '../../out/screenshots')
 // The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
 const symbols = resolve(__dirname, '../../../../web/public/demo/desktop/symbols')
-/** The moment every picture is taken at: the made-up chats say "20m ago" from here. */
-const NOW = new Date('2026-06-17T09:41:00Z')
 
 /** The demo's page, with a fixed clock and fixed dice, that asks nothing of the network. */
 export const test = base.extend({
@@ -86,13 +85,13 @@ export async function picture(page: Page, name: string) {
   await page.mouse.move(0, 0)
   await settled(page)
   await page.evaluate(async () => {
-    const icons = () => [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
-    for (const icon of icons()) {
+    const icons = [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
+    for (const icon of icons) {
       // Drawn smaller or larger than it is laid out (on that canvas): a size, and so a file name, of its own.
       const drawn = icon.getBoundingClientRect().width
       if (Math.abs(drawn - icon.offsetWidth) > 0.1) icon.style.maskImage = icon.style.maskImage.replace('")', `-${drawn.toFixed(2)}")`)
     }
-    const files = new Set(icons().flatMap((icon) => /"(.+)"/.exec(icon.style.maskImage)?.[1] ?? []))
+    const files = new Set(icons.flatMap((icon) => /"(.+)"/.exec(icon.style.maskImage)?.[1] ?? []))
     await Promise.all([...files].map(async (src) => {
       const image = new Image()
       image.src = src

@@ -6,18 +6,30 @@ import { menuCommand, picture, settled, test, visit } from './demo.ts'
 // (docs/guides/ui-screenshots.md#adding-a-screen).
 
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const menuItem = (page: Page, name: string) => page.getByRole('menuitem', { name, exact: true })
+const botRow = (page: Page, name: string) => page.locator('.bot-row', { hasText: name }).first()
 const rail = (id: string) => (page: Page) => page.locator(`.nav-rail-entry[data-page="${id}"]`).click()
-const chat = (name: string) => (page: Page) => page.locator('.bot-row', { hasText: name }).first().click()
-/** One view of the panel beside a chat. */
+const chat = (name: string) => (page: Page) => botRow(page, name).click()
+/** The panel beside a chat, as it opens. */
+const details = async (page: Page) => {
+  await button(page, 'Conversation details').click()
+  await expect(page.locator('.details-panel')).toBeVisible()
+}
+/** One view of that panel. */
 const panel = (view: string, of = 'Scout') => async (page: Page) => {
   await chat(of)(page)
-  await button(page, 'Conversation details').click()
+  await details(page)
   await page.locator('.details-panel').getByRole('button', { name: view }).first().click()
 }
 /** An item of a bot's right-click menu. */
 const botMenu = (name: string, item: string) => async (page: Page) => {
-  await page.locator('.bot-row', { hasText: name }).first().click({ button: 'right' })
-  await page.getByRole('menuitem', { name: item, exact: true }).click()
+  await botRow(page, name).click({ button: 'right' })
+  await menuItem(page, item).click()
+}
+/** An item of the roster's New menu. */
+const create = (item: string) => async (page: Page) => {
+  await button(page, 'New').click()
+  await menuItem(page, item).click()
 }
 /** One tab of the Extensions page. */
 const extensions = (tab: string) => async (page: Page) => {
@@ -77,14 +89,10 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await button(page, 'Call').click()
     await expect(page.locator('.call-bar')).toBeVisible()
   },
-  'chat-group-details': async (page) => {
-    await button(page, 'Conversation details').click()
-    await expect(page.locator('.details-panel')).toBeVisible()
-  },
+  'chat-group-details': details,
   'panel-chooser': async (page) => {
     await chat('Scout')(page)
-    await button(page, 'Conversation details').click()
-    await expect(page.locator('.details-panel')).toBeVisible()
+    await details(page)
   },
   'panel-details': panel('Details'),
   'panel-computer': panel('Computer'),
@@ -114,30 +122,20 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('.details-panel').getByRole('tab', { name: 'Dreams' }).click()
   },
   'roster-menu': async (page) => {
-    await page.locator('.bot-row', { hasText: 'Relay' }).click({ button: 'right' })
+    await botRow(page, 'Relay').click({ button: 'right' })
     await expect(page.getByRole('menu')).toBeVisible()
   },
   search: async (page) => {
     await button(page, 'Search').click()
   },
-  'new-bot': async (page) => {
-    await button(page, 'New').click()
-    await page.getByRole('menuitem', { name: 'New bot', exact: true }).click()
-  },
-  'new-group': async (page) => {
-    await button(page, 'New').click()
-    await page.getByRole('menuitem', { name: 'New group chat', exact: true }).click()
-  },
-  'import-bots': async (page) => {
-    await button(page, 'New').click()
-    await page.getByRole('menuitem', { name: 'Import bots…', exact: true }).click()
-  },
+  'new-bot': create('New bot'),
+  'new-group': create('New group chat'),
+  'import-bots': create('Import bots…'),
   'edit-bot': botMenu('Quill', 'Edit Profile…'),
   'edit-group': botMenu('Ship room', 'Edit Profile…'),
   'bot-section': async (page) => {
-    await page.locator('.bot-row', { hasText: 'Relay' }).first().click({ button: 'right' })
-    await page.getByRole('menuitem', { name: 'Move to section', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'New section…', exact: true }).click()
+    await botMenu('Relay', 'Move to section')(page)
+    await menuItem(page, 'New section…').click()
   },
   'delete-bot': async (page) => {
     await botMenu('Relay', 'Delete')(page)
@@ -163,7 +161,7 @@ const screens: Record<string, (page: Page) => Promise<void>> = {
     await rail('threads')(page)
     await button(page, 'New thread').click()
     await page.locator('.new-thread [title="Workspace"]').click()
-    await page.getByRole('menuitem', { name: 'Browse other folders', exact: true }).click()
+    await menuItem(page, 'Browse other folders').click()
   },
   workflows: rail('workflows'),
   workflow: tall(async (page) => {

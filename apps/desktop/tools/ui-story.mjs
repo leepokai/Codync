@@ -10,7 +10,7 @@ const file = resolve(root, '../../docs/reference/fixtures/ui-story.json')
 const load = async (path) => (await runnerImport(join(root, path), { root, configFile: false, logLevel: 'error', resolve: { alias: { '@shared': join(root, 'src/shared') } } })).module
 
 /** Every method a phone reads with, once per thing it can ask it about. */
-const questions = ({ bots, threads, plans, files, notes, hooks }, { connectors, skills, offered, workflows, runs }) => [
+const questions = ({ bots, threads, plans, files, notes, hooks, connectors, skills, offered, workflows, runs }) => [
   ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'rewindPoint', 'routineSchedule', 'screenStatus', 'skills', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
@@ -44,7 +44,7 @@ async function said(host) {
 }
 
 /** The whole file: each computer's `hello`, its events from the start, and its answers. */
-export async function story() {
+async function story() {
   const [{ FakeHost }, screens] = await Promise.all(['src/renderer/demo/fake-host.ts', 'src/renderer/demo/screens.ts'].map(load))
   const clock = Date.now
   Date.now = () => screens.NOW
@@ -54,19 +54,25 @@ export async function story() {
       const host = new FakeHost(screens.VERSION, computer, screens)
       const events = await said(host)
       const bots = events.flatMap((event) => (event.type === 'bot' ? [event.bot] : []))
-      const ids = async (method) => (await host.call(method, {}))
       const tasks = bots.flatMap((bot) => bot.work)
+      const ids = async (method, list = 'items', key = 'id') => (await host.call(method, {}))[list].map((item) => item[key])
       const memories = await Promise.all(bots.filter((bot) => bot.kind !== 'group').map(({ id }) => host.call('memory', { botId: id })))
-      const workflows = (await ids('workflows')).workflows.map(({ id }) => id)
-      const asked = questions(
-        {
-          bots, threads: tasks.flatMap((task) => task.thread ?? []), plans: tasks.filter((task) => task.planDoc).map((task) => task.id), files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))),
-          notes: [...new Set(memories.flatMap(({ files }) => files.bot.files.map(({ name }) => name)))],
-          hooks: (await ids('routines')).routines.filter(({ botId, triggers }) => bots.some(({ id }) => id === botId) && triggers.some(({ type }) => type === 'webhook')),
-        },
+      const routines = (await host.call('routines', {})).routines.filter(({ botId }) => bots.some(({ id }) => id === botId))
+      const workflows = await ids('workflows', 'workflows')
+      const asked = questions({
+        bots,
+        threads: tasks.flatMap((task) => task.thread ?? []),
+        plans: tasks.filter((task) => task.planDoc).map((task) => task.id),
+        files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))),
+        notes: [...new Set(memories.flatMap((memory) => memory.files.bot.files.map(({ name }) => name)))],
+        hooks: routines.filter(({ triggers }) => triggers.some(({ type }) => type === 'webhook')),
+        connectors: await ids('connectors'),
+        skills: await ids('skills'),
+        offered: await ids('marketSkills', 'items', 'source'),
+        workflows,
         // One run is told in full: the one waiting for the user.
-        { connectors: (await ids('connectors')).items.map(({ id }) => id), skills: (await ids('skills')).items.map(({ id }) => id), offered: (await ids('marketSkills')).items.map(({ source }) => source), workflows, runs: workflows.length ? [(await ids('workflowRun')).run.id] : [] },
-      )
+        runs: workflows.length ? [(await host.call('workflowRun', {})).run.id] : [],
+      })
       const answers = []
       for (const [method, body] of asked) answers.push({ method, body, result: await host.call(method, body) })
       // A phone is never too old for this host.

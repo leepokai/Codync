@@ -46,7 +46,7 @@ The same code gives the same pixels, so a difference always comes from the chang
 - The browser draws a tile whole instead of patching what changed, on one thread, without subpixel text, and in sRGB.
 - A picture is taken once everything due within a second has happened (the page's timers are run ahead), nothing has moved for five frames and two shots in a row are the same.
 
-A screen that differs with no change behind it (`--base HEAD` on a clean checkout says so) is a fault of the suite: find what moves and hold it still.
+A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn).
 
 ## In CI
 

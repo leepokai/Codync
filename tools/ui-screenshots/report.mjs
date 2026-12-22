@@ -7,13 +7,14 @@ export const platforms = { desktop: 'Desktop', android: 'Android', ios: 'iPhone'
 const plain = (name) => String(name).replace(/[^\w ./-]/g, '_')
 const percent = (share) => (share < 0.0001 ? '<0.01%' : `${(share * 100).toFixed(2)}%`)
 const short = (sha) => plain(sha ?? '').slice(0, 8)
+const remark = ({ note }) => (note ? ` ${plain(note)}` : '')
 export const themeOf = (name) => name.split('/')[0]
 export const screenOf = (name) => name.split('/').slice(1).join('/')
 
 export const different = ({ changed, added, removed }) => changed.length + added.length + removed.length > 0
 
 /** What happened to each screen, its themes together: `{ screen, themes: { light: '1.20%', dark: 'new' } }`, the biggest change first. */
-export function screens({ changed, added, removed }) {
+function screens({ changed, added, removed }) {
   const all = new Map()
   const note = (name, what) => {
     const screen = plain(screenOf(name))
@@ -34,22 +35,26 @@ export const headline = ({ platform, same, changed, added, removed }) => {
 export function markdown(report, link) {
   const rows = screens(report)
   const themes = [...new Set(rows.flatMap((row) => Object.keys(row.themes)))].sort().reverse()
+  const line = (...cells) => `| ${cells.join(' | ')} |`
   const table = rows.length
-    ? [`| Screen | ${themes.join(' | ')} |`, `| --- |${' --- |'.repeat(themes.length)}`, ...rows.map((row) => `| \`${row.screen}\` | ${themes.map((t) => row.themes[t] ?? '').join(' | ')} |`), '']
+    ? [line('Screen', ...themes), line('---', ...themes.map(() => '---')), ...rows.map((row) => line(`\`${row.screen}\``, ...themes.map((t) => row.themes[t] ?? ''))), '']
     : []
   return [
     `### ${headline(report)}`,
     '',
     ...(link && rows.length ? [`**[Before and after, side by side](${link})** (one page; sign in to GitHub to open it)`, ''] : []),
     ...(rows.length > 12 ? ['<details><summary>Every screen that changed</summary>', '', ...table, '</details>', ''] : table),
-    `Compared \`${short(report.before)}\` with \`${short(report.after)}\`. A number is the share of the picture that changed.${report.note ? ` ${plain(report.note)}` : ''}`,
+    `Compared \`${short(report.before)}\` with \`${short(report.after)}\`. A number is the share of the picture that changed.${remark(report)}`,
     '',
   ].join('\n')
 }
 
+const opening = (explained) => `<!-- ui-screenshots${explained ? '-explained' : ''}`
 /** The first line of a comment about changed screens: which changes it lists or, `explained`, says the reason of. tools/pr-gate.py reads both. */
 export const marker = (reports, explained = false) =>
-  `<!-- ui-screenshots${explained ? '-explained' : ''}${reports.filter(different).map(({ platform, digest }) => ` ${platform}:${digest}`).join('')} -->`
+  `${opening(explained)}${reports.filter(different).map(({ platform, digest }) => ` ${platform}:${digest}`).join('')} -->`
+/** Whether a comment starts with that line. */
+export const marked = (body, explained = false) => body.startsWith(opening(explained))
 
 const STYLE = `
 :root { color-scheme: light dark; font: 14px/1.5 -apple-system, "Segoe UI", system-ui, sans-serif }
@@ -85,7 +90,7 @@ export function html(report, read) {
   ]
   const links = [...report.changed.map((c) => c.name), ...report.added, ...report.removed].map((name) => `<a href="#${plain(name)}">${plain(name)}</a>`)
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${headline(report)}</title><style>${STYLE}</style>
-<h1>${headline(report)}</h1><p>Before: ${short(report.before)}. After: ${short(report.after)}.${report.note ? ` ${plain(report.note)}` : ''}</p><nav>${links.join('')}</nav>
+<h1>${headline(report)}</h1><p>Before: ${short(report.before)}. After: ${short(report.after)}.${remark(report)}</p><nav>${links.join('')}</nav>
 ${sections.join('\n')}
 <dialog><p></p><img alt=""></dialog><script>${SCRIPT}</script></html>
 `

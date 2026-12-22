@@ -5,7 +5,7 @@
 //   node tools/ui-screenshots/ui-screenshots-test.mjs
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { compare } from './compare.mjs'
@@ -17,8 +17,7 @@ import { headline, markdown, marker } from './report.mjs'
 for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
 const scratch = mkdtempSync(join(tmpdir(), 'ui-screenshots-test-'))
 process.on('exit', () => rmSync(scratch, { recursive: true, force: true }))
-let folders = 0
-const folder = () => join(scratch, `f${folders++}`)
+const folder = () => mkdtempSync(join(scratch, 'f'))
 const write = (file, data) => {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, data)
@@ -34,7 +33,6 @@ function drawn(width, height, dots = []) {
 /** A folder of pictures: `{ 'light/chat': png }`. */
 function shots(all) {
   const dir = folder()
-  mkdirSync(dir, { recursive: true })
   for (const [name, png] of Object.entries(all)) write(join(dir, `${name}.png`), PNG.sync.write(png))
   return dir
 }
@@ -107,10 +105,9 @@ else if (line.includes('mutation')) answer('nothing', '{}')
 else if (args[1] === 'graphql') answer('mine', '{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"comments":{"nodes":[]}}}}}')
 else if (args[0] === 'api' && line.includes('--paginate')) answer('comments', '[[]]')
 `)
-execFileSync('chmod', ['+x', join(bin, 'gh')])
+chmodSync(join(bin, 'gh'), 0o755)
 function run(script, args, answers = {}, env = {}) {
   const dir = folder()
-  mkdirSync(dir, { recursive: true })
   for (const [name, text] of Object.entries(answers)) if (typeof text === 'string') write(join(dir, name), text)
     else cpSync(text.dir, join(dir, name), { recursive: true })
   const { status, stdout, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, script), ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_DIR: dir, ...env } })
@@ -167,7 +164,7 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.equal(posted.status, 0, posted.stderr)
   const call = posted.calls.find(({ args }) => args[0] === 'pr' && args[1] === 'comment').args
   const body = readFileSync(call[call.indexOf('--body-file') + 1], 'utf8')
-  assert.equal(body.split('\n')[0], marker([{ ...one.report }, { ...twice.report }], true))
+  assert.equal(body.split('\n')[0], marker([one.report, twice.report], true))
   assert.match(body, /\*\*Not meant\*\*: a font on the runner\nSeen on `android\/chat`\./)
   assert.match(body, /\*\*Meant\*\*: new sides: 8\nSeen on `desktop\/(chat|usage)`, `desktop\/(chat|usage)`\./)
   const attached = call.filter((_, i) => call[i - 1] === '--attach')
@@ -177,28 +174,29 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   assert.equal(unattached.status, 0, unattached.stderr)
   const words = readFileSync(call[call.indexOf('--body-file') + 1], 'utf8')
   assert.ok(words.includes('new sides') && !words.includes('!['), 'without an upload the words are posted alone')
-  rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
 
   assert.match(run('post.mjs', ['7'], { ...answers, runs: runs('in_progress') }).stderr, /still being taken/)
   assert.match(run('post.mjs', ['7']).stdout, /No screen changed/)
   assert.match(run('post.mjs', ['7', '--from', one.out]).stdout, /2 screens changed/)
+  rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
 }
 
 // When pictures are taken: none for a change no picture can show, the base's once for all runs, and a broken base holds nothing.
 {
   const repo = folder()
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { encoding: 'utf8' }).trim()
-  mkdirSync(repo, { recursive: true })
   git('init', '--quiet')
   const tools = join(repo, 'tools/ui-screenshots')
   for (const file of ['compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
   // A platform whose one screen is the file app/screen, and which notes where it drew.
   write(join(tools, 'desktop.mjs'), `
+import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from './png.mjs'
 export const sources = ['app']
 export const except = ['app/*.test']
 export function take(root, out, head) {
+  if (root !== head && process.env.MEANWHILE) execFileSync(process.execPath, process.argv.slice(1), { env: { ...process.env, MEANWHILE: '', GITHUB_OUTPUT: '' } })
   appendFileSync(process.env.TAKEN, (root === head ? 'after' : 'before') + '\\n')
   const text = readFileSync(root + '/app/screen', 'utf8')
   if (text.startsWith('broken')) throw new Error('the screen is broken')
@@ -215,11 +213,11 @@ export function take(root, out, head) {
     return git('rev-parse', 'HEAD')
   }
   const [taken, cacheHome] = [join(scratch, 'taken'), folder()]
-  const take = (base) => {
+  const take = (base, env = {}) => {
     rmSync(taken, { force: true })
     const output = join(scratch, 'output')
     rmSync(output, { force: true })
-    const { status, stdout, stderr } = spawnSync(process.execPath, [join(tools, 'run.mjs'), 'desktop', '--base', base], { encoding: 'utf8', env: { ...process.env, TAKEN: taken, XDG_CACHE_HOME: cacheHome, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(scratch, 'summary') } })
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(tools, 'run.mjs'), 'desktop', '--base', base], { encoding: 'utf8', env: { ...process.env, TAKEN: taken, XDG_CACHE_HOME: cacheHome, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(scratch, 'summary'), ...env } })
     return { status, stdout, stderr, taken: existsSync(taken) ? readFileSync(taken, 'utf8').trim().split('\n') : [], report: existsSync(output) ? JSON.parse(readFileSync(output, 'utf8').slice('report='.length)) : null }
   }
   const first = commit('one')
@@ -235,6 +233,18 @@ export function take(root, out, head) {
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'the base\'s checkout is removed')
   assert.deepEqual(take(first).taken, ['after'], 'the base\'s pictures are kept')
   assert.deepEqual(readdirSync(join(cacheHome, 'codync-ui-screenshots/desktop')).filter((name) => name.startsWith('.')), [])
+
+  const page = join(tools, 'out/desktop/desktop.html')
+  assert.ok(existsSync(page))
+  write(join(repo, 'app/screen'), 'one')
+  assert.deepEqual(take(first).taken, [])
+  assert.ok(!existsSync(page), 'a change taken back leaves no report of it')
+
+  const second = commit('two')
+  write(join(repo, 'app/screen'), 'later')
+  const beside = take(second, { MEANWHILE: '1' })
+  assert.equal(beside.status, 0, beside.stderr)
+  assert.deepEqual(beside.report.changed.map(({ name }) => name), ['light/screen'], 'two runs draw the same base at once')
 
   const broken = commit('broken')
   write(join(repo, 'app/screen'), 'mended')

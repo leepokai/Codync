@@ -2,7 +2,7 @@
 // Takes the pictures of a platform's screens before and after this checkout's change, and compares them
 // (docs/guides/ui-screenshots.md):
 //
-//   node tools/ui-screenshots/run.mjs <desktop|android|ios> [--base <commit>] [--out <dir>]
+//   node tools/ui-screenshots/run.mjs <desktop|android|ios> [--base <commit>]
 //
 // "After" is the checkout as it is, uncommitted changes included; "before" is its merge base with origin/dev, checked
 // out beside it, unless --base names another commit. Both are drawn on this computer: pictures of two computers differ.
@@ -19,14 +19,14 @@ import { headline, markdown, platforms } from './report.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
-const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'codync-ui-screenshots')
 /** How many bases of a platform the cache keeps. */
 const KEPT = 6
 
-const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' }, out: { type: 'string' } } })
+const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' } } })
 if (!Object.hasOwn(platforms, platform)) throw new Error('run.mjs needs a platform: desktop, android or ios')
 const { sources, except = [], take, drawnBy = () => '' } = await import(`./${platform}.mjs`)
-const out = resolve(values.out ?? join(import.meta.dirname, 'out', platform))
+const out = join(import.meta.dirname, 'out', platform)
+const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'codync-ui-screenshots', platform)
 const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'HEAD', 'origin/dev')}^{commit}`)
 
 /**
@@ -36,7 +36,7 @@ const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'H
 async function basePictures(fresh) {
   const files = git('ls-tree', '-r', base, '--', ...sources)
   const key = createHash('sha256').update(JSON.stringify([files, process.platform, release(), process.arch, drawnBy()])).digest('hex').slice(0, 24)
-  const kept = join(cache, platform, key)
+  const kept = join(cache, key)
   if (existsSync(kept)) {
     utimesSync(kept, new Date(), new Date())
     return { before: kept }
@@ -52,19 +52,26 @@ async function basePictures(fresh) {
   } finally {
     git('worktree', 'remove', '--force', tree)
   }
-  renameSync(fresh, kept)
-  const all = readdirSync(join(cache, platform)).filter((name) => !name.startsWith('.')).map((name) => join(cache, platform, name))
+  try {
+    renameSync(fresh, kept)
+  } catch (error) {
+    // Another worktree's run drew the same base meanwhile: its pictures are these.
+    if (!existsSync(kept)) throw error
+  }
+  const all = readdirSync(cache).filter((name) => !name.startsWith('.')).map((name) => join(cache, name))
   all.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs).slice(KEPT).forEach((old) => rmSync(old, { recursive: true, force: true }))
   return { before: kept }
 }
 
+// The last run's report says nothing about this one, which may end without drawing.
+rmSync(out, { recursive: true, force: true })
 const paths = [...sources, ...except.map((path) => `:(exclude,glob)${path}`)]
 if (!git('diff', '--name-only', base, '--', ...paths) && !git('ls-files', '--others', '--exclude-standard', '--', ...paths)) {
   console.log(`${platforms[platform]} screens: nothing changed that a picture can show`)
   process.exit()
 }
-mkdirSync(join(cache, platform), { recursive: true })
-const [after, fresh] = ['.after-', '.before-'].map((side) => mkdtempSync(join(cache, platform, side)))
+mkdirSync(cache, { recursive: true })
+const [after, fresh] = ['.after-', '.before-'].map((side) => mkdtempSync(join(cache, side)))
 try {
   await take(root, after, root)
   const report = compare({ ...(await basePictures(fresh)), after, out, platform, commits: { before: base, after: git('rev-parse', 'HEAD') } })

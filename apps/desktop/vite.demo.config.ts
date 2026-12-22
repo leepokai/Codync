@@ -21,7 +21,7 @@ export default defineConfig(({ mode }) => {
     // Absolute, so assets resolve however the host serves the page (folder URL or index.html).
     base: '/demo/desktop/',
     resolve: { alias: { '@shared': resolve('src/shared') } },
-    plugins: [react(), ...(screenshots ? [] : [alwaysDark])],
+    plugins: [react(), !screenshots && alwaysDark],
     build: { outDir: resolve(screenshots ? 'out/screenshots' : '../../web/public/demo/desktop'), emptyOutDir: true, chunkSizeWarningLimit: 1500 },
   }
 })

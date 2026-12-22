@@ -544,6 +544,10 @@ signed-in session (2026-12-13).
 How to run them there: cross-build on the Mac (`cargo test -p codync-sandbox --target x86_64-pc-windows-gnu
 --no-run`, [Windows cross-check](../guides/windows-testing.md)), copy `escapes_windows-*.exe` in, and start it with
 `schtasks /it` (over SSH it runs in session 0, where the x64 test binary itself can't start in the container).
+`tracelogging`, `mxc-sdk`'s ETW logger, links its ETW functions from `OneCore_apiset`, an import library only the
+Windows SDK ships; on the GNU toolchain (MinGW, this cross-build) the crate's `build.rs` writes a
+`libOneCore_apiset.a` linker script that points at MinGW's `advapi32`, which has the same functions. MSVC builds link
+the SDK's library.
 
 **MXC's telemetry.** `mxc-sdk` sends four Required events to Microsoft (execution start and end, failure category,
 process exit) from Windows *release* builds that embed its signed telemetry component, which its build script does

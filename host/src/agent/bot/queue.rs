@@ -1900,6 +1900,27 @@ mod turbo_tests {
     }
 
     #[tokio::test]
+    async fn a_compaction_the_agent_reports_as_the_next_turn_starts_is_heard_too() {
+        let mut fixture = Box::pin(rested("idle-agents-late")).await;
+        left(&mut fixture.actor, 150_000, 10);
+        // Its report waits in line, ahead of what it says from here on, when the next message starts a turn.
+        let (line, waits) = mpsc::unbounded_channel();
+        line.send(says(&compaction("completed"))).expect("in line");
+        let conn = fixture.actor.conn.as_mut().expect("the agent runs");
+        let mut later = std::mem::replace(&mut conn.rx, waits);
+        tokio::spawn(async move {
+            while let Some(inc) = later.recv().await {
+                let _ = line.send(inc);
+            }
+        });
+
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        run_turn(&mut fixture, "second", &done_tx, &mut done_rx).await;
+        assert_eq!(fixture.actor.conversation(SID).compactions, 1);
+        assert_eq!(compaction_notices(&fixture.actor).len(), 1, "said in the chat");
+    }
+
+    #[tokio::test]
     async fn a_message_waits_for_a_due_rebase_which_runs_before_it() {
         crate::agent::init_runtime();
         let dir = fixture_dir("rebase-message");

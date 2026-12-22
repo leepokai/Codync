@@ -207,7 +207,7 @@ impl Actor {
     /// Whether the agent began a compaction of the chat by itself, at rest, and hasn't said it ended: Codync's own
     /// waits for it, for a while.
     pub(super) fn agent_compacts(&self) -> bool {
-        self.agent_compacting.is_some_and(|since| since.elapsed() < AGENT_COMPACTS)
+        self.conn.as_ref().and_then(|c| c.own_compaction).is_some_and(|since| since.elapsed() < AGENT_COMPACTS)
     }
 
     /// The agent reported the context use of its session `sid`.
@@ -405,8 +405,8 @@ impl Actor {
         }
     }
 
-    /// While the bot is at rest: once the next message should start a new conversation, put the handoff in the chat
-    /// for the user to review.
+    /// While the bot is at rest, and before a message: once the next message should start a new conversation, put the
+    /// handoff in the chat for the user to review.
     pub(super) fn tend_idle(&mut self) {
         let Some(sid) = self.session_id.clone() else { return };
         let c = self.settle_kept(&sid);
@@ -470,16 +470,7 @@ impl Actor {
     /// handoff to put before the message.
     pub(super) fn take_handoff(&mut self) -> Option<String> {
         // A rollover that came due since the last tick gets its card now, without the chance to edit it.
-        if let Some(sid) = self.session_id.clone()
-            && handoff::pending(&self.hub.store, &self.cfg.id).is_none()
-        {
-            let (c, idle, now) = (self.settle_kept(&sid), self.idle(), now_ms());
-            if rules::rollover_due(&c, &idle, now) {
-                let reason =
-                    if idle.ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
-                self.draft_handoff(&sid, reason);
-            }
-        }
+        self.tend_idle();
         let (id, text) = handoff::pending(&self.hub.store, &self.cfg.id)?;
         handoff::sent(&self.hub, &self.cfg.id, &id);
         self.forget_session();
@@ -569,12 +560,8 @@ mod tests {
             "any agent that told its window"
         );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
-        let idle = rules::Idle {
-            compaction: rules::IdleCompaction::RECOMMENDED,
-            threshold: threshold(&store, &cfg, None),
-            ttl: CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage),
-            pays_from: rules::LARGE,
-        };
+        let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage);
+        let idle = rules::Idle::recommended(threshold(&store, &cfg, None), five, rules::LARGE);
         assert!(!rules::rollover_due(&cold, &idle, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
     }

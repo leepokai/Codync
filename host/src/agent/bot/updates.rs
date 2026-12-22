@@ -49,23 +49,17 @@ impl Actor {
                     _ => String::new(),
                 };
                 self.conn = None;
-                self.agent_compacting = None;
                 self.forget_row();
                 // The in-flight prompt request resolves with an error; finish_turn reports it with this output.
                 self.exit_tail = Some(tail);
                 self.background_lost();
             }
-            Some(Incoming::Update(update)) => {
-                if self.on_session_wide(&update).await {
-                    // Heard, whatever runs.
-                } else if self.turn.is_some() && update.session == self.turn_session {
+            Some(Incoming::Update(update)) if self.turn.is_some() && update.session == self.turn_session => {
+                if !self.on_session_wide(&update).await {
                     self.on_update(update.event);
-                } else if let Some(sid) = update.session.filter(|sid| self.session_id.as_ref() == Some(sid)) {
-                    // The chat's own session, with no turn running in it: only what the agent did to its context by
-                    // itself counts (it compacted an idle chat, or counted it again), as no turn's end records it.
-                    self.on_context(&sid, update.event);
                 }
             }
+            Some(Incoming::Update(update)) => self.on_update_at_rest(update).await,
             Some(Incoming::Notification { .. }) => {}
             Some(Incoming::Request(request)) if self.turn.is_some() => match request.permission() {
                 Some(permission) => self.on_permission(request, permission).await,
@@ -76,6 +70,17 @@ impl Actor {
             Some(Incoming::Request(request)) => self.answer_outside_turn(request).await,
         }
         self.hold_own_turn().await;
+    }
+
+    /// An update that is no part of a running turn: what is about the agent, and what it did by itself to the context of
+    /// the chat's own session (it compacted an idle chat, or counted it again), as no turn's end records that.
+    pub(super) async fn on_update_at_rest(&mut self, update: Update) {
+        if self.on_session_wide(&update).await {
+            return;
+        }
+        if let Some(sid) = update.session.filter(|sid| self.session_id.as_ref() == Some(sid)) {
+            self.on_context(&sid, update.event);
+        }
     }
 
     /// Any session's update, turn or not, about the agent rather than a reply: an option or mode the agent changed
@@ -231,15 +236,18 @@ impl Actor {
     fn on_context(&mut self, sid: &str, event: Event) {
         match event {
             Event::Compaction(compaction) => {
+                let at_rest = self.turn_in(sid).is_none();
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
+                    if compaction.done {
+                        conn.own_compaction = None;
+                    } else if at_rest {
+                        conn.own_compaction = Some(Instant::now());
+                    }
                 }
                 // Claude's adapter carries the summary on one of its completed updates.
                 if compaction.done {
-                    self.agent_compacting = None;
                     self.compacted(sid, &compaction.id, compaction.summary);
-                } else if self.turn_in(sid).is_none() {
-                    self.agent_compacting = Some(Instant::now());
                 }
             }
             Event::Usage(usage) => {

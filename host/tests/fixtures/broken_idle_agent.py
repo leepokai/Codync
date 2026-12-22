@@ -1,12 +1,15 @@
 """ACP agent whose state breaks while it sits idle, like one whose files vanished under it: its first session opens
 and answers, and every later session/new in the same process fails with an uncategorized internal error. A new
-process works again. Each start appends a line to `starts` in its folder."""
+process works again. Each start appends a line to `starts` in its folder. A prompt with `DETACH` leaves a process
+running in a session of its own, like a dev server, which ends with the agent."""
 
 import json
+import subprocess
 import sys
 
 BROKEN = {"code": -32603, "message": "Internal error: ENOENT: no such file or directory"}
 opened = 0
+detached = []
 
 with open("starts", "a", encoding="utf-8") as starts:
     starts.write("started\n")
@@ -36,6 +39,10 @@ for line in sys.stdin:
         else:
             send({"id": message["id"], "result": {"sessionId": "s1"}})
     elif method == "session/prompt":
+        if "DETACH" in params["prompt"][0]["text"]:
+            # It waits on a pipe the agent holds open.
+            waiting = [sys.executable, "-c", "import sys; sys.stdin.read()"]
+            detached.append(subprocess.Popen(waiting, stdin=subprocess.PIPE, start_new_session=True))
         say(params["sessionId"], "pong")
         send({"id": message["id"], "result": {"stopReason": "end_turn"}})
     else:

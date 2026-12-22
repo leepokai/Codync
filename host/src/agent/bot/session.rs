@@ -717,7 +717,7 @@ impl Actor {
             && !acp::needs_sign_in(error);
         let loses_chat = conn.sessions.reopen().is_none()
             && self.session_id.as_ref().is_some_and(|sid| conn.loaded.contains_key(sid));
-        unexplained && !loses_chat && !self.runs_in_background() && !background_work::holds_restart(&conn.acp).await
+        unexplained && !loses_chat && !self.runs_in_background() && !background_work::background_work(&conn.acp).await
     }
 
     /// Says in the chat that what holds this bot's agent changed since its last turn: never swapped in silence. A

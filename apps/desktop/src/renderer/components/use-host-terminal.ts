@@ -5,6 +5,7 @@ import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { fromBase64, HostError, toBase64, type HostClient } from '../client/host-client'
 import type { SetupTerminalFailure } from '@shared/analytics'
+import { arrowsOnTab } from '../lib/arrows-on-tab'
 import { followTerminal, startFailure, terminalStream } from '../lib/terminal-follow'
 import { useDark } from '../lib/theme'
 import { useStore } from '../store/context'
@@ -97,7 +98,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     drawn.current = term
     fit.fit()
     if (autoFocus) {
-      term.focus()
+      if (!arrowsOnTab()) term.focus()
       // A sheet opened again while it still fades out keeps this terminal, so only the sheet moves the focus in.
       term.textarea?.setAttribute('data-autofocus', '')
     }

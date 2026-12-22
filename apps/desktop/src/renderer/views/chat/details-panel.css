@@ -89,6 +89,7 @@
   align-items: center;
   gap: 5px;
   padding: 0 0 0 9px;
+  border-radius: inherit;
   font-size: var(--text-body);
   white-space: nowrap;
 }

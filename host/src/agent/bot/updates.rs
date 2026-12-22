@@ -718,6 +718,48 @@ mod tests {
         assert_eq!(card["ceiling"], "ask");
     }
 
+    /// Codex's adapter marks an approval it couldn't put on a running call: its card is reported, with the agent and
+    /// why; one that is on its call isn't.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_approval_that_fits_no_call_is_reported_and_one_on_its_call_isnt() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Acp;
+        use codync_network::Access;
+        use serde_json::Value;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-unmatched-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("unmatched", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let ask = |id: &str, meta: &Value| {
+            let call = json!({"toolCallId": id, "title": "echo", "_meta": meta});
+            let options = json!([{"optionId": "yes", "name": "Yes", "kind": "allow_once"}]);
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+                "params": {"sessionId": SID, "toolCall": call, "options": options}})
+        };
+        let alone = ask("alone", &json!({"codync": {"unmatchedApproval": "ambiguous"}}));
+        let asks = dir.join("asks.jsonl");
+        std::fs::write(&asks, format!("{}\n{alone}\n", ask("on-its-call", &Value::Null))).expect("written");
+        // An agent that asks both, then waits.
+        let agent = format!("cat '{}' -", asks.display());
+        let (_agent, mut asked) = Acp::spawn(&agent, &actor.cfg.cwd, &[]).expect("it starts");
+        for _ in 0..2 {
+            actor.on_incoming(asked.recv().await).await;
+        }
+
+        assert_eq!(actor.perms.len(), 2, "both ask the user");
+        let events = actor.hub.analytics.take_events();
+        let told: Vec<_> = events.iter().filter(|e| e["event"] == "approval_unmatched").collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["properties"]["agent"], actor.cfg.backend);
+        assert_eq!(told[0]["properties"]["reason"], "ambiguous");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of
     /// the session found, or goes.
     #[cfg(unix)]

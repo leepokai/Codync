@@ -6,7 +6,7 @@
 // `agents` limits a scenario to the agents it applies to (by backend); without it every agent runs it, and an agent
 // known not to pass it says so in accepted.json (`known`). They run in SCENARIOS' order.
 
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { CLAUDE_HOOK_RAN, LOCKED, SKILL, SKILL_WORD } from "./agents.mjs";
 import { completed } from "./driver.mjs";
@@ -844,6 +844,31 @@ const mcpApproval = {
   },
 };
 
+/** On a test's host Codex gets the MCP servers Codync sends alone (`own_servers.rs`): the model is offered none of its
+ * config's, and it starts, though one left out is in a file it doesn't load (a folder above the bot's). */
+const testHost = {
+  name: "test-host",
+  agents: ["codex"],
+  model: (request) => ({ content: (request.tools ?? []).map((tool) => tool.function.name).join(" ") }),
+  async run(t, mark) {
+    await t.restartHost({ CODYNC_USER_MCP_SERVERS: "off" });
+    try {
+      const bot = await t.bot();
+      const above = path.join(path.dirname(bot.cwd), ".codex");
+      mkdirSync(above);
+      writeFileSync(path.join(above, "config.toml"), '[mcp_servers.above]\ncommand = "above"\n');
+      const first = await t.send(bot.id, "CODYNC-WARM: hello").done;
+      completed(first, await t.history(bot.id));
+      const { reply } = await t.send(bot.id, `${mark}: which tools do you have?`).done;
+      if (!/read_memory/u.test(reply ?? "")) throw new Error(`none of Codync's tools among ${reply}`);
+      if (/demo_echo/u.test(reply)) throw new Error(`the config's own server is on: ${reply}`);
+      return "Codync's servers alone";
+    } finally {
+      await t.restartHost();
+    }
+  },
+};
+
 /** Codex's models cite web pages with markers of their own, which no message shows: not the reply, streamed in pieces,
  * nor what they send through Codync's `send_message` (`native/codex/citations.rs`, a row of codex.md). */
 const MARKED = "Fact one.\u{e200}cite\u{e202}turn968886319view0\u{e202}turn1search2\u{e201} Fact two.";
@@ -1003,6 +1028,7 @@ export const SCENARIOS = [
   stopQueued,
   mcp,
   mcpApproval,
+  testHost,
   plan,
   warmPatch,
   rebase,

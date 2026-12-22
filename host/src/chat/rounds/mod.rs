@@ -1,0 +1,382 @@
+//! Rounds: how a page of two sides runs (docs/features/conversations.md#rounds). A page is the one conversation of a set
+//! of participants (`team::conversation`): two bots, a bot and its thread, two threads, or one of them and somebody
+//! outside. Whatever is said there opens its round or joins the one that is open: the user's words ([`user_wrote`]),
+//! something one side asks the other ([`ask`]), a report on work handed out there ([`report`]), a follow-up set there
+//! ([`follow_up`]). Each gives one side a turn in its fork, its chat for that page (`group::chats`), one side at a time:
+//! the user's newest words first, everyone else in order. A round is over when nobody has a turn left to take, there or
+//! for something asked from it ([`settle`]); work under way holds none. What a side handed on goes to its home then, and
+//! its fork ends; the next round starts from the user's rules and from fresh forks.
+//!
+//! The store keeps all of it (`store::rounds`), changed with what is due under one lock, so a host that stops anywhere
+//! goes on from there ([`restore`]). Groups with several members keep their own path (`chat::group`).
+
+mod ask;
+mod opening;
+mod restart;
+mod settle;
+mod turn;
+
+#[cfg(test)]
+mod tests;
+
+pub use ask::{Ask, End, asked_of, count_waiting, end, gone, heard, task_over, waits, work_over};
+pub(crate) use ask::{Answering, answer, answering, took};
+pub use opening::PAGE;
+pub use restart::{restore, sweep, waited_for};
+pub(crate) use restart::{CLOSED, RECIPIENT_GONE};
+pub use settle::{stop, submit};
+pub use turn::{Ready, ended, lost_session, ready, started, summarized, taken_over};
+
+use crate::LockExt;
+use crate::access::Level;
+use crate::analytics::{self, Event};
+use crate::chat::team::conversation;
+use crate::chat::work::Report;
+use crate::hub::Hub;
+use crate::store::rounds::{Cause, Question, Round, Said};
+use crate::store::{BotConfig, Entry};
+use serde_json::json;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use tokio::sync::oneshot;
+
+/// How long a page waits on one turn before it lets the next side speak; that turn goes on (a test shortens it).
+const TURN_WAIT: Duration = Duration::from_mins(10);
+
+/// What is due on every page of two sides, made again from the store as a host starts ([`restore`]).
+pub struct Rounds {
+    /// Held across each step of a round, so what is due and what the store keeps change together. Nothing that takes a
+    /// box's lock (`chat::work`) is called under it: a report comes in from under that one.
+    pages: Mutex<Pages>,
+    wait: Mutex<Duration>,
+}
+
+impl Default for Rounds {
+    fn default() -> Self {
+        Self { pages: Mutex::default(), wait: Mutex::new(TURN_WAIT) }
+    }
+}
+
+#[derive(Default)]
+struct Pages {
+    all: HashMap<String, Page>,
+    /// Tells one turn from the next.
+    turns: u64,
+    /// The host just started and hasn't taken up what the last one left: nothing runs yet.
+    held: bool,
+}
+
+#[derive(Default)]
+struct Page {
+    due: VecDeque<Due>,
+    /// The turns under way: one, and any that ran past the wait.
+    speaking: Vec<Speaking>,
+    /// [`run`] goes through what is due.
+    running: bool,
+    /// The last answer to the user's words, for the push once everyone they asked had their turn.
+    reply: Option<(String, String)>,
+}
+
+/// A turn a side of a page has coming.
+#[derive(Debug)]
+struct Due {
+    side: String,
+    why: Why,
+    /// The question it is part of answering.
+    question: Option<String>,
+    /// It began before the host restarted, and how it goes on.
+    left: Option<Left>,
+}
+
+/// What a turn is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Why {
+    /// The user wrote.
+    User,
+    /// It is asked [`Due::question`].
+    Question,
+    /// What it asked from there, for [`Due::question`], came back or is under way.
+    Answers,
+    /// These tasks, handed out there, came back.
+    Reports(Vec<String>),
+    /// The follow-up of this id, set there, came due.
+    FollowUp(String),
+}
+
+/// How a turn the last host left goes on.
+#[derive(Debug)]
+enum Left {
+    /// It runs on in its agent's shim, which this host took over, as this turn ([`Speaking::token`]); the rest tells
+    /// when it ends.
+    Running(u64, oneshot::Receiver<anyhow::Result<Option<String>>>),
+    /// It was cut off, and goes on once in its session.
+    CutOff,
+}
+
+impl Due {
+    fn new(side: &str, why: Why, question: Option<String>) -> Self {
+        Self { side: side.to_owned(), why, question, left: None }
+    }
+}
+
+impl Why {
+    const fn cause(&self) -> Cause {
+        match self {
+            Self::User => Cause::User,
+            Self::Question => Cause::Question,
+            Self::Answers => Cause::Answers,
+            Self::Reports(_) => Cause::Report,
+            Self::FollowUp(_) => Cause::FollowUp,
+        }
+    }
+}
+
+/// A turn under way.
+struct Speaking {
+    token: u64,
+    side: String,
+    question: Option<String>,
+}
+
+/// A side's turn on a page as its actor takes it up (`group::GroupTurn::page`).
+#[derive(Debug)]
+pub struct Turn {
+    why: Why,
+    question: Option<String>,
+    token: u64,
+    /// It goes on with a turn a restart cut off.
+    cut_off: bool,
+    /// The round it is in, once [`ready`].
+    round: i64,
+    /// The questions whose answers it reads.
+    reads: Vec<String>,
+    /// What its home is owed of them if it hands on nothing.
+    owed: Option<Said>,
+    /// It began ([`started`]).
+    begun: bool,
+}
+
+impl Turn {
+    /// What it is for.
+    pub const fn cause(&self) -> Cause {
+        self.why.cause()
+    }
+
+    /// Whether it goes on with a turn a restart cut off.
+    pub const fn is_cut_off(&self) -> bool {
+        self.cut_off
+    }
+}
+
+impl Page {
+    /// Whether a turn is due or under way as part of answering `question`.
+    fn answers(&self, question: &str) -> bool {
+        let of = |q: Option<&String>| q.is_some_and(|q| q == question);
+        self.due.iter().any(|due| of(due.question.as_ref())) || self.speaking.iter().any(|s| of(s.question.as_ref()))
+    }
+
+    /// Nobody has a turn there.
+    fn quiet(&self) -> bool {
+        !self.running && self.due.is_empty() && self.speaking.is_empty()
+    }
+
+    /// Adds `due`, unless a turn that waits already covers it: the user's words a side hasn't read yet, answers to
+    /// the same question. Reports on work for the same question share one turn.
+    fn add(&mut self, due: Due) {
+        for waiting in self.due.iter_mut().filter(|w| w.side == due.side && w.question == due.question) {
+            match (&mut waiting.why, &due.why) {
+                // One the last host left read them already.
+                (Why::Reports(have), Why::Reports(more)) if more.iter().all(|task| have.contains(task)) => return,
+                _ if waiting.left.is_some() => {}
+                (Why::User, Why::User) | (Why::Answers, Why::Answers) => return,
+                (Why::Reports(have), Why::Reports(more)) => {
+                    have.extend(more.iter().filter(|task| !have.contains(task)).cloned().collect::<Vec<_>>());
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.due.push_back(due);
+    }
+}
+
+impl Pages {
+    fn page(&mut self, id: &str) -> &mut Page {
+        self.all.entry(id.to_owned()).or_default()
+    }
+
+    /// Whether anybody still has a turn to take for `question`: on its page, at a computer that has it, or for what
+    /// was asked for it in turn (`open`: every open question). Work under way, a computer that is away and a session
+    /// that reads its mail by itself have none.
+    fn live(&self, open: &[Question], question: &Question) -> bool {
+        question.waits()
+            && (self.all.get(&question.page).is_some_and(|page| page.answers(&question.id))
+                || question.letter.as_ref().is_some_and(|letter| !letter.away && letter.session.is_none())
+                || open.iter().any(|q| {
+                    q.for_question.as_deref() == Some(&question.id)
+                        && (self.live(open, q) || (!q.waits() && !q.heard && q.from.is_some()))
+                }))
+    }
+}
+
+impl Rounds {
+    fn locked(&self) -> MutexGuard<'_, Pages> {
+        self.pages.locked()
+    }
+
+    /// Nothing runs until [`restore`] took up what the last host left.
+    pub fn hold(&self) {
+        self.locked().held = true;
+    }
+
+    fn wait(&self) -> Duration {
+        *self.wait.locked()
+    }
+
+    #[cfg(test)]
+    pub fn set_wait(&self, wait: Duration) {
+        *self.wait.locked() = wait;
+    }
+
+    /// The question the running turn of `chat`, a side's chat for a page, is part of answering: what the turn starts
+    /// (work, a follow-up, another question) is for it.
+    pub fn question_of(&self, chat: &str) -> Option<String> {
+        let page = crate::chat::group::chats::group_id(chat)?;
+        let side = crate::store::group_chat_member(chat)?;
+        self.locked().all.get(page)?.speaking.iter().find(|s| s.side == side)?.question.clone()
+    }
+
+    /// Whether `side` has a turn under way or coming on `page`.
+    #[cfg(test)]
+    pub fn has_turn(&self, page: &str, side: &str) -> bool {
+        let pages = self.locked();
+        let page = pages.all.get(page);
+        page.is_some_and(|p| p.due.iter().any(|d| d.side == side) || p.speaking.iter().any(|s| s.side == side))
+    }
+
+    /// The next turn on `page`: one the last host left, then the user's words, then what came first; none ends the run.
+    fn next(&self, page: &str) -> Option<(u64, Due)> {
+        let mut pages = self.locked();
+        pages.turns += 1;
+        let next = pages.turns;
+        let state = pages.all.get_mut(page)?;
+        let first = |of: fn(&Due) -> bool| state.due.iter().position(of);
+        let at = first(|due| due.left.is_some()).or_else(|| first(|due| due.why == Why::User)).unwrap_or(0);
+        let Some(due) = state.due.remove(at) else {
+            state.running = false;
+            return None;
+        };
+        let token = if let Some(Left::Running(token, _)) = &due.left { *token } else { next };
+        state.speaking.push(Speaking { token, side: due.side.clone(), question: due.question.clone() });
+        Some((token, due))
+    }
+
+    /// Turn `token` on `page` is over.
+    fn done(&self, page: &str, token: u64) {
+        if let Some(state) = self.locked().all.get_mut(page) {
+            state.speaking.retain(|s| s.token != token);
+        }
+    }
+}
+
+/// Goes through what is due on `page`, unless that runs already or the host hasn't taken up the last one's rounds yet.
+fn go(hub: &Hub, pages: &mut Pages, page: &str) {
+    if pages.held {
+        return;
+    }
+    let state = pages.page(page);
+    if state.running || state.due.is_empty() {
+        return;
+    }
+    let Some(hub) = hub.me() else { return };
+    state.running = true;
+    let page = page.to_owned();
+    tokio::spawn(async move { run(&hub, &page).await });
+}
+
+/// One turn after the other until none is due, then the round is over unless something else keeps it.
+async fn run(hub: &Arc<Hub>, page: &str) {
+    while let Some((token, due)) = hub.rounds.next(page) {
+        let turn = tokio::spawn(turn::take(hub.clone(), page.to_owned(), token, due));
+        if tokio::time::timeout(hub.rounds.wait(), turn).await.is_err() {
+            tracing::info!(page, "a turn takes long; the next side speaks meanwhile");
+        }
+    }
+    settle::settle(hub, page);
+}
+
+/// Joins `page`'s round with something held to `level`, or opens one for `opener`, and gives a side its turn (`due`).
+fn wake(hub: &Hub, page: &str, opener: &str, level: Level, due: Due) -> anyhow::Result<()> {
+    let mut pages = hub.rounds.locked();
+    let (round, opened) = hub.change_rounds(|c| c.join(page, opener, level, c.last_seq(page)?))?;
+    let cause = due.why.cause();
+    pages.page(page).add(due);
+    go(hub, &mut pages, page);
+    drop(pages);
+    if opened {
+        opened_by(hub, &round, cause);
+    }
+    Ok(())
+}
+
+/// `round_opened`: what kind of page, what opened it, at which level.
+fn opened_by(hub: &Hub, round: &Round, cause: Cause) {
+    let kind = conversation::get(&hub.store, &round.page).map(|page| conversation::kind(hub, &page));
+    let properties = json!({"kind": kind, "by": cause.word(), "level": round.level.word()});
+    analytics::capture(hub, Event::RoundOpened, properties.as_object().cloned().unwrap_or_default());
+}
+
+/// The user wrote `entry` on `page`: whom it names or answers gets a turn, else every side.
+pub fn user_wrote(hub: &Hub, page: &BotConfig, entry: &Entry) {
+    let members = group::members(hub, page);
+    group::heard(hub, page);
+    analytics::capture(hub, Event::ConversationMessaged, serde_json::Map::new());
+    let asked: Vec<String> =
+        group::responders(&members, std::slice::from_ref(entry)).into_iter().map(|m| m.id.clone()).collect();
+    let mut pages = hub.rounds.locked();
+    let joined = hub.change_rounds(|c| c.join(&page.id, crate::store::rounds::USER, Level::Allow, entry.seq - 1));
+    let (round, opened) = match joined {
+        Ok(joined) => joined,
+        Err(error) => {
+            drop(pages);
+            crate::analytics::errors::host_error!(hub, "couldn't open a round", error: &error, page = page.id);
+            return;
+        }
+    };
+    let state = pages.page(&page.id);
+    asked.into_iter().for_each(|side| state.add(Due::new(&side, Why::User, None)));
+    go(hub, &mut pages, &page.id);
+    drop(pages);
+    if opened {
+        opened_by(hub, &round, Cause::User);
+    }
+}
+
+/// `report`, on work `side` handed out from `page` for `question`, comes back to its fork there. False when it is no
+/// side of that page any more, or the round couldn't be kept.
+pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, report: &Report) -> bool {
+    if !crate::chat::group::chats::member_of(hub, page, side) {
+        return false;
+    }
+    let level = Level::of(report.access());
+    let due = Due::new(side, Why::Reports(vec![report.task.clone()]), question);
+    kept(hub, page, wake(hub, page, side, level, due))
+}
+
+/// The follow-up `id` that `side` set on `page` for `question` is due there. False when it is no side of that page any
+/// more: its home takes it.
+pub fn follow_up(hub: &Hub, side: &str, page: &str, question: Option<String>, id: String) -> bool {
+    if !crate::chat::group::chats::member_of(hub, page, side) {
+        return false;
+    }
+    let due = Due::new(side, Why::FollowUp(id), question);
+    kept(hub, page, wake(hub, page, side, Level::Allow, due))
+}
+
+fn kept(hub: &Hub, page: &str, woke: anyhow::Result<()>) -> bool {
+    if let Err(error) = &woke {
+        crate::analytics::errors::host_error!(hub, "couldn't open a round", error: error, page);
+    }
+    woke.is_ok()
+}

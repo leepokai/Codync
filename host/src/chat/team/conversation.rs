@@ -1,20 +1,19 @@
-//! Two bots' conversation: a group whose members are exactly the two sides (`BotConfig::conversation`), which a
-//! `send_message` request opens and the user reads and writes like any group. Each request is a message there, and each
-//! of this computer's two bots gets a row in its own chat linking to it. The request wakes only its recipient, in its
-//! chat for the conversation (`chat::group::speak`), and stays open until the recipient answers it
-//! (`send_message` with `replyTo`, or anything it says to its peer from there), or its turns there are over with nothing
-//! left running ([`turn_ended`]), which sends its last words instead, so a sender always hears.
+//! A page of two sides: the one conversation of a set of participants (`BotConfig::conversation`), a group's row whose
+//! members are its sides here, two bots, a bot and its thread, two threads, or one of them and an outside party (an app,
+//! a session, an agent elsewhere). The user reads and writes it like any group; what is said there runs in rounds
+//! (`chat::rounds`). Each question leaves a capsule in the chat or thread of each side here ([`capsules`]).
 //!
-//! A side can be a thread, or an outside party (an app, a session, a cloud assistant). A thread an outside party
-//! started is itself its side of their conversation ([`with_app`]).
+//! A thread an outside party started is itself its side of their conversation ([`with_app`]).
 
-use super::{RequestStatus, no_reply};
+use super::RequestStatus;
 use crate::LockExt;
 use crate::access::Level;
 use crate::access::Sender;
-use crate::chat::group::{GroupTurn, TurnKind, chats};
-use crate::chat::work::{self, external::StartedBy, peer::FROM, thread_reply::Asker};
+use crate::chat::group::chats;
+use crate::chat::rounds::Ask;
+use crate::chat::work::{self, external::StartedBy};
 use crate::hub::Hub;
+use crate::store::rounds::{Back, Via};
 use crate::store::{BotConfig, BotKind, Conversation, EntryKind, Lane, Peer, PeerRule, Store};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
@@ -25,9 +24,9 @@ use serde_json::{Value, json};
 /// What a link row in a bot's chat shows of the request.
 const LINK_BYTES: usize = 200;
 
-/// The level `bot`'s side session in `conversation` runs at now (docs/features/conversations.md#the-one-rule): the
-/// stricter of what this computer's rules let the other side do with it, read again at every turn, and the
-/// conversation's floor. Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
+/// The level `bot`'s fork in `conversation` runs at now (docs/features/conversations.md#the-one-rule): the stricter of
+/// what this computer's rules let the other side do with it, read again at every turn, and what its open round is held
+/// to ([`round_level`]). Read and Deny close the direction (no request gets this far), so they hold as Ask, and so does
 /// a rule that can't be read.
 pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
     let Some(c) = conversation.conversation.as_ref() else { return Access::Allow };
@@ -36,9 +35,20 @@ pub fn level(hub: &Hub, conversation: &BotConfig, bot: &str) -> Access {
         None => crate::access::local_level(&hub.store),
         Some(peer) => peer.rule.as_ref().map_or(Level::Ask, |rule| peer_rule(hub, rule, bot)),
     };
-    let floor = c.floor.unwrap_or(Level::Allow);
-    let held = crate::access::stricter(rule.ceiling(), floor.ceiling());
+    let held = crate::access::stricter(rule.ceiling(), round_level(hub, conversation).ceiling());
     crate::access::stricter(held, threads_act_as(hub, conversation, bot))
+}
+
+/// The strictest anything said in `conversation`'s open round was held to (`store::rounds::Round::level`), which holds
+/// the rest of it; free between rounds. One that can't be read holds as Ask.
+fn round_level(hub: &Hub, conversation: &BotConfig) -> Level {
+    hub.store.open_round(&conversation.id).map_or_else(
+        |error| {
+            tracing::warn!(chat = %conversation.id, error = format!("{error:#}"), "couldn't read a round's level");
+            Level::Ask
+        },
+        |round| round.map_or(Level::Allow, |round| round.level),
+    )
 }
 
 /// `conversation` as its capsule draws it (docs/features/conversations.md#capsule): beside what is kept, the level its
@@ -154,15 +164,15 @@ pub fn kind(hub: &Hub, conversation: &BotConfig) -> &'static str {
 }
 
 /// What holds a turn at [`level`]: between this computer's own bots its row holds the turn alone, never what that turn
-/// answers, reports or sends on, where the row applies again ([`super::Hold::row`]); the floor and another side's rule
-/// go on with it.
+/// answers, reports or sends on, where the row applies again ([`super::Hold::row`]); its round's level and another
+/// side's rule go on with it.
 pub fn hold(hub: &Hub, conversation: &BotConfig, bot: &str) -> super::Hold {
     let local = conversation.conversation.as_ref().is_some_and(|c| c.peer.is_none());
     if !local {
         return super::Hold::message(level(hub, conversation, bot));
     }
-    let floor = conversation.conversation.as_ref().and_then(|c| c.floor).unwrap_or(Level::Allow);
-    let message = crate::access::stricter(floor.ceiling(), threads_act_as(hub, conversation, bot));
+    let round = round_level(hub, conversation).ceiling();
+    let message = crate::access::stricter(round, threads_act_as(hub, conversation, bot));
     let row =
         if own_work(hub, conversation) { Access::Allow } else { crate::access::local_level(&hub.store).ceiling() };
     super::Hold::message(message).with_row(row)
@@ -251,10 +261,6 @@ impl<'a> Side<'a> {
         }
     }
 
-    fn is_bot(self) -> bool {
-        matches!(self, Self::Bot(_))
-    }
-
     fn peer(self) -> Option<Peer> {
         match self {
             Self::Bot(_) => None,
@@ -321,25 +327,21 @@ fn same_party(kept: Option<&PeerRule>, rule: &PeerRule) -> bool {
     }
 }
 
-/// The conversation of `bot` and `other` at `floor`, made when there is none yet: one per pair and floor, whoever asks
-/// first. `floor`: the level a held side session carried as it opened it ([`Conversation::floor`]); Allow keeps none.
-pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Result<BotConfig> {
-    let floor = floor.is_ceiling().then(|| Level::of(floor));
+/// The conversation of `bot` and `other`, made when there is none yet: one per pair, whoever asks first and whatever
+/// level they carry (a round is held to it).
+pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>) -> Result<BotConfig> {
     let _g = hub.conversations.locked();
     let found = all(&hub.store).into_iter().find(|c| {
         let Some(talk) = c.conversation.as_ref() else { return false };
-        talk.floor == floor
-            && match other {
-                Side::Bot(o) => {
-                    talk.peer.is_none()
-                        && c.members.len() == 2
-                        && [&bot.id, &o.id].iter().all(|id| c.members.contains(id))
-                }
-                Side::Peer { id, rule, .. } => {
-                    let same = |p: &Peer| p.id == id && same_party(p.rule.as_ref(), rule);
-                    c.members == [bot.id.as_str()] && talk.peer.as_ref().is_some_and(same)
-                }
+        match other {
+            Side::Bot(o) => {
+                talk.peer.is_none() && c.members.len() == 2 && [&bot.id, &o.id].iter().all(|id| c.members.contains(id))
             }
+            Side::Peer { id, rule, .. } => {
+                let same = |p: &Peer| p.id == id && same_party(p.rule.as_ref(), rule);
+                c.members == [bot.id.as_str()] && talk.peer.as_ref().is_some_and(same)
+            }
+        }
     });
     if let Some(mut found) = found {
         // The other side may go by a new name by now, and an older host kept no rule for it.
@@ -364,7 +366,7 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
         "kind": BotKind::Group,
         "members": members,
     }))?;
-    cfg.conversation = Some(Conversation { peer: other.peer(), floor, origin: None });
+    cfg.conversation = Some(Conversation { peer: other.peer(), origin: None });
     cfg.created_at = crate::store::now_ms();
     save(hub, &cfg)?;
     announce(hub, &cfg, bot);
@@ -375,7 +377,7 @@ pub fn between(hub: &Hub, bot: &BotConfig, other: Side<'_>, floor: Access) -> Re
 pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfig> {
     let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config).ok_or_else(|| anyhow!("no bot {id}"));
     let (bot, thread) = (row(bot)?, row(thread)?);
-    began_with(hub, between(hub, &bot, Side::Bot(&thread), Access::Allow)?, task)
+    began_with(hub, between(hub, &bot, Side::Bot(&thread))?, task)
 }
 
 /// The conversation between `thread` and the outside party `by` that started it, which `thread_launch` opens: made with
@@ -383,7 +385,7 @@ pub fn handed(hub: &Hub, bot: &str, thread: &str, task: &str) -> Result<BotConfi
 pub fn with_app(hub: &Hub, thread: &BotConfig, by: &StartedBy, task: &str) -> Result<BotConfig> {
     let (id, name, rule) = super::assistant::party(hub, by)?;
     let party = Side::Peer { id: &id, name: &name, rule: &rule };
-    began_with(hub, between(hub, thread, party, Access::Allow)?, task)
+    began_with(hub, between(hub, thread, party)?, task)
 }
 
 /// `talk` with `task` as what opened it, unless another did.
@@ -438,38 +440,9 @@ pub fn renamed(hub: &Hub, bot: &str) {
     }
 }
 
-/// The conversations `bot` is in go with it, once their open requests ended (`Hub::delete_bot`).
+/// The conversations `bot` is in go with it, once what was asked there ended (`Hub::delete_bot`).
 pub fn of(store: &Store, bot: &str) -> Vec<String> {
     all(store).into_iter().filter(|c| c.members.iter().any(|m| m == bot)).map(|c| c.id).collect()
-}
-
-/// A request as this computer keeps it, on its message in the conversation (`data.request`): what a restart reads
-/// back, and the rows in the bots' chats that follow its status.
-#[derive(Serialize, Deserialize, Clone, Debug)]
-#[serde(rename_all = "camelCase")]
-pub(super) struct Record {
-    pub id: String,
-    /// Who asked and who was asked: a bot's id, or the peer's.
-    pub from: String,
-    pub to: String,
-    pub status: RequestStatus,
-    /// The chain's handoffs so far.
-    pub hops: u8,
-    /// The conversation the asker asked from, where the answer goes; none: its own chat.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub origin: Option<String>,
-    /// The link rows' entry ids.
-    #[serde(default)]
-    pub links: Vec<String>,
-    /// The outcome waits for the asker's turn: a restart before that sends it again.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub relaying: bool,
-    /// Why it failed or was cancelled.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub detail: Option<String>,
-    /// While `relaying`: the answering turn's level, which a restart's reply keeps (`End::Replied::held`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held: Option<Access>,
 }
 
 /// What a capsule says before the other side's name, where it isn't just a message.
@@ -497,19 +470,64 @@ pub struct Link<'a> {
     pub text: &'a str,
 }
 
+impl Link<'_> {
+    /// Its entry's `data`.
+    fn data(&self) -> Value {
+        let mut to = json!({
+            "id": self.conversation, "name": self.name, "status": RequestStatus::Queued, "incoming": self.incoming,
+        });
+        if let Some(lead) = self.lead {
+            to["lead"] = json!(lead);
+        }
+        if let Some(app) = self.app {
+            to["app"] = json!({"label": app});
+        }
+        json!({"text": truncate(self.text, LINK_BYTES), "style": "info", "conversation": to})
+    }
+}
+
 /// Puts `link` in `chat` (a bot's chat or a thread), on turn `turn`. Answers its entry id.
 pub fn link(hub: &Hub, chat: &str, turn: i64, link: &Link<'_>) -> Option<String> {
-    let mut to = json!({
-        "id": link.conversation, "name": link.name, "status": RequestStatus::Queued, "incoming": link.incoming,
-    });
-    if let Some(lead) = link.lead {
-        to["lead"] = json!(lead);
-    }
-    if let Some(app) = link.app {
-        to["app"] = json!({"label": app});
-    }
-    let data = json!({"text": truncate(link.text, LINK_BYTES), "style": "info", "conversation": to});
-    hub.add_entry(&Lane::main(chat), EntryKind::Notice, turn, &data).map(|e| e.id)
+    hub.add_entry(&Lane::main(chat), EntryKind::Notice, turn, &link.data()).map(|e| e.id)
+}
+
+/// A capsule a question puts in a chat or a thread (`rounds::ask`).
+pub struct Capsule {
+    pub chat: String,
+    /// It opens that chat's next turn, where the asker's joins the one that asked.
+    pub opens_turn: bool,
+    pub data: Value,
+}
+
+/// The capsules of `ask`: one for each side that is a bot or a thread here. A thread its bot asks about its finished
+/// work hears nothing of it, so it gets none.
+pub fn capsules(hub: &Hub, ask: &Ask<'_>) -> Vec<Capsule> {
+    // A thread the page isn't of (its own bot's fork elsewhere is asked) still has its own.
+    let asker = match &ask.back {
+        Back::Own { thread, .. } => Some(thread.clone()),
+        Back::Thread(asker) => work::thread_of_task(&hub.store, &asker.bot_id, &asker.task_id),
+        _ => None,
+    };
+    let of = |side: Side<'_>, other: Side<'_>, incoming: bool| {
+        let Side::Bot(bot) = side else { return None };
+        if incoming && ask.via == Via::Finished {
+            return None;
+        }
+        let chat = asker.clone().filter(|_| !incoming).unwrap_or_else(|| bot.id.clone());
+        let (name, app) = seen_from(hub, &chat, other);
+        let own = ask.via == Via::AskChat;
+        let asked = if incoming { format!("Asked by {name}") } else { format!("Asked {name}") };
+        let link = Link {
+            conversation: ask.page,
+            name: &name,
+            incoming,
+            lead: own.then_some(Lead::Asked),
+            app: app.as_deref(),
+            text: if own { &asked } else { ask.text },
+        };
+        Some(Capsule { data: link.data(), opens_turn: incoming, chat })
+    };
+    [of(ask.from, ask.to, false), of(ask.to, ask.from, true)].into_iter().flatten().collect()
 }
 
 /// Shows `status` on the capsule `row`, unless `keep` says the one it has stays.
@@ -527,352 +545,10 @@ pub fn mark(hub: &Hub, row: &str, status: RequestStatus, keep: impl Fn(RequestSt
     }
 }
 
-/// A request about to be shown.
-pub(super) struct New<'a> {
-    pub id: &'a str,
-    pub from: Side<'a>,
-    pub to: Side<'a>,
-    pub text: &'a str,
-    pub hops: u8,
-    pub origin: Option<&'a str>,
-    /// The thread that asked, where the answer goes (`data.fromThread`); none: the asker's chat.
-    pub asker: Option<&'a Asker>,
-}
-
-/// Writes `request` into `conversation` and a row linking to it into the chat of each side that is a bot here.
-/// Answers the message's entry id.
-pub(super) fn open(hub: &Hub, conversation: &str, request: &New<'_>) -> Result<String> {
-    let record = Record {
-        id: request.id.to_owned(),
-        from: request.from.id().to_owned(),
-        to: request.to.id().to_owned(),
-        status: RequestStatus::Queued,
-        hops: request.hops,
-        origin: request.origin.map(str::to_owned),
-        links: vec![],
-        relaying: false,
-        detail: None,
-        held: None,
-    };
-    let mut data = json!({"text": request.text, "final": true, "author": request.from.id(), "request": record});
-    if let Some(asker) = request.asker {
-        data[FROM] = serde_json::to_value(asker)?;
-    }
-    let lane = Lane::main(conversation);
-    let message = hub.add_entry(&lane, EntryKind::Agent, hub.store.max_turn(conversation) + 1, &data);
-    let entry = message.ok_or_else(|| anyhow!("couldn't save bot message"))?.id;
-    // The thread that asked has the asker's row, in place of its bot's chat (it is the conversation's side).
-    let thread = request.asker.and_then(|a| work::thread_of_task(&hub.store, &a.bot_id, &a.task_id));
-    let rows: Vec<(String, Side<'_>, i64)> = [(request.from, request.to, 0), (request.to, request.from, 1)]
-        .into_iter()
-        .filter_map(|(side, other, new_turn)| match side {
-            // Its bot asks about its finished work: the thread hears nothing of it.
-            Side::Bot(bot) if new_turn == 1 && bot.in_box() && request.asker.is_none() && other.is_bot() => None,
-            Side::Bot(bot) => {
-                let chat = thread.clone().filter(|_| new_turn == 0).unwrap_or_else(|| bot.id.clone());
-                Some((chat, other, new_turn))
-            }
-            Side::Peer { .. } => None,
-        })
-        .collect();
-    for (chat, other, new_turn) in rows {
-        let (name, app) = seen_from(hub, &chat, other);
-        let row = Link {
-            conversation,
-            name: &name,
-            incoming: new_turn == 1,
-            lead: None,
-            app: app.as_deref(),
-            text: request.text,
-        };
-        // The recipient's opens its next turn.
-        let Some(link) = link(hub, &chat, hub.store.max_turn(&chat) + new_turn, &row) else {
-            finish(hub, &entry, &End::Cancelled("Cancelled before execution."), false);
-            return Err(anyhow!("couldn't save bot message"));
-        };
-        change(hub, &entry, |r| r.links.push(link));
-    }
-    Ok(entry)
-}
-
-/// The record kept on message `entry`.
-pub(super) fn record(hub: &Hub, entry: &str) -> Option<Record> {
-    serde_json::from_value(hub.store.entry(entry)?.data.get("request")?.clone()).ok()
-}
-
-/// The thread that asked message `entry`'s request, if one did. A request a host before 2.64.3 left open names the
-/// routine run that asked as `request.run` instead.
-pub(super) fn asker(hub: &Hub, entry: &str) -> Option<Asker> {
-    let data = hub.store.entry(entry)?.data;
-    if let Some(from) = data.get(FROM) {
-        return serde_json::from_value(from.clone()).ok();
-    }
-    let request = data.get("request")?;
-    let (bot, run) = (request.get("from")?.as_str()?, request.get("run")?.as_str()?);
-    let asker = work::thread_reply::of_run(hub, bot, run);
-    // Kept as `fromThread`: rewriting the record drops `request.run`, and a later restart reads this.
-    let saved = hub.edit_entry(entry, |e| {
-        e.data[FROM] = serde_json::to_value(&asker)?;
-        Ok(true)
-    });
-    if let Err(error) = saved {
-        tracing::warn!(entry, error = format!("{error:#}"), "couldn't save the run that asked a bot request");
-    }
-    Some(asker)
-}
-
-/// Saves `change`d record of `entry`, and its status on the rows that link to it.
-fn change(hub: &Hub, entry: &str, change: impl FnOnce(&mut Record)) -> Option<Record> {
-    let mut changed = None;
-    let saved = hub.edit_entry(entry, |e| {
-        let Some(mut record) = e.data.get("request").and_then(|r| serde_json::from_value::<Record>(r.clone()).ok())
-        else {
-            return Ok(false);
-        };
-        change(&mut record);
-        e.data["request"] = serde_json::to_value(&record)?;
-        changed = Some(record);
-        Ok(true)
-    });
-    if let Err(error) = saved {
-        tracing::warn!(entry, error = format!("{error:#}"), "couldn't save a bot request");
-    }
-    let record = changed?;
-    show_status(hub, entry, &record.links);
-    Some(record)
-}
-
-/// Shows request `entry`'s status on its `links`. Each link reads the status under the lock every save of the request
-/// takes (`Hub::edit_entry`), so a change that lands meanwhile (a Stop while the recipient takes it up) isn't written
-/// over by an older one.
-pub(super) fn show_status(hub: &Hub, entry: &str, links: &[String]) {
-    for link in links {
-        let _ = hub.edit_entry(link, |e| {
-            let Some(status) = hub.store.entry(entry).and_then(|r| r.data.get("request")?.get("status").cloned())
-            else {
-                return Ok(false);
-            };
-            if e.data["conversation"]["status"] == status && e.data["conversationAnchor"] == entry {
-                return Ok(false);
-            }
-            e.data["conversationAnchor"] = entry.into();
-            e.data["conversation"]["status"] = status;
-            Ok(true)
-        });
-    }
-}
-
-/// The recipient (or its computer) took the request.
-pub(super) fn started(hub: &Hub, entry: &str) {
-    change(hub, entry, |r| {
-        if r.status == RequestStatus::Queued {
-            r.status = RequestStatus::Sent;
-        }
-    });
-}
-
-/// How a request ended, as the conversation shows it.
-pub(super) enum End<'a> {
-    /// The reply, written there unless the recipient's own message there already says it.
-    Replied {
-        text: &'a str,
-        shown: bool,
-        /// The answering turn's own level (`Ceilings::answers_at`): a reply it read under Ask passes on under Ask,
-        /// however far the conversation itself lets it go.
-        held: Access,
-    },
-    Failed(&'a str),
-    Cancelled(&'a str),
-}
-
-/// Ends the request on `entry`: its status, and in the conversation the reply or why there is none. `relaying`: a
-/// bot here asked, whose turn hasn't taken the outcome yet; the whole reply is kept for a restart to send.
-pub(super) fn finish(hub: &Hub, entry: &str, end: &End<'_>, relaying: bool) {
-    let (status, detail) = match end {
-        End::Replied { .. } => (RequestStatus::Completed, None),
-        End::Failed(why) => (RequestStatus::Failed, Some((*why).to_owned())),
-        End::Cancelled(why) => (RequestStatus::Cancelled, Some((*why).to_owned())),
-    };
-    if relaying
-        && let End::Replied { text, .. } = end
-        && let Err(error) = hub.store.kv_set(&super::relaying_key(entry), text)
-    {
-        tracing::warn!(entry, error = format!("{error:#}"), "couldn't keep a reply for its sender's turn");
-    }
-    let held = match end {
-        End::Replied { held, .. } if relaying => Some(*held),
-        _ => None,
-    };
-    let Some(record) = change(hub, entry, |r| {
-        r.status = status;
-        r.relaying = relaying;
-        r.detail.clone_from(&detail);
-        r.held = held;
-    }) else {
-        return;
-    };
-    let Some(asked) = hub.store.entry(entry) else { return };
-    let conversation = asked.bot_id.clone();
-    let (lane, turn) = (Lane::main(&conversation), hub.store.max_turn(&conversation));
-    match end {
-        End::Replied { text, shown: false, held } => {
-            let mut data = json!({"text": text, "final": true, "author": record.to});
-            work::thread_reply::sign(hub, &record.to, &mut data);
-            // Whoever reads it there later is held as the turn it came from was (`group::raised`).
-            if held.is_ceiling() {
-                work::level::stamp(&mut data, *held);
-            }
-            hub.add_entry(&lane, EntryKind::Agent, turn, &data);
-        }
-        End::Replied { .. } => {}
-        End::Failed(why) | End::Cancelled(why) => {
-            hub.add_entry(&lane, EntryKind::Notice, turn, &json!({"text": why, "style": "error"}));
-        }
-    }
-}
-
-/// The outcome of `entry`'s request reached its asker's turn (or the user stopped that turn first).
-pub(super) fn taken(hub: &Hub, entry: &str) -> Option<(String, Value)> {
-    let mut e = hub.store.entry(entry)?;
-    let request = e.data.get_mut("request")?.as_object_mut()?;
-    request.remove("relaying")?;
-    request.remove("held");
-    Some((entry.to_owned(), e.data))
-}
-
-/// A request of `bot`'s peer's it may answer now, from `turn`'s running turn: the one `reply_to` names, else, when the
-/// turn is `bot`'s in a conversation and `to` is the other side there, the only open one (talking to your peer there
-/// is answering it).
-pub(super) fn answers(hub: &Hub, bot: &str, turn: &str, to: &str, reply_to: Option<&str>) -> Result<Option<String>> {
-    // A thread's side session answers what its thread was asked.
-    let bot = crate::store::group_chat_member(turn).filter(|_| crate::store::is_thread_side_id(turn)).unwrap_or(bot);
-    let open = hub.team.open_for(bot);
-    let Some(conversation) = at(hub, turn) else {
-        anyhow::ensure!(reply_to.is_none(), "replyTo must be answered from its conversation");
-        return Ok(None);
-    };
-    let named = match hub.network.recipient(to) {
-        Ok(crate::network::Recipient::Here(id)) => id,
-        Ok(crate::network::Recipient::There(target)) => hub.network.address_text(&target),
-        Err(_) => to.to_owned(),
-    };
-    let peer = conversation.conversation.as_ref().and_then(|c| c.peer.as_ref());
-    let is_peer = match peer {
-        Some(peer) => [to, named.as_str()].iter().any(|n| *n == peer.id || *n == peer.name),
-        None => named != bot && conversation.members.contains(&named),
-    };
-    let mut here = open.into_iter().filter(|r| {
-        r.conversation == conversation.id
-            && (is_peer || (peer.is_none() && r.thread_sender.as_deref() == Some(named.as_str())))
-    });
-    if let Some(id) = reply_to {
-        anyhow::ensure!(here.any(|r| r.id == id), "no open request {id} from that recipient in this conversation");
-        return Ok(Some(id.to_owned()));
-    }
-    let first = here.next();
-    anyhow::ensure!(here.next().is_none(), "several requests are open: specify replyTo");
-    Ok(first.map(|r| r.id))
-}
-
 /// The conversation `turn`'s running turn is in.
-pub(super) fn at(hub: &Hub, turn: &str) -> Option<BotConfig> {
+pub(in crate::chat) fn at(hub: &Hub, turn: &str) -> Option<BotConfig> {
     let lane = hub.runtime(turn).lane?;
     (lane.chat != turn).then(|| get(&hub.store, &lane.chat)).flatten()
-}
-
-/// Whether `bot` still has something running for conversation `conversation` that will bring it back there: a task
-/// it added from there (or its report, waiting to be told), or a request it sent from there.
-pub(super) fn busy(hub: &Hub, bot: &str, conversation: &str) -> bool {
-    work::unfinished_from(&hub.store, bot, conversation)
-        || hub.groups.reports_waiting(conversation, bot)
-        || hub.team.sent_from(bot, conversation)
-        || super::remote::sent_from(hub, bot, conversation)
-}
-
-/// `bot`'s turn in conversation `conversation` is over: unless something will bring it back there ([`busy`]) or a
-/// card there waits for the user, the requests it took up are answered with what it said (a report's turn that said
-/// nothing, or failed, with the report). `waiting`: the requests whose own turn hasn't begun, which answers them.
-pub fn turn_ended(
-    hub: &Hub,
-    bot: &str,
-    turn: &GroupTurn,
-    result: &Result<Option<String>>,
-    card_open: bool,
-    waiting: &[&str],
-) {
-    let conversation = &turn.lane.chat;
-    let started: Vec<String> = hub
-        .team
-        .open_for(bot)
-        .into_iter()
-        .filter(|r| r.started && r.conversation == *conversation && !waiting.contains(&r.id.as_str()))
-        .map(|r| r.id)
-        .collect();
-    if started.is_empty() {
-        return;
-    }
-    // A host going down cuts the turn off: the next start settles the request (`restart`).
-    if hub.routines.stopping() {
-        return;
-    }
-    let report = (turn.asked.kind == TurnKind::Report).then_some(turn.asked.fallback.as_deref()).flatten();
-    if (result.is_ok() || report.is_some()) && (card_open || busy(hub, bot, conversation)) {
-        return;
-    }
-    let said = result.as_ref().ok().and_then(Option::as_deref);
-    let held = hub.ceilings.answers_at(&chats::id(conversation, bot));
-    for id in started {
-        let Some(request) = hub.team.take(&id) else { continue };
-        match (said, report, result) {
-            (Some(text), ..) => request.complete(text, true, held),
-            (None, Some(report), _) => request.complete(report, false, held),
-            (None, None, Err(error)) => request.fail(&no_reply::did_not_finish(&format!("{error:#}"))),
-            (None, None, Ok(_)) => request.fail(&no_reply::no_text()),
-        }
-    }
-}
-
-/// A task `bot` added from `conversation` ended with no turn there to tell of it (stopped, or its report went to the
-/// bot's own chat): once nothing else is running for it, the requests there end with `outcome`, at `held`, the
-/// task's level.
-pub fn work_over(
-    hub: &Hub,
-    bot: &str,
-    conversation: &str,
-    outcome: &std::result::Result<String, String>,
-    held: Access,
-) {
-    if hub.routines.stopping() || get(&hub.store, conversation).is_none() || busy(hub, bot, conversation) {
-        return;
-    }
-    // A turn of its there ends them itself.
-    if hub.runtime(&chats::id(conversation, bot)).turn_runs() {
-        return;
-    }
-    for open in hub.team.open_for(bot).into_iter().filter(|r| r.started && r.conversation == conversation) {
-        let Some(request) = hub.team.take(&open.id) else { continue };
-        match outcome {
-            Ok(text) => request.complete(text, false, held),
-            Err(why) => request.fail(&no_reply::did_not_finish(why)),
-        }
-    }
-}
-
-/// Stop in `conversation`, or it is being deleted: the requests there are cancelled, and their askers hear so.
-pub fn cancel(hub: &Hub, conversation: &str) {
-    // Dropping one cancels it.
-    drop(hub.team.take_all(|r| r.conversation() == conversation));
-    super::remote::cancel_in(hub, conversation);
-}
-
-/// Requests `bot` was asked go with it.
-pub fn forget_bot(hub: &Hub, bot: &str) {
-    drop(hub.team.take_all(|r| r.member() == bot));
-}
-
-/// The open requests `bot` was asked up to `until` (ms), taken out: dropped, each is cancelled and its sender hears so.
-pub fn asked_until(hub: &Hub, bot: &str, until: i64) -> Vec<super::BotRequest> {
-    hub.team.take_all(|r| r.member() == bot && !r.lifetime.query() && r.asked_at <= until)
 }
 
 #[cfg(test)]
@@ -889,8 +565,8 @@ mod tests {
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
         }
-        let first = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
-        let again = between(&hub, &b, Side::Bot(&a), Access::Allow).expect("found");
+        let first = between(&hub, &a, Side::Bot(&b)).expect("made");
+        let again = between(&hub, &b, Side::Bot(&a)).expect("found");
         assert_eq!((first.id.as_str(), first.name.as_str()), (again.id.as_str(), "Ada ⇄ Bo"));
         // The user's group of the same two is another chat, and neither finds the other.
         let members = vec!["a".to_owned(), "b".to_owned()];
@@ -901,13 +577,13 @@ mod tests {
         );
         let group = group.expect("created")["id"].as_str().expect("an id").to_owned();
         assert_ne!(group, first.id);
-        assert_eq!(between(&hub, &a, Side::Bot(&b), Access::Allow).expect("found").id, first.id);
+        assert_eq!(between(&hub, &a, Side::Bot(&b)).expect("found").id, first.id);
 
         // Someone elsewhere is a peer, not a member.
         let rule =
             PeerRule::Computer { network: "n".into(), computer: "laptop".into(), agent: "rev".into(), cloud: None };
         let peer = Side::Peer { id: "rev@laptop", name: "Rev on laptop", rule: &rule };
-        let away = between(&hub, &a, peer, Access::Allow).expect("made");
+        let away = between(&hub, &a, peer).expect("made");
         assert_eq!(away.members, ["a"]);
         assert_ne!(away.id, first.id);
 
@@ -930,7 +606,7 @@ mod tests {
         };
         let with = |rule: &PeerRule| {
             let peer = Side::Peer { id: "cloud-assistant@laptop", name: "Assistant", rule };
-            between(&hub, &a, peer, Access::Allow).expect("a conversation")
+            between(&hub, &a, peer).expect("a conversation")
         };
         let (one, two, elsewhere) = (rule("n", Some("one")), rule("n", Some("two")), rule("m", Some("one")));
         let first = with(&one);
@@ -942,55 +618,31 @@ mod tests {
         assert_eq!(kept, Some(one), "another client's letter never changed whose rules hold it");
     }
 
+    /// The level is read from the rules at every turn, never kept: a rule changed mid-conversation applies at once, and
+    /// what a round was held to holds the rest of it, not the next one.
     #[tokio::test]
-    async fn a_routine_runs_request_saved_by_an_older_host_still_names_its_run() {
+    async fn a_fork_runs_at_the_rule_as_it_is_now_and_never_above_its_round() {
         let hub = hub();
         let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
         for cfg in [&a, &b] {
             hub.store.save_bot(cfg).expect("saved");
         }
-        let ab = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
-        let new =
-            New { id: "r1", from: Side::Bot(&a), to: Side::Bot(&b), text: "look", hops: 1, origin: None, asker: None };
-        let entry = open(&hub, &ab.id, &new).expect("asked");
-        assert!(asker(&hub, &entry).is_none());
-        // The shape a host before 2.64.3 saved: the run's task id in `request.run`, no `fromThread`.
-        hub.edit_entry(&entry, |e| {
-            e.data["request"]["run"] = json!("run-1");
-            Ok(true)
-        })
-        .expect("edited");
-        let old = asker(&hub, &entry).expect("the run");
-        assert_eq!((old.bot_id.as_str(), old.task_id.as_str(), old.to_chat), ("a", "run-1", true));
-        // Rewriting the record drops `request.run`; the run stays named for the next restart.
-        change(&hub, &entry, |r| r.status = RequestStatus::Sent);
-        assert!(record(&hub, &entry).is_some());
-        let again = asker(&hub, &entry).expect("the run, after a rewrite");
-        assert_eq!(again.task_id, "run-1");
-    }
-
-    /// The level is read from the rules at every turn, never kept: a rule changed mid-conversation applies at once,
-    /// and the floor a held sender opened it at always holds.
-    #[tokio::test]
-    async fn a_side_session_runs_at_the_rule_as_it_is_now_and_never_above_the_floor() {
-        let hub = hub();
-        let (a, b) = (bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp"));
-        for cfg in [&a, &b] {
-            hub.store.save_bot(cfg).expect("saved");
-        }
-        let here = between(&hub, &a, Side::Bot(&b), Access::Allow).expect("made");
+        let here = between(&hub, &a, Side::Bot(&b)).expect("made");
         assert_eq!(level(&hub, &here, "b"), Access::Allow);
         crate::access::set_local(&hub.store, Level::Auto).expect("set");
         assert_eq!(level(&hub, &here, "b"), Access::Auto, "lowered: from the next turn");
         crate::access::set_local(&hub.store, Level::Deny).expect("set");
         assert_eq!(level(&hub, &here, "b"), Access::Ask, "closed holds as Ask, never free");
         crate::access::set_local(&hub.store, Level::Allow).expect("set");
-        // A held side session messaging on opens its own row, held to what it carried.
-        let floored = between(&hub, &a, Side::Bot(&b), Access::Ask).expect("made");
-        assert_ne!(floored.id, here.id, "the floor is its own conversation");
-        assert_eq!(between(&hub, &b, Side::Bot(&a), Access::Ask).expect("found").id, floored.id);
-        assert_eq!(level(&hub, &floored, "b"), Access::Ask, "the rule is Allow, the floor is Ask");
-        assert_eq!(level(&hub, &here, "b"), Access::Allow, "the two bots' own talk keeps no floor");
+        // Something held joins the round: the rest of it is held as far, both ways, in the same conversation.
+        let (mut round, _) = hub.change_rounds(|c| c.join(&here.id, "a", Level::Ask, 0)).expect("opened");
+        for side in ["a", "b"] {
+            assert_eq!(level(&hub, &here, side), Access::Ask, "the rule is Allow, the round is Ask");
+        }
+        assert_eq!(hold(&hub, &here, "b"), super::super::Hold::message(Access::Ask), "and it goes on with the turn");
+        round.state = crate::store::rounds::RoundState::Settled;
+        hub.change_rounds(|c| c.save_round(&round)).expect("over");
+        assert_eq!(level(&hub, &here, "b"), Access::Allow, "the next round starts from the rules");
     }
 
     #[tokio::test]
@@ -999,8 +651,7 @@ mod tests {
         let a = bot("a", "Ada", "/tmp");
         hub.store.save_bot(&a).expect("saved");
         let rule = PeerRule::Sender { from: "session:codex-1".into() };
-        let talk = between(&hub, &a, Side::Peer { id: "session:k", name: "codex-1", rule: &rule }, Access::Allow)
-            .expect("made");
+        let talk = between(&hub, &a, Side::Peer { id: "session:k", name: "codex-1", rule: &rule }).expect("made");
         let default = Sender::Session("codex-1".into()).default_level().ceiling();
         assert_eq!(level(&hub, &talk, "a"), default);
         crate::access::change(&hub.store, |rows| {

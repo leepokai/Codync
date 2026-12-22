@@ -34,7 +34,7 @@ pub mod sessions;
 mod types;
 mod wire;
 
-pub use node::{AWAY_WITHIN, Call, CallError, Calling, Frame, INVITE_FOR, IncomingCall, Node};
+pub use node::{AWAY_WITHIN, Call, CallError, Calling, Frame, INVITE_FOR, IncomingCall, Node, Went};
 pub use reach::{Reach, post_to_own_claude_session};
 pub use roster::Role;
 pub use rules::{Access, Rule};

@@ -767,6 +767,29 @@ impl Hub {
         }
     }
 
+    /// Runs one step of a page's rounds ([`Store::change_rounds`]) and broadcasts what it changed. Under this
+    /// hub's emission lock and the store's: `step` reads and writes only through its [`Change`](crate::store::rounds::Change).
+    pub(crate) fn change_rounds<T>(
+        &self,
+        step: impl FnOnce(&mut crate::store::rounds::Change<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let (out, news) = {
+            let _g = self.emit_lock.locked();
+            let (out, news) = self.store.change_rounds(step)?;
+            for s in &news.shown {
+                let _ = self.events.send(entry_event(&self.store, &s.entry));
+            }
+            (out, news)
+        };
+        for s in news.shown.iter().filter(|s| s.added) {
+            self.order_on_message(&s.entry);
+        }
+        for page in &news.releveled {
+            self.emit_bot(page);
+        }
+        Ok(out)
+    }
+
     /// A card in `chat` began or stopped waiting on the user: its bot's dot, count, task rows and Live Activity follow.
     fn cards_changed(&self, chat: &str) {
         self.emit_bot(chat);

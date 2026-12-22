@@ -1,19 +1,21 @@
-//! Bot messages. The recipient uses its own ACP session and its reply comes back to the sender
-//! as a turn of its own, so no bot ever waits on another; native subagents remain the harness's
-//! responsibility. A recipient on another of the user's computers is reached over
-//! codync-network (`remote`), and the user's cloud assistant reaches this computer's bots through
-//! the Codync connector (`assistant`).
+//! Bot messages. A message to a bot is a question on the page of the two (`conversation`), which its fork there answers
+//! in a round (`chat::rounds`); the answer comes back where it was asked, as a turn of its own, so no bot ever waits on
+//! another; native subagents remain the harness's responsibility. A recipient on another of the user's computers is
+//! reached over codync-network (`remote`), and the user's cloud assistant reaches this computer's bots through the
+//! Codync connector (`assistant`).
 
 use crate::access;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
+use crate::chat::rounds::{self, Ask};
 use crate::chat::work::external::{self, StartedBy};
 use crate::chat::work::level as msg_level;
 use crate::chat::work::thread_reply::{self, Asker};
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::prompt::{Element, NoteKind, Outcome, Tag, note};
-use crate::store::{BotConfig, BotRow, Store};
+use crate::store::rounds::{Back, Lead, Question, State, Via};
+use crate::store::{BotConfig, BotRow, INTERRUPTED, Store};
 use anyhow::{Result, anyhow, bail};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
@@ -32,18 +34,31 @@ pub mod limit;
 pub mod mailbox;
 pub mod remote;
 mod requests;
-pub mod restart;
 pub use ceilings::{Ceilings, Hold, ceiling_of};
 pub(crate) use remote::expire_loop;
-pub use requests::Requests;
+pub use requests::{Full, Requests};
 
-use conversation::{End, Side};
+use conversation::Side;
 
-const MAX_MESSAGE_BYTES: usize = 32_000;
+pub(in crate::chat) const MAX_MESSAGE_BYTES: usize = 32_000;
 /// What the sender's reply turn quotes of its request: the session taking the reply may not have sent it.
 const REQUEST_QUOTE_BYTES: usize = 1000;
 /// How a request the recipient's user stopped ends, for a sender that isn't on this computer.
 const STOPPED: &str = "Stopped by the user before finishing. Partial work may have happened.";
+
+/// Why a request failed, where the reason itself may quote the recipient's agent and this computer's own row limits what
+/// its bots say to each other ([`under_row`]).
+const WITHHELD: &str = "It did not finish; partial work may have happened. The user sees why in the conversation.";
+
+/// What a thread that told another hears instead of its answer, where the user closed the way back between them
+/// (`conversation::closed_to`).
+const NO_WAY_BACK: &str = "The user's access rules don't let that thread send anything back to this one, \
+    so no answer comes. Go on without it.";
+
+/// Whether `why` a request ended is the host's own fixed words, with nothing in them of the recipient's agent.
+fn is_host_word(why: &str) -> bool {
+    [rounds::RECIPIENT_GONE, rounds::CLOSED, INTERRUPTED, WITHHELD, NO_WAY_BACK].contains(&why)
+}
 
 pub const INSTRUCTIONS: &str = "Use list_bots to find the user's other Codync bots: on this computer and, when it is \
 in a network, on the user's other computers (their ids are name@computer). When you don't know who can help, search \
@@ -99,101 +114,75 @@ pub mod no_reply {
     }
 }
 
-/// A request one of this computer's bots was asked, open until it answers in the conversation it came in
-/// (`conversation`) or it ends without an answer. It owns the reply that goes back to the sender: dropped, it is
-/// cancelled and the sender hears so.
-pub struct BotRequest {
-    /// What the recipient's turn is asked.
-    lead: String,
-    /// The bot asked, and the conversation it works on the request in.
-    member: String,
-    conversation: String,
-    /// When it was asked (ms): what tells a request to a thread's ended task from one to the task that followed it.
-    asked_at: i64,
-    lifetime: MessageLifetime,
-}
-
-impl BotRequest {
-    /// An open request `id` to `member`, asked at `asked_at`, that nobody here hears the end of.
-    #[cfg(test)]
-    pub(crate) fn open_for_test(hub: &Arc<Hub>, id: &str, member: &str, asked_at: i64) {
-        let back = Back::Assistant { request: id.to_owned() };
-        let lifetime = MessageLifetime::new(hub, id, "hi", back, member, 0);
-        let (member, conversation) = (member.to_owned(), "c".to_owned());
-        hub.team.push(Self { lead: String::new(), member, conversation, asked_at, lifetime }, false);
-    }
-
-    pub fn member(&self) -> &str {
-        &self.member
-    }
-
-    pub fn conversation(&self) -> &str {
-        &self.conversation
-    }
-
-    /// Answers it with `text`. `shown`: the recipient's own message in the conversation already says it. `held`: the
-    /// level of the turn the text came from (`Ceilings::answers_at`), a thread's as much as the side session's.
-    pub fn complete(mut self, text: &str, shown: bool, held: Access) {
-        let answer = conclusion::outward(text);
-        self.lifetime.end(&End::Replied { text: &answer, shown, held }, "reply");
-    }
-
-    pub fn fail(mut self, error: &anyhow::Error) {
-        self.lifetime.end(&End::Failed(&format!("{error:#}")), "failed");
-    }
-}
-
-/// How a request was sent, which says how its answer reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Via {
-    /// `send_message` to `bot:<id>`.
-    ToBot,
-    /// `tell_thread`, from one of a bot's threads to another (`work::peer`).
-    TellThread,
-}
-
-impl Via {
-    /// How a request to `to` was sent: to a thread of the box, a sibling's `tell_thread`.
-    fn to(hub: &Hub, to: &str) -> Self {
-        let thread = hub.store.bot(to).ok().flatten().is_some_and(|row| row.config.in_box());
-        if thread { Self::TellThread } else { Self::ToBot }
-    }
-}
-
-/// What a recipient's turn came to, on its way back to the bot that sent the request.
+/// What became of a question, on its way back to whoever asked (`rounds::tell`).
 pub struct BotReply {
-    request_id: String,
+    /// The question's id (`store::rounds::Question`).
+    id: String,
     quote: String,
     from_name: String,
-    outcome: std::result::Result<String, String>,
+    outcome: Came,
     hops: u8,
-    /// What this computer's rules let the side that answered do with its asker now
-    /// (`conversation::level`): a thread that asked is held to it; below Allow, the reply goes to the asker's side
-    /// session, never into its private chat.
+    /// What this computer's rules let the side that answered do with its asker now (`conversation::level`), or the level
+    /// of the turn that answered when that is stricter: a thread that asked is held to it; below Allow, the reply goes
+    /// to the asker's fork, never into its private chat.
     hold: Hold,
-    /// The request's message in the conversation, which says the reply still waits for its turn (`relaying`) until one
-    /// takes it: a host restart in between sends it again (`restart`).
-    entry: Option<String>,
     /// An agent elsewhere answered: this computer's own row doesn't apply.
     elsewhere: bool,
     via: Via,
 }
 
+/// How a question came back.
+enum Came {
+    Answered(String),
+    /// Its recipient had nothing to add.
+    Nothing,
+    /// It isn't over: work its recipient handed out for it still runs. What it said so far.
+    UnderWay(Option<String>),
+    Failed(String),
+}
+
 impl BotReply {
+    /// What `question` came to, for `sender`, who asked it: the bot, or the bot whose thread did.
+    pub fn of(hub: &Hub, question: &Question, sender: &str) -> Self {
+        let quote = hub.store.entry(&question.entry).map(|e| e.data["text"].as_str().unwrap_or_default().to_owned());
+        let detail = || question.detail.clone().unwrap_or_default();
+        let came = match question.state {
+            State::Waiting => Came::UnderWay(question.under_way.as_ref().and_then(|u| u.said.clone())),
+            State::Answered => Came::Answered(question.answer.clone().unwrap_or_default()),
+            State::Passed => Came::Nothing,
+            State::Failed => Came::Failed(detail()),
+        };
+        let (outcome, hold) = heard(hub, question, sender, came);
+        Self {
+            id: question.id.clone(),
+            quote: truncate(&quote.unwrap_or_default(), REQUEST_QUOTE_BYTES),
+            from_name: question.name.clone(),
+            outcome,
+            hops: question.hops,
+            hold,
+            elsewhere: question.letter.is_some(),
+            via: question.via,
+        }
+    }
+
     /// Builds a reply with the ceiling its sender holds for this computer; tests use it to drive the real queue path.
     #[cfg(test)]
     pub(crate) fn with_access(access: Access) -> Self {
         Self {
-            request_id: "request".into(),
+            id: "request".into(),
             quote: "restricted".into(),
             from_name: "Other".into(),
-            outcome: Ok("answer".into()),
+            outcome: Came::Answered("answer".into()),
             hops: 0,
             hold: Hold::message(access),
-            entry: None,
             elsewhere: true,
             via: Via::ToBot,
         }
+    }
+
+    /// The question it is about.
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     pub fn access(&self) -> Access {
@@ -211,133 +200,73 @@ impl BotReply {
     /// Whether one of this computer's own bots answered, so its own access row holds the turn that reads it. Not the
     /// host's own word that no answer comes ([`under_row`]).
     pub fn is_from_here(&self) -> bool {
-        self.entry.is_some() && !self.elsewhere && !self.outcome.as_ref().is_err_and(|why| restart::is_host_word(why))
+        !self.elsewhere
+            && match &self.outcome {
+                Came::Answered(_) => true,
+                Came::Failed(why) => !is_host_word(why),
+                Came::Nothing | Came::UnderWay(_) => false,
+            }
     }
 
     /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
     /// (`work::thread_reply::framed`).
-    fn words(&self) -> String {
-        let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
-        match (self.via, &self.outcome) {
-            (Via::ToBot, Ok(text)) => {
-                format!("{name} replied to your send_message request {id} (\"{quote}\"):\n\n{text}")
-            }
-            (Via::ToBot, Err(detail)) => {
-                format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")
-            }
-            (Via::TellThread, Ok(text)) => format!("{name} answered your message (\"{quote}\"):\n\n{text}"),
-            (Via::TellThread, Err(detail)) => format!("{name} couldn't answer your message (\"{quote}\"): {detail}"),
+    pub fn words(&self) -> String {
+        let asked = match self.via {
+            Via::ToBot => format!("your send_message request {} (\"{}\")", self.id, self.quote),
+            Via::ToThread | Via::Finished | Via::AskChat => format!("your message (\"{}\")", self.quote),
+        };
+        let name = &self.from_name;
+        match (&self.outcome, self.via) {
+            (Came::Answered(text), Via::ToBot) => format!("{name} replied to {asked}:\n\n{text}"),
+            (Came::Answered(text), _) => format!("{name} answered {asked}:\n\n{text}"),
+            (Came::Nothing, _) => format!("{name} had nothing to add to {asked}."),
+            (Came::UnderWay(_), _) => format!("{name} is still at work on {asked}."),
+            (Came::Failed(why), Via::ToBot) => format!("{name} couldn't finish {asked}: {why}"),
+            (Came::Failed(why), _) => format!("{name} couldn't answer {asked}: {why}"),
         }
     }
 
     /// The reply as its sender reads it: a `<bot_reply>` saying whose and to which request, then the reply.
-    fn line(&self) -> String {
-        let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
+    pub fn line(&self) -> String {
+        let (name, id) = (&self.from_name, &self.id);
+        let asked = format!("your send_message request {id} (\"{}\")", self.quote);
         let reply = Element::new(Tag::BotReply).attr("from", name).attr("request", id);
         match &self.outcome {
-            Ok(text) => reply
-                .attr("outcome", Outcome::Replied)
-                .data(&format!("{name} replied to your send_message request {id} (\"{quote}\"):"))
-                .data(text),
-            Err(detail) => reply
-                .attr("outcome", Outcome::Failed)
-                .data(&format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")),
+            Came::Answered(text) => {
+                reply.attr("outcome", Outcome::Replied).data(&format!("{name} replied to {asked}:")).data(text)
+            }
+            Came::Nothing => {
+                reply.attr("outcome", Outcome::Passed).data(&format!("{name} had nothing to add to {asked}."))
+            }
+            Came::UnderWay(said) => {
+                let reply = reply.attr("outcome", Outcome::UnderWay).data(&format!(
+                    "{name} is still at work on {asked}: its answer comes here by itself, so don't ask again."
+                ));
+                match said {
+                    Some(said) => reply.ours("It said so far:").data(said),
+                    None => reply,
+                }
+            }
+            Came::Failed(why) => {
+                reply.attr("outcome", Outcome::Failed).data(&format!("{name} couldn't finish {asked}: {why}"))
+            }
         }
         .to_string()
     }
-}
 
-/// Hands `reply` to `sender` where it asked: the thread of its that did, `asker` (`work::thread_reply`), its chat in
-/// the conversation `origin`, while it is still in it, else its own chat. The private chat is never held
-/// (docs/features/conversations.md#the-private-chat-is-never-held): a reply from a side below Allow goes to the sender's
-/// side session in the request's conversation instead.
-fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Asker>, reply: BotReply) {
-    if let Some(asker) = asker
-        && let Some(me) = hub.me()
-        && thread_reply::answer(
-            &me,
-            asker,
-            &reply.request_id,
-            &reply.words(),
-            reply.hops,
-            reply.hold(),
-            reply.is_from_here(),
-        )
-    {
-        // In the thread now, which keeps it: a restart doesn't send it again.
-        relayed(hub, &[reply], &[]);
-        return;
-    }
-    // A sibling's answer is the thread's alone: one it can't take any more (stopped) goes nowhere else.
-    if reply.via == Via::TellThread && asker.is_some() {
-        relayed(hub, &[reply], &[]);
-        return;
-    }
-    let held = reply.hold.access().is_ceiling();
-    let held_in = || {
-        let asked = reply.entry.as_deref().and_then(|entry| hub.store.entry(entry))?.bot_id;
-        held.then_some(asked)
-    };
-    let origin = origin.map(str::to_owned).or_else(held_in);
-    match origin.filter(|c| crate::chat::group::chats::member_of(hub, c, sender)) {
-        Some(conversation) => crate::chat::group::speak::reply(hub, &conversation, sender, reply),
-        // Held, with no side session of the sender's to read it: the conversation already shows it, and a restart
-        // doesn't send it again.
-        None if held => relayed(hub, &[reply], &[]),
-        // A deleted sender has no chat to take the reply; the conversation already shows it.
-        None => drop(hub.send_cmd(sender, Cmd::BotReply(reply))),
-    }
-}
-
-/// `reply` wasn't heard in conversation `group`, whose Stop dropped it or whose turn failed: it goes to `bot`'s own chat,
-/// unless it is held below Allow, as it came or by what the conversation reads from the rules now. That chat is never
-/// held ([`send_reply`]), and the conversation already shows the reply.
-pub(crate) fn reply_home(hub: &Hub, group: &str, bot: &str, mut reply: BotReply) {
-    let now = conversation::get(&hub.store, group).map_or(Hold::FREE, |c| conversation::hold(hub, &c, bot));
-    (reply.outcome, reply.hold) = under_row(reply.outcome, reply.hold.joined(now));
-    if reply.hold.access().is_ceiling() {
-        relayed(hub, &[reply], &[]);
-    } else if let Err(error) = hub.send_cmd(bot, Cmd::BotReply(reply)) {
-        tracing::warn!(bot, error = format!("{error:#}"), "couldn't hand a reply back to a bot's chat");
-    }
-}
-
-/// `replies` reached their sender's turn, or the user stopped it before they did: they stop waiting for one, so a
-/// host restart doesn't send them again. `running`: the row (if any) marking that turn as running (`Inflight`), saved in
-/// the same write, so a crash leaves the replies either to be relayed again or in a turn that resumes, never neither
-/// nor both.
-pub(crate) fn relayed(hub: &Hub, replies: &[BotReply], running: &[crate::store::Put]) {
-    let taken: Vec<(String, Value)> = replies
-        .iter()
-        .filter_map(|reply| reply.entry.as_deref())
-        .filter_map(|id| conversation::taken(hub, id))
-        .collect();
-    let kept: Vec<String> = taken.iter().map(|(id, _)| relaying_key(id)).collect();
-    hub.set_entries_with_kv(&taken, &kept, running);
-}
-
-impl BotReply {
-    /// Source words for a query without a private submission.
+    /// What came back, without a word around it.
     pub fn original(&self) -> &str {
-        self.outcome.as_deref().unwrap_or_else(|error| error.as_str())
+        match &self.outcome {
+            Came::Answered(text) | Came::UnderWay(Some(text)) | Came::Failed(text) => text,
+            Came::Nothing => "It had nothing to add.",
+            Came::UnderWay(None) => "",
+        }
     }
-    /// The message whose reply is still in transit.
-    pub fn entry(&self) -> Option<&str> {
-        self.entry.as_deref()
-    }
-}
 
-/// The turn that reads `entry`'s reply has started.
-pub fn delivered(hub: &Hub, entry: &str) {
-    if let Some(taken) = conversation::taken(hub, entry) {
-        hub.set_entries_with_kv(&[taken], &[relaying_key(entry)], &[]);
+    /// Whether it brings exactly the words `text`.
+    pub fn brings(&self, text: &str) -> bool {
+        matches!(&self.outcome, Came::Answered(answer) if answer == text)
     }
-}
-
-/// Where a `relaying` request's whole reply (up to [`MAX_MESSAGE_BYTES`]) waits for its sender's turn: host-only.
-// ponytail: a request deleted while relaying (its conversation cleared) leaves this row behind; sweep by prefix if that grows.
-fn relaying_key(entry: &str) -> String {
-    format!("reply.relaying.{entry}")
 }
 
 /// One turn's prompt for the replies that reached a bot while it was busy, oldest first, all from senders this
@@ -378,245 +307,64 @@ impl RequestStatus {
     }
 }
 
-/// Where a request's outcome goes: a bot on this computer, an agent on another one, or the
-/// user's cloud assistant.
-enum Back {
-    /// `origin`: the conversation the sender asked from; none: its own chat.
-    Local {
-        sender: String,
-        origin: Option<String>,
-        /// The sender's thread that asked (`work::thread_reply`).
-        asker: Option<Asker>,
-    },
-    Remote(remote::Return),
-    Assistant {
-        request: String,
-    },
-}
-
-/// Owned by the open request after admission, never by the sender. Drop cancels it.
-struct MessageLifetime {
-    hub: Arc<Hub>,
-    request_id: String,
-    /// The start of the request, for the reply turn (see [`REQUEST_QUOTE_BYTES`]).
-    quote: String,
-    back: Back,
-    /// The request's message in the conversation.
-    entry: Option<String>,
-    target_name: String,
-    /// The chain's handoffs so far; the reply carries them into the sender's turn, so the chain stays bounded.
-    hops: u8,
-    via: Via,
-    /// Its sender was told it is queued, so however it ends, the sender hears. A local sender whose request is
-    /// refused before that hears it from its own tool call instead.
-    admitted: bool,
-    started: bool,
-    finished: bool,
-}
-
-impl MessageLifetime {
-    /// A request's lifetime before its message is saved: dropped early, it ends it if it was.
-    fn new(hub: &Arc<Hub>, request_id: &str, message: &str, back: Back, target_name: &str, hops: u8) -> Self {
-        Self {
-            hub: hub.clone(),
-            request_id: request_id.to_owned(),
-            quote: truncate(message, REQUEST_QUOTE_BYTES),
-            admitted: !matches!(back, Back::Local { .. }),
-            back,
-            entry: None,
-            target_name: target_name.to_owned(),
-            hops,
-            via: Via::ToBot,
-            started: false,
-            finished: false,
-        }
-    }
-
-    // Only the coordinator can address its own ended thread. Unlike a peer request
-    // this belongs to the conversation, independently of any subsequent task.
-    fn query(&self) -> bool {
-        self.via == Via::TellThread && matches!(self.back, Back::Local { asker: None, .. })
-    }
-
-    /// Keeps the request open for `target`, which takes it up in `conversation`.
-    fn deliver(mut self, target: &str, conversation: &str, lead: String) -> Result<()> {
-        let hub = self.hub.clone();
-        // Its conversation chat is a side of the bot: one whose own actor has gone takes nothing on.
-        if !self.query() && hub.offer_cmd(target, Cmd::DreamRecount).is_err() {
-            bail!("{target} isn't running");
-        }
-        self.admitted = true;
-        let id = self.request_id.clone();
-        let request = BotRequest {
-            lead,
-            member: target.to_owned(),
-            conversation: conversation.to_owned(),
-            asked_at: crate::store::now_ms(),
-            lifetime: self,
-        };
-        hub.team.push(request, false);
-        crate::chat::group::speak::request(&hub, conversation, target, id);
-        Ok(())
-    }
-
-    /// Gives a local sender's place (`Requests::reserve_message_in`) back: from now on the recipient takes it up.
-    fn start(&mut self) {
-        self.mark_started().apply();
-    }
-
-    /// Marks the request taken up. What that tells the others (the sender's place, the assistant, the conversation)
-    /// comes back to run once the open requests' lock is let go: it takes that lock and writes entries.
-    fn mark_started(&mut self) -> Starting {
-        let first = !std::mem::replace(&mut self.started, true);
-        Starting {
-            hub: self.hub.clone(),
-            release: match &self.back {
-                Back::Local { sender, .. } if first => Some(sender.clone()),
-                _ => None,
-            },
-            assistant: match &self.back {
-                Back::Assistant { request } => Some(request.clone()),
-                _ => None,
-            },
-            entry: self.entry.clone(),
-        }
-    }
-
-    /// Ends the request: its message says how, and the outcome goes back to whoever asked. A local sender gets it as a
-    /// reply turn, also when the user stopped the recipient, so a request never ends without its sender hearing.
-    /// `how`: `bot_request_ended`'s.
-    fn end(&mut self, end: &End<'_>, how: &str) {
-        self.finished = true;
-        let local = matches!(self.back, Back::Local { .. });
-        if let Some(entry) = &self.entry {
-            conversation::finish(&self.hub, entry, end, local && self.admitted);
-        }
-        if !self.admitted {
-            return;
-        }
-        let properties = Map::from_iter([("how".into(), json!(how))]);
-        analytics::capture(&self.hub, Event::BotRequestEnded, properties);
-        let held = match end {
-            End::Replied { held, .. } => Hold::message(*held),
-            _ => Hold::FREE,
-        };
-        let outcome = match end {
-            End::Replied { text, .. } => Ok(truncate(text, MAX_MESSAGE_BYTES)),
-            End::Failed(why) | End::Cancelled(why) => Err((*why).to_owned()),
-        };
-        let cancelled = matches!(end, End::Cancelled(_));
-        match &self.back {
-            Back::Local { sender, origin, asker } => {
-                let origin = origin.as_deref();
-                let (outcome, hold) = heard(&self.hub, self.entry.as_deref(), sender, outcome, held);
-                let reply = BotReply {
-                    request_id: self.request_id.clone(),
-                    quote: self.quote.clone(),
-                    from_name: self.target_name.clone(),
-                    hold,
-                    outcome,
-                    hops: self.hops,
-                    entry: self.entry.clone(),
-                    elsewhere: false,
-                    via: self.via,
-                };
-                send_reply(&self.hub, sender, origin, asker.as_ref(), reply);
-            }
-            Back::Remote(to) if cancelled => remote::cancelled(&self.hub, to, self.hops),
-            Back::Remote(to) => remote::answer(&self.hub, to, &outcome, self.hops),
-            Back::Assistant { request } if cancelled => assistant::cancelled(&self.hub, request),
-            Back::Assistant { request } => assistant::answered(&self.hub, request, outcome),
-        }
-    }
-}
-
 /// `outcome` as its sender hears it under `hold` (the conversation's, [`conversation::hold`]), and what holds that turn:
 /// an answer is held to it; that none comes is the host's own word, held to nothing, since a sender whose agent has no careful mode
 /// must hear it too. Why it failed may quote the recipient's agent, so under a hold only the host's own reasons pass.
-fn under_row(outcome: std::result::Result<String, String>, hold: Hold) -> (std::result::Result<String, String>, Hold) {
+fn under_row(outcome: Came, hold: Hold) -> (Came, Hold) {
     match outcome {
-        Err(why) if hold.access().is_ceiling() && !restart::is_host_word(&why) => {
-            (Err(restart::WITHHELD.into()), Hold::FREE)
+        Came::Failed(why) if hold.access().is_ceiling() && !is_host_word(&why) => {
+            (Came::Failed(WITHHELD.into()), Hold::FREE)
         }
-        Err(why) => (Err(why), Hold::FREE),
-        answer => (answer, hold),
+        Came::Failed(_) | Came::Nothing | Came::UnderWay(None) => (outcome, Hold::FREE),
+        Came::Answered(_) | Came::UnderWay(Some(_)) => (outcome, hold),
     }
 }
 
-/// The conversation request `entry` is in and the side of it that asked: `sender`, or its thread. An outside app's thread
-/// asked in the app's conversation with the bot, where only the bot is a side.
-fn asking_side(hub: &Hub, entry: &str, sender: &str) -> Option<(BotConfig, String)> {
-    let from = conversation::record(hub, entry)?.from;
-    let talk = conversation::get(&hub.store, &hub.store.entry(entry)?.bot_id)?;
-    let side = talk.members.iter().find(|m| **m == from || *m == sender).or_else(|| talk.members.first())?.clone();
+/// What `question` came to, for whoever asked it from outside this computer's bots: how it ended, and in words.
+fn told_outside(question: &Question) -> (RequestStatus, String) {
+    match question.state {
+        State::Waiting => (question.status(), String::new()),
+        State::Answered => (RequestStatus::Completed, question.answer.clone().unwrap_or_default()),
+        State::Passed => (RequestStatus::Failed, no_reply::no_text().to_string()),
+        State::Failed if question.status() == RequestStatus::Cancelled => (RequestStatus::Cancelled, STOPPED.into()),
+        State::Failed => (RequestStatus::Failed, question.detail.clone().unwrap_or_default()),
+    }
+}
+
+/// The page `question` is on and the side of it that asked: a member, `sender`'s own side, or its thread. An outside
+/// app's thread asked in the app's conversation with the bot, where only the bot is a side.
+fn asking_side(hub: &Hub, question: &Question, sender: &str) -> Option<(BotConfig, String)> {
+    let talk = conversation::get(&hub.store, &question.page)?;
+    let side = talk.members.iter().find(|m| **m == question.asker || *m == sender).or_else(|| talk.members.first());
+    let side = side?.clone();
     Some((talk, side))
 }
 
-/// What this computer's rules let the other side of request `entry`'s conversation do with the side that asked now: the
-/// level its answer is read at.
-fn answered_at(hub: &Hub, entry: &str, sender: &str) -> Hold {
-    asking_side(hub, entry, sender)
-        .map_or(Hold::message(Access::Ask), |(talk, side)| conversation::hold(hub, &talk, &side))
-}
-
-/// `outcome` of request `entry` as whoever asked it hears it now, and what holds that turn: the stricter of
-/// [`answered_at`] and the answering turn's own, `held` ([`under_row`]). Where the user closed the way back, only that no
-/// answer comes.
-fn heard(
-    hub: &Hub,
-    entry: Option<&str>,
-    sender: &str,
-    outcome: std::result::Result<String, String>,
-    held: Hold,
-) -> (std::result::Result<String, String>, Hold) {
-    let Some(entry) = entry else { return under_row(outcome, Hold::message(Access::Ask).joined(held)) };
-    if asking_side(hub, entry, sender).is_some_and(|(talk, side)| conversation::closed_to(hub, &talk, &side)) {
-        return (Err(restart::NO_WAY_BACK.into()), Hold::FREE);
+/// `came`, of `question`, as whoever asked it hears it now, and what holds that turn: the stricter of what this
+/// computer's rules let the other side do with the side that asked now, and the answering turn's own level
+/// ([`under_row`]). Where the user closed the way back, only that no answer comes.
+fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hold) {
+    let held = Hold::message(question.held.ceiling());
+    let Some((talk, side)) = asking_side(hub, question, sender) else {
+        return under_row(came, Hold::message(Access::Ask).joined(held));
+    };
+    if conversation::closed_to(hub, &talk, &side) {
+        return (Came::Failed(NO_WAY_BACK.into()), Hold::FREE);
     }
-    under_row(outcome, answered_at(hub, entry, sender).joined(held))
+    under_row(came, conversation::hold(hub, &talk, &side).joined(held))
 }
 
-/// What taking a request up tells the others, run outside the open requests' lock (`MessageLifetime::mark_started`).
-/// Each step is a no-op once the request ended, so a Stop that came first leaves it ended.
-struct Starting {
-    hub: Arc<Hub>,
-    /// The local sender whose place goes back.
-    release: Option<String>,
-    /// The assistant's request it answers.
-    assistant: Option<String>,
-    entry: Option<String>,
-}
-
-impl Starting {
-    fn apply(self) {
-        if let Some(sender) = &self.release {
-            self.hub.team.release_message(sender);
-        }
-        if let Some(request) = &self.assistant {
-            self.hub.assistant.started(request);
-        }
-        if let Some(entry) = &self.entry {
-            conversation::started(&self.hub, entry);
-        }
-    }
-}
-
-impl Drop for MessageLifetime {
-    fn drop(&mut self) {
-        // A host going down leaves its requests open: the next start sends them again or tells the sender (`restart`).
-        if !self.finished && !self.hub.routines.stopping() {
-            let detail = if self.started {
-                "Recipient stopped. Partial work may have happened."
-            } else {
-                "Cancelled before execution."
-            };
-            self.end(&End::Cancelled(detail), "cancelled");
-        }
-        if !self.started
-            && let Back::Local { sender, .. } = &self.back
-        {
-            self.hub.team.release_message(sender);
-        }
+/// What asks `question`'s recipient, for a turn held to `access`.
+pub(in crate::chat) fn question_prompt(hub: &Hub, question: &Question, access: Access) -> String {
+    let text = || {
+        let said = hub.store.entry(&question.entry);
+        said.map(|e| e.data["text"].as_str().unwrap_or_default().to_owned()).unwrap_or_default()
+    };
+    match &question.lead {
+        Some(Lead::Request { who, name, handle }) => request_prompt(who, name, handle, &question.id, access, &text()),
+        Some(Lead::Words { prompt }) => prompt.clone(),
+        // Taken up already: its session has the rest.
+        None => text(),
     }
 }
 
@@ -626,12 +374,15 @@ impl Drop for MessageLifetime {
 fn request_prompt(who: &str, to: &str, handle: &str, id: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
     // Under a ceiling no task can be added (`Ceilings::check_tool`).
-    let longer = if access.is_ceiling() { "" } else { " For longer work, add_task: its report comes back here." };
+    let longer = if access.is_ceiling() {
+        ""
+    } else {
+        " For longer work, add_task and say it is under way: its report comes back here, and your answer then goes to \
+         them."
+    };
     let answer = format!(
-        "Answer with send_message (to \"bot:{handle}\", replyTo \"{id}\", your answer in text): only that reaches \
-         {to} while you work on it, so ask what you need that way too. Other things you say here stay in this \
-         conversation, which the user reads.{longer} If you end your turn without answering and nothing you started is \
-         still running, your final message is sent as the reply."
+        "Your final message is your answer to {to}. To answer before your turn ends, call send_message (to \
+         \"bot:{handle}\", replyTo \"{id}\").{longer}"
     );
     // Names are the user's (or another computer's) words: the sentence goes in as outside words.
     Element::new(Tag::BotRequest)
@@ -711,8 +462,9 @@ pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) 
     if app_of(hub, turn).is_some() {
         return send_from_app(hub, from, turn, message);
     }
-    if let Some(id) = conversation::answers(hub, from, turn, to, reply_to)? {
-        return reply(hub, &id, turn, text);
+    if let Some(answering) = rounds::answering(hub, turn, to, reply_to)? {
+        check_message(text)?;
+        return rounds::answer(hub, &answering, turn, text);
     }
     if crate::store::is_thread_side_id(turn) {
         bail!("only answer the open request in this conversation");
@@ -764,14 +516,6 @@ fn names_bot(hub: &Hub, to: &str) -> bool {
     matches!(hub.network.recipient(to), Ok(Recipient::Here(id)) if visible_bot(hub, &id).is_ok())
 }
 
-/// `message`, from `turn`'s running turn, answers request `id`, which one of this computer's bots was asked.
-fn reply(hub: &Hub, id: &str, turn: &str, message: &str) -> Result<Value> {
-    check_message(message)?;
-    let request = hub.team.take(id).ok_or_else(|| anyhow!("request {id} already ended"))?;
-    request.complete(message, false, hub.ceilings.answers_at(turn));
-    Ok(json!({"requestId": id, "status": RequestStatus::Completed, "note": "Delivered as your reply."}))
-}
-
 fn check_message(message: &str) -> Result<()> {
     if message.trim().is_empty() || message.len() > MAX_MESSAGE_BYTES {
         bail!("message must be nonempty and at most {MAX_MESSAGE_BYTES} bytes");
@@ -779,43 +523,62 @@ fn check_message(message: &str) -> Result<()> {
     Ok(())
 }
 
-/// Takes `source`'s place for a request from `turn`'s running turn to `target` (none: a bot or session elsewhere,
-/// whose usage this computer doesn't read), or pauses a chain without the user near the usage limit, or refuses one
-/// past the recipient's brake on rounds (`limit::rounds`).
-fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
-    let hops = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
+/// How far into its chain a message from `turn`'s running turn, on `source` or a thread of its, to `target` is (none: a
+/// bot or session elsewhere, whose usage this computer doesn't read). Refused where the chain pauses near the usage
+/// limit, and past the recipient's brake on rounds (`limit::rounds`).
+fn hops(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>) -> Result<u8> {
+    let through = limit::brake(hub, &source.id, turn, limit::Via::Message, std::iter::once(source).chain(target))
         .map_err(|why| anyhow!(why))?;
-    let hops = hub
-        .team
-        .reserve_message_in(&source.id, turn, source.limits.count(crate::store::LimitKey::WaitingRequests))
-        .inspect_err(|error| {
-            if let Some(full) = error.downcast_ref::<requests::Full>() {
-                let properties = Map::from_iter([
-                    ("queue".into(), json!("sender")),
-                    ("limit".into(), json!(full.0)),
-                    ("agent".into(), json!(source.backend)),
-                ]);
-                analytics::capture(hub, Event::BotMessageQueueFull, properties);
-            }
-        })?
-        // The chain's hops so far, also when they came through work (`limit::hops`).
-        .max(hops.saturating_add(1));
+    // The chain's hops so far, also when they came through work (`limit::hops`).
+    let hops = hub.team.next_hop(turn)?.max(through.saturating_add(1));
     // A bot elsewhere holds its own brake on rounds, on the computer that takes the letter (`remote::requested`).
     if let Some(Err(why)) = target.map(|target| limit::rounds(hub, target, hops)) {
-        hub.team.release_message(&source.id);
         bail!(why);
     }
-    let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
-    analytics::capture(hub, Event::BotMessageSent, properties);
     Ok(hops)
 }
 
-/// The floor a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), opens its
-/// conversation with `target` at (`Conversation::floor`): what that turn carries, and what holds an app's thread whatever
-/// the app's rules become (`work::level::kept_limit`), since the conversation reads those again at each turn.
-/// Refused where the app's rules, or for this computer's own its row (`access::local_level`), don't let it message
-/// that bot, or its agent can't be held to the level its side session would run at.
-fn request_floor(
+/// How many of `source`'s requests may wait for their recipients to start them, where the user set a limit.
+fn cap(source: &BotConfig) -> Option<usize> {
+    source.limits.count(crate::store::LimitKey::WaitingRequests)
+}
+
+/// Asks `ask` for `source`, and counts it (`bot_message_sent`, or `bot_message_queue_full` past its own limit).
+fn asked(hub: &Hub, source: &BotConfig, ask: &Ask<'_>) -> Result<Question> {
+    let asked = rounds::ask(hub, ask).inspect_err(|error| {
+        if let Some(full) = error.downcast_ref::<Full>() {
+            let properties = Map::from_iter([
+                ("queue".into(), json!("sender")),
+                ("limit".into(), json!(full.0)),
+                ("agent".into(), json!(source.backend)),
+            ]);
+            analytics::capture(hub, Event::BotMessageQueueFull, properties);
+        }
+    })?;
+    let properties = Map::from_iter([("hops".into(), json!(ask.hops)), ("agent".into(), json!(source.backend))]);
+    analytics::capture(hub, Event::BotMessageSent, properties);
+    Ok(asked)
+}
+
+/// A recipient whose own actor has gone takes nothing on: its fork is a side of it.
+fn runs(hub: &Hub, target: &BotConfig) -> Result<()> {
+    if hub.offer_cmd(&target.id, Cmd::DreamRecount).is_err() {
+        bail!("{} isn't running", target.name);
+    }
+    Ok(())
+}
+
+/// The page `turn`'s running turn is on, whose fork there reads the answer, and the question it is part of answering.
+fn asked_from(hub: &Hub, turn: &str) -> (Option<String>, Option<String>) {
+    (conversation::at(hub, turn).map(|page| page.id), hub.rounds.question_of(turn))
+}
+
+/// The level a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), carries to
+/// `target`, which holds the round it joins: what that turn carries, and what holds an app's thread whatever the app's
+/// rules become (`work::level::kept_limit`), since the page reads those again at each turn. And this computer's own row
+/// for it. Refused where the app's rules, or for this computer's own its row (`access::local_level`), don't let it
+/// message that bot, or its agent can't be held to the level its fork would run at.
+fn request_level(
     hub: &Hub,
     source: &BotConfig,
     turn: &str,
@@ -837,13 +600,13 @@ fn request_floor(
         bail!("this computer's access rules don't let this thread's app message {}", target.name);
     }
     let kept = by.map_or(access::Level::Allow, |by| msg_level::kept_limit(hub, source, by, turn));
-    let floor = access::stricter(kept.ceiling(), hub.ceilings.carried(turn));
-    let held = access::stricter(access::stricter(floor, row.ceiling()), domain.access());
+    let level = access::stricter(kept.ceiling(), hub.ceilings.carried(turn));
+    let held = access::stricter(access::stricter(level, row.ceiling()), domain.access());
     if !hub.ceilings.can_hold(&hub.store, target, held) {
-        refused(access::Level::of(floor), "cant_hold");
+        refused(access::Level::of(level), "cant_hold");
         bail!("{}'s agent has no mode careful enough to handle this request: nothing was sent", target.name);
     }
-    Ok((floor, row.ceiling()))
+    Ok((level, row.ceiling()))
 }
 
 /// Sends `source`'s `message` to this computer's bot `to`, as a request in their conversation.
@@ -865,8 +628,8 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
     let target = recipient_bot(hub, to)?;
     // An outside app's thread asks in the app's own conversation with that bot: its words stay out of the two bots'.
     let app = by.as_ref().map(|by| assistant::party(hub, by)).transpose()?;
-    let (floor, row) = request_floor(hub, source, turn, &target, by.as_ref())?;
-    // A reply held by the row is read in the sender's side session, a fork of its chat on the same agent.
+    let (level, row) = request_level(hub, source, turn, &target, by.as_ref())?;
+    // A reply held by the row is read by the sender's fork, on the same agent.
     if asker.is_none() && !hub.ceilings.can_hold(&hub.store, source, row) {
         bail!(
             "your agent has no mode careful enough to read {}'s answer at the level the user set for messages between \
@@ -874,43 +637,49 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
             target.name
         );
     }
-    let from = app.as_ref().map_or(Side::Bot(source), |(id, name, rule)| Side::Peer { id, name, rule });
-    let hops = reserve(hub, source, turn, Some(&target))?;
-    let id = uuid::Uuid::new_v4().to_string();
-    // The reply comes back where this was asked: a conversation the sender is in, or its own chat.
-    let origin = conversation::at(hub, turn).map(|c| c.id);
-    // From here on the lifetime gives the reservation back, also when the message can't be saved.
-    let back = Back::Local { sender: source.id.clone(), origin: origin.clone(), asker: asker.clone() };
-    let mut lifetime = MessageLifetime::new(hub, &id, message, back, &target.name, hops);
     // A thread is a side itself: its conversation with that bot is its own, not its bot's.
     let thread = asker.as_ref().and_then(|_| hub.store.bot(turn).ok().flatten()).map(|row| row.config);
-    let conversation = match (&app, &thread) {
-        (Some(_), _) => conversation::between(hub, &target, from, floor)?,
-        (None, Some(thread)) => conversation::between(hub, thread, Side::Bot(&target), floor)?,
-        (None, None) => conversation::between(hub, source, Side::Bot(&target), floor)?,
+    let from = match (&app, &thread) {
+        (Some((id, name, rule)), _) => Side::Peer { id, name, rule },
+        (None, Some(thread)) => Side::Bot(thread),
+        (None, None) => Side::Bot(source),
     };
-    let new = conversation::New {
-        id: &id,
-        from,
-        to: Side::Bot(&target),
-        text: message,
-        hops,
-        origin: origin.as_deref(),
-        asker: asker.as_ref(),
+    let page = match from {
+        Side::Peer { .. } => conversation::between(hub, &target, from)?,
+        Side::Bot(from) => conversation::between(hub, from, Side::Bot(&target))?,
     };
-    lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
-    // Before it can be answered. One refused here gets no reply (its sender hears from this call): close the wait.
-    if asker.is_some() {
-        thread_reply::sent(hub, turn, &id);
-    }
-    let who = Asker::who(asker.as_ref(), from.name());
-    let level = conversation::level(hub, &conversation, &target.id);
-    let prompt = request_prompt(&who, from.name(), from.id(), &id, level, message);
-    if let Err(error) = lifetime.deliver(&target.id, &conversation.id, prompt) {
-        thread_reply::closed(hub, turn, &id);
-        return Err(error);
-    }
-    msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, access::Level::of(floor), "sent");
+    runs(hub, &target)?;
+    // It is answered under its bot's name and address, or the app's.
+    let (name, handle) = app.as_ref().map_or((&source.name, &source.id), |(id, name, _)| (name, id));
+    let (place, for_question) = asked_from(hub, turn);
+    let id = uuid::Uuid::new_v4().to_string();
+    asked(
+        hub,
+        source,
+        &Ask {
+            id: &id,
+            page: &page.id,
+            from,
+            to: Side::Bot(&target),
+            name: &target.name,
+            text: message,
+            via: Via::ToBot,
+            lead: Some(Lead::Request {
+                who: Asker::who(asker.as_ref(), name),
+                name: name.clone(),
+                handle: handle.clone(),
+            }),
+            waiter: asker.is_some().then(|| turn.to_owned()),
+            back: asker.map_or_else(|| Back::Bot { bot: source.id.clone() }, Back::Thread),
+            place: place.as_deref(),
+            for_question,
+            hops: hops(hub, source, turn, Some(&target))?,
+            level,
+            letter: None,
+            cap: cap(source),
+        },
+    )?;
+    msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, access::Level::of(level), "sent");
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",
@@ -923,86 +692,87 @@ fn query_prompt(text: &str) -> String {
         .data(text).to_string()
 }
 
-/// A question is a local conversation request. Only the side actor runs. Its
-/// answer goes through the asking side, whose conclusion is the one home turn.
+/// `caller`, the bot whose thread `target` is, or its fork on a page, asks about the thread's finished work: a question
+/// on the page of the two, which only the thread's fork answers. The answer comes back to the bot's fork, on the page
+/// it was asked from or on their own, and what that hands on is the one thing the bot's chat hears.
 pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, text: &str) -> Result<String> {
     let owner = visible_bot(hub, target.owner())?;
     anyhow::ensure!(
         target.in_box() && !target.plan && !owner.plain && crate::chat::work::chat_owner(hub, caller) == owner.id,
         "not an owned work thread"
     );
-    let talk = conversation::between(hub, &owner, Side::Bot(target), Access::Allow)?;
-    let origin = crate::chat::group::chats::answering(hub, caller).map_or(talk.id.clone(), |g| g.id);
-    let hops = reserve(hub, &owner, caller, None)?;
+    let page = conversation::between(hub, &owner, Side::Bot(target))?;
+    let (place, for_question) = asked_from(hub, caller);
     let id = uuid::Uuid::new_v4().to_string();
-    let back = Back::Local { sender: owner.id.clone(), origin: Some(origin.clone()), asker: None };
-    let mut lifetime =
-        MessageLifetime::new(hub, &id, text, back, &crate::chat::work::side_name(&hub.store, target), hops);
-    lifetime.via = Via::TellThread;
-    let new = conversation::New {
-        id: &id,
-        from: Side::Bot(&owner),
-        to: Side::Bot(target),
-        text,
-        hops,
-        origin: Some(&origin),
-        asker: None,
-    };
-    lifetime.entry = Some(conversation::open(hub, &talk.id, &new)?);
-    lifetime.deliver(&target.id, &talk.id, query_prompt(text))?;
+    asked(
+        hub,
+        &owner,
+        &Ask {
+            id: &id,
+            page: &page.id,
+            from: Side::Bot(&owner),
+            to: Side::Bot(target),
+            name: &crate::chat::work::side_name(&hub.store, target),
+            text,
+            via: Via::Finished,
+            lead: Some(Lead::Words { prompt: query_prompt(text) }),
+            back: Back::Bot { bot: owner.id.clone() },
+            place: Some(place.as_deref().unwrap_or(&page.id)),
+            for_question,
+            hops: hops(hub, &owner, caller, None)?,
+            level: Access::Allow,
+            waiter: None,
+            letter: None,
+            cap: cap(&owner),
+        },
+    )?;
     Ok(id)
 }
 
 /// What a thread tells a sibling (`tell_thread`), once `work::peer` checked the rules.
 pub struct ThreadTold<'a> {
     pub text: &'a str,
-    /// The level it carries: the conversation's floor.
-    pub floor: Access,
-    /// What the sibling's side session is asked.
+    /// The level it carries, which holds the round it joins.
+    pub level: Access,
+    /// What the sibling's fork is asked.
     pub lead: String,
     /// The sibling as the teller may see it.
     pub name: String,
 }
 
-/// Thread `from` of `bot` tells its working sibling `to` something: a request of their conversation, which `to`'s side
-/// session there (a fork of `to`'s own session) answers with its reply, and that answer comes back to `from` as words,
-/// which it waits for (`work::thread_reply`). The request's id.
-pub fn tell_thread(
-    hub: &Arc<Hub>,
-    bot: &BotConfig,
-    from: &BotConfig,
-    to: &BotConfig,
-    told: ThreadTold<'_>,
-) -> Result<String> {
+/// Thread `from` of `bot` tells its working sibling `to` something: a question on their page, which `to`'s fork there
+/// answers, and that answer comes back to `from` as words, which it waits for. The question's id.
+pub fn tell_thread(hub: &Arc<Hub>, from: &BotConfig, to: &BotConfig, told: ThreadTold<'_>) -> Result<String> {
     let asker = thread_reply::asking(hub, &from.id).ok_or_else(|| anyhow!("only a working thread tells another"))?;
-    // The chain's hops so far, also when they came through work, as `reserve` counts them.
-    let through_work = limit::hops(hub, &from.id).saturating_add(1);
-    let hops = hub.team.reserve_message_in(&bot.id, &from.id, None)?.max(through_work);
+    // The chain's hops so far, also when they came through work, as [`hops`] counts them.
+    let hops = hub.team.next_hop(&from.id)?.max(limit::hops(hub, &from.id).saturating_add(1));
     if let Err(why) = limit::rounds(hub, to, hops) {
-        hub.team.release_message(&bot.id);
         bail!(why);
     }
+    let page = conversation::between(hub, from, Side::Bot(to))?;
+    runs(hub, to)?;
     let id = uuid::Uuid::new_v4().to_string();
-    let back = Back::Local { sender: bot.id.clone(), origin: None, asker: Some(asker.clone()) };
-    let mut lifetime = MessageLifetime::new(hub, &id, told.text, back, &told.name, hops);
-    lifetime.via = Via::TellThread;
-    let conversation = conversation::between(hub, from, Side::Bot(to), told.floor)?;
-    let new = conversation::New {
-        id: &id,
-        from: Side::Bot(from),
-        to: Side::Bot(to),
-        text: told.text,
-        hops,
-        origin: None,
-        asker: Some(&asker),
-    };
-    lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
-    // Before it can be answered, as for a request to a bot.
-    thread_reply::sent(hub, &from.id, &id);
-    if let Err(error) = lifetime.deliver(&to.id, &conversation.id, told.lead) {
-        thread_reply::closed(hub, &from.id, &id);
-        return Err(error);
-    }
+    rounds::ask(
+        hub,
+        &Ask {
+            id: &id,
+            page: &page.id,
+            from: Side::Bot(from),
+            to: Side::Bot(to),
+            name: &told.name,
+            text: told.text,
+            via: Via::ToThread,
+            lead: Some(Lead::Words { prompt: told.lead }),
+            back: Back::Thread(asker),
+            place: None,
+            for_question: None,
+            hops,
+            level: told.level,
+            waiter: Some(from.id.clone()),
+            letter: None,
+            cap: None,
+        },
+    )?;
     Ok(id)
 }
 

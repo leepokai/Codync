@@ -35,6 +35,11 @@ const LIVE_CHAT: &str = "WHERE NOT EXISTS (SELECT 1 FROM bots WHERE id = ?2 AND 
 pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
+/// What was said on a conversation's page, as its reader sees it: messages, and the display copies of what a thread was
+/// handed and came to (`work::exchange`).
+pub(super) const SPOKEN: &str = "json_extract(data, '$.removed') IS NOT 1 AND json_extract(data, '$.side') IS NOT 1 \
+    AND (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1) \
+         OR (kind = 'notice' AND json_type(data, '$.exchange') = 'text'))";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
 pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
@@ -547,9 +552,7 @@ impl Store {
     pub fn exchange_anchor(&self, group: &str, through: i64) -> Result<Option<Entry>> {
         let db = self.db.locked();
         let sql = format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id=?1 AND seq<=?2 AND {NOT_REMOVED} AND {NOT_SIDE}
-            AND (kind='user' OR (kind='agent' AND json_extract(data,'$.final')=1)
-                OR (kind='notice' AND json_type(data,'$.exchange')='text')) ORDER BY seq DESC LIMIT 1"
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq <= ?2 AND {SPOKEN} ORDER BY seq DESC LIMIT 1"
         );
         Ok(db.query_row(&sql, params![group, through], row_entry).optional()?)
     }
@@ -581,6 +584,15 @@ impl Store {
             st.query_map(params![lane.chat, after_seq, limit, through], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
+    }
+
+    /// How many of [`Self::messages_after`]'s messages there are in `lane` after `after_seq` and before `before_seq`.
+    pub fn count_messages(&self, lane: &Lane, after_seq: i64, before_seq: i64) -> Result<i64> {
+        let sql = format!(
+            "SELECT COUNT(*) FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq < ?3 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+               (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))"
+        );
+        Ok(self.db.locked().query_row(&sql, params![lane.chat, after_seq, before_seq], |r| r.get(0))?)
     }
 
     /// The newest `limit` tool calls of the work done in `lane` after `after_seq`, newest first: what a handoff's
@@ -636,38 +648,6 @@ impl Store {
             row_entry,
         );
         logged("last reply", row.optional()).flatten()
-    }
-
-    /// The requests between bots still open (their message in the conversation), oldest first, which
-    /// `chat::team::restart` settles at start.
-    pub fn open_requests(&self) -> Result<Vec<Entry>> {
-        self.requests_where("json_extract(data, '$.request.status') IN ('queued', 'sent')")
-    }
-
-    /// Requests whose outcome their asker's turn never took (`relaying`), oldest first.
-    pub fn unrelayed_replies(&self) -> Result<Vec<Entry>> {
-        self.requests_where("json_extract(data, '$.request.relaying') = 1")
-    }
-
-    /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
-    pub fn open_asks(&self) -> Result<Vec<Entry>> {
-        self.entries_where(
-            "notice",
-            "json_extract(data, '$.conversation.lead') = 'asked' \
-             AND json_extract(data, '$.conversation.status') IN ('queued', 'sent')",
-        )
-    }
-
-    fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
-        self.entries_where("agent", condition)
-    }
-
-    // ponytail: scans entries without an index, once per host start.
-    fn entries_where(&self, kind: &str, condition: &str) -> Result<Vec<Entry>> {
-        let c = self.db.locked();
-        let mut st =
-            c.prepare(&format!("SELECT {ENTRY_COLS} FROM entries WHERE kind = '{kind}' AND {condition} ORDER BY seq"))?;
-        Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The user's messages left `queued` behind a turn by the last host, oldest first: the next host hands them to

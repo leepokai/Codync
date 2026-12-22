@@ -516,6 +516,7 @@ impl Store {
         c.execute_batch(super::remote_activity::TABLES)?;
         c.execute_batch(super::actions::TABLES)?;
         c.execute_batch(super::durable::TABLES)?;
+        c.execute_batch(super::rounds::TABLES)?;
         migrate(&c)?;
         drop_room_threads(&c)?;
         ensure_ticket_level(&c)?;

@@ -1,0 +1,69 @@
+"""A disposable Codync host as the evaluation tools drive it (tools/memory-eval, tools/conversation-eval).
+
+Start one of its own, never the one you use, since the tools create and delete bots:
+    CODYNC_HOME=/tmp/eval-home host/target/debug/codync-host serve --port 19555
+"""
+import json
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+
+class Host:
+    def __init__(self, home, port):
+        self.home = Path(home)
+        self.root = f"http://127.0.0.1:{port}"
+        self.token = (self.home / "token").read_text().strip()
+
+    def _open(self, path, body=None, timeout=300):
+        data = None if body is None else json.dumps(body).encode()
+        headers = {"Authorization": f"Bearer {self.token}", "content-type": "application/json"}
+        return urllib.request.urlopen(urllib.request.Request(self.root + path, data=data, headers=headers), timeout=timeout)
+
+    def call(self, method, body, timeout=300):
+        try:
+            return json.loads(self._open(f"/api/{method}", body, timeout).read().decode())
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"{method}: {e.read().decode()}") from e
+
+    def history(self, chat, limit=200):
+        """The newest entries of a chat, a conversation or a thread, oldest first."""
+        return self.call("history", {"botId": chat, "limit": limit})["entries"]
+
+    def finals(self, bot):
+        return [e for e in self.history(bot) if e["kind"] == "agent" and e["data"].get("final")]
+
+    def send(self, bot, message):
+        """Sends a message (text, or {text, pasted}) without waiting for a reply."""
+        body = message if isinstance(message, dict) else {"text": message}
+        self.call("send", {"botId": bot, "clientNonce": f"eval-{time.time_ns()}", **body})
+
+    def say(self, bot, message, wait=300):
+        """Sends a message and returns the bot's reply."""
+        before = len(self.finals(bot))
+        self.send(bot, message)
+        until(lambda: len(self.finals(bot)) > before, wait, f"no reply to {str(message)[:40]!r}")
+        return self.finals(bot)[-1]["data"].get("text", "")
+
+    def snapshot(self):
+        """Every bot, group, conversation and side session with its state now, by id: what an app reads as it connects."""
+        rows = {}
+        with self._open("/events?since=0&client=eval", timeout=2) as stream:
+            try:
+                for line in stream:
+                    event = json.loads(line[5:]) if line.startswith(b"data:") else {}
+                    if event.get("type") == "bot":
+                        rows[event["bot"]["id"]] = event["bot"]
+            except TimeoutError:  # caught up: the stream stays open for what comes next
+                pass
+        return rows
+
+
+def until(done, wait, what, every=1):
+    """Waits until `done()` is true, at most `wait` seconds."""
+    deadline = time.time() + wait
+    while not done():
+        if time.time() > deadline:
+            raise TimeoutError(what)
+        time.sleep(every)

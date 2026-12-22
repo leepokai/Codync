@@ -16,6 +16,7 @@ mod memory;
 mod model;
 mod plans;
 mod remote_activity;
+pub mod rounds;
 mod schema;
 mod workspaces;
 
@@ -85,29 +86,6 @@ impl Store {
         let c = self.db.locked();
         c.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         Ok(())
-    }
-
-    /// Publish a side's conclusion and advance the exchange boundary together. Concurrent ends of the same
-    /// exchange may each publish their own conclusion, but each side publishes at most once.
-    pub(crate) fn save_conclusion(
-        &self,
-        settled: &str,
-        newest: i64,
-        boundary: &str,
-        entries: &[(String, serde_json::Value)],
-        set: &[(String, String)],
-    ) -> Result<Option<Vec<Entry>>> {
-        const ADVANCE: &str =
-            "INSERT INTO kv(k,v) VALUES(?1,?2) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(v AS INTEGER) < ?2";
-        let mut db = self.db.locked();
-        let tx = db.transaction()?;
-        if tx.execute(ADVANCE, params![settled, newest])? == 0 {
-            return Ok(None);
-        }
-        let updated = Self::write_entries_kv(&tx, entries, &[], set, &[])?;
-        tx.execute(ADVANCE, params![boundary, newest])?;
-        tx.commit()?;
-        Ok(Some(updated))
     }
 
     /// Sets `k` to `new` only while it still holds `old`; answers whether it did.

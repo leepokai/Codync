@@ -186,14 +186,14 @@ fn deliver(hub: &Arc<Hub>, me: &BotConfig, args: &Value) -> Result<String> {
 /// (`team::tell_thread`), off the box's lock, which the request's end takes. So the task told may end in between: what
 /// it left unanswered as it ended didn't hold this one yet, which goes unanswered now.
 fn hand_over(hub: &Arc<Hub>, owner: &BotConfig, me: &BotConfig, text: &str, checked: &Checked) -> Result<()> {
-    crate::chat::team::tell_thread(hub, owner, me, &checked.to, team_told(text, checked))?;
+    crate::chat::team::tell_thread(hub, me, &checked.to, team_told(text, checked))?;
     ended_meanwhile(hub, owner, &checked.to);
     Ok(())
 }
 
 /// What [`crate::chat::team::tell_thread`] sends of `checked`.
 fn team_told<'a>(text: &'a str, checked: &Checked) -> crate::chat::team::ThreadTold<'a> {
-    crate::chat::team::ThreadTold { text, floor: checked.level, lead: checked.lead.clone(), name: checked.name.clone() }
+    crate::chat::team::ThreadTold { text, level: checked.level, lead: checked.lead.clone(), name: checked.name.clone() }
 }
 
 /// Whether thread `me` of `owner` may tell the task `id` of its box `tasks` `text`, under this computer's rules: what

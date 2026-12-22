@@ -131,6 +131,31 @@ pub struct Permission {
     /// `rawInput.CommandLine`).
     pub command: Option<String>,
     pub options: Vec<PermissionOption>,
+    /// Why the adapter found no tool call for this approval to go on (`toolCall._meta.codync.unmatchedApproval`; Codync's
+    /// Codex adapter only), so its card stands alone.
+    pub unmatched: Option<UnmatchedApproval>,
+}
+
+/// Why an approval went on no running tool call: the agent's request didn't name one, and none could be told apart.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnmatchedApproval {
+    /// No running call of that tool on the request's thread was still without a card.
+    NoCall,
+    /// Several were, and none had the request's arguments.
+    Ambiguous,
+}
+
+impl UnmatchedApproval {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NoCall => "no_call",
+            Self::Ambiguous => "ambiguous",
+        }
+    }
+
+    fn parse(value: &Value) -> Option<Self> {
+        [Self::NoCall, Self::Ambiguous].into_iter().find(|why| value == why.as_str())
+    }
 }
 
 impl Permission {
@@ -152,6 +177,7 @@ impl Permission {
             options: options
                 .map(|o| PermissionOption { id: text(o, "optionId"), name: text(o, "name"), kind: text(o, "kind") })
                 .collect(),
+            unmatched: UnmatchedApproval::parse(&tool["_meta"]["codync"]["unmatchedApproval"]),
         }
     }
 

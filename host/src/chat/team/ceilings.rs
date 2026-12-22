@@ -11,6 +11,7 @@ use codync_network::Access;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use tokio::sync::watch;
 
 /// The only host tools a bot under a ceiling may call: each reads, speaks to the user in this turn, or messages another
 /// bot or thread, which carries the turn's level on (docs/features/conversations.md#sending-on-from-a-held-side-session).
@@ -151,7 +152,8 @@ struct SessionModes {
 /// a thread); a bot under no ceiling has no entry in `holds`.
 #[derive(Default)]
 pub struct Ceilings {
-    holds: Mutex<HashMap<String, Hold>>,
+    /// Watched: what runs beside a bot's turns hears of a change ([`Self::stricter_than`]).
+    holds: watch::Sender<HashMap<String, Hold>>,
     /// Live session modes seen on each bot's current agent. A session with no modes is recorded separately from one
     /// not yet opened. Agent identity scopes the list; the requested mode also scopes the displayed selection.
     modes: Mutex<HashMap<String, SessionModes>>,
@@ -166,17 +168,18 @@ impl Ceilings {
 
     /// [`Self::set`], its two parts apart. `Allow` and `Deny` hold no turn ceiling and clear any entry.
     pub fn hold(&self, bot: &str, hold: Hold) {
-        let mut ceilings = self.holds.locked();
-        if hold.access().is_ceiling() {
-            ceilings.insert(bot.to_owned(), hold);
-        } else {
-            ceilings.remove(bot);
-        }
+        self.holds.send_modify(|holds| {
+            if hold.access().is_ceiling() {
+                holds.insert(bot.to_owned(), hold);
+            } else {
+                holds.remove(bot);
+            }
+        });
     }
 
     /// Clears all state for a deleted bot.
     pub fn forget(&self, bot: &str) {
-        self.holds.locked().remove(bot);
+        self.hold(bot, Hold::FREE);
         self.modes.locked().remove(bot);
     }
 
@@ -221,7 +224,14 @@ impl Ceilings {
 
     /// What holds `bot`'s turn.
     pub fn held(&self, bot: &str) -> Hold {
-        self.holds.locked().get(bot).copied().unwrap_or(Hold::FREE)
+        held_in(&self.holds.borrow(), bot)
+    }
+
+    /// Waits until `bot` works under a ceiling stricter than `access`: at once where it already does.
+    pub async fn stricter_than(&self, bot: &str, access: Access) {
+        let stricter = |holds: &HashMap<_, _>| crate::access::stricter(access, held_in(holds, bot).access()) != access;
+        // An error would say the sender is gone, and it is `self`'s own.
+        let _ = self.holds.subscribe().wait_for(stricter).await;
     }
 
     /// The level what `bot`'s turn sends on carries: its messages' (`Allow` for none).
@@ -296,6 +306,11 @@ impl Ceilings {
     pub fn approves_agent_requests(&self, bot: &BotConfig) -> bool {
         codync_agent::modes::approves_requests(bot.mode.as_deref()) && !self.holds(&bot.id)
     }
+}
+
+/// What holds `bot`'s turn in `holds`.
+fn held_in(holds: &HashMap<String, Hold>, bot: &str) -> Hold {
+    holds.get(bot).copied().unwrap_or(Hold::FREE)
 }
 
 /// The mode ceiling a network or message access level imposes: `Allow` and `Deny` hold none.

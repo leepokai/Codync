@@ -1,4 +1,3 @@
-import { capsuleActionStyle, fieldBoxStyle } from '../../styles/shared'
 import { Action, TextInput } from '../../components/Primitives'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Backend } from '@shared/models'
@@ -86,8 +85,8 @@ export function LoginProfiles({ backend, title = 'Login profiles', footer = 'A b
           rename={(name) => void rename(profile.id, name)}
         >
           {profile.kind === 'apiKey'
-            ? <Action className={`${capsuleActionStyle} agent-step-action tw:[padding:7px_14px]`} disabled={busy !== null} onClick={() => editKeys(profile.id)}>{tr('Edit keys')}</Action>
-            : profile.signedIn ? null : <Action className={`${capsuleActionStyle} agent-step-action tw:[padding:7px_14px]`} disabled={busy !== null} onClick={() => void start(profile.id)}>{tr('Sign in')}</Action>}
+            ? <Action className="capsule-action agent-step-action" disabled={busy !== null} onClick={() => editKeys(profile.id)}>{tr('Edit keys')}</Action>
+            : profile.signedIn ? null : <Action className="capsule-action agent-step-action" disabled={busy !== null} onClick={() => void start(profile.id)}>{tr('Sign in')}</Action>}
           {busy === profile.id ? <Spinner /> : <IconButton title="Remove login profile" icon="trash" disabled={busy !== null} onClick={() => void remove(profile.id)} />}
         </LoginProfileLine>
       ))}
@@ -134,11 +133,11 @@ function LoginProfileLine({ id, name, label, detail, rename, children }: {
     if (typed.trim() !== (label ?? '')) rename(typed)
   }
   return (
-    <HStack gap={10} className="agent-step-row tw:py-1 tw:px-0 login-profile" data-login-profile={id}>
+    <HStack gap={10} className="agent-step-row login-profile" data-login-profile={id}>
       <VStack as="span" gap={2} grow>
         {editing ? (
           <TextInput
-            className={fieldBoxStyle}
+            className="field-box"
             autoFocus
             aria-label={tr('Login profile name')}
             placeholder={tr('Login profile name')}
@@ -164,7 +163,7 @@ export function CheckAgain({ checking, check }: { checking: boolean; check: () =
   const tr = useTr()
   if (checking) return <ThinkingOrb state="connecting" size={16} color="var(--secondary)" />
   return (
-    <Action title={tr('Check again')} aria-label={tr('Check again')} className="agent-check-again tw:flex tw:text-secondary" onClick={check}>
+    <Action title={tr('Check again')} aria-label={tr('Check again')} className="agent-check-again" onClick={check}>
       <Icon name="arrow.clockwise" size={13} />
     </Action>
   )

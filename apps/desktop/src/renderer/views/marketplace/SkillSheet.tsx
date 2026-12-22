@@ -10,7 +10,6 @@ import { ErrorText } from './pieces'
 import { usePlugins } from './plugins'
 import { useTr } from '../../lib/use-language'
 
-
 /** The skill a details sheet shows: an installed one (`id`) or one from the catalog (`source`). */
 export type SkillRef = { name: string; description: string } & ({ id: string; source?: never } | ({ id?: never } & Pick<MarketSkill, 'source' | 'installedId'>))
 
@@ -50,7 +49,7 @@ export function SkillSheet({ skill }: { skill: SkillRef }) {
   }
 
   const trailing = added ? (
-    <span title={tr('Added')} aria-label={tr('Added')} className="skill-added tw:w-8 tw:grid tw:[place-items:center] tw:text-secondary">
+    <span title={tr('Added')} aria-label={tr('Added')} className="skill-added">
       <Icon name="checkmark" size={13} weight="semibold" />
     </span>
   ) : adding ? <Spinner /> : <IconButton title="Add" icon="plus" onClick={() => void add()} />

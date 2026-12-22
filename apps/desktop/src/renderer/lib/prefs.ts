@@ -66,7 +66,7 @@ export function toggled(list: string[], value: string) {
 }
 
 export const TEXT_SIZES = [11, 12, 13, 14, 15, 16, 18]
-export const DEFAULT_TEXT_SIZE = 16
+export const DEFAULT_TEXT_SIZE = 12
 
 /** The next larger (`up`) or smaller size for ⌘+ / ⌘−, staying at either end. */
 export function stepTextSize(size: number, up: boolean) {
@@ -157,7 +157,7 @@ export const prefs = {
 /** The Mac preference supplies one scale for conversation text and app chrome. */
 export function applyTextSize(size: number) {
   const clamped = Number.isFinite(size) ? Math.min(Math.max(size, 11), 18) : DEFAULT_TEXT_SIZE
-  document.documentElement.style.setProperty('--scale', String(Math.max(0.92, clamped / DEFAULT_TEXT_SIZE)))
+  document.documentElement.style.setProperty('--scale', String(clamped / DEFAULT_TEXT_SIZE))
   document.documentElement.style.setProperty('--conversation', `${clamped}px`)
   // Match the reference chat at the selected size; keep larger text an explicit preference.
   document.documentElement.style.setProperty('--chat', `${clamped}px`)

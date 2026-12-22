@@ -2,7 +2,7 @@ import type { Bot, Conclusion, ConversationLink, Entry } from '../../../shared/m
 
 /** The conversation a notice leads to, null for any other entry: a message of it, or what it settled on. */
 export function conversationOf(e: Entry): string | null {
-  if (e.kind !== 'notice') return null
+  if (e.kind !== 'notice' && !(e.kind === 'user' && e.data.from === 'host')) return null
   return e.data.conversation?.id ?? e.data.conclusion?.conversation ?? null
 }
 
@@ -39,7 +39,7 @@ export function capsule(entries: Entry[], conversation: Pick<Bot, 'waiting' | 'c
           : asked && !one!.incoming && one!.status === 'completed' ? 'Answered' : null
   return {
     lead, count: links.length, state, attention, failed, working: open && !attention,
-    name: last?.name ?? conclusion?.from ?? '', app: last?.app?.label ?? null,
+    name: conversation?.conversation?.counterparts?.[entries[0]!.botId] ?? last?.name ?? conclusion?.from ?? '', app: last?.app?.label ?? null,
     level: conclusion?.level ?? conversation?.conversation?.level ?? null, conclusion,
   }
 }

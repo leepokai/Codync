@@ -41,7 +41,7 @@ export function AccessRulesCard({ store, disabled, add, change, changeLocal }: {
           return <DefaultRow key={key} line={line} access={row.access} defaultLevel={row.defaultLevel} levels={levels} toKind={row.toKind} disabled={fixed(g.kind)} change={set} />
         }
         return (
-          <HStack key={key} gap={4} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
+          <HStack key={key} gap={4} className="settings-row settings-appear">
             <Text grow truncate>
               {line}
               {/* Told apart from a bot of the same name. */}
@@ -72,8 +72,8 @@ export function DefaultRow({ line, detail, defaultLevel, ...level }: Level & { l
   const changed = access !== defaultLevel
   const name = tr(levelLabel(defaultLevel, { toKind }))
   return (
-    <HStack gap={4} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full settings-appear">
-      <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+    <HStack gap={4} className="settings-row settings-appear">
+      <VStack grow className="settings-stack">
         <Text truncate>{line}</Text>
         <Text size="caption" tone="secondary">{changed ? fill(tr('Default: {level}'), { level: name }) : tr('Default')}</Text>
         {detail ? <Text size="caption" tone="tertiary">{tr(detail)}</Text> : null}
@@ -81,7 +81,7 @@ export function DefaultRow({ line, detail, defaultLevel, ...level }: Level & { l
       <LevelPicker {...level} defaultLevel={defaultLevel} />
       {changed && !disabled ? <IconButton title="Restore default" icon="arrow.uturn.backward" onClick={() => change(defaultLevel)} /> : null}
       {/* Its place kept, so the levels line up with the rows that have a button. */}
-      {!changed && !disabled ? <span className="access-tail tw:w-7 tw:flex-none" aria-hidden /> : null}
+      {!changed && !disabled ? <span className="access-tail" aria-hidden /> : null}
     </HStack>
   )
 }

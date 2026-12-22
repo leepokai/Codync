@@ -18,6 +18,6 @@ export function agentIconURL(registry: string | null | undefined) {
 export function AgentIcon({ registry, size }: { registry?: string | null; size: number }) {
   const url = agentIconURL(registry)
   if (!url) return <Icon name="terminal" size={size * 0.8} scaled={false} color="var(--text)" />
-  if (isAgentPicture(registry)) return <img alt="" aria-hidden className="agent-icon tw:inline-block tw:flex-none agent-picture tw:object-contain" src={url} width={size} height={size} />
-  return <span aria-hidden className="agent-icon tw:inline-block tw:flex-none" style={{ width: size, height: size, background: agentPaint(registry), WebkitMaskImage: `url("${url}")` }} />
+  if (isAgentPicture(registry)) return <img alt="" aria-hidden className="agent-icon agent-picture" src={url} width={size} height={size} />
+  return <span aria-hidden className="agent-icon" style={{ width: size, height: size, background: agentPaint(registry), WebkitMaskImage: `url("${url}")` }} />
 }

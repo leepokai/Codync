@@ -127,7 +127,7 @@ struct RoundReports: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.circle")
-                    Text("\(L10n.tr("Conclusion")) → \(report.to)").fontWeight(.semibold)
+                    Text(report.delivery == "history" ? "\(L10n.tr("Conclusion")) · \(report.to) · \(L10n.tr("History only"))" : "\(L10n.tr("Conclusion")) → \(report.to)").fontWeight(.semibold)
                     if let level = report.level.flatMap(ConversationLevel.init(rawValue:)) {
                         ConversationLevelMark(level: level).font(.footnote)
                     }

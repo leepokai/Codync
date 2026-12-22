@@ -9,7 +9,8 @@ import kotlinx.serialization.json.contentOrNull
  *  capsule. [peer] is the other side when it isn't on this computer; [level] what its side session here runs at now;
  *  [threads] the members that are threads, which no list shows. */
 @Serializable
-data class BotConversation(val peer: ConversationPeer? = null, val level: String? = null, val threads: List<ConversationThread> = emptyList())
+data class BotConversation(val peer: ConversationPeer? = null, val level: String? = null, val threads: List<ConversationThread> = emptyList(),
+    val topic: String? = null, val counterparts: Map<String, String> = emptyMap())
 
 /** [label]: its name apart from [place], the computer it is on. */
 @Serializable
@@ -69,7 +70,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
             asked -> if (incoming) "Asked by" else "Asked"
             else -> if (incoming) "From" else "Messaged"
         },
-        count = links.size, name = peer?.label ?: links.lastOrNull()?.name ?: conclusion?.from.orEmpty(), place = peer?.place,
+        count = links.size, name = peer?.label ?: conversation?.conversation?.counterparts?.get(entries.firstOrNull()?.botId) ?: links.lastOrNull()?.name ?: conclusion?.from.orEmpty(), place = peer?.place,
         app = links.lastOrNull()?.app,
         state = when {
             attention -> "Waiting for you"
@@ -89,18 +90,19 @@ fun List<Entry>.joinedBy(entry: Entry): Boolean =
     !entry.conversationId.isNullOrEmpty() && firstOrNull()?.conversationId == entry.conversationId && lastOrNull()?.conclusion == null
 
 /** The conversation this notice leads to, null for any other entry: a message of it, or what it settled on. */
+val Entry.conversationAnchor: String? get() = data.word("conversationAnchor")
 val Entry.conversationId: String? get() = conversationLink?.id ?: conclusion?.conversation
 
 private fun JsonObject.word(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull
 
 val Entry.conversationLink: ConversationLink? get() {
-    val link = (data["conversation"] as? JsonObject)?.takeIf { kind == "notice" } ?: return null
+    val link = (data["conversation"] as? JsonObject)?.takeIf { kind == "notice" || (kind == "user" && data.word("from") == "host") } ?: return null
     val lead = when (link.word("lead")) { "asked" -> ConversationLead.Asked; "handedOut" -> ConversationLead.HandedOut; else -> null }
     return ConversationLink(link.word("id") ?: return null, link.word("name").orEmpty(), link.word("status").orEmpty(),
         link.word("incoming") == "true", lead, (link["app"] as? JsonObject)?.word("label"))
 }
 
 val Entry.conclusion: Conclusion? get() {
-    val said = (data["conclusion"] as? JsonObject)?.takeIf { kind == "notice" } ?: return null
+    val said = (data["conclusion"] as? JsonObject)?.takeIf { kind == "notice" || (kind == "user" && data.word("from") == "host") } ?: return null
     return Conclusion(said.word("conversation").orEmpty(), said.word("from").orEmpty(), said.word("text").orEmpty(), said.word("level").orEmpty())
 }

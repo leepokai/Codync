@@ -1,4 +1,3 @@
-import { createFooterStyle } from '../../styles/shared'
 import { useState } from 'react'
 import { BotImport, type ImportPlan, type ImportResult } from '../../store/bot-import'
 import type { BotStore } from '../../store/bot-store'
@@ -35,9 +34,9 @@ function ImportBotsView({ model }: { model: BotImport }) {
   const step = model.step
 
   return (
-    <VStack className="import-sheet tw:w-120 tw:min-h-0">
+    <VStack className="import-sheet">
       <ModalHeader icon="square.and.arrow.down" title="Import bots" subtitle="Bring your agents over from Grok Bot" />
-      <VStack gap={16} className="import-body tw:[flex:1_1_auto] tw:min-h-0 tw:overflow-y-auto tw:[padding:4px_20px_8px] scroll-edges">
+      <VStack gap={16} className="import-body scroll-edges">
         {step.kind === 'start' ? <Start model={model} /> : null}
         {step.kind === 'review' ? <Review model={model} plan={step.plan} skipped={step.skipped} /> : null}
         {step.kind === 'done' ? <Done result={step.result} /> : null}
@@ -115,7 +114,7 @@ function Footer({ model }: { model: BotImport }) {
   const dismiss = useDismiss()
   const step = model.step
   return (
-    <HStack gap={8} className={createFooterStyle}>
+    <HStack gap={8} className="create-footer">
       {model.busy ? <Spinner /> : null}
       <Spacer />
       {step.kind === 'done' ? (

@@ -37,7 +37,7 @@ export function AttachmentList({ attachments, botId, menu }: { attachments: Atta
       {attachments.map((file) =>
         isImageName(file.name) ? (
           <ImageContextMenu key={file.id} source={{ file, botId }} menu={menu}>
-            <Action className="attachment-image-button tw:flex tw:[border-radius:var(--radius-l)] tw:overflow-hidden tw:max-w-55 tw:max-h-70" aria-label={file.name} onClick={() => setViewing(file)}>
+            <Action className="attachment-image-button" aria-label={file.name} onClick={() => setViewing(file)}>
               <AttachmentImage source={{ file, botId }} fit="thumbnail" />
             </Action>
           </ImageContextMenu>
@@ -56,10 +56,10 @@ function AttachmentCard({ file, menu }: { file: Attachment; menu?: MessageMenu }
   const context = useContextMenu()
   return (
     <>
-      <HStack gap={8} className="attachment-file tw:py-2 tw:px-3 tw:[background:var(--bubble-user)] tw:[border-radius:var(--radius-l)]" onContextMenu={context.onContextMenu}>
+      <HStack gap={8} className="attachment-file" onContextMenu={context.onContextMenu}>
         <Icon name={attachmentSymbol(file.name)} size={16} color="var(--secondary)" />
         <VStack gap={1} shrink>
-          <Text size="subheadline" tone="text" truncate className="attachment-file-name tw:max-w-50">{file.name}</Text>
+          <Text size="subheadline" tone="text" truncate className="attachment-file-name">{file.name}</Text>
           <Text size="caption2" tone="tertiary">{byteCount(file.size)}</Text>
         </VStack>
       </HStack>
@@ -117,7 +117,7 @@ function ViewerPage({ source, actions, note, menu }: { source: ImageSource; acti
         }
       />
       {note}
-      <ImageContextMenu source={source} menu={menu} copyImage={() => void copy.copy()} className="attachment-viewer tw:flex-1 tw:min-h-0 tw:p-3 tw:grid tw:[grid-template-columns:minmax(0,_1fr)] tw:[grid-template-rows:minmax(0,_1fr)]">
+      <ImageContextMenu source={source} menu={menu} copyImage={() => void copy.copy()} className="attachment-viewer">
         <ZoomableImage onZoom={reportZoom}>
           <AttachmentImage source={source} fit="full" />
         </ZoomableImage>
@@ -157,10 +157,10 @@ export function AttachmentImage({ source, fit }: { source: ImageSource; fit: 'ic
   }, [store, source.file.id])
   if (!url) {
     return (
-      <div className={`attachment-placeholder tw:[&.icon]:w-7 tw:[&.icon]:h-7 tw:[&.icon]:[border-radius:var(--radius-xs)] tw:[&.icon]:object-cover tw:w-40 tw:h-30 tw:[border-radius:var(--radius-l)] tw:[background:var(--bubble-user)] tw:grid tw:[place-items:center] ${fit}`}>
+      <div className={`attachment-placeholder ${fit}`}>
         <Icon name="photo" size={13} color="var(--tertiary)" />
       </div>
     )
   }
-  return <img src={url} alt="" draggable={false} className={`attachment-image tw:block tw:[&.thumbnail]:max-w-55 tw:[&.thumbnail]:max-h-70 tw:[&.icon]:w-7 tw:[&.icon]:h-7 tw:[&.icon]:[border-radius:var(--radius-xs)] tw:[&.icon]:object-cover tw:[&.full]:max-w-full tw:[&.full]:max-h-full tw:[&.full]:object-contain ${fit}`} />
+  return <img src={url} alt="" draggable={false} className={`attachment-image ${fit}`} />
 }

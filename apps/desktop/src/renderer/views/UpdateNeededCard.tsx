@@ -57,12 +57,12 @@ export function AppFloorCard() {
 
 function UpdateNotice({ title, detail, button, updating = false }: { title: string; detail: string; button: ReactNode; updating?: boolean }) {
   return (
-    <HStack align="flex-start" gap={12} className="update-needed tw:p-3.5 tw:bg-surface tw:[border-radius:var(--radius-l)] tw:wrap-anywhere">
+    <HStack align="flex-start" gap={12} className="update-needed">
       {updating ? <Spinner size={15} /> : <Icon name="arrow.down.circle" size={15} color="var(--warning)" />}
       <VStack gap={6} grow>
         <Text as="div" size="subheadline" weight="semibold" tone="text">{title}</Text>
         <Text as="div" size="footnote" tone="secondary">{detail}</Text>
-        {button ? <div className="update-needed-action tw:mt-1 tw:self-start">{button}</div> : null}
+        {button ? <div className="update-needed-action">{button}</div> : null}
       </VStack>
     </HStack>
   )

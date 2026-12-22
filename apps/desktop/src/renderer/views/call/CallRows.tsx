@@ -1,4 +1,3 @@
-import { bubbleStyle, messageBodyStyle, messageStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { callConversation, withCallEntries, type CallMessage } from '@shared/calls'
 import type { Entry } from '@shared/models'
@@ -23,7 +22,7 @@ export function CallLineRow({ entry, open }: { entry: Entry; open: () => void })
   const tr = useTr()
   const title = tr(entry.data.text || 'Voice chat')
   return (
-    <Action className="press call-line-row tw:flex tw:items-center tw:gap-1.5 tw:my-0 tw:mx-auto tw:py-1.5 tw:px-0 tw:max-w-full" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
+    <Action className="press call-line-row" onClick={open} title={tr('Open the call')} aria-label={`${title}${callLength(entry.data.callSeconds)}`}>
       <Icon name="waveform" size={10} color="var(--secondary)" />
       <Text size="footnote" tone="text" truncate>{title}</Text>
       <Text size="footnote" tone="secondary" tabular>{callLength(entry.data.callSeconds)}</Text>
@@ -51,16 +50,16 @@ export function CallConversationView({ botId, lineId }: { botId: string; lineId:
     if (el) el.scrollTop = el.scrollHeight
   }, [messages.length])
   return (
-    <div className="bot-conversation tw:flex tw:flex-col tw:h-full tw:min-h-0 tw:bg-background">
+    <div className="bot-conversation">
       <ModalHeader title={tr(line?.data.text || 'Voice chat')} />
-      <div className="bot-conversation-scroll tw:flex-1 tw:min-h-0 tw:overflow-y-auto tw:[container-type:inline-size] scroll-edges" ref={scroller}>
-        <VStack className="bot-conversation-rows tw:[padding:0_16px_8px]">
+      <div className="bot-conversation-scroll scroll-edges" ref={scroller}>
+        <VStack className="bot-conversation-rows">
           {line ? <CallHeader botId={botId} line={line} /> : null}
-          {error ? <Text as="div" size="footnote" tone="danger" className="call-note tw:text-center tw:pb-4">{error}</Text> : null}
-          {fetched === null && !error && call ? <div className="call-note tw:text-center tw:pb-4" aria-label={tr('Loading the call')}><Spinner /></div> : null}
-          {!error && fetched !== null && messages.length === 0 ? <Text as="div" size="footnote" tone="tertiary" className="call-note tw:text-center tw:pb-4">{tr('Nothing was said on this call.')}</Text> : null}
+          {error ? <Text as="div" size="footnote" tone="danger" className="call-note">{error}</Text> : null}
+          {fetched === null && !error && call ? <div className="call-note" aria-label={tr('Loading the call')}><Spinner /></div> : null}
+          {!error && fetched !== null && messages.length === 0 ? <Text as="div" size="footnote" tone="tertiary" className="call-note">{tr('Nothing was said on this call.')}</Text> : null}
           {messages.map((m, i) => (
-            <div key={i} className={i === 0 ? undefined : opensExchange(m, messages[i - 1]) ? 'call-gap-wide tw:pt-6' : 'call-gap tw:pt-2'}>
+            <div key={i} className={i === 0 ? undefined : opensExchange(m, messages[i - 1]) ? 'call-gap-wide' : 'call-gap'}>
               <CallMessageRow message={m} />
             </div>
           ))}
@@ -76,10 +75,10 @@ function CallHeader({ botId, line }: { botId: string; line: Entry }) {
   const store = useStore()
   const bot = store.bots.get(botId)
   return (
-    <VStack gap={4} align="center" className="call-header tw:[padding:12px_0_28px]">
+    <VStack gap={4} align="center" className="call-header">
       {bot ? (
         <>
-          <div className="call-header-avatar tw:pb-2"><BotOrGroupAvatar bot={bot} members={store.members(bot)} size={52} animated={false} /></div>
+          <div className="call-header-avatar"><BotOrGroupAvatar bot={bot} members={store.members(bot)} size={52} animated={false} /></div>
           <Text size="headline" tone="text">{bot.name}</Text>
         </>
       ) : null}
@@ -96,8 +95,8 @@ function CallMessageRow({ message }: { message: CallMessage }) {
   switch (message.speaker) {
     case 'user':
       return (
-        <div className={`${messageStyle} user`}>
-          <div className={messageBodyStyle}><Bubble className={`${bubbleStyle} user selectable`} items={copy}><Text>{message.text}</Text></Bubble></div>
+        <div className="message user">
+          <div className="message-body"><Bubble className="bubble user selectable" items={copy}><Text>{message.text}</Text></Bubble></div>
         </div>
       )
     case 'voice':
@@ -106,8 +105,8 @@ function CallMessageRow({ message }: { message: CallMessage }) {
       return <Text as="div" size="footnote" tone="secondary" className="selectable">↳ {message.text}</Text>
     case 'bot':
       return (
-        <div className={`${messageStyle} agent`}>
-          <div className={messageBodyStyle}><Bubble className={`${bubbleStyle} agent selectable`} items={copy}><MarkdownText text={message.text} /></Bubble></div>
+        <div className="message agent">
+          <div className="message-body"><Bubble className="bubble agent selectable" items={copy}><MarkdownText text={message.text} /></Bubble></div>
         </div>
       )
   }

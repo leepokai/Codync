@@ -1,4 +1,3 @@
-import { threadOptionStyle } from '../../styles/shared'
 import { useEffect, useState, type ReactNode } from 'react'
 import { chatFallback, chatRun, fallbackPhrase, fallbackShort, sameLogin, seatRest, withBackend, type FallbackState, type Login } from '@shared/fallbacks'
 import { fill } from '@shared/fill'
@@ -24,7 +23,7 @@ import { useLoginName } from '../bots/use-login-name'
 export function Option({ title, items, leading, label, disabled = false, strong = false, search }: { title: string; items: () => MenuItem[]; leading: ReactNode; label: string; disabled?: boolean; strong?: boolean; search?: string }) {
   const tr = useTr()
   return (
-    <DropdownMenu items={items} title={tr(title)} className={threadOptionStyle} disabled={disabled} search={search}>
+    <DropdownMenu items={items} title={tr(title)} className="thread-option" disabled={disabled} search={search}>
       {leading}
       <Text size="caption" tone={strong ? 'text' : 'secondary'} truncate>{label}</Text>
       {disabled ? null : <Icon name="chevron.down" size={8} color="var(--tertiary)" />}
@@ -87,7 +86,7 @@ export function ThreadRunOptions({ botId, task, agent }: { botId: string; task: 
   const store = useStore()
   if (store.switchesThreadModels && task.model) return <ThreadModelPicker key={task.id} botId={botId} task={task} model={task.model} agent={agent} />
   return (
-    <span className={`${threadOptionStyle} static`} title={tr('Agent')}>
+    <span className="thread-option static" title={tr('Agent')}>
       <AgentIcon registry={store.agentRegistry(agent)} size={14} />
       <Text size="caption" truncate>{store.backendName(agent)}</Text>
     </span>

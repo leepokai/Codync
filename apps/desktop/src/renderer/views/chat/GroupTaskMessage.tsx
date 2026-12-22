@@ -35,7 +35,7 @@ export function GroupTaskMessage({ task }: { task: GroupTask }) {
   )
   return (
     <>
-      {open ? <Action className="group-task-line tw:block tw:max-w-full tw:text-start tw:[border-radius:var(--radius-xs)] tw:[transition:opacity_var(--hover)] tw:hover:opacity-70" onClick={open}>{line}</Action> : line}
+      {open ? <Action className="group-task-line" onClick={open}>{line}</Action> : line}
       {summary ? <MarkdownText text={summary} findable /> : null}
     </>
   )

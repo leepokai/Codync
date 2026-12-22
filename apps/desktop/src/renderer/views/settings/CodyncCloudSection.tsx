@@ -1,4 +1,3 @@
-import { iconButtonStyle } from '../../styles/shared'
 import { useEffect, useState } from 'react'
 import { BetaTag, CardSection, DropdownMenu, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -116,9 +115,9 @@ function MachineRow({ machine, model, ask }: { machine: CloudMachine; model: Clo
   const tr = useTr()
   const status = machineStatus(machine, model.providers.find((p) => p.provider === machine.provider)?.credential?.problem)
   return (
-    <HStack gap={10} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+    <HStack gap={10} className="settings-row">
       <ProviderIcon provider={machine.provider} size={20} />
-      <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+      <VStack grow className="settings-stack">
         <Text tone="text" truncate>{machine.name}</Text>
         <Text size="caption" tone="secondary" truncate>
           {`${machine.providerName} · ${machine.region} · `}
@@ -129,7 +128,7 @@ function MachineRow({ machine, model, ask }: { machine: CloudMachine; model: Clo
         <Spinner />
       ) : (
         <DropdownMenu
-          className={`${iconButtonStyle} cloud-machine-menu tw:flex-none tw:grid tw:[place-items:center] tw:w-7 tw:h-7 tw:[border-radius:var(--radius-s)]`}
+          className="icon-button cloud-machine-menu"
           title={tr('More')}
           disabled={model.busy !== null}
           items={() =>

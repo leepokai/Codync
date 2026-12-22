@@ -1,4 +1,3 @@
-import { requestCardStyle } from '../../styles/shared'
 import { useState } from 'react'
 import type { Backend, Entry } from '@shared/models'
 import { Button, Spinner } from '../../components/Controls'
@@ -18,7 +17,6 @@ import { AppLogo, Field, FormSheet, ServiceLogo } from './pieces'
 import { pluginsFor } from './plugins'
 import { useTr } from '../../lib/use-language'
 import { ThreadLine } from '../chat/PermissionCard'
-
 
 /** A request's card in the chat: a folder to trust, or a connector, app, login, secret or agent to set up. */
 export function ConnectionRequestCard({ entry }: { entry: Entry }) {
@@ -78,7 +76,7 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
   const pending = request.status === 'pending'
   return (
     // A thread's sign-in card: the task's row on the bot's Details finds it by this.
-    <VStack gap={12} className={requestCardStyle}>
+    <VStack gap={12} className="request-card">
       <HStack gap={14}>
         <RequestLogo request={request} />
         <VStack gap={2} grow>
@@ -86,14 +84,14 @@ function SetupRequestCard({ entry, request }: { entry: Entry; request: Connectio
           {entry.data.text ? <Text size="subheadline" tone="secondary" lines={2} title={entry.data.text}>{entry.data.text}</Text> : null}
         </VStack>
         {pending ? (
-          <HStack gap={6} className="request-card-trailing tw:flex-none">
+          <HStack gap={6} className="request-card-trailing">
             {busy ? <Spinner /> : null}
             <Button disabled={busy || ((isSecret || isLogin) && !value)} onClick={() => void connect()}>
               {tr(isAgent ? 'Sign in' : isLogin ? 'Save' : 'Connect')}
             </Button>
           </HStack>
         ) : (
-          <HStack as="span" gap={6} className="request-card-trailing tw:flex-none request-card-status tw:[font-size:var(--text-caption)] tw:font-normal tw:text-secondary">
+          <HStack as="span" gap={6} className="request-card-trailing request-card-status">
             {request.status === 'ready' ? <Icon name="checkmark" size={11} weight="semibold" /> : null}
             {tr(request.status === 'ready' ? (isAgent ? 'Signed in' : isLogin ? 'Saved' : 'Connected') : request.status === 'expired' ? 'Expired' : 'Cancelled')}
           </HStack>

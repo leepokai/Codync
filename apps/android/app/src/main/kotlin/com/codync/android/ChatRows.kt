@@ -40,6 +40,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -164,7 +165,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
         }
         "agent" -> Column(Modifier.fillMaxWidth().padding(top = if (groupStart) 12.dp else 4.dp).animateContentSize(Motion.layoutSize),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group && (groupStart || chat.conversation != null)) entry.data.text("author").let { author ->
+            if (group && groupStart) entry.data.text("author").let { author ->
                 // The other side of a conversation may not be a bot of this computer.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f, fill = false)) {
@@ -173,7 +174,13 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                     if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
                 }
             }
-            AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
+            val foldable = entry.data["foldable"] == JsonPrimitive(true)
+            var expanded by remember(entry.id) { mutableStateOf(false) }
+            Box(if (foldable && !expanded) Modifier.heightIn(max = 144.dp).clipToBounds() else Modifier) {
+                AgentBubble(entry, state, store, reply, selectText, openArtifact, openQuote, openGroupTask.takeIf { group })
+            }
+            if (foldable) Text(if (expanded) tr("Show less") else tr("Show more"),
+                Modifier.plainButton { expanded = !expanded }.padding(vertical = 6.dp), style = Type.footnote, color = Palette.accent)
             Box(Modifier.padding(start = if (group) 34.dp else 0.dp)) { ReactionsRow(entry, state, store) }
             RoundReports(entry)
         }
@@ -245,7 +252,7 @@ internal fun AppState.authorName(id: String?, fallback: String? = null): String 
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Symbol("checkmark.circle", size = 16.dp, tint = Palette.text)
-                Text("${tr("Conclusion")} → $target", Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = Palette.text)
+                Text(if (report.text("delivery") == "history") "${tr("Conclusion")} · $target · ${tr("History only")}" else "${tr("Conclusion")} → $target", Modifier.weight(1f, fill = false), style = Type.subheadline.medium, color = Palette.text)
                 ConversationLevel.of(report.text("level"))?.let { ConversationLevelMark(it) }
             }
             if (body.trim() == entry.text.trim()) Text("↑ ${tr("Same as the message above")}", style = Type.footnote, color = Palette.secondary)

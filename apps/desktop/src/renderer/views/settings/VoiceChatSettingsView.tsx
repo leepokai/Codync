@@ -17,7 +17,6 @@ import type { VoiceModels, VoiceProvider } from './voice-settings'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 
-
 /**
  * Voice chat settings: which voice carries calls (on-device speech, or OpenAI / Gemini on the
  * user's own key kept by the computer), the mode, models and voice. The computer is the store
@@ -47,7 +46,7 @@ export function VoiceChatSettingsView({ showsHeader = true }: { showsHeader?: bo
   return (
     <SheetPage className={showsHeader ? 'settings-voice-sheet' : undefined}>
       {showsHeader ? <ModalHeader icon="waveform" title={tr(`Voice chat`)} /> : null}
-      <div className="settings-voice-body tw:flex-1 tw:min-h-0">
+      <div className="settings-voice-body">
         <CardForm>
           <CardSection title="Voice" footer={footer}>
             {[
@@ -109,7 +108,7 @@ function ServerRow({ server, disabled, save }: { server: string; disabled: boole
   return (
     <VStack gap={4}>
       <SavedField label="Server" placeholder={voice.serverLabel('')} saved={server} disabled={disabled} save={save} />
-      <Text size="footnote" tone="secondary" className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">{tr('An OpenAI-compatible server for Speech mode: https, or http on this computer. Empty uses OpenAI and removes the saved key.')}</Text>
+      <Text size="footnote" tone="secondary" className="settings-row">{tr('An OpenAI-compatible server for Speech mode: https, or http on this computer. Empty uses OpenAI and removes the saved key.')}</Text>
     </VStack>
   )
 }
@@ -281,9 +280,9 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
     <VStack key="key" gap={8}>
       {hasKey && !replacing ? (
         // The key is on the computer: say so, and offer test / replace / remove.
-        <div className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+        <div className="settings-row">
           <Icon name="key.fill" size={13} color="var(--secondary)" />
-          <VStack grow className="settings-stack tw:flex tw:flex-col tw:[gap:1px] tw:min-w-0">
+          <VStack grow className="settings-stack">
             <Text tone="text" truncate>{tr(`Key saved`)}</Text>
             <Text size="caption" tone="tertiary" truncate>{tr('Stays on {name}').replaceAll('{name}', () => store.hostName)}</Text>
           </VStack>
@@ -300,14 +299,14 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
           )}
         </div>
       ) : !canEditKey ? (
-        <VStack gap={4} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+        <VStack gap={4} className="settings-row">
           <Text>{fill(tr('No {name} key on {other}'), { name: info.name, other: store.hostName })}</Text>
           <Text size="footnote" tone="secondary">{tr('Add it in Codync on {name}: Settings → Voice chat, or connect to that computer over SSH.').replaceAll('{name}', () => store.hostName)}</Text>
         </VStack>
       ) : (
         // Paste a key; the computer checks it with the provider before keeping it.
         <VStack gap={10}>
-          <HStack gap={8} className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
+          <HStack gap={8} className="settings-row">
             <TextInput
               type="password"
               aria-label={tr('API key')}
@@ -315,7 +314,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
               value={key}
               spellCheck={false}
               autoComplete="off"
-              className="settings-key-input tw:flex-1 tw:min-w-0"
+              className="settings-key-input"
               onChange={(e) => setKey(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && test()}
             />
@@ -327,13 +326,13 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
               </Button>
             )}
           </HStack>
-          <Text as="div" size="footnote" className="settings-row tw:flex tw:items-center tw:gap-2.5 tw:w-full">
-            <Action className="settings-link tw:text-text tw:underline" onClick={() => window.codync.app.openExternal(info.keyPage)}>
+          <Text as="div" size="footnote" className="settings-row">
+            <Action className="settings-link" onClick={() => window.codync.app.openExternal(info.keyPage)}>
               {tr('Get a key from {name}').replaceAll('{name}', () => info.name)}
             </Action>
             <Spacer />
             {replacing ? (
-              <Action className="settings-quiet-button tw:text-secondary" onClick={() => { setReplacing(false); setKey(''); setResult(null) }}>
+              <Action className="settings-quiet-button" onClick={() => { setReplacing(false); setKey(''); setResult(null) }}>
                 {tr('Cancel')}
               </Action>
             ) : null}
@@ -342,7 +341,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
       )}
       <Reveal show={result !== null}>
         {result ? (
-          <HStack as="span" gap={5} className={`settings-key-result tw:[font-size:var(--text-caption)] tw:font-normal tw:text-secondary tw:[&.failed]:text-danger ${result.ok ? '' : 'failed'}`}>
+          <HStack as="span" gap={5} className={`settings-key-result ${result.ok ? '' : 'failed'}`}>
             <Icon name={result.ok ? 'checkmark.circle.fill' : 'exclamationmark.circle.fill'} size={10} />
             {result.text}
           </HStack>

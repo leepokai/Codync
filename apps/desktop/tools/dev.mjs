@@ -8,7 +8,8 @@
 // DevTools protocol on the sandbox port + 10000, gives the host the stand-in agent CLIs and keeps
 // the app's windows off the screen (--headed shows them), --onboarding shows the welcome flow (a
 // sandbox starts past it), --list shows every sandbox (and Clerk test accounts no sandbox here owns),
-// --prune first cleans up merged worktrees, what removals cut short left, what removed worktrees left running and
+// --prune --name <name> stops just that sandbox and its Android emulator, keeping data.
+// --prune alone first cleans up merged worktrees, what removals cut short left, what removed worktrees left running and
 // the test devices no session holds (tools/cleanup-dev-leftovers.py), then deletes the sandboxes whose worktree is gone
 // with their Clerk test accounts and iPhone simulators, then those ownerless accounts, and exits 1 unless every
 // account is gone (prune.mjs).
@@ -190,7 +191,8 @@ async function sandbox() {
   mkdirSync(home, { recursive: true })
   // Written at every start: `headless` tells the e2e specs whether this run keeps its windows off the screen.
   const headless = Boolean(flags.cdp) && !flags.headed
-  writeFileSync(recordFile, `${JSON.stringify({ worktree: root, port, headless }, null, 2)}\n`)
+  const saveRecord = (hostPid, appGroup) => writeFileSync(recordFile, `${JSON.stringify({ worktree: root, port, headless, hostPid, appGroup }, null, 2)}\n`)
+  saveRecord()
 
   const host = buildHost()
   const log = join(home, 'host.log')
@@ -235,6 +237,7 @@ async function sandbox() {
   }
   const out = openSync(log, 'a')
   hostProcess = spawn(host, ['serve', '--port', String(port)], { env: hostEnv, stdio: ['ignore', out, out] })
+  if (hostProcess.pid) saveRecord(hostProcess.pid)
   hostProcess.on('error', (e) => fail(`Couldn't start ${host}: ${e.message}`))
   hostProcess.on('exit', (code) => {
     if (stopping) return
@@ -276,6 +279,7 @@ async function sandbox() {
     console.log(`  sign a phone into it       npm run phone-account -- --ios <simulator udid> | --android <adb serial> --name ${name}\n`)
   }
   app = startApp(appEnv)
+  if (cdp && !windows) saveRecord(hostProcess.pid, app.child.pid)
   app.child.on('exit', (code) => stop(code ?? 0))
   app.child.on('error', (e) => {
     console.error(`Couldn't start electron-vite: ${e.message}`)
@@ -283,7 +287,10 @@ async function sandbox() {
   })
 }
 
-if (flags.list || flags.prune) {
+if (flags.prune && flags.name !== undefined) {
+  if (flags.list || !flags.name || flags.name !== sandboxName(flags.name)) fail('Use --prune --name <exact sandbox name> without --list.')
+  run(process.execPath, [join(root, 'tools/stop-port.mjs'), '--sandbox', '--dir', root, '--name', flags.name])
+} else if (flags.list || flags.prune) {
   await listAndPrune()
 } else {
   if (flags.shared && (flags.sandbox || flags.name)) fail('--shared runs the default Codync Dev: leave out --sandbox and --name.')

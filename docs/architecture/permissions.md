@@ -265,3 +265,7 @@ A ceiling that permits answering still excludes task control. The host checks th
 a query fork or resuming work. A user-initiated turn in a thread cannot contact its coordinator or fall back to
 the private chat. The question, answer and history-only conclusion use the same protected conversation read
 path as other entries. Only the originating side receives its deliverable conclusion.
+
+## Conversation submissions
+
+The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. At settlement the stricter of the turn and current levels applies.

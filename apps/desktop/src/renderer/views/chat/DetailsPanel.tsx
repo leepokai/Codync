@@ -1,4 +1,3 @@
-import { memberNameStyle, memberRowStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { closeView, conversationTab, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type ConversationTab, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
@@ -30,18 +29,6 @@ import '../bots/bots.css'
 import './details-panel.css'
 import { prefs, usePref } from '../../lib/prefs'
 import { useTr } from '../../lib/use-language'
-
-const detailsTabStyle = [
-  'details-tab tw:flex tw:flex-col tw:gap-7 tw:[padding:12px_16px_0] tw:[&_.card-section-rows]:[background:none]',
-  'tw:[&_.card-section-rows]:[border:1px_solid_var(--border)]',
-  'tw:[&_.card-section-rows]:[border-radius:var(--radius-l)] tw:[&_.field-box]:bg-surface',
-  'tw:[&_.detail-note]:wrap-anywhere tw:[&_.memory-content_>_.memory-muted]:wrap-anywhere',
-  'tw:[&_.detail-note]:[line-height:1.5] tw:[&_.memory-content_>_.memory-muted]:[line-height:1.5]',
-  'tw:[&_.routine-row_>_span]:min-w-0 tw:[&_.routine-row_>_span]:[white-space:normal]',
-  'tw:[&_.routine-row_>_span]:wrap-anywhere tw:min-w-0 tw:[&_.value-row_>_*]:min-w-0 tw:[&_.value-row]:gap-3',
-  'tw:[&_.value-row_>_:first-child]:min-w-0 tw:[&_.value-row-value]:wrap-anywhere tw:[&_.bot-form]:h-auto',
-  'tw:[&_.bot-form]:overflow-visible tw:[&_.bot-form]:[background:none] tw:[&_.bot-form-content]:p-0',
-].join(' ')
 
 /** A tab of the panel: a view, the side chat, the plan, one of the bot's threads, or a conversation with another bot. */
 export type DetailsTab = PanelView | 'chat' | 'plan' | ThreadTab | ConversationTab
@@ -125,7 +112,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
     ...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []),
     ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true })),
     ...plans.map((t) => ({ id: planTab(t.id), label: t.title, icon: PLAN_VIEW.icon, verbatim: true })),
-    ...conversations.map((c) => ({ id: conversationTab(c.id), label: c.name, icon: 'bubble.left.and.bubble.right', verbatim: true })),
+    ...conversations.map((c) => ({ id: conversationTab(c.id), label: c.conversation?.topic ?? c.name, icon: 'bubble.left.and.bubble.right', verbatim: true })),
   ]
   const [stored, setStored] = usePref(prefs.panelLayout)
   const layout = panelLayout(stored, (tab) => fixed.some((v) => v.id === tab))
@@ -159,19 +146,19 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const tabTask = (tab: string | null) => (tab && isThreadTab(tab) ? threads.find((t) => threadTab(t.id) === tab) : undefined)
   const tabPlan = (tab: string | null) => (tab && isPlanTab(tab) ? plans.find((t) => planTab(t.id) === tab) : undefined)
   return (
-    <div className="details-panel tw:relative tw:h-full tw:bg-background tw:[container:details_/_size]">
-      <div className="details-page tw:absolute tw:inset-0">
+    <div className="details-panel">
+      <div className="details-page">
         {bot && group ? (
           <>
-            {docked ? null : <div className="details-actions tw:absolute tw:top-2.5 tw:right-2.5 tw:z-2"><IconButton title="Close details" icon="xmark" size={26} onClick={close} /></div>}
-            <div className="details-scroll tw:h-full tw:overflow-y-auto tw:flex tw:flex-col tw:pb-6 scroll-edges" tabIndex={-1} data-autofocus>
+            {docked ? null : <div className="details-actions"><IconButton title="Close details" icon="xmark" size={26} onClick={close} /></div>}
+            <div className="details-scroll scroll-edges" tabIndex={-1} data-autofocus>
               <Identity bot={bot} />
               <GroupMembersList group={bot} editGroup={editGroup} />
             </div>
           </>
         ) : bot ? (
           <>
-            <div className="details-panes tw:absolute tw:inset-0 tw:flex tw:flex-col">
+            <div className="details-panes">
               {layout.map((pane, at) => {
                 const task = tabTask(pane.shown)
                 const planOf = tabPlan(pane.shown)
@@ -181,6 +168,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                 <PanelPane
                   key={at}
                   pane={pane}
+                  reorder={(next) => setStored(layout.map((p, i) => i === at ? next : p))}
                   views={views}
                   first={at === 0}
                   actions={at > 0 || docked ? undefined : <>
@@ -202,7 +190,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                     : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
                     : planOf ? <div key={planTab(planOf.id)} className="fade-in"><PlanPanel botId={bot.id} task={planOf} version={planVersions[planOf.id] ?? null} pick={(v) => pickPlanVersion(planOf.id, v)} /></div>
                     : task ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={task.id} value={NO_BAR_SLOTS}><OpenPanelPlan.Provider value={openPlan}><ThreadChat bot={bot} task={task} openChat={() => openCard(task.id)} /></OpenPanelPlan.Provider></WindowBarSlots.Provider>
-                    : pane.shown ? <div key={pane.shown} className={`${detailsTabStyle} fade-in`}>{view(pane.shown, at)}</div> : null}
+                    : pane.shown ? <div key={pane.shown} className="details-tab fade-in">{view(pane.shown, at)}</div> : null}
                 </PanelPane>
                 )
               })}
@@ -219,10 +207,10 @@ function Identity({ bot }: { bot: Bot }) {
   const store = useStore()
   const group = isGroup(bot)
   return (
-    <div className="details-identity tw:flex tw:flex-col tw:items-center tw:[padding:28px_20px_16px] tw:text-center">
-      {group ? <GroupAvatar members={store.members(bot)} size={48} /> : <div className="avatar-frame tw:relative tw:flex-none"><BotAvatar bot={bot} size={48} />{bot.lead ? <LeadAgentBadge size={24} interactive /> : null}</div>}
-      <span className="details-name tw:mt-2.5 tw:[font-size:calc(16px_*_var(--scale))] tw:font-semibold tw:text-text tw:[text-wrap:balance] tw:wrap-anywhere">{bot.name}</span>
-      <span className="details-subtitle tw:mt-1 tw:flex tw:items-center tw:[gap:5px] tw:[font-size:var(--text-callout)] tw:text-secondary tw:flex-wrap tw:justify-center tw:wrap-anywhere">
+    <div className="details-identity">
+      {group ? <GroupAvatar members={store.members(bot)} size={48} /> : <div className="avatar-frame"><BotAvatar bot={bot} size={48} />{bot.lead ? <LeadAgentBadge size={24} interactive /> : null}</div>}
+      <span className="details-name">{bot.name}</span>
+      <span className="details-subtitle">
         {group ? (
           `${bot.members.length} ${bot.members.length === 1 ? 'bot' : 'bots'}`
         ) : (
@@ -242,25 +230,25 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
   const tr = useTr()
   const store = useStore()
   return (
-    <div className="details-members tw:py-0 tw:px-5">
+    <div className="details-members">
       {store.members(group).map((bot) => (
-        <div key={bot.id} className={`${memberRowStyle} removable`}>
-          <Action className="member-open tw:flex tw:items-center tw:gap-3.5 tw:flex-1 tw:min-w-0 tw:min-h-10 tw:text-left press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
+        <div key={bot.id} className="member-row removable">
+          <Action className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
             <VStack as="span" gap={1} grow>
-              <span className={memberNameStyle}>{bot.name}</span>
-              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className={memberNameStyle}>{tr(bot.activity || 'Working…')}</Text> : null}
+              <span className="member-name">{bot.name}</span>
+              {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>
           </Action>
           {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
         </div>
       ))}
       {group.conversation ? null : (
-        <Action className={`${memberRowStyle} press`} onClick={editGroup}>
-          <span className="member-add-icon tw:grid tw:[place-items:center] tw:w-8">
+        <Action className="member-row press" onClick={editGroup}>
+          <span className="member-add-icon">
             <Icon name="plus" size={16} color="var(--secondary)" />
           </span>
-          <Text tone="secondary" className={memberNameStyle}>{tr(`Add Member`)}</Text>
+          <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
         </Action>
       )}
     </div>

@@ -1,12 +1,336 @@
+.styled-button {
+  font-size: var(--text-body);
+  font-weight: 500;
+  min-height: calc(32px * var(--scale));
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform var(--press), opacity var(--press);
+}
+.styled-button.primary {
+  background: var(--accent-fill);
+  color: var(--on-accent);
+}
+.styled-button.secondary {
+  background: var(--field);
+  color: var(--text);
+}
+.styled-button.destructive {
+  background: var(--danger-fill);
+  color: var(--on-danger);
+}
+.styled-button.link {
+  min-height: 0;
+  padding: 2px 0;
+  border-radius: 0;
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--accent);
+}
+.styled-button:active:not(:disabled) {
+  transform: scale(0.98);
+  opacity: 0.85;
+}
+.styled-button:disabled {
+  opacity: 0.4;
+}
+/* The keyboard shortcut a button answers to, quiet inside its label. */
+.button-shortcut {
+  font-size: var(--text-caption);
+  font-weight: 500;
+  opacity: 0.55;
+}
+
+.spinner {
+  display: inline-flex;
+  flex: none;
+}
+
+.progress-ring {
+  flex: none;
+}
+.progress-ring circle {
+  fill: none;
+  stroke: currentColor;
+}
+.progress-ring-track {
+  opacity: 0.3;
+}
+.progress-ring-fill {
+  stroke-linecap: round;
+  transition: stroke-dashoffset var(--hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress-ring-fill {
+    transition: none;
+  }
+}
+
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.switch:disabled {
+  opacity: 0.4;
+}
+.switch-label {
+  flex: 1;
+  min-width: 0;
+}
+.switch-track {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--bubble-user);
+  flex: none;
+  transition: background-color var(--hover);
+}
 .switch[data-checked] .switch-track {
   background: var(--accent-fill);
+}
+.switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform var(--hover), background-color var(--hover);
+}
+.switch-knob[data-checked] {
+  transform: translateX(14px);
+  background: var(--on-accent);
+}
+
+.choice-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-callout);
+  color: var(--text);
+  padding: 5px 9px;
+  border-radius: var(--radius-s);
+  max-width: 100%;
+}
+.choice-picker.outlined {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.choice-picker.fits {
+  width: 100%;
+}
+.choice-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  min-width: 0;
+}
+
+.segmented {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--bubble-user);
+  border-radius: var(--radius-pill);
+}
+.segmented-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  /* Base UI's indicator vars: where the chosen label is in the track; `left` is the track's padding. */
+  width: var(--active-tab-width);
+  transform: translateX(calc(var(--active-tab-left) - 3px));
+  border-radius: var(--radius-pill);
+  background: var(--chip-on);
+  box-shadow: var(--chip-shadow);
+  transition: transform var(--morph), width var(--morph);
+}
+.segmented-option {
+  position: relative;
+  flex: 1;
+  text-align: center;
+  font-size: var(--text-callout);
+  font-weight: 500;
+  color: var(--secondary);
+  padding: 5px 14px;
+  white-space: nowrap;
+  transition: color var(--hover);
+}
+.segmented-option:hover {
+  color: var(--text);
+}
+.segmented-option[data-active] {
+  color: var(--text);
+}
+
+/* Grok Bot's list cards (routines, the computer switch): an outline on the page, no fill. */
+.outlined-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-l);
+}
+/* Its outline in dashes, for what isn't counted or hasn't happened yet (threads outside a bot's seats, a follow-up). */
+.outlined-card.dashed {
+  border-style: dashed;
+}
+
+/* Labels too long for the width scroll sideways (from the first tab) rather than spill past both edges. As a scroll
+   box in a column it would otherwise shrink to nothing under a long page. */
+.tab-choice {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: safe center;
+  overflow-x: auto;
+  gap: 2px;
+}
+.tab-choice-option {
+  height: calc(24px * var(--scale));
+  padding: 0 calc(10px * var(--scale));
+  border-radius: var(--radius-pill);
+  font-size: var(--text-body);
+  color: var(--secondary);
+  white-space: nowrap;
+  transition: background-color var(--hover), color var(--hover);
+}
+.tab-choice-option:hover {
+  color: var(--text);
+}
+.tab-choice-option[data-active] {
+  background: var(--chat-button);
+  color: var(--text);
+}
+
+/* ChipChoice: plain labels, the chosen one on a light capsule. */
+.chip-choice {
+  font-size: var(--text-callout);
+  font-weight: 500;
+  color: var(--secondary);
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  transition: background-color var(--hover), color var(--hover), transform var(--press);
+}
+.chip-choice:hover {
+  color: var(--text);
+}
+.chip-choice:active {
+  transform: scale(0.96);
+}
+.chip-choice[data-checked] {
+  background: var(--chip-on);
+  box-shadow: var(--chip-shadow);
+  color: var(--text);
+}
+
+.choice-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+.choice-row-label {
+  flex: 1;
 }
 /* Its name fades; the line that says why stays readable. */
 .choice-row[data-disabled] .choice-row-label > :first-child {
   opacity: 0.4;
 }
+/* The checkmark beside a choice: its space is kept when it's off. */
+.check-slot {
+  display: flex;
+  opacity: 0;
+}
+.check-slot.on {
+  opacity: 1;
+}
+
+.card-form {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--background);
+}
+.card-form-content {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  padding: 14px;
+  font-size: var(--text-callout);
+}
+
+.card-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+.card-section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 2px;
+}
+/* A section that folds (`fold`): its title is the toggle, the chevron turns, the rows close up under it. */
+.card-section-fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.card-section-chevron {
+  transition: transform var(--layout);
+}
+.card-section.folded .card-section-chevron {
+  transform: rotate(-90deg);
+}
+.card-section-body {
+  display: grid;
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transition: grid-template-rows var(--layout), opacity var(--layout), margin var(--layout);
+}
+.card-section.folded .card-section-body {
+  grid-template-rows: 0fr;
+  opacity: 0;
+  margin-top: -10px; /* the section's gap */
+}
+.card-section-inner {
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
 .card-section-rows {
+  background: var(--surface);
   --edge-fill: var(--surface);
+  border-radius: var(--radius-l);
+  display: flex;
+  flex-direction: column;
+}
+.card-row {
+  /* 28 pt of content plus the row's own padding. */
+  min-height: 52px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+}
+.card-row > * {
+  flex: 1;
+  min-width: 0;
+}
+.card-section-footer {
+  font-size: var(--text-caption);
+  color: var(--secondary);
+  line-height: 1.4;
+  padding: 0 2px;
 }
 
 /* Where scrolling content meets chrome (a header, the composer, a list's end) it fades out into the fill behind,
@@ -86,10 +410,70 @@
 @keyframes edge-shown {
   to { opacity: 1; }
 }
+
+.hairline {
+  height: 1px;
+  background: var(--border);
+  flex: none;
+}
 @media (min-resolution: 2dppx) {
   .hairline {
     height: 0.5px;
   }
+}
+.hairline.inset {
+  margin: 0 16px;
+}
+
+.value-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+}
+.value-row-value {
+  color: var(--secondary);
+}
+/* A path or a host name has nowhere to break: without this it runs over what is beside it. */
+.value-row-text,
+.detail-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* A stepper's number, as wide as two digits so the buttons hold still. */
+.stepper-value {
+  min-width: 2ch;
+  text-align: center;
+}
+/* A row's note under its title (RowLabel). */
+.detail-note {
+  font-size: var(--text-caption);
+  color: var(--secondary);
+  line-height: 1.35;
+}
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--radius-s);
+  font-size: var(--text-body);
+  transition: border-color var(--hover);
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+}
+/* A panel's resizable edge: a hairline with a wider grab area (ResizeHandle). */
+.resize-handle {
+  width: 1px;
+  flex: none;
+  background: var(--border);
+  position: relative;
+  z-index: 7;
+  touch-action: none;
 }
 .resize-handle::after {
   content: '';
@@ -99,4 +483,93 @@
   left: -4px;
   width: 9px;
   cursor: col-resize;
+}
+
+.search-field:focus-within {
+  border-color: rgba(var(--text-rgb), 0.5);
+}
+/* The clear button gets a 24 pt target around its small glyph. */
+.search-clear {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -6px -6px -6px 0;
+  color: var(--tertiary);
+}
+
+.tab-strip { display: contents; }
+.disclosure { display: flex; flex-direction: column; gap: 8px; }
+.disclosure-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+.disclosure-chevron {
+  display: flex;
+  color: var(--secondary);
+  transition: transform var(--layout);
+}
+.disclosure-chevron.open {
+  transform: rotate(90deg);
+}
+
+/* Show/hide: fade with a short drop from the top (`.opacity.combined(with: .move(edge: .top))`). */
+.reveal {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: grid-template-rows var(--layout), opacity var(--layout), transform var(--layout);
+}
+.reveal.shown {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  transform: none;
+}
+.reveal > div {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: var(--radius-s);
+}
+.pill.outlined {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.progress-track {
+  width: 100%;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--bubble-user);
+  overflow: hidden;
+}
+.progress-fill {
+  height: 100%;
+  background: var(--accent-fill);
+  transition: width var(--layout);
+}
+
+/* A feature still in beta: a quiet tag beside its title. */
+.beta-tag {
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--field);
+  color: var(--secondary);
+}
+/* A row that opens a link: the whole row is the button, its label and an out-arrow, nothing filled. */
+.link-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -12px -16px;
+  padding: 12px 16px;
+  min-height: 52px;
+  text-align: left;
 }

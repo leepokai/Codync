@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// How much a device, or a bot on every device, sounds for. Off isn't one: that device unregisters.
+/// How much a device, or a bot on every device, receives alerts for. Off isn't one: that device unregisters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationLevel {
     All,
-    /// What the user waits for and what needs them; the rest arrives silently.
+    /// What the user waits for and what needs them.
     Important,
-    /// Only what needs the user (questions, approvals, sign-ins, failures); the rest arrives silently.
+    /// Only what needs the user (questions, approvals, sign-ins, failures).
     Needed,
 }
 

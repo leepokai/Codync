@@ -11,7 +11,7 @@ import './pull-chip.css'
 export function PullChip({ pr }: { pr: PullRequest }) {
   const tr = useTr()
   return (
-    <Action className="pull-chip tw:flex-none tw:inline-flex tw:items-center tw:py-1 tw:px-1.5 tw:[border-radius:var(--radius-s)] tw:[transition:background-color_var(--hover)] tw:hover:bg-field tw:focus-visible:bg-field" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-label={pullLabel(pr, tr)} onClick={() => openLink(pr.url, 'pull_request')}>
+    <Action className="pull-chip" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-label={pullLabel(pr, tr)} onClick={() => openLink(pr.url, 'pull_request')}>
       <PullGlyph pr={pr} size={14} />
     </Action>
   )
@@ -27,7 +27,7 @@ export function PullRowMark({ pr }: { pr: PullRequest }) {
     openLink(pr.url, 'pull_request')
   }
   return (
-    <span className="pull-row-mark tw:flex-none tw:inline-flex tw:items-center tw:[padding:2px_3px] tw:[border-radius:var(--radius-xs)] tw:cursor-pointer tw:hover:bg-field" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-hidden onClick={open}>
+    <span className="pull-row-mark" data-pr-state={pr.state} title={pullTip(pr, tr)} aria-hidden onClick={open}>
       <PullGlyph pr={pr} size={13} />
     </span>
   )

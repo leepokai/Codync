@@ -163,9 +163,9 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   }, [])
 
   return (
-    <div className="transcript-frame tw:absolute tw:inset-0">
+    <div className="transcript-frame">
       <div
-        className="transcript tw:h-full tw:overflow-y-auto tw:[overflow-anchor:none]"
+        className="transcript"
         ref={scroller}
         role="log"
         data-find-root
@@ -179,13 +179,13 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
           if (more && el.scrollTop < 200 && !loadingEarlier) void showEarlier()
         }}
       >
-        <div className="transcript-content tw:[container-type:inline-size] tw:[max-width:var(--column)] tw:my-0 tw:mx-auto tw:[padding:64px_14px_var(--composer-height,_70px)]">
+        <div className="transcript-content">
           {more ? (
-            <Action className="load-earlier tw:block tw:w-full tw:text-center tw:py-3 tw:px-0 tw:[font-size:var(--text-caption)] tw:text-secondary" disabled={loadingEarlier} onClick={() => void showEarlier()}>
+            <Action className="load-earlier" disabled={loadingEarlier} onClick={() => void showEarlier()}>
               {loadingEarlier ? <Spinner size={14} /> : tr('Load earlier messages')}
             </Action>
           ) : null}
-          {items.length === 0 && intro ? <div className="transcript-intro tw:pt-10">{intro}</div> : null}
+          {items.length === 0 && intro ? <div className="transcript-intro">{intro}</div> : null}
           {items.map((item) => (
             // `data-entry-id`: what a quote's click looks for (a user row's `item.id` is its nonce).
             <div key={item.id} className={arrivals.has(item.id) ? rowIn(item) : undefined} data-entry-id={item.kind === 'separator' ? undefined : item.entry.id}>
@@ -193,11 +193,11 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
             </div>
           ))}
           {working}
-          <div className="chat-end tw:h-2" />
+          <div className="chat-end" />
         </div>
       </div>
       {jump.mounted ? (
-        <div className={`jump-to-latest tw:absolute tw:[bottom:calc(var(--composer-height,_70px)_+_10px)] tw:[left:50%] tw:z-3 tw:[transform:translateX(-50%)] tw:rounded-full tw:[box-shadow:var(--shadow-m)] tw:opacity-0 tw:[translate:0_6px] tw:[transition:opacity_var(--morph),_translate_var(--morph)] tw:[&.shown]:opacity-100 tw:[&.shown]:[translate:none] ${jump.shown ? 'shown' : ''}`} inert={!jump.shown}>
+        <div className={`jump-to-latest ${jump.shown ? 'shown' : ''}`} inert={!jump.shown}>
           <MacChatButton
             title="Jump to latest"
             icon="arrow.down"

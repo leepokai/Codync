@@ -10,6 +10,22 @@ import kotlinx.serialization.json.*
 // Conversations: opening a bot, history, sending and its retries.
 
 /** Opens a chat on this computer (the account closes any other computer's) or, with null, closes it. */
+internal fun AppStore.openExchange(id: String, anchor: String?) {
+    openBot(id)
+    mutableState.update { state -> state.copy(conversationJump = anchor?.let { id to it }) }
+}
+
+internal fun AppStore.pageToExchange(botId: String, anchor: String, reveal: (String) -> Unit) = action(historyKey(botId)) {
+    val found = { state.value.entries.any { it.botId == botId && it.id == anchor } }
+    val jump = botId to anchor
+    try {
+        pageUntil(found, more = { state.value.conversationJump == jump && botId !in state.value.historyEnd }) { pageHistory(botId) }
+        if (found() && state.value.conversationJump == jump) reveal(anchor)
+    } finally {
+        mutableState.update { it.copy(conversationJump = it.conversationJump.takeUnless { request -> request == jump }) }
+    }
+}
+
 fun AppStore.openBot(id: String?) {
     if (id == null && state.value.selectedBot == null) return
     // Leaving a chat drops the call "Talk to Codync" asked for there, waiting or not (iOS `cancelVoiceCallRequest`).
@@ -22,7 +38,7 @@ fun AppStore.openBot(id: String?) {
         mutableState.update { it.copy(historyEnd = it.historyEnd - left) }
         heldChat = null
     }
-    mutableState.update { it.copy(selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
+    mutableState.update { it.copy(conversationJump = null, selectedBot = id, backTo = if (leaving) it.backFrom(id) else it.backTo, trace = false, callRequest = it.callRequest.takeUnless { leaving },
         detailsRequest = it.detailsRequest.takeUnless { leaving }, cardRequest = it.cardRequest.takeUnless { leaving }) }
     if (id != null) { opened(this); acknowledgeVisible() }
     // The open chat swaps its preview for its window.

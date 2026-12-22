@@ -1,4 +1,3 @@
-import { chatRowStyle, messageBodyStyle, messageStyle, threadChatStyle, threadOptionStyle, titlePillStyle, topChromeStyle } from '../../styles/shared'
 import { Action } from '../../components/Primitives'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -169,32 +168,32 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
 
   const row = (it: ChatItem) => {
     if (it.kind === 'separator') return <TimeSeparator date={it.date} />
-    if (it.kind === 'requests') return <div className={`${chatRowStyle} group-start`}><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
+    if (it.kind === 'requests') return <div className="chat-row group-start"><RequestRun entries={it.entries} row={(e) => <ChatRow entry={e} groupStart={false} chat={bot} />} /></div>
     if (it.kind === 'conversation') {
-      return <div className={`${chatRowStyle} notice`}><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={bot.id} entries={it.entries} /></OpenConversation.Provider></div>
+      return <div className="chat-row notice"><OpenConversation.Provider value={openConversation}><ConversationCapsule botId={threadId} entries={it.entries} /></OpenConversation.Provider></div>
     }
     const e = it.entry
     const start = it.kind === 'entry' && it.groupStart
-    const cls = start ? `${chatRowStyle} group-start` : chatRowStyle
+    const cls = start ? 'chat-row group-start' : 'chat-row'
     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
     if (e.botId === bot.id) return <ChatRow entry={e} groupStart={start} chat={bot} openAgent={openAgent} openArtifact={openArtifact} />
-    if (e.id === told?.id) return <div className={`${chatRowStyle} group-start`}><Told entry={e} /></div>
+    if (e.id === told?.id) return <div className="chat-row group-start"><Told entry={e} /></div>
     // What the host told it later (a new brief) reads as a quote, not as something the user typed.
     if (isTold(e)) return <ToldQuote entry={e} />
     if (e.data.planDoc) {
       const version = e.data.planDoc.version
-      return <div className={`${chatRowStyle} notice`}><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="doc.text" text={e.data.text ?? ''} open={() => openPlan(version === task.planDoc?.version ? null : version)} /></div>
     }
     if (e.data.planWork?.length) {
       const [first] = e.data.planWork
-      return <div className={`${chatRowStyle} notice`}><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first && openTask ? () => openTask(first) : undefined} /></div>
+      return <div className="chat-row notice"><PlanNotice icon="arrow.triangle.branch" text={e.data.text ?? ''} open={first && openTask ? () => openTask(first) : undefined} /></div>
     }
     if (e.kind === 'user') {
       return (
         <VStack align="flex-end" gap={4} className={cls}>
           {/* A plan opened from the chat: the chat's messages it opened with, folded above its topic. */}
-          {e.data.planContext ? <div className="work-thread-from-chat tw:self-stretch"><Folded label="From the chat" text={e.data.planContext} /></div> : null}
-          <div className={`${messageStyle} user`}><div className={messageBodyStyle}><Mine entry={e} thread={thread} draftKey={threadDraftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
+          {e.data.planContext ? <div className="work-thread-from-chat"><Folded label="From the chat" text={e.data.planContext} /></div> : null}
+          <div className="message user"><div className="message-body"><Mine entry={e} thread={thread} draftKey={threadDraftKey} rewind={rewinds && rewindable(e) ? () => setRewinding({ entry: e, thread, draftKey: threadDraftKey }) : undefined} /></div></div>
         </VStack>
       )
     }
@@ -218,7 +217,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
     {pr ? <PullChip pr={pr} /> : null}
     {task.plan ? <UsageRing bot={bot} task={task} plan={task.plan} /> : null}
     {plan && task.planDoc ? (
-      <Action className={threadOptionStyle} title={tr('Plan')} aria-label={tr('Plan')} onClick={() => openPlan(null)}>
+      <Action className="thread-option" title={tr('Plan')} aria-label={tr('Plan')} onClick={() => openPlan(null)}>
         <Icon name="doc.text" size={11} />
         <Text size="caption" tone="secondary" tabular>{`v${task.planDoc.version}`}</Text>
       </Action>
@@ -227,21 +226,21 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
   const planPanel = plan ? <PlanPanel botId={bot.id} task={task} version={planVersion} pick={setPlanVersion} /> : null
   return (
     <InThread.Provider value>
-    <div className={`chat-view tw:relative tw:flex tw:h-full tw:overflow-hidden ${threadChatStyle}`} data-work-thread={task.id} ref={view}>
+    <div className="chat-view thread-chat" data-work-thread={task.id} ref={view}>
       {/* Covered by the panel, it leaves the keyboard's reach too. */}
-      <div className="conversation tw:flex-1 tw:min-w-0 tw:h-full tw:relative tw:flex tw:flex-col tw:bg-background" ref={root} inert={panel.covered}>
-        <div className={topChromeStyle}>
-          <div className="scroll-edge top top-fade tw:[grid-area:auto]! tw:absolute tw:[inset:0_0_-32px]" />
+      <div className="conversation" ref={root} inert={panel.covered}>
+        <div className="top-chrome">
+          <div className="scroll-edge top top-fade" />
           {bar.title ? createPortal(<>
-            <div className={titlePillStyle} title={task.title}>
-              <HStack as="span" gap={7} className="thread-title tw:min-w-0">
+            <div className="title-pill" title={task.title}>
+              <HStack as="span" gap={7} className="thread-title">
                 {bot.plain ? <AgentIcon registry={store.agentRegistry(agent)} size={18} /> : <BotAvatar bot={bot} size={22} animated={false} />}
                 <Text size="body" weight="medium" tone="text" truncate>{task.title}</Text>
               </HStack>
             </div>
-            <HStack as="span" gap={6} className="window-bar-status tw:flex-none tw:py-0 tw:px-2">{lead}{trail}</HStack>
+            <HStack as="span" gap={6} className="window-bar-status">{lead}{trail}</HStack>
           </>, bar.title) : (
-            <HStack gap={6} className="thread-chat-status tw:relative tw:[justify-self:stretch] tw:min-w-0 tw:[&_>_*]:pointer-events-auto tw:[&_>_.spacer]:pointer-events-none">
+            <HStack gap={6} className="thread-chat-status">
               {lead}
               <Spacer />
               {trail}
@@ -262,15 +261,15 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           fresh={chatOf}
           canLoadOlder={false}
           loadOlder={async () => false}
-          intro={failed ? null : fetched ? <Text as="div" size="footnote" tone="tertiary" className="work-thread-note tw:text-center tw:py-4 tw:px-0">{tr('Nothing yet.')}</Text> : <div className="work-thread-note tw:text-center tw:py-4 tw:px-0" aria-label={tr('Loading')}><Spinner /></div>}
+          intro={failed ? null : fetched ? <Text as="div" size="footnote" tone="tertiary" className="work-thread-note">{tr('Nothing yet.')}</Text> : <div className="work-thread-note" aria-label={tr('Loading')}><Spinner /></div>}
           row={row}
           working={<>
             {failed ? <ThreadReadFailed error={error} retry={retry} /> : null}
             <WorkingTransition bot={working} visible={live} steps={steps} />
           </>}
         />
-        <div className="composer-dock tw:absolute tw:left-0 tw:right-0 tw:bottom-0 tw:z-4 tw:flex-none" ref={dock}>
-          <div className="scroll-edge bottom composer-fade tw:absolute tw:[z-index:-1] tw:left-0 tw:right-0 tw:[top:-32px] tw:bottom-0" />
+        <div className="composer-dock" ref={dock}>
+          <div className="scroll-edge bottom composer-fade" />
           {artifactId ? null : (
             <>
               <BackgroundCapsule task={task} />
@@ -295,7 +294,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
                 />
               ) : readOnly ? (
                 // It can't be written to, but a run under way can still be stopped.
-                <HStack gap={8} justify="center" className="work-thread-read-only tw:flex-none tw:[padding:10px_16px_14px] tw:text-center">
+                <HStack gap={8} justify="center" className="work-thread-read-only">
                   <Text size="caption" tone="tertiary">{tr(readOnly)}</Text>
                   {isLive(task) ? <IconButton title="Stop" icon="stop.fill" size={24} disabled={store.isOffline} onClick={() => setStopping(true)} /> : null}
                 </HStack>
@@ -306,9 +305,10 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
         {artifactId ? <ArtifactView botId={bot.id} artifactId={artifactId} kept={panel.artifactKept} close={panel.closeArtifact} /> : null}
       </div>
       {panel.frame ? <ChatSidePanel {...panel.frame}>
-        {bot.plain ? <div className="details-panel tw:relative tw:h-full tw:bg-background tw:[container:details_/_size]"><div className="details-page tw:absolute tw:inset-0"><div className="details-panes tw:absolute tw:inset-0 tw:flex tw:flex-col">
+        {bot.plain ? <div className="details-panel"><div className="details-page"><div className="details-panes">
           <PanelPane
             pane={pane}
+            reorder={setPane}
             views={[...(plan ? PLAN_THREAD_VIEWS : THREAD_VIEWS), ...multiTabViews(pane.tabs, THREAD_VIEWS, tr)]}
             first
             flush={pane.shown !== null && pane.shown !== PLAN_VIEW.id}

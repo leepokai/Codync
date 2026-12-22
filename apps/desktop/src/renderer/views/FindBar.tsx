@@ -40,10 +40,10 @@ export function FindBar({ focusKey, onClose }: { focusKey: number; onClose: () =
   const label = findLabel(query, state, tr('No results'))
   const none = !!query.trim() && state.matches === 0
   return (
-    <div ref={bar} className="find-bar tw:absolute tw:top-15 tw:right-4 tw:z-8 tw:flex tw:items-center tw:gap-1.5 tw:h-9 tw:[padding:0_6px_0_12px] tw:[border-radius:var(--radius-m)] tw:bg-surface tw:[box-shadow:var(--shadow-m)] tw:[&_.search-field]:w-50" role="search">
+    <div ref={bar} className="find-bar" role="search">
       <SearchField value={query} onChange={setQuery} prompt="Find in conversation" inputRef={input} onKeyDown={onInputKey} />
       {label ? (
-        <Text size="callout" tone={none ? 'attention' : 'secondary'} tabular className="find-count tw:flex-none tw:min-w-9 tw:text-right">
+        <Text size="callout" tone={none ? 'attention' : 'secondary'} tabular className="find-count">
           {label}
         </Text>
       ) : null}

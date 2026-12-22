@@ -1894,6 +1894,49 @@ async fn a_threads_edit_memory_is_its_own_turns_so_it_adds_and_never_takes_out()
     assert!(heard.contains("<warm_patch kind=\"memory\">\nMemory updated: your MEMORY.md."), "{heard}");
 }
 
+/// The id of the final message in `task`'s thread that starts with `prefix`.
+async fn final_id(host: &Host, bot: &str, task: &Value, prefix: &str) -> String {
+    let entries = transcript(host, bot, task).await;
+    let found = entries.iter().find(|e| {
+        e["kind"] == "agent"
+            && e["data"]["final"] == true
+            && e["data"]["text"].as_str().is_some_and(|t| t.starts_with(prefix))
+    });
+    found.and_then(|e| e["id"].as_str()).expect("the thread's final message").to_owned()
+}
+
+#[tokio::test]
+async fn a_thread_searches_and_pages_its_own_messages_but_never_a_siblings() {
+    let host = Host::start().await;
+    let bot = bot_with(&host, 2).await;
+    host.reply(&bot, "ADD Alpha|alpha work").await;
+    host.reply(&bot, "ADD Beta|beta work").await;
+    let alpha = task(&host, &bot, "Alpha", "done").await;
+    let beta = task(&host, &bot, "Beta", "done").await;
+    let own = final_id(&host, &bot, &alpha, "Report Alpha:").await;
+    let sibling = final_id(&host, &bot, &beta, "Report Beta:").await;
+
+    tell(&host, &bot, &alpha, &format!("HISTORY:{own},{sibling}")).await;
+    result(&host, &bot, "Alpha", "Thread HISTORY:").await;
+    let calls = host.log(&bot, "search_history.jsonl");
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    let found = |call: &Value| -> Vec<String> {
+        let text = call["result"]["content"][0]["text"].as_str().expect("a text result");
+        let results = serde_json::from_str::<Value>(text).expect("JSON results")["results"].clone();
+        results.as_array().expect("a list").iter().map(|r| r["id"].as_str().expect("an id").to_owned()).collect()
+    };
+    // Its own report is in its history, beside its bot's chat; its sibling's isn't.
+    let searched = found(&calls[0]);
+    assert!(searched.contains(&own), "{calls:?}");
+    assert!(!searched.contains(&sibling), "{calls:?}");
+    // Its own message pages back; a sibling's is refused as not in its chat.
+    assert_ne!(calls[1]["result"]["isError"], true, "{calls:?}");
+    assert_eq!(found(&calls[1]).first(), Some(&own), "{calls:?}");
+    assert_eq!(calls[2]["result"]["isError"], true, "{calls:?}");
+    let refused = calls[2]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(refused, format!("no message {sibling} in your chat"));
+}
+
 /// git in `dir` alone: a pre-commit hook running these tests sets `GIT_DIR` and `GIT_INDEX_FILE` for the commit
 /// being made, which would point every git here at the repository under test's own checkout. The host's own
 /// (`host/src/git.rs` `command`) clears the same; this test can't reach it.

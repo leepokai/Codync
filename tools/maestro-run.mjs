@@ -37,7 +37,6 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { sandboxName } from '../apps/desktop/src/shared/dev-sandbox.ts'
-import { emulators } from './android-emulator.mjs'
 import { coveredPhone, phones, runningSerial } from './sandbox-phones.mjs'
 
 const root = resolve(import.meta.dirname, '..')
@@ -255,8 +254,7 @@ function devices(name, kinds) {
   return kinds.map((kind) => {
     const phone = phones[kind]
     if (!phone) throw new Error(`No phone ${kind}: --phones takes ${Object.keys(phones).join(',')}.`)
-    // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
-    return (process.env.CI && kind === 'android' && emulators()[0]) || runningSerial(phone, name)
+    return runningSerial(phone, name)
   })
 }
 

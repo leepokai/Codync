@@ -18,10 +18,7 @@ impl Startup {
     /// What the listener serves: the API once ready, the starting answer until then.
     pub fn router(&self) -> Router {
         let gate = self.clone();
-        Router::new().fallback(move |request: Request| {
-            let gate = gate.clone();
-            async move { gate.answer(request).await }
-        })
+        Router::new().fallback(move |request: Request| gate.clone().answer(request))
     }
 
     /// The API is ready: every request from now on goes to `api`.
@@ -31,12 +28,12 @@ impl Startup {
         }
     }
 
-    async fn answer(&self, request: Request) -> Response {
+    async fn answer(self, request: Request) -> Response {
         match self.0.get() {
-            Some(api) => match api.clone().oneshot(request).await {
-                Ok(response) => response,
-                Err(never) => match never {},
-            },
+            Some(api) => {
+                let Ok(response) = api.clone().oneshot(request).await;
+                response
+            }
             None if request.uri().path() == "/health" => {
                 (StatusCode::SERVICE_UNAVAILABLE, axum::Json(json!({ "starting": true }))).into_response()
             }

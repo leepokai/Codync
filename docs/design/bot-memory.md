@@ -172,7 +172,7 @@ and keep the file camp's real requirement: no hidden state.
 | Harness auto-compacts at a threshold | Claude Code (at the model limit, about 967k on 1M models), Codex | The default (Auto), and the safety net |
 | Idle compaction inside the harness | Claude Code 2.1.299+: interactive terminal only, flag-gated off by default | Never active in bot sessions, so the host's idle compaction is the only one |
 | Summary written while idle, swapped in on return | Claude Code's flag-gated `compact_on_return` mode; its "resume from summary" offer after over 1 hour idle and over 100k tokens | Precedent for host idle compaction and rollover |
-| Host-timed compaction | No product feature found | **Adopted**: at the end of a turn when a bot picks Early, Near the limit or a size; idle before the cache expires while *Compact while idle* is on, Auto included |
+| Host-timed compaction | No product feature found | **Adopted**: at the end of a turn when a bot picks Early, Near the limit or a size; left idle while *Compact while idle* is on, Auto included, before the cache expires or at the user's own time |
 | Handoff to a fresh session | Amp Handoff, an editable draft; Amp calls compaction "lossy" and warns about "stacking summary on top of summary" | **Adopted** as rollover |
 | Anchored or iterative summaries | Factory: only the newly truncated span is summarized and merged. It scores 3.70 vs. 3.44 (Anthropic) and 3.35 (OpenAI); the artifact trail is weakest everywhere. | Left to the harness; rollover resets drift; probes in the evaluation |
 | Memory-flush turn before compaction | OpenClaw | Not needed: the host keeps the full transcript |
@@ -425,12 +425,12 @@ The harness writes the summary, because it knows the work: files read, todos, to
 
 Cache economics (Anthropic):
 
-- a cache read costs 0.1× input, or less on newer models (0.05× on Opus and Sonnet 5.5);
+- a cache read costs 0.1× input, or less on newer models (0.05× on Opus and Sonnet 5.5 and 5.6);
 - a 5-minute cache write costs 1.25×;
 - a 1-hour cache write costs 2×.
 
-Compacting an idle session before its cache expires beats a cold re-read once the context passes roughly 70–90k
-tokens at 0.1× reads. Recompute this per model.
+Compacting an idle session before its cache expires beats a cold re-read from some size on. That size is worked out
+from each provider's prices, 100k for most ([prompt caches](../reference/prompt-caches.md#the-recommended-size)).
 
 The 1-hour TTL applies to SDK turns only "on a Claude subscription within your plan's included usage". On
 extra-usage credits or an API key it drops to 5 minutes. The host reads the TTL actually in use (the SDK's
@@ -440,7 +440,7 @@ doubles the write cost on API billing.
 | Trigger | When | Why |
 |---|---|---|
 | **End of turn** | `used ≥ min(0.75 × size, 200k)` when a turn ends, leaving room for the summary (about 20k tokens) | The cache is hot, so reading the history costs ≈1/10. Nothing stalls mid-task. |
-| **Rebase** (was *Idle*) | At rest, at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`, when `used ≥ 100k` or a warm patch other than memory waits, main lane only ([warm patch and rebase](../plans/cold-rebase.md#the-rule)). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
+| **Rebase** (was *Idle*) | At rest, main lane only, when either has come ([warm patch and rebase](../plans/cold-rebase.md#the-rule)): a warm patch other than memory waits, and the cache is at `warm_for` − 5 min (`warm_for` ≥ 30 min, read at most an hour) or past `cold_after`; or `used` is past the idle size, at the bot's *Idle time* (recommended: that same moment before the cache expires, or, for a shorter cache, as a turn comes back to the chat). Every compaction Codync starts runs it: compact, stop the agent, reopen with the current launch settings. | Cheaper than a cold read on return, and it folds the changes in. The size sits above break-even because compaction loses detail. |
 | **Rollover** | Any of: (1) returning with a cold cache and `used ≥ 100k`; (2) away ≥ 8 hours with ≥ 3 compactions; (3) the loop guard fires | Summaries of summaries drift. A new session starts with a handoff. |
 | **Safety net** | A single turn fills the window | The harness's own auto-compaction |
 
@@ -450,10 +450,15 @@ default is Auto: the host stays out and the harness compacts on its own.
 
 | Setting | End-of-turn trigger | Rebase for size and cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | The rebase past 100k, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
-| Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k, as above |
+| Auto (`"off"`, the default) | None | The rebase past the recommended size, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
+| Early (`"early"`) | `min(0.75 × size, 200k)` | Past the recommended size (100k for most providers), the rollover past 100k |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
-| A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
+| A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and the recommended size) |
+
+*Compact while idle* has a time and a size of its own, on the recommended ones until the user picks others
+([its settings](../features/context-and-memory.md)). Their own *Chat size* replaces the last column's for the rebase, and
+holds the cold rollover off below it. Their own *Idle time* turns the cold rollover off: a new conversation would come
+before the moment they chose.
 
 A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
 Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early

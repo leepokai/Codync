@@ -1,0 +1,98 @@
+# Prompt caches
+
+`host/crates/memory/src/prompt_caches.json` holds what each model provider says of its prompt cache: how long it keeps
+one, what it costs, on which page that stands and the day it was read. The host compiles it in and works out from it
+when [*Compact while idle*](../plans/cold-rebase.md#compact-while-idle) recommends compacting a chat, and from what
+size on. It ships with the host; nothing is fetched while the host runs.
+
+**Only facts go in.** A recommended time or size is never written down: it is computed
+(`codync_mem::compaction::When`, `codync_mem::prompt_caches::Price::pays_from`), so a new fact moves it by itself.
+What a provider doesn't say is `null`, never a guess. No provider's API is called with anyone's credentials, and
+nothing is measured for money.
+
+## What decides a chat's values
+
+The first of these that says something wins:
+
+| What | Where |
+|---|---|
+| The time and size the user chose for the bot | The bot's settings (`idleCompactionAfter`, `idleCompactionSize`) |
+| What the chat's own turns, or its account's state, said of its cache | `cache.<bot>.<session>` in `kv` ([live TTL](../plans/cold-rebase.md#live-ttl)) |
+| The agent's own setting of the time | Claude Code's environment variables (`host/src/agent/bot/cache_ttl.rs`) |
+| This file | By the agent, how it signs in, and its model |
+| Nothing | The recommended time is unknown: the chat isn't compacted for its size until its turns tell |
+
+For the size, the user's *Summarize long chats* size stands between their own idle size and the recommended one, where
+it is larger than that.
+
+### The recommended time
+
+| The cache | Recommended | Why |
+|---|---|---|
+| Surely kept 30 minutes or longer | Five minutes before it may expire, after an hour's wait at most | The summary still reads the chat from the cache |
+| Gone sooner, or only its longest life is stated | When the user comes back, once it is surely gone | Compacting ahead would cost a summary nobody may need. Coming back, a summary is cheaper than writing the whole chat to a new cache |
+| Nothing stated | None yet | A guess could throw a warm cache away |
+
+### The recommended size
+
+The smallest size, in steps of 10K from 100K up, from which compacting costs no more than writing the whole chat to a
+new cache on the next message:
+
+```
+size × read + 8K × output + 50K × write ≤ size × write
+```
+
+8K is a long summary. 50K is what is left after one (the agent's own opening and the summary: Codex goes on with
+about 30K, Claude Code with about 70K). Below 100K a chat is quick and cheap to read again whatever the prices, so
+that is the least. For example, GPT-5.5 reads at 0.1×, writes at 1× and answers at 6× its input price:
+`110K × 0.1 + 48K + 50K = 109K`, just under the 110K of writing it again, so its size is 110K.
+
+## The file
+
+`caches`: one entry per cache that differs in time or price, so the same model has one for each way to reach it that
+matters (Claude on a plan and Claude with a key are two).
+
+| Field | What it holds |
+|---|---|
+| `id`, `name`, `provider` | Its key, the models' name the apps show ("Claude keeps its cache for 1 hour."), and whose it is |
+| `reached` | How: `subscription`, `credits`, `api`, `bedrock`, `vertex`, `foundry`, `azure`, `gateway` |
+| `atLeastMinutes`, `atMostMinutes` | Kept at least, and at most, this long after its last use. Equal where the provider says when it expires |
+| `readExtends` | Whether a read starts the time again |
+| `minTokens` | The shortest prompt it keeps |
+| `price` | A token's price as a multiple of an uncached input token's: `read`, `write`, `output`. `model` is its id on [models.dev](https://models.dev), where the script reads them; `documentedWrite` marks a write price from the provider's own page, as models.dev lists only the default time's |
+| `evidence` | `documented`; `unstated`: its pages were read and say neither bound; `measured`: read off an agent's own local session logs, with how in `note` |
+| `sources`, `checked` | The pages, each with the words quoted from it, and the day they were last read |
+| `note` | What a reader has to know: which models, what can be asked for, what changes when |
+
+`routes`: which of them an agent's requests get, by its sign-in (`access`) and its model ids (`models`, `*` for any
+text). The first that fits wins. An agent and model have a route only where the agent's own docs or source make it
+certain; the others stay unknown, and Codync learns their time from their turns.
+
+`agents`: what each agent with a route asks for by itself (a longer time, no cache), which is why its routes lead
+where they do.
+
+The tests in `prompt_caches.rs` hold the file to this: every field spelled right, every entry with a source and a
+date, `null` where nothing is stated, a time and a size worked out for every cache, and no route that hides another.
+
+## Checking the facts again
+
+Once a month, and when a provider announces a change. Google has announced one: from 2027-01-12 Gemini 4 keeps its
+cache at least five minutes after each read.
+
+1. `node tools/prompt-caches.mjs` reads every quoted page and the prices again (about five seconds) and lists what
+   needs a person or an agent:
+   - a quote that is no longer on its page: find what the page says now;
+   - a page that can't be read: open it in a browser;
+   - new prices: step 3 saves them;
+   - a model that left models.dev: name another of the same maker;
+   - entries whose pages stated no time, and the measured one: read them, as only that shows whether they do by now.
+2. Correct `prompt_caches.json` by hand: the value, the quote and `checked`. For a new agent, provider or way to sign
+   in, add a cache and its route, and the agent under `agents`.
+3. `node tools/prompt-caches.mjs --write` saves the new prices, dates every entry that still holds and lays the file
+   out.
+4. `cargo test -p codync-mem prompt_caches -- --nocapture` checks the file and prints what it now leads to for each
+   cache. Compare it with the last release's before opening the pull request, and name in it every time and size that
+   moved: they move for everyone who left the settings on recommended.
+
+A new agent that sends its own requests to keep its cache warm also needs its switch in `codync_agent::warming`: its
+cache outlives what the provider states, so the longest time isn't taken for it.

@@ -80,36 +80,22 @@ If it doesn't, stopping inside the TTL throws the cache away and the timer shoul
 
 ## Provider cache lifetimes
 
-Checked 2026-12-03 on each provider's own docs or repo. "Unknown" means no official source states it.
+What each provider says of its cache (how long it keeps one, whether a read starts the time again, what a read and a
+write cost) and what each agent asks for are kept in one file the host reads too, each with its source, the words
+quoted from it and the day they were read: [prompt caches](../reference/prompt-caches.md). What it means for the idle
+stop:
 
-| Provider / agent | Cache life | Refreshed by a hit | Longer option | Cost (× base input) | Source |
-|---|---|---|---|---|---|
-| Anthropic API | 5 min, counted from the start of the request | yes, free | `ttl: "1h"` | write 1.25× (5 min) / 2× (1 h); read 0.1× (0.05× on Opus 5.5, Sonnet 5.5) | [prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) |
-| Claude Code | **1 h** for the main conversation on a Claude subscription within the plan's included usage; **5 min** on usage credits (past the plan's limit), an API key, Bedrock, Vertex or Foundry. Subagents, compaction and titles: 5 min. Per plan (Pro, Max, Team, Enterprise): not stated separately | yes | `promptCacheTtl` / `CLAUDE_CODE_PROMPT_CACHE_TTL` (`5m`/`1h`, 2.1.242+), `ENABLE_PROMPT_CACHING_1H`, `FORCE_PROMPT_CACHING_5M` | as Anthropic | [Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching), [CHANGELOG](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md) |
-| OpenAI API, GPT-5.6+ | at least 30 min (`"30m"`, default) | yes, to 30 min after the read | `"12h"` (Responses API, `prompt_cache_options.ttl`) | write 1.25× (30 min) / 2.5× (12 h); read 0.1× | [prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching) |
-| OpenAI API, GPT-5.5 and earlier | `in_memory`: about 5–10 min of inactivity, up to 1 h; `24h`: about 30 min, up to 24 h (default `24h` without Zero Data Retention, on models that support it) | best effort | `prompt_cache_retention: "24h"` | writes free; read discount per model (up to 95%) | same |
-| Codex CLI | the server default for the model (30 min on GPT-5.6+): sends a session-derived `prompt_cache_key` and no TTL by default. ChatGPT sign-in vs API key: unknown | as OpenAI | can send `30m` / `12h`, off by default | as OpenAI | [`openai/codex`](https://github.com/openai/codex) source (`codex-rs/core/src/client.rs`, `protocol/src/turn_input.rs`) |
-| Gemini API, implicit | best effort, up to 24 h, evicted by capacity ("keep-alive requests do not guarantee that a prefix stays cached") | not stated | explicit `cachedContents` (Gemini 3 / 2.5): 1 h default, any TTL, storage billed | read −95% (Gemini 4), up to −90% (3, 2.5) | [context caching](https://ai.google.dev/gemini-api/docs/caching) |
-| Gemini CLI | API key and Vertex only; none on Google-account sign-in (Code Assist). TTL it uses: unknown | | | | [`google-gemini/gemini-cli` token caching](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/token-caching.md) |
-| xAI (Grok) | unknown; evicted under memory pressure | unknown | none documented | discount per model | [docs.x.ai prompt caching](https://docs.x.ai/developers/advanced-api-usage/prompt-caching/how-it-works) |
-| Cursor | unknown | unknown | unknown | cached tokens priced, no TTL | [token rate](https://cursor.com/help/models-and-usage/token-rate) |
-| GitHub Copilot | "a period of inactivity … for some models it can be just a few minutes"; VS Code: about 5–10 min, up to an hour, plus `prompt_cache_retention` on supported OpenAI models. Copilot CLI: unknown | | | | [optimize AI usage](https://docs.github.com/en/copilot/tutorials/optimize-ai-usage), [VS Code blog](https://code.visualstudio.com/blogs/2026/06/17/improving-token-efficiency-in-github-copilot) |
-| OpenCode | Anthropic markers carry no `ttl` unless configured, so 5 min there; TTL configurable per provider/model; it can **send cache-warming pings** timed from the model's TTL (every 4 min without one) | | per-model config | | [`anomalyco/opencode`](https://github.com/anomalyco/opencode) CHANGELOG, `packages/ai/src/cache-policy.ts` |
-| Kimi (Moonshot) | 5 min default | yes | `1h` | read 0.1×; write $3 (5 min) / $6 (1 h) per M on kimi-k3 | [context caching](https://platform.kimi.ai/docs/guide/context-caching) |
-| Qwen (Model Studio) | explicit: 5 min; implicit: no fixed period | yes (explicit) | none for Qwen models | explicit write 1.25×, read 0.1×; implicit read 0.2× | [context cache](https://www.alibabacloud.com/help/en/model-studio/context-cache) |
-| DeepSeek | on disk, cleared "within a few hours to a few days" once unused, best effort | | none | read ≈2–3% of a miss | [KV cache](https://api-docs.deepseek.com/guides/kv_cache) |
-| MiniMax | unknown (automatic, ≥512 tokens) | unknown | unknown | discounted | [prompt caching](https://platform.minimax.io/docs/api-reference/text-prompt-caching) |
-| Factory Droid | "follows each provider's implementation"; TTL it asks for: unknown | | | | [docs.factory.ai](https://docs.factory.ai) |
-| Amp, pi, omp, Goose, Kiro, Junie and the other catalog agents | unknown (no caching docs found, or not checked) | | | | |
+- **Five minutes, started again by a read**: Claude with an API key, on usage credits, on another cloud, and through
+  most other agents; Kimi's API; Qwen's explicit cache. That's where the timer matters most.
+- **An hour**: Claude Code on a Claude plan, within its included usage. Its life depends on the sign-in *and* on
+  whether that usage is used up, which the host learns from turns better than it can guess.
+- **At least 30 minutes**: OpenAI's current models, 24 hours at most. Codex on a ChatGPT sign-in has no stated time;
+  its own logs show the same.
+- **Up to a day, best effort**: Gemini, and OpenAI's older models.
+- **Not stated**: the rest. The host learns the life from turns, or doesn't know it.
 
-What it means for Codync:
-
-- Only Anthropic (and Kimi, Qwen explicit) have a short, documented, refreshed TTL; that's where the timer matters
-  most. Claude Code's life depends on the sign-in *and* on whether the plan's included usage is used up, which the
-  host learns from turns (`CacheLife::observed`) better than it can guess.
-- OpenAI's current models keep at least 30 minutes, Gemini and DeepSeek up to a day best effort: `CacheLife`'s two
-  values (5 min, 1 h) don't describe them.
-- For the rest the host can only learn the life from turns, or not know it.
+`CacheTtl`'s two bounds (surely there until, surely gone after) describe all of these; `CacheLife`'s two values, five
+minutes and an hour, didn't.
 
 ## Options
 
@@ -138,7 +124,7 @@ What it means for Codync:
      agent doesn't have);
    - it keeps the process up too, defeating the resource half.
    OpenCode now ships such pings; a bot running OpenCode with them on would spend the user's tokens while idle, so
-   the host should leave them off or check what OpenCode does by default (open question 6).
+   the host leaves them off (open question 6).
 6. **Threads: a short grace period instead of stopping at done.** Keep a thread's agent for a few minutes after its
    task ends, so the follow-up the user often sends right after reading the result lands on a live agent. The grace
    is capped by the cache life (no point holding past it) and skipped for routine runs on a schedule (nobody follows
@@ -175,7 +161,7 @@ a warm one as a write the size of the new message.
   minutes (and checks every second) for tests.
 - **The rebase instead of compacting before stopping** (`agent/bot/rebase.rs`, [warm patch and rebase](cold-rebase.md#the-rule)):
   the idle tick checks the rebase condition before the stop (the cache five minutes from its lower bound's end, at
-  most an hour, or past its upper bound; something to fold). The agent no longer waits past its stop for it: one
+  most an hour, or past its upper bound, or the bot's own idle time come; something to fold). The agent no longer waits past its stop for it: one
   already stopped is started for the rebase, which stops it again itself, and the next message reopens the session
   with the latest instructions and servers. *Built in phase 5 of that plan; it replaced "compact before stopping"
   (`idle_compaction_ahead`), which held the agent past its stop for an idle compaction.* Compacting at the
@@ -220,14 +206,14 @@ a warm one as a write the size of the new message.
 
 1. Does each agent's resume (`session/load` / `session/resume` in a new process) send the same prefix? Claude Code
    (subscription and API key), Codex, OpenCode, Gemini, Copilot. Measure with `turn usage` within the TTL.
-2. What TTL does each agent ask for? Claude Code picks one per sign-in; Codex, OpenCode, Cursor and the rest don't
-   document theirs (table above).
-3. Should `CacheLife` grow beyond five minutes and an hour (OpenAI's 30-minute default, Gemini's and DeepSeek's
-   best-effort day, providers with no cache or none documented)?
+2. *Answered* for every agent with a route in [prompt caches](../reference/prompt-caches.md) (its `agents`); the
+   others don't document theirs.
+3. *Answered*: `CacheTtl` keeps two bounds in place of `CacheLife`'s two values.
 4. How long should a thread's grace be? Needs data on how soon follow-ups come after a thread's done.
 5. Is the memory a stopped agent frees worth a cold message on machines with plenty of RAM? A per-computer default
    (laptop vs. cloud computer) may beat one rule.
-6. Does OpenCode's cache warming run by default, and does a Codync bot on OpenCode trigger it while idle?
+6. *Answered*: OpenCode's cache warming is off by default, and Codync turns it on only for a bot whose *Keep the cache
+   warm* is on. An agent whose pings are on counts as having no longest life.
 7. Should Codync set Claude Code's TTL itself (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) for API-key bots that are used in
    bursts, so the timer and the cache agree? 2× writes instead of 1.25×: worth it only when a bot's gaps are mostly
    5–60 minutes.

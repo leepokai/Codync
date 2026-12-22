@@ -163,7 +163,7 @@ An agent that can **reopen no session** (neither `session/resume` nor `session/l
 compaction: stopping it would lose the session, so its changes stay warm patches and the condition doesn't run for it.
 
 Built in `host/src/agent/bot/rebase.rs` (the sequence, the condition's inputs, analytics `rebase`), with the rules in
-`codync_mem::compaction` (`rebase_due`) and the re-render in `chat::context::rebase`. The agent stops right after the
+`codync_mem::compaction` (`Idle`) and the re-render in `chat::context::rebase`. The agent stops right after the
 compaction; it starts again lazily, on the next turn, which is when its current servers and instructions are read.
 
 **Why the order matters.** Compacting first, with tools and system unchanged, means the summary request matches the
@@ -204,10 +204,15 @@ a message is what made it hold:
 1. **At rest**: no turn running, nothing queued, no open approval or question card, no background work in the agent,
    none of the bot's threads working, no agent taken over from the last host still to replace. Held, it is reported
    once (`rebase` with `outcome: skipped` and what `held` it). A stopped agent doesn't hold it: it is started for it.
-2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size (100k by default).
-3. **The cache about to expire or already cold**: past `warm_for` minus five minutes when `warm_for` is at least 30
-   minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl)). A five-minute cache uses
-   only the cold side: it expires before compacting ahead would pay off.
+2. **Something to fold**: a warm patch other than memory, or a context past the idle-compaction size
+   ([section 8](#8-idle-compaction-is-the-rebase)).
+3. **Its time has come**, each by its own clock:
+   - *a warm patch*: the cache about to expire or already cold: past `warm_for` minus five minutes when `warm_for` is
+     at least 30 minutes (read at most up to an hour), or past `cold_after` ([section 9](#9-live-ttl));
+   - *the size*: the user's own *Idle time*, else the recommended one: the same five minutes before the cache expires,
+     and for a cache that goes sooner than 30 minutes, once it is cold and a turn is about to begin in the chat.
+     *Why not earlier:* it expires before compacting ahead would pay off, and once it's cold a summary saves nothing
+     until someone needs the chat again.
 
 **Why one condition covers every case:**
 
@@ -216,7 +221,7 @@ a message is what made it hold:
 - *A busy bot*: not at rest until after expiry; when its turn or thread ends, the condition holds (cold).
 - *A change made while the cache was already cold*: the warm patch is added, the check runs, the condition holds.
 - *An agent whose TTL is unknown*: it is never "about to expire" or "cold", so it stays on warm patches until a turn
-  teaches its TTL. It never throws a warm cache away on a guess.
+  teaches its TTL. It never throws a warm cache away on a guess. An *Idle time* the user picks needs no TTL.
 - *A memory-only change*: memory alone never triggers it; the bot reads memory when it matters.
 
 **Worked timeline** (a Claude bot, one-hour cache, 120k context):
@@ -237,12 +242,27 @@ moment costs).
 
 - *Compact while idle*, a per-bot setting, **on by default**: switches the idle trigger. Off, nothing rebases on its
   own; the user's manual compaction and the *Summarize long chats* threshold still rebase.
+- **When, and from what size on, is the user's to choose**: *Idle time* and *Chat size*, two rows below the switch, on
+  the recommended ones until they pick or type their own. The recommended ones are worked out from what each provider
+  says of its cache ([prompt caches](../reference/prompt-caches.md)), and the menu says the number, the reason, and
+  what another choice costs.
+- **Beside *Summarize long chats*, not a copy of it**: that one is for a chat in use, when it grows too large; these
+  are for one left alone, when the cache makes a summary cheap. For a chat left alone the user's own *Chat size* wins,
+  then a larger *Summarize long chats* size (nothing summarizes sooner than they asked), then the recommended one.
+- **A time of the user's own moves only what the size brings.** *Why:* a change waiting to be folded in would
+  otherwise wait for hours; it keeps the cache's clock. With such a time a cold chat isn't started over with a summary
+  card either: that would come before the moment they chose.
+- **No agent waits in memory for it.** The idle stop goes on as before, and the agent is started again for the
+  compaction when its time comes, or as the computer wakes past it.
 - **The compaction is always the agent's official command**, and the settings row says which truthfully: "On · Codync
   runs <agent>'s own /compact", or "On · a new session with a summary".
 - **Agents' own self-triggered idle compaction stays off in Codync's launch.** *Why:* it can't swap in the new prompt
   or servers, and it would compact a session Codync is about to rebase (twice the cost, two summaries deep). Claude
   Code's never runs under Codync's `-p` stream-json anyway (its idle timer needs an attended session, read from the
-  2.1.337 binary); OpenCode's experimental one would, so Codync keeps it off for its process.
+  2.1.337 binary); OpenCode had an experimental one up to 2.6.6, which Codync keeps off for its process.
+- **An agent that compacts an idle chat all the same is heard.** Hermes does, with no setting against it. Its report,
+  or a context that is suddenly less than half as large, is taken with no turn running too: the chat shows its notice,
+  the new size is saved, and Codync's own compaction holds off, so the chat is compacted once.
 - **The user's own agent config wins**: a value the user set for the agent's own idle compaction is the switch's
   value, shown read-only as "From your agent's settings".
 - **Keep-warm pings, off by default.** Some agents (pi, oh-my-pi, Hermes, Devin, Droid) can ping the provider while
@@ -264,11 +284,13 @@ Per agent:
 - **Claude Code, exact**: each turn's usage splits what it wrote into five-minute and one-hour buckets
   (`cache_creation.ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`), and the rate-limit event's
   `isUsingOverage` marks the five-minute TTL of usage credits. `warm_for` = `cold_after`.
-- **Codex, an estimate**: OpenAI documents at least 30 minutes on GPT-5.6+ and Codex sends no TTL; Codex was measured
-  reading the cache after 107 and 345 minutes. `warm_for` is 30 minutes and rises with observed reads; `cold_after`
-  is the 24-hour bound.
-- **Others**: the provider's documented default, else what turns show (`observed`), else a documented longest life
-  (24 h), else unknown, which is never treated as cold.
+- **Codex, an estimate**: OpenAI documents at least 30 minutes on GPT-5.6+ with a key, and nothing for a ChatGPT
+  sign-in, whose Codex logs show the same (505 of 507 requests within an hour read the cache, one computer, October to
+  December 2026). Codex sends no TTL. `warm_for` is 30 minutes and rises with observed reads; `cold_after` is the
+  24-hour bound.
+- **Others**: what turns show (`observed`), else what the provider states for the agent, its sign-in and its model
+  ([prompt caches](../reference/prompt-caches.md)), else unknown, which is never treated as cold. An agent whose own
+  keep-warm pings are on has no `cold_after`: its cache outlives what the provider states.
 
 **Considered and not chosen: pinning the TTL** (asking every Claude request for a one-hour cache). An hour's write
 costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps that the rebase already handles.
@@ -282,8 +304,8 @@ costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps
 2. **One action, one condition**: the rebase above, run by the condition above, the same for every agent.
 3. *Dropped.* It separated a rebase from a compaction that keeps the old prompt. Now every compaction Codync
    triggers is a rebase ([section 6](#every-compaction-is-a-rebase)), so there is nothing left to decide.
-4. **Two per-bot settings**: *Compact while idle* on by default; keep-warm pings off by default; the user's own agent
-   config wins.
+4. **Two per-bot switches**: *Compact while idle* on by default, with its time and size recommended until the user
+   picks their own; keep-warm pings off by default; the user's own agent config wins.
 
 **Remote computers.** The `<computers>` block (which of the user's computers the bot may use, and their state) lives
 in Codync's instructions; while warm, a change to it is a `computers` warm patch, and the rebase renders the block

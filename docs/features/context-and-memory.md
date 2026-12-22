@@ -405,12 +405,13 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   never cold). Best source first: the turn's own usage (Claude's `cache_creation` by TTL, passed on by Codync's
   adapter as `usage._meta.cacheWrites`: an hour when anything went to the hour bucket), the account's state (Claude's
   `isUsingOverage`: five minutes on credits, at once), Claude Code's own setting (`FORCE_PROMPT_CACHING_5M`,
-  `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`) or its sign-in (an hour on a subscription, five minutes
-  on an API key), the provider's documented range (Codex: 30 minutes to a day; Kimi: five minutes), and what turns
-  after a pause show (a read raises `warmFor` to the gap; a cold read with the same prefix, lowers `coldAfter` to it;
+  `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`), what the provider states for the agent, its sign-in and
+  its model ([prompt caches](../reference/prompt-caches.md); looked up each time, so a new release's facts hold at
+  once), and what turns after a pause show (a read raises `warmFor` to the gap; a cold read with the same prefix, lowers `coldAfter` to it;
   the prefix is a fingerprint of the session's instructions, model and options, tool settings and compactions, and a
-  turn with no cache figures teaches nothing). The idle stop and the rebase condition read at most an hour of `warmFor`; the rebase forgets the record. pi's `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention` and
-  OpenCode's `cache.ttl` depend on the model the user picked, so those agents learn from turns. Each turn's cached
+  turn with no cache figures teaches nothing). The idle stop and the rebase condition read at most an hour of `warmFor`; the rebase forgets the record. A time the user set in another agent's own config (pi's
+  `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention`, OpenCode's `cache.ttl`) isn't read: a turn after a pause corrects
+  the stated one. An agent whose keep-warm pings are on has no `coldAfter` until its turns show one. Each turn's cached
   read and write tokens are logged (`turn usage`; Codex's writes too, `cacheWriteInputTokens`).
 - **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [warm patch and rebase](../plans/cold-rebase.md#the-rebase)),
   in the bot's own chat only (never threads, rooms, routines or bot requests): the user's own `/compact` (typed or
@@ -438,15 +439,21 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   tags whose content Codync gives again after a summary (`codync_instructions`, the profiles, `bot_skills`,
   `bot_memory` and their updates), for the summary to leave out; `codync_note` isn't among them, since most notes
   are sent once.
-- **The rebase condition** (`codync_mem::compaction::rebase_due`, `Actor::check_rebase`), checked on every input
+- **The rebase condition** (`codync_mem::compaction::Idle`, `Actor::check_rebase`), checked on every input
   that can change it: a turn's end, a background job's end, a thread's report (the rebase goes before the report's
   turn), a warm patch added (a setting, a
   connector), the computer waking (a gap between the actor's ticks), a message (the rebase runs first and the
-  message waits), and the idle tick. It holds when *Compact while idle* is on; the bot is at rest (no turn, card,
-  queued work, background job, working thread, or agent taken over from the last host still to replace); something
-  is to fold (a warm patch other than memory waits, or the context is past Early's 100k or the size the user set,
-  and not thrashing); and the cache is about to expire (past `warmFor` minus five minutes, read at most an hour,
-  where `warmFor` is at least 30 minutes) or certainly gone (past `coldAfter`). A rollover that is due goes first.
+  message waits) or another turn about to begin in the chat (a follow-up, another bot's reply, a watchdog's), and the
+  idle tick. It holds when *Compact while idle* is on; the bot is at rest (no turn, card, queued work, background job,
+  working thread, agent taken over from the last host still to replace, or compaction the agent runs by itself); and
+  either of two has come (`codync_mem::compaction::Idle`):
+  - a warm patch other than memory waits, and the cache is about to expire (past `warmFor` minus five minutes, read
+    at most an hour, where `warmFor` is at least 30 minutes) or certainly gone (past `coldAfter`);
+  - the context is past the [idle size](#idle-time-and-chat-size) and not thrashing, and the chat has been idle for the
+    user's own time or the recommended one. For a cache that goes sooner than 30 minutes that is once it is gone and a
+    turn is about to begin, never while nobody needs the chat.
+
+  A rollover that is due goes first.
   A stopped agent is started for it. One tried (or found held) isn't tried again until a new input
   (`Conversation::rebase_tried`, `rebase_held`), so a failed one doesn't loop.
 - **The user's threshold** (*Summarize long chats*, in the middle of the model panel's footer for a bot whose agent
@@ -454,7 +461,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   *Compact while idle*; the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
   steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps the rebase for size and
-  the cold rollover away until the context reaches it. The bot's JSON carries `compaction`
+  the cold rollover away until the context reaches it, unless the bot has a [chat size](#idle-time-and-chat-size) of
+  the user's own for the first. The bot's JSON carries `compaction`
   (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
   `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
   `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
@@ -469,9 +477,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   (`codync_agent::idle_compaction`, [the agents' own](../plans/cold-rebase.md#compact-while-idle)) always stays off in
   Codync's launch, so no session is compacted twice and none without the latest prompt: Claude Code's
   `idleCompaction` off in the session `settings` (it never runs under `-p` stream-json anyway: its idle timer needs an
-  attended session, read from the 2.1.337 binary), OpenCode's experimental `idle_compaction` out of `OPENCODE_FLAGS`
-  and off in `OPENCODE_CONFIG_CONTENT` (merged into the user's own value) for its process; oh-my-pi's and Hermes' don't
-  run in ACP. A value the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's
+  attended session, read from the 2.1.337 binary), OpenCode's experimental `idle_compaction` (gone since 2.6.7) out of
+  `OPENCODE_FLAGS` and off in `OPENCODE_CONFIG_CONTENT` (merged into the user's own value) for its process; oh-my-pi's
+  doesn't run in ACP. Hermes' does and has no setting: it is [heard](#a-compaction-at-rest) instead. A value the user set in the agent's own config (Claude Code's `idleCompaction`, oh-my-pi's
   `compaction.idleEnabled`, OpenCode's `experimental.idle_compaction` or `OPENCODE_FLAGS`, its inline
   `OPENCODE_CONFIG_CONTENT` first) is the switch's value, read at each start before Codync turns the agent's own off
   (`agent::idle_compaction`, kept per bot, agent and login as `idle.own.<bot>.<agent>.<login>`, so a fallback's
@@ -518,7 +526,8 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   compaction left is the first usage the agent reports after it: for Claude Code the one at the end of the next turn,
   which includes that turn's own work. Limit: when that one turn alone takes the context past 60% of the trigger, the
   conversation is rolled over, not compacted, the next time it is full.
-- **Rollover:** also due when a conversation over 100k went cold (its cache expired) or after eight hours away
+- **Rollover:** also due when a conversation over 100k went cold (its cache expired; not with an
+  [idle time](#idle-time-and-chat-size) of the user's own, which it would come before) or after eight hours away
   with three compactions behind it. A handoff card appears in the chat (`chat/handoff.rs`): the last summary,
   the user's last four messages and the last reply (each cut at 2,000 characters, so a pasted document doesn't fill
   the new conversation), the open plan, and a bookmark for `search_history`. The user can
@@ -533,6 +542,40 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   sheet; once sent it folds to "Started a fresh conversation with this summary.", which unfolds to what it
   carried, and once kept it leaves no line. In the terminal, pick the line (`v`, `j`/`k`), then `o` unfolds it,
   `e` edits and `K` keeps the chat. The user starts a new session from the bot's menu (terminal: ^k *New session for this bot…*), or with `/new`.
+
+### Idle time and chat size
+
+Two rows below *Compact while idle* say when it compacts a chat for its size. They show while it is on, also where the
+agent's own config turned it on.
+
+- `idleCompactionAfter` is the time in minutes (5 to 1,440), `idleCompactionSize` the size in tokens (the sizes
+  *Summarize long chats* takes). `null`, the default, is the recommended one, and a bot's template leaves it out.
+- **The recommended ones** follow from the chat's cache and its provider's prices ([the formulas and their
+  sources](../reference/prompt-caches.md)). The host sends them ready to show as `idleCompactionAdvice`, in English
+  sentences the apps translate: `time` (`text`, `reason`, and `past`: from which minute on a time costs more, and why),
+  `size` (`tokens`, `reason`, and `under`: below which size a compaction doesn't pay) and `minutes` (the bounds and the
+  listed times). No client repeats a rule, and a value not saved yet shows its cost too. It is `null` where the bot
+  shows no switch.
+- **The size that counts** is the user's own idle size, else their *Summarize long chats* size (or Near the limit)
+  where that is larger than the recommended one, else the recommended one.
+- **A time of the user's own** moves the compactions for size only. It works for an agent whose cache Codync can't
+  time, and no cold rollover comes before it. Changes waiting to be folded in keep the cache's clock.
+- **Later than the cache lasts**, the summary reads the whole chat at full price. The menu says so before it is picked.
+- **No process waits for it.** The agent stops when idle as always and is started again for the compaction. A computer
+  that slept past the moment catches up as it wakes, once.
+- PostHog: `bot_updated` says which value was picked (or `recommended`), `rebase` whose time and size a compaction ran
+  by and how it ended.
+
+### A compaction at rest
+
+An agent can compact a chat by itself with no turn running: Hermes does, a while after its last reply, and no setting
+stops it. `Actor::on_update_at_rest` therefore takes the agent's compaction and context reports between turns too:
+
+- a compaction it says it began holds Codync's own, for ten minutes at most;
+- one it says it finished, or a context that fell by more than half from an agent that reports no compactions, is
+  recorded like any other: the notice, the new size, and what the next message has to tell again.
+
+So the same chat isn't compacted twice. PostHog `context_compacted` with `idle: true` names the agent.
 
 ## Turns
 

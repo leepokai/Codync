@@ -99,17 +99,17 @@ impl Link {
     /// What is at its place in `own`: none once it is gone or the user's.
     fn found(&self, own: &Path) -> Option<At> {
         let at = own.join(&self.path);
-        let made = self.with_hooks();
         if self.how == How::Link {
             // A link whose project file got hooks since: it needs a file of its own.
-            return is_link_to(&at, &self.target).then(|| if made.is_some() { At::Stale } else { At::Current(None) });
+            return is_link_to(&at, &self.target)
+                .then(|| if self.with_hooks().is_some() { At::Stale } else { At::Current(None) });
         }
         if !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
             return None;
         }
         let now = std::fs::read(&at).ok()?;
         let sum = sha256(&now);
-        let wanted = match made {
+        let wanted = match self.with_hooks() {
             Some(text) => Some(text.into_bytes()),
             // Without hooks anymore, a link does.
             None if self.how == How::Hooks => None,
@@ -135,15 +135,21 @@ impl Link {
 
     /// Puts the project's file at `own`'s place for it, noting how.
     fn make(&mut self, own: &Path) -> Result<()> {
-        let at = own.join(&self.path);
         if let Some(text) = self.with_hooks() {
-            make_folder(&at)?;
-            write_whole(&at, text.as_bytes()).context("writing the settings with their hooks")?;
-            (self.how, self.sum, self.hooks) = (How::Hooks, Some(sha256(text.as_bytes())), hooks_sum(text.as_bytes()));
-            return Ok(());
+            self.write_settings(own, &text)?;
+            (self.how, self.sum) = (How::Hooks, Some(sha256(text.as_bytes())));
+        } else {
+            (self.how, self.sum) = put(&self.target, &own.join(&self.path))?;
         }
-        (self.how, self.sum) = put(&self.target, &at)?;
-        self.hooks = None;
+        Ok(())
+    }
+
+    /// Writes `text`, settings with hooks, at its place in `own`, noting the hooks as Codync's.
+    fn write_settings(&mut self, own: &Path, text: &str) -> Result<()> {
+        let at = own.join(&self.path);
+        make_folder(&at)?;
+        write_whole(&at, text.as_bytes()).context("writing the settings with their hooks")?;
+        self.hooks = hooks_sum(text.as_bytes());
         Ok(())
     }
 
@@ -156,9 +162,7 @@ impl Link {
             return Ok(());
         }
         let text = project_hooks::with_hooks(now, hooks).context("the settings aren't JSON")?;
-        write_whole(&own.join(&self.path), text.as_bytes()).context("writing the settings with their hooks")?;
-        self.hooks = hooks_sum(text.as_bytes());
-        Ok(())
+        self.write_settings(own, &text)
     }
 }
 

@@ -383,8 +383,8 @@ async fn overlapping_set_calls_keep_folder_and_reconfigure_in_step_with_saved_an
 /// started there (`sh -c` in that folder, which is also `CLAUDE_PROJECT_DIR`; an `args` hook without a shell), and
 /// returns what each printed.
 #[cfg(unix)]
-fn run_hooks(own: &Path, file: &str) -> Vec<String> {
-    let settings: Value = serde_json::from_slice(&std::fs::read(own.join(file)).unwrap()).unwrap();
+fn run_hooks(own: &Path) -> Vec<String> {
+    let settings: Value = serde_json::from_slice(&std::fs::read(own.join(".claude/settings.json")).unwrap()).unwrap();
     let hooks = settings["hooks"]["PreToolUse"][0]["hooks"].as_array().unwrap();
     let own = dunce::canonicalize(own).unwrap();
     hooks
@@ -436,7 +436,7 @@ fn a_projects_hooks_run_in_the_project_from_the_bots_folder() {
     let on = set(&w.hub, "t14-a", true, Via::Settings).unwrap();
     let project = saved(&w, "t14-a").projects[0].clone();
     let ran = format!("{} {project}", dunce::canonicalize(&project).unwrap().display());
-    assert_eq!(run_hooks(&w.dir.join("t14-a"), ".claude/settings.json"), [ran.as_str(); 3]);
+    assert_eq!(run_hooks(&w.dir.join("t14-a")), [ran.as_str(); 3]);
     let files = on["projectSettings"]["files"].as_array().unwrap();
     assert!(files.iter().any(|f| f["path"] == ".claude/settings.json" && f["status"] == "linked"), "{files:?}");
 }
@@ -472,7 +472,7 @@ fn a_hooked_settings_file_follows_the_project_and_goes_with_its_hooks() {
     assert_eq!(std::fs::read_link(&at).unwrap(), source);
     std::fs::write(&source, &before).unwrap();
     sync(&w.hub, &cfg);
-    assert_eq!(run_hooks(&w.dir.join("t15-a"), ".claude/settings.json").len(), 3);
+    assert_eq!(run_hooks(&w.dir.join("t15-a")).len(), 3);
     // Off: gone, and the project's file was never written.
     set(&w.hub, "t15-a", false, Via::Settings).unwrap();
     assert!(std::fs::symlink_metadata(&at).is_err());
@@ -500,7 +500,7 @@ fn an_edited_settings_file_stays_the_users_but_its_hooks_are_codyncs_to_update_a
     project["hooks"]["PreToolUse"][0]["hooks"].as_array_mut().unwrap().truncate(1);
     std::fs::write(&source, project.to_string()).unwrap();
     sync(&w.hub, &cfg);
-    assert_eq!(run_hooks(&own, ".claude/settings.json").len(), 1);
+    assert_eq!(run_hooks(&own).len(), 1);
     assert_eq!(read()["permissions"], edited["permissions"]);
     // Off: the project's hooks no longer run, and the file is the user's.
     set(&w.hub, "t16-a", false, Via::Settings).unwrap();

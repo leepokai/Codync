@@ -3,6 +3,7 @@
 
 use super::linked;
 use super::run::Stage;
+use super::trust::real;
 use crate::agent::server_notice::{self, Server};
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
@@ -39,9 +40,8 @@ pub(super) enum HookReason {
 
 impl HookReason {
     pub(super) fn of(failure: &HookFailure, own: &Path) -> Self {
-        let real = dunce::canonicalize(own).unwrap_or_else(|_| own.to_owned());
         let names = |folder: &Path| failure.error.contains(&*folder.to_string_lossy());
-        if names(own) || names(&real) {
+        if names(own) || names(&real(own)) {
             Self::BotFolder
         } else if failure.exit_code == Some(127) {
             Self::NotFound

@@ -44,6 +44,8 @@ const NEVER_UP = /iOS driver not ready in time|Android driver did not start up i
  * its driver came `up` at all. `signal` stops it with SIGTERM, on which it takes its driver off the phone.
  */
 export function runMaestro(bin, args, mark, signal) {
+  // Stopped while its phone was made ready: the abort event is over, so the listener below would never hear of it.
+  signal.throwIfAborted()
   const home = maestroHome()
   return new Promise((done, reject) => {
     const child = spawn(bin, args, { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })

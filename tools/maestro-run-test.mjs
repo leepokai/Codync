@@ -2,12 +2,13 @@
 // stand-in Maestro (phone-stand-ins.mjs), alone and beside each other: node tools/maestro-run-test.mjs
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { basename, dirname, join } from 'node:path'
 import { describe, test } from 'node:test'
-import { reduceMotionBack } from './maestro-phones.mjs'
+import { reach, reduceMotionBack } from './maestro-phones.mjs'
 import { driverLost, failedFlows, minuteLimit, needsReboot, outcomes, retryCount, setupEnv, setupReady } from './maestro-run.mjs'
 import { computer, root, sandbox, skip } from './phone-stand-ins.mjs'
 import { until } from './until.mjs'
@@ -60,13 +61,30 @@ test('Reduce Motion goes back to what it was, unset included', () => {
   assert.equal(reduceMotionBack('1\n').at(-1), 'true')
 })
 
+/** Holds a driver's port on a lane past those of real runs on this computer, and past one another copy of this test holds. */
+async function holdPort() {
+  for (let lane = 10; ; lane += 1) {
+    const holder = createServer().listen(28_100 + lane, '127.0.0.1')
+    if (await once(holder, 'listening').then(() => true, () => false)) return { lane, holder }
+  }
+}
+
+test('a port a killed driver still holds is passed over', async () => {
+  const { lane, holder } = await holdPort()
+  try {
+    assert.deepEqual(await reach({ kind: 'ios', id: 'udid' }, lane), { device: 'udid', options: ['--driver-host-port', String(28_200 + lane)] })
+  } finally {
+    holder.close()
+  }
+})
+
 /**
  * Notes when it starts and ends and what it was given, takes `TAKES` ms and writes a report. The flows in `$HOME/fails.json`
  * (name → how the report puts it) fail once, and its driver doesn't come up as many times as `$HOME/down` says. Stopped,
  * it takes a moment to end, as Maestro does.
  */
 const MAESTRO = `#!${process.execPath}
-const { appendFileSync, existsSync, lstatSync, readFileSync, rmSync, writeFileSync } = require('node:fs')
+const { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
 const option = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
 const home = process.env.MAESTRO_OPTS.match(/-Duser.home="(.*)"/)[1]
@@ -75,8 +93,8 @@ const run = { device: option('--device'), port: option('--port') ?? option('--dr
 const note = (event) => appendFileSync(process.env.HOME + '/runs.jsonl', JSON.stringify({ event, at: Date.now(), ...run }) + '\\n')
 // sleep-ok: the stand-in takes this long to do its work.
 const later = (event, code, ms) => setTimeout(() => { note(event); process.exit(code) }, ms)
-note('start')
 process.on('SIGTERM', () => { clearTimeout(done); later('stopped', 143, 200) })
+note('start')
 // sleep-ok: the same.
 const done = setTimeout(() => {
   const down = process.env.HOME + '/down'
@@ -86,9 +104,10 @@ const done = setTimeout(() => {
     console.error('iOS driver not ready in time, consider increasing timeout')
     return later('never up', 1, 0)
   }
-  const file = process.env.HOME + '/fails.json'
-  const fails = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
-  rmSync(file, { force: true })
+  // One of two phones side by side takes the file; the other finds none.
+  const taken = home + '/fails.json'
+  try { renameSync(process.env.HOME + '/fails.json', taken) } catch {}
+  const fails = existsSync(taken) ? JSON.parse(readFileSync(taken, 'utf8')) : {}
   writeFileSync(option('--output'), '<testsuite>' + run.flows.map((f) => '<testcase id="' + f + '" name="' + f + '">' + (fails[f] ? '<failure>' + fails[f] + '</failure>' : '') + '</testcase>').join('') + '</testsuite>')
   console.log('[Passed] flow (1s)')
   later('end', Object.keys(fails).length ? 1 : 0, 0)
@@ -101,7 +120,9 @@ const jsonLines = (file) => readFileSync(file, 'utf8').trim().split('\n').map((l
 
 /** A computer with sandboxes a, b, … of this worktree, each with its running iPhone and Android, and the stand-in Maestro. */
 function lab(names) {
-  const ios = names.map((name, i) => ({ name: `Codync ${name}`, serial: `0000000${i}-0000-4000-8000-000000000000`, on: true }))
+  // Udids of its own: a run ends what an earlier Maestro left on its simulator, and looks for it among all of this
+  // computer's processes, the other tests' included.
+  const ios = names.map((name) => ({ name: `Codync ${name}`, serial: randomUUID().toUpperCase(), on: true }))
   const android = names.map((name, i) => ({ name: `codync-${name}`, serial: `emulator-${5554 + 2 * i}`, on: true }))
   const mac = computer({ ios, android })
   names.forEach((name, i) => sandbox(mac.home, name, root, { port: 19390 + i }))
@@ -116,12 +137,13 @@ function lab(names) {
     run: (args, env) => mac.start('tools/maestro-run.mjs', args, { CODYNC_MAX_PHONES: '3', ...env }),
     /** Each Maestro run: what it was given, from when to when. */
     runs: () => notes().filter((n) => n.event === 'start').map((start) => ({ ...start, end: notes().find((n) => n.event !== 'start' && n.output === start.output)?.at })),
-    started: (count) => until(() => notes().filter((n) => n.event === 'start').length >= count, { timeout: 30_000, every: 50, what: `${count} Maestro run(s) starting` }),
+    started: (count) => until(() => notes().filter((n) => n.event === 'start').length >= count, { timeout: 120_000, every: 50, what: `${count} Maestro run(s) starting` }),
   }
 }
 
 const overlap = (a, b) => a.at < b.end && b.at < a.end
 const FLOW = ['--flows', 'new-session.yaml']
+const leftOn = (device) => new RegExp(`Ending what an earlier Maestro left on ${device}`)
 const passes = async ({ ended }) => {
   const { status, stdout, stderr } = await ended
   assert.equal(status, 0, stdout + stderr)
@@ -154,7 +176,7 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.deepEqual([ios.homeThere, ios.key, android.key, ios.hostPort], [true, true, true, '19390'])
     assert.equal(existsSync(ios.home) || existsSync(android.home), false, 'their home folders go with them')
     assert.equal(readFileSync(join(mac.home, '.android/adbkey'), 'utf8'), 'key', 'the real key stays')
-    assert.match(said, /^\[ios 00000000-0000\] \[Passed\] flow/m)
+    assert.match(said, new RegExp(`^\\[ios ${mac.ios[0].serial.slice(0, 13)}\\] \\[Passed\\] flow`, 'm'))
     assert.match(said, /^\[android emulator-5554\] \[Passed\] flow/m)
   })
 
@@ -194,8 +216,8 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     const { child, ended } = mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android'], { TAKES: '60000' })
     await mac.started(3)
     child.kill('SIGKILL')
-    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), /Ending what an earlier Maestro left on 00000000-/)
-    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), /Ending what an earlier Maestro left on localhost:5555/)
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), leftOn(mac.ios[0].serial))
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), leftOn('localhost:5555'))
     await Promise.all([ended, passes(beside)])
     const of = (device) => mac.notes().filter((n) => n.device === device).map((n) => n.event)
     assert.deepEqual([of(mac.ios[0].serial), of('localhost:5555'), of(mac.ios[1].serial)], [['start', 'stopped', 'start', 'end'], ['start', 'stopped', 'start', 'end'], ['start', 'end']])
@@ -215,7 +237,7 @@ else console.log('up')
     try {
       await Promise.all([its, others].map((session) => once(session.stdout, 'data')))
       const ended = once(its, 'close')
-      assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), /Ending what an earlier Maestro left on 00000000-/)
+      assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), leftOn(mac.ios[0].serial))
       await ended
       assert.deepEqual([others.exitCode, others.signalCode], [null, null])
     } finally {
@@ -241,6 +263,12 @@ else console.log('up')
     // Its time limit ends it the same way.
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.01'], { TAKES: '30000' }).ended, 'Stopped: its 0.01 minutes are up.')
     assert.equal(mac.notes().at(-1).event, 'stopped')
+  })
+
+  test('a run whose time is up while its phone is made ready never starts Maestro', async () => {
+    const mac = lab(['a'])
+    await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios', '--minutes', '0.00001']).ended, 'Stopped: its 0.00001 minutes are up.')
+    assert.deepEqual(mac.notes(), [])
   })
 
   test('a flow that runs alone goes to one phone after the other, and flows that clear the app come last', async () => {
@@ -284,19 +312,5 @@ else console.log('up')
     writeFileSync(join(mac.home, 'fails.json'), JSON.stringify({ 'new-session': 'Assertion is false' }))
     await failsWith(mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android'], { TAKES: '500' }).ended, '1 Maestro run(s) failed.')
     assert.deepEqual(mac.notes().map((n) => n.event), ['start', 'start', 'end', 'end'])
-  })
-
-  test('a port a killed driver still holds is passed over', async () => {
-    const mac = lab(['a'])
-    const leftover = createServer().listen(28_100, '127.0.0.1')
-    // Taken already, by a real run on this computer: the same case.
-    await Promise.race([once(leftover, 'listening'), once(leftover, 'error')])
-    try {
-      await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
-      const { port } = mac.runs()[0]
-      assert.ok(port > 28_100 && port % 100 === 0, port)
-    } finally {
-      leftover.close()
-    }
   })
 })

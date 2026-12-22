@@ -768,24 +768,41 @@ const PASS_WRAP: &[char] = &['"', '\'', '*', '.', '!', '?', '。', '！', '？']
 /// What a parting pass may follow on its line: the end of a sentence, never a word or a list marker.
 const SENTENCE_END: &[char] = &['.', '!', '?', '…', '。', '！', '？'];
 
-/// A routine's final text is a pass when its last non-blank line is one, or ends a sentence with one: the prompt
+/// A routine's final text is a pass when its last non-blank line is one, or ends a sentence with one: its prompt
 /// asks for `(pass)` alone, and a quiet run that wrote a reason first ("Product newsletter, doesn't qualify. (pass)")
 /// still says nothing. What came before stays in the run's trace. A status line that ends in the token
 /// ("- lint (pass)") is a report, not a pass.
 pub fn ends_in_pass(text: &str) -> bool {
-    is_pass(text) || last_line_ends_in_pass(text)
+    is_pass(text) || parting_pass(text).is_some()
 }
 
-fn last_line_ends_in_pass(text: &str) -> bool {
-    let Some(line) = text.lines().rev().find(|line| !line.trim().is_empty()) else {
-        return false;
-    };
-    let line = line.trim_end_matches(|c: char| c.is_whitespace() || PASS_WRAP.contains(&c)).to_lowercase();
-    let Some(before) = line.strip_suffix(PASS) else {
-        return false;
-    };
-    let before = before.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '*'));
-    before.is_empty() || before.ends_with(SENTENCE_END)
+/// `text` without the pass it closes with, for a reply that says something and then passes too ("Done. (pass)"): the
+/// token goes with the quotes or emphasis around it alone, and what was said stays as written. `None`: it closes with
+/// no pass.
+pub fn without_parting_pass(text: &str) -> Option<String> {
+    let at = parting_pass(text)?;
+    let said = text[..at].trim_end_matches(wraps);
+    // Emphasis or a quote that opened before the token closes after it: "**Done. (pass)**".
+    let closing = if said.len() == at { &text[at + PASS.len()..] } else { "" };
+    Some(said.trim_end().chars().chain(closing.chars().filter(|c| wraps(*c))).collect())
+}
+
+/// Where the pass that ends `text`'s last non-blank line starts: alone there, or after the end of a sentence.
+fn parting_pass(text: &str) -> Option<usize> {
+    let text = text.trim_end();
+    let line = text.rfind('\n').map_or(0, |newline| newline + 1);
+    let end = text.trim_end_matches(|c: char| c.is_whitespace() || PASS_WRAP.contains(&c)).len();
+    let at = end.checked_sub(PASS.len()).filter(|at| *at >= line)?;
+    if !text.get(at..end)?.eq_ignore_ascii_case(PASS) {
+        return None;
+    }
+    let before = text[line..at].trim_end_matches(|c: char| c.is_whitespace() || wraps(c));
+    (before.is_empty() || before.ends_with(SENTENCE_END)).then_some(at)
+}
+
+/// A quote or markdown emphasis.
+fn wraps(c: char) -> bool {
+    matches!(c, '"' | '\'' | '*')
 }
 
 #[cfg(test)]

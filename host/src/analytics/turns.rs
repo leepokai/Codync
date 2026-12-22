@@ -539,6 +539,11 @@ pub fn project_folder_withheld(hub: &Hub, agent: &str, reason: ProjectWithheld) 
     capture(hub, Event::ProjectFolderWithheld, obj(json!({"agent": agent, "reason": reason})));
 }
 
+/// `parting_pass_cut`: a bot's reply on `agent` ended in a pass after saying something, which was cut from it.
+pub fn parting_pass_cut(hub: &Hub, agent: &str) {
+    capture(hub, Event::PartingPassCut, obj(json!({"agent": agent})));
+}
+
 /// How a session that may begin as a fork of another began: a fork, or new and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

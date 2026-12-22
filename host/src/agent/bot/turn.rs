@@ -620,13 +620,19 @@ impl Actor {
         {
             let text = e.data["text"].as_str().map(str::to_owned);
             // A pass stays in the trace: neither a room nor the user sees it. A routine's pass may follow a line of
-            // text and the run still says nothing.
+            // text and the run still says nothing; any other reply that says something loses only the token.
             let pass: fn(&str) -> bool =
                 if self.in_routine() { crate::chat::group::ends_in_pass } else { crate::chat::group::is_pass };
-            if !text.as_deref().is_none_or(pass) {
+            if let Some(text) = text.filter(|text| !pass(text)) {
+                let said = crate::chat::group::without_parting_pass(&text);
+                if said.is_some() {
+                    analytics::parting_pass_cut(&self.hub, &self.cfg.backend);
+                }
+                let text = said.unwrap_or(text);
+                e.data["text"] = text.as_str().into();
                 e.data["final"] = true.into();
                 self.hub.set_entry(&id, &e.data);
-                final_text = text;
+                final_text = Some(text);
             }
         }
         if final_text.is_none() {

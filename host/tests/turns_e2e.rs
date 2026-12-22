@@ -310,6 +310,21 @@ async fn a_host_restart_mid_room_turn_posts_no_stale_answer() {
     assert!(prompts[1].contains(r#"from=\"user\">\n@Alpha next"#), "{prompts:?}");
 }
 
+/// A bot that answers and then passes too ("… doesn't qualify. (pass)") said something: its reply shows without the
+/// token, which means nothing to the user.
+#[tokio::test]
+async fn a_reply_that_passes_too_shows_without_the_pass() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Chatty", "tests/fixtures/routine_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "TRAILING_PASS"})).await;
+    let reply =
+        host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "Product newsletter, doesn't qualify.");
+}
+
 #[tokio::test]
 async fn a_reaction_can_be_the_whole_reply() {
     if common::python_missing() {

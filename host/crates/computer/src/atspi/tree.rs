@@ -1,13 +1,12 @@
 //! How the focused field is read from the active window's accessibility tree, apart from AT-SPI itself (`bus.rs`
 //! implements [`Node`] over it), so what it refuses is tested against a fake tree.
 
+use super::focus;
 use crate::FocusedField;
 use anyhow::{Context, Result, anyhow, bail};
 use std::future::Future;
 use std::time::Duration;
 
-/// The most controls looked at to find the focused one.
-const MAX_NODES: usize = 600;
 /// Further from the window than any real page nests its controls.
 const MAX_DEPTH: usize = 60;
 
@@ -15,12 +14,15 @@ const MAX_DEPTH: usize = 60;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Password,
+    /// Any other control that takes typed text.
+    Text,
     WebPage,
     Other,
 }
 
 /// One control of the accessibility tree.
 pub(super) trait Node: Sized {
+    /// Marked as focused by its app, which may be more than one control of a window.
     async fn focused(&self) -> bool;
     /// `None` when the app doesn't say.
     async fn kind(&self) -> Option<Kind>;
@@ -30,14 +32,12 @@ pub(super) trait Node: Sized {
     async fn page_url(&self) -> Result<String>;
 }
 
-/// The focused control of `window`, `app`'s active window: whether it's a password field, and the
-/// web page it sits in. No focused control, or a page that doesn't say its address, fails.
+/// The focused text field of `window`, `app`'s active window: whether it's a password field, and the
+/// web page it sits in. No such field, or a page that doesn't say its address, fails.
 pub(super) async fn field_in<N: Node>(app: String, window: N) -> Result<FocusedField> {
-    let mut budget = MAX_NODES;
-    let control = Box::pin(find_focused(window, &mut budget)).await.context("no control has focus")?;
-    let secure = control.kind().await == Some(Kind::Password);
+    let (kind, control) = focus::field(window).await?;
     let pages = page_around(control).await?.into_iter().collect();
-    Ok(FocusedField { app, pid: None, pages, secure })
+    Ok(FocusedField { app, pid: None, pages, secure: kind == Kind::Password })
 }
 
 /// `read`, failing too when the app doesn't answer within `limit`.
@@ -63,55 +63,44 @@ async fn page_around<N: Node>(mut control: N) -> Result<Option<String>> {
     Ok(None)
 }
 
-async fn find_focused<N: Node>(el: N, budget: &mut usize) -> Option<N> {
-    if *budget == 0 {
-        return None;
-    }
-    *budget -= 1;
-    if el.focused().await {
-        return Some(el);
-    }
-    for child in el.children().await {
-        if let Some(found) = Box::pin(find_focused(child, budget)).await {
-            return Some(found);
-        }
-    }
-    None
-}
-
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use std::sync::Arc;
 
     /// A fake tree: each control's kind, focus, page address and parent, by index.
-    struct Tree(Vec<(Kind, bool, Option<&'static str>, Option<usize>)>);
+    type Tree = Vec<(Kind, bool, Option<&'static str>, Option<usize>)>;
 
     #[derive(Clone)]
-    struct Fake(Arc<Tree>, usize);
+    pub(in crate::atspi) struct Fake(Arc<Tree>, usize);
+
+    /// The first control of a fake tree, its window.
+    pub(in crate::atspi) fn fake(tree: Tree) -> Fake {
+        Fake(Arc::new(tree), 0)
+    }
 
     #[expect(clippy::unused_async_trait_impl, reason = "the fake tree answers at once; `Node` is async for AT-SPI")]
     impl Node for Fake {
         async fn focused(&self) -> bool {
-            self.0.0[self.1].1
+            self.0[self.1].1
         }
         async fn kind(&self) -> Option<Kind> {
-            Some(self.0.0[self.1].0)
+            Some(self.0[self.1].0)
         }
         async fn children(&self) -> Vec<Self> {
-            let all = &self.0.0;
+            let all = &self.0;
             (0..all.len()).filter(|&i| all[i].3 == Some(self.1)).map(|i| Fake(self.0.clone(), i)).collect()
         }
         async fn parent(&self) -> Option<Self> {
-            self.0.0[self.1].3.map(|i| Fake(self.0.clone(), i))
+            self.0[self.1].3.map(|i| Fake(self.0.clone(), i))
         }
         async fn page_url(&self) -> Result<String> {
-            self.0.0[self.1].2.map(str::to_owned).context("no Document interface")
+            self.0[self.1].2.map(str::to_owned).context("no Document interface")
         }
     }
 
-    async fn read(tree: Vec<(Kind, bool, Option<&'static str>, Option<usize>)>) -> Result<FocusedField> {
-        field_in("firefox".into(), Fake(Arc::new(Tree(tree)), 0)).await
+    async fn read(tree: Tree) -> Result<FocusedField> {
+        field_in("firefox".into(), fake(tree)).await
     }
 
     #[tokio::test]
@@ -126,14 +115,29 @@ mod tests {
         .unwrap();
         assert_eq!((field.app.as_str(), field.secure), ("firefox", true));
         assert_eq!(field.pages, ["https://github.com/login"]);
-        let outside = read(vec![(Kind::Other, false, None, None), (Kind::Other, true, None, Some(0))]).await.unwrap();
-        assert!(outside.pages.is_empty() && !outside.secure, "an app's own field sits in no page");
+        let outside =
+            read(vec![(Kind::Other, false, None, None), (Kind::Password, true, None, Some(0))]).await.unwrap();
+        assert!(outside.pages.is_empty() && outside.secure, "an app's own field sits in no page");
+    }
+
+    #[tokio::test]
+    async fn a_toolbar_marked_focused_too_doesnt_hide_the_pages_field() {
+        let field = read(vec![
+            (Kind::Other, false, None, None),
+            (Kind::Other, true, None, Some(0)),
+            (Kind::WebPage, false, Some("https://github.com/login"), Some(0)),
+            (Kind::Password, true, None, Some(2)),
+        ])
+        .await
+        .unwrap();
+        assert_eq!(field.pages, ["https://github.com/login"]);
+        assert!(field.secure);
     }
 
     #[tokio::test]
     async fn no_focused_control_refuses() {
         let error = read(vec![(Kind::Other, false, None, None), (Kind::Password, false, None, Some(0))]).await;
-        assert!(format!("{:#}", error.unwrap_err()).contains("no control has focus"));
+        assert!(format!("{:#}", error.unwrap_err()).contains("has focus"));
     }
 
     #[tokio::test]

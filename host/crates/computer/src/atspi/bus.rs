@@ -1,8 +1,12 @@
-//! The tree as AT-SPI serves it.
+//! The apps, their windows and controls as AT-SPI serves them.
 
+use super::focus::{self, App, Keyboard, Window};
+use super::page;
+use super::process::Process;
 use super::tree::{self, Kind, Node};
+use super::x11;
 use crate::FocusedField;
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use atspi::connection::AccessibilityConnection;
 use atspi::proxy::accessible::{AccessibleProxy, ObjectRefExt};
 use atspi::proxy::proxy_ext::ProxyExt;
@@ -32,45 +36,77 @@ pub async fn available() -> bool {
 
 async fn read() -> Result<FocusedField> {
     let a11y = connect().await?;
-    let conn = a11y.connection();
-    let (app, proxy) = active_window(&a11y).await?;
-    tree::field_in(app, Ax { conn, proxy }).await
+    let keyboard = x11::keyboard().await;
+    let (app, window) = active_window(&a11y, &keyboard).await?;
+    let field = tree::field_in(app, window).await?;
+    keyboard.unmoved(&x11::keyboard().await)?;
+    Ok(field)
 }
 
 pub(super) async fn connect() -> Result<AccessibilityConnection> {
     AccessibilityConnection::new().await.context("AT-SPI (accessibility) isn't running")
 }
 
-/// The active window and its app's name.
-pub(super) async fn active_window(a11y: &AccessibilityConnection) -> Result<(String, AccessibleProxy<'_>)> {
+/// The window with the keyboard and its app's name.
+pub(super) async fn active_window<'a>(
+    a11y: &'a AccessibilityConnection,
+    keyboard: &Keyboard,
+) -> Result<(String, Ax<'a>)> {
     let conn = a11y.connection();
+    let mut apps = Vec::new();
     for app in a11y.root_accessible_on_registry().await?.get_children().await? {
-        let Ok(app) = app.as_accessible_proxy(conn).await else { continue };
-        for win in app.get_children().await.unwrap_or_default() {
-            let Ok(win) = win.into_accessible_proxy(conn).await else { continue };
-            if win.get_state().await.is_ok_and(|s| s.contains(State::Active)) {
-                return Ok((app.name().await.unwrap_or_default(), win));
-            }
+        if let Ok(proxy) = app.into_accessible_proxy(conn).await {
+            apps.push(Ax { conn, proxy });
         }
     }
-    Err(anyhow!("no window is active, or its app doesn't expose accessibility"))
+    focus::window(apps, keyboard).await
 }
 
-/// A control on the accessibility bus.
-struct Ax<'a> {
+/// An app, a window or a control on the accessibility bus.
+pub(super) struct Ax<'a> {
     conn: &'a zbus::Connection,
-    proxy: AccessibleProxy<'a>,
+    pub proxy: AccessibleProxy<'a>,
+}
+
+impl Ax<'_> {
+    async fn is(&self, state: State) -> bool {
+        self.proxy.get_state().await.is_ok_and(|states| states.contains(state))
+    }
+}
+
+impl App for Ax<'_> {
+    type Node = Self;
+
+    async fn process(&self) -> Option<Process> {
+        let bus = zbus::fdo::DBusProxy::new(self.conn).await.ok()?;
+        let pid = bus.get_connection_unix_process_id(self.proxy.inner().destination().clone()).await.ok()?;
+        tokio::task::spawn_blocking(move || Process::of(pid)).await.ok()
+    }
+
+    async fn name(&self) -> String {
+        self.proxy.name().await.unwrap_or_default()
+    }
+
+    async fn windows(&self) -> Vec<Window<Self>> {
+        let mut found = Vec::new();
+        for node in self.children().await {
+            found.push(Window { title: node.name().await, active: node.is(State::Active).await, node });
+        }
+        found
+    }
 }
 
 impl Node for Ax<'_> {
     async fn focused(&self) -> bool {
-        self.proxy.get_state().await.is_ok_and(|s| s.contains(State::Focused))
+        self.is(State::Focused).await
     }
 
     async fn kind(&self) -> Option<Kind> {
         Some(match self.proxy.get_role().await.ok()? {
             Role::PasswordText => Kind::Password,
             Role::DocumentWeb => Kind::WebPage,
+            Role::Entry | Role::Terminal => Kind::Text,
+            _ if self.is(State::Editable).await => Kind::Text,
             _ => Kind::Other,
         })
     }
@@ -91,6 +127,7 @@ impl Node for Ax<'_> {
     }
 
     async fn page_url(&self) -> Result<String> {
-        Ok(self.proxy.proxies().await?.document().await?.get_attribute_value("DocURL").await?)
+        let said = self.proxy.proxies().await?.document().await?.get_attributes().await?;
+        Ok(page::address(&said).unwrap_or_default().to_owned())
     }
 }

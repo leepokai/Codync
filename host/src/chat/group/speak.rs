@@ -14,6 +14,7 @@
 //! reply to one it sent from there, and a thread's question. Nobody else is pulled in after them.
 
 use super::{Answer, Asked, Reply, TurnKind, ask_member, members};
+use crate::agent::shim;
 use crate::analytics::{self, Event};
 use crate::chat::team::{self, BotReply};
 use crate::chat::work::{self, FromGroup, Report};
@@ -287,7 +288,13 @@ pub(super) async fn run(
                 request.fail(&team::no_reply::not_started("it couldn't answer"));
             }
         }
-        Why::Reply(reply) if outcome == Outcome::Failed => team::reply_home(hub, group_id, &member.id, *reply),
+        Why::Reply(reply) if outcome == Outcome::Failed => {
+            // A turn this stopping host left running in its shim isn't over: its end, on the next host, hands the answer on.
+            let left = hub.is_stopping() && shim::left_running(&hub.store, &super::chats::id(group_id, &member.id));
+            if !left {
+                team::reply_home(hub, group_id, &member.id, *reply);
+            }
+        }
         // The turn's end answers it (`agent::bot`), however late, unless it never gets to run.
         Why::Question { asked, .. } => match answer {
             Ok(Answer::Overdue(late)) => {

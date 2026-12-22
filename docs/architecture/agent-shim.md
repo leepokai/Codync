@@ -155,7 +155,8 @@ agent runs (`row_lowered`): that turn resumes in a new start too. A plan thread 
 turn to resume: its task ends as cut off by the restart (`work::pick_up`), as any thread's whose agent stopped.
 
 - **Local conversation turns** (`agent/bot/side_turn.rs`): a local `send_message` to `bot:<id>` request or reply keeps its delivery,
-  conversation, hops, read position, start and hold in the actor row only. A host starts these side actors by id,
+  conversation, hops, read position, start, hold and the reply's words in the actor row only. A stopping host that leaves
+  a reply's turn running hands that reply to nobody else: the turn's end does. A host starts these side actors by id,
   then `team::restart` restores the requests they took and skips replies they already read. Only then can a side
   replay agent output. Its rule and floor must still give it the same hold. Otherwise the agent stops before
   the request fails or an undelivered reply goes back to the queue. No ordinary chat resume prompt goes to a side.

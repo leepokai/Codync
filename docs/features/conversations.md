@@ -306,8 +306,10 @@ its home session a conclusion: a bot's private chat, or a thread's own session.
   another turn first (its thread asks again, or reports), both go home as one conclusion, in the order they were
   submitted and at the stricter level. When no turn will take it along (its thread was stopped, the host restarted),
   it goes home by itself. It goes once: the row it waits in goes in the transaction that queues it for its home.
-  Two limits: a turn that fails or is stopped takes what it submitted with it, and an answer below Allow that a side
-  session was reading when the host stopped is not sent again, unless the next host goes on with that turn.
+  Two limits. A turn that fails or is stopped takes what it submitted with it. And an answer below Allow that a side
+  session was reading as the host went down comes home when that turn ends on the next host; a host that stops without
+  leaving it the turn (no shim) sends the answer home itself, but after a crash, or when the next host can't go on with
+  the turn left to it, the answer is not sent again.
 - **Missing submission.** Keep ordinary messages as messages. A successful report turn or finished-task
   query can still return the original task report or answer to the coordinator once, at its source level,
   without inventing a private card. So does the answer to what a bot's own chat asked another bot below Allow, which a

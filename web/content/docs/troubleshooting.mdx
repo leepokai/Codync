@@ -60,7 +60,7 @@ A bot that works in a project uses Git for its threads' copies. Without it you s
 
 ## Keys and connectors can't be saved
 
-"Secure credential storage is locked or unavailable" means the system keychain Codync keeps its encryption key in is locked or missing. Unlock Keychain on macOS; on Linux, start and unlock a Secret Service keyring (such as GNOME Keyring) in your user session. Codync never saves credentials as plain text. On a headless Linux server, see [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). If the saved credentials can't be read anymore, see [Where credentials are kept](/docs/connectors-and-skills#where-credentials-are-kept).
+"Secure credential storage is locked or unavailable" means the system keychain Codync keeps its encryption key in is locked or missing. Unlock Keychain on macOS; on Linux, start and unlock a Secret Service keyring (such as GNOME Keyring) in your user session. An agent that uses keys saved in Codync can't list its models until then either: the list says "Couldn't load models: …" with the same message. Refresh it once the keychain is unlocked. Codync never saves credentials as plain text. On a headless Linux server, see [Limits on a headless server](/docs/linux-servers#limits-on-a-headless-server). If the saved credentials can't be read anymore, see [Where credentials are kept](/docs/connectors-and-skills#where-credentials-are-kept).
 
 ## The host stops with "TLS setup failed"
 

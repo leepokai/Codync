@@ -64,3 +64,35 @@ test('a bare web address in a reply is a link that opens beside the chat', async
     await browser.close()
   }
 })
+
+// A group's panel has no Browser: Open in Codync on a member's reply there opens the member's own chat, with the page
+// in a Browser tab beside it.
+test('a bare web address in a group opens beside the chat of the member that wrote it', async () => {
+  const { browser, page } = await attach()
+  const restore = await keepPrefs(page, ['panelLayout'])
+  const stamp = Date.now()
+  const name = `Bare member ${stamp}`
+  const ids: string[] = []
+  try {
+    const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/file_link_agent.py')
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(agent), connectors: [], skills: [], notify: false,
+    })
+    ids.push(bot.id)
+    const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: `Bare room ${stamp}`, kind: 'group', members: [bot.id] })
+    ids.push(group.id)
+    await page.locator('.roster-row', { hasText: `Bare room ${stamp}` }).click()
+    await api(page, 'send', { botId: group.id, text: 'write the report' })
+    const address = 'https://codync.dev/robots.txt?via=bare'
+    const link = page.locator('.md-text', { hasText: 'Or straight to' }).last().locator('.md-link')
+    await expect(link).toHaveText(address)
+    await link.click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Open in Codync' }).click()
+    await expect(page.locator('.title-pill')).toContainText(name)
+    await expect(page.locator('.browser-address')).toHaveValue(address)
+  } finally {
+    await restore()
+    for (const botId of ids.reverse()) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})

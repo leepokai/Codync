@@ -113,10 +113,11 @@ async fn the_users_threshold_decides_when_the_host_compacts() {
     assert!(host.refused("updateBot", json!({"id": auto, "compaction": 123_456})).await.contains("multiple of"));
 }
 
-/// Waits until the bot offers Summarize long chats, which an ACP agent gets once it reported its window.
+/// Waits until the bot offers sizes to summarize at, which it does once its agent reported its window (an ACP agent gets
+/// *Summarize long chats* itself only then).
 async fn offered(host: &Host, bot: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while common::bot(&host.snapshot().await, bot)["compaction"].is_null() {
+    while common::bot(&host.snapshot().await, bot)["compactionTokens"].is_null() {
         assert!(Instant::now() < deadline, "the setting never showed");
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -461,7 +462,11 @@ fn away(home: &Path, bot: &str, minutes: u64) {
 async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
     // The host looks every second whether an idle chat is due.
     let mut host = Host::start_with(&[("CODYNC_IDLE_STOP_SECS", OsStr::new("1"))]).await;
-    let bot = host.fixture_bot("Idle", "instructions_agent.py", "claude").await;
+    // A Claude Code bot, whose compact command is known while its agent isn't running.
+    let command = common::fixture_command("instructions_agent.py", "claude");
+    let claude = json!({"name": "Idle", "backend": "claude", "command": command, "connectors": [], "notify": false});
+    let created = host.call("createBot", claude).await;
+    let bot = created["bot"]["id"].as_str().expect("the new bot").to_owned();
     host.reply(&bot, "USAGE 10000 SIZE 1000000").await;
     offered(&host, &bot).await;
     host.call("updateBot", json!({"id": bot, "idleCompactionAfter": 120, "idleCompactionSize": 80_000})).await;

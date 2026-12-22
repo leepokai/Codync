@@ -404,7 +404,8 @@ always breaks the run.
 A card's `delivery` indicates routing (`home` or `history`), never a read receipt. Older cards lack this field.
 
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
-  after it starts the next one.
+  after it starts the next one. Only the terminal lists a thread's steps as rows (`tui/app/thread_items.rs`), so there a
+  step between a question and its answer makes them two capsules.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
   name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron. A thread that
   isn't a side itself (its task came from the conversation) shows its own bot's mark for what it asked there.
@@ -412,14 +413,15 @@ A card's `delivery` indicates routing (`home` or `history`), never a read receip
   thread's `send_message` to `coordinator`), **From** / **Messaged**.
 - **How it stands**, the first that holds: **Waiting for you** with the amber orb (a card waits in the conversation),
   working (the thinking orb, no word; the terminal writes **Working**),
-  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
-  stands as its task does: a message that failed on the way doesn't make it failed.
+  **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question to its bot's chat, while the
+  answer isn't in the same capsule). Work that was handed out stands as its task does: a message that failed on the way
+  doesn't make it failed.
 - **Level, always drawn** (decided): a symbol and a word in `secondary`: Allow `lock.open`, Auto
   `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
 - **Conclusion**: what the conversation settled on, under the capsule in `secondary`; below Allow, a line under it says
   whose words they are and their level ("From Lead on laptop, at Ask").
-- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ in the terminal.
-  Conversations stay out of the bot lists.
+- **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, `↵` or a click in the
+  terminal (on a thread's page only `↵`, on the capsule `tab` picked). Conversations stay out of the bot lists.
 - **In the conversation**: a larger capsule in the header (both sides, the name, the level), and under the message box
   "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
@@ -433,6 +435,20 @@ message. `text` stays what the thread's agent reads. A conclusion is a notice wi
 from, text, level}`, `conversation` null when none took the report. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
+
+### Known limits
+
+- **Two capsules name no message to open at**, so they open the conversation without going to one: work the chat handed
+  out (**Handed out**, `dispatch::show_handed_out`) and a question to the bot's own chat (**Asked**, and **Asked by** in
+  the chat, `ask_chat::add_rows`). The answer's row names the question, so a capsule that holds both opens there. The
+  terminal goes to a message only when it is already loaded (`open_exchange`); the others load older pages to find it.
+- **Deleting the bot that asked, while the other bot still works on it, leaves the capsule in the other bot's chat
+  working for good.** Their conversation goes with it, and a request's state reaches its capsules through the request's
+  message, which is gone by the time the request is cancelled (`Hub::delete_bot`). Deleting the bot that was asked ends
+  its requests first (`conversation::forget_bot`), so that capsule reads **Failed**.
+- **A finished thread's report is headed "A deleted bot"** in its conversation, on every client. The host names the
+  thread that wrote a message by the task it works on (`thread_reply::sign`), and a report is recorded once that task is
+  over, so it comes without `data.fromThread`.
 
 ## Analytics
 

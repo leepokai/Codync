@@ -28,6 +28,9 @@ struct CompactionPicker: View {
         DropdownMenu { items } label: {
             PanelChipLabel(icon: "arrow.down.right.and.arrow.up.left", value: Self.shown(chosen.value(own: own)))
         }
+        // It opens upward, where the system puts the first row last: the name would be under its choices, the idle time
+        // and size above the switch they follow, and the recommended one below the edge of a long list.
+        .menuOrder(.fixed)
         .accessibilityLabel(L10n.tr("Summarize long chats"))
         .accessibilityValue(label)
         .accessibilityHint(hint)

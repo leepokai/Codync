@@ -102,6 +102,7 @@ onFlowComplete:
 # agent runs as Claude Code, whose cache lasts an hour: a later time says what it costs before it is picked, and after.
 - assertVisible: ".*Recommended · 55 minutes.*"
 - assertVisible: ".*Recommended · 100K.*"
+- runFlow: subflows/menu-end.yaml
 - takeScreenshot: compaction-switches
 - tapOn: "Idle time.*"
 - assertVisible: ".*The cache is kept for 1 hour\\..*"
@@ -116,6 +117,7 @@ onFlowComplete:
 - tapOn: "Summarize long chats.*"
 - assertVisible: ".*2 hours · The cache is gone by then.*"
 - tapOn: "Idle time.*"
+- runFlow: subflows/menu-end.yaml
 - tapOn: "Custom time…"
 - assertVisible: "Custom time"
 # Held to the least the host takes.
@@ -129,6 +131,7 @@ onFlowComplete:
       FIELD: idleCompactionAfter
       STORED: "5"
 - tapOn: "Summarize long chats.*"
+- runFlow: subflows/menu-end.yaml
 - tapOn: "Chat size.*"
 - tapOn: "200K"
 - runScript:
@@ -137,6 +140,7 @@ onFlowComplete:
       FIELD: idleCompactionSize
       STORED: "200000"
 - tapOn: "Summarize long chats.*"
+- runFlow: subflows/menu-end.yaml
 - tapOn: "Chat size.*"
 - tapOn: "Recommended.*"
 - runScript:

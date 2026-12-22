@@ -9,6 +9,7 @@ use crate::analytics::{self, Event};
 use crate::chat::decision::{self, Asker, Expiry, Via};
 use crate::chat::replies;
 use crate::chat::work::external::StartedBy;
+use crate::chat::work::{self, SettleWhy};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{Entry, EntryKind, Lane};
@@ -186,10 +187,12 @@ impl Actor {
     }
 
     /// A rewind of its bot's chat took back this thread's cards `ids` there: the open one, or an agent's question
-    /// waiting on one, no longer waits, and a thread resting between turns reads as at work again (#847).
-    pub(super) fn cards_taken_back(&mut self, ids: &[String]) {
+    /// waiting on one, no longer waits (#847). A thread resting between turns on the question it asked hears that no
+    /// answer comes and goes on without one: nothing else would move it.
+    pub(super) async fn cards_taken_back(&mut self, ids: &[String]) {
         let gone = |id: &str| ids.iter().any(|taken| taken == id);
-        if self.open_card.as_ref().is_some_and(|card| gone(&card.id)) {
+        let asked_in_vain = self.open_card.as_ref().is_some_and(|card| gone(&card.id));
+        if asked_in_vain {
             self.take_open_card();
             Expiry::TakenBack.capture(&self.hub);
         }
@@ -201,6 +204,9 @@ impl Actor {
             }
         }
         self.continue_after_decision();
+        if asked_in_vain && self.turn.is_none() && !self.held() && !self.awaits_background().await {
+            work::settle(&self.hub, &self.cfg, SettleWhy::QuestionTakenBack);
+        }
     }
 
     /// What the chat needs between turns once its turn ended (`goes_on`: why its task goes on): what that waits on,

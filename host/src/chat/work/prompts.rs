@@ -71,18 +71,25 @@ pub(super) fn task_prompt(task: &Task, first: bool) -> String {
 /// the chat sees only the message that ends this turn, so it says everything again. As the thread shows it, then as
 /// its agent hears it (a `<codync_note>`).
 pub(super) fn settle(why: super::SettleWhy) -> (String, String) {
-    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText};
+    use super::SettleWhy::{BackgroundEnded, BackgroundStopped, DetachedEnded, Invalid, NoText, QuestionTakenBack};
     let what = match why {
         NoText => "Your turn ended without a report",
         BackgroundEnded => "The work you ran in the background has ended",
         BackgroundStopped => "The work you ran in the background was stopped before it finished",
         DetachedEnded => "What you left running has ended",
+        QuestionTakenBack => "The user took the chat back past the question you asked, so no answer is coming",
         Invalid => "Nothing of yours runs any more",
     };
+    let due = if why == QuestionTakenBack {
+        "Go on without an answer: choose what fits the task best, finish it and end with the report, saying what you \
+         chose."
+    } else {
+        "End with it now."
+    };
     let said = format!(
-        "{what}, and your task hasn't ended, so the chat is waiting for your report. End with it now. The chat sees \
-         only this message: write what you did and found in full, even what you said earlier, and don't refer to \
-         earlier messages. If the work isn't done, say what is left and why you stopped."
+        "{what}, and your task hasn't ended, so the chat is waiting for your report. {due} The chat sees only this \
+         message: write what you did and found in full, even what you said earlier, and don't refer to earlier \
+         messages. If the work isn't done, say what is left and why you stopped."
     );
     let told = note(NoteKind::ReportDue, &said);
     (said, told)

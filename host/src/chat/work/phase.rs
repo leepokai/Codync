@@ -71,6 +71,8 @@ pub enum SettleWhy {
     BackgroundStopped,
     /// What it ran detached ended.
     DetachedEnded,
+    /// A rewind of its bot's chat took back the question it rested on, so no answer comes (#847).
+    QuestionTakenBack,
     /// Its agent came to its idle stop with no other phase: a bug, settled rather than left working.
     Invalid,
 }

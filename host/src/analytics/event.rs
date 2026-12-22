@@ -482,7 +482,7 @@ pub enum Event {
     OwnTurnUnshown,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
-    /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
+    /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
     ThreadSettled,
     /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
     /// `sweep`, `watchdog`).

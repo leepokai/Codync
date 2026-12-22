@@ -106,6 +106,35 @@ async fn a_rewind_that_takes_a_threads_approval_card_refuses_its_call_and_the_th
     .await;
 }
 
+/// A thread's question goes with a rewind of its bot's chat, and no answer to it comes any more: the thread that rested
+/// on it hears so and goes on without one, instead of reading as at work with nothing to move it (#847).
+#[tokio::test]
+async fn a_rewind_that_takes_a_threads_question_has_the_thread_go_on_without_an_answer() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    host.reply(&bot, "ADD Pick a branch|ASK").await;
+    let waits = async || {
+        let work = common::bot(&host.snapshot().await, &bot)["work"].clone();
+        let task = work.as_array()?.iter().find(|task| task["status"] == "needsYou")?;
+        task["thread"].as_str().map(str::to_owned)
+    };
+    common::eventually("the thread asks", Duration::from_secs(30), async || waits().await.is_some()).await;
+    let thread = waits().await.expect("its question waits until the user answers");
+    common::eventually("its turn ends on the question", Duration::from_secs(30), async || {
+        chat(&host, &thread).await.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
+    })
+    .await;
+    let added = message(&host, &bot, "ADD Pick a branch").await;
+    host.call("rewind", json!({"botId": bot, "entryId": added})).await;
+    common::eventually("the thread reports without an answer", Duration::from_secs(30), async || {
+        texts(&chat(&host, &bot).await).iter().any(|t| t == "Relayed: Report without an answer")
+    })
+    .await;
+}
+
 /// A thread's sign-in card goes with a rewind of its bot's chat: the message it held goes out again, so its agent, still
 /// signed out, asks on a card the user can answer, and the thread goes on once they have signed in (#847).
 #[tokio::test]

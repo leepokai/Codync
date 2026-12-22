@@ -779,7 +779,7 @@ test("a thread's choice card and the file it shares say they come from the bot's
   }
 })
 
-test("a rewind that takes a thread's waiting card out of the chat leaves no Needs you behind", async () => {
+test("a rewind that takes a thread's waiting card out of the chat leaves no Needs you behind, and the thread goes on", async () => {
   const { browser, page } = await attach()
   const name = `Work rewind e2e ${Date.now()}`
   let botId: string | undefined
@@ -796,12 +796,13 @@ test("a rewind that takes a thread's waiting card out of the chat leaves no Need
     const asking = row(details, 'Threads', 'Ask then rest')
     await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
 
-    // Rewound to the message that added the task: the card goes, and with it what needed the user (#847).
+    // Rewound to the message that added the task: the card goes, and with it what needed the user (#847). The thread,
+    // which rested on the answer, hears that none comes, goes on without one and reports.
     await rewindToAdd(page, botId, 'Ask then rest')
     await expect(card).toHaveCount(0)
-    await expect(asking).toHaveAttribute('data-work-status', 'working')
-    await expect(capsule(page)).not.toContainText(/Needs you|Which\?/)
-    await expect(bot).toContainText('1 working')
+    await expect(page.locator('.transcript')).toContainText('Relayed: Report without an answer')
+    await expect(asking).toHaveAttribute('data-work-status', 'done')
+    await expect(capsule(page)).toHaveCount(0)
     await expect(bot.locator('[data-dot]')).toHaveCount(0)
   } finally {
     await cleanUp(page, botId)

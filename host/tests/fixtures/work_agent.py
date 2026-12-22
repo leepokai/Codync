@@ -575,6 +575,8 @@ def settled(text, session):
         return "Report after the stop"
     if "Nothing of yours runs" in text:
         return "Report at the idle stop"
+    if "no answer is coming" in text:
+        return "Report without an answer"
     if "has ended" in text and "The work you ran in the background" in text:
         return "Report after the work ended"
     if left.get("mute"):

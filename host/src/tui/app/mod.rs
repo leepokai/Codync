@@ -270,6 +270,8 @@ pub struct App {
     pub threads_limit: u8,
     /// `hello.renameThreads`: the user may rename a thread (`renameWork`).
     pub rename_threads: bool,
+    /// `hello.routineRunsTalk`: a routine's run takes messages, and can be renamed, like any thread.
+    pub routine_runs_talk: bool,
     /// `hello.planThreads`: `/plan` opens a plan thread, and `readPlan` reads its plan.
     pub plan_threads: bool,
     /// `hello.threadOptions`: a thread's permissions, Fast mode and compaction change (`setThreadOptions`), and
@@ -376,6 +378,7 @@ impl App {
             unlimited_threads: false,
             threads_limit: 6,
             rename_threads: false,
+            routine_runs_talk: false,
             plan_threads: false,
             thread_options: false,
             keeps_work: false,

@@ -1035,5 +1035,26 @@
       ],
       "checked": "2026-12-22"
     }
+  ],
+  "measured": [
+    {
+      "cache": "claude-1h",
+      "from": "2026-11-28",
+      "to": "2026-12-22",
+      "source": "The session logs Claude Code keeps, of one person on one computer (109,424 requests). No provider's figures.",
+      "coldReturns": 109,
+      "tokensRewritten": 180000,
+      "compacted": [
+        { "tokens": 50000, "usdPerWeek": 29.65, "times": 185, "unused": 61 },
+        { "tokens": 75000, "usdPerWeek": 33.44, "times": 121, "unused": 26 },
+        { "tokens": 100000, "usdPerWeek": 35.26, "times": 61, "unused": 11 },
+        { "tokens": 125000, "usdPerWeek": 33.03, "times": 41, "unused": 10 },
+        { "tokens": 150000, "usdPerWeek": 30.59, "times": 31, "unused": 6 },
+        { "tokens": 200000, "usdPerWeek": 23, "times": 19, "unused": 4 },
+        { "tokens": 300000, "usdPerWeek": 10.64, "times": 8, "unused": 1 },
+        { "tokens": 400000, "usdPerWeek": -0.07, "times": 1, "unused": 1 }
+      ],
+      "note": "They came back to a bot's own chat after more than an hour `coldReturns` times, and each time about `tokensRewritten` tokens were written to a new cache. `compacted`: what compacting such chats from that size on, five minutes before the cache expired, would have saved at Claude Opus 5.6's API prices of 2026-12-22 (no one's bill), with a summary of 8,000 tokens; how many times it would have run, and how many of them for a chat nobody came back to."
+    }
   ]
 }

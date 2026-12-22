@@ -184,6 +184,7 @@ mod tests {
         caches: Vec<Entry>,
         routes: Vec<EntryRoute>,
         agents: Vec<EntryAgent>,
+        measured: Vec<Measured>,
     }
 
     /// A fact not found is written as null, never left out: `deserialize_with` makes a field that isn't there an error.
@@ -287,6 +288,31 @@ mod tests {
         access: Reached,
     }
 
+    /// What someone's own use of one cache showed, from one day to another. No provider says it, so no rule reads it:
+    /// it is there to hold what the rules recommend against.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Measured {
+        cache: String,
+        from: String,
+        to: String,
+        source: String,
+        cold_returns: u32,
+        tokens_rewritten: u64,
+        compacted: Vec<Compacted>,
+        note: String,
+    }
+
+    /// What compacting the idle chats of at least `tokens` would have come to.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct Compacted {
+        tokens: u64,
+        usd_per_week: f64,
+        times: u32,
+        unused: u32,
+    }
+
     fn file() -> File {
         serde_json::from_str(SCANNED).expect("prompt_caches.json has only the fields it may")
     }
@@ -360,6 +386,20 @@ mod tests {
                 // Read by tools/prompt-caches.mjs, not by the rules.
                 let _ = price.documented_write;
             }
+        }
+    }
+
+    #[test]
+    fn the_recommended_size_is_the_one_that_saved_most_where_it_was_measured() {
+        for m in file().measured {
+            let id = m.cache.as_str();
+            let cache = SCAN.caches.iter().find(|c| c.id == m.cache).unwrap_or_else(|| panic!("no cache {id}"));
+            assert!(date(&m.from).is_some() && date(&m.from) < date(&m.to), "{id}: from {} to {}", m.from, m.to);
+            assert!(!m.source.trim().is_empty() && !m.note.trim().is_empty(), "{id}: whose use, and what was counted");
+            assert!(m.cold_returns > 0 && m.tokens_rewritten > 0, "{id}: nothing to save");
+            assert!(m.compacted.iter().all(|c| c.unused <= c.times), "{id}");
+            let best = m.compacted.iter().max_by(|a, b| a.usd_per_week.total_cmp(&b.usd_per_week));
+            assert_eq!(best.map(|c| c.tokens), Some(cache.pays_from()), "{id}: look at both again");
         }
     }
 

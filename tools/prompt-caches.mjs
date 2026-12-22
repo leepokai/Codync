@@ -95,7 +95,8 @@ export function layout(value, indent = '') {
   return `${open}\n${parts.map((part) => inner + part).join(',\n')}\n${indent}${close}`
 }
 
-function report(results) {
+/** What `results` say, and of `measured` whose use it was: no page says it, so only measuring again could tell. */
+function report(results, measured) {
   const list = (title, lines) => (lines.length ? [`\n${title}`, ...lines.map((line) => `  ${line}`)] : [])
   const each = (key, line) => results.flatMap((r) => r[key].map((source) => line(r.entry.id, source)))
   const only = (test, line) => results.filter(test).map((r) => line(r.entry, r))
@@ -107,6 +108,7 @@ function report(results) {
     ...list('New prices (read / write / output):', only((r) => r.repriced, (c, r) => `${c.id}: ${price(c.price)} -> ${price(r.price)}`)),
     ...list('Not on models.dev any more (pick another model of the maker):', only((r) => r.unpriced, (c) => `${c.id}: ${c.price.model}`)),
     ...list('Read these for a time they may state by now:', only((r) => !settled(r.entry), (c) => `${c.id} (${c.checked}): ${c.sources.map((s) => s.url).join(' ')}`)),
+    ...list('Measured, not on any page (measure again once its agent or its prices change):', measured.map((m) => `${m.cache} (${m.from} to ${m.to})`)),
   ].join('\n')
 }
 
@@ -127,7 +129,7 @@ async function main(write) {
   }
   const [models, ...pages] = await Promise.all([read(PRICES).then(JSON.parse), ...urls.map(texts)])
   const results = review(entries, { pages: new Map(pages), models })
-  console.log(report(results))
+  console.log(report(results, file.measured))
   if (write) {
     const now = updated(results, new Date().toISOString().slice(0, 10))
     const count = file.caches.length

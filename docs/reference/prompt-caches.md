@@ -22,8 +22,8 @@ The first of these that says something wins:
 | This file | By the agent, how it signs in, and its model |
 | Nothing | The recommended time is unknown: the chat isn't compacted for its size until its turns tell |
 
-For the size, the user's *Summarize long chats* size stands between their own idle size and the recommended one, where
-it is larger than that.
+*Summarize long chats* is not among them: its size is for a chat in use, which is cheap to carry on with at any length
+while its cache lasts.
 
 ### The recommended time
 
@@ -47,6 +47,21 @@ about 30K, Claude Code with about 70K). Below 100K a chat is quick and cheap to 
 that is the least. For example, GPT-5.5 reads at 0.1×, writes at 1× and answers at 6× its input price:
 `110K × 0.1 + 48K + 50K = 109K`, just under the 110K of writing it again, so its size is 110K.
 
+### Held against real use
+
+The formula assumes the user comes back. Whether that holds shows only in use, so `measured` keeps what one person's
+Claude Code logs on one computer said from 2026-11-28 to 2026-12-22. It is one person's use, priced at the API's list
+prices, and no provider's figure: it backs the numbers above and no rule reads it.
+
+- They came back to a bot's own chat after more than an hour 109 times, and each time about 180K tokens were written
+  again.
+- Compacting those chats from 100K on would have saved about $35 a week, more than from any other size: about $33 from
+  75K, as more of the summaries are for chats nobody comes back to, and $23 from 200K. From 400K, a size people set
+  for *Summarize long chats*, it would have saved nothing.
+- For threads it wouldn't pay. Most of their idle time was a wait for their own work in the background, when the agent
+  can't be restarted. The rest would have saved about $6.50 a week for some 300 summaries, nine in ten of them for a
+  thread nobody opened again. So only a bot's own chat is compacted while idle.
+
 ## The file
 
 `caches`: one entry per cache that differs in time or price, so the same model has one for each way to reach it that
@@ -68,14 +83,18 @@ matters (Claude on a plan and Claude with a key are two).
 text). The first that fits wins. An agent and model have a route only where the agent's own docs or source make it
 certain; the others stay unknown, and Codync learns their time from their turns.
 
+`measured`: what people's own use of a cache showed ([above](#held-against-real-use)), with whose use it was
+(`source`) and from which day to which. `compacted` says for each size what compacting from there on would have saved
+a week, how many summaries it takes, and how many of those for a chat nobody came back to.
+
 `agents`: what each agent with a route asks for by itself (`asks`: a longer time, no cache), which is why its routes
 lead where they do. `signIns` is there where the sign-in decides the cache: the environment variables that have the
 agent sign in other than on its provider's own plan, in the order it goes by, each with the `access` it leads to.
 Codync looks only at whether one is set, never at a key. An agent that gets the same cache either way (Codex) has none.
 
 The tests in `prompt_caches.rs` hold the file to this: every field spelled right, every entry with a source and a
-date, `null` where nothing is stated, a time and a size worked out for every cache, no route that hides another, and
-none for a sign-in no variable leads to.
+date, `null` where nothing is stated, a time and a size worked out for every cache, no route that hides another, none
+for a sign-in no variable leads to, and a recommended size that is the one that saved most where that was measured.
 
 ## Checking the facts again
 
@@ -88,7 +107,8 @@ cache at least five minutes after each read.
    - a page that can't be read: open it in a browser;
    - new prices: step 3 saves them;
    - a model that left models.dev: name another of the same maker;
-   - entries whose pages stated no time, and the measured one: read them, as only that shows whether they do by now.
+   - entries whose pages stated no time, and the measured one: read them, as only that shows whether they do by now;
+   - what was measured in use, with its days: measure it again once Claude Code or its prices change.
 2. Correct `prompt_caches.json` by hand: the value, the quote and `checked`. For a new agent, provider or way to sign
    in, add a cache and its route, and the agent or its variable under `agents`.
 3. `node tools/prompt-caches.mjs --write` saves the new prices, dates every entry that still holds and lays the file

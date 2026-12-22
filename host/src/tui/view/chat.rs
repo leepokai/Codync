@@ -37,7 +37,6 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
         x = put(buf, x, r.y, 2, "‹", t.bold) + 1;
     }
     put_line(buf, x, r.y, 2, &avatar(app, &b));
-    x = put(buf, x + 3, r.y, r.width / 3, &b.name, t.bold) + 2;
     let (status, ss) = match b.mark() {
         Mark::Need => ("◆ needs you".to_owned(), t.amber),
         Mark::Work => (format!("{} working {}", spin(app), elapsed(b.started_at)), t.secondary),
@@ -46,11 +45,16 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     };
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
+    // A conversation is named by its two sides already: only what it is held to follows, so they get the rest.
+    let held =
+        b.level.as_deref().and_then(held_word).filter(|_| b.conversation).map(|level| format!(" {} ", tr(level)));
+    let held_width = held.as_deref().map_or(0, |level| u(w(level)) + 2);
+    let name_room = if b.conversation { sx.saturating_sub(x + 5 + held_width) } else { r.width / 3 };
+    x = put(buf, x + 3, r.y, name_room, &truncate(&b.name, usize::from(name_room)), t.bold) + 2;
     let room = sx.saturating_sub(x + 2);
-    // A conversation is named by its two sides already: what it is held to follows.
     if b.conversation {
-        if let Some(level) = b.level.as_deref().and_then(held_word) {
-            put(buf, x, r.y, room, &format!(" {} ", tr(level)), t.chip());
+        if let Some(level) = held {
+            put(buf, x, r.y, held_width, &level, t.chip());
         }
     } else if b.group {
         let names: Vec<String> = b.members.iter().map(|m| app.author_name(Some(m))).collect();
@@ -503,6 +507,28 @@ mod tests {
             "turn": 1, "data": {"text": "No agent could answer", "resend": {"at": 1, "state": "pending"}}}})));
         let waits = bot(&mut app, json!({}));
         assert_eq!(chip(&app, &waits, false, true), "i to type · s cancels the resend");
+    }
+
+    #[tokio::test]
+    async fn a_conversations_title_has_both_names_whole_and_what_it_is_held_to() {
+        use crate::tui::app::{Msg, test_app};
+        use serde_json::json;
+        let title = |width: u16, level: &str| {
+            let mut app = test_app();
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "Release manager ⇄ Reviewer",
+                "kind": "group", "members": [], "conversation": {"level": level}}})));
+            app.selected = Some("c".into());
+            let area = Rect::new(0, 0, width, 12);
+            let mut buf = Buffer::empty(area);
+            chat(&mut buf, area, &mut app, false);
+            (0..width).map(|x| buf[(x, 0)].symbol()).collect::<String>().trim_end().to_owned()
+        };
+        let whole = title(50, "allow");
+        assert!(whole.ends_with("Release manager ⇄ Reviewer"), "Allow isn't written out: {whole}");
+        let held = title(50, "ask");
+        assert!(held.contains("Release manager ⇄ Reviewer ") && held.ends_with(" Ask"), "{held}");
+        let cut = title(30, "ask");
+        assert!(cut.contains("Release") && cut.contains('…') && cut.ends_with(" Ask"), "the names give way: {cut}");
     }
 
     #[test]

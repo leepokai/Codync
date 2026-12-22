@@ -260,15 +260,13 @@ impl Said {
 
     /// This, still waiting, and what the side's `next` turn ended with: they go home together, held as the stricter.
     fn and(self, next: Self) -> Self {
-        let Some((earlier, submitted)) = self.text else { return next };
+        let Some((earlier, submitted)) = &self.text else { return next };
         let (through, report) = (self.through.max(next.through), self.report || next.report);
-        let Some((text, submits)) = next.text else {
-            return Self { text: Some((earlier, submitted)), through, report, ..self };
-        };
+        let Some((text, submits)) = &next.text else { return Self { through, report, ..self } };
         Self {
+            text: Some((format!("{earlier}\n\n{text}"), *submitted || *submits)),
             topic: next.topic.or(self.topic),
             through,
-            text: Some((format!("{earlier}\n\n{text}"), submitted || submits)),
             submissions: self.submissions + next.submissions,
             held: self.held.min(next.held),
             hops: self.hops.max(next.hops),
@@ -312,10 +310,8 @@ pub fn look_again(hub: &Hub) {
     }
     let mut read = BTreeMap::new();
     for key in hub.store.kv_prefix(WAITING) {
-        let Some((group, side)) = key.strip_prefix(WAITING).and_then(|side| Some((chats::group_id(side)?, side)))
-        else {
-            continue;
-        };
+        let Some(side) = key.strip_prefix(WAITING) else { continue };
+        let Some(group) = chats::group_id(side) else { continue };
         let talk = conversation::get(&hub.store, group)
             .filter(|talk| talk.members.iter().any(|member| chats::id(group, member) == side));
         let (Some(talk), Some(said)) = (talk, kept_said(hub, side)) else {
@@ -356,24 +352,19 @@ fn hand_over(
     newest: i64,
     delivery: Delivery,
 ) {
-    let homes: Vec<&String> = members
-        .iter()
-        .filter(|member| {
-            kept_said(hub, &chats::id(&talk.id, member))
-                .is_some_and(|said| conclude(hub, talk, member, &said, newest, delivery))
-        })
-        .collect();
+    let homes: Vec<&String> = members.iter().filter(|member| conclude(hub, talk, member, newest, delivery)).collect();
     drop(guard);
     for bot in homes {
         home(hub, bot);
     }
 }
 
-/// Settled conversation `talk`'s conclusion for `bot`, whose side there `said` that. Whether its home has it to read.
+/// Settled conversation `talk`'s conclusion for `bot`: what its side there has waiting. Whether its home has it to read.
 /// Words that couldn't be saved go on waiting.
-fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, said: &Said, newest: i64, delivery: Delivery) -> bool {
+fn conclude(hub: &Hub, talk: &BotConfig, bot: &str, newest: i64, delivery: Delivery) -> bool {
     let group = talk.id.as_str();
     let side = chats::id(group, bot);
+    let Some(said) = kept_said(hub, &side) else { return false };
     let Some((text, written)) = &said.text else {
         match hub.store.save_conclusion(&settled_key(&side), newest, &boundary_key(group), &[], &[], &[]) {
             Ok(Some(_)) if !said.report => lost(hub, talk, Lost::NothingSaid),
@@ -1029,6 +1020,11 @@ mod tests {
         assert!(both.prompt.contains("waiting for b\n\nb may stop"), "{}", both.prompt);
     }
 
+    /// A turn that submitted `explicit` and left nothing open.
+    fn submits(explicit: Option<&str>) -> Ended<'_> {
+        Ended { said: None, explicit, topic: None, hops: 0, report: false, card_open: false, waiting: &[] }
+    }
+
     /// A card or a queued request brings a side another turn before its conversation settles: what each turn submitted
     /// comes home with the last, once, held as the strictest of them and counted as many as it is.
     #[tokio::test]
@@ -1043,8 +1039,7 @@ mod tests {
         let side = chats::id(&talk.id, "a");
         let ends = |explicit, card_open, waiting: &[&str]| {
             hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "hi"}));
-            let ended = Ended { said: None, explicit, topic: None, hops: 0, report: false, card_open, waiting };
-            turn_ended(&hub, "a", &talk.id, &ended);
+            turn_ended(&hub, "a", &talk.id, &Ended { card_open, waiting, ..submits(explicit) });
         };
         ends(Some("the first"), true, &[]);
         hub.ceilings.set(&side, Access::Ask);
@@ -1084,16 +1079,7 @@ mod tests {
         };
         task("working", serde_json::Value::Null);
         hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": "which branch?"}));
-        let answered = Ended {
-            said: None,
-            explicit: Some("told it to use dev"),
-            topic: None,
-            hops: 0,
-            report: false,
-            card_open: false,
-            waiting: &[],
-        };
-        turn_ended(&hub, "a", &talk.id, &answered);
+        turn_ended(&hub, "a", &talk.id, &submits(Some("told it to use dev")));
         restore(&hub);
         assert!(take(&hub, "a").is_none(), "its report takes it along");
         let report = work::Report {
@@ -1128,16 +1114,7 @@ mod tests {
         let says =
             |text| hub.add_entry(&Lane::main(&talk.id), EntryKind::User, 1, &json!({"text": text})).expect("saved");
         let read_to = says("hi").seq;
-        let ended = Ended {
-            said: None,
-            explicit: Some("private"),
-            topic: None,
-            hops: 0,
-            report: false,
-            card_open: false,
-            waiting: &["request"],
-        };
-        turn_ended(&hub, "a", &talk.id, &ended);
+        turn_ended(&hub, "a", &talk.id, &Ended { waiting: &["request"], ..submits(Some("private")) });
         let unread = says("and this?").seq;
         restore(&hub);
         restore(&hub);
@@ -1164,7 +1141,7 @@ mod tests {
             Ended { said: None, explicit: None, topic: None, hops: 0, report: false, card_open: false, waiting: &[] };
         let pending = Said::new(&hub, &side, group, Some(("only Bo".into(), true)), &end);
         turn_ended(&hub, "a", group, &end);
-        hub.store.kv_set_json(&format!("{WAITING}{side}"), &pending).unwrap();
+        hub.store.kv_set_json(&waiting_key(&side), &pending).unwrap();
         restore(&hub);
         restore(&hub);
         assert!(take(&hub, "a").is_none());

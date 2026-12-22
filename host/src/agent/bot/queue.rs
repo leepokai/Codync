@@ -858,16 +858,10 @@ impl Actor {
             crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
             let said = result.as_ref().ok().and_then(Option::as_deref);
             let group = &turn.lane.chat;
+            let delivers = turn.asked.delivers.as_deref();
             // Its home waits for these words: a task's report, or the answer to what its chat asked.
-            let report = match turn.asked.kind {
-                TurnKind::Report => true,
-                TurnKind::Reply => turn
-                    .asked
-                    .delivers
-                    .as_deref()
-                    .is_some_and(|entry| crate::chat::team::conversation::asked_by_chat(&self.hub, entry)),
-                _ => false,
-            };
+            let report = turn.asked.kind == TurnKind::Report
+                || delivers.is_some_and(|entry| crate::chat::team::conversation::asked_by_chat(&self.hub, entry));
             let draft = result
                 .is_ok()
                 .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))

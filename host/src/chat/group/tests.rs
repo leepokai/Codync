@@ -863,11 +863,11 @@ async fn a_follow_up_set_in_the_group_comes_back_there() {
 }
 
 #[tokio::test]
-async fn message_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
+async fn a_message_to_a_bot_is_refused_in_a_group_chat_with_the_way_to_ask() {
     let room = Room::new();
     let chat = room.thread("a");
     chats::sync(&room.hub, &room.group, &room.hub.store.bot("a").unwrap().unwrap().config).unwrap();
-    let refused = crate::chat::work::acting_as(&room.hub, &chat, "message_bot").unwrap_err().to_string();
+    let refused = crate::chat::work::acting_as(&room.hub, &chat, "send_message").unwrap_err().to_string();
     assert!(refused.contains("@-mention"), "{refused}");
     for tool in ["list_bots", "follow_up", "list_routines"] {
         assert_eq!(crate::chat::work::acting_as(&room.hub, &chat, tool).unwrap(), "a", "{tool} acts as its bot");

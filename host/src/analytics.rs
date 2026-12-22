@@ -384,10 +384,12 @@ pub enum ToolOutcome {
 }
 
 /// A cloud assistant's or session's tool call: the tool when it is one of Codync's (`unknown` else), who called,
-/// and how it ended. Tracks `read_replies` against `check_inbox` for its removal.
+/// and how it ended. Tracks `read_replies` against `check_inbox`, and the old name `message_bot`, for their removal.
 pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOutcome) {
-    let known =
-        crate::chat::team::assistant::tools().as_array().is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
+    let known = crate::chat::team::assistant::is_old_name(tool)
+        || crate::chat::team::assistant::tools()
+            .as_array()
+            .is_some_and(|tools| tools.iter().any(|t| t["name"] == tool));
     let caller = match caller {
         ToolCaller::Cloud => "cloud",
         ToolCaller::Session => "session",

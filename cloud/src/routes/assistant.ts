@@ -8,6 +8,7 @@
 import type { Answer } from "../host-calls";
 import { accountDeleted, assistantView, register, rename, type AssistantRow } from "../assistant-clients";
 import { verifyAssistant } from "../auth";
+import { type Call, current, forOldHost, THREAD_SEND, threadForOldHost } from "./assistant-renamed";
 import * as tasks from "./assistant-tasks";
 import type { Computer } from "./assistant-tasks";
 import { ALL_TOOLS, type Assistant, FAN_OUT, INBOX_WAIT_MAX_SECS } from "./assistant-tools";
@@ -30,7 +31,7 @@ const WHOAMI_NOTE =
 
 const INSTRUCTIONS =
   "Codync connects you to the user's own coding bots, running on their computers. Use list_bots to find one, " +
-  "message_bot to give it a self-contained task, and check_inbox to collect its answer, with the letters the user's " +
+  "send_message (to bot:<id>) to give it a self-contained task, and check_inbox to collect its answer, with the letters the user's " +
   "bots and coding agents write to your address (whoami). Bots work in their own folders with their own tools and " +
   "can take minutes: after messaging one, tell the user what you asked for and call check_inbox when they come back " +
   "or ask, instead of waiting in a loop. Every result says how many letters wait for you (unread). To run a coding agent yourself, " +
@@ -135,10 +136,10 @@ export async function mcp(c: Ctx): Promise<Response> {
     case "tools/list":
       return json(success(id, { tools: ALL_TOOLS, ttlMs: TOOLS_TTL_MS, cacheScope: "public" }));
     case "tools/call": {
-      const name = msg.params?.name;
-      const args = msg.params?.arguments ?? {};
-      if (typeof name !== "string" || !ALL_TOOLS.some((t) => t.name === name)) return json(failure(id, -32602, `Unknown tool: ${name}`));
-      if (typeof args !== "object" || Array.isArray(args)) return json(failure(id, -32602, "arguments must be an object"));
+      const asked = msg.params?.arguments ?? {};
+      if (typeof asked !== "object" || Array.isArray(asked)) return json(failure(id, -32602, "arguments must be an object"));
+      const { tool: name, args } = current(msg.params?.name, asked as Record<string, unknown>);
+      if (typeof name !== "string" || !(name === THREAD_SEND || ALL_TOOLS.some((t) => t.name === name))) return json(failure(id, -32602, `Unknown tool: ${name}`));
       try {
         // A token issued before the account was deleted still verifies until it expires: it gets nothing.
         if (await accountDeleted(c.env, who.user)) return json(failure(id, -32001, "This Codync account was deleted."));
@@ -146,7 +147,7 @@ export async function mcp(c: Ctx): Promise<Response> {
         const me = await register(c.env, who.user, who.client, c.now);
         // A client that declares the Tasks extension on this call may get a task for work that runs on.
         const declared = tasks.declared(meta);
-        const result = await tool(c, who, me, name, args as Record<string, unknown>, declared);
+        const result = await tool(c, who, me, name, args, declared);
         if (declared && (result as { resultType?: unknown } | null)?.resultType === "task") {
           return json(success(id, result as Record<string, unknown>));
         }
@@ -300,14 +301,22 @@ async function ask(
   args: Record<string, unknown>,
   declared = false,
 ): Promise<unknown> {
-  const res = await c.env.RELAY.get(c.env.RELAY.idFromName(computer.id)).fetch(
-    new Request("https://do/internal/assistant", {
-      method: "POST",
-      headers: { "X-Codync-Internal": "1" },
-      body: JSON.stringify({ user: who.user, client: who.client, address: me.address, label: me.label, tool, args, tasks: declared }),
-    }),
-  );
-  const a = (await res.json()) as Answer;
+  const call = async (sent: Call): Promise<Answer> => {
+    const res = await c.env.RELAY.get(c.env.RELAY.idFromName(computer.id)).fetch(
+      new Request("https://do/internal/assistant", {
+        method: "POST",
+        headers: { "X-Codync-Internal": "1" },
+        body: JSON.stringify({ user: who.user, client: who.client, address: me.address, label: me.label, ...sent, tasks: declared }),
+      }),
+    );
+    return res.json();
+  };
+  const unknown = (a: Answer, name: string) => !a.ok && !!a.error?.startsWith(`unknown tool: ${name}`);
+  let a = await call({ tool, args });
+  // Asked again under the tool's old name: a computer that doesn't know the tool has done nothing with the call.
+  const old = unknown(a, tool) ? forOldHost(tool, args) ?? (await threadForOldHost(tool, args, call)) : null;
+  if (old && "refused" in old) throw new ToolError(old.refused);
+  if (old) a = await call(old);
   // A task is named for the client with its computer, so the task methods find their way back.
   const result = a.result as { resultType?: unknown; taskId?: unknown } | undefined;
   if (a.ok && result?.resultType === "task") return tasks.wrapped(computer, result as Record<string, unknown>);
@@ -322,7 +331,7 @@ async function ask(
     );
   }
   // A Codync from before the worker tools (or the mailboxes) doesn't know them.
-  if (a.error?.startsWith(`unknown tool: ${tool}`)) {
+  if (unknown(a, old?.tool ?? tool)) {
     throw new HostError("old_host", `${computer.name}'s Codync is too old for ${tool}: update Codync on ${computer.name}, then try again.`);
   }
   throw new ToolError(a.error ?? "Refused");

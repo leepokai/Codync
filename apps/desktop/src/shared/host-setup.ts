@@ -11,9 +11,13 @@ export type HostSetupStage = 'missing_binary' | 'install' | 'verify' | 'not_resp
  * `no_answer` nothing answers on the port (not started, crashed, blocked); `port_taken` something
  * answers there that isn't a Codync host; `token_unreadable` the host's token file can't be read;
  * `hash_unreadable` this app's own host binary can't be read to compare; `other_build` another
- * build of the host answers, not this app's.
+ * build of the host answers, not this app's; `starting` the host answers that it is still starting (many bots take
+ * a while), only a failure once that outlasts `STARTING_LIMIT_MS`.
  */
-export type NotRespondingReason = 'no_answer' | 'port_taken' | 'token_unreadable' | 'hash_unreadable' | 'other_build'
+export type NotRespondingReason = 'no_answer' | 'port_taken' | 'token_unreadable' | 'hash_unreadable' | 'other_build' | 'starting'
+
+/** How long the app waits on a host that keeps answering that it is starting before it shows a failure. */
+export const STARTING_LIMIT_MS = 5 * 60_000
 
 /** What differs between the running host and this app's: its binary's contents, its path, or both. */
 export type BuildMismatch = 'hash' | 'path' | 'both'
@@ -30,13 +34,15 @@ export interface Health {
   updateRequested?: number | null
 }
 
-/** A health probe: nothing answered, something that isn't a Codync host answered, or a host did. */
-export type HealthProbe = { kind: 'none' } | { kind: 'notHost' } | { kind: 'host'; health: Health & { computerId: string } }
+/** A health probe: nothing answered, something that isn't a Codync host answered, a host still starting, or a host did. */
+export type HealthProbe = { kind: 'none' } | { kind: 'notHost' } | { kind: 'starting' } | { kind: 'host'; health: Health & { computerId: string } }
 
 /** Reads a `/health` response (`null`: nothing answered) as a probe. */
 export function healthProbe(status: number | null, body: unknown): HealthProbe {
   if (status === null) return { kind: 'none' }
-  const health = body as Health | null
+  const health = body as (Health & { starting?: boolean }) | null
+  // The host's port answers `503 {"starting": true}` until its API is ready (host/src/api/startup.rs).
+  if (status === 503 && health?.starting === true) return { kind: 'starting' }
   if (status < 200 || status >= 300 || typeof health?.computerId !== 'string' || !health.computerId) return { kind: 'notHost' }
   return { kind: 'host', health: { ...health, computerId: health.computerId } }
 }
@@ -71,6 +77,7 @@ export interface HostFacts {
 export function hostProblem(facts: HostFacts): SetupProblem | null {
   const { probe } = facts
   if (probe.kind === 'none') return notResponding('no_answer', "The host isn't responding. See the log for details.")
+  if (probe.kind === 'starting') return notResponding('starting', 'The host is still starting. See the log for details.')
   if (probe.kind === 'notHost') {
     return notResponding('port_taken', `Another program answers on port ${facts.port}, not the host. Quit it, then try again.`)
   }

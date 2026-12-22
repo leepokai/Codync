@@ -533,7 +533,7 @@ pub(super) mod tests {
         let hub = hub();
         let windows = vec![Window::new("premium_interactions", "Premium requests", 10.0, None)];
         hub.usage.locked().providers.push(Provider::new("copilot", "Copilot", "copilot", windows.clone()));
-        super::super::read(&hub, vec![&SKIPS]).await;
+        super::super::read(&hub, vec![&SKIPS], super::super::Asked::ByTimer).await;
         let usage = hub.usage.locked();
         let copilot = usage.providers.iter().find(|provider| provider.id == "copilot").unwrap();
         assert_eq!(copilot.checked.failed_at, None, "a skip, not a failure");

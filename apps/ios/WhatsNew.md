@@ -43,7 +43,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
-- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
+- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫，展開後從開頭讀起。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
@@ -81,7 +81,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
 - Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
-- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
+- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly, read from their start.
 - A cloud computer that hasn't finished updating after 10 minutes no longer shows as updating forever: the app says it didn't update and where to report it.
 
 ## 2.64.3

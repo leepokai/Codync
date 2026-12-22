@@ -37,7 +37,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
 - 「摘要長對話」選單新增「閒置時壓縮」（預設開，用 agent 自己的 /compact 等指令）與「保持快取溫熱」（預設關，只出現在會自己保溫快取的 agent）；agent 設定裡你設過的值優先。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
-- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
+- 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫，展開後從開頭讀起。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈，會說明沒有升級和去哪裡回報。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
@@ -68,7 +68,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
 - Summarize long chats gains Compact while idle (on, through the agent's own /compact) and Keep the cache warm (off, only for agents that keep their own cache warm); a value set in the agent's own settings wins.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
-- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
+- Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly, read from their start.
 - A cloud computer that hasn't updated after 10 minutes no longer spins forever: the app says so and where to report it.
 
 ## 2.64.3

@@ -168,11 +168,11 @@
 .model-picker-row > .truncate {
   flex: 0 1 auto;
 }
-.model-picker-row[aria-disabled='true'] {
+.model-picker-row[data-disabled] {
   opacity: 0.45;
 }
 .model-picker-row[data-highlighted],
-.model-picker-row:not([aria-disabled='true']):hover,
+.model-picker-row:not([data-disabled]):hover,
 .model-picker-row[aria-expanded='true'] {
   background: var(--field);
 }

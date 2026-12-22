@@ -36,7 +36,7 @@ export function PaletteList({ children, query, onQuery }: {
   onQuery: (text: string) => void
 }) {
   return (
-    <Autocomplete.Root inline open autoHighlight="always" loopFocus filter={null} value={query} onValueChange={typed(onQuery)}>
+    <Autocomplete.Root inline open autoHighlight="always" filter={null} value={query} onValueChange={typed(onQuery)}>
       {children}
     </Autocomplete.Root>
   )

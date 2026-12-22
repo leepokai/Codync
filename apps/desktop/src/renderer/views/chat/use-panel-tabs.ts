@@ -66,7 +66,7 @@ export function usePanelTabs(pane: PanelPane, reorder: (next: PanelPane) => void
       const tab = row.children[active]?.getBoundingClientRect()
       if (!tab) return
       const strip = row.getBoundingClientRect()
-      if (tab.left < strip.left) row.scrollLeft -= strip.left - tab.left
+      if (tab.left < strip.left) row.scrollLeft += tab.left - strip.left
       else if (tab.right > strip.right) row.scrollLeft += tab.right - strip.right
     }
     reveal()

@@ -49,7 +49,8 @@ export function buildChat(entries: Entry[]): ChatItem[] {
     const routine = routineRun(e)
     const previous = out.at(-1)
     if (routine && (previous?.kind === 'entry' || previous?.kind === 'routineRuns') && routineRun(previous.entry) === routine) {
-      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, entries: [...(previous.kind === 'routineRuns' ? previous.entries : [previous.entry]), e] }
+      const runs = previous.kind === 'routineRuns' ? previous.entries : [previous.entry]
+      out[out.length - 1] = { id: previous.id, kind: 'routineRuns', entry: e, entries: [...runs, e] }
       const before = out.at(-2)
       if (before?.kind === 'separator') out[out.length - 2] = { ...before, date: e.createdAt }
       else if (dateBeforeLine === null || e.createdAt - dateBeforeLine > HOUR) out.splice(-1, 0, { id: `sep-${previous.id}`, kind: 'separator', date: e.createdAt })

@@ -131,8 +131,9 @@ fun AppStore.connect() {
                                         try {
                                             consumeEvents(active, cursor)
                                         } catch (_: StartedOver) {
-                                            // The mirror is back at rev 0: its roster first, then the catch-up from there.
-                                            if (showsNoBots(state.value.bots)) { readRoster(active, rosterVersions(hello)); refresh() }
+                                            // The mirror is back at rev 0: its whole roster first (a bot later in the
+                                            // batch is not all of it), then the catch-up from there.
+                                            readRoster(active, rosterVersions(hello)); refresh()
                                         } catch (_: Resync) { /* The cursor remains the last committed event. */ }
                                     }
                                 }
@@ -228,7 +229,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
                 }
                 next = if (batch.size < 64) source.tryReceive().getOrNull() else null
             }
-            val startedOver = withContext(Dispatchers.IO) { requireNotNull(database).run { apply(batch); tookReset() } }
+            val startedOver = withContext(Dispatchers.IO) { requireNotNull(database).applyStream(batch) }
             startedOver?.let {
                 Analytics.capture(AnalyticsEvent.MirrorStartedOver(it, MirrorResetMoment.Stream))
                 mutableState.update { s -> s.forgettingOlderThreads() }
@@ -251,7 +252,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             acknowledgeVisible(readAfter(batch, reading))
             readChats(batch, NotificationDisplay.alertKinds(application, local.referenceId, id)).forEach { NotificationDisplay.cancelAlert(application, local.referenceId, id, it) }
             // This stream was opened at the old cursor and brings nothing below it: the bots the reset dropped come back
-            // only from a stream at rev 0 (#1391).
+            // only from a stream at rev 0, where `applyStream` left the cursor (#1391).
             if (startedOver != null) throw StartedOver()
             if (resync) throw Resync()
         }

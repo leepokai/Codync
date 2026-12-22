@@ -150,6 +150,19 @@ class MirrorDatabaseTest {
         assertTrue(mirror.snapshot().bots.isEmpty())
     }
 
+    @Test fun aStreamBatchThatStartsOverLeavesTheCursorAtZeroForTheNextStream() {
+        mirror.setStamp("host", "schema 18")
+        mirror.apply(MirrorEvent.EntryChanged(entry(100)))
+        // The host went back to rev 10 and the stream asked from 100 brings a bot at 120 in the same batch (#1391):
+        // the next stream must start from 0, or the bots and messages below 120 never come back.
+        val reset = mirror.applyStream(listOf(MirrorEvent.Hello("host", 10, JsonObject(emptyMap()), null), MirrorEvent.BotChanged(Bot("new", "New", rev = 120))))
+        assertEquals(MirrorReset.HostRewound, reset)
+        assertEquals(0, mirror.revision())
+        assertEquals(listOf("new"), mirror.snapshot().bots.map { it.id })
+        assertNull("a batch with no reset keeps its cursor", mirror.applyStream(listOf(MirrorEvent.EntryChanged(entry(130)))))
+        assertEquals(130, mirror.revision())
+    }
+
     @Test fun aNewVersionReadsTheBotsAgainAndKeepsTheConversation() {
         mirror.setStamp("host", "schema 8")
         mirror.apply(MirrorEvent.EntryChanged(entry(9)))

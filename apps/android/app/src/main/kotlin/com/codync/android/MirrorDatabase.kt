@@ -163,6 +163,15 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         otherHost || otherStamp
     }
 
+    /**
+     * Applies a batch of the event stream and says why the mirror started over in it, if it did. The cursor then goes
+     * back to 0, whatever later events of the batch raised it to: that stream was asked from the old cursor and brings
+     * nothing below it, so the next one starts from the beginning (#1391).
+     */
+    @Synchronized internal fun applyStream(events: List<MirrorEvent>): MirrorReset? {
+        apply(events)
+        return tookReset()?.also { rewind() }
+    }
     @Synchronized fun apply(event: MirrorEvent) = apply(listOf(event))
     @Synchronized fun apply(events: List<MirrorEvent>) = transaction { db ->
         for (event in events) when (event) {

@@ -224,6 +224,21 @@ impl Row {
             && (self.to == ANY || names.iter().any(|n| self.to.eq_ignore_ascii_case(n)))
     }
 
+    /// The row with the addresses the agents here it names go by now: a session on either side, and a bot in another
+    /// computer's row (every other row names a bot by its id).
+    fn now(&self, book: &Addresses) -> Result<Self> {
+        let mut now = self.clone();
+        if self.kind() == Kind::Session
+            && let Some(address) = book.session(self.who())
+        {
+            now.from = Sender::Session(address.to_owned()).word();
+        }
+        let computer = self.kind() == Kind::Computer;
+        let to = if computer { book.now(&self.to)? } else { book.session(&self.to).map(str::to_owned) };
+        now.to = to.unwrap_or(now.to);
+        Ok(now)
+    }
+
     /// Whether one request can match both.
     fn meets(&self, other: &Self) -> bool {
         // Another computer's agent has two parts, each its own or `*` (`Rule::new`).
@@ -366,31 +381,27 @@ fn read(store: &Store) -> Result<Vec<Row>> {
     Ok(rows)
 }
 
-/// Names each agent here in `rows` by the address it goes by now: a session on either side, and a bot in another
-/// computer's row (every other row names a bot by its id). A row stays with whom the user made it for, unless they made
-/// one for the address of now since that can match the same request: then the one for an earlier address stays behind
-/// with it.
+/// Names each agent here in `rows` by the address it goes by now ([`Row::now`]), so a row stays with whom the user made
+/// it for. Of two made for one agent under different addresses that can match the same request, the looser stays
+/// behind with an earlier address: another address never frees an agent from a rule.
 fn follow(store: &Store, rows: &mut [Row]) -> Result<()> {
     if rows.iter().all(|r| (r.kind() != Kind::Session || r.who() == ANY) && (r.to == ANY || r.to_app().is_some())) {
         return Ok(());
     }
     let book = Addresses::read(store)?;
     let made = rows.to_vec();
-    for r in rows {
-        let mut now = r.clone();
-        if r.kind() == Kind::Session
-            && let Some(address) = book.session(r.who())
-        {
-            now.from = Sender::Session(address.to_owned()).word();
-        }
-        let to = if r.kind() == Kind::Computer { book.now(&r.to)? } else { book.session(&r.to).map(str::to_owned) };
-        now.to = to.unwrap_or(now.to);
-        let since = |m: &Row| {
-            let named = |made: &str, now: &str, was: &str| now != was && made.eq_ignore_ascii_case(now);
-            named(&m.from, &now.from, &r.from) || named(&m.to, &now.to, &r.to)
+    let now = made.iter().map(|r| r.now(&book)).collect::<Result<Vec<_>>>()?;
+    for (i, r) in rows.iter_mut().enumerate() {
+        let one_agents = |j: usize, part: fn(&Row) -> &str| {
+            part(&now[i]).eq_ignore_ascii_case(part(&now[j])) && !part(&made[i]).eq_ignore_ascii_case(part(&made[j]))
         };
-        if !made.iter().any(|m| since(m) && m.meets(&now)) {
-            *r = now;
+        let stricter = |j: usize| {
+            made[j].access < made[i].access
+                && now[j].meets(&now[i])
+                && (one_agents(j, |r| r.from.as_str()) || one_agents(j, |r| r.to.as_str()))
+        };
+        if !(0..made.len()).any(stricter) {
+            r.clone_from(&now[i]);
         }
     }
     Ok(())

@@ -1061,6 +1061,8 @@ async fn a_sessions_rules_go_with_it_to_its_new_address() {
         crate::access::load(&hub.store).into_iter().map(|row| (row.from, row.to)).collect();
     let row = |from: &str, to: &str| (from.to_owned(), to.to_owned());
     assert!(shown.contains(&row("session:tester", "b")) && shown.contains(&row("session:*", "tester")), "{shown:?}");
+    let saved = |to: &str| crate::access::api::to_mailbox(hub, to, Level::Auto);
+    assert_eq!((saved("api-claude"), saved("tester")), (Level::Deny, Level::Deny), "its mailbox under either address");
     f.shutdown().await;
 }
 

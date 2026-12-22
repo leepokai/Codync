@@ -415,7 +415,7 @@ async fn watch(hub: Arc<Hub>, network: String, mut changes: tokio::sync::watch::
 }
 
 /// Offers this computer's visible bots to every network, under their address names, except those
-/// kept off it, which only send, once each network's node has its rules. Called after every change to a bot's name,
+/// kept off it, which only send, and gives each network's node its rules. Called after every change to a bot's name,
 /// description, visibility or network switch, a session's address, or the rules.
 pub fn publish(hub: &Hub) {
     // One at a time, from reading the bots and sessions to offering them: an older list can't
@@ -426,19 +426,33 @@ pub fn publish(hub: &Hub) {
     if slots.is_empty() {
         return;
     }
-    // A rule names an agent by the address it goes by now: one that took another is held to it before it is offered.
-    for slot in &slots {
-        if let Err(error) = slot.node.set_rules(crate::access::network_rules(&hub.store, &slot.id)) {
+    let bots = offered_bots(hub);
+    hub.network.share_senders();
+    let sessions: Vec<_> = hub.network.sessions.all(&hub.store).into_iter().filter(|s| !s.temporary).collect();
+    for slot in slots {
+        // A rule names an agent by the address it goes by now, which the bots just got: the rules change together with
+        // what is offered, and nothing new is offered without them.
+        let rules = crate::access::network_rules(&hub.store, &slot.id);
+        if let Err(error) = slot.node.set_rules(rules.clone()) {
             tracing::warn!(network = slot.name, error = format!("{error:#}"), "couldn't apply a network's rules");
+            continue;
         }
+        let Some(bots) = &bots else { continue };
+        // A session is offered only where a rule opens it by name ([`codync_network::rules::opens`]).
+        let opened = sessions.iter().filter(|s| codync_network::rules::opens(&rules, &s.address)).map(|s| {
+            let name = s.title.clone().unwrap_or_else(|| s.address.clone());
+            let agent = Agent { id: s.address.clone(), name, about: String::new(), kind: s.kind };
+            (agent, Reach::Mailbox { session: s.key.clone() })
+        });
+        slot.node.set_agents(bots.iter().cloned().chain(opened).collect::<Vec<_>>());
     }
-    let bots = match crate::chat::team::visible_bots(&hub.store) {
-        Ok(bots) => bots,
-        Err(error) => {
-            tracing::warn!(error = format!("{error:#}"), "couldn't offer the bots to the network");
-            return;
-        }
-    };
+}
+
+/// The bots to offer, under the address names it gives them; `None` when they can't be read.
+fn offered_bots(hub: &Hub) -> Option<Vec<(Agent, Reach)>> {
+    let bots = crate::chat::team::visible_bots(&hub.store)
+        .inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't offer the bots to the network"))
+        .ok()?;
     let mut handles = hub.network.handles.locked();
     let mut given = given_handles(&hub.store);
     let before = given.len();
@@ -449,28 +463,12 @@ pub fn publish(hub: &Hub) {
         tracing::warn!(error = format!("{error:#}"), "couldn't save the bots' address names");
     }
     let (offered, kept_off): (Vec<_>, Vec<_>) = bots.iter().partition(|b| b.offered_to_network);
-    let agents: Vec<(Agent, Reach)> = offered
-        .into_iter()
-        .filter_map(|b| {
-            let id = handles.handle(&b.id)?;
-            let about = b.description.clone();
-            Some((Agent { id, name: b.name.clone(), about, kind: AgentKind::Codync }, Reach::App))
-        })
-        .collect();
     *hub.network.unoffered.locked() = kept_off.iter().filter_map(|b| handles.handle(&b.id)).collect();
-    drop(handles);
-    hub.network.share_senders();
-    let sessions: Vec<_> = hub.network.sessions.all(&hub.store).into_iter().filter(|s| !s.temporary).collect();
-    for slot in slots {
-        // A session is offered only where a rule opens it by name ([`codync_network::rules::opens`]).
-        let rules = slot.node.rules();
-        let opened = sessions.iter().filter(|s| codync_network::rules::opens(&rules, &s.address)).map(|s| {
-            let name = s.title.clone().unwrap_or_else(|| s.address.clone());
-            let agent = Agent { id: s.address.clone(), name, about: String::new(), kind: s.kind };
-            (agent, Reach::Mailbox { session: s.key.clone() })
-        });
-        slot.node.set_agents(agents.iter().cloned().chain(opened).collect::<Vec<_>>());
-    }
+    let agent = |b: &crate::store::BotConfig| {
+        let id = handles.handle(&b.id)?;
+        Some((Agent { id, name: b.name.clone(), about: b.description.clone(), kind: AgentKind::Codync }, Reach::App))
+    };
+    Some(offered.into_iter().filter_map(agent).collect())
 }
 
 /// Every address name ever given out (name → bot id, or a session's key).
@@ -500,7 +498,8 @@ mod tests {
         assert_eq!(split_computer(&qualified("desk", "home")), ("desk", Some("home")));
     }
 
-    /// A bot takes another name: what a rule says about it holds at the address it is offered under from then on.
+    /// Bots take other names: what a rule says about one holds at the address it is offered under from then on, also a
+    /// numbered one, which only offering them gives.
     #[tokio::test]
     async fn a_renamed_bot_is_offered_under_the_rules_it_had() {
         use codync_network::{Access, Rule};
@@ -510,18 +509,24 @@ mod tests {
         node.create("desk").unwrap();
         let (id, connector, node) = ("home".to_owned(), Connector::Private, Arc::new(node));
         hub.network.slots.locked().push(Slot { name: id.clone(), id, connector, node: node.clone() });
-        let named = |name: &str| {
-            let bot = crate::chat::calls::context::tests::bot("b", name, "/tmp");
-            hub.store.save_bot(&bot).unwrap();
+        let named = |names: [&str; 2]| {
+            for (id, name) in ["a", "b"].into_iter().zip(names) {
+                hub.store.save_bot(&crate::chat::calls::context::tests::bot(id, name, "/tmp")).unwrap();
+            }
             publish(&hub);
-            let offered: Vec<String> =
+            let mut offered: Vec<String> =
                 node.directory().into_iter().filter(|p| p.me).flat_map(|p| p.agents).map(|a| a.id).collect();
+            offered.sort();
             (offered, node.rules().into_iter().map(|rule| rule.to_agent).collect::<Vec<_>>())
         };
-        assert_eq!(named("Reviewer"), (vec!["reviewer".into()], vec![]));
-        let deny = Rule::new(Access::Deny, "*@laptop", "reviewer").unwrap();
-        crate::access::set_network(&hub.store, "home", &[deny]).unwrap();
-        assert_eq!(named("Coder"), (vec!["coder".into()], vec!["coder".into()]));
+        let of = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        assert_eq!(named(["Lead", "Reviewer"]), (of(&["lead", "reviewer"]), vec![]));
+        let deny = |to| Rule::new(Access::Deny, "*@laptop", to).unwrap();
+        crate::access::set_network(&hub.store, "home", &[deny("lead"), deny("reviewer")]).unwrap();
+        assert_eq!(named(["Lead", "Coder"]), (of(&["coder", "lead"]), of(&["lead", "coder"])));
+        let (offered, ruled) = named(["Writer", "Writer"]);
+        assert_eq!(offered, ["writer", "writer-2"]);
+        assert_eq!(ruled.iter().collect::<BTreeSet<_>>().len(), 2, "each its own: {ruled:?}");
         node.shutdown().await;
         let _ = std::fs::remove_dir_all(folder);
     }

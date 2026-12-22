@@ -4,6 +4,7 @@
 
 use super::{Kind, LOCAL_DEFAULT, Level, Row, assistants_on, check, counts, filled_in, load, local_level};
 use crate::hub::Hub;
+use crate::network::addresses::session_now;
 use anyhow::{Context, Result};
 use codync_network::rules::ANY;
 use serde::Deserialize;
@@ -116,9 +117,10 @@ fn row(hub: &Hub, r: &Row, assistants: &Value, apps: &[(String, String)]) -> Val
     v
 }
 
-/// Whether `to` is a session's mailbox on this computer, which another computer's letter is delivered to or not.
+/// Whether `to` is a session's mailbox on this computer, which another computer's letter is delivered to or not; by an
+/// earlier address of the session's too, which the row is read with the one of now for.
 fn is_mailbox(hub: &Hub, to: &str) -> bool {
-    hub.network.sessions.by_address(&hub.store, to).is_some()
+    hub.network.sessions.by_address(&hub.store, &session_now(&hub.store, to)).is_some()
 }
 
 /// The levels `r` can take: a row to a session's mailbox only deny or delivered.

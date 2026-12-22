@@ -602,8 +602,12 @@ fn default_address(caller: &Caller) -> String {
 
 /// Each session's address, by its key; an error when the store can't say.
 pub(super) fn addresses(store: &Store) -> Result<HashMap<String, String>> {
+    #[derive(Deserialize)]
+    struct Named {
+        address: String,
+    }
     let Some(saved) = store.kv_read(KV_SESSIONS)? else { return Ok(HashMap::new()) };
-    let all: BTreeMap<String, Session> = serde_json::from_str(&saved).context("couldn't understand the sessions")?;
+    let all: HashMap<String, Named> = serde_json::from_str(&saved).context("couldn't understand the sessions")?;
     Ok(all.into_iter().map(|(key, session)| (key, session.address)).collect())
 }
 

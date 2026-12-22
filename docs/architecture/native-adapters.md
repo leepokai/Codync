@@ -89,6 +89,11 @@ which takes the host's 10 s.
 
 - Unit tests: `cargo test -p codync-agent --lib native` (readers on real captures, launch arguments, config, the
   permission and decision mapping).
+- The Codex adapter on a scripted `app-server` (`host/tests/fixtures/fake_codex.py`): `host/tests/native_codex_e2e.rs`
+  (its skills, and an MCP approval on the call it is about), and behind a bot in the desktop app
+  `apps/desktop/e2e/codex-skills.spec.ts` and `codex-mcp-approval.spec.ts`. None of them runs on Windows, which doesn't
+  read the script's `#!` line, and the two specs skip themselves where a real Codex is installed: the host would file
+  the scripted session in that Codex.
 - Real CLIs without a login: point Claude Code at a scripted Anthropic Messages server (`ANTHROPIC_BASE_URL`,
   `ANTHROPIC_API_KEY`) and Codex at a provider of its own in `config.toml` (`wire_api = "responses"`), then drive
   `codync-host agent-native <harness> <cli>` as an ACP client, or a whole `codync-host serve` with a bot on that

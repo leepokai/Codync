@@ -117,12 +117,10 @@ impl Actor {
     /// `request_decision`'s card the last actor (or host) left open is this one's again: a press answers it as the
     /// bot's next message. It belongs to no turn of this actor, so the next question replaces it.
     pub(super) fn reopen_card(&mut self) {
-        let chat = crate::chat::work::mark(&self.hub.store, &self.cfg).map_or_else(|| self.cfg.id.clone(), |m| m.bot);
+        let chat = work::mark(&self.hub.store, &self.cfg).map_or_else(|| self.cfg.id.clone(), |m| m.bot);
         let cards = self.hub.store.waiting_cards(&chat).unwrap_or_default();
         let open = cards.into_iter().rev().find(|card| {
-            decision::is_card(card)
-                && card.data["asker"] == "tool"
-                && crate::chat::work::card_actor(card) == self.cfg.id
+            decision::is_card(card) && card.data["asker"] == "tool" && work::card_actor(card) == self.cfg.id
         });
         if let Some(card) = open {
             self.open_card = Some(OpenCard { id: card.id, asked_in: 0 });
@@ -187,8 +185,9 @@ impl Actor {
     }
 
     /// A rewind of its bot's chat took back this thread's cards `ids` there: the open one, or an agent's question
-    /// waiting on one, no longer waits (#847). A thread resting between turns on the question it asked hears that no
-    /// answer comes and goes on without one: nothing else would move it.
+    /// waiting on one, no longer waits (#847). A thread that rests on the question it asked hears that no answer comes
+    /// and goes on without one: nothing else would move it. One whose turn still runs hears it at that turn's end
+    /// (`end_task`), which would otherwise report the question.
     pub(super) async fn cards_taken_back(&mut self, ids: &[String]) {
         let gone = |id: &str| ids.iter().any(|taken| taken == id);
         let asked_in_vain = self.open_card.as_ref().is_some_and(|card| gone(&card.id));
@@ -204,7 +203,12 @@ impl Actor {
             }
         }
         self.continue_after_decision();
-        if asked_in_vain && self.turn.is_none() && !self.held() && !self.awaits_background().await {
+        if !asked_in_vain {
+            return;
+        }
+        if self.turn.is_some() {
+            self.asked_in_vain = true;
+        } else if !self.held() && !self.awaits_background().await {
             work::settle(&self.hub, &self.cfg, SettleWhy::QuestionTakenBack);
         }
     }
@@ -402,7 +406,7 @@ impl Actor {
         }
         if self.cfg.cards_in_chat() {
             // The thread hears it as its next message, unless its task ended first: then the card goes with it.
-            if let Err(error) = crate::chat::work::tell_choice(&self.hub, &self.cfg, data.clone()) {
+            if let Err(error) = work::tell_choice(&self.hub, &self.cfg, data.clone()) {
                 decision::expire(&self.hub, id);
                 Expiry::TaskEnded.capture(&self.hub);
                 return Err(error);
@@ -499,9 +503,7 @@ fn message_answer(card: &Entry, entry: &Entry) -> Option<(String, Via)> {
 
 /// Whether the user wrote `entry` in the chat themselves: not passed on by the host, a call or an app.
 fn written_by_user(entry: &Entry) -> bool {
-    entry.data["from"].is_null()
-        && entry.data["call"].is_null()
-        && crate::chat::work::external::app(&entry.data).is_none()
+    entry.data["from"].is_null() && entry.data["call"].is_null() && work::external::app(&entry.data).is_none()
 }
 
 /// The names of the files a message carries, for a card it answers with no text.

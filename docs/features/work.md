@@ -610,7 +610,7 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
-  (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread rested on
+  (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
   (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
   (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
   nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers

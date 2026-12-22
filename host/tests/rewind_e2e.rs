@@ -106,6 +106,22 @@ async fn a_rewind_that_takes_a_threads_approval_card_refuses_its_call_and_the_th
     .await;
 }
 
+/// `bot`'s one task, as its chat's row has it.
+async fn task(host: &Host, bot: &str) -> Value {
+    common::bot(&host.snapshot().await, bot)["work"][0].clone()
+}
+
+/// Adds the task "Pick a branch" to `bot`, whose thread asks the user to choose as its `brief` says, once it asks: the
+/// thread.
+async fn thread_that_asks(host: &Host, bot: &str, brief: &str) -> String {
+    host.reply(bot, &format!("ADD Pick a branch|{brief}")).await;
+    common::eventually("the thread asks", Duration::from_secs(30), async || {
+        task(host, bot).await["status"] == "needsYou"
+    })
+    .await;
+    task(host, bot).await["thread"].as_str().expect("the task has its thread").to_owned()
+}
+
 /// A thread's question goes with a rewind of its bot's chat, and no answer to it comes any more: the thread that rested
 /// on it hears so and goes on without one, instead of reading as at work with nothing to move it (#847).
 #[tokio::test]
@@ -115,14 +131,7 @@ async fn a_rewind_that_takes_a_threads_question_has_the_thread_go_on_without_an_
     }
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.reply(&bot, "ADD Pick a branch|ASK").await;
-    let waits = async || {
-        let work = common::bot(&host.snapshot().await, &bot)["work"].clone();
-        let task = work.as_array()?.iter().find(|task| task["status"] == "needsYou")?;
-        task["thread"].as_str().map(str::to_owned)
-    };
-    common::eventually("the thread asks", Duration::from_secs(30), async || waits().await.is_some()).await;
-    let thread = waits().await.expect("its question waits until the user answers");
+    let thread = thread_that_asks(&host, &bot, "ASK").await;
     common::eventually("its turn ends on the question", Duration::from_secs(30), async || {
         chat(&host, &thread).await.iter().any(|e| e["kind"] == "agent" && e["data"]["final"] == true)
     })
@@ -133,6 +142,30 @@ async fn a_rewind_that_takes_a_threads_question_has_the_thread_go_on_without_an_
         texts(&chat(&host, &bot).await).iter().any(|t| t == "Relayed: Report without an answer")
     })
     .await;
+}
+
+/// The same while the turn that asked still runs: the thread hears it once that turn ends, which doesn't end its task
+/// with the question for a report (#847).
+#[tokio::test]
+async fn a_rewind_that_takes_a_question_whose_turn_still_runs_has_the_thread_go_on_after_it() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
+    thread_that_asks(&host, &bot, "ASK HOLD:asked").await;
+    let added = message(&host, &bot, "ADD Pick a branch").await;
+    host.call("rewind", json!({"botId": bot, "entryId": added})).await;
+    common::eventually("the thread works on, needing no one", Duration::from_secs(30), async || {
+        task(&host, &bot).await["status"] == "working"
+    })
+    .await;
+    std::fs::write(host.workspace(&bot).join("release-asked"), "").expect("write the fixture's flag");
+    common::eventually("the thread reports without an answer", Duration::from_secs(30), async || {
+        texts(&chat(&host, &bot).await).iter().any(|t| t == "Relayed: Report without an answer")
+    })
+    .await;
+    assert!(!texts(&chat(&host, &bot).await).iter().any(|t| t.contains("Asked: ")), "the question is no report");
 }
 
 /// A thread's sign-in card goes with a rewind of its bot's chat: the message it held goes out again, so its agent, still

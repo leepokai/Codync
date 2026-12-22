@@ -29,10 +29,10 @@ stops a running turn, is described at the end.
    waiting to go out again once a limit resets are withdrawn (`fallback::resend::withdraw`): the resend is let go
    when none of its messages or notices remain, saved and armed again without the removed ones otherwise. A thread's
    waiting card in the chat goes too, and the thread isn't left waiting on it (`tell_threads_cards_taken_back`): a
-   choice card stops waiting (`Cmd::CardsTakenBack`) and its thread, when it rested on the answer, is told that none
-   comes and goes on without one (`work::settle`, `question_taken_back`); an approval's call is refused, so its turn
-   goes on without it; and the message a sign-in or folder trust card held goes out again, so its agent goes on or asks
-   on a new card.
+   choice card stops waiting (`Cmd::CardsTakenBack`) and its thread is told that no answer comes, at once or when the
+   turn that still runs ends, and goes on without one (`work::settle`, `question_taken_back`); an approval's call is
+   refused, so its turn goes on without it; and the message a sign-in or folder trust card held goes out again, so its
+   agent goes on or asks on a new card.
 4. The session goes: `forget_session`, every parked fallback session (`drop_parked`, which unlike `newSession` keeps
    the chat's start mark), the compaction handoff, then a handoff owed with `Change::Rewind` (`owe_rewind`). The next
    message opens a new session whose first prompt carries the recap.

@@ -479,6 +479,12 @@ impl Store {
         Ok(st.query_map([chat], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Whether a card of thread `thread` waits on the user ([`WAITING_CARD`]): in its bot's chat, marked with it
+    /// (`work::TaskMark`), or in its own (a plan thread's).
+    pub fn thread_card_waits(&self, thread: &str) -> Result<bool> {
+        Ok(!self.waiting_where("(bot_id = ?1 OR json_extract(data, '$.thread.id') = ?1)", [thread])?.is_empty())
+    }
+
     /// Password, login and connector requests still waiting since before `cutoff`. An agent's sign-in card isn't one:
     /// it waits until the agent is signed in (`market::agent_sign_in`). Nor is one a rewind took back.
     pub fn requests_waiting_since_before(&self, cutoff: i64) -> Result<Vec<Entry>> {
@@ -496,12 +502,6 @@ impl Store {
             &format!("bot_id = ?1 AND ({OPEN_CARD}) AND json_extract(data, '$.thread.id') = ?2"),
             [bot_id, thread],
         )
-    }
-
-    /// Whether a card of thread `thread` waits on the user ([`WAITING_CARD`]): in its bot's chat, marked with it
-    /// (`work::TaskMark`), or in its own (a plan thread's).
-    pub fn thread_card_waits(&self, thread: &str) -> Result<bool> {
-        Ok(!self.waiting_where("(bot_id = ?1 OR json_extract(data, '$.thread.id') = ?1)", [thread])?.is_empty())
     }
 
     /// Chat-visible messages (the user's, final replies) in `bot_id`'s chat that

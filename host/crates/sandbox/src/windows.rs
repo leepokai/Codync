@@ -13,11 +13,6 @@ use mxc_sdk::v1::configs::{ProcessContainerConfig, ProcessContainerUi, ProcessCo
 
 use crate::{Error, Network, Policy, Support};
 
-// As Codex: tracelogging 1.2.3 (pinned in Cargo.toml) leaves the import library of the ETW functions it calls, which
-// are documented Advapi32 exports, to the application.
-#[link(name = "advapi32")]
-unsafe extern "system" {}
-
 const TOO_OLD: &str =
     "Sandbox needs Windows 11 24H2 or 25H2 with the August 2026 update (build 26100.9278 / 26200.9278) or later";
 

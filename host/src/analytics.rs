@@ -405,6 +405,20 @@ pub fn assistant_tool(hub: &Hub, caller: ToolCaller, tool: &str, outcome: ToolOu
 }
 
 pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::AgentKind) {
+    capture(hub, Event::NetworkSession, session_properties(action, kind));
+}
+
+/// `network_session` `registered`: a session's first call. `named`: whether its MCP client named itself, where its MCP
+/// server says; one that didn't is `other` whatever agent it is, and is never woken (#1395).
+pub fn network_session_registered(hub: &Hub, kind: codync_network::AgentKind, named: Option<bool>) {
+    let mut p = session_properties(SessionAction::Registered, kind);
+    if let Some(named) = named {
+        p.insert("named".into(), named.into());
+    }
+    capture(hub, Event::NetworkSession, p);
+}
+
+fn session_properties(action: SessionAction, kind: codync_network::AgentKind) -> Map<String, Value> {
     let action = match action {
         SessionAction::Registered => "registered",
         SessionAction::Renamed => "renamed",
@@ -425,11 +439,7 @@ pub fn network_session(hub: &Hub, action: SessionAction, kind: codync_network::A
         SessionAction::Redelivered => "redelivered",
         SessionAction::ReplyLost => "reply_lost",
     };
-    capture(
-        hub,
-        Event::NetworkSession,
-        Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())]),
-    );
+    Map::from_iter([("action".into(), action.into()), ("kind".into(), kind.as_str().into())])
 }
 
 pub struct Analytics {

@@ -215,8 +215,11 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
 `codync-host mcp network` keys each caller by its session id (`host/src/network/sessions.rs`), from
 `codync_network::sessions`:
 
-- **Kind** from the MCP client's `clientInfo.name` (`AgentKind::of_mcp_client`), never from the environment alone:
-  an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`.
+- **Kind** from the MCP client's name (`AgentKind::of_mcp_client`), never from the environment alone:
+  an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`. The name is
+  `initialize`'s `clientInfo.name`, or, from a stateless client (MCP 2026-07-28, Claude Code from 2.1.353), which never
+  sends `initialize`, each request's `_meta["io.modelcontextprotocol/clientInfo"].name` (`mcp::client_name`). The first
+  one given counts; a client that names itself nowhere is `other`, and isn't woken.
 - **Session id**: Claude Code from the session its inbox socket is in now (`~/.claude/sessions/<pid>.json`, so a
   `/clear` moves it), else `CLAUDE_CODE_SESSION_ID`; Copilot CLI from `COPILOT_AGENT_SESSION_ID`; Grok (`grok-shell-<server>`) from `GROK_SESSION_ID`; Codex
   (`sessionId`) and Antigravity (root conversation id) from each tool call's `_meta`; opencode from
@@ -298,7 +301,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).
-- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind` ([catalog](../reference/analytics-events.md)).
+- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
 - **In the apps** (`networkView`'s `sessions`, `Sessions::listed`): the sessions not temporary and seen in the last
   week or named by a rule, each with its address, title, kind and logo (`registry`), tier, last call (`seen`) and
   `state`: `working`/`idle` where its agent says (Claude Code's registry, unless the process it names is gone),

@@ -7,7 +7,8 @@ import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { useStore } from '../../store/context'
-import { OpenBot, OpenThread } from '../NavRail'
+import { OpenBot } from '../NavRail'
+import { OpenBeside } from './panel-opener'
 import { MarkdownText } from './Markdown'
 import { analytics } from '../../store/analytics'
 
@@ -16,13 +17,13 @@ import { analytics } from '../../store/analytics'
 export function GroupTaskMessage({ task }: { task: GroupTask }) {
   const tr = useTr()
   const store = useStore()
-  const openThread = useContext(OpenThread)
+  const beside = useContext(OpenBeside)
   const openBot = useContext(OpenBot)
   const { head, summary } = groupTaskLines(task, tr)
   const member = store.bots.get(task.bot)
   const ref = { computerId: store.computer.id, botId: task.bot }
   const target = groupTaskTarget(task, member?.work)
-  const go = target === 'thread' && openThread ? () => openThread(ref, task.task) : target && openBot ? () => openBot(ref) : undefined
+  const go = target === 'thread' && beside ? () => beside.thread(task.bot, task.task) : target && openBot ? () => openBot(ref) : undefined
   const open = go && (() => {
     analytics.track({ event: 'group_task_opened', found: target === 'thread' })
     go()

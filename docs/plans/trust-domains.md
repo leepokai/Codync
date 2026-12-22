@@ -124,7 +124,7 @@ its own bot's chat may get the chat's private content (decided).
 | Two apps' threads at the same level talk freely | they still talk, the turn held to `min`; an app-to-app row can lower or deny one direction |
 | Overlap notice: the higher of two levels is told, the lower isn't | the later-started thread is told, always; an app's thread that may not see the other's title is told without it ([below](#who-sees-whom)) |
 | A turn under a ceiling can't call `ask_chat`, `message_bot` or `answer_thread` (`UNDER_CEILING`) | an app's thread, and a turn held by a message's level, can; what it sends carries the level ([below](#what-a-held-turn-sends-on)). Since [conversations](../features/conversations.md), a held side session can too |
-| Sessions without a token are one principal (`local`) | each session its own domain, keyed by its address (`Sender::Session`) |
+| Sessions without a token are one principal (`local`) | each session its own domain, whatever address it goes by (`Sender::Session`, the one it goes by now) |
 | Network rules and letter ceilings | unchanged |
 | A conversation with another computer, an app (X ⇄ bot B), a session or a cloud assistant holds every later turn there, the user's included (`conversation.ceiling.*`) | every turn of the bot's side session there, at the level the rules give that side, read again at each turn ([conversations](../features/conversations.md)) |
 
@@ -170,7 +170,7 @@ Proposed throughout, unless marked decided.
   hands it into that turn, where it is worked on at Ask too.
 - **Never stopping a turn for it.** A message below the running turn's ceiling waits and runs as a turn of its own
   once that turn ends, as a message from another thread already never stops a turn (`work::never_interrupts`). An
-  app's `thread_send` with `mode: "steer"` follows both rules.
+  app's `send_message` with `now` into its own thread follows both rules.
 - **Several messages waiting**: in the order they came. Consecutive ones with the same level are one turn, as today's user
   messages are; a different level starts a new turn, as another computer's replies already do (`Queued::BotReply`
   batches only replies at one level). So your waiting message and X's never open one turn together.
@@ -257,12 +257,12 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 
 - A task keeps words passed on for a session that starts it again, and those have no level. So held words are never
   kept: a working thread only gets the message, and a held answer to a task set aside goes to its bot's chat.
-- An agent with no mode careful enough fails the turn today (`sync_mode_under`), and a thread's failed start ends its
+- An agent with no mode careful enough fails the turn today (`Actor::none_careful`), and a thread's failed start ends its
   task (`start_failed` → `end_task`). A message must never fail the recipient's task. So the host checks before it
   delivers (`Modes::under` on the agent's known modes) and refuses with `cant_hold`. Found only at the turn's start (a
   fallback agent, modes not read yet), the message fails, the sender hears so, and the recipient's task goes on.
 - **Fallback agents**: the ceiling comes from the stamped levels, so a fallback step runs under it or is skipped
-  (`ModeMissing`), as today. A turn held to Auto on an agent without Auto runs at Ask, with today's notice.
+  (`ModeMissing`), as today. A turn held to Auto on an agent without Auto runs at Ask, and its message says so (`held`).
 - **Turbo**: Antigravity's launch flag can't be lowered, so a held turn on it restarts its process first
   (`enforce_turn_turbo_boundary`), as for a network ceiling today.
 

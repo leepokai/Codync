@@ -5,6 +5,7 @@ use super::own_tool::Spelling;
 use super::tool_entry::{
     HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
+use super::turn::tool_open;
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::analytics::{Citations, CitedVia};
@@ -18,13 +19,13 @@ use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
-/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd`: pending,
-/// with the agent's own options (`chat::side` posts a side agent's this way too).
-pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -> Value {
+/// An approval card's data for the agent's `permission`, titled `title`, asked by an agent working in `cwd` and held to
+/// `held`: pending, with the agent's own options (`chat::side` posts a side agent's this way too).
+pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str, held: codync_network::Access) -> Value {
     let tool = &permission.tool;
     let mut detail = json!({"output": "", "diffs": []});
     merge_tool_content(&mut detail, tool.content.as_deref());
-    json!({
+    let mut card = json!({
         "title": title,
         // The call it asks for: once allowed, its tool entry holds what it returned.
         "toolCallId": tool.id,
@@ -36,7 +37,11 @@ pub(crate) fn permission_card(permission: &Permission, title: &str, cwd: &str) -
         "options": permission.options.iter().map(|o| json!({"optionId": o.id, "name": o.name, "kind": o.kind})).collect::<Vec<_>>(),
         "status": "pending",
         "selected": Value::Null,
-    })
+    });
+    if held.is_ceiling() {
+        hold_permission_card(&mut card, held);
+    }
+    card
 }
 
 impl Actor {
@@ -182,6 +187,7 @@ impl Actor {
                 });
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
+                self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -239,7 +245,7 @@ impl Actor {
     /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
     fn tool_running(&self, id: &str) -> bool {
         let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
-        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+        entry.is_some_and(|e| tool_open(&e.data))
     }
 
     /// Writes what an update changed about a tool call on the call's entry.
@@ -248,6 +254,9 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         if let Some(conn) = self.conn.as_mut() {
             conn.sources.extend(call.sources);
+        }
+        if let Some(subagent) = &call.subagent {
+            self.hear_of_subagent(subagent);
         }
         let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
         let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
@@ -261,6 +270,7 @@ impl Actor {
         }
         merge_tool_content(&mut e.data, call.content.as_deref());
         merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
         mark_bookkeeping(&self.cfg, &mut e.data);
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
@@ -290,16 +300,16 @@ impl Actor {
                 self.hub.store.entry(eid)?.data["title"].as_str().map(str::to_owned)
             })
             .unwrap_or_else(|| "Use a tool".into());
-        let mut data = permission_card(&permission, &title, &self.cfg.cwd);
         let held = self.hub.ceilings.access(&self.cfg.id);
-        if held.is_ceiling() {
-            hold_permission_card(&mut data, held);
-        }
+        let mut data = permission_card(&permission, &title, &self.cfg.cwd, held);
         // A call already on screen reported its label when it started.
         let report = !self.tools.contains_key(&tool.id);
         self.label_tool(&mut data, tool.input.as_ref(), report);
         let shown = data["tool"]["title"].as_str().map_or(title, str::to_owned);
         if let Some(card) = self.show_card(&shown, data) {
+            if let Some(why) = permission.unmatched {
+                crate::analytics::approval_unmatched(&self.hub, &self.cfg.backend, why);
+            }
             // Dropped unanswered, the request tells the agent `cancelled`.
             self.perms.insert(card, request);
         }
@@ -713,6 +723,48 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// Codex's adapter marks an approval it couldn't put on a running call: its card is reported, with the agent and
+    /// why; one that is on its call isn't.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_approval_that_fits_no_call_is_reported_and_one_on_its_call_isnt() {
+        use crate::agent::bot::test_support::{SID, turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::acp::Acp;
+        use codync_network::Access;
+        use serde_json::Value;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-unmatched-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("unmatched", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let ask = |id: &str, meta: &Value| {
+            let call = json!({"toolCallId": id, "title": "echo", "_meta": meta});
+            let options = json!([{"optionId": "yes", "name": "Yes", "kind": "allow_once"}]);
+            json!({"jsonrpc": "2.0", "id": id, "method": "session/request_permission",
+                "params": {"sessionId": SID, "toolCall": call, "options": options}})
+        };
+        let alone = ask("alone", &json!({"codync": {"unmatchedApproval": "ambiguous"}}));
+        let asks = dir.join("asks.jsonl");
+        std::fs::write(&asks, format!("{}\n{alone}\n", ask("on-its-call", &Value::Null))).expect("written");
+        // An agent that asks both, then waits.
+        let agent = format!("cat '{}' -", asks.display());
+        let (_agent, mut asked) = Acp::spawn(&agent, &actor.cfg.cwd, &[]).expect("it starts");
+        for _ in 0..2 {
+            actor.on_incoming(asked.recv().await).await;
+        }
+
+        assert_eq!(actor.perms.len(), 2, "both ask the user");
+        let events = actor.hub.analytics.take_events();
+        let told: Vec<_> = events.iter().filter(|e| e["event"] == "approval_unmatched").collect();
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["properties"]["agent"], actor.cfg.backend);
+        assert_eq!(told[0]["properties"]["reason"], "ambiguous");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of

@@ -33,7 +33,7 @@ pub mod mailbox;
 pub mod remote;
 mod requests;
 pub mod restart;
-pub use ceilings::{Ceilings, Hold, ceiling_of};
+pub use ceilings::{Ceilings, Hold, access_allows_automatic_approval, ceiling_of};
 pub(crate) use remote::expire_loop;
 pub use requests::Requests;
 
@@ -146,8 +146,8 @@ impl BotRequest {
 /// How a request was sent, which says how its answer reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Via {
-    /// `message_bot`, to a bot.
-    MessageBot,
+    /// `send_message` to `bot:<id>`.
+    ToBot,
     /// `tell_thread`, from one of a bot's threads to another (`work::peer`).
     TellThread,
 }
@@ -156,7 +156,7 @@ impl Via {
     /// How a request to `to` was sent: to a thread of the box, a sibling's `tell_thread`.
     fn to(hub: &Hub, to: &str) -> Self {
         let thread = hub.store.bot(to).ok().flatten().is_some_and(|row| row.config.in_box());
-        if thread { Self::TellThread } else { Self::MessageBot }
+        if thread { Self::TellThread } else { Self::ToBot }
     }
 }
 
@@ -192,7 +192,7 @@ impl BotReply {
             hold: Hold::message(access),
             entry: None,
             elsewhere: true,
-            via: Via::MessageBot,
+            via: Via::ToBot,
         }
     }
 
@@ -219,10 +219,10 @@ impl BotReply {
     fn words(&self) -> String {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
         match (self.via, &self.outcome) {
-            (Via::MessageBot, Ok(text)) => {
+            (Via::ToBot, Ok(text)) => {
                 format!("{name} replied to your send_message request {id} (\"{quote}\"):\n\n{text}")
             }
-            (Via::MessageBot, Err(detail)) => {
+            (Via::ToBot, Err(detail)) => {
                 format!("{name} couldn't finish your send_message request {id} (\"{quote}\"): {detail}")
             }
             (Via::TellThread, Ok(text)) => format!("{name} answered your message (\"{quote}\"):\n\n{text}"),
@@ -426,7 +426,7 @@ impl MessageLifetime {
             entry: None,
             target_name: target_name.to_owned(),
             hops,
-            via: Via::MessageBot,
+            via: Via::ToBot,
             started: false,
             finished: false,
         }
@@ -621,8 +621,8 @@ impl Drop for MessageLifetime {
 }
 
 /// The prompt that asks a recipient's turn in the conversation for request `id`: a `<bot_request>` that `who` opens
-/// ("Another Codync bot, Ada,"), answered to `to` (its name) at `handle` (what `message_bot` takes), then the request
-/// itself.
+/// ("Another Codync bot, Ada,"), answered to `to` (its name) at `handle` (what `send_message` takes after `bot:`), then
+/// the request itself.
 fn request_prompt(who: &str, to: &str, handle: &str, id: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
     // Under a ceiling no task can be added (`Ceilings::check_tool`).
@@ -679,57 +679,64 @@ pub(crate) fn visible_bots(store: &Store) -> Result<Vec<BotConfig>> {
     Ok(store.bots()?.into_iter().filter(visible).map(|r| r.config).collect())
 }
 
-/// A team tool call. Listing asks the other computers (briefly) when it hasn't lately, and a
-/// message to a bot on another computer goes over the network; everything else is [`call`]. `turn`: the actor
-/// whose running turn made the call, `from` itself or a thread of its on a routine run or another bot's request
-/// (`chat::work::acting_as`).
-pub async fn call_async(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args: &Value) -> Result<Value> {
+/// Words to an agent `bot:<address>` names in `send_message`: a bot's id or address name, a session's or a cloud
+/// assistant's address, or `name@computer`.
+#[derive(Clone, Copy)]
+pub struct Message<'a> {
+    pub to: &'a str,
+    pub text: &'a str,
+    /// The request or letter it answers.
+    pub reply_to: Option<&'a str>,
+}
+
+/// `list_bots`, which asks the other computers (briefly) when it hasn't lately. `turn`: the actor whose running turn
+/// made the call, `from` itself or a thread of its (`chat::work::acting_as`).
+pub async fn list_bots(hub: &Arc<Hub>, from: &str, turn: &str, args: &Value) -> Result<Value> {
+    let source = visible_bot(hub, from)?;
     if let Some(by) = app_of(hub, turn) {
-        return app_call(hub, from, turn, &by, name, args);
+        // A thread an outside app started sees the bots of this computer the app's own rules open to it.
+        let reads = |bot: &BotConfig| msg_level::on_other_bot(hub, &source, bot, &by, turn) >= access::Level::Read;
+        return directory::list(hub, from, args, &[], &[], reads);
     }
-    if name == "message_bot" {
-        let (to, message) = message_args(args)?;
-        if let Some(id) = conversation::answers(hub, from, turn, to, args["replyTo"].as_str())? {
-            return reply(hub, &id, turn, message);
-        }
+    let remote = hub.network.directory().await;
+    let sessions = assistant::sessions_here(hub, None, args).await?;
+    directory::list(hub, from, args, &remote, &sessions, |_| true)
+}
+
+/// `send_message` to `bot:<address>` from `turn`'s running turn (`turn` as in [`list_bots`]): one to a bot on another
+/// computer goes over the network.
+pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
+    let message = Message { text: message.text.trim(), ..message };
+    let Message { to, text, reply_to } = message;
+    if app_of(hub, turn).is_some() {
+        return send_from_app(hub, from, turn, message);
     }
-    if crate::store::is_thread_side_id(turn) && name == "message_bot" {
+    if let Some(id) = conversation::answers(hub, from, turn, to, reply_to)? {
+        return reply(hub, &id, turn, text);
+    }
+    if crate::store::is_thread_side_id(turn) {
         bail!("only answer the open request in this conversation");
     }
-    match name {
-        "list_bots" => {
-            visible_bot(hub, from)?;
-            let remote = hub.network.directory().await;
-            let sessions = assistant::sessions_here(hub, None, args).await?;
-            directory::list(hub, from, args, &remote, &sessions, |_| true)
+    // A mailbox here: a cloud assistant's or a coding agent's session's.
+    if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
+        // Codync can't hold that session to a level, so a held turn's words don't go to it (another computer's
+        // network refuses such a letter the same way).
+        if hub.ceilings.carried(turn).is_ceiling() {
+            bail!(
+                "the user's access rules hold this turn to a lower level, and {to} can't be held to it: \
+                 nothing was sent"
+            );
         }
-        "message_bot" => {
-            let (to, message) = message_args(args)?;
-            // A mailbox here: a cloud assistant's or a coding agent's session's.
-            if let Some(mailbox) = cloud_mail::mailbox_named(hub, to)? {
-                // Codync can't hold that session to a level, so a held turn's words don't go to it (another computer's
-                // network refuses such a letter the same way).
-                if hub.ceilings.carried(turn).is_ceiling() {
-                    bail!(
-                        "the user's access rules hold this turn to a lower level, and {to} can't be held to it: \
-                         nothing was sent"
-                    );
-                }
-                let source = visible_bot(hub, from)?;
-                return if mailbox.kind == AgentKind::Cloud {
-                    cloud_mail::from_bot(hub, &source, turn, &mailbox, message)
-                } else {
-                    remote::to_local_session(hub, &source, turn, &mailbox, message)
-                };
-            }
-            match hub.network.recipient(to)? {
-                Recipient::There(target) => {
-                    remote::message(hub, &visible_bot(hub, from)?, turn, &target, message).await
-                }
-                Recipient::Here(_) => call(hub, from, turn, name, args),
-            }
-        }
-        _ => call(hub, from, turn, name, args),
+        let source = visible_bot(hub, from)?;
+        return if mailbox.kind == AgentKind::Cloud {
+            cloud_mail::from_bot(hub, &source, turn, &mailbox, text)
+        } else {
+            remote::to_local_session(hub, &source, turn, &mailbox, text)
+        };
+    }
+    match hub.network.recipient(to)? {
+        Recipient::There(target) => remote::message(hub, &visible_bot(hub, from)?, turn, &target, text).await,
+        Recipient::Here(to) => ask_bot(hub, &visible_bot(hub, from)?, turn, &to, text),
     }
 }
 
@@ -739,26 +746,16 @@ fn app_of(hub: &Hub, turn: &str) -> Option<StartedBy> {
     external::of_thread(&hub.store, &cfg)
 }
 
-/// A team tool call from a thread of `from`'s that the outside app `by` started: it reaches the bots of this computer
-/// the app's own rules open to it, and nothing else.
-fn app_call(hub: &Arc<Hub>, from: &str, turn: &str, by: &StartedBy, name: &str, args: &Value) -> Result<Value> {
+/// [`send`] from a thread of `from`'s that an outside app started: it reaches the bots of this computer the app's
+/// own rules open to it, and nothing else.
+fn send_from_app(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
     let source = visible_bot(hub, from)?;
-    match name {
-        "list_bots" => {
-            let reads = |bot: &BotConfig| msg_level::on_other_bot(hub, &source, bot, by, turn) >= access::Level::Read;
-            directory::list(hub, from, args, &[], &[], reads)
-        }
-        "message_bot" => {
-            let (to, message) = message_args(args)?;
-            if args["replyTo"].is_string() {
-                bail!("no request was sent to this thread: leave replyTo out");
-            }
-            match hub.network.recipient(to) {
-                Ok(Recipient::Here(to)) => message_bot(hub, &source, turn, &to, message),
-                _ => bail!("a thread an outside app started messages only this computer's bots: list_bots lists them"),
-            }
-        }
-        _ => bail!("unknown team tool: {name}"),
+    if message.reply_to.is_some() {
+        bail!("no request was sent to this thread: leave replyTo out");
+    }
+    match hub.network.recipient(message.to) {
+        Ok(Recipient::Here(to)) => ask_bot(hub, &source, turn, &to, message.text),
+        _ => bail!("a thread an outside app started messages only this computer's bots: list_bots lists them"),
     }
 }
 
@@ -775,30 +772,8 @@ fn reply(hub: &Hub, id: &str, turn: &str, message: &str) -> Result<Value> {
     Ok(json!({"requestId": id, "status": RequestStatus::Completed, "note": "Delivered as your reply."}))
 }
 
-/// A team tool call among this computer's bots.
-fn call(hub: &Arc<Hub>, from: &str, turn: &str, name: &str, args: &Value) -> Result<Value> {
-    let source = visible_bot(hub, from)?;
-    match name {
-        "list_bots" => directory::list(hub, from, args, &[], &[], |_| true),
-        "message_bot" => {
-            let (to, message) = message_args(args)?;
-            match hub.network.recipient(to)? {
-                Recipient::Here(to) => message_bot(hub, &source, turn, &to, message),
-                Recipient::There(target) => bail!("{} is on another computer", target.address),
-            }
-        }
-        _ => bail!("unknown team tool: {name}"),
-    }
-}
-
-/// `message_bot`'s recipient and message.
-fn message_args(args: &Value) -> Result<(&str, &str)> {
-    let to = args["botId"].as_str().ok_or_else(|| anyhow!("botId is required"))?;
-    Ok((to, args["message"].as_str().unwrap_or_default().trim()))
-}
-
 fn check_message(message: &str) -> Result<()> {
-    if message.is_empty() || message.len() > MAX_MESSAGE_BYTES {
+    if message.trim().is_empty() || message.len() > MAX_MESSAGE_BYTES {
         bail!("message must be nonempty and at most {MAX_MESSAGE_BYTES} bytes");
     }
     Ok(())
@@ -856,7 +831,7 @@ fn request_floor(
         );
     }
     let domain = by.map_or(access::Level::Allow, |by| msg_level::on_other_bot(hub, source, target, by, turn));
-    let refused = |level, outcome| msg_level::record_cross_domain(hub, by, None, "message_bot", level, outcome);
+    let refused = |level, outcome| msg_level::record_cross_domain(hub, by, None, msg_level::VIA_BOT, level, outcome);
     if !domain.sends() {
         refused(domain, "refused");
         bail!("this computer's access rules don't let this thread's app message {}", target.name);
@@ -871,7 +846,8 @@ fn request_floor(
     Ok((floor, row.ceiling()))
 }
 
-fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
+/// Sends `source`'s `message` to this computer's bot `to`, as a request in their conversation.
+fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &str) -> Result<Value> {
     check_message(message)?;
     if crate::store::is_thread_side_id(turn) {
         bail!("here you only answer in this conversation: your reply is your answer, and nothing is sent elsewhere");
@@ -934,7 +910,7 @@ fn message_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message
         thread_reply::closed(hub, turn, &id);
         return Err(error);
     }
-    msg_level::record_cross_domain(hub, by.as_ref(), None, "message_bot", access::Level::of(floor), "sent");
+    msg_level::record_cross_domain(hub, by.as_ref(), None, msg_level::VIA_BOT, access::Level::of(floor), "sent");
     Ok(json!({
         "requestId": id, "botId": target.id, "name": target.name, "status": RequestStatus::Queued,
         "note": "Queued. The reply comes back to you as a new turn where you asked: don't wait or poll for it.",
@@ -1021,7 +997,7 @@ pub fn tell_thread(
         asker: Some(&asker),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
-    // Before it can be answered, as for message_bot.
+    // Before it can be answered, as for a request to a bot.
     thread_reply::sent(hub, &from.id, &id);
     if let Err(error) = lifetime.deliver(&to.id, &conversation.id, told.lead) {
         thread_reply::closed(hub, &from.id, &id);

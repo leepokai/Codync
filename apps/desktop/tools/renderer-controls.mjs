@@ -9,6 +9,8 @@ const slots = new Map([
 const controls = 'Use Action, ToggleAction, TextInput, TextArea, EntryForm or FieldGroup from components/Primitives, or a shared choice, disclosure or progress control. Only a Base UI render slot can use its native target.'
 const behavior = 'Use the shared renderer components. Import Base UI only in components/ and keep behavior there.'
 const styles = 'Use a CSS class with theme tokens in the renderer.'
+const edges = 'What scrolls under a header fades through PageFrame, ListFrame or ScrollPage (components/PageFrame.tsx), which place the edges themselves: use one of them instead of the scroll-edge classes (docs/guides/desktop-styles.md#pages).'
+const edge = /(?:^|\s)scroll-edges?(?:\s|$)/
 const base = /^@(base-ui|floating-ui)\//
 
 export const rendererControls = {
@@ -16,6 +18,7 @@ export const rendererControls = {
   create(context) {
     const filename = context.filename.replaceAll('\\', '/')
     const shared = filename.includes('/renderer/components/')
+    const frame = filename.endsWith('/renderer/components/PageFrame.tsx')
     const factories = new Set(['createElement'])
     const imports = new Map()
     const report = (node, message) => context.report({ node, message })
@@ -67,9 +70,11 @@ export const rendererControls = {
       },
       Literal(node) {
         if (typeof node.value === 'string' && /(?:^|\s)tw:/.test(node.value)) report(node, styles)
+        if (!frame && typeof node.value === 'string' && edge.test(node.value)) report(node, edges)
       },
       TemplateLiteral(node) {
         if (node.quasis.some(q => /(?:^|\s)tw:/.test(q.value.raw))) report(node, styles)
+        if (!frame && node.quasis.some(q => edge.test(q.value.raw))) report(node, edges)
       },
     }
   },

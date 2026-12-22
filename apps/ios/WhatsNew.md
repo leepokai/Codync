@@ -24,6 +24,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Cursor 在還沒信任過的資料夾裡不肯啟動時，聊天裡會跳出卡片問你要不要讓 Cursor 信任這個資料夾；按「信任」才會用 Cursor 官方的 --trust 重新啟動並重送訊息，之後同一個資料夾不會再問。按「暫時不要」則 Bot 停下並說明原因，下一則訊息會再問一次。
 - 「網路」頁的「誰能在這裡做什麼」現在也列出預設規則，例如任何 App、任何電腦，以及你自己的 thread 和 Bot 之間；改過的會寫出原本的預設。在電腦上更改。
 - 訊息框的「+」選單新增「相機」：直接在訊息框打開相機拍照，照片會像從相簿選的一樣附加到訊息裡；「…」可以切換前後鏡頭和閃光燈。
+- 聊天和 thread 的模型標籤改寫模型名稱和推理強度，例如「Opus · High」。
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 - 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
@@ -45,6 +46,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
+- 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈顯示正在升級，會改說明沒有升級，並告訴你去哪裡回報。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
@@ -63,6 +65,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
 - Network's "Who may do what here" now lists the defaults too, such as any app, any computer and between your own threads and bots, and says what a changed one came as. Change them on the computer.
 - Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
+- The model chip in chats and threads now names the model and its effort, such as Opus · High.
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - A conversation between two bots names the thread that asked and opens it.
@@ -84,6 +87,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 - Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
+- Rename no longer shows on a routine's run when the computer runs a Codync older than 2.63.0, where it always failed.
 - A cloud computer that hasn't finished updating after 10 minutes no longer shows as updating forever: the app says it didn't update and where to report it.
 
 ## 2.64.3

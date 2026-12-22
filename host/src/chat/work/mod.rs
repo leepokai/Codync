@@ -54,8 +54,8 @@ mod watch;
 mod worktree;
 
 pub use dispatch::{Wait, as_side, dispatch};
-pub use prompts::Writer;
 pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_prompt, report_words};
+pub use prompts::{Writer, WrittenBy};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_routine, add_thread, ceiling_of, routines_changed, source_of};
@@ -76,7 +76,7 @@ pub use thread_model::{Agent as ThreadAgent, Pick as ThreadPick, set_model as se
 pub use thread_options::{Options as ThreadOptions, set_options as set_thread_options};
 #[cfg(test)]
 pub use tools::thread_may;
-pub use tools::{TELL, TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
+pub use tools::{SEND, TELL, TOOLS, acting_as, call, chat_owner, refuse_chat_only, tools};
 pub use watch::Stuck;
 pub use worktree::{
     Left, Worktree, create as create_worktree, enter as enter_worktree, in_repo, is_worktree, settle as settle_worktree,
@@ -240,7 +240,7 @@ pub struct Work {
     questions: Mutex<HashMap<String, ask_chat::Question>>,
     /// Threads whose turn the host stops because it hung instead of reporting (`watch`), until it ended.
     hung: Mutex<HashSet<String>>,
-    /// Thread → its `message_bot` requests that wait for their answer (`thread_reply`).
+    /// Thread → its `send_message` requests that wait for their answer (`thread_reply`).
     bot_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
@@ -759,9 +759,9 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
 
 /// Thread `cfg`'s task still works, but nothing of it runs or waits any more (`why`): the host asks it for its report
 /// once ([`phase::Phase::Settling`]); its task fails if none comes by [`phase::SETTLE_DEADLINE_MS`]. Once only: a
-/// thread asked already isn't asked again.
-pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return };
+/// thread asked already isn't asked again. Whether it was asked now.
+pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) -> bool {
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
         let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };
@@ -772,9 +772,16 @@ pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
         Ok(true)
     });
     match asked {
-        Ok(true) => settled_event(hub, cfg, why, "asked"),
-        Ok(false) => {}
-        Err(error) => host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id),
+        Ok(asked) => {
+            if asked {
+                settled_event(hub, cfg, why, "asked");
+            }
+            asked
+        }
+        Err(error) => {
+            host_error!(hub, "couldn't ask a thread for its report", error: &error, thread = %cfg.id);
+            false
+        }
     }
 }
 
@@ -1195,13 +1202,13 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
     }
 }
 
-/// A deleted bot's box goes with it.
+/// A deleted bot's box goes with it, and the apps its threads still owed an answer (`Task::asked`) hear so.
 pub fn forget(hub: &Hub, bot: &str) {
-    let tasks = tasks::load(&hub.store, bot);
+    let tasks = tasks::forget(hub, bot);
+    exchange::deleted(hub, &tasks);
     worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
     plan::forget(&tasks);
-    tasks::forget(&hub.store, bot);
     archive::forget(hub, bot);
     hub.work.rings.forget(bot);
 }

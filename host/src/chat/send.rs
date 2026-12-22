@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Message {
+pub(super) struct Message {
     to: String,
     text: String,
     quote: Option<String>,
@@ -63,6 +63,81 @@ impl Message {
         );
         Ok(destination)
     }
+}
+
+/// `send_message` as an agent that isn't a Codync bot calls it (`team::assistant`): to `bot:<address>` or
+/// `thread:<taskId>`, never to the user or a coordinator.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct FromOutside {
+    to: String,
+    text: String,
+    reply_to: Option<String>,
+    now: Option<bool>,
+    intent: Option<Intent>,
+    client_request_id: Option<String>,
+    /// Read by every call that takes one (`team::control`).
+    access_limit: Option<String>,
+}
+
+/// An outside party's words to a thread.
+pub(super) struct ToThread {
+    /// The thread's task.
+    pub task: String,
+    pub text: String,
+    pub now: bool,
+    pub resume: bool,
+    pub client_request_id: Option<String>,
+}
+
+impl FromOutside {
+    /// The message to a bot; an option only a thread takes is refused, never ignored.
+    pub(super) fn to_bot(&self) -> Result<team::Message<'_>> {
+        let to = self.to.strip_prefix("bot:").filter(|id| exact(id));
+        let Some(to) = to else {
+            anyhow::bail!(
+                "send_message takes to \"bot:<id>\" (from list_bots) or \"thread:<taskId>\" (from thread_list)"
+            );
+        };
+        ensure!(
+            self.now.is_none()
+                && self.intent.is_none()
+                && self.client_request_id.is_none()
+                && self.access_limit.is_none(),
+            "now, intent, clientRequestId and accessLimit are only for a thread: leave them out for a bot"
+        );
+        Ok(team::Message { to, text: self.text.trim(), reply_to: self.reply_to.as_deref() })
+    }
+
+    /// The message to a thread.
+    pub(super) fn into_thread(self) -> Result<ToThread> {
+        let task = thread_named(&self.to).filter(|id| exact(id));
+        let task = task.ok_or_else(|| anyhow::anyhow!("to: \"thread:<taskId>\", with a taskId from thread_list"))?;
+        ensure!(!self.text.trim().is_empty(), "`text` is required");
+        ensure!(self.reply_to.is_none(), "no thread waits for an answer from you: leave replyTo out");
+        ensure!(
+            self.now.is_none() || self.intent.is_none(),
+            "now is for a thread that works, intent \"resume\" for one that ended: give one of them"
+        );
+        Ok(ToThread {
+            task: task.to_owned(),
+            now: self.now == Some(true),
+            resume: self.intent.is_some(),
+            client_request_id: self.client_request_id.filter(|id| !id.is_empty()),
+            text: self.text,
+        })
+    }
+}
+
+/// Whether a recipient's `id` is there, with no space around it.
+fn exact(id: &str) -> bool {
+    !id.trim().is_empty() && id.trim() == id
+}
+
+/// The task `to` names, when it names a thread: what decides which rules an outside call goes by
+/// (`team::control::access`).
+pub(super) fn thread_named(to: &str) -> Option<&str> {
+    to.strip_prefix("thread:")
 }
 
 pub async fn call(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
@@ -137,19 +212,13 @@ async fn route(hub: &Arc<Hub>, caller: &str, args: &Value) -> Result<Value> {
                 Destination::Bot(id) => id.to_owned(),
                 _ => unreachable!(),
             };
-            let bot = work::acting_as(hub, caller, "message_bot")?;
+            let bot = work::acting_as(hub, caller, work::SEND)?;
             ensure!(
                 source != ChatOf::Thread || !cfg.plain && message.reply_to.is_none(),
                 "no request belongs to this thread"
             );
-            team::call_async(
-                hub,
-                &bot,
-                caller,
-                "message_bot",
-                &json!({"botId":target,"message":text,"replyTo":message.reply_to}),
-            )
-            .await
+            let to_bot = team::Message { to: &target, text, reply_to: message.reply_to.as_deref() };
+            team::send(hub, &bot, caller, to_bot).await
         }
     }
 }

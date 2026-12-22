@@ -284,7 +284,8 @@ chat's own queue: nothing here is a second copy of it.
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's
   thread and to answer there (`prompts::in_thread`), also when Send now hands them
-  into the running turn. What a thread may not call it
+  into the running turn. In a thread an outside app started, both that line and the thread's opening name the app
+  instead (`WrittenBy`), and say its words never give the user's permission. What a thread may not call it
   still may not (`add_task`, the `routines`, `team` and `manage` tools), and it still only adds to memory.
 - **While a delegated task is running.** Its one report ends with what the user wrote to the thread since the task's last report
   (`Report.told`): the newest five messages, each cut at 280 characters, in a line that says they are the user's own
@@ -610,10 +611,11 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
-  (`detached_ended`), or the idle stop finding it in no phase (`invalid`); not while the thread waits on a usage
-  limit's reset or a sign-in (`held`). A routine run's turn with nothing to say is its `(pass)`, but one asked
-  for its report and silent fails like any other. The turn that answers ends the task as usual; one that leaves work running instead returns it
-  to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
+  (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
+  (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
+  (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
+  nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers
+  ends the task as usual; one that leaves work running instead returns it to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
   checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
@@ -1081,6 +1083,11 @@ credited to its bot and made in the thread's session, for the bot's own tasks, a
   recorded as the bot's.
 - The thread's session knows what it wrote itself; the chat's hears of the change with its next message.
 
+Its `search_history` reads its bot's chat and the thread's own messages as one history, newest first (`own_chats` in
+`chat/memory/tools.rs`), so a thread whose session began again, or was compacted, can look up what it was told and what
+it reported. Another thread's messages stay out: asked to read back from one, it answers `no message <id> in your chat`
+(`memory_tool` `reason: unknown_message`; before 2.65.0 it answered that for the thread's own messages too).
+
 ## Where a thread works
 
 A bot lives in its **own folder** (`cwd`, always `agent::workspace::path`: `~/.codync/bots/<id>/workspace`): its chat,
@@ -1450,9 +1457,11 @@ capsule holds what a tap reaches, chosen by how the thread stands (`ThreadChatVi
   as the Threads row's long press): Rename and Details (the bot's; none without a bot); Stop, First, Cut in or Try
   again as its box allows; Copy title, and where it works (its worktree's branch, else its folder) over Copy path,
   a tap copying the full path; Drop. **Rename** (`renameWork {botId, taskId, title}`,
-  `hello.renameThreads`) names the bot's own work and the user's threads, one line, at most 80 characters; a routine's
-  run keeps the name its owner gave (`read_only`). Event: `thread_renamed` (`outcome`,
-  `length`, when failed `error`: `empty`, `too_long`, `read_only`, `other`). The Threads row's long press has
+  `hello.renameThreads`) names the bot's own work, the user's threads and a routine's run, in one line of at most 80
+  characters. A host before 2.63.0 refuses a routine's run and another bot's request (`read_only`), so every client
+  offers it on a routine's run only where the host says `hello.routineRunsTalk` too, and never on a request
+  (`canRename`). Event: `thread_renamed` (`outcome`, `length`, when failed `error`: `empty`, `too_long`,
+  `read_only`, `other`). The Threads row's long press has
   Rename too (a waiting task has no page yet). An older thread, past the day its bot's `work` carries, gets no row
   from sync: each client names it in its paged older threads itself once the computer saved it (`retitle`).
 
@@ -1465,9 +1474,9 @@ status reads in two parts, as at the phones' top right: what the thread is (its 
 its group) leads, and what a click reaches (its pull request, the ring, a plan thread's `v8` button) ends it. In the
 window's bar both follow the title at the bar's right; as a tab of a bot's panel the status row spans the tab, its
 state on the left and those buttons on the right. It keeps its thread actions in the Threads row's menu
-(`threadMenuItems`, Rename included where `hello.renameThreads`) and the panel. The terminal adds `Weekly 42% used` (the window named as the apps name it,
+(`threadMenuItems`, Rename included where the phones offer it) and the panel. The terminal adds `Weekly 42% used` (the window named as the apps name it,
 `Session` for the 5-hour one; amber near the limit, coral used up, grey with `(out of date)` after a stale one) and then
-`Context 88% full` to the thread's heading, and `R` on the thread page renames it (from a host with `hello.renameThreads`; an older thread on the
+`Context 88% full` to the thread's heading, and `R` on the thread page renames it (where the phones offer Rename; an older thread on the
 bot's Details page too, its paged row taking the new name).
 
 ## Stored data from before the rename
@@ -1512,7 +1521,8 @@ asks the user (`seat: false` while it asks), so on it that thread moves to the s
 split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
 `Sections` in the terminal); Return on a group chat's row in the terminal opens the group. Plan threads
 ([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
-apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
+apps. A thread opens over or beside where the user is, never on the Threads page
+([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)). Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
 
 ### Whose words a thread got

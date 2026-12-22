@@ -1,17 +1,16 @@
 #!/usr/bin/env node
-// A worktree's own Android emulator, `codync-<sandbox name>` (docs/guides/dev-app.md#worktree-sandboxes), the phone twin
-// of the iPhone simulator `Codync <name>`: `node tools/android-emulator.mjs start [name]` makes its AVD when missing
-// (no copy of a disk: a small config.ini, and the emulator builds the data partition from the system image on its first
-// boot), boots it headless and prints its adb serial; `serial`, `stop` and `delete` do what they say. `name` is the
+// A worktree's own Android emulator, `codync-<sandbox name>` (docs/guides/dev-app.md#worktree-sandboxes), with the
+// commands of its iPhone twin (ios-simulator.mjs): `node tools/android-emulator.mjs start [name]` makes its AVD when
+// missing (no copy of a disk: a small config.ini, and the emulator builds the data partition from the system image on its
+// first boot), boots it headless and prints its adb serial; `serial`, `stop` and `delete` do what they say. `name` is the
 // sandbox's, by default this worktree's folder name. Never touches another AVD (your own `codync_api36`).
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { mustBeOurs, phoneCommand } from './test-phone.mjs'
 import { until } from './until.mjs'
 
-export const AVD_PREFIX = 'codync-'
 /** The host's own CPU runs the emulator natively: Apple Silicon and ARM machines arm64, the others x86_64. */
 const [ABI, CPU] = process.arch === 'arm64' ? ['arm64-v8a', 'arm64'] : ['x86_64', 'x86_64']
 const SYSTEM_IMAGE = `system-images/android-36/google_apis/${ABI}/`
@@ -24,18 +23,11 @@ const CONFIG = {
   'hw.audioOutput': 'no', 'tag.id': 'google_apis', 'tag.ids': 'google_apis', 'image.sysdir.1': SYSTEM_IMAGE,
 }
 
-export const avdName = (sandbox) => AVD_PREFIX + sandbox
-/** Whether `avd` is an AVD of ours: the prefix, then one plain file name (no separator, no `..`), so its files stay
- * inside avdHome(). */
-export const isWorktreeAvd = (avd) => avd.startsWith(AVD_PREFIX) && /^[A-Za-z0-9._-]+$/.test(avd) && !avd.includes('..')
-
-function mustBeOurs(avd) {
-  if (!isWorktreeAvd(avd)) throw new Error(`${avd} isn't a worktree emulator (${AVD_PREFIX}<name>).`)
-}
 const sdk = () => process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || join(homedir(), process.platform === 'darwin' ? 'Library/Android/sdk' : 'Android/Sdk')
 const avdHome = () => process.env.ANDROID_AVD_HOME || join(homedir(), '.android/avd')
 const tool = (...parts) => join(sdk(), ...parts)
-const adbPath = () => (existsSync(tool('platform-tools', 'adb')) ? tool('platform-tools', 'adb') : 'adb')
+/** This computer's adb: the SDK's, else the one on the PATH. */
+export const adbPath = () => (existsSync(tool('platform-tools', 'adb')) ? tool('platform-tools', 'adb') : 'adb')
 
 const checkedAdb = (...args) => execFileSync(adbPath(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim()
 
@@ -58,11 +50,10 @@ export function serialOf(avd, query = adb) {
   return serials.find((s) => runningName(s, query) === avd) ?? null
 }
 
-export const avdExists = (avd) => existsSync(join(avdHome(), `${avd}.ini`))
+const avdExists = (avd) => existsSync(join(avdHome(), `${avd}.ini`))
 
-export function createAvd(avd) {
-  mustBeOurs(avd)
-  if (!existsSync(tool(SYSTEM_IMAGE))) throw new Error(`Missing ${tool(SYSTEM_IMAGE)}: install it with sdkmanager "system-images;android-36;google_apis;arm64-v8a".`)
+function createAvd(avd) {
+  if (!existsSync(tool(SYSTEM_IMAGE))) throw new Error(`Missing ${tool(SYSTEM_IMAGE)}: install it with sdkmanager "system-images;android-36;google_apis;${ABI}".`)
   const dir = join(avdHome(), `${avd}.avd`)
   mkdirSync(dir, { recursive: true })
   const config = { ...CONFIG, 'avd.name': avd, AvdId: avd }
@@ -71,8 +62,8 @@ export function createAvd(avd) {
 }
 
 /** Stops the AVD's emulator and waits until adb no longer lists it; false when it wasn't running, throws when it won't stop. */
-export async function stopAvd(avd) {
-  mustBeOurs(avd)
+async function stopAvd(avd) {
+  mustBeOurs(androidEmulator, avd)
   const serial = serialOf(avd, avdExists(avd) ? checkedAdb : adb)
   if (!serial) return false
   if (runningName(serial) !== avd) throw new Error(`${serial} changed before shutdown.`)
@@ -82,8 +73,8 @@ export async function stopAvd(avd) {
 }
 
 /** Stops the AVD if it runs and deletes it; true when it existed. Only an AVD of ours: another is never named. */
-export async function deleteAvd(avd) {
-  mustBeOurs(avd)
+async function deleteAvd(avd) {
+  mustBeOurs(androidEmulator, avd)
   await stopAvd(avd)
   const existed = avdExists(avd)
   rmSync(join(avdHome(), `${avd}.avd`), { recursive: true, force: true })
@@ -92,7 +83,8 @@ export async function deleteAvd(avd) {
 }
 
 /** Boots the AVD headless (made first when missing) and returns its serial once Android has booted. */
-export async function startAvd(avd, { window = false } = {}) {
+async function startAvd(avd, { window = false } = {}) {
+  mustBeOurs(androidEmulator, avd)
   let serial = serialOf(avd)
   if (!serial) {
     const fresh = !avdExists(avd)
@@ -106,18 +98,16 @@ export async function startAvd(avd, { window = false } = {}) {
   return serial
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const args = process.argv.slice(2)
-  const [command, given] = args.filter((a) => !a.startsWith('--'))
-  const avd = avdName(given ?? basename(resolve(fileURLToPath(import.meta.url), '../..')).replace(/[^A-Za-z0-9._-]+/g, '-'))
-  try {
-    if (command === 'start') console.log(await startAvd(avd, { window: args.includes('--window') }))
-    else if (command === 'serial') console.log(serialOf(avd) ?? '')
-    else if (command === 'stop') console.log(await stopAvd(avd) ? `stopped ${avd}` : `${avd} isn't running`)
-    else if (command === 'delete') console.log(await deleteAvd(avd) ? `deleted ${avd}` : `no ${avd}`)
-    else throw new Error('Usage: node tools/android-emulator.mjs start|serial|stop|delete [sandbox name] [--window]')
-  } catch (e) {
-    console.error(e.message)
-    process.exit(1)
-  }
+export const androidEmulator = {
+  kind: 'Android emulator',
+  script: 'tools/android-emulator.mjs',
+  prefix: 'codync-',
+  problem: () => null,
+  exists: avdExists,
+  serialOf,
+  start: startAvd,
+  stop: stopAvd,
+  remove: deleteAvd,
 }
+
+await phoneCommand(androidEmulator, import.meta.url)

@@ -11,7 +11,7 @@ cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -
 
 ## How it works
 
-- **DerivedData stays per checkout.** `build/dd` holds intermediates, products and SwiftPM checkouts, and only one build may write it at a time, so each worktree keeps its own.
+- **DerivedData stays per checkout.** `build/dd` holds intermediates, products and SwiftPM checkouts, and only one build may write it at a time, so each worktree keeps its own. A second build beside it waits a few seconds, then fails with `build.db: database is locked`, so a script that needs two runs them one after the other: `tools/install-dev.sh` builds Codync Screen first, then the iPhone app beside the rest of the desktop app.
 - **The CAS is shared.** `COMPILATION_CACHE_ENABLE_CACHING` stores each compile job's output in a content-addressed store keyed by a hash of all its inputs (sources, flags, compiler). Entries are only added, never changed, so any number of builds read and write it at once. It lives at `~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex` (`CODYNC_CAS_PATH` overrides). It holds cache entries, not app builds, so it is the one thing of ours allowed in Xcode's DerivedData.
 - **Prefix mapping makes keys path-independent.** Absolute paths are part of a key, and every worktree has its own. `*_ENABLE_PROJECT_PREFIX_MAPPING` maps `PROJECT_DIR`, `PROJECT_TEMP_DIR` and `BUILT_PRODUCTS_DIR`; the wrapper also maps the checkout's root to `/^wt`, which covers `build/dd/SourcePackages` (Clerk, SwiftTerm, …).
 - **Not for release builds.** CI builds plainly, and the production Codync Screen build (`native-screen.mjs main`, which `dist:mac:main` and release CI run) uses plain `xcodebuild`, so shipped binaries keep their real paths.

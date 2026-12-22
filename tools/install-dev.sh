@@ -21,6 +21,13 @@ app="$root/apps/desktop/dist/mac-arm64/$APP_NAME.app"
 logs=$(mktemp -d)
 failed=()
 
+# --- Codync Screen first, on its own ---
+# It and the iPhone app are Xcode builds of one project into one build/dd, which takes one build at a time (the second
+# fails: "database is locked"), and the iPhone's xcodegen rewrites that project. This Mac's app needs Codync Screen and it
+# takes seconds, so it goes first; the iPhone app then builds beside everything else.
+screen_ok=1
+node apps/desktop/tools/native-screen.mjs dev || screen_ok=""
+
 # --- iPhone: built in the background while the desktop app builds; best-effort, its log's last line is its report ---
 ios_app="$root/build/dd/Build/Products/DevDebug-iphoneos/$APP_NAME.app"
 # The connected phone's UDID, or nothing; a failing lookup only means no phone and must not stop the run.
@@ -97,7 +104,7 @@ install_mac() {
   echo "/health never answered with the new host" >&2
   return 1
 }
-if (cd apps/desktop && npm run dist:mac:dev); then
+if [[ -n $screen_ok ]] && (cd apps/desktop && CODYNC_SCREEN_BUILT=1 npm run dist:mac:dev); then
   mac_ok=""
   if install_mac; then mac_ok=1; else failed+=("this Mac: install failed (see above)"); fi
   # --- Mac mini: the same build ---

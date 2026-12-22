@@ -381,11 +381,11 @@ impl Actor {
             .flatten();
         // A task that goes on from another in this thread, in a session that isn't the one that did that work.
         let went_on = fresh_thread.then(|| work::went_on(&self.hub.store, &self.cfg)).flatten();
-        // What the user wrote to a thread says so, after the work itself where the session doesn't hold it.
+        // What was written to a thread says by whom, after the work itself where the session doesn't hold it.
         let text = &if agent_command || self.cfg.plain {
             text.to_owned()
         } else if !written.is_empty() {
-            work::in_thread(text, picked_up)
+            work::in_thread(text, work::WrittenBy::of(!users.is_empty()), picked_up)
         } else if let Some(work) = resumed.or(went_on) {
             format!("{work}\n\n{text}")
         } else {
@@ -471,8 +471,8 @@ impl Actor {
             return None;
         }
         let fresh = self.session_fresh && !self.rewind_owed() && history == History::Untold;
-        let picked_up =
-            fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, work::Writer::User { written })).flatten();
+        let writer = work::Writer::Direct { by: work::WrittenBy::of(!users.is_empty()), written };
+        let picked_up = fresh.then(|| work::picked_up(&self.hub.store, &self.cfg, writer)).flatten();
         if !self.relay.retrying_turn() && !users.is_empty() {
             work::heard(&self.hub, &self.cfg, users);
         }

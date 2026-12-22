@@ -54,8 +54,8 @@ mod watch;
 mod worktree;
 
 pub use dispatch::{Wait, as_side, dispatch};
-pub use prompts::Writer;
 pub use prompts::{BRIEF, EACH_TURN, in_thread, relayed, report_prompt, report_words};
+pub use prompts::{Writer, WrittenBy};
 pub use rename::rename;
 pub use seen::{card_alert_target, mark_seen, user_started};
 pub use sources::{access_of, add_routine, add_thread, ceiling_of, routines_changed, source_of};

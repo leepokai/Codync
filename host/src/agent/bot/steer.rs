@@ -120,11 +120,15 @@ impl Actor {
             return false;
         };
         let (acp, hub, bot) = (conn.acp.clone(), self.hub.clone(), self.cfg.id.clone());
-        // What the user wrote to a thread says so, as when it starts a turn of its own.
-        let threaded = self.cfg.is_thread()
-            && !self.cfg.plain
-            && self.hub.store.entry(&entry_id).is_some_and(|e| e.data["from"] != "host");
-        let text = if threaded { crate::chat::work::in_thread(text, None) } else { text.to_owned() };
+        // What was written to a thread says by whom, as when it starts a turn of its own.
+        let written = self.hub.store.entry(&entry_id).filter(|e| e.data["from"] != "host");
+        let text = match written.filter(|_| self.cfg.is_thread() && !self.cfg.plain) {
+            Some(e) => {
+                let by = crate::chat::work::WrittenBy::of(crate::chat::work::users_words(&e.data));
+                crate::chat::work::in_thread(text, by, None)
+            }
+            None => text.to_owned(),
+        };
         // A turn that just ended doesn't take it: it stays queued for the next one.
         let prompt = json!([{"type": "text", "text": text}]);
         // What the agent writes from here may answer it: a reply of its own, after the message in the chat.

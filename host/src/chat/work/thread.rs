@@ -534,11 +534,15 @@ mod tests {
         assert_eq!(after_first.told, ["Fix login"], "its report still quotes it");
         // A retried turn hears the opening message again, still as the thread's first.
         let again = ["Fix login".to_owned()];
-        let retried = prompts::picked_up(&after_first, prompts::Writer::User { written: &again });
+        let retried =
+            prompts::picked_up(&after_first, prompts::Writer::Direct { by: prompts::WrittenBy::User, written: &again });
         assert!(retried.contains("the user opened this thread"), "{retried}");
         // The thread's next message, in a new session, is not taken for its opening one.
         let written = ["continue".to_owned()];
-        let next = prompts::picked_up(&after_first, prompts::Writer::User { written: &written });
+        let next = prompts::picked_up(
+            &after_first,
+            prompts::Writer::Direct { by: prompts::WrittenBy::User, written: &written },
+        );
         assert!(next.contains("You worked on \"Fix login\" before"), "{next}");
         heard(&hub, &cfg, &["Also check logout".to_owned()]);
         let after_second = tasks::load(&hub.store, "b1").remove(0);

@@ -6,6 +6,7 @@ import { fill } from '@shared/fill'
 import type { Bot } from '@shared/models'
 import { multiTabs, multiView, type PanelPane as Pane } from '@shared/panel-layout'
 import { IconButton } from '../../components/Controls'
+import { PartyMark } from './PartyMark'
 import { Icon } from '../../components/Icon'
 import { Text } from '../../components/Text'
 import { ScrollPage } from '../../components/PageFrame'
@@ -19,6 +20,9 @@ export interface PaneView {
   id: string
   label: string
   icon: string
+  /** The bot of the thread the tab shows, whose avatar marks it in the symbol's place, and what runs the thread. */
+  bot?: Bot
+  agent?: string
   key?: string
   verbatim?: boolean
 }
@@ -83,7 +87,7 @@ export function PanelPane({ pane, reorder, views, show, close, choose, flush, fi
           {tabs.flatMap((id) => views.find((v) => v.id === id) ?? []).map((v) => (
             <span key={v.id} {...drag(v.id)} className={v.id === pane.shown ? 'panel-tab on' : 'panel-tab'}>
               <Tab value={v.id} className="panel-tab-pick" title={v.verbatim ? v.label : undefined}>
-                {v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
+                {v.bot ? <PartyMark bot={v.bot} agent={v.agent} size={16} className="panel-tab-icon" /> : v.verbatim ? <Icon name={v.icon} size={11} color="var(--secondary)" className="panel-tab-icon" /> : null}
                 <span className="panel-tab-name">{name(v)}</span>
               </Tab>
               <Action className="panel-tab-close" title={fill(tr('Close {name}'), { name: name(v) })} aria-label={fill(tr('Close {name}'), { name: name(v) })} onClick={() => close(v.id)}>

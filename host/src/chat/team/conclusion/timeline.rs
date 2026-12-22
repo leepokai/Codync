@@ -114,6 +114,12 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
     {
         work::thread_reply::sign_saved(store, author, &mut v["data"]);
     }
+    if v["data"]["fromThread"].is_object()
+        && let Some(author) = e.data["author"].as_str()
+        && let Some(talk) = conversation::get(store, &e.bot_id)
+    {
+        work::peer::hide_title(store, &talk, author, &mut v["data"]["fromThread"]);
+    }
     if v["kind"] == "agent"
         && v["data"]["final"] == true
         && e.data["author"].is_string()

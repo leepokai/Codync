@@ -120,4 +120,19 @@ class BotConversationTest {
             conversation = BotConversation(ConversationPeer("reviewer@desk", "Reviewer")))
         assertEquals(bot, WireJson.decodeFromString(Bot.serializer(), WireJson.encodeToString(Bot.serializer(), bot)))
     }
+
+    /** iOS `bothSidesAreNamedAsTheOtherMaySeeThemUnderTheirBots`. */
+    @Test fun `both sides are named as the other may see them under their bots`() {
+        val threads = listOf(ConversationThread("t1", "1", "Fix login", "a"), ConversationThread("t2", "2", "Secret roadmap", "a"))
+        fun talk(members: List<String>, conversation: BotConversation) = Bot("c", "An old name", kind = "group", members = members, conversation = conversation)
+        fun sides(bot: Bot) = bot.sides { mapOf("a" to "Ada", "b" to "Bo")[it] }?.toList()?.map { it.name to it.bot }
+        val siblings = talk(listOf("t1", "t2"), BotConversation(threads = threads, counterparts = mapOf("t1" to "Linear thread 2", "t2" to "Fix login")))
+        assertEquals(listOf("Fix login" to "a", "Linear thread 2" to "a"), sides(siblings))
+        assertFalse(siblings.hasTwoBots)
+        assertFalse(talk(listOf("a", "t1"), BotConversation(threads = threads)).hasTwoBots)
+        assertTrue(talk(listOf("a", "b"), BotConversation()).hasTwoBots)
+        val remote = BotConversation(peer = ConversationPeer("x@laptop", "X on laptop"))
+        assertEquals(listOf("Ada" to "a", "X on laptop" to null), sides(talk(listOf("a"), remote)))
+        assertNull("an older host names only the pair", sides(talk(listOf("a", "b"), BotConversation())))
+    }
 }

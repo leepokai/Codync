@@ -1,6 +1,7 @@
 import { Action } from '../../components/Primitives'
 import { RoundReports } from './ConclusionCards'
-import { AskingThread } from './AskingThread'
+import { HiddenThread, ThreadName } from './ThreadName'
+import { twoBots } from './conversation-state'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
 import { memo, useRef, useState } from 'react'
@@ -77,7 +78,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
           {chat?.conversation && groupStart ? (
             <HStack gap={8} className="conversation-speaker">
-              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
+              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} owned={twoBots(chat)} />
               <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
             </HStack>
           ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
@@ -91,7 +92,7 @@ export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply,
     case 'permission':
       return (
         <VStack gap={4} className="chat-row group-start">
-          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
+          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} owned={twoBots(chat)} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
@@ -131,16 +132,21 @@ function LiveDecision({ entry }: { entry: Entry }) {
   )
 }
 
-/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
- * conversation, the thread of theirs that wrote it (`from`), which isn't a bot of its own. */
-export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
+/** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer. A thread (`from`)
+ * is named by its title under its bot's avatar, with its bot's name after it where `owned`: a page with two bots'. */
+export function AuthorLabel({ botId, name, from, owned = true }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread']; owned?: boolean }) {
   const store = useStore()
   const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
+  const style = bot ? { color: avatarColor(bot.avatarColor) } : undefined
   return (
     <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(bot?.id ?? botId, name)}</Text>
-      {from ? <AskingThread from={from} /> : null}
+      {from && !from.titleHidden ? <ThreadName from={from} owner={owned ? bot?.name : undefined} style={style} /> : (
+        <>
+          <Text size="subheadline" weight="medium" tone="secondary" truncate style={style}>{store.authorName(bot?.id ?? botId, name)}</Text>
+          {from ? <HiddenThread from={from} /> : null}
+        </>
+      )}
     </HStack>
   )
 }

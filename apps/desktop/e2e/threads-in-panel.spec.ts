@@ -10,7 +10,7 @@ useEnglish()
 const tabs = (page: Page) => sidePanel(page).locator('.panel-tab').evaluateAll((all) => all.map((t) => t.textContent))
 const shownTab = (page: Page) => sidePanel(page).getByRole('tab', { selected: true })
 const shownThread = (page: Page) => sidePanel(page).locator('.thread-chat').filter({ visible: true })
-const asker = (page: Page, title: string) => sidePanel(page).locator('.side-chat button.asking-thread', { hasText: title }).filter({ visible: true }).first()
+const asker = (page: Page, title: string) => sidePanel(page).locator('.side-chat button.thread-name', { hasText: title }).filter({ visible: true }).first()
 const closeShown = (page: Page) => sidePanel(page).locator('.panel-tab.on .panel-tab-close').click()
 const onPage = (page: Page, name: string) => expect(page.locator('.nav-rail').getByRole('button', { name, exact: true })).toHaveAttribute('aria-current', 'page')
 
@@ -129,7 +129,9 @@ test("another bot's thread, and a group member's, open beside the chat they are 
     await expect.poll(() => tabs(page)).toEqual(['Details'])
     await page.locator('.roster-row', { hasText: answers }).click()
     await expect(shownTab(page)).toHaveText(title)
-    expect(await tabs(page)).toEqual(beside)
+    // Not by the conversation's name: it is what it is about once that is known.
+    const again = await tabs(page)
+    expect([again.length, again.at(-1)]).toEqual([beside.length, title])
 
     // A group: its Details hold its bots, the member's thread opens beside them.
     const { bot: group } = await api<{ bot: { id: string } }>(page, 'createBot', { name: room, kind: 'group', members: [owner.id, other.id] })

@@ -25,10 +25,10 @@ onFlowComplete:
 - tapOn: ".*Keep it ${output.run}.*Done.*"
 # Their conversation: the question is the thread's, whose name leads on to it.
 - extendedWaitUntil:
-    visible: ".*From thread Keep it ${output.run}.*"
+    visible: "Keep it ${output.run}"
     timeout: 20000
 - takeScreenshot: thread-sources-conversation
-- tapOn: ".*From thread Keep it ${output.run}.*"
+- tapOn: "Keep it ${output.run}"
 - extendedWaitUntil:
     visible: ".*From,? ${output.bot.name}.*"
     timeout: 20000

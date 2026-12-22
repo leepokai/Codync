@@ -79,7 +79,7 @@ export function DetailsPanel({ botId, panel, kind, routineId, editGroup, openArt
   const group = !!bot && isGroup(bot)
   useScreenViewed('bot_details')
   const { layout, tabs } = panel
-  const deep = layout.flatMap((p) => p.tabs).flatMap((tab) => ownTab(store, tab) ?? [])
+  const deep = layout.flatMap((p) => p.tabs).flatMap((tab) => ownTab(store, tab, kind.beside) ?? [])
   // The version each plan's tab shows: none for the latest.
   const [planVersions, setPlanVersions] = useState<Record<string, number | null>>({})
   const pickPlanVersion = (taskId: string, version: number | null) => setPlanVersions((v) => ({ ...v, [taskId]: version }))

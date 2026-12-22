@@ -104,12 +104,12 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     await expect(row.getByRole('img', { name: 'Working' })).toHaveCount(0)
     await page.screenshot({ path: test.info().outputPath('asked.png') })
     await row.click()
-    // There the question is the thread's, named by its bot and itself; that leads on to the thread.
-    const asker = page.locator('.details-panel .side-chat button.asking-thread', { hasText: `Keep redirect ${stamp}` }).first()
-    await expect(asker).toContainText('From thread Keep redirect')
+    // There the question is the thread's, under its own title; that leads on to the thread.
+    const asker = page.locator('.details-panel .side-chat button.thread-name', { hasText: `Keep redirect ${stamp}` }).first()
+    await expect(asker).toHaveText(`Keep redirect ${stamp}`)
     // The report too, which came once its work was over.
     const talk = page.locator('.details-panel .side-chat')
-    await expect(talk.locator('.author-label', { hasText: `From thread Keep redirect ${stamp}` })).toHaveCount(2)
+    await expect(talk.locator('.author-label', { hasText: `Keep redirect ${stamp}` })).toHaveCount(2)
     await expect(talk).not.toContainText('A deleted bot')
     await page.screenshot({ path: test.info().outputPath('named.png') })
     await asker.click()
@@ -137,8 +137,8 @@ test("a thread that asks another bot is named over its question in the bots' con
     const asked = page.locator('.conversation-capsule', { hasText: reviewer })
     await expect(asked).toBeVisible()
     await asked.click()
-    const thread = page.locator('.author-label', { hasText: asker }).locator('button.asking-thread')
-    await expect(thread).toContainText(`From thread ${title}`)
+    const thread = page.locator('.author-label button.thread-name', { hasText: asker })
+    await expect(thread).toContainText(title)
     await page.screenshot({ path: test.info().outputPath('asker.png') })
 
     // From the other bot's chat too, where the thread isn't beside it.

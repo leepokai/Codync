@@ -133,7 +133,7 @@ Desktop menus (`AnchoredMenu` in `Menu.tsx`) scroll vertically when their conten
 
 Clicking a thread or a conversation, anywhere in a chat or in the panel beside it, opens it as a tab of that panel. It never
 takes the user to the Threads page: going deeper stays beside what they were reading. This is the rule for every row that
-names one (a conversation's capsule, the **From thread** line, a group's task line, a plan's notice and links, a row of
+names one (a conversation's capsule, a thread's name over its message, a group's task line, a plan's notice and links, a row of
 Details), and other pages point here.
 
 - **One way, given by the panel's owner.** Whatever owns the panel (a chat, the thread on the Threads page, a workflow's

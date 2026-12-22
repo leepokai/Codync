@@ -1,5 +1,5 @@
 # A thread's report names it after its task ended (docs/features/conversations.md): in its conversation with the chat the
-# message carries "From thread <title>", never "A deleted bot".
+# message is named "<title>", never "A deleted bot".
 # The phone must already be paired with the host (a worktree's sandbox, docs/guides/dev-app.md#worktree-sandboxes):
 #   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags thread-sources \
 #     -e HOST_PORT=<sandbox port> -e HOST_TOKEN="$(cat ~/.codync-dev-<sandbox name>/token)" \
@@ -22,7 +22,7 @@ onFlowComplete:
     timeout: 40000
 - tapOn: ".*(Handed out|updates).*${output.title}.*"
 - extendedWaitUntil:
-    visible: ".*From thread ${output.title}.*"
+    visible: "${output.title}"
     timeout: 20000
 - assertNotVisible: ".*A deleted bot.*"
 - takeScreenshot: ended-thread-title

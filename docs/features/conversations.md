@@ -402,8 +402,25 @@ their source. They appear in sequence alongside actual replies and never enter t
 time. Do not infer missing historical exchanges from XML, timestamps or task status. The host still strips
 historical standalone private blocks from outward messages. Examples in fenced code remain literal.
 
-The tab uses the submitted subject, then the originating task title, then the existing conversation name. The page's
-title names the two sides alone: what each exchange was about is on its card.
+### Who is who
+
+A thread is a party of its own, but not a bot: everywhere it stands for itself it has its bot's avatar and its own title.
+No other mark: a symbol stands for an action or a Git branch, never for a thread.
+
+- **Over a message** (`AuthorLabel`, `ThreadName`): the thread's title where a bot's name stands, in its bot's color, with a
+  chevron; it opens the thread. After it, small: the app that started it, or its bot's name on a page with two bots'. The
+  bot speaking for itself has its name. A title the host hides (`titleHidden`) never shows, in a label or a tooltip
+  either: the line is the bot's name and **From another thread**, and opens nothing. `timeline::wire` hides it on every
+  message as `counterparts` does, whatever an entry kept.
+- **The page's title**: both sides on one line with as much room each (`sidesOf`, `Bot.sides`): the first is
+  `counterparts[members[1]]`, the second `counterparts[members[0]]`, each as the other may see it. Never
+  `threads[].title`, which isn't hidden, nor the pair's `name` taken apart, which a renamed thread leaves behind. The
+  avatar of two sides of one bot is there once. A side on another computer is `peer`; a host before 2.65 gives only
+  `name`.
+- **The tab** (desktop, `tabName`): what the conversation is about, else **⇄** and the side the panel isn't beside. A topic
+  that is a thread's own title isn't one: that thread's tab has it. A thread's tab has its bot's avatar.
+
+What each exchange was about is on its card.
 The host resolves the opposite participant for each viewing chat. A finished task can still supply a thread
 title without becoming eligible for work. Sibling threads apply the same title visibility rules to retained
 tasks. When that information is gone, use a generic thread label.

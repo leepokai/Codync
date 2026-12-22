@@ -141,24 +141,33 @@ fn a_conversation_names_the_thread_that_asked_and_opens_it() {
         (out.lines[0].to_string(), out.buttons)
     };
     let (line, buttons) = render(serde_json::json!({"taskId": "t1", "title": "Fix login", "botId": "a"}));
-    assert!(line.starts_with(" Egan ") && line.ends_with(" ↪ From thread Fix login ›"), "{line}");
-    let [(0, x, wide, Click::ThreadAsk { bot, task })] = buttons.as_slice() else { panic!("no way to the thread") };
-    assert_eq!((bot.as_str(), task.as_str(), usize::from(x + wide)), ("a", "t1", w(&line)));
+    assert!(line.starts_with(" Fix login · Egan › "), "{line}");
+    let [(0, 1, wide, Click::ThreadAsk { bot, task })] = buttons.as_slice() else { panic!("no way to the thread") };
+    assert_eq!((bot.as_str(), task.as_str(), usize::from(*wide)), ("a", "t1", w("Fix login · Egan ›")));
     let cursor = serde_json::json!({"label": "Cursor"});
     let (line, _) = render(serde_json::json!({"taskId": "t1", "title": "Notes", "botId": "a", "app": cursor}));
-    assert!(line.ends_with(" ↪ From Cursor's thread Notes ›"), "{line}");
+    assert!(line.starts_with(" Notes · Cursor › "), "{line}");
     let hidden = serde_json::json!({"taskId": "t1", "title": "Notes", "botId": "a", "titleHidden": true});
     let (line, buttons) = render(hidden);
-    assert!(line.ends_with(" ↪ From another thread") && buttons.is_empty(), "{line}");
-    assert!(!render(serde_json::Value::Null).0.contains('↪'), "the chat's own question says nothing");
-    // A thread that is a side of the conversation writes as itself: its bot's name, never a deleted bot's.
+    assert!(line.starts_with(" Egan From another thread ") && buttons.is_empty(), "{line}");
+    assert!(render(serde_json::Value::Null).0.starts_with(" Egan "), "the chat's own question is the bot's");
+    // Two threads of one bot: whose they are needs no saying, and a long title gives way to what follows it.
+    talk.conversation = true;
+    talk.members = vec!["thread-1".into(), "thread-2".into()];
+    talk.threads = talk.members.iter().map(|m| (m.clone(), "a".to_owned())).collect();
     let mut said = link_entry("completed");
     said.kind = Kind::Agent;
     said.data = serde_json::json!({"text": "Yes.", "final": true, "author": "thread-1",
         "fromThread": {"taskId": "t1", "title": "Fix login", "botId": "a"}});
-    let mut out = Built::default();
-    entry_lines(&mut out, &app, &talk, &said, &HashMap::new(), 80);
-    assert!(out.lines[0].to_string().starts_with(" Egan "), "{}", out.lines[0]);
+    let line = |said: &Entry, width: usize| {
+        let mut out = Built::default();
+        entry_lines(&mut out, &app, &talk, said, &HashMap::new(), width);
+        out.lines[0].to_string()
+    };
+    assert!(line(&said, 80).starts_with(" Fix login › "), "{}", line(&said, 80));
+    said.data["fromThread"]["title"] = "Remove the full conversation page everywhere".into();
+    let cut = line(&said, 30);
+    assert!(cut.contains("… › ") && w(&cut) <= 30, "{cut}");
 }
 
 #[test]

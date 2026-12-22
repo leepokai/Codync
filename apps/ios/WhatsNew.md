@@ -12,6 +12,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱。每輪結束時有一張結論卡，標題就是這次談的主題，下面寫明交給誰，以及哪些僅保留紀錄；太長會先收起來。
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
 - 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
+- 對話裡每則訊息直接寫出是哪個 thread 說的，頁面上方也列出雙方的名稱，都用所屬 Bot 的頭像。
 - 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
 - 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
 - Bot 設定新增「沙盒」（Beta，預設關閉）：打開「Codync 沙盒」後，Bot 只能改自己的資料夾、專案和你加的資料夾，憑證和 Codync 的資料都看不到，完整存取的 Bot 也一樣；還能限制網路，選「允許清單」後，Bot 要連清單外的網域時會跳出卡片問你。起不來時會停下並說明原因。外部 App 在 Bot 上開的 thread 仍預設在沙盒裡執行，現在可以在同一頁關掉。
@@ -51,6 +52,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name. Each round ends with a conclusion card titled with what it was about; under it, who it was for and which ones stay in history. A long one folds.
 - Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
 - After a switch or fallback, the permissions menu shows the active agent’s mode.
+- In a conversation, each message carries the title of the thread that wrote it, and both sides are named at the top, all under their bot’s avatar.
 - Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.
 - Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
 - A bot's settings have a Sandbox (Beta, off by default): with Codync sandbox on, the bot can change only its own folder, its projects and the folders you add, and can't see your credentials or Codync's data, even with full access. You can limit its network too: on Allowlist, a card asks you when the bot wants a domain that isn't listed. If it can't start, the bot stops and says why. Threads outside apps start on a bot still run in a sandbox by default; you can now turn that off there.

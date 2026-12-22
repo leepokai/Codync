@@ -168,7 +168,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
                 // The other side of a conversation may not be a bot of this computer.
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f, fill = false)) {
-                        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, openAsker)
+                        AuthorLabel(author, state, chat.conversation?.peer?.takeIf { it.id == author }?.name, entry.askingThread, chat.hasTwoBots, openAsker)
                     }
                     if (chat.conversation != null) Text(RelativeTime.clock(entry.createdAt), style = Type.caption, color = Palette.secondary)
                 }
@@ -178,7 +178,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             RoundReports(entry)
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, openAsker = openAsker)
+            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat?.hasTwoBots ?: true, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)
             }
@@ -224,15 +224,21 @@ internal class ConnectionRequestActions(val openApp: (String, ComposioApp) -> Un
 internal fun AppState.authorName(id: String?, fallback: String? = null): String =
     bots.firstOrNull { it.id == id }?.name ?: fallback ?: "A deleted bot"
 
-/** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer; then, in a
- *  conversation, the thread of theirs that wrote it ([from]), which isn't a bot of its own. */
+/** Who wrote a message: their avatar and name in their color, or [name] for a bot on another computer. A thread ([from])
+ *  is named by its title under its bot's avatar, with its bot's name after it where [owned]: a page with two bots'. */
 @Composable internal fun AuthorLabel(botId: String?, state: AppState, name: String? = null, from: AskingThread? = null,
-    openAsker: ((String, String) -> Unit)? = null) {
+    owned: Boolean = true, openAsker: ((String, String) -> Unit)? = null) {
     val bot = state.bots.firstOrNull { it.id == botId } ?: state.bots.firstOrNull { it.id == from?.botId }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (bot != null) CharacterAvatar(bot.avatarShape, bot.avatarColor, 26.dp, customImage = bot.customIcon?.dataUrl, customTinted = bot.customIcon?.tinted == true)
-        Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary, maxLines = 1)
-        if (from != null) AskingThreadLine(from, state, openAsker)
+        val color = bot?.let { AvatarPalette.tint(it.avatarColor) } ?: Palette.secondary
+        val title = from?.title
+        if (title != null) ThreadName(title, from, bot?.name.takeIf { owned }, color, state, openAsker)
+        else {
+            Text(state.authorName(bot?.id ?: botId, name), style = Type.subheadline.medium, color = color, maxLines = 1)
+            // Its title is hidden: words that say nothing of it.
+            if (from != null) Text(from.source(translator()), Modifier.weight(1f, fill = false), style = Type.footnote, color = Palette.tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

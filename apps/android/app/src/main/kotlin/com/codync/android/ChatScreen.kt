@@ -233,14 +233,18 @@ import kotlinx.coroutines.delay
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         GlassBackButton { store.openBot(state.backTo) }
-        val label = tr("{name}, view details").replace("{name}", bot.name)
+        val sides = bot.sides { id -> state.bots.firstOrNull { it.id == id }?.name }
+        val label = tr("{name}, view details").replace("{name}", sides?.let { (left, right) -> "${left.name} ⇄ ${right.name}" } ?: bot.name)
         val tap = if (openDetails == null) Modifier else Modifier.plainButton(action = openDetails).semantics { contentDescription = label }
         // Measure the actions first so a long title never covers history, search or the computer.
         Box(Modifier.weight(1f).then(tap), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (sides != null) ConversationTitle(sides, state, Modifier.weight(1f, fill = false))
+                    else {
+                        BotAvatar(bot, state.bots, 22.dp)
+                        Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     HeldLevel.of(bot.conversation?.level)?.let { HeldLevelMark(it) }
                 }
                 ConnectionSubtitle(state, devServerSummary(bot.devServers))

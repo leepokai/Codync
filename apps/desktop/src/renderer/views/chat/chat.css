@@ -471,14 +471,15 @@ button.bubble-quote:focus-visible {
 .author-label {
   max-width: 100%;
 }
-/* Takes what the author's name before it leaves. */
-.asking-thread {
-  flex: 1 1 0;
+/* A thread as the author: its title is cut first, never whose it is. */
+.thread-name {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  color: var(--tertiary);
+}
+.thread-name > :not(:first-child) {
+  flex: none;
 }
 /* A conversation in one of its sides' chats: one centered capsule. */
 .conversation-settled {
@@ -523,13 +524,18 @@ button.bubble-quote:focus-visible {
   transform: rotate(180deg);
 }
 .conversation-level,
-.conversation-pair {
-  flex: none;
-}
-.conversation-pair > * + * {
-  margin-left: -6px;
-}
 .conversation-header {
+  min-width: 0;
+}
+/* Both names get the same room, and what a short one leaves goes to the other. */
+.conversation-sides {
+  display: grid;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, max-content);
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.conversation-sides > * {
   min-width: 0;
 }
 /* Without a page to open, what it settled on unfolds under it, across the chat. */

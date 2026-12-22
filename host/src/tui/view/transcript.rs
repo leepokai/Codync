@@ -229,7 +229,7 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
     let t = theme();
     // In a group each reply is its author's; elsewhere the bot's own.
     let listed = |id: &serde_json::Value| app.bots.get(id.as_str().unwrap_or_default());
-    // A thread isn't listed: its bot, then the thread itself (`asking_thread`).
+    // A thread isn't listed: its title in its bot's color (`thread_name`).
     let author =
         if b.group { listed(&e.data["author"]).or_else(|| listed(&e.data["fromThread"]["botId"])) } else { Some(b) };
     match e.kind {
@@ -277,13 +277,13 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
                 // A conversation's other side elsewhere isn't a bot here.
                 None => (app.author_name(e.data["author"].as_str()), "gray"),
             };
-            let mut head = vec![
-                Span::styled(format!(" {name}"), name_style(color)),
-                Span::styled(format!(" {}", clock(e.created_at)), t.dim),
-            ];
-            if b.group {
-                head.extend(asking_thread(out, e, head.iter().map(|s| w(&s.content)).sum(), width));
-            }
+            let at = Span::styled(format!(" {}", clock(e.created_at)), t.dim);
+            let room = width.saturating_sub(w(&at.content));
+            let mut head = match e.data["fromThread"].is_object() && b.group {
+                true => thread_name(out, e, &name, b.two_bots(), color, room),
+                false => vec![Span::styled(format!(" {name}"), name_style(color))],
+            };
+            head.push(at);
             out.lines.push(Line::from(head));
             // What a thread shares through the chat (a file, a voice note, an artifact) says where it comes from.
             if let Some(from) = background_line(e) {
@@ -565,18 +565,24 @@ pub(in crate::tui) fn unfoldable(e: &Entry) -> Option<&str> {
     e.data["handoff"]["text"].as_str().or_else(|| e.data["agentSwitch"]["carried"].as_str()).filter(|t| !t.is_empty())
 }
 
-/// After the author's name (the first `at` columns) in a conversation between bots: the thread of theirs that asked
-/// (" ↪ From thread Fix login ›"). A click or `o` opens it, where the host says whose it is.
-fn asking_thread(out: &mut Built, e: &Entry, at: usize, width: usize) -> Option<Span<'static>> {
-    let source = e.data["fromThread"].is_object().then(|| super::thread::told_by(&e.data)).flatten()?;
+/// The author of a message a thread wrote, in `color`, its bot's: its title, then small the app that started it, or
+/// `bot`, its bot's name, on a page with two bots' (" Fix login · Egan ›"). A click or `o` opens it, where the host says
+/// whose it is. One whose title the host hides is its bot, then words that say nothing of it.
+fn thread_name(out: &mut Built, e: &Entry, bot: &str, two: bool, color: &str, width: usize) -> Vec<Span<'static>> {
+    let (t, from) = (theme(), &e.data["fromThread"]);
+    let Some(title) = from["title"].as_str().filter(|_| from["titleHidden"] != true) else {
+        let said = super::thread::told_by(&e.data).map(|said| Span::styled(format!(" {said}"), t.dim));
+        return [Some(Span::styled(format!(" {bot}"), name_style(color))), said].into_iter().flatten().collect();
+    };
     let opens = e.asking_thread();
-    let end = if opens.is_some() { " ›" } else { "" };
-    let text = format!("↪ {}{end}", truncate(&source, width.saturating_sub(at + 6)));
+    let owner = from["app"]["label"].as_str().or_else(|| two.then_some(bot)).map(|by| format!(" · {by}"));
+    let end = format!("{}{}", owner.unwrap_or_default(), if opens.is_some() { " ›" } else { "" });
+    let title = truncate(title, width.saturating_sub(w(&end) + 1));
     if let Some((bot, task)) = opens {
         let click = Click::ThreadAsk { bot: bot.to_owned(), task: task.to_owned() };
-        out.buttons.push((out.lines.len(), u(at + 1), u(w(&text)), click));
+        out.buttons.push((out.lines.len(), 1, u(w(&title) + w(&end)), click));
     }
-    Some(Span::styled(format!(" {text}"), theme().dim))
+    vec![Span::styled(format!(" {title}"), name_style(color)), Span::styled(end, t.dim)]
 }
 
 /// A message's reactions, under it: the user's, then the bots', each emoji with who chose it.

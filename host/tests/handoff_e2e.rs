@@ -50,6 +50,19 @@ async fn idle(host: &Host, bot: &str) {
     .await;
 }
 
+/// Stops `bot`'s turn as the user does, and waits until the host has noted it (the agent ignores the cancel: it would
+/// finish once released). The call is answered before the bot takes the stop, so a host killed at once never knew of it.
+async fn stop(host: &Host, bot: &str) {
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let to_resume = || {
+        let turn = "SELECT count(*) FROM durable WHERE kind = 'turn' AND key = ?1";
+        db.query_row(turn, [bot], |row| row.get::<_, i64>(0)).expect("read the turn's row") == 1
+    };
+    assert!(to_resume(), "the next host would go on with a running turn");
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the stop is noted", Duration::from_secs(30), async || !to_resume()).await;
+}
+
 /// A call made from the moment the next host's port is bound is answered once that host is ready. A kept agent's Codync
 /// servers (`codync-host mcp`, of the version the agent started with) call again only while nothing listens, so an
 /// earlier refusal fails the agent's tool call.
@@ -121,8 +134,7 @@ async fn stopped_turn_stays_stopped(crash: bool) {
     host.call("send", json!({"botId": bot, "text": "go"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     let pid = starts(&folder)[0].clone();
-    // The agent ignores the cancel: it would finish once released.
-    host.call("stop", json!({"botId": bot})).await;
+    stop(&host, &bot).await;
 
     if crash {
         host.crash();
@@ -153,8 +165,7 @@ async fn a_turn_stopped_as_the_host_stops_isnt_resumed_without_a_shim() {
     let (bot, folder) = kept_bot(&host, json!({})).await;
     host.call("send", json!({"botId": bot, "text": "go"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
-    // The agent ignores the cancel: it would finish once released.
-    host.call("stop", json!({"botId": bot})).await;
+    stop(&host, &bot).await;
 
     host.restart(|_| {}).await;
     std::fs::write(folder.join("release"), "").unwrap();

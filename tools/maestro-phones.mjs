@@ -4,7 +4,6 @@
 import { execFile } from 'node:child_process'
 import { connect } from 'node:net'
 import { promisify } from 'node:util'
-import { emulators } from './android-emulator.mjs'
 import { phones as kinds, runningSerial } from './sandbox-phones.mjs'
 
 /** The iPhone app the flows drive (`appId` in their headers). */
@@ -22,9 +21,7 @@ export function sandboxPhones(sandbox, names) {
   return names.map((kind) => {
     const phone = kinds[kind]
     if (!phone) throw new Error(`No phone ${kind}: --phones takes ${Object.keys(kinds).join(',')}.`)
-    // CI's emulator (reactivecircus/android-emulator-runner) has its own AVD name and is the only one there.
-    const only = process.env.CI && kind === 'android' && emulators()[0]
-    return only ? { kind, id: only } : { kind, id: runningSerial(phone, sandbox), device: phone.prefix + sandbox }
+    return { kind, id: runningSerial(phone, sandbox), device: phone.prefix + sandbox }
   })
 }
 

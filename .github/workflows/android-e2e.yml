@@ -308,9 +308,11 @@ jobs:
           cores: 4
           # More than the default, with which Android was already killing services during the first flow.
           ram-size: 3072M
+          # The checkout folder's own, as a worktree's: the one tools/maestro-run.mjs looks for.
+          avd-name: codync-Codync
           # Half the pixels each way, the same size in dp: drawing them is what the runner's CPU spends its time on. The
           # instrumented suite above keeps the full size.
-          pre-emulator-launch-script: tools/ci-android-display.sh avd
+          pre-emulator-launch-script: tools/ci-android-display.sh avd codync-Codync
           emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -no-snapshot-save -camera-back none -camera-front none
           # The first line: a slow runner brings up "Process system isn't responding" or "Pixel Launcher isn't responding"
           # over the app (tools/ci-android-no-error-dialog.sh closes one already up). The second keeps 128 MB

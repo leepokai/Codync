@@ -40,12 +40,12 @@ function adb(...args) {
 }
 
 /** The serials of every running emulator. */
-export const emulators = (query = adb) => query('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
+const emulators = (query = adb) => query('devices').split('\n').slice(1).map((l) => l.split('\t')[0]).filter((s) => s.startsWith('emulator-'))
 
 const runningName = (serial, query = adb) => query('-s', serial, 'emu', 'avd', 'name').split('\n')[0].trim()
 
 /** The adb serial of the running emulator of this AVD, else null (`adb emu avd name` asks each emulator). */
-export function serialOf(avd, query = adb) {
+function serialOf(avd, query = adb) {
   const serials = emulators(query)
   return serials.find((s) => runningName(s, query) === avd) ?? null
 }

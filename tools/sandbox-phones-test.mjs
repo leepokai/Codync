@@ -145,9 +145,9 @@ test("the Maestro runner finds either of the sandbox's phones, or says how to st
   assert.match(devices('--phones', 'windows').stderr, /No phone windows: --phones takes ios,android/)
   writeFileSync(join(mac.home, 'ios.json'), '[]')
   assert.match(devices('--phones', 'ios').stderr, new RegExp(`No running iPhone simulator "Codync ${name}": \`node tools/ios-simulator.mjs start ${name}\` boots it`))
-  // CI's emulator has a name of its own, and is the only one there.
+  // In CI too: another emulator that runs is never taken for it.
   writeFileSync(join(mac.home, 'android.json'), JSON.stringify([{ name: 'test', serial: 'emulator-5554', on: true }]))
-  assert.match(mac.run('tools/maestro-run.mjs', ['--tags', 'smoke', '--dry-run', '--phones', 'android'], { CI: 'true' }).stdout, /--device emulator-5554 test/)
+  assert.match(mac.run('tools/maestro-run.mjs', ['--tags', 'smoke', '--dry-run', '--phones', 'android'], { CI: 'true' }).stderr, /No running Android emulator/)
 })
 
 test("the Maestro runner tests a named sandbox of this worktree's on that sandbox's phones, and no other worktree's", { skip }, () => {

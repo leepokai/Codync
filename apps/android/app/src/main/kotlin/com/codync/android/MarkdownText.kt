@@ -48,6 +48,7 @@ import org.commonmark.node.HardLineBreak
 import org.commonmark.node.HtmlInline
 import org.commonmark.node.Image
 import org.commonmark.node.Link
+import org.commonmark.node.LinkReferenceDefinition
 import org.commonmark.node.Node
 import org.commonmark.node.SoftLineBreak
 import org.commonmark.node.StrongEmphasis
@@ -164,8 +165,8 @@ internal fun inline(source: String, codeTint: Color, onLink: LinkInteractionList
             if (link != null) pop()
             if (style != null) pop()
         }
-        // Paragraphs of a multi-line block keep their line breaks.
-        children(document).forEachIndexed { index, paragraph -> if (index > 0) append("\n\n"); visit(paragraph) }
+        // Paragraphs of a multi-line block keep their line breaks; a link reference definition shows nothing.
+        children(document).filterNot { it is LinkReferenceDefinition }.forEachIndexed { index, paragraph -> if (index > 0) append("\n\n"); visit(paragraph) }
     }
 }
 

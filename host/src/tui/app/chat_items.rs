@@ -42,20 +42,38 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     true
 }
 
-/// Adds `e` to its conversation's capsule at the end of `out`, or starts one; false when `e` leads to no conversation.
+/// Whether `e` belongs in the capsule of `run`, the messages in a row before it: it leads to the same conversation.
 /// What a conversation settled on ends its capsule: a later message there starts another.
+pub(super) fn joins(run: &[&Entry], e: &Entry) -> bool {
+    e.conversation().is_some()
+        && run.first().is_some_and(|first| first.conversation() == e.conversation())
+        && run.last().is_some_and(|last| !last.data["conclusion"].is_object())
+}
+
+/// Where a capsule leads: its conversation, at `anchor`, the message there it is about, if it names one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exchange {
+    pub conversation: String,
+    pub anchor: Option<String>,
+}
+
+impl Exchange {
+    /// Where the capsule of `run` leads, as in the apps: the first message any of its rows names, since the row of what a
+    /// thread asks its own chat names none and the answer's does. None for a capsule that leads nowhere.
+    pub fn of(run: &[&Entry]) -> Option<Self> {
+        let conversation = run.first()?.conversation()?.to_owned();
+        let anchor = run.iter().find_map(|e| e.data["conversationAnchor"].as_str()).map(str::to_owned);
+        Some(Self { conversation, anchor })
+    }
+}
+
+/// Adds `e` to its conversation's capsule at the end of `out`, or starts one; false when `e` leads to no conversation.
 fn joins_conversation<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
     if !e.capsule() {
         return false;
     }
     match out.last_mut() {
-        Some(Item::Conversation(run))
-            if e.conversation().is_some()
-                && run[0].conversation() == e.conversation()
-                && !run[run.len() - 1].data["conclusion"].is_object() =>
-        {
-            run.push(e);
-        }
+        Some(Item::Conversation(run)) if joins(run, e) => run.push(e),
         _ => out.push(Item::Conversation(vec![e])),
     }
     true

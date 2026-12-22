@@ -494,7 +494,8 @@ differs from the text above:
   `⇧tab` down, `esc` lets go; on a picked file or artifact `o` opens it in the browser and `f` saves it, as in the
   chat; `↵` on a picked one closes the page for the bot's chat at that entry: a card still waiting is at the
   chat's end, and anything else is picked there (an answered card counts as a message for that), which brings it on
-  screen. The page (`view/thread.rs`, `manage/threads.rs`) still opens over Details as before, not
+  screen. `tab` picks the page's [conversation capsules](../features/conversations.md#capsule) too, and `↵` on one
+  opens the conversation. The page (`view/thread.rs`, `manage/threads.rs`) still opens over Details as before, not
   in its place.
 - **Where it works, shown (host, terminal, manual)**: `bot.gitInstalled` (bool, beside `bot.gitRepo`; absent =
   installed) from a cached look for git that never holds a snapshot up, refreshed at most every five minutes, so
@@ -527,13 +528,14 @@ The rules are one set, written three times: `apps/desktop/src/shared/work.ts` (`
 - **Header**: Back, the bot (a thread without a bot: its agent), the title over the status word with its mark and the
   time (and where it works when there is no composer to say it), and `Details` outside the details. Stop is the
   composer's while the thread works (it asks first), or the read-only line's.
-- **Transcript**: `What it was told` folded on top (the host's first words to the thread); what the host told it
-  later (a task picked up again) is a quiet quote where it happened; the user's messages are the chat's bubbles;
-  the thread's final replies (kind `agent` and `final`) are the chat's agent message, read only
-  (Copy; no reactions, reply or trace); its steps are no rows, only the working line's while it works. A thread's
-  own transcript holds no file or artifact (what it shares goes to the chat), so its replies are text on every
-  client. What the thread put in the bot's chat (the entries whose `data.thread.id` is the thread's id: approval and
-  choice cards, answered ones too, its agent's sign-in card, files, voice notes, artifact cards) joins the transcript in time order
+- **Transcript**: `What it was told` folded on top (the host's first words to the thread; since 2.65.0 a task the
+  bot's own chat handed out has a [capsule](../features/work.md#whose-words-a-thread-got) there); what the host told
+  it later (a task picked up again) is a quiet quote where it happened; the user's messages are the chat's bubbles;
+  the thread's final replies (kind `agent` and `final`) are the chat's agent message, read only (Copy; no reactions,
+  reply or trace); its steps are no rows, only the working line's while it works. A thread's own transcript holds no
+  file or artifact (what it shares goes to the chat), so its replies are text on every client. What the thread put
+  in the bot's chat (the entries whose `data.thread.id` is the thread's id: approval and choice cards, answered ones
+  too, its agent's sign-in card, files, voice notes, artifact cards) joins the transcript in time order
   (`createdAt`, each side kept in its order, the thread's own first at the same moment) as the chat's own row,
   answered, downloaded and opened in the thread as in the chat (desktop `buildChat`, iPhone `ChatItem.thread`,
   Android `threadChatItems`, the terminal `shared_entry_lines`, above).

@@ -14,6 +14,8 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
+    /// ⌘V attached files to a desktop message box (`reported::Reported`).
+    ComposerFilesPasted,
     HostStarted,
     /// The desktop app's full Quit: carried out (stopping the host), canceled at its prompt, or its host wouldn't stop.
     AppQuit,
@@ -56,6 +58,8 @@ pub enum Event {
     SignInFailed,
     SignedIn,
     SignedOut,
+    /// The desktop app couldn't keep a secret at rest sealed (`reported::Reported`), so it signs in again after a restart.
+    SecretNotKept,
     PairingCodeCreated,
     DevicePaired,
     AccessRequestDenied,
@@ -326,6 +330,11 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
+    /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
+    WorkflowScriptSaveFailed,
+    /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
+    WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -354,6 +363,9 @@ pub enum Event {
     ConversationSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
+    /// A thread shows an answer's words, not their conversation's capsule: the conversation is gone (`from`: `chat`,
+    /// `here`, `elsewhere`) (`work::tell`).
+    AnswerUnlinked,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
     /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
@@ -800,6 +812,7 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
+            Self::ComposerFilesPasted => "composer_files_pasted",
             Self::HostStarted => "host_started",
             Self::AppQuit => "app_quit",
             Self::HostLoginStartFailed => "host_login_start_failed",
@@ -821,6 +834,7 @@ impl Event {
             Self::SignInFailed => "sign_in_failed",
             Self::SignedIn => "signed_in",
             Self::SignedOut => "signed_out",
+            Self::SecretNotKept => "secret_not_kept",
             Self::PairingCodeCreated => "pairing_code_created",
             Self::DevicePaired => "device_paired",
             Self::AccessRequestDenied => "access_request_denied",
@@ -955,6 +969,8 @@ impl Event {
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
@@ -966,6 +982,7 @@ impl Event {
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
+            Self::AnswerUnlinked => "answer_unlinked",
             Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",

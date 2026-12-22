@@ -60,6 +60,10 @@ export type ConnectStep = 'setup' | 'install' | 'sign_in'
 export type ConnectFailure = 'install' | 'sign_in' | 'verify' | 'other'
 
 export type SignInProvider = 'apple' | 'google' | 'github'
+/** A secret the desktop app keeps at rest (`sealed-file`): the account session, or the cloud device key. */
+export type SecretKind = 'session' | 'device_key'
+/** Why a secret wasn't kept: the OS has no encryption for it here or held its key back in this run, or its saved copy couldn't be unsealed (deleted). */
+export type SecretNotKept = 'no_encryption' | 'unreadable'
 
 /** Why a sign-in ended without an account. */
 export type SignInFailure = 'cancelled' | 'timeout' | 'verification' | 'error'
@@ -101,6 +105,9 @@ export type AnalyticsEvent =
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
+  /** ⌘V attached files to a message box (`files`: how many); `text` only on a paste with text too, whether it reached the
+   * field (`lost` is the dropped-text bug, always 0 since its fix), never the text. */
+  | { event: 'composer_files_pasted'; from: 'field'; files: number; outcome: 'attached' | 'failed'; error?: 'unreadable' | 'too_large'; text?: 'kept' | 'lost' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */
@@ -109,6 +116,8 @@ export type AnalyticsEvent =
   | { event: 'sign_in_failed'; provider: SignInProvider; reason: SignInFailure; cause?: SignInCause }
   | { event: 'signed_in'; provider?: SignInProvider }
   | { event: 'signed_out' }
+  /** A secret wasn't kept at rest, once per run, kind and reason: the app signs in again after a restart. */
+  | { event: 'secret_not_kept'; kind: SecretKind; reason: SecretNotKept }
   | { event: 'star_prompt_answered'; ask: 'first' | 'second'; starred: boolean }
   | { event: 'link_opened'; link: Link }
   /** An agent's install or sign-in terminal gave up (`start`: no answer; `refused`; `outdated_host`; `reconnect`: 30 s of

@@ -29,6 +29,21 @@ pub enum Out {
 
 type Controls = Mutex<HashMap<String, oneshot::Sender<std::result::Result<Value, String>>>>;
 
+/// Claude Code answered a control request with an error (`set_model` of a model it doesn't have).
+#[derive(Debug)]
+pub struct Refused {
+    subtype: String,
+    error: String,
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Claude Code refused {}: {}", self.subtype, self.error)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 pub struct Process {
     stdin: Mutex<Option<ChildStdin>>,
     /// Claude Code and everything it starts (its MCP servers), stopped as one tree.
@@ -145,7 +160,7 @@ impl Process {
         self.controls.lock().await.remove(&id);
         match answer {
             Ok(Ok(Ok(response))) => Ok(response),
-            Ok(Ok(Err(error))) => bail!("Claude Code refused {subtype}: {error}"),
+            Ok(Ok(Err(error))) => Err(Refused { subtype, error }.into()),
             Ok(Err(_)) => bail!("Claude Code exited before answering {subtype}"),
             Err(_) => bail!("Claude Code didn't answer {subtype} within {}s", CONTROL_TIMEOUT.as_secs()),
         }

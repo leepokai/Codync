@@ -51,8 +51,8 @@ call's `accessLimit` (which can narrow it but never widen it).
 | Auto | the same | in the agent's own auto mode inside the OS sandbox; anything it asks for is a card (ceiling Auto). Where the sandbox can't hold it, at Ask; outside the sandbox on a bot whose user turned isolation off |
 | Allow | the same, plus pick the agent's mode and model options, run routines and workflows | in its bot's mode, or the mode the call picks, with no ceiling |
 
-The same rows govern the messaging tools (`list_bots`, `message_bot`, `check_inbox`): `read` lists and reads,
-`message_bot` needs `ask` or more and runs the bot's turn under the row as a ceiling. With a token they are the app's:
+The same rows govern the messaging tools (`list_bots`, `send_message`, `check_inbox`): `read` lists and reads,
+`send_message` needs `ask` or more and runs the bot's turn under the row as a ceiling. With a token they are the app's:
 its row and its bots, never the session's: an app given some bots lists and writes to no other computer, session
 or cloud assistant, and writes to a cloud assistant or answers another computer only at `ask` or more for it.
 
@@ -77,31 +77,40 @@ after the risk is named, in its Sandbox settings ([Codync sandbox](codync-sandbo
 threads then run outside the sandbox at their level, with the same servers and token. No app can change it.
 
 A thread keeps the level it was started at, which is also its own ceiling. Actions that steer, stop or answer cards on
-a thread still require the thread's level to be at or below the caller's (`threads::resolve_to_act`); `thread_send`
-delivers to any visible thread under `min(caller level, recipient mode)`, stamping `data.mcp` and `data.level` and
-framing the message as `<outside_app>` (refused `cant_hold` when the recipient's agent cannot hold that ceiling). How
+a thread still require the thread's level to be at or below the caller's (`threads::resolve_to_act`). `send_message` to
+`thread:<taskId>` reaches any visible thread under `min(caller level, recipient mode)`, framed as `<outside_app>` (refused
+`cant_hold` when the recipient's agent cannot hold that ceiling): into a thread the caller started, stamped with
+`data.mcp` and `data.level`; any other answers from a side session held to that level
+([who answers](conversations.md#an-outside-party-and-a-thread)). How
 each level is reached and what runs at which level, with examples: [permissions](../architecture/permissions.md). **Approval cards are never answered through MCP**:
 `thread_pending` lists them so the app can tell the user, but only choice cards (`decision`) can be answered.
 
 ## Tools
 
-`worker_capabilities`, `thread_list`, `thread_launch`, `thread_send`, `thread_wait`, `thread_read`, `thread_steer`,
-`thread_interrupt`, `thread_pending`, `routine_list`, `routine_run`, `workflow_list` and `workflow_run`. Schemas are
-in `control/schema.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools.ts`.
+`worker_capabilities`, `thread_list`, `thread_launch`, `thread_wait`, `thread_read`, `thread_steer`,
+`thread_interrupt`, `thread_pending`, `routine_list`, `routine_run`, `workflow_list` and `workflow_run`, and
+`send_message` to `thread:<taskId>` (`thread_send` before 2.65.0:
+[callers that still use it](../reference/compatibility.md#outside-agents-tools)). Schemas are in `control/schema.rs`, and
+`send_message`'s in `assistant.rs`. The cloud's copy is in `cloud/src/routes/assistant-tools.ts`.
 
 - **Access classes** (`access::class`, one table with a completeness test): reads, starts threads, writes threads,
-  writes the owner's work (routines and workflows run with the bot's own setup, so they need Allow).
+  writes the owner's work (routines and workflows run with the bot's own setup, so they need Allow). `send_message` is
+  classed by its recipient: a thread is a thread write and needs the `threads` scope, a bot goes by the messaging tools'
+  rules, so an app let do one can't do the other through it.
+- **Writing to a thread** (`control/threads/send.rs`): `now` has a working thread read it at its next step, `intent:
+  "resume"` has an ended one work again, both only for threads the caller started. An option that does nothing for the
+  recipient (`now` or `clientRequestId` for a bot, `replyTo` for a thread) is refused, never ignored.
 - **Order of checks** (`control::call`): the principal is live → rate limit (60 calls a minute per app, and per session
   for sessions on this computer without a token; first so a flood costs nothing) → level ceiling → read-only refusal → class and scope → bot, folder and no-bot
   allowances → the tool.
 - **Refusals** carry a code: `capability_denied`, `mode_escalation_denied`, `cant_hold`, `not_found` (also for a thread the
   caller can't see, including one on a bot it may no longer use: hidden, or out of its bots or the cloud's reach), `invalid_request`, `rate_limited`, `revoked`, `expired`.
-- **Idempotency**: `thread_launch`, `thread_send`, `routine_run` and `workflow_run` take `clientRequestId`. The same
+- **Idempotency**: `thread_launch`, `send_message` to a thread, `routine_run` and `workflow_run` take `clientRequestId`. The same
   id from the same principal and tool returns the first result with `replayed: true` (kept 7 days: an older one counts as
   never made, even before a newer write sweeps it away).
 - **The owner's work**: a routine's run can only be moved first (`thread_steer` `first`);
   `thread_steer` `stop`, `retry` and `drop` and `thread_interrupt` refuse it (`capability_denied`).
-- **Limits**: 8 live threads per app, 32,000 characters a message, `thread_wait` up to 50 s locally and 8 s over the
+- **Limits**: 8 live threads per app, 16 requests waiting for a bot or a side session, 32,000 characters a message, `thread_wait` up to 50 s locally and 8 s over the
   cloud (its 10 s call timeout).
 - **Folders**: a folder must be under one the app was given, or one of the reachable bots' projects and folders. A
   folder is resolved through symlinks, must exist, and can't be in or contain Codync's data folder.
@@ -120,8 +129,8 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 (stdio), `cloud/src/routes/assistant-tasks.ts` (cloud).
 
 - **Only on a request that declares it** (`_meta["io.modelcontextprotocol/clientCapabilities"].extensions`). Such a
-  `thread_launch`, `thread_send` (on a thread that will run), `routine_run`, `workflow_run`, or a cloud `message_bot`
-  that was queued, answers a `CreateTaskResult` (`resultType: "task"`). Every other call, and every call from a client
+  `thread_launch`, `routine_run`, `workflow_run`, or a `send_message` that was queued (to a bot, or to a thread, whose task ends
+  with it when the caller started it and with the reply when not), answers a `CreateTaskResult` (`resultType: "task"`). Every other call, and every call from a client
   that doesn't declare it, answers exactly as before (`thread_wait` and `check_inbox` stay the way to follow work). The
   task methods and a listen without the declaration get `-32021`.
 - **The task is the Codync thread, run or request.** Its record (`mcp.task.<id>` in kv: what it follows, the caller,
@@ -192,5 +201,5 @@ Both servers (`codync-host mcp network` and `mcp.codync.dev`) speak the MCP Task
 
 - An HTTP `/mcp` endpoint on the host for apps that can't run a stdio server.
 - A pairing-code flow to hand an app its token without copying it.
-- `thread_steer` and `thread_interrupt` check the thread's level before taking the box's lock. `thread_send` checks
+- `thread_steer` and `thread_interrupt` check the thread's level before taking the box's lock. `send_message` checks
   it under the lock.

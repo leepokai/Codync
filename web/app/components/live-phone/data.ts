@@ -9,7 +9,7 @@ export const palette = {
   border: "#E6E6E6",
   text: "#141414",
   secondary: "#6B6B6B",
-  tertiary: "#9B9B9B",
+  tertiary: "#767676",
   accentFill: "#000000",
   accentDim: "#D9D9D9",
   danger: "#C23A2B",

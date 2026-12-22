@@ -21,7 +21,13 @@ private val LinkState.unauthorized get() = this is LinkState.Failed && status ==
 private val AppState.cloud get() = cloudHosting
 
 /** A cloud computer below this app's `MIN_HOST` moves to the host it needs by itself, so nobody has to update it. */
-internal val AppState.cloudUpdating: Boolean get() = mismatch is VersionMismatch.UpdateHost && cloud != null
+internal val AppState.awaitsCloudUpdate: Boolean get() = mismatch is VersionMismatch.UpdateHost && cloud != null
+
+/** The cloud is moving this computer to the host this app needs, and its update hasn't taken longer than it should. */
+internal val AppState.cloudUpdating: Boolean get() = awaitsCloudUpdate && !cloudUpdateStalled
+
+/** The cloud's update of this computer never landed: the card says so instead of spinning for good. */
+internal val AppState.cloudUpdateStuck: Boolean get() = awaitsCloudUpdate && cloudUpdateStalled
 
 private val AppState.updateWord get() = if (cloudUpdating) "Updating…" else "Needs update"
 

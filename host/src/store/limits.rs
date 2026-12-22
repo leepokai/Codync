@@ -15,7 +15,7 @@ pub enum LimitKey {
     /// Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups wait while the bot's plan is past `at`
     /// percent.
     BackgroundNearLimit,
-    /// The bot's `message_bot` requests waiting for their recipients to start them.
+    /// The bot's `send_message` requests waiting for their recipients to start them.
     WaitingRequests,
     /// Tasks waiting in the bot's box (`add_task`).
     WaitingTasks,

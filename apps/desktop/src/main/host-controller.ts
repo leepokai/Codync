@@ -9,7 +9,7 @@ import type { HostState, LocalHost } from '../shared/ipc'
 import { unregisterScreenAgent } from './screen'
 import { identity } from './environment'
 import { hostEnvironmentError } from '../shared/environment'
-import { buildKey, healthProbe, hostProblem, slowInstallSeconds, type Health, type HealthProbe, type HostSetupStage, type SetupProblem } from '../shared/host-setup'
+import { buildKey, healthProbe, hostProblem, slowInstallSeconds, STARTING_LIMIT_MS, type Health, type HealthProbe, type HostSetupStage, type SetupProblem } from '../shared/host-setup'
 import { launchAtLogin } from './login-item'
 
 /** `CODYNC_PORT` / `CODYNC_HOME` point the app at a dev host started with `codync-host serve`. */
@@ -111,6 +111,8 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
   private replaced = new Set<string>()
   private expectedHash: string | null = null
   private failures = 0
+  /** When the host first answered that it is starting, in this run of checks (`null`: it isn't). */
+  private startingSince: number | null = null
   private preparingForUpdate = false
   /** A full Quit stopping the host: nothing starts it again until the app opens anew. */
   private quitting: Promise<boolean> | null = null
@@ -359,15 +361,25 @@ export class HostController extends EventEmitter<{ change: []; setupFailed: [fai
     this.stopLoop()
     const generation = this.generation
     this.failures = 0
+    this.startingSince = null
     const tick = async () => {
       if (generation !== this.generation) return
       const problem = await this.attachLocal()
       // It may have started a reinstall (a stale build), which connects on its own.
       if (generation !== this.generation) return
+      if (problem?.reason !== 'starting') this.startingSince = null
       if (!problem) {
         this.failures = 0
         this.setState({ kind: 'running' })
         if (devPort === null && prefs.get('hostRestartAfterAppUpdate') === true) prefs.set('hostRestartAfterAppUpdate', false)
+      } else if (problem.reason === 'starting') {
+        // A host still starting (many bots) isn't one that doesn't answer: waited for, up to its own limit.
+        this.failures = 0
+        this.startingSince ??= Date.now()
+        if (Date.now() - this.startingSince >= STARTING_LIMIT_MS) {
+          const { message, ...failure } = problem
+          this.setupFailed(failure, { kind: 'failed', message })
+        } else if (this.state.kind !== 'running') this.setState({ kind: 'starting' })
       } else {
         this.failures++
         // The other environment's host doesn't become this one's by waiting: shown right away.

@@ -155,7 +155,7 @@ import kotlinx.coroutines.delay
                 else key(key) {
                     TerminalSurface(Modifier.fillMaxWidth().requiredHeight(280.dp), { target -> renderer = target; session.attach(target) }, session::type, session::resized,
                         { renderError = true; renderer = null },
-                        openLink = { uri -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
+                        openLink = { uri -> val _ = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) } },
                         copy = { clipboard.setSensitiveText("Install log", it) }, created = { renderer = it }, focusOnReady = false)
                 }
             }

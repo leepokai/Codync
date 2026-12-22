@@ -162,6 +162,18 @@ a change of our own from a worktree of `origin/dev`: the version in every place 
 (`xcodebuild -resolvePackageDependencies -project apps/Codync.xcodeproj`, which rewrites the tracked
 `Package.resolved`), the release notes read as in steps 1 and 2 above, then steps 5 and 6.
 
+## Package plugins
+
+A Swift package's build-tool plugin runs code on the build machine, so Xcode asks to trust each one (and again when
+it changes). SwiftTerm (`apps/ios/Kit`) has one, `SwiftTermBuildInfoPlugin`: its generator reads SwiftTerm's own
+checkout (`git branch`, `describe`, `rev-parse`, `status`, and its `swifterm-terminfo` file) and writes two Swift
+files into the plugin's work folder, with no network. Builds that can't answer the prompt skip it: `tools/xcodebuild.sh`
+and the `kit.yml` and `ios-e2e.yml` workflows pass `-skipPackagePluginValidation`, and Xcode Cloud runs
+`apps/ci_scripts/ci_post_clone.sh`, which sets `IDESkipPackagePluginFingerprintValidatation` (Apple's spelling; unverified until the first release archive after SwiftTerm 1.99.6: if the prompt still stops it, the iPhone release fails there). Every
+package is pinned to an exact version, so a plugin only changes through a bump: when one adds or changes a plugin,
+read its source (what it runs at build time, no downloads) before merging, as for SwiftTerm 1.99.6. In Xcode itself,
+trust it once when asked.
+
 ## Peer ranges held open
 
 - **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and

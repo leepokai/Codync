@@ -107,9 +107,7 @@ async fn job(hub: &Arc<Hub>, cfg: &BotConfig, system: &str, user: &str, job: Job
         cwd.to_string_lossy().into_owned()
     };
     let login = cfg.login_profile.as_deref();
-    if crate::agent::auth::launch_reads_vault(&hub.store, &cfg.backend, login)? {
-        crate::market::vault::unlock(hub.clone()).await?;
-    }
+    crate::agent::auth::open_vault(hub, &cfg.backend, login).await?;
     let (mut env, grants) = crate::agent::auth::launch_env(&hub.store, &cfg.backend, login)?;
     // A background job of a bot in Codync's sandbox runs in it too, read only: it changes nothing but by its answer.
     let profile_held = match profile {

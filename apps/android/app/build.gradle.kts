@@ -99,7 +99,9 @@ fun javaString(value: String): String = "\"" + value.replace("\\", "\\\\").repla
 
 android {
     namespace = "com.codync.android"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
     defaultConfig {
         applicationId = deploymentValue("codyncApplicationId") ?: "com.pokai.Codync.android"
         minSdk = 29

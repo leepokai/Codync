@@ -44,7 +44,7 @@ tags! {
     /// A thread answering its bot's chat.
     /// A message from another thread of the same bot.
     ThreadMessage => "thread_message",
-    /// Another bot's reply to `message_bot`.
+    /// Another bot's reply to `send_message`.
     BotReply => "bot_reply",
     /// What a side session concluded of its conversation, handed to its home session (`team::conclusion`).
     Conclusion => "conclusion",

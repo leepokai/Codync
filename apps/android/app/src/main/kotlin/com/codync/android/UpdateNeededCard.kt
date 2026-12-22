@@ -72,6 +72,7 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
     val host = state.hostName
     val now = rememberHostUpdateNow(state.hostUpdate)
     val updating = state.cloudUpdating
+    val stalled = state.cloudUpdateStuck
     Row(modifier.fillMaxWidth().clip(RoundedRectangle(16.dp)).background(Palette.surface).padding(14.dp),
         verticalAlignment = if (updating) Alignment.CenterVertically else Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (updating) Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) { Spinner(18.dp) }
@@ -79,7 +80,11 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(tr(when (mismatch) {
                 is VersionMismatch.UpdateApp, is VersionMismatch.AppFloor -> "Update this app"
-                is VersionMismatch.UpdateHost -> if (updating) "Your cloud computer is updating…" else "Update Codync on $host"
+                is VersionMismatch.UpdateHost -> when {
+                    updating -> "Your cloud computer is updating…"
+                    stalled -> "Your cloud computer didn't update"
+                    else -> "Update Codync on $host"
+                }
             }), style = Type.subheadline.semibold, color = Palette.text)
             when (mismatch) {
                 is VersionMismatch.UpdateApp -> {
@@ -98,6 +103,8 @@ internal val AppState.hostSupported: Boolean get() = hello != null && mismatch =
                 }
                 is VersionMismatch.UpdateHost -> if (updating) {
                     Text(cloudUpdateDetail(mismatch.minimum, translate), style = Type.footnote, color = Palette.secondary)
+                } else if (stalled) {
+                    Text(cloudStalledDetail(mismatch.minimum, translate), style = Type.footnote, color = Palette.secondary)
                 } else {
                     val notice = hostUpdateNotice(host, mismatch, state.hello?.text("os"), state.canUpdateHost, state.hostUpdate, now, translate)
                     Text(notice.detail, style = Type.footnote, color = Palette.secondary)

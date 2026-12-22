@@ -1,6 +1,7 @@
-//! The focused control on Windows, with UI Automation: reads it and writes into that
-//! same one. Windows has one focus, in the front window, so that's the only app it can read.
+//! Reads the focused control over UI Automation and writes into that same one. Windows has one focus, in the front
+//! window, so that's the only app it can read.
 
+use super::page::{self, Kind};
 use crate::FocusedField;
 use anyhow::{Context, Result, anyhow, bail};
 use std::time::Duration;
@@ -11,18 +12,16 @@ use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationValuePattern, UIA_DocumentControlTypeId,
-    UIA_ValuePatternId,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationLegacyIAccessiblePattern,
+    IUIAutomationValuePattern, UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EditControlTypeId,
+    UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_ValuePatternId,
 };
-use windows::core::{BSTR, Owned, PWSTR};
+use windows::core::{BSTR, Interface, Owned, PWSTR};
 
 /// An app that doesn't answer when its field is read must not hang its caller.
 const TIMEOUT: Duration = Duration::from_secs(10);
 /// Further from the desktop than any real page nests its controls.
 const MAX_DEPTH: usize = 200;
-/// The browser engines, by the framework UI Automation names. Other apps call their text areas
-/// documents too, whose value is whatever text is in them, never an address.
-const WEB_ENGINES: [&str; 2] = ["Chrome", "Gecko"];
 /// How long a browser gets to build its page's accessibility tree.
 const WAKE: Duration = Duration::from_secs(1);
 
@@ -122,8 +121,7 @@ fn read_awake() -> Result<(FocusedField, IUIAutomationElement)> {
     read()
 }
 
-/// The focused control: its app, whether it's a password field, and the address of every web
-/// page (a browser engine's UI Automation document) around it.
+/// The focused control: its app, whether it's a password field, and the address of every web page around it.
 fn read() -> Result<(FocusedField, IUIAutomationElement)> {
     // SAFETY: COM is initialized on this thread (`Com`), and `CUIAutomation` implements `IUIAutomation`.
     let ui: IUIAutomation = unsafe { CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER) }?;
@@ -140,33 +138,54 @@ fn read() -> Result<(FocusedField, IUIAutomationElement)> {
     };
     // SAFETY: as above.
     let (walker, desktop) = unsafe { (ui.ControlViewWalker()?, ui.GetRootElement()?) };
+    // SAFETY: as above.
+    let is_desktop = |element: &IUIAutomationElement| unsafe { ui.CompareElements(element, &desktop) };
     let mut element = focused.clone();
     for _ in 0..MAX_DEPTH {
-        // SAFETY: as above.
-        if unsafe { ui.CompareElements(&element, &desktop) }?.as_bool() {
+        if is_desktop(&element)?.as_bool() {
             return Ok((field, focused));
         }
         // SAFETY: as above.
-        if unsafe { element.CurrentControlType() }? == UIA_DocumentControlTypeId
-            // SAFETY: as above.
-            && WEB_ENGINES.contains(&unsafe { element.CurrentFrameworkId() }?.to_string().as_str())
-        {
-            // A browser's document holds its address as its value.
-            // SAFETY: as above.
-            let value: IUIAutomationValuePattern = unsafe { element.GetCurrentPatternAs(UIA_ValuePatternId) }
-                // A missing pattern comes back as an error reading "completed successfully".
-                .map_err(|_| anyhow!("the page doesn't say its address"))?;
-            // SAFETY: as above.
-            let page = unsafe { value.CurrentValue() }?.to_string();
-            if page.is_empty() {
-                bail!("the page doesn't say its address");
-            }
-            field.pages.push(page);
-        }
+        let parent = unsafe { walker.GetParentElement(&element) }?;
         // SAFETY: as above.
-        element = unsafe { walker.GetParentElement(&element) }?;
+        let (kind, framework) = unsafe { (element.CurrentControlType()?, element.CurrentFrameworkId()?.to_string()) };
+        let kind = if kind == UIA_DocumentControlTypeId {
+            Kind::Document
+        } else if [UIA_EditControlTypeId, UIA_ComboBoxControlTypeId].contains(&kind) {
+            Kind::Field
+        } else if is_desktop(&parent)?.as_bool() {
+            Kind::Window
+        } else {
+            Kind::Other
+        };
+        field.pages.extend(page::address(&framework, kind, || value(&element))?);
+        element = parent;
     }
     bail!("the focused field is nested too deep to check")
+}
+
+/// What a control says as its value, empty when it has none. A browser's page says its address.
+fn value(control: &IUIAutomationElement) -> Result<String> {
+    if let Some(value) = pattern::<IUIAutomationValuePattern>(control, UIA_ValuePatternId)? {
+        // SAFETY: a plain COM call on an interface UI Automation returned.
+        return Ok(unsafe { value.CurrentValue() }?.to_string());
+    }
+    // Windows itself shows a Firefox that doesn't speak UI Automation, with the values of its older interface here.
+    let older = pattern::<IUIAutomationLegacyIAccessiblePattern>(control, UIA_LegacyIAccessiblePatternId)?;
+    // SAFETY: as above.
+    let value = older.map(|older| unsafe { older.CurrentValue() }).transpose()?;
+    Ok(value.unwrap_or_default().to_string())
+}
+
+/// One of the ways to work with `control`, `None` when it doesn't have it.
+fn pattern<T: Interface>(control: &IUIAutomationElement, id: UIA_PATTERN_ID) -> Result<Option<T>> {
+    // SAFETY: a plain COM call on an element UI Automation returned.
+    match unsafe { control.GetCurrentPatternAs(id) } {
+        Ok(pattern) => Ok(Some(pattern)),
+        // A missing one comes back as an error reading "completed successfully".
+        Err(error) if error.code().is_ok() => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// `C:\…\msedge.exe` → `msedge`: the program's own name, which no page or window title can set.

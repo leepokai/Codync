@@ -55,6 +55,22 @@ export function openLink(url: string, link: Link) {
   })
 }
 
+/**
+ * `composer_files_pasted`, as the phones report it: of the `read` files a paste held, `added` went in (none: unreadable,
+ * or every one over 100 MB). `textKept` only for a paste with text too: whether that text reached the field.
+ */
+export function trackFilesPasted(read: number, added: number, textKept?: boolean) {
+  const error = read === 0 ? 'unreadable' : added === 0 ? 'too_large' : undefined
+  analytics.track({
+    event: 'composer_files_pasted',
+    from: 'field',
+    files: added,
+    outcome: error ? 'failed' : 'attached',
+    ...(error && { error }),
+    ...(textKept !== undefined && { text: textKept ? 'kept' : 'lost' }),
+  })
+}
+
 /** An agent's install or sign-in terminal gave up, and why. */
 export function trackSetupTerminalFailure(reason: SetupTerminalFailure) {
   analytics.track({ event: 'setup_terminal_failed', reason })

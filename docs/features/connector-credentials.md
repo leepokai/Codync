@@ -42,6 +42,11 @@ with the agents checked again. A Codync Cloud computer refuses it (its keeper ho
 A host makes its key the first time something needs the vault, such as a connector, voice, credential or agent
 sign-in request, or a new bot once connectors are saved. A new computer's first start makes none.
 
+A restarted host keeps the vault closed until something the user does needs it: a bot's start, and whatever else starts
+an agent with saved environment variables or an API key login (its model list, sign-in check, MCP servers, a usage
+refresh: `auth::open_vault`). Work nobody asked for (connector updates, the model lists read at start, the usage poll)
+leaves a closed vault shut (`vault::is_open`), so no keychain prompt comes up by itself.
+
 Unlocking runs on a blocking worker, one read at a time; callers that arrive
 meanwhile share its outcome. A locked Linux keyring gets one unlock prompt that
 is dismissed after a minute (nobody sees it on a headless host), and the calls

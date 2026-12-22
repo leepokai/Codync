@@ -15,7 +15,7 @@ const drawn = () => [...document.querySelectorAll('.e2e-value-row .value-row')].
     return { left: text.left, right }
   }
   const label = [...row.firstElementChild!.children].map(box)
-  return { labelRight: Math.max(...label.map((l) => l.right)), value: box(row.lastElementChild!), rowRight: row.getBoundingClientRect().right }
+  return { labelRight: Math.max(...label.map((l) => l.right)), value: box(row.querySelector('.value-row-text')!), rowRight: row.getBoundingClientRect().right }
 })
 
 for (const width of [520, 360]) {
@@ -28,12 +28,22 @@ for (const width of [520, 360]) {
         return PATH
       }, [fixture, width] as const)
       const rows = page.locator('.e2e-value-row .value-row')
-      await expect(rows).toHaveCount(3)
+      await expect(rows).toHaveCount(4)
       await expect(rows.first()).toContainText(path)
       for (const row of await page.evaluate(drawn)) {
         expect(row.labelRight).toBeLessThanOrEqual(row.value.left)
         expect(row.value.right).toBeLessThanOrEqual(row.rowRight + 0.5)
       }
+      // The button after a cut path keeps its place and size, and the label its line.
+      const folder = await rows.last().evaluate((row) => {
+        const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect()
+        return { row: row.getBoundingClientRect().right, value: box('.value-row-text'), copy: box('button'), label: row.querySelector('.detail-note')!.previousElementSibling!.getClientRects().length }
+      })
+      expect(folder.value.width).toBeGreaterThan(60)
+      expect(folder.copy.left).toBeGreaterThanOrEqual(folder.value.right)
+      expect(folder.copy.right).toBeLessThanOrEqual(folder.row + 0.5)
+      expect(folder.copy.width).toBe(24)
+      expect(folder.label).toBe(1)
     } finally {
       await page.evaluate(() => (window as unknown as { unmountRows?: () => void }).unmountRows?.())
       await browser.close()

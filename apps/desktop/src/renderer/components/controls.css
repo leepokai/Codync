@@ -433,6 +433,14 @@
 .value-row-value {
   color: var(--secondary);
 }
+/* A value cut with an ellipsis gives way before the label does; a control beside it keeps its size. */
+.value-row.truncated > :first-child {
+  flex: none;
+  max-width: 60%;
+}
+.value-row-text ~ * {
+  flex: none;
+}
 /* A path or a host name has nowhere to break: without this it runs over what is beside it. */
 .value-row-text,
 .detail-note {

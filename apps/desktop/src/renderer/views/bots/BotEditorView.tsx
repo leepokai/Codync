@@ -109,9 +109,7 @@ function CreatedBy({ bot, creator }: { bot: Bot; creator: string }) {
   const store = useStore()
   const date = new Date(bot.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
   return (
-    <ValueRow label="Created by">
-      <Text truncate>{`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${date}`}</Text>
-    </ValueRow>
+    <ValueRow label="Created by" value={`${store.bots.get(creator)?.name ?? tr(`A bot`)} · ${date}`} truncate />
   )
 }
 
@@ -252,9 +250,7 @@ function BotSettingsForm({ draft, onChange, error, plugins, inspector = false }:
         </CardSection>
 
         <CardSection title="Workspace" fold="bot.workspace">
-          <ValueRow label="Computer">
-            <Text truncate>{store.hostName}</Text>
-          </ValueRow>
+          <ValueRow label="Computer" value={store.hostName} truncate />
           {/* A host whose bots have projects keeps each in its own folder, which a new bot gets once it's created. */}
           {store.hasProjects ? [
             saved ? <HomeFolderRow key="home" bot={saved} /> : null,

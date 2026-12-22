@@ -291,6 +291,7 @@
 }
 .details-tab .value-row:has(.detail-note) > :first-child {
   flex: 1 1 100%;
+  max-width: none;
 }
 
 /* The settings form scrolls with the panel, not on its own. */

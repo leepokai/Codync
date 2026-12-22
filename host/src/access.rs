@@ -392,13 +392,14 @@ fn follow(store: &Store, rows: &mut [Row]) -> Result<()> {
     let made = rows.to_vec();
     let now = made.iter().map(|r| r.now(&book)).collect::<Result<Vec<_>>>()?;
     for (i, r) in rows.iter_mut().enumerate() {
-        let one_agents = |j: usize, part: fn(&Row) -> &str| {
-            part(&now[i]).eq_ignore_ascii_case(part(&now[j])) && !part(&made[i]).eq_ignore_ascii_case(part(&made[j]))
+        // One agent on that side, by another address than here.
+        let renamed = |j: usize, side: fn(&Row) -> &str| {
+            side(&now[i]).eq_ignore_ascii_case(side(&now[j])) && !side(&made[i]).eq_ignore_ascii_case(side(&made[j]))
         };
         let stricter = |j: usize| {
             made[j].access < made[i].access
                 && now[j].meets(&now[i])
-                && (one_agents(j, |r| r.from.as_str()) || one_agents(j, |r| r.to.as_str()))
+                && (renamed(j, |r| r.from.as_str()) || renamed(j, |r| r.to.as_str()))
         };
         if !(0..made.len()).any(stricter) {
             r.clone_from(&now[i]);

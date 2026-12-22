@@ -117,8 +117,8 @@ fn row(hub: &Hub, r: &Row, assistants: &Value, apps: &[(String, String)]) -> Val
     v
 }
 
-/// Whether `to` is a session's mailbox on this computer, which another computer's letter is delivered to or not; by an
-/// earlier address of the session's too, which the row is read with the one of now for.
+/// Whether `to` is a session's mailbox on this computer, which another computer's letter is delivered to or not. An
+/// earlier address of the session counts: the row is read with the one it goes by now.
 fn is_mailbox(hub: &Hub, to: &str) -> bool {
     hub.network.sessions.by_address(&hub.store, &session_now(&hub.store, to)).is_some()
 }

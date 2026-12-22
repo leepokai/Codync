@@ -57,7 +57,24 @@
      tints over it (they stack, so a field inside a group reads a step stronger). */
   --sheet: #ffffff;
   --group: rgba(var(--text-rgb), 0.049);
+  /* The ink over whatever is behind it: a well, a hovered row or button, a chosen row. */
   --field: rgba(var(--text-rgb), 0.053);
+  /* A step stronger: pressed, a chosen control, and hovered where the ground is a field already. */
+  --field-strong: rgba(var(--text-rgb), 0.11);
+  /* The line around a text field while it has the keyboard. */
+  --focus: rgba(var(--text-rgb), 0.5);
+  /* Selected text, in the page and in a terminal. */
+  --selection: rgba(var(--text-rgb), 0.2);
+  /* Behind an error in the conversation, and behind the words Find matched. */
+  --danger-tint: color-mix(in srgb, var(--danger) 12%, transparent);
+  --find-match: color-mix(in srgb, var(--attention) 40%, transparent);
+  /* A key on an ink ground (a canvas tip), as `field` is on the page. */
+  --on-accent-field: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  /* What must not follow the theme: paper (a QR code, a web page, a logo made for it), a knob, a screen, and the dark
+     disc or tag over a picture, whose words are white. */
+  --white: #ffffff;
+  --black: #000000;
+  --shade: rgba(0, 0, 0, 0.6);
   /* The chosen option in segmented choices and chips. */
   --chip-on: #ffffff;
   --chip-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
@@ -76,12 +93,12 @@
   --space-32: 32px;
   --space-40: 40px;
 
-  /* Corner radii and shadows: one scale for every surface. */
-  --radius-xs: 7.5px;
+  /* Corner radii (docs/design/visual-language.md#shape) and shadows: one scale for every surface. */
+  --radius-xs: 6px;
   --radius-s: 10px;
-  --radius-m: 12.5px;
-  --radius-l: 15px;
-  --radius-xl: 20px;
+  --radius-m: 12px;
+  --radius-l: 16px;
+  --radius-xl: 22px;
   --radius-pill: 999px;
   --shadow-s: 0 2px 20px rgba(0, 0, 0, 0.06);
   --shadow-m: 0 0 0 0.5px var(--border), 0 8px 16px -4px rgba(0, 0, 0, 0.12);
@@ -93,6 +110,8 @@
   --conversation: 12px;
   /* Markdown headings and code follow the conversation's own text size. */
   --md-scale: var(--scale);
+  /* A number or initials on a badge of a fixed size, so it doesn't grow with the text. */
+  --badge-text: 10px;
 
   /* Grok Bot's motion. */
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
@@ -118,6 +137,8 @@
    --scale is reset (the island stays at the default size), so it resolves against that scale. */
 :root,
 .island {
+  /* A code compared between two devices. */
+  --text-display: calc(48px * var(--scale));
   --text-large-title: calc(26px * var(--scale));
   --text-title: calc(20px * var(--scale));
   --text-title2: calc(18px * var(--scale));
@@ -125,6 +146,23 @@
   --text-body: calc(14px * var(--scale));
   --text-callout: calc(13px * var(--scale));
   --text-caption: calc(12px * var(--scale));
+}
+
+/* A message's headings and code, drawn beside a message of 12 (--conversation). Declared again where --md-scale is
+   reset (chat.css), so they resolve against that scale. */
+:root,
+.conversation {
+  --md-heading-1: calc(15px * var(--md-scale));
+  --md-heading-2: calc(13px * var(--md-scale));
+  --md-heading-3: calc(11px * var(--md-scale));
+  --md-code: calc(10px * var(--md-scale));
+}
+
+/* What lies on a black stage (a computer's screen), in either theme: the ink is white, its secondary button too. */
+.on-black {
+  --text: var(--white);
+  --secondary: rgba(255, 255, 255, 0.72);
+  --bubble-user: rgba(255, 255, 255, 0.16);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -167,6 +205,7 @@
     --sheet: #363636;
     --group: rgba(var(--text-rgb), 0.052);
     --field: rgba(var(--text-rgb), 0.078);
+    --field-strong: rgba(var(--text-rgb), 0.15);
     --chip-on: rgba(var(--text-rgb), 0.15);
     --chip-shadow: none;
     --outline: rgba(255, 255, 255, 0.156);
@@ -204,7 +243,7 @@ body {
   background: var(--background);
   color: var(--text);
   font-family: var(--font);
-  font-size: calc(var(--text-body) * var(--scale));
+  font-size: var(--text-body);
   font-weight: 430;
   line-height: normal;
   -webkit-font-smoothing: antialiased;
@@ -275,7 +314,7 @@ textarea::placeholder {
 }
 
 ::selection {
-  background: rgba(var(--text-rgb), 0.2);
+  background: var(--selection);
 }
 
 a {

@@ -2,7 +2,7 @@
 .screen-viewer-menu {
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-s);
 }
 
 .screen-viewer-stage {
@@ -12,7 +12,7 @@
   margin: var(--space-8) var(--space-12) var(--space-12);
   border-radius: var(--radius-m);
   overflow: hidden;
-  background: #000;
+  background: var(--black);
   display: grid;
   place-items: center;
 }
@@ -43,10 +43,6 @@
   padding: var(--space-32);
   align-items: center;
   text-align: center;
-  /* On the black stage in either theme, its retry button included. */
-  --secondary: rgba(255, 255, 255, 0.72);
-  --text: #fff;
-  --bubble-user: rgba(255, 255, 255, 0.16);
 }
 
 .screen-viewer-prompt {
@@ -62,9 +58,6 @@
   background: none;
   cursor: pointer;
   text-align: center;
-  /* On the black stage in either theme. */
-  --secondary: rgba(255, 255, 255, 0.72);
-  --text: #fff;
   transition: opacity var(--hover);
   animation: fade-in var(--fade) both;
 }
@@ -74,7 +67,7 @@
 }
 
 .screen-viewer-prompt:focus-visible {
-  outline: 2px solid #fff;
+  outline: 2px solid var(--white);
   outline-offset: -4px;
   border-radius: var(--radius-m);
 }
@@ -96,7 +89,6 @@
   max-width: calc(100% - 32px);
   padding: var(--space-8) var(--space-12);
   border-radius: var(--radius-s);
-  background: rgba(0, 0, 0, 0.6);
-  color: rgba(255, 255, 255, 0.85);
+  background: var(--shade);
   text-align: center;
 }

@@ -4,7 +4,7 @@
   aspect-ratio: 16 / 9;
   overflow: hidden;
   border-radius: var(--radius-m);
-  background: #000; /* the clips' own stage, in both themes */
+  background: var(--black);
 }
 .whats-new-clip video {
   display: block;
@@ -23,9 +23,9 @@
   height: 28px;
   border: 0;
   border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.55);
+  background: var(--shade);
   backdrop-filter: blur(10px);
-  color: #fff;
+  color: var(--white);
 }
 .whats-new-version {
   margin-right: var(--space-6);

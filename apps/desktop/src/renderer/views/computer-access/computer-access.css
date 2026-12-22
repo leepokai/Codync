@@ -14,8 +14,8 @@
 .computer-access-steps .computer-access-row + .computer-access-row { border-top: 1px solid var(--border); }
 @media (min-resolution: 2dppx) { .computer-access-steps .computer-access-row + .computer-access-row { border-top-width: .5px; } }
 /* The badge carries the state: a check when granted, the step's symbol otherwise. */
-.computer-access-badge { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: rgba(var(--text-rgb), .06); color: var(--tertiary); transition: background var(--fade), color var(--fade); }
-.computer-access-row.current .computer-access-badge { background: rgba(var(--text-rgb), .12); color: var(--text); }
+.computer-access-badge { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex: none; border-radius: 50%; background: var(--field); color: var(--tertiary); transition: background var(--fade), color var(--fade); }
+.computer-access-row.current .computer-access-badge { background: var(--field-strong); color: var(--text); }
 .computer-access-row.granted .computer-access-badge { background: var(--accent-fill); color: var(--on-accent); }
 .computer-access-row-body { flex: 1; min-width: 0; }
 .computer-access h2 { font-size: var(--text-body); line-height: 28px; font-weight: 600; margin: 0; transition: color var(--fade); }

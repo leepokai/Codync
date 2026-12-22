@@ -163,7 +163,7 @@
   transition: background-color var(--hover);
 }
 .panel-choice:hover {
-  background: rgba(var(--text-rgb), 0.06);
+  background: var(--field);
 }
 /* The symbols differ in width: one column keeps the names in line. */
 .panel-choice-icon {
@@ -176,8 +176,8 @@
   flex: none;
   min-width: 20px;
   padding: var(--space-2) var(--space-6);
-  border-radius: 6px;
-  background: rgba(var(--text-rgb), 0.08);
+  border-radius: var(--radius-xs);
+  background: var(--field);
   color: var(--secondary);
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: var(--text-caption);
@@ -204,7 +204,7 @@
 
 .details-name {
   margin-top: var(--space-10);
-  font-size: calc(var(--text-title3) * var(--scale));
+  font-size: var(--text-title3);
   font-weight: 600;
   color: var(--text);
   text-wrap: balance;

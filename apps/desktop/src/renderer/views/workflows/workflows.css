@@ -28,6 +28,7 @@
   overflow: hidden;
   /* The quieter surface, so each node reads as a card on it. */
   background-color: var(--surface);
+  /* stylelint-disable-next-line codync/design-values -- the canvas's drawn dot grid, in the ink */
   background-image: radial-gradient(circle, rgba(var(--text-rgb), 0.16) 1px, transparent 1px);
   background-position: var(--workflow-x) var(--workflow-y);
   background-size: var(--workflow-grid) var(--workflow-grid);
@@ -85,7 +86,7 @@
   padding: var(--space-14);
   background: var(--sheet);
   border-radius: var(--radius-l);
-  box-shadow: 0 1px 2px rgba(var(--text-rgb), 0.06), 0 10px 24px -14px rgba(var(--text-rgb), 0.22);
+  box-shadow: var(--shadow-l);
   color: var(--text);
 }
 
@@ -198,12 +199,18 @@
 }
 .workflow-node.kind-note { width: 220px; min-height: 140px; }
 
+/* stylelint-disable codync/design-values -- a node's color is the user's pick from the bots' palette (lib/theme.ts), the same in both themes, and a field on it stays light */
 .workflow-node.tone-yellow { background: #ff9800; }
 .workflow-node.tone-green { background: #00c972; }
-.workflow-node.tone-blue { background: #1084fe; color: #fff; }
-.workflow-node.tone-violet { background: #9159fe; color: #fff; }
-.workflow-node.tone-orange { background: #ff6700; color: #fff; }
-.workflow-node.tone-gray { background: #777; color: #fff; }
+.workflow-node.tone-blue { background: #1084fe; color: var(--white); }
+.workflow-node.tone-violet { background: #9159fe; color: var(--white); }
+.workflow-node.tone-orange { background: #ff6700; color: var(--white); }
+.workflow-node.tone-gray { background: #777; color: var(--white); }
+.workflow-node[class*='tone-'] .workflow-input {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--black);
+}
+/* stylelint-enable codync/design-values */
 
 .workflow-port {
   --port-width: 22px;
@@ -272,6 +279,7 @@
   margin-top: var(--space-8);
   padding: var(--space-8) var(--space-10);
   border-radius: var(--radius-s);
+  /* stylelint-disable-next-line codync/design-values -- solid, so a finished output reads over any node's color */
   background: color-mix(in srgb, var(--added) 14%, var(--sheet));
   color: var(--added);
 }
@@ -398,7 +406,7 @@
 
 .workflow-title:hover,
 .workflow-title[aria-expanded="true"] {
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 
 .workflow-title .truncate {
@@ -427,18 +435,14 @@
   width: 1px;
   align-self: stretch;
   margin: var(--space-6) var(--space-4);
-  background: color-mix(in srgb, var(--text) 16%, transparent);
+  background: var(--stroke-strong);
 }
 
 .workflow-tools .icon-button.selected,
-.workflow-zoom .icon-button.selected {
-  background: rgba(var(--text-rgb), 0.1);
-  color: var(--text);
-}
-
 .workflow-tools .icon-button.selected:hover:not(:disabled),
+.workflow-zoom .icon-button.selected,
 .workflow-zoom .icon-button.selected:hover:not(:disabled) {
-  background: rgba(var(--text-rgb), 0.14);
+  background: var(--field-strong);
   color: var(--text);
 }
 
@@ -471,8 +475,8 @@
 .workflow-tip-bubble[data-ending-style] { opacity: 0; }
 .workflow-tip-key {
   padding: 0 var(--space-4);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--on-accent) 18%, transparent);
+  border-radius: var(--radius-xs);
+  background: var(--on-accent-field);
   font-size: var(--text-caption);
   font-weight: 600;
 }
@@ -506,8 +510,10 @@
 .workflow-minimap-node,
 .workflow-minimap-view {
   position: absolute;
+  /* stylelint-disable codync/design-values -- a node drawn at the map's scale */
   border-radius: 2px;
   background: rgba(var(--text-rgb), 0.35);
+  /* stylelint-enable codync/design-values */
 }
 
 .workflow-minimap-view {
@@ -545,7 +551,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: var(--surface);
   color: var(--text);
 }
@@ -582,15 +588,6 @@
   color: var(--text);
   font: inherit;
   resize: vertical;
-}
-.workflow-node.tone-yellow .workflow-input,
-.workflow-node.tone-green .workflow-input,
-.workflow-node.tone-orange .workflow-input,
-.workflow-node.tone-gray .workflow-input,
-.workflow-node.tone-blue .workflow-input,
-.workflow-node.tone-violet .workflow-input {
-  background: rgba(255, 255, 255, 0.72);
-  color: #141414;
 }
 
 .workflow-swatch {
@@ -695,7 +692,7 @@
 
 .workflow-marquee {
   position: absolute;
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
   box-shadow: inset 0 0 0 1px var(--accent);
   pointer-events: none;
 }

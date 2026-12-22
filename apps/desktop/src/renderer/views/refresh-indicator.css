@@ -5,7 +5,7 @@
   z-index: 1500;
   pointer-events: none;
   padding: var(--space-10) var(--space-16);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface);
   box-shadow: var(--shadow-m);
   opacity: 0;

@@ -19,7 +19,7 @@
   color: var(--text);
 }
 .sidebar-header .sidebar-header-action:hover {
-  background: rgba(var(--text-rgb), 0.05);
+  background: var(--field);
 }
 
 /* The roster's computer summary and filter (ComputerFilterHeader). */
@@ -35,9 +35,9 @@
   transition: background-color var(--hover);
 }
 .computer-filter:hover {
-  background: rgba(var(--text-rgb), 0.05);
+  background: var(--field);
 }
 /* Some computer is filtered out. */
 .computer-filter.on {
-  background: rgba(var(--text-rgb), 0.12);
+  background: var(--field-strong);
 }

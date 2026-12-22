@@ -14,7 +14,7 @@
   position: absolute;
   inset: 0;
   border-radius: 50%;
-  background: rgba(var(--text-rgb), 0);
+  background: transparent;
   transition: background-color var(--hover);
 }
 .mac-chat-button > * {
@@ -24,7 +24,7 @@
   color: var(--text);
 }
 .mac-chat-button:hover::after {
-  background: rgba(var(--text-rgb), 0.06);
+  background: var(--field);
 }
 .mac-chat-button:hover > * {
   translate: calc(var(--dx) * 1px) calc(var(--dy) * 1px);
@@ -34,7 +34,7 @@
   transition: transform var(--press);
 }
 .mac-chat-button:active::after {
-  background: rgba(var(--text-rgb), 0.12);
+  background: var(--field-strong);
 }
 .mac-chat-button:active > * {
   translate: calc(var(--dx) * 1.5px) calc(var(--dy) * 1.5px);
@@ -43,7 +43,7 @@
 .mac-chat-button.ringed {
   background: var(--background);
   color: var(--text);
-  box-shadow: 0 0 0 1px var(--chrome-stroke), 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow: 0 0 0 1px var(--chrome-stroke), var(--shadow-s);
 }
 @media (prefers-reduced-motion: reduce) {
   .mac-chat-button:hover > *,

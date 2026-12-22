@@ -117,7 +117,7 @@
   transition: background-color var(--hover), transform var(--press);
 }
 .agent-card:hover {
-  background: color-mix(in srgb, var(--bubble-agent) 80%, transparent);
+  background: var(--field);
 }
 .agent-card:active {
   transform: scale(0.98);
@@ -145,7 +145,7 @@
   transition: background-color var(--hover);
 }
 .market-row.openable:hover {
-  background: color-mix(in srgb, var(--bubble-agent) 60%, transparent);
+  background: var(--field);
 }
 .market-row-content {
   display: flex;
@@ -198,7 +198,7 @@
 }
 /* Favicons sit on white in both schemes. */
 .service-logo-image {
-  background: #fff;
+  background: var(--white);
 }
 .market-tile {
   width: 100%;
@@ -255,7 +255,7 @@
 .skeleton-subtitle {
   width: 190px;
   height: 10px;
-  border-radius: 5px;
+  border-radius: var(--radius-pill);
 }
 @keyframes market-pulse {
   to {
@@ -355,7 +355,7 @@
   margin-left: auto;
   min-width: 22px;
   padding: var(--space-2) var(--space-6);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--bubble-agent);
   color: var(--secondary);
   font-size: var(--text-caption);
@@ -483,7 +483,7 @@ textarea.market-field {
 .market-installed-skill {
   width: 26px;
   height: 26px;
-  border-radius: 6.76px;
+  border-radius: var(--radius-xs);
 }
 .market-installed-skill .market-tile {
   width: 100%;
@@ -545,7 +545,7 @@ textarea.market-field {
 .install-tile {
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius-m);
 }
 .install-status {
   padding: var(--space-14);

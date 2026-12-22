@@ -39,7 +39,7 @@
   min-height: 0;
   width: 100%;
   border: 0;
-  background: #fff;
+  background: var(--white);
 }
 .browser-empty {
   flex: 1;

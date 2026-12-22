@@ -102,7 +102,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--white);
   transition: transform var(--hover), background-color var(--hover);
 }
 .switch-knob[data-checked] {
@@ -348,14 +348,16 @@
   --edge-dir: to bottom;
   --edge-solid: 30%;
   pointer-events: none;
+  /* stylelint-disable codync/design-values -- the ground itself fading out, not a color of its own */
   background: linear-gradient(var(--edge-dir), var(--edge-fill, var(--background)) var(--edge-solid),
       color-mix(in srgb, var(--edge-fill, var(--background)) 70%, transparent)),
     linear-gradient(var(--edge-dir), var(--background) var(--edge-solid), transparent);
+  /* stylelint-enable codync/design-values */
   -webkit-backdrop-filter: blur(6px);
   backdrop-filter: blur(6px);
   /* Alpha falls along a smoothstep, flat at both ends, so the fade has no visible start or end (a linear ramp, or a
      curve that drops at once, shows a band where the fill ends). */
-  --scrim: linear-gradient(var(--edge-dir),
+  --edge-mask: linear-gradient(var(--edge-dir),
     #000 var(--edge-solid),
     rgb(0 0 0 / 0.972) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.1),
     rgb(0 0 0 / 0.896) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.2),
@@ -367,8 +369,8 @@
     rgb(0 0 0 / 0.104) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.8),
     rgb(0 0 0 / 0.028) calc(var(--edge-solid) + (100% - var(--edge-solid)) * 0.9),
     transparent);
-  -webkit-mask-image: var(--scrim);
-  mask-image: var(--scrim);
+  -webkit-mask-image: var(--edge-mask);
+  mask-image: var(--edge-mask);
 }
 .scroll-edge.bottom,
 .scroll-edges::after {
@@ -505,7 +507,7 @@
 }
 
 .search-field:focus-within {
-  border-color: rgba(var(--text-rgb), 0.5);
+  border-color: var(--focus);
 }
 /* The clear button gets a 24 pt target around its small glyph. */
 .search-clear {

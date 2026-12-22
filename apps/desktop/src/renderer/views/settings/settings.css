@@ -36,7 +36,7 @@
   transition: background-color var(--hover);
 }
 .settings-item.selected {
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 /* A row's leading icon, centered in a fixed column so the labels line up. */
 /* A page takes the whole width beside the rail. */
@@ -150,7 +150,7 @@
 .settings-usage-card .progress-track.usage-bar {
   flex: none;
   height: 5px;
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 .settings-usage-chooser {
   padding: var(--space-4);
@@ -256,7 +256,7 @@
 /* Codync Cloud: the commands that make a provider's key, selectable and scrolled sideways, with their copy button. */
 .settings-commands {
   padding: var(--space-8) var(--space-6) var(--space-8) var(--space-12);
-  border-radius: 12px;
+  border-radius: var(--radius-m);
   background: var(--bubble-user);
 }
 .settings-commands-text {
@@ -308,7 +308,7 @@
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-xs);
   background: var(--field);
 }
 /* A setup step's number, in a column so the sentences line up. */

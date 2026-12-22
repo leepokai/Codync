@@ -165,7 +165,7 @@ function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void
     : 'Installed')
   return (
     <Action className="agent-card" title={backend.name} onClick={onClick}>
-      <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />
+      <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} />
       <VStack as="span" align="flex-start" gap={2} shrink>
         <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
         <HStack as="span" gap={6} className="agent-card-line">

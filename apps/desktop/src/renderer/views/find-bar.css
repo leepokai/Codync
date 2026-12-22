@@ -24,7 +24,7 @@
 
 /* The matches in the conversation (CSS custom highlights): all of them, and the one stepped to. */
 ::highlight(find-match) {
-  background-color: color-mix(in srgb, var(--attention) 40%, transparent);
+  background-color: var(--find-match);
   color: inherit;
 }
 ::highlight(find-active) {

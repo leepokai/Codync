@@ -4,8 +4,8 @@
   height: 28px;
   box-sizing: border-box;
   padding: 0 var(--space-10) 0 var(--space-4);
-  border-radius: 14px;
-  background: rgba(var(--text-rgb), 0.08);
+  border-radius: var(--radius-pill);
+  background: var(--field);
   font-size: var(--text-body);
   animation: fade-in var(--fade) both;
 }
@@ -22,5 +22,5 @@
   transition: background-color var(--hover);
 }
 .recording-stop:hover {
-  background: rgba(var(--text-rgb), 0.1);
+  background: var(--field-strong);
 }

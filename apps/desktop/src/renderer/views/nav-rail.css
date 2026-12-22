@@ -25,11 +25,11 @@
   transition: background-color var(--hover), color var(--hover);
 }
 .nav-rail-entry:hover {
-  background: rgba(var(--text-rgb), 0.05);
+  background: var(--field);
   color: var(--text);
 }
 .nav-rail-entry.selected {
-  background: rgba(var(--text-rgb), 0.1);
+  background: var(--field-strong);
   color: var(--text);
 }
 /* An entry's notification dot (NotificationDot), in its corner. */
@@ -50,18 +50,15 @@
   border-radius: var(--radius-pill);
   background: var(--accent-fill);
   color: var(--on-accent);
-  font-size: 10px;
+  font-size: var(--badge-text);
   font-weight: 600;
   line-height: 15px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.nav-rail-notice.icon-button {
-  color: var(--attention);
-  background: color-mix(in srgb, var(--attention) 24%, transparent);
-}
+.nav-rail-notice.icon-button,
 .nav-rail-notice.icon-button:hover {
-  background: color-mix(in srgb, var(--attention) 32%, transparent);
+  color: var(--attention);
 }
 
 /* An available release: one filled circle that stands out from the quiet chrome around it. */

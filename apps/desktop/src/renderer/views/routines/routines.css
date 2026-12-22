@@ -21,7 +21,7 @@
 }
 .routine-input:focus,
 .schedule-input:focus {
-  outline: 2px solid rgba(var(--text-rgb), 0.3);
+  outline: 1px solid var(--focus);
 }
 .routine-input::placeholder,
 .schedule-input::placeholder {
@@ -166,7 +166,7 @@ textarea.routine-input {
   transition: background-color var(--hover);
 }
 .zone-button:hover {
-  background: rgba(var(--text-rgb), 0.11);
+  background: var(--field-strong);
 }
 .zone-picker {
   width: 300px;

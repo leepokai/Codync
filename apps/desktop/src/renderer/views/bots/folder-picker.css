@@ -21,10 +21,10 @@
 .workspace-row-path { color: var(--tertiary); }
 .workspace-empty { display: block; padding: var(--space-24) var(--space-12); text-align: center; }
 .workspace-browse { border: 1px dashed var(--stroke-strong); }
-.workspace-browse:hover { background: none; border-color: rgba(var(--text-rgb), 0.3); }
+.workspace-browse:hover { border-color: transparent; }
 .workspace-footer { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-12) var(--space-20) var(--space-20); }
 .workspace-path { display: flex; gap: var(--space-8); opacity: 0; transform: translateY(-4px); transition: opacity 180ms, transform 180ms; }
 .workspace-path.shown { opacity: 1; transform: none; }
 .workspace-path input { flex: 1; min-width: 0; height: 32px; padding: 0 var(--space-12); border: 1px solid var(--stroke-strong); border-radius: var(--radius-s); color: var(--text); font: inherit; }
-.workspace-path input:focus { border-color: rgba(var(--text-rgb), 0.5); }
+.workspace-path input:focus { border-color: var(--focus); }
 @media (prefers-reduced-motion: reduce) { .workspace-path, .workspace-row, .workspace-list { animation: none; transition: none; } }

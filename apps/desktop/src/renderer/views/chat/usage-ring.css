@@ -43,7 +43,7 @@
   transition: stroke-dasharray var(--hover);
 }
 .usage-ring-percent {
-  font-size: 11px;
+  font-size: var(--text-caption);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -52,9 +52,9 @@
    the share used in the ring's color and faint after it. */
 .progress-track.usage-ticks {
   height: 10px;
-  border-radius: 1px;
+  border-radius: 0;
   color: var(--text);
-  background: color-mix(in srgb, currentColor 16%, transparent);
+  background: var(--field-strong);
   mask: repeating-linear-gradient(to right, #000 0 2.5px, transparent 2.5px 4px);
 }
 .progress-track.usage-ticks.near {

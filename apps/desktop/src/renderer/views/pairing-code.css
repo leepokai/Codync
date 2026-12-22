@@ -5,7 +5,7 @@
 /* White in both schemes, so cameras read the code. */
 .pairing-qr {
   padding: var(--space-10);
-  background: #fff;
+  background: var(--white);
   border-radius: var(--radius-m);
 }
 .pairing-qr img {

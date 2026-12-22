@@ -140,10 +140,10 @@
   -webkit-app-region: no-drag;
 }
 .work-where-copy:hover {
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 .work-where-copy:active {
-  background: rgba(var(--text-rgb), 0.14);
+  background: var(--field-strong);
 }
 
 .work-thread-note {
@@ -261,7 +261,7 @@
   transition: background-color var(--hover);
 }
 .cut-in-pick:hover {
-  background: rgba(var(--text-rgb), 0.11);
+  background: var(--field-strong);
 }
 
 /* A message of the user's in a thread: Rewind beside it on hover, as in the chat. */

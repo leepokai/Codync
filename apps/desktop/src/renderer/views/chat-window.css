@@ -316,14 +316,14 @@
 }
 .panel-row[data-highlighted],
 .panel-row[data-popup-open] {
-  background: rgba(var(--text-rgb), 0.08);
+  background: var(--field);
 }
 .panel-row[data-disabled] {
   opacity: 0.4;
 }
 .panel-divider {
   height: 0.5px;
-  background: rgba(var(--text-rgb), 0.13);
+  background: var(--stroke-strong);
   margin: var(--space-4) var(--space-10);
 }
 

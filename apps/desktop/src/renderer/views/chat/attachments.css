@@ -151,8 +151,8 @@
 .seek-track {
   width: 100%;
   height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(to right, var(--text) calc(var(--played) * 100%), color-mix(in srgb, var(--tertiary) 30%, transparent) 0);
+  border-radius: var(--radius-pill);
+  background: linear-gradient(to right, var(--text) calc(var(--played) * 100%), var(--field-strong) 0);
 }
 .file-card-progress .seek-thumb {
   appearance: none;

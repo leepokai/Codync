@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import type { Backend } from '../src/shared/models.ts'
+import type { Backend, Hello } from '../src/shared/models.ts'
 import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 
 // The app model, reached through React's fiber tree: what a spec reads or changes beyond what the bridge offers.
@@ -94,6 +94,19 @@ export async function showAgentAs(page: Page, id: string, fields: Partial<Backen
     host.hello = { ...host.hello, backends: host.hello.backends.map((b) => (b.id === id ? { ...b, ...fields } : b)) }
     host.changed()
   }, [id, fields] as const)
+}
+
+/** Until the window loads again, shows this computer's host as an older one, whose `hello` lacks `keys`: a sandbox runs
+ * no older host. What the host itself does stays. */
+export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
+  await exposeApp(page)
+  await page.evaluate((keys) => {
+    type Host = { hello: Hello | null; changed(): void }
+    const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined
+    if (!host?.hello) throw new Error('No app model with a local computer.')
+    host.hello = { ...host.hello, ...Object.fromEntries(keys.map((key) => [key, undefined])) }
+    host.changed()
+  }, keys)
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

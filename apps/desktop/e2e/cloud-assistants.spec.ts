@@ -10,7 +10,7 @@ type View = { cloudAssistants?: { clientId: string; address: string; label: stri
 const USER = 'user_e2e_assistants'
 const GPT = 'https://chatgpt.com/oauth/e2e/client.json'
 const CLAUDE = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
-// A scripted agent whose `TRY <to> <message>` sends message_bot (host/tests/fixtures/team_agent.py).
+// A scripted agent whose `TRY <to> <message>` sends send_message (host/tests/fixtures/team_agent.py).
 const agent = resolve(__dirname, '../../../host/tests/fixtures/team_agent.py')
 
 test("the account's cloud assistants show on the Network page with their letters waiting, and one is renamed and another forgotten there", async () => {

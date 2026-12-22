@@ -41,7 +41,7 @@ pub enum NoteKind {
     RemoteFolder,
     /// The end of a turn of task reports.
     TaskReports,
-    /// The end of a turn of `message_bot` replies.
+    /// The end of a turn of `send_message` replies.
     BotReplies,
     /// A notice from Codync Network in the user's own agent session.
     Network,

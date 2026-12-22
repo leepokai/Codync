@@ -5,6 +5,10 @@ import com.codync.android.core.fill
 import com.codync.android.core.LinkState
 import com.codync.android.core.VersionMismatch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -26,6 +30,26 @@ internal const val HOST_UPDATE_WAIT_MS = 10 * 60_000L
  */
 internal val AppState.canUpdateHost get() =
     hello?.get("canUpdate")?.jsonPrimitive?.booleanOrNull == true && (connection as? LinkState.Failed)?.refusal == null
+
+/**
+ * The wait for a cloud computer's update runs ([watchCloudUpdate]): it is behind this app, and the link isn't on its
+ * way back (a computer that restarts to update drops it, and one asleep isn't updating), so time spent reconnecting
+ * never counts towards a stall.
+ */
+internal val AppState.cloudUpdateWaitRuns: Boolean get() =
+    awaitsCloudUpdate && connection !is LinkState.Connecting && connection !is LinkState.ComputerOffline
+
+/**
+ * Marks a cloud computer's update stalled once [awaiting] ([cloudUpdateWaitRuns]) has held for [HOST_UPDATE_WAIT_MS]:
+ * the cloud's update takes seconds, so one that never lands stops reading as under way (#802). A computer that comes
+ * back, or drops the link while it restarts, starts the wait again.
+ */
+internal suspend fun watchCloudUpdate(awaiting: Flow<Boolean>, setStalled: (Boolean) -> Unit) {
+    awaiting.distinctUntilChanged().collectLatest { waits ->
+        setStalled(false)
+        if (waits) { delay(HOST_UPDATE_WAIT_MS); setStalled(true) }
+    }
+}
 
 /** A requested update still within its wait: the computer is updating. */
 internal fun HostUpdate?.updating(now: Long) = this is HostUpdate.Requested && now - at < HOST_UPDATE_WAIT_MS
@@ -62,6 +86,11 @@ internal fun appUpdateDetail(host: String, minimum: String, translate: (String) 
 /** A cloud computer updates itself and reconnects without asking the person to update it. */
 internal fun cloudUpdateDetail(minimum: String, translate: (String) -> String = { it }) =
     fill(translate("Your cloud computer is updating to Codync {minimum} or newer; this app reconnects when it is done."),
+        "minimum" to minimum)
+
+/** A cloud computer whose update never landed (`AppState.cloudUpdateStalled`). */
+internal fun cloudStalledDetail(minimum: String, translate: (String) -> String = { it }) =
+    fill(translate("Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings."),
         "minimum" to minimum)
 
 private fun updatingText(host: String) = "Updating Codync on $host. This takes a few minutes."

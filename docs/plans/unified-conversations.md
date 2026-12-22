@@ -63,12 +63,23 @@ What the new words do depends on the task alone:
 - Two tasks become one with `update_task` on one and `stop` on the other. Nothing merges them, and what the stopped one
   had half done isn't moved. A task that waited for the stopped one starts on its own, as today.
 
-**How a change goes.** A clear one goes straight into `update_task`. When the chat has to know more first, it asks the
-thread with `send_message`: the forks talk while the thread keeps working, the chat's fork brings the conclusion home,
-and the chat decides, or asks the user where it is theirs to decide. Then it calls `update_task`. Which of the two is
-the bot's judgement, not a rule. A fork may call it itself when its chat, or the user on that page, had already decided
-that, as with `add_task`. A change sent as talk by mistake isn't lost: the thread's fork answers that it has to come as
-the task, and has its bot put it there when the user was the one who asked.
+**How a change goes.** By default it is talked through first. The chat asks the thread with `send_message`, and the
+forks talk while the thread keeps working: how far the work is, what the change would touch. The chat's fork brings the
+conclusion home, and the chat decides, or asks the user where it is theirs to decide. Then it calls `update_task` once,
+with the whole change.
+
+- **Why not at once.** Words that drop into a working thread break its rhythm and can pull it off its task. Half-thought
+  pieces, and the corrections to them, stay in its context for the rest of the session. The talk itself stays out of
+  both homes, and the chat knows how far the work is before it writes, so the thread gets one better prompt.
+- **The price** is the forks' turns for every change, about what one question to a bot costs ([usage](#usage)).
+- **Straight into `update_task`** goes a change that one sentence makes clear, or one that has to stop or turn the work
+  right away. So does a change to a task that hasn't started: there is no session to ask yet.
+- **It is the same the other way.** A thread's report is read by the chat's fork first, which hands the chat what it
+  needs ([how results come back](#4-how-results-come-back)).
+
+This is guidance, with no rule in the host. A fork may call `update_task` itself when its chat, or the user on that
+page, had already decided the change, as with `add_task`. A change that was only talked about isn't lost: the thread's
+fork answers that it has to come as the task, and has its bot put it there when the user was the one who asked.
 
 **A task's title follows its work.** Today only the user can rename a thread, and a new brief keeps the old title.
 
@@ -273,10 +284,11 @@ know it. now: true makes it read that at once; leave it out when it can wait. Wh
 work_status shows whether it was the last piece, which is usually worth now.
 Whoever started this talk takes its outcome home. If that wasn't your side, hand yours only what it needs to know and
 won't hear otherwise.
-A change to a task is never a conclusion: it goes into the task with update_task, once it is decided. Call that yourself
-when your chat, or the user here, had decided it; else take the question home. Asked to change your own work, say what
-it would take: your bot puts it into your task once it is decided. When the user asked you here, it is decided: have
-your bot do it.
+A change to a task is never a conclusion: it goes into the task with update_task, once it is decided, in one call that
+says all of it. Unless one sentence does or it can't wait, first ask the thread how far it is and what the change would
+touch. Call update_task yourself when your chat, or the user here, had decided the change; else take the question home.
+Asked to change your own work, say how far it is and what the change would take: your bot puts it into your task once it
+is decided. When the user asked you here, it is decided: have your bot do it.
 Ask only what you need, and reply "(pass)" when you have nothing to add.
 ```
 
@@ -416,7 +428,7 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 - **Changes.** `send_message` to a thread always reaches its fork (`send.rs`, and `tell` in `work/tools.rs`). Words
   between threads do already. Its bot's words to work that runs or waits don't yet, nor an outside party's to a thread
   it started. `steer_task` keeps `first`, `start` and `stop`. `thread_steer`'s `retry` is refused for what the user
-  stopped.
+  stopped. The chat's guidance (`BRIEF` and `EACH_TURN` in `work/prompts.rs`) says [how a change goes](#1-who-talks).
 - **Goes.** `now` and `intent` on `send_message`, `replace` in `work/steer.rs`, refusing words while the user writes in
   the thread, and the copies of a brief and its later words on the page (`assigned` and `mirror` in
   `work/exchange.rs`): the task shows them now.
@@ -470,10 +482,11 @@ they start with `agent/`, `routines/`, `store/` or `tui/`.
 New: `round_opened`, `round_settled` (replaces `conversation_settled`), `question_ended` (its state, whether it went
 through "under way"), `record_delivered` (`quiet`, `now`, `original`, `failed`), `stray_mention` (a bot wrote @member
 and didn't message it), `group_answered` (how the first member was picked, how many passed, how many answered).
-`work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, and
-whether it follows a talk with that thread that already gave its home a conclusion. `message_routed` gains the number of
-recipients, `conclusion_submitted` gains `now`, `thread_renamed` gains who did it. `conclusion_lost` counts only real
-losses. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at zero.
+`work_updated` replaces `work_told`: the task's state, whether a title came along, called by a chat or a fork, whether
+it follows a talk with that thread, and whether that talk already gave the thread a conclusion. `message_routed` gains
+the number of recipients, `conclusion_submitted` gains `now`, `thread_renamed` gains who did it. `conclusion_lost`
+counts only real losses. `chat_asked`, `chat_answered` and `group_message_bot_refused` go. `main_chat_held` stays at
+zero.
 
 ## Real-agent tests
 
@@ -486,10 +499,10 @@ one: the agents already installed on the maintainer's computer, in a sandbox, 20
 | Messages a member by the address it was given | At least 38 of 40 without `list_bots`, never the wrong one |
 | Five tasks: only the last wakes the chat | At least 18 of 20 exactly once; the records are there in the rest |
 | Wrong direction found halfway | The conclusion has `now` in at least 18 of 20 |
-| A clear change to a task | `update_task` without a talk first in at least 18 of 20, and the thread follows it in all of those |
+| A change to a working task that takes more than a sentence | Talked through with the thread's fork first in at least 18 of 20. The thread reads it once, as one update, and never before the chat decided, in at least 19 of 20 |
+| A change that one sentence makes clear, or that can't wait | `update_task` without a talk first in at least 18 of 20, and the thread follows it in all of those |
 | A plain question to a working thread | `send_message` in at least 18 of 20 |
-| A change the chat has to ask about first | The thread reads it exactly once, and never before the chat decided, in at least 19 of 20 |
-| A change sent as talk by mistake | It still reaches the task as an update in at least 18 of 20 |
+| A change that was only talked about | It still reaches the task as an update in at least 18 of 20 |
 | What the work is changes | `update_task` brings a title, or the thread renames itself when the user typed it there, in at least 18 of 20; a small correction leaves the title in at least 18 of 20 |
 | "Under way", then the answer | The real answer reaches whoever asked in at least 19 of 20 |
 | Loops | No run past 12 turns without the user |
@@ -520,12 +533,14 @@ idle](cold-rebase.md#compact-while-idle), on by default), to about 78k (median o
 fork of it costs about 150k. One that wasn't condensed costs about 600k. Any turn of that chat pays this, a fork's or
 its own.
 
-With each turn at the measured 96k (a thread's session is about as large, 237k at the end of the median one):
+**Computed, not measured**, with each turn at the 96k above (a thread's session is about as large, 237k at the end of
+the median one):
 
 | Case | Today | After |
 |---|---|---|
 | One plain task | 2 turns, 190k | 2 turns, or 1 when nothing has to be said |
-| A task with two questions and a correction | 4 turns, 380k | 6 turns, 580k: a question's answer is read by the thread's fork first; `update_task` costs no turn of its own |
+| A task with two questions and a one-sentence correction | 4 turns, 380k | 6 turns, 580k: a question's answer is read by the thread's fork first; `update_task` costs no turn of its own |
+| The same, with the correction talked through first | 4 turns, 380k | 9 turns, 860k: a talk of one exchange costs what one question to a bot does. 8 turns, 770k, when the chat's fork sends the update itself |
 | One question to a bot | 2 turns, 190k | 3 turns, 290k |
 | Three members, nobody named | 3 turns | 1 when one answers, 3 with one more and a wrap-up |
 
@@ -538,7 +553,8 @@ the prompt changes (more in the brief, fewer questions), not the path.
 | Risk | Seen by | Answer |
 |---|---|---|
 | All work done and nobody tells the user | Share of `original`, wake rate | The capsule and its dot; then the prompt |
-| A change is sent as talk | Talks with a thread that end in an update of the same task | The thread's fork says it has to come as the task; then the prompt |
+| Changes still drop into a working thread with no talk first, or in pieces | Updates of a working task that follow no talk; the real-agent check | The chat's guidance |
+| A change is only talked about and never reaches the task | The real-agent check | The thread's fork says it has to come as the task; then the prompt |
 | A thread hears a change twice, or before it was decided | The real-agent check; updates after a talk that already gave the thread a conclusion | The forks' guidance |
 | A home gets "under way" and never the answer | Questions `waiting` with nothing running for them: zero | Worked out again at host start and on the watchdog's beat |
 | A long round's forks know their home only as it was | Age of a round's forks | Rounds end sooner now: work, cards and offline computers hold none |

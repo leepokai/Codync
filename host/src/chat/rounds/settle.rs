@@ -20,7 +20,7 @@ use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
 
 /// Closes `page`'s round when nobody has a turn left to take: none due or under way there, and none for a question asked
-/// on it or from it. Work under way, a card and a computer that is away have none to take, so they hold no round.
+/// on it or from it. Work under way and a computer that is away have none to take, so they hold no round.
 pub(super) fn settle(hub: &Hub, page: &str) {
     if hub.routines.stopping() {
         return;

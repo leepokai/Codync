@@ -191,6 +191,15 @@ impl End {
         last.map_or(Self::Passed, |(text, held)| Self::Answered { text, held: held.ceiling(), shown: true })
     }
 
+    /// What work handed out for a question answers it with, no turn having said anything of it: its report's words, at
+    /// their level, or why it didn't finish.
+    pub(super) fn of_work(outcome: &std::result::Result<String, String>, held: Access) -> Self {
+        match outcome {
+            Ok(text) => Self::Answered { text: text.clone(), held, shown: false },
+            Err(why) => Self::failed(Reason::Error, team::no_reply::did_not_finish(why)),
+        }
+    }
+
     /// What the page shows of it on `question`: the recipient's words, or why there are none.
     pub(super) fn line(&self, hub: &Hub, question: &Question) -> Option<(EntryKind, Value)> {
         match self {
@@ -520,7 +529,10 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
     let Answering { question, named } = answering;
     let id = &question.id;
     let gone = || anyhow!("request {id} already ended");
-    if !named && (left_for(hub, question) || asked_on(&hub.store.open_questions()?, question)) {
+    // Its turn has the reports it reads in hand.
+    let turn = hub.store.open_round(&question.page)?.and_then(|round| round.side(&question.recipient).turn);
+    let read = turn.map(|turn| turn.reports).unwrap_or_default();
+    if !named && (left_for(hub, question, &read) || asked_on(&hub.store.open_questions()?, question)) {
         let held = hub.ceilings.answers_at(chat);
         let end = End::Answered { text: text.to_owned(), held, shown: false };
         let line = end.line(hub, question).ok_or_else(gone)?;
@@ -549,9 +561,9 @@ pub(super) fn asked_on(open: &[Question], question: &Question) -> bool {
 }
 
 /// Whether work the user can see still stands between `question` and its answer: a task its recipient handed out for it
-/// (or its report on the way), or a follow-up it set.
-pub(crate) fn left_for(hub: &Hub, question: &Question) -> bool {
-    work::works_for(&hub.store, &question.recipient, &question.id) || hub.routines.follow_up_for(&question.id)
+/// (or its report on the way, unless its turn has it in hand: `read`, by task), or a follow-up it set.
+pub(super) fn left_for(hub: &Hub, question: &Question, read: &[String]) -> bool {
+    work::works_for(&hub.store, &question.recipient, &question.id, read) || hub.routines.follow_up_for(&question.id)
 }
 
 /// The recipient's computer, or the session it went to, has the letter that carries question `id`; `away`: it waits
@@ -671,14 +683,10 @@ pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<Stri
     let Ok(open) = hub.store.open_questions() else { return };
     let Some(question) = open.iter().find(|q| q.id == id && q.waits()) else { return };
     // A turn of its recipient's, or something asked for it, ends it.
-    if left_for(hub, question) || asked_on(&open, question) || hub.rounds.locked().live(&open, question) {
+    if left_for(hub, question, &[]) || asked_on(&open, question) || hub.rounds.locked().live(&open, question) {
         return;
     }
-    let how = match outcome {
-        Some((Ok(text), held)) => End::Answered { text: text.clone(), held, shown: false },
-        Some((Err(why), _)) => End::failed(Reason::Error, team::no_reply::did_not_finish(why)),
-        None => End::said_last(question),
-    };
+    let how = outcome.map_or_else(|| End::said_last(question), |(outcome, held)| End::of_work(outcome, held));
     end(hub, id, &how);
 }
 

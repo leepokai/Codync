@@ -244,7 +244,7 @@ pub struct Question {
     /// The recipient took it up.
     #[serde(default)]
     pub begun: bool,
-    /// Its turn is over and only work, a card or somebody away still stands between it and its answer.
+    /// Its turn is over and only work or somebody away still stands between it and its answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub under_way: Option<UnderWay>,
     /// The answer, whole, until whoever asked read it, and the level of the turn it came from.

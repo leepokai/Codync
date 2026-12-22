@@ -5,6 +5,7 @@
 //! earlier round, or a record, that is held further than the turn is only said to be there.
 
 use super::ask::named;
+use crate::access::Level;
 use crate::chat::group::{self, HISTORY_LINES, LINE_CHARS, PASS, WITHHELD, chats};
 use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work;
@@ -241,9 +242,10 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Op
     let rounds = hub.store.rounds_over(&talk.id, RECORDS)?;
     let mut records = Vec::new();
     let mut withheld = 0;
+    let readable = |level: Level| crate::access::stricter(level.ceiling(), hold.access()) == hold.access();
     for round in &rounds {
-        let mut read = |words: &str, level: crate::access::Level| {
-            if crate::access::stricter(level.ceiling(), hold.access()) == hold.access() {
+        let mut read = |words: &str, level: Level| {
+            if readable(level) {
                 words.to_owned()
             } else {
                 withheld += 1;
@@ -251,7 +253,8 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Op
             }
         };
         let mut record = Element::new(Tag::Record).attr("round", round.n.to_string());
-        if let Some(topic) = &round.topic {
+        // Whoever handed something on named it.
+        if let Some(topic) = round.topic.as_ref().filter(|_| round.conclusions.iter().all(|c| readable(c.level))) {
             record = record.attr("topic", topic);
         }
         record = record.attr("state", round.state.word());
@@ -259,7 +262,7 @@ fn records(hub: &Hub, talk: &BotConfig, me: &BotConfig, hold: Hold) -> Result<Op
             let Some(entry) = hub.store.entry(&question.entry) else { continue };
             let asked = truncate(entry.data["text"].as_str().unwrap_or_default(), QUOTE_BYTES);
             let (from, to) = (seen(hub, me, talk, &question.asker), seen(hub, me, talk, &question.recipient));
-            let asked = read(&asked, crate::access::Level::of(group::held_at(&entry)));
+            let asked = read(&asked, Level::of(group::held_at(&entry)));
             record = record.data(&format!("{from} asked {to}: \"{asked}\" ({})", became(&question)));
         }
         for concluded in &round.conclusions {

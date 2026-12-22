@@ -156,9 +156,10 @@ fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports:
         if team::conclusion::report_home(hub, side, Some(page), report) {
             work::reported(hub, side, std::slice::from_ref(&report.task));
         }
-        if let Some(question) = question {
-            ask::work_over(hub, question, Some((&report.outcome, report.access())));
-        }
+    }
+    if let Some(question) = question {
+        let came = came_to(reports);
+        ask::work_over(hub, question, came.as_ref().map(|outcome| (outcome, strictest(reports).ceiling())));
     }
 }
 
@@ -242,8 +243,7 @@ pub fn ready(hub: &Hub, turn: &mut GroupTurn, side: &str, session: bool) -> Resu
             let hold = reports.iter().fold(hold, |hold, r| hold.joined(Hold::message(r.access())));
             // Whoever asked for the work hears what came of it; else its home does, whatever its fork hands on.
             if question.is_none() {
-                let level = reports.iter().map(|r| Level::of(r.access())).min().unwrap_or(Level::Allow);
-                of.owed = Said::of(came(&reports), level, hops);
+                of.owed = Said::of(came(&reports), strictest(&reports), hops);
             }
             (opening::Lead::Work { prompt: work::report_prompt(&reports), question }, hops, hold)
         }
@@ -363,9 +363,8 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     let page = &turn.lane.chat;
     let chat = chats::id(page, side);
     let held = hub.ceilings.answers_at(&chat);
-    let reports = if let Why::Reports(tasks) = &of.why { reports(hub, side, tasks) } else { vec![] };
-    // A report its fork had nothing to add to, or couldn't read, answers by itself.
-    let original = (!reports.is_empty()).then(|| came(&reports));
+    let read: &[String] = if let Why::Reports(tasks) = &of.why { tasks } else { &[] };
+    let reports = reports(hub, side, read);
 
     let mut pages = hub.rounds.locked();
     let over = pages.all.get_mut(page).map(|state| state.turn_over(side, turn, result, left));
@@ -376,7 +375,7 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
     });
     let question = of.question.as_ref().and_then(|id| open.iter().find(|q| q.id == *id && q.waits()));
     let fate = question.map(|question| {
-        let said = Outcome { result, original: original.as_deref(), begun: of.begun, held };
+        let said = Outcome { result, read, reports: &reports, begun: of.begun, held };
         said.fate(hub, &pages, &open, question)
     });
     let line = question.zip(fate.as_ref()).and_then(|(question, fate)| match fate {
@@ -527,11 +526,23 @@ fn came(reports: &[Report]) -> String {
     words.filter(|text| !text.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
+/// What `reports` come to by themselves: what they say, or why none of the work finished. None when they say nothing.
+fn came_to(reports: &[Report]) -> Option<std::result::Result<String, String>> {
+    let (words, finished) = (came(reports), reports.iter().any(|r| r.outcome.is_ok()));
+    (!words.is_empty()).then(|| if finished { Ok(words) } else { Err(words) })
+}
+
+/// The strictest level among `reports`.
+fn strictest(reports: &[Report]) -> Level {
+    reports.iter().map(|r| Level::of(r.access())).min().unwrap_or(Level::Allow)
+}
+
 /// What a side's turn came to.
 struct Outcome<'a> {
     result: &'a Result<Option<String>>,
-    /// The reports it read, as they came.
-    original: Option<&'a str>,
+    /// The tasks whose reports it was to read, and those reports.
+    read: &'a [String],
+    reports: &'a [Report],
     begun: bool,
     held: codync_network::Access,
 }
@@ -539,7 +550,8 @@ struct Outcome<'a> {
 impl Outcome<'_> {
     /// What it leaves of `question`, which it was part of answering.
     fn fate(&self, hub: &Hub, pages: &Pages, open: &[Question], question: &Question) -> Fate {
-        let original = self.original.filter(|text| !text.is_empty());
+        // A report its fork had nothing to add to, or couldn't read, answers by itself.
+        let original = came_to(self.reports);
         let text = match self.result {
             Err(error) if original.is_none() => return Fate::Over(self.failed(error)),
             Ok(Some(text)) => Some(team::conclusion::outward(text)),
@@ -549,13 +561,14 @@ impl Outcome<'_> {
             return Fate::Waits;
         }
         // A thread waits for its bot's word on its question, not for work that word led to.
-        if question.via != Via::AskChat && (ask::asked_on(open, question) || ask::left_for(hub, question)) {
+        let works = || ask::asked_on(open, question) || ask::left_for(hub, question, self.read);
+        if question.via != Via::AskChat && works() {
             return Fate::UnderWay;
         }
-        let shown = text.is_some();
-        Fate::Over(match text.or_else(|| original.map(str::to_owned)) {
-            Some(text) => End::Answered { text, held: self.held, shown },
-            None => End::said_last(question),
+        Fate::Over(match (text, original) {
+            (Some(text), _) => End::Answered { text, held: self.held, shown: true },
+            (None, Some(outcome)) => End::of_work(&outcome, self.held),
+            (None, None) => End::said_last(question),
         })
     }
 

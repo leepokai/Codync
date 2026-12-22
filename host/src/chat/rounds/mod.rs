@@ -5,8 +5,8 @@
 //! ([`follow_up`]). Each gives one side a turn in its fork, its chat for that page (`group::chats`), one side at a time:
 //! the user's newest words first, everyone else in order. What a fork's own agent leaves running in the background is
 //! part of its turn: the agent says what came of it, or is asked ([`rested`]). A round is over when nobody has a turn
-//! left to take, there or for something asked from it ([`settle`]); work under way holds none. What a side handed on goes to its home then, and
-//! its fork ends; the next round starts from the user's rules and from fresh forks.
+//! left to take, there or for something asked from it ([`settle`]); work under way holds none. What a side handed on
+//! goes to its home then, and its fork ends; the next round starts from the user's rules and from fresh forks.
 //!
 //! The store keeps all of it (`store::rounds`), changed with what is due under one lock, so a host that stops anywhere
 //! goes on from there ([`restore`]). Groups with several members keep their own path (`chat::group`).

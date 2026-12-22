@@ -305,12 +305,14 @@ fn report(task: &Task) -> Option<Report> {
     task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
 }
 
-/// Whether work `bot` handed out for `question` still owes a report: one a thread is at work on, or one on its way.
-/// Once the user took a thread over, what it does for them owes none.
-pub fn works_for(store: &Store, bot: &str, question: &str) -> bool {
+/// Whether work `bot` handed out for `question` still owes a report: one a thread is at work on, or one on its way,
+/// beside those of the tasks in `read`, which the turn that asks has in hand. Once the user took a thread over, what it
+/// does for them owes none.
+pub fn works_for(store: &Store, bot: &str, question: &str, read: &[String]) -> bool {
     let owes = |task: &Task| !task.status.ended() && task.reply_to == tasks::ReplyTo::Source;
+    let unread = |task: &Task| task.report.is_some() && !read.contains(&task.id);
     let of = |task: &&Task| task.question.as_deref() == Some(question);
-    tasks::load(store, bot).iter().filter(of).any(|task| task.report.is_some() || owes(task))
+    tasks::load(store, bot).iter().filter(of).any(|task| unread(task) || owes(task))
 }
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
@@ -1486,7 +1488,7 @@ mod tests {
             row.as_object_mut().expect("a row").extend(task.as_object().expect("fields").clone());
             hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([row]).to_string()).expect("saved");
         };
-        let waits = |question: &str| works_for(&hub.store, "b1", question);
+        let waits = |question: &str| works_for(&hub.store, "b1", question, &[]);
         save(json!({"status": "waiting"}));
         assert!(waits("q") && !waits("other"));
         save(json!({"status": "working", "replyTo": "thread"}));
@@ -1496,6 +1498,7 @@ mod tests {
         assert!(waits("q"), "the report from before they did is still on its way");
         save(json!({"status": "done", "report": report}));
         assert!(waits("q"));
+        assert!(!works_for(&hub.store, "b1", "q", &["a".into()]), "the turn that reads it waits for nothing else");
         assert_eq!(report_of(&hub.store, "b1", "a").expect("a report").outcome, Ok("done".into()));
         save(json!({"status": "done"}));
         assert!(!waits("q") && report_of(&hub.store, "b1", "a").is_none(), "it was read");

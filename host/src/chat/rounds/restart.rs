@@ -46,7 +46,7 @@ pub async fn restore(hub: &Arc<Hub>) {
     sweep(hub);
 }
 
-fn take_up(hub: &Arc<Hub>) -> Result<()> {
+pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
     let (rounds, open) = (hub.store.open_rounds()?, hub.store.open_questions()?);
     open.iter().for_each(|question| crate::chat::team::assistant::relist(hub, question));
     for round in &rounds {
@@ -156,7 +156,7 @@ pub fn sweep(hub: &Hub) {
             return;
         }
         let left = |q: &Question| {
-            q.letter.is_some() || pages.live(&open, q) || ask::asked_on(&open, q) || ask::left_for(hub, q)
+            q.letter.is_some() || pages.live(&open, q) || ask::asked_on(&open, q) || ask::left_for(hub, q, &[])
         };
         open.iter().filter(|q| q.waits() && !left(q)).map(|q| q.id.clone()).collect()
     };

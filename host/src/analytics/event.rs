@@ -226,6 +226,9 @@ pub enum Event {
     /// A bot's idle agent stayed because something it started runs detached (`agent::bot::lifecycle`), once per
     /// process; Claude Code's git watcher counted as that until 2.63.0.
     AgentIdleHeld,
+    /// A bot's session started without one of its projects: its agent takes no other folders, or the project is
+    /// gone (`agent::bot::session`, #803): `agent`, `reason`.
+    ProjectFolderWithheld,
     /// The registry OpenCode standing in for an installed 1.x was told to import `auth.json`'s logins again, or
     /// couldn't be (`agent::bot::opencode_logins`, fixed in 2.57.3): `outcome`.
     OpencodeLoginsImported,
@@ -464,6 +467,9 @@ pub enum Event {
     /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
     /// and by iOS and Android themselves.
     ChannelVersionRefused,
+    /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
+    /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
+    CloudUpdateStalled,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -895,6 +901,7 @@ impl Event {
             Self::HandoffCarried => "handoff_carried",
             Self::AgentRetired => "agent_retired",
             Self::AgentIdleHeld => "agent_idle_held",
+            Self::ProjectFolderWithheld => "project_folder_withheld",
             Self::OpencodeLoginsImported => "opencode_logins_imported",
             Self::LoginTyped => "login_typed",
             Self::ScreenPeerRefused => "screen_peer_refused",
@@ -990,6 +997,7 @@ impl Event {
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
+            Self::CloudUpdateStalled => "cloud_update_stalled",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

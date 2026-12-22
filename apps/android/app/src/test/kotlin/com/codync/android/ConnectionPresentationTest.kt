@@ -96,6 +96,15 @@ class ConnectionPresentationTest {
         val behind = cloudState(LinkState.Ready(HostRoute.Relay), "running").copy(hello = buildJsonObject { put("version", "2.0.0") })
         assertTrue(behind.cloudUpdating)
         assertEquals("Updating…", statusText(behind))
+        // An update that never landed stops reading as under way (#802).
+        val stalled = behind.copy(cloudUpdateStalled = true)
+        assertTrue(stalled.awaitsCloudUpdate)
+        assertFalse(stalled.cloudUpdating)
+        assertEquals("Needs update", statusText(stalled))
+        // The wait runs only while the link holds: a computer restarting to update, or asleep, starts it again.
+        assertTrue(behind.cloudUpdateWaitRuns)
+        assertFalse(behind.copy(connection = LinkState.Connecting).cloudUpdateWaitRuns)
+        assertFalse(behind.copy(connection = LinkState.ComputerOffline(null)).cloudUpdateWaitRuns)
     }
 
     @Test fun theCloudTurningThisAppAwayAsksForAnUpdate() {

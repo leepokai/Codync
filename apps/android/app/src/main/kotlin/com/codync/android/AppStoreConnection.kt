@@ -181,9 +181,11 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. With no bots
     // held, load the current roster without moving the event cursor before consuming that stream. After an app or host
     // update the bots held are read again beside the catch-up; the conversation stays.
-    if (state.value.bots.isEmpty()) readRoster(active, versions)
-    else if (withContext(Dispatchers.IO) { mirror.rosterStale(versions) }) return versions
-    else mutableState.update { it.copy(rosterLoaded = true) }
+    when {
+        state.value.bots.isEmpty() -> readRoster(active, versions)
+        withContext(Dispatchers.IO) { mirror.rosterStale(versions) } -> return versions
+        else -> mutableState.update { it.copy(rosterLoaded = true) }
+    }
     return null
 }
 

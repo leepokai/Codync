@@ -38,7 +38,7 @@
   text-align: left;
   transition: background-color var(--hover);
 }
-.palette-row.active {
+.palette-row[data-highlighted] {
   background: var(--bubble-user);
 }
 /* A row's shortcut key. */

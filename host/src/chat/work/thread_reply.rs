@@ -99,7 +99,7 @@ pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
 fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
     let task = super::task_of(&hub.store, cfg)?;
     Some(Asker {
-        to_chat: !task.source.is_user(),
+        to_chat: !task.source.is_user() && !super::direct(hub, cfg),
         app: task.started_by.as_ref().map(super::peer::app),
         task_id: task.id,
         title: task.title,
@@ -266,12 +266,12 @@ mod tests {
         let run = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "r").expect("the run");
         assert_eq!(phase::of(&hub, &run), Some(Phase::Awaiting(Await::Bot)), "its row says so");
         assert!(phase::busy(&hub, "thread-r"));
-        let fine = "Rev replied to your message_bot request q1 (\"look\"):\n\nfine";
+        let fine = "Rev replied to your send_message request q1 (\"look\"):\n\nfine";
         assert!(answer(&hub, &asker("r"), "q1", fine, 3, Hold::FREE, true));
         assert!(waits(&hub, "thread-r"), "one more answer to come");
         assert_eq!(posted(&hub, "thread-r")[0]["text"], fine);
         assert_eq!(hub.work.hops("thread-r"), 3, "a request it sends next is one more round");
-        let gone = "Ana couldn't finish your message_bot request q2 (\"x\"): gone";
+        let gone = "Ana couldn't finish your send_message request q2 (\"x\"): gone";
         assert!(answer(&hub, &asker("r"), "q2", gone, 1, Hold::FREE, true));
         assert!(!waits(&hub, "thread-r"));
         assert_eq!(hub.work.hops("thread-r"), 3, "the chain's count never goes back");
@@ -420,7 +420,7 @@ mod tests {
 
     #[test]
     fn the_run_hears_the_answer_as_another_bots_not_the_users() {
-        let heard = framed(&Asked::said("Rev replied to your message_bot request q1:\n\nfine"));
+        let heard = framed(&Asked::said("Rev replied to your send_message request q1:\n\nfine"));
         let open = format!("<{}>", Tag::BotReply.name());
         assert!(heard.starts_with(&open) && heard.contains("not the user's words"), "{heard}");
     }

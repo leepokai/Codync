@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
@@ -82,7 +83,7 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
               {grouped && (i === 0 || groupOf(list[i - 1]) !== group) ? (
                 <div className="menu-section" role="presentation"><Text size="footnote" tone="secondary" truncate>{group}</Text></div>
               ) : null}
-              <button
+              <Action
                 ref={(el) => { rows.current[i] = el }}
                 role="option"
                 aria-selected={i === menu.index}
@@ -96,7 +97,7 @@ function ComposerMenu<T>({ menu, label, row, section, ownSection = '' }: {
                 <span className="menu-icon">{icon}</span>
                 <Text truncate>{title}</Text>
                 <Text truncate grow tone="secondary">{detail}</Text>
-              </button>
+              </Action>
             </Fragment>
           )
         })}

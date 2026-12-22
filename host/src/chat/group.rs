@@ -209,6 +209,7 @@ fn spawn(hub: &Arc<Hub>, group_id: String, lane: Lane, turn: Turn) {
             }
             turn = hub.groups.ended(&lane, t.epoch);
         }
+        crate::chat::team::conclusion::room_ended(&hub, &group_id);
     });
 }
 
@@ -238,7 +239,7 @@ async fn ask_member(
     asked: &mut HashMap<String, i64>,
 ) -> Result<Answer> {
     // Its group chat answers, so the member's own chat never holds the room up, nor the room the chat.
-    let (chat, fresh) = match chats::ready(hub, &group.id, member) {
+    let (chat, fresh) = match chats::ready(hub, group, member) {
         Ok(ready) => ready,
         Err(error) => {
             crate::analytics::errors::host_error!(
@@ -423,7 +424,8 @@ fn raised(hub: &Hub, lines: &[Entry], hold: Hold) -> Hold {
 /// The messages in `lane` a turn of `me`'s shows: those since it last spoke; a `fresh` session, which knows nothing of
 /// the room yet, reads the recent ones, said by it or not.
 fn unread(hub: &Hub, lane: &Lane, me: &str, fresh: bool) -> Result<Vec<Entry>> {
-    let seen = if fresh { 0 } else { hub.store.last_spoke(lane, me) };
+    let covered = crate::chat::team::conclusion::covered(&hub.store, &lane.chat)?;
+    let seen = if fresh { covered } else { covered.max(hub.store.last_spoke(lane, me)) };
     hub.store.messages_after(lane, seen, HISTORY_LINES)
 }
 
@@ -616,7 +618,7 @@ fn member_prompt(
     let calls = if group.conversation.is_some() {
         format!(
             "This is your conversation with {peer_names}: its requests to you arrive here, and anything you send it \
-             with message_bot answers the open one. @-mentions call no one here. {GUIDANCE} {}",
+             with send_message to bot:<id> answers the open one. @-mentions call no one here. {GUIDANCE} {}",
             crate::chat::team::conclusion::ask()
         )
     } else {
@@ -630,13 +632,13 @@ fn member_prompt(
                    request needs of it and no more.";
     out.push(format!(
         "You answer this room from your chat in this group: another chat of yours, beside your own chat with the \
-         user, with your instructions, memory and tools. The room sees what you send with send_message and \
+         user, with your instructions, memory and tools. The room sees what you send with send_message to user and \
          send_file and the artifacts you publish, or your final reply when you send nothing. Keep it short and conversational. \
          {calls} If you have nothing new worth adding, reply exactly \"{PASS}\". \
          {private} Reactions are rare: react(emoji, to) only where a person would, \
          never to a question or a request, `to` naming whose newest message (\"user\" or a participant). With \
          nothing to add, a reaction and \"{PASS}\" agrees without a message. Each room_message carries its \
-         message's id: reply_to takes it to quote that message."
+         message's id: send_message to user takes it as quote, send_file as reply_to."
     ));
     out.push(String::new());
 
@@ -732,6 +734,13 @@ fn line(hub: &Hub, group: &BotConfig, e: &Entry, me: &BotConfig, hold: Option<Ho
         return asked.within(message);
     }
     let author = e.data["author"].as_str().unwrap_or_default();
+    let reply;
+    let text = if group.conversation.is_some() && e.data["request"].is_null() {
+        reply = crate::chat::team::conclusion::outward(text);
+        &reply
+    } else {
+        text
+    };
     let text = codync_agent::acp::truncate(text, LINE_CHARS);
     let from = if author == me.id {
         format!("{} (you)", me.name)

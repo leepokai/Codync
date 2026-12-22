@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { clockTime } from '@shared/clock-time'
 import { fill } from '@shared/fill'
 import { useState } from 'react'
@@ -12,7 +13,6 @@ import { useStore as useLiveStore } from '../../store/context'
 import { Field } from '../marketplace/pieces'
 import './handoff.css'
 import { useTr } from '../../lib/use-language'
-
 
 function Line({ icon, text }: { icon: string; text?: string }) {
   return (
@@ -58,7 +58,7 @@ export function SwitchDivider({ change }: { change: AgentSwitch }) {
   return (
     <VStack gap={8}>
       <div className="switch-divider">
-        {change.carried ? <button className="switch-divider-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</button> : line}
+        {change.carried ? <Action className="switch-divider-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</Action> : line}
       </div>
       {expanded && change.carried ? <pre className="handoff-text agent-switch-carried fade-in">{change.carried}</pre> : null}
     </VStack>

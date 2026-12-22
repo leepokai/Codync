@@ -56,7 +56,7 @@ struct ModelPanel: View {
     private var choices: [AgentModels.Choice] { AgentModels.choices(models.catalog, selection: model) }
     private var value: String { AgentModels.listValue(models.catalog, model: model) }
     private var selected: AgentModels.Model? { AgentModels.selected(models.catalog, model: model) }
-    /// While `locked`, the bot's own agent's model list: Fast mode and the mode are that agent's, not the fallback's.
+    /// While `locked`, the bot's own agent's model list: Fast mode follows the bot's own setting.
     private var ownModels: AgentModels? {
         guard locked != nil, let bot else { return nil }
         return store.models(for: AgentLogin(backend: bot.backend, loginProfile: bot.loginProfile))
@@ -261,7 +261,7 @@ struct ModelPanel: View {
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
                 PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
-                           locked: locked, ownModes: ownModels)
+                           locked: locked)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

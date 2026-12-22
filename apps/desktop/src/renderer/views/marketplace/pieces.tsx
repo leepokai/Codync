@@ -1,3 +1,5 @@
+import { Tab, TabStrip } from '../../components/Choices'
+import { Action, TextArea, TextInput } from '../../components/Primitives'
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { IconButton } from '../../components/Controls'
 import { Sheet, usePresence } from '../../components/Overlay'
@@ -54,7 +56,7 @@ export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Ad
           <Icon name="checkmark" size={11} weight="semibold" />
         </HStack>
       ) : (
-        <button
+        <Action
           className="capsule-action"
           onClick={(e) => {
             e.stopPropagation()
@@ -62,7 +64,7 @@ export function MarketRow({ title, subtitle, added, busy = false, addLabel = 'Ad
           }}
         >
           {tr(addLabel)}
-        </button>
+        </Action>
       )}
     />
   )
@@ -73,28 +75,26 @@ export function ItemRow({ title, subtitle, icon, trailing, onOpen }: {
   title: string
   subtitle: string
   icon: ReactNode
-  /** Buttons here stop the click so it doesn't also open the row. */
+  /** Independent actions sit beside the main button. */
   trailing?: ReactNode
   onOpen?: () => void
 }) {
-  return (
-    <div
-      className={`market-row ${onOpen ? 'openable' : ''}`}
-      role={onOpen ? 'button' : undefined}
-      tabIndex={onOpen ? 0 : undefined}
-      onClick={onOpen}
-      onKeyDown={(e) => {
-        if (onOpen && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault()
-          onOpen()
-        }
-      }}
-    >
-      <div className="market-row-icon">{icon}</div>
-      <VStack gap={2} grow>
+  const content = (
+    <>
+      <span className="market-row-icon">{icon}</span>
+      <VStack as="span" gap={2} grow>
         <Text size="body" weight="medium" tone="text" truncate title={title}>{title}</Text>
         <Text size="subheadline" tone="secondary" truncate title={subtitle}>{subtitle}</Text>
       </VStack>
+    </>
+  )
+  return (
+    <div
+      className={`market-row ${onOpen ? 'openable' : ''}`}
+    >
+      {onOpen ? (
+        <Action className="market-row-content" aria-label={title} onClick={onOpen}>{content}</Action>
+      ) : <div className="market-row-content">{content}</div>}
       {trailing}
     </div>
   )
@@ -228,9 +228,9 @@ export function SkillGlyph() {
 export function WebLink({ title, url, className }: { title: string; url: string; className?: string }) {
   const tr = useTr()
   return (
-    <button className={`plain-link${className ? ` ${className}` : ''}`} title={url} onClick={() => window.codync.app.openExternal(url)}>
+    <Action className={`plain-link ${className ? ` ${className}` : ''}`} title={url} onClick={() => window.codync.app.openExternal(url)}>
       {tr(title)}
-    </button>
+    </Action>
   )
 }
 
@@ -279,10 +279,10 @@ export function Field({ value, onChange, placeholder, secret = false, lines, mon
   const tr = useTr()
   const hint = placeholder ? tr(placeholder) : undefined
   const named = label ? tr(label) : hint
-  const className = `market-field${mono ? ' mono' : ''}`
+  const className = `market-field ${mono ? ' mono' : ''}`
   if (lines) {
     return (
-      <textarea
+      <TextArea
         className={className}
         aria-label={named}
         value={value}
@@ -295,7 +295,7 @@ export function Field({ value, onChange, placeholder, secret = false, lines, mon
     )
   }
   return (
-    <input
+    <TextInput
       className={className}
       aria-label={named}
       type={secret ? 'password' : 'text'}
@@ -324,7 +324,7 @@ export function OptionRow({ icon, title, detail, disabled = false, trailing, onC
   onClick: () => void
 }) {
   return (
-    <button className="option-row" disabled={disabled} onClick={onClick}>
+    <Action className="option-row" disabled={disabled} onClick={onClick}>
       <IconSlot width={26} tone="secondary" aria-hidden>
         <Icon name={icon} size={13} />
       </IconSlot>
@@ -333,7 +333,7 @@ export function OptionRow({ icon, title, detail, disabled = false, trailing, onC
         {detail ? <Text size="subheadline" tone="secondary" lines={3}>{detail}</Text> : null}
       </VStack>
       {trailing}
-    </button>
+    </Action>
   )
 }
 
@@ -375,16 +375,16 @@ export function useWindowHeight() {
 export function ExtensionTabs({ selection, onChange }: { selection: ExtensionSection; onChange: (id: ExtensionSection) => void }) {
   const tr = useTr()
   return (
-    <nav className="market-tabs" role="tablist" aria-label={tr('Extensions sections')}>
+    <TabStrip value={selection} onChange={onChange} className="market-tabs" label={tr('Extensions sections')}>
       {EXTENSION_SECTIONS.map((section) => {
         const on = section.id === selection
         return (
-          <button key={section.id} type="button" role="tab" aria-selected={on} className={`market-tab${on ? ' on' : ''}`} onClick={() => onChange(section.id)}>
+          <Tab key={section.id} value={section.id} className={`market-tab ${on ? ' on' : ''}`}>
             {tr(section.label)}
-          </button>
+          </Tab>
         )
       })}
-    </nav>
+    </TabStrip>
   )
 }
 

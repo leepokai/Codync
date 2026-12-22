@@ -147,6 +147,14 @@
 .market-row.openable:hover {
   background: color-mix(in srgb, var(--bubble-agent) 60%, transparent);
 }
+.market-row-content {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 14px;
+  text-align: left;
+}
 .market-row-icon {
   width: 46px;
   height: 46px;

@@ -5,9 +5,8 @@ boundary [trust domains](trust-domains.md) stand on. Its decisions, decided and 
 [decided](codync-sandbox.md#decided) list and [open decisions](codync-sandbox.md#open-decisions) (D10, D12 to
 D34); what is built is in [Codync sandbox](../features/codync-sandbox.md).
 
-**Changed 2026-12-17 (the maintainer): the Codync sandbox is off by default for every bot and every thread, outside
-apps' and other outside sources' threads included** ("統一我的 sandbox 不論是不是外部 app 都預設是關";
-[decided 10](codync-sandbox.md#decided)). It reverses the owner's first direction (2026-12-15), that a thread an
+**Changed 2026-12-17: the Codync sandbox is off by default for every bot and every thread, outside
+apps' and other outside sources' threads included** ([decided 10](codync-sandbox.md#decided)). It reverses the initial proposal (2026-12-15), that a thread an
 outside app opens almost certainly runs in the sandbox, on by default. The setting is one field per bot, Off / Codync
 sandbox / the agent's own sandbox ([decided 9](codync-sandbox.md#decided)). This page describes how an outside
 source's turn runs where the user turned the Codync sandbox on. Decided on 2026-12-20: #1036 stays, as
@@ -278,7 +277,7 @@ Stated in the docs and in the setting's disclosure:
   there outside their private `TMPDIR`.
 - **The caller isn't inside it.** A session without a token runs outside Codync; the sandbox limits only what outside
   text makes the bot's agent do.
-- **Loopback stays open** (the owner's 2026-12-14 call, [Codync sandbox](../features/codync-sandbox.md#host-integration)), and on Landlock and Windows so do daemon sockets.
+- **Loopback stays open** (decision of 2026-12-14, [Codync sandbox](../features/codync-sandbox.md#host-integration)), and on Landlock and Windows so do daemon sockets.
 
 ## Off and Not isolated
 

@@ -88,9 +88,9 @@ test('A bot message quotes the message it answers (reply_to), above its bubble',
     await page.locator('.roster-row', { hasText: name }).click()
     await expect(page.locator('.message.agent', { hasText: 'quote this one' }).last()).toBeVisible({ timeout: 20_000 })
     // A long message in between pushes the quoted one out of sight.
-    await api(page, 'chatCall', { botId, name: 'send_message', arguments: { text: Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join('\n\n') } })
+    await api(page, 'chatCall', { botId, name: 'send_message', arguments: { to: 'user', text: Array.from({ length: 60 }, (_, i) => `Line ${i}.`).join('\n\n') } })
     // A late answer, as a background result sends it: the bot's agent is still connected.
-    await api(page, 'chatCall', { botId, name: 'send_message', arguments: { text: 'About that one.', reply_to: entry.id } })
+    await api(page, 'chatCall', { botId, name: 'send_message', arguments: { to: 'user', text: 'About that one.', quote: entry.id } })
     const answer = page.locator('.message.agent', { hasText: 'About that one.' })
     const quote = answer.locator('.agent-quote')
     await expect(quote).toHaveText('“quote this one”')

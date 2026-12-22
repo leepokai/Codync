@@ -11,7 +11,7 @@ user edits memory in them again, and what they take out there is forgotten. How 
 [bot memory research](bot-memory-research.md). The numbers are starting values, tuned against the
 [evaluation](#evaluation).
 
-Left before release, found 2026-10-18 and put off by the owner for now:
+Deferred release issues identified on 2026-10-18:
 
 - ~~The Android app's memory screen errors.~~ Ported on 2026-10-31: the same screen as the iPhone's
   ([the Android plan](../plans/android-app.md#coverage)).
@@ -185,7 +185,7 @@ and keep the file camp's real requirement: no hidden state.
 
 Since 2.21.0 memory is Markdown files the bot keeps itself, the way Claude Code keeps its own `MEMORY.md`. Until
 then the always-loaded part was cards in SQLite, written through fixed tools (`remember`, `revise_memory`,
-`archive_memory`) and edited by the user in the apps. The apps became read-only (the owner's call: the user
+`archive_memory`) and edited by the user in the apps. The apps became read-only (the user
 changes memory by telling the bot), and with that the cards' reasons went: no per-card pin, archive or undo in a
 UI, and no "the user's own words" to keep out of a bot's reach. What was left was two write paths for one memory,
 so they became one.
@@ -562,8 +562,8 @@ The user can edit it as a draft before it is sent (Amp's handoff works this way)
 | Every bot (default) | Off: `autoMemoryEnabled: false` + `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | Off: `autoDreamEnabled: false` | Only one memory, fully visible in Codync |
 | Kept on by the user | Claude Code's own setting | Claude Code's own setting | The user's choice, warned first |
 
-Until 2.18 a project bot kept auto memory on as the project's working memory. It was turned off on 2026-10-19 at
-the owner's request, because memory is bot-based: its `user`/`feedback` notes overlapped Codync's person memory and
+Until 2.18 a project bot kept auto memory on as the project's working memory. It was turned off on 2026-10-19
+because memory is bot-based: its `user`/`feedback` notes overlapped Codync's person memory and
 ran outside Codync's rules. A project bot keeps project knowledge in its own notes, and writes `CLAUDE.md` or
 `AGENTS.md` only when the user asks.
 
@@ -602,7 +602,7 @@ build.
   as folders (2026-12-11; before, one row per fact with its own menu, which the dream log made redundant)
   ([the user's own edits](../features/context-and-memory.md)).
 - **A per-bot switch** for "yours".
-- **Bot writes:** nothing in the chat (changed 2026-10-18 at the owner's request: memory lines and cards cluttered the
+- **Bot writes:** nothing in the chat (changed 2026-10-18: memory lines and cards cluttered the
   chat). Every bot writes at once whatever its permission; the user reviews it in the memory settings, and changes it there or by telling the bot (read-only from 2.21.0 to
   2.58.2).
 - **The dream log** (added green, archived red) with an info button saying what dreaming does.
@@ -614,7 +614,7 @@ build.
 - **Notes** under each layer's `MEMORY.md`: a folder tree; a note opens whole, and its menu renames, deletes or
   brings back a version.
 - **In the chat**, only an editable handoff draft at rollover, folding to one line once sent; compactions and a
-  kept handoff leave no line (2026-10-18, at the owner's request).
+  kept handoff leave no line (2026-10-18).
 
 ### Deliberately not built
 

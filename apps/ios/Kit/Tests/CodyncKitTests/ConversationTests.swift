@@ -63,3 +63,16 @@ private func talk(waiting: Int = 0) throws -> Bot {
     #expect(try JSONDecoder().decode(Bot.self, from: JSONEncoder().encode(bot)).isConversation)
     #expect(try !JSONDecoder().decode(Bot.self, from: Data(#"{"id":"g","kind":"group"}"#.utf8)).isConversation)
 }
+
+@Test func capsuleUsesTheOtherThreadAndPreservesItsLink() throws {
+    var conversation = try talk()
+    conversation.conversation?.counterparts = ["egan": "#1425 docs", "t": "Tests"]
+    var relay = try link("completed")
+    relay.kind = "user"
+    #expect(relay.conversationId == nil)
+    relay.data.from = "host"
+    #expect(relay.conversationId == "c1")
+    #expect(ConversationCapsule([relay], conversation: conversation).name == "#1425 docs")
+    relay.botId = "t"
+    #expect(ConversationCapsule([relay], conversation: conversation).name == "Tests")
+}

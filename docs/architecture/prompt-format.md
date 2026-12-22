@@ -78,7 +78,7 @@ new purpose gets a new `Tag` (snake_case, one purpose per tag, ids and names as 
 | `task_report task title outcome` | What a thread reported when its task ended (`finished`, `failed`; `reported`, `none` for what a new session is told) | data |
 | `thread_question` `task title` | A thread asking its bot, in their conversation | data |
 | `thread_message thread title` | A message from [another thread](../features/work.md#threads-talking-to-each-other) of the same bot, heard by the receiver's side session in their conversation | data |
-| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `message_bot` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
+| `bot_reply from request outcome`, `bot_request from via` | Another bot's reply to `send_message` to `bot:<id>` (`replied`, `failed`), or its request in their conversation (`via="workflow"` through a workflow) | data |
 | `group_chat name with` (+ `room_message id from`) | A group's room, one tag per line (`from`: `user`, a participant, `<name> (you)`) | data |
 | `outside_app name id` | A message from an outside app over MCP | data |
 | `attachments` | The files a message came with | data |
@@ -208,3 +208,9 @@ name what each part is (`task_brief title`, `user_words when`). What the chat sh
 connection note the chat shows is saved as written and tagged only on its way to the agent, a call's words ride
 in the message's `callWords`, not its text, and a later host entry a thread quotes where it happened (the
 report-due note, the next task's brief) saves its words as `text` and what the agent hears in `told`.
+
+A finished-task question uses `thread_message` in the answering fork. Its answer goes to the asking side as `bot_reply`. Only the asking conclusion enters the home prompt. A direct user turn in a thread uses `in_thread` and replies locally. See [routing](../features/conversations.md#sending-a-message).
+
+## Conversation submissions
+
+Private summaries come from the shared `report_conclusion` tool. The host still frames a delivered result with its source and level. Public answer text cannot create a private submission.

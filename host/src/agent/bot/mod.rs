@@ -79,7 +79,7 @@ pub(crate) use inflight::{forget_running_turn, resumable};
 pub(crate) use inflight::{running_row, running_since};
 pub(crate) use kept_cards::expire_kept_cards;
 pub(crate) use launch::{Background, launch_commands, resolve_candidate, start_agent, start_first, system_prompt};
-pub(crate) use modes::{antigravity_cli_usable, mode_request};
+pub(crate) use modes::{antigravity_cli_usable, configured_mode, mode_request, running_mode};
 pub(crate) use recall::sweep_loop as recall_sweep_loop;
 pub use recall::{RecallAsk, RecallRefused, RecallVia, Recalled};
 pub use rewind::{Rewound, point as rewind_point};
@@ -990,7 +990,11 @@ impl Actor {
         // In a room, what a held turn says is held as it was: a freer turn there reads it only as withheld. In a
         // conversation this computer's own row holds each turn by itself, so what it says doesn't carry it.
         let held = self.hub.ceilings.held(&self.cfg.id);
-        let held = if self.side_hold().is_some() { held.without_row() } else { held.access() };
+        let conversation = self.side_hold().is_some();
+        if kind == EntryKind::Agent && conversation {
+            data["sideReply"] = true.into();
+        }
+        let held = if conversation { held.without_row() } else { held.access() };
         if kind == EntryKind::Agent && self.cfg.is_group_chat() && held.is_ceiling() {
             crate::chat::work::level::stamp(data, held);
         }

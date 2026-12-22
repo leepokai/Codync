@@ -80,6 +80,7 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
@@ -339,8 +340,12 @@ pub enum Event {
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
     /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
-    /// `last_message`) (`team::conclusion`).
+    /// `original`) (`team::conclusion`).
     ConversationSettled,
+    /// Private report submission (outcome only, no text, topic, task or identity).
+    ConclusionSubmitted,
+    /// Source delivery couldn't be recorded in the conversation.
+    ExchangeRecordFailed,
     /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
     /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
@@ -443,8 +448,7 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided;
-    /// `silent`: that level held its sound).
+    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided).
     AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
     /// needed" already went (both arrived before 2.62.0; `kind`: `done`; `reason`: `cardWaits`).
@@ -484,6 +488,7 @@ pub enum Event {
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
+    MessageRouted,
     WorkTold,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
@@ -814,6 +819,7 @@ impl Event {
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
             Self::RoutineNoticeOpened => "routine_notice_opened",
@@ -936,6 +942,8 @@ impl Event {
             Self::SessionStarted => "session_started",
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
+            Self::ConclusionSubmitted => "conclusion_submitted",
+            Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
@@ -990,6 +998,7 @@ impl Event {
             Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
+            Self::MessageRouted => "message_routed",
             Self::WorkTold => "work_told",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",

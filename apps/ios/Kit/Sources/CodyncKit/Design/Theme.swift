@@ -23,16 +23,16 @@ public extension Color {
     }
 }
 
-/// Black and white: a pure black (or white) ground, grey bubbles, and color that
+/// Black and white: a charcoal (or white) ground, grey bubbles, and color that
 /// comes only from the bots; amber marks "needs you" and red marks errors.
 public enum Palette {
-    public static let background = Color(light: 0xFFFFFF, dark: 0x0A0A0A)
-    public static let surface = Color(light: 0xF4F4F4, dark: 0x141414)
+    public static let background = Color(light: 0xFFFFFF, dark: 0x212121)
+    public static let surface = Color(light: 0xF9F9F9, dark: 0x171717)
     public static let bubbleAgent = Color(light: 0xF0F0F0, dark: 0x1C1C1C)
-    public static let bubbleUser = Color(light: 0xE2E2E2, dark: 0x363636)
+    public static let bubbleUser = Color(light: 0xF4F4F4, dark: 0x303030)
     public static let border = Color(light: 0xE6E6E6, dark: 0x262626)
-    public static let text = Color(light: 0x141414, dark: 0xF2F2F2)
-    public static let secondary = Color(light: 0x6B6B6B, dark: 0x9A9A9A)
+    public static let text = Color(light: 0x0D0D0D, dark: 0xFFFFFF)
+    public static let secondary = Color(light: 0x5D5D5D, dark: 0xCDCDCD)
     public static let tertiary = Color(light: 0x767676, dark: 0x929292)
     /// The `field` fill step (docs/design/visual-language.md): a tint of the ink for wells, badges and tracks, so it
     /// shows on a card and on the page alike.
@@ -50,7 +50,7 @@ public enum Palette {
     public static let onWarning = Color(hex: 0x000000)
     /// A bot that needs you, in widgets and Live Activities: readable amber in both modes.
     public static let attention = Color(light: 0x936000, dark: 0xECAF52)
-    public static let codeBackground = Color(light: 0xF4F4F4, dark: 0x111111)
+    public static let codeBackground = Color(light: 0xF9F9F9, dark: 0x111111)
     public static let added = Color(light: 0x2E7D32, dark: 0x8FD18B)
     public static let removed = Color(light: 0xC62828, dark: 0xF0A7A7)
     /// A pull request's state, on its symbol only (`PullChip`): GitHub's colors, so it reads at a glance.

@@ -37,7 +37,9 @@ async fn refuse_noting_in(file: Option<&Path>, agent: &str, what: &str) -> Error
     if let Some(file) = file {
         let noted = async {
             let mut out = tokio::fs::OpenOptions::new().create(true).append(true).open(file).await?;
-            out.write_all(format!("{agent}\t{what}\n").as_bytes()).await
+            out.write_all(format!("{agent}\t{what}\n").as_bytes()).await?;
+            // Tokio can return from write_all with the append still queued. The reporter reads immediately.
+            out.flush().await
         };
         if let Err(error) = noted.await {
             tracing::warn!(agent, file = %file.display(), error = format!("{error:#}"), "couldn't note a refused agent");
@@ -64,11 +66,42 @@ mod tests {
 
     #[tokio::test]
     async fn a_refusal_is_noted_for_the_run_and_names_the_agent() {
-        let file = std::env::temp_dir().join(format!("codync-refused-agents-{}", std::process::id()));
-        let _ = std::fs::remove_file(&file);
+        let file = std::env::temp_dir().join(format!("codync-refused-agents-{}", uuid::Uuid::new_v4()));
         let error = refuse_noting_in(Some(&file), "kimi-code", "registry build").await;
         assert!(format!("{error}").starts_with("kimi-code: registry build refused"));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "kimi-code\tregistry build\n");
         std::fs::remove_file(&file).unwrap();
+    }
+
+    #[test]
+    fn refusal_waits_for_the_log_append() {
+        let runtime = tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).build().unwrap();
+        runtime.block_on(async {
+            let file = std::env::temp_dir().join(format!("codync-refused-agents-{}", uuid::Uuid::new_v4()));
+            let mut refusal = std::pin::pin!(refuse_noting_in(Some(&file), "kimi-code", "install"));
+            // Queue the open, then hold the only blocking worker so it cannot perform the append yet.
+            assert!(futures::poll!(&mut refusal).is_pending());
+            let (ready, opened) = tokio::sync::oneshot::channel();
+            let (release, hold) = std::sync::mpsc::channel();
+            let worker = tokio::task::spawn_blocking(move || {
+                ready.send(()).unwrap();
+                hold.recv().unwrap();
+            });
+            opened.await.unwrap();
+            let waiting = futures::poll!(&mut refusal).is_pending();
+            release.send(()).unwrap();
+            worker.await.unwrap();
+            assert!(waiting, "refusal returned while the log append was still queued");
+            let error = refusal.await;
+            assert!(error.to_string().starts_with("kimi-code: install refused"));
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), "kimi-code\tinstall\n");
+            std::fs::remove_file(&file).unwrap();
+        });
+    }
+
+    #[tokio::test]
+    async fn an_unwritable_log_still_refuses_the_install() {
+        let error = refuse_noting_in(Some(&std::env::temp_dir()), "kimi-code", "install").await;
+        assert!(error.to_string().starts_with("kimi-code: install refused"));
     }
 }

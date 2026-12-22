@@ -1,3 +1,4 @@
+import { Action, EntryForm, TextInput } from '../../components/Primitives'
 import { useState } from 'react'
 import { devServerAddress } from '@shared/dev-servers'
 import type { Bot } from '@shared/models'
@@ -45,9 +46,9 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
   return (
     <div className="browser-tab">
       <div className="browser-bar">
-        <form className="browser-form" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
-          <input className="browser-address selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
-        </form>
+        <EntryForm className="browser-form" onSubmit={(e) => { e.preventDefault(); open(typed, 'address') }}>
+          <TextInput className="browser-address selectable" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder={tr('Web address')} aria-label={tr('Web address')} aria-invalid={refused} spellCheck={false} autoCapitalize="off" />
+        </EntryForm>
         <IconButton title="Refresh" icon="arrow.clockwise" size={26} disabled={!address} onClick={() => setTurn((t) => t + 1)} />
         <IconButton title="Open in browser" icon="safari" size={26} disabled={!address} onClick={() => window.codync.app.openExternal(address)} />
       </div>
@@ -61,10 +62,10 @@ export function BrowserTab({ bot, tab }: { bot: Bot; tab: string }) {
             <div className="browser-servers">
               <Text as="div" size="caption" weight="semibold" tone="secondary">{tr('Dev servers')}</Text>
               {servers.map((server) => (
-                <button key={server.id} className="panel-choice press" onClick={() => open(server.at, 'dev_server')}>
+                <Action key={server.id} className="panel-choice press" onClick={() => open(server.at, 'dev_server')}>
                   <Text size="body" tone="text" grow truncate>{server.name}</Text>
                   <Text size="caption" tone="secondary" tabular>{server.at.replace(/^https?:\/\//, '')}</Text>
-                </button>
+                </Action>
               ))}
             </div>
           ) : null}

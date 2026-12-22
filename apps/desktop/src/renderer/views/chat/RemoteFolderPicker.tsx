@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -51,7 +52,7 @@ export function RemoteFolderPicker({ model, computer, roots, onPick }: {
       </div>
       <div className="workspace-list" key={at ?? ''}>
         {folders === null ? <div className="workspace-empty"><Spinner /></div> : <>
-          {folders.map((path) => <button key={path} className="workspace-row directory" onClick={() => setAt(path)}><Icon name="folder" size={16} /><Text truncate grow>{at === null ? path : lastPathComponent(path)}</Text><Icon name="chevron.right" size={10} /></button>)}
+          {folders.map((path) => <Action key={path} className="workspace-row directory" onClick={() => setAt(path)}><Icon name="folder" size={16} /><Text truncate grow>{at === null ? path : lastPathComponent(path)}</Text><Icon name="chevron.right" size={10} /></Action>)}
           {at !== null && !folders.length && !error ? <Text tone="secondary" className="workspace-empty">{tr('No subfolders. You can use this folder.')}</Text> : null}
         </>}
       </div>

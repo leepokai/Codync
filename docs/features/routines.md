@@ -88,7 +88,29 @@ A routine has an OR list of triggers:
 
 For example, Sunday at 14:20 in Taipei is `20 14 * * 0` with `Asia/Taipei`.
 The host computes and displays the next occurrence. Calendar parsing uses
-[Croner](https://docs.rs/croner/3.0.1/croner/), with chrono-tz for named zones.
+[Croner](https://docs.rs/croner/5/croner/) 5, with chrono-tz for named zones.
+
+Every cron goes through one parser, `parse_cron` in `host/src/routines/schedule.rs`, which keeps reading what
+Codync saved under croner 3: a step from one number (`5/15`) runs to the field's end, an empty list entry
+(`1,,15`) is skipped, and a time list or range (`0 9,18 * * *`) runs once in a repeated fall-back hour, like a
+single time. Around daylight-saving changes (tested in `America/New_York`, and `Asia/Taipei`, which has none):
+
+- **Spring forward:** a time in the skipped hour runs once right after the gap; a time before it runs once.
+- **Fall back:** a single time or a list of times runs once; a stepped or wildcard minute or hour
+  (`*/30 * * * *`, `*/15 1 * * *`) runs in both passes of the repeated hour.
+
+### Schedules croner can no longer read
+
+A few forms croner 3 took are rejected by croner 5, such as a month or weekday name in the wrong field
+(`0 9 * * jan`) or a bare `L` in the weekday field; the editors and `save_routine` refuse them as
+"invalid cron expression". At host start, `Routines::restore` pauses an enabled routine with a stored cron that
+no longer reads (or whose time zone is unknown, or that has no future occurrence): it turns the routine off, sets
+its last error to "Its schedule no longer reads as a cron expression. Edit its schedule to turn it back on.",
+and `routines::report_paused` posts that as an error notice ("Paused routine: <name> · …", with its
+`routineId`) in the bot's main chat and sends `routine_schedule_unreadable` with the category
+([analytics events](../reference/analytics-events.md)). The pause is stored, so the next start doesn't report it
+again. The whole routine is paused, so its other triggers (a webhook, an event) stop too until the schedule is
+edited. The start-up pause leaves the routine's pending runs as they are, unlike pausing by hand.
 
 ## Progress note
 
@@ -424,6 +446,9 @@ misrepresented as cron. The host must still be running and awake.
 Rust regression tests cover default cron creation, preset round trips, arbitrary
 minute selection, timezone validation, custom expression preservation, existing
 interval and expired one-shot preservation, and next occurrences across month
-boundaries. An isolated HTTP integration test previews, saves and reloads the same
+boundaries, plus the croner 3 forms that still read, the forms croner 5 rejects with their categories, DST in
+`America/New_York` and `Asia/Taipei` (`schedule.rs`), and the start-up pause with its notice (`tests.rs`). The
+desktop's `e2e/routine-cron.spec.ts` saves and edits a custom cron and checks its next run and a refused cron. An
+isolated HTTP integration test previews, saves and reloads the same
 form and verifies direct saves reject invalid drafts. Swift tests cover wire DTO
 decoding and millisecond date binding; there is no Swift cron implementation.

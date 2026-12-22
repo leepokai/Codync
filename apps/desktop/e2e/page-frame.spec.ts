@@ -36,6 +36,7 @@ async function expectHeaderEdge(page: Page, frame: Locator, name: string, conten
   await expect(edge, `${name}: one edge`).toHaveCount(1)
   await inBothThemes(page, frame, name, async () => {
     const [top, chrome, body] = [(await edge.boundingBox())!, (await frame.locator(':scope > .top-chrome').boundingBox())!, (await scroller.boundingBox())!]
+    expect(await frame.locator(':scope > .top-chrome').evaluate((el) => el.scrollWidth - el.clientWidth), `${name}: the header fits its page`).toBeLessThanOrEqual(0)
     expect(body.y, `${name}: the content passes under the header`).toBeLessThanOrEqual(chrome.y + 1)
     expect(top.y, `${name}: from the content's top`).toBeLessThanOrEqual(body.y + 1)
     expect(top.y + top.height, `${name}: to below the header`).toBeGreaterThanOrEqual(chrome.y + chrome.height + 32)
@@ -122,7 +123,7 @@ test('What scrolls fades out under the header of every page, light and dark, and
 
     // A thread whose task ended: its report in the conversation it came from carries its title.
     const title = `Tidy the docs ${stamp}`
-    await typeMessage(page, `ADD ${title}|${'say what changed. '.repeat(40)}`)
+    await api(page, 'send', { botId: sender, text: `ADD ${title}|${'say what changed. '.repeat(40)}` })
     const signed = async () => {
       for (const id of await links(sender)) {
         const { entries } = await api<{ entries: Entry[] }>(page, 'history', { botId: id, limit: 50 })
@@ -160,7 +161,8 @@ test('What scrolls fades out under the header of every page, light and dark, and
     expect(fade!.y, 'nothing fades the end of the page').toBeGreaterThanOrEqual(box!.y - 1)
     await artifact.getByRole('button', { name: 'Close artifact', exact: true }).click()
 
-    // The search's results under its field.
+    // The search's results under its field, in a window short enough for them to scroll.
+    await setViewport(cdp, 1280, 320)
     await page.locator('aside.sidebar .sidebar-header-action[aria-label="Search"]').click()
     await expectScrollEdge(page, page.locator('.palette-list'), page.locator('.palette'), 'search')
     await page.keyboard.press('Escape')

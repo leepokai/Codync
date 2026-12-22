@@ -8,7 +8,7 @@ use super::launch::{
 use super::model_refused;
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
 use crate::agent::own_memory;
-use crate::analytics::{self, Retired};
+use crate::analytics::{self, ProjectWithheld, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
@@ -19,6 +19,19 @@ use codync_agent::mcp_names::{self, Renamed};
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+
+/// A bot's projects outside its session's folder ([`Actor::project_folders`]).
+struct ProjectFolders {
+    found: Vec<std::path::PathBuf>,
+    /// Some project isn't a folder on this computer (moved or deleted).
+    missing: bool,
+}
+
+/// Whether a session works in its bot's own folder: the bot's chat and its chats in groups and conversations, not a
+/// task's thread or the side a thread speaks with in a conversation, which work in the thread's folder.
+fn in_own_folder(cfg: &BotConfig) -> bool {
+    !cfg.in_box() && !cfg.is_thread_side()
+}
 
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
@@ -85,20 +98,50 @@ impl Actor {
         slots
     }
 
-    /// What every session request carries: the folder and MCP servers, and the memory folders for an agent that
-    /// takes folders besides its own.
+    /// What every session request carries: the folder and MCP servers, and for an agent that takes folders besides
+    /// its own, the memory folders and the bot's projects (an agent that holds to its workspace, like Antigravity,
+    /// refuses to read a project's files otherwise, though the bot is told to read them by path).
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
-        if !self.cfg.plain
-            && memory::on(&self.base)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories)
-        {
-            params["additionalDirectories"] = json!(memory::files::folders(&self.cfg.as_owner()));
+        if self.cfg.plain {
+            return params;
+        }
+        let projects = self.project_folders();
+        if self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
+            let mut folders =
+                if memory::on(&self.base) { memory::files::folders(&self.cfg.as_owner()) } else { Vec::new() };
+            folders.extend(projects.found);
+            if !folders.is_empty() {
+                params["additionalDirectories"] = json!(folders);
+            }
+        } else if !projects.found.is_empty() {
+            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Unsupported);
+        }
+        if projects.missing {
+            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Missing);
         }
         params
+    }
+
+    /// The bot's projects but the session's own folder, for a session in the bot's own folder (its chat, and its
+    /// chats in groups and conversations with other bots): those that are folders on this computer, and whether any
+    /// isn't. A task's thread already works in its project or a worktree of it and gets none, so an agent that lets
+    /// it edit these folders (Claude's `--add-dir`) never hands a worktree thread the main checkout.
+    fn project_folders(&self) -> ProjectFolders {
+        if !in_own_folder(&self.cfg) {
+            return ProjectFolders { found: Vec::new(), missing: false };
+        }
+        let projects = if self.cfg.is_thread() {
+            self.hub.store.bot(self.cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default()
+        } else {
+            self.cfg.projects.clone()
+        };
+        let (found, missing): (Vec<_>, Vec<_>) =
+            projects.into_iter().filter(|p| *p != self.cfg.cwd).map(std::path::PathBuf::from).partition(|p| p.is_dir());
+        ProjectFolders { found, missing: !missing.is_empty() }
     }
 
     /// What the turn's session calls Codync's MCP servers that it knows by another name.
@@ -147,8 +190,8 @@ impl Actor {
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
-        // is its own chat's: both (there `message_bot` is refused in a room, `work::acting_as`); a thread's side
-        // session the thread's.
+        // is its own chat's: both (there `send_message` to a bot is refused in a room, `work::acting_as`); a thread's
+        // side session the thread's.
         let bots_own = !cfg.is_thread() || !source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
@@ -836,6 +879,19 @@ fn not_history(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A thread in a worktree is never given the main checkout as a folder its agent may edit (#803).
+    #[test]
+    fn only_sessions_in_the_bots_own_folder_get_its_projects() {
+        let cfg = |id: &str, thread_of: Option<&str>| -> BotConfig {
+            serde_json::from_value(json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of}))
+                .expect("valid bot")
+        };
+        assert!(in_own_folder(&cfg("b1", None)), "the bot's chat");
+        assert!(in_own_folder(&cfg("groupchat-g1.b1", Some("b1"))), "its chat in a group or conversation");
+        assert!(!in_own_folder(&cfg("thread-t1", Some("b1"))), "a task's thread");
+        assert!(!in_own_folder(&cfg("groupchat-g1.thread-t1", Some("b1"))), "a thread's side in a conversation");
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

@@ -61,16 +61,6 @@ pub fn tools() -> Vec<Value> {
             "annotations": writes,
         }),
         json!({
-            "name": "thread_send",
-            "description": "Write to a thread you may act on, as a message in it. A running turn makes it wait (mode queue, the default); steer hands it to that turn now. A thread that ended starts again with it. If your MCP client handles tasks, a message the thread will work on returns a task that ends with it.",
-            "inputSchema": {"type": "object", "properties": with(with(thread_ref(), json!({
-                "message": {"type": "string"},
-                "mode": {"type": "string", "enum": ["queue", "steer"]},
-                "clientRequestId": {"type": "string", "description": "The same id again sends nothing more."},
-            })), limit.clone()), "required": ["botId", "taskId", "message"]},
-            "annotations": writes,
-        }),
-        json!({
             "name": "thread_wait",
             "description": "Wait until a thread changes: with cursor, for anything after that cursor; without, until it ends or needs the user (it answers at once when it already has). Returns status, activity, what waits on the user (needsYou), the result once it ended, and cursor. On timedOut call it again without a cursor to keep waiting for its end. Not needed for a thread your MCP client follows as a task.",
             "inputSchema": {"type": "object", "properties": with(thread_ref(), json!({
@@ -167,7 +157,7 @@ mod tests {
         let here: BTreeSet<String> =
             super::tools().iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect();
         let workers: BTreeSet<String> =
-            named.iter().filter(|n| super::super::has(n)).map(|n| (*n).to_owned()).collect();
+            named.iter().filter(|n| super::super::has(n, &serde_json::Value::Null)).map(|n| (*n).to_owned()).collect();
         assert_eq!(workers, here);
         assert!(named.iter().all(|n| super::super::access::class(n, &serde_json::Value::Null).is_some()), "{named:?}");
     }

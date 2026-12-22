@@ -519,9 +519,10 @@ button.bubble-quote:focus-visible {
   overflow-wrap: anywhere;
 }
 /* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
-.side-chat .top-chrome {
+.side-chat > .conversation > .top-chrome {
   padding: 8px 14px;
-  --header-solid: 45%;
+  /* Down to the title, one line or two. */
+  --header-solid: calc(100% - 40px);
 }
 .conversation-title {
   position: relative;

@@ -1,6 +1,6 @@
 // Makes the two bots `bot-conversation.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN,
 // passed with `-e`), both on host/tests/fixtures/team_agent.py (TEAM_AGENT, its full path): the sender asks the receiver
-// with message_bot (`DELEGATE <id> ANSWER <words>`), and the receiver answers with message_bot(replyTo), which comes
+// with send_message (`DELEGATE <id> ANSWER <words>`), and the receiver answers with send_message(replyTo), which comes
 // back to the sender's chat as "Relayed: <words>". `CLEANUP`, when the flow completes, deletes the bots and their
 // conversation.
 const api = (method, body) => {

@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HOST_UPDATE_WAIT, appUpdateDetail, hostVersionLine, offerHostUpdate, updateNeededText, type HostUpdateOffer } from './host-update.ts'
+import { CloudUpdateWait, HOST_UPDATE_WAIT, appUpdateDetail, hostVersionLine, offerHostUpdate, updateNeededText, type HostUpdateOffer } from './host-update.ts'
 import { testLanguage } from './test-language.ts'
+
+test('a cloud update that never lands stops reading as updating after its wait (#802)', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const seen: boolean[] = []
+  const wait = new CloudUpdateWait((stalled) => seen.push(stalled))
+  wait.note(true)
+  t.mock.timers.tick(HOST_UPDATE_WAIT - 1)
+  assert.deepEqual(seen, [false])
+  t.mock.timers.tick(1)
+  assert.deepEqual(seen, [false, true])
+  // Back on the host this app needs: nothing is stalled, and a later wait starts over.
+  wait.note(false)
+  wait.note(true)
+  t.mock.timers.tick(HOST_UPDATE_WAIT - 1)
+  assert.deepEqual(seen, [false, true, false, false])
+  wait.stop()
+  t.mock.timers.tick(1)
+  assert.deepEqual(seen, [false, true, false, false])
+  assert.equal(updateNeededText.cloudStalled('2.26.0'),
+    "Your cloud computer hasn't moved to Codync 2.26.0 or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.")
+})
 
 test('an update asked from here runs for a while, then is offered again', () => {
   const requested = { kind: 'requested', at: 1_000_000 } as const

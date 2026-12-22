@@ -60,8 +60,14 @@ public struct UpdateNeededCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    var title: String { UpdateNeededText.title(mismatch, host: store.hostName, cloud: store.cloudHosting != nil) }
+    var title: String {
+        if store.isCloudUpdateStalled { return UpdateNeededText.cloudStalledTitle }
+        return UpdateNeededText.title(mismatch, host: store.hostName, cloud: store.cloudHosting != nil)
+    }
     var detail: String {
+        if store.isCloudUpdateStalled, case let .updateHost(_, minimum) = mismatch {
+            return UpdateNeededText.cloudStalled(minimum: minimum, translate: { L10n.tr($0) })
+        }
         let offer = hostOffer
         if offer == .updating { return L10n.tr(UpdateNeededText.updating(host: store.hostName)) }
         let text = UpdateNeededText.detail(mismatch, host: store.hostName,
@@ -128,6 +134,14 @@ public enum UpdateNeededText {
             }
             return instructions ? "\(needs) \(translate(how(os: os)))" : needs
         }
+    }
+
+    /// A cloud computer whose update never landed (`BotStore.isCloudUpdateStalled`).
+    public static let cloudStalledTitle = "Your cloud computer didn't update"
+
+    public static func cloudStalled(minimum: String, translate: (String) -> String = { $0 }) -> String {
+        L10n.fill(translate("Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings."),
+                  ["minimum": minimum])
     }
 
     /// How to update Codync on a computer this app can't update; `cloud`: a Codync Cloud computer, which updates by itself.

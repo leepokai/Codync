@@ -11,6 +11,8 @@
   z-index: 5;
   padding: 10px 16px 14px;
   display: grid;
+  /* As wide as the frame, whatever a header holds: a long name is cut, never the buttons after it. */
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   pointer-events: none;
   -webkit-app-region: drag;

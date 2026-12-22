@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, echoBot, openPage, rosterRow, setPref, shoot, sidePanel, withPrefs } from './sandbox.ts'
+import { api, attach, echoBot, holdTask, openPage, rosterRow, setPref, shoot, sidePanel, taskRow, withPrefs, workBot } from './sandbox.ts'
 
 // Browser and Terminal open a new tab each time they are picked; each terminal is its own shell, ended with its tab.
 test('picking Browser or Terminal again opens another tab', async () => {
@@ -124,6 +124,44 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
   } finally {
     await restore()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+// A thread's message box takes the focus when its tab is clicked, but not from a tab the arrow keys are on.
+test("the arrow keys go on past a thread's tab, and a click on it still puts the caret in its message box", async () => {
+  const { browser, page } = await attach()
+  const restore = await withPrefs(page, { listHidden: false, detailsPanelWidth: 400, panelLayout: [{ tabs: ['details', 'memory'], shown: 'details' }] })
+  const name = `Arrow thread ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = (await workBot(page, name)).id
+    await holdTask(page, botId, name)
+    await rosterRow(page, name).click()
+    await page.locator('.title-pill').click()
+    const panel = sidePanel(page)
+    const tabs = panel.locator('.panel-tabs-row').getByRole('tab')
+    await taskRow(panel, name).click()
+    const box = panel.locator('.thread-chat .composer-field').getByRole('textbox')
+    await expect(box).toBeFocused()
+    await expect(tabs).toHaveCount(3)
+    await tabs.filter({ hasText: 'Memory' }).click()
+    await expect(box).toHaveCount(0)
+    for (const [key, title] of [['Home', 'Details'], ['End', name], ['ArrowRight', 'Details'], ['ArrowLeft', name], ['ArrowLeft', 'Memory']]) {
+      await page.keyboard.press(key)
+      const picked = tabs.filter({ hasText: title })
+      await expect(picked).toHaveAttribute('aria-selected', 'true')
+      if (title === name) await expect(box).toBeVisible()
+      await expect(picked).toBeFocused()
+    }
+    await tabs.filter({ hasText: name }).click()
+    await expect(box).toBeFocused()
+  } finally {
+    await restore()
+    if (botId) {
+      await api(page, 'stopWork', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
     await browser.close()
   }
 })

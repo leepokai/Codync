@@ -372,12 +372,12 @@ mod tests {
         body(r#"const a = await agent("dev", "What is new?"); await output({ target: "notify", text: a });"#)
     }
 
-    fn trigger(id: &str, fields: Value) -> Value {
+    fn trigger(id: &str, fields: &Value) -> Value {
         json!({"id": id, "kind": "trigger", "at": {"x": 80, "y": 80}, "fields": fields})
     }
 
     fn daily() -> Value {
-        let mut daily = trigger("t1", json!({"trigger": "schedule", "timezone": "UTC"}));
+        let mut daily = trigger("t1", &json!({"trigger": "schedule", "timezone": "UTC"}));
         daily["schedule"] = json!({"type": "cron", "expression": "0 9 * * *", "timeZone": "UTC"});
         daily
     }
@@ -386,7 +386,7 @@ mod tests {
     async fn a_new_workflow_starts_the_way_the_bot_gave_and_its_card_says() {
         let hub = hub();
         bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
-        let hook = trigger("t2", json!({"trigger": "webhook"}));
+        let hook = trigger("t2", &json!({"trigger": "webhook"}));
         for (triggers, kinds, said) in [
             (json!([daily(), hook]), vec!["schedule", "webhook"], "Triggers: Every day at 09:00 · UTC; Webhook\n"),
             (Value::Null, vec!["manual"], "Triggers: Manual\n"),
@@ -424,7 +424,7 @@ mod tests {
     async fn a_schedule_without_its_time_is_refused_before_the_user_is_asked() {
         let hub = hub();
         bot(&hub, json!({"id": "dev", "name": "Dev", "backend": "claude", "cwd": "/tmp"}));
-        let unset = trigger("t1", json!({"trigger": "schedule", "timezone": "UTC"}));
+        let unset = trigger("t1", &json!({"trigger": "schedule", "timezone": "UTC"}));
         let args = json!({"title": "secret", "script": news(), "triggers": [unset]});
         let _actor = hub.attach_bot_for_test("dev");
         let refused = call(&hub.workflows, &hub, "dev", "save_workflow", &args).await.expect_err("refused").to_string();

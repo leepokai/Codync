@@ -95,12 +95,13 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await setPref(page, 'appLanguage', 'en')
     await page.reload()
     for (const name of [sender, receiver]) bots.push((await workBot(page, name)).id)
-    await page.locator('.roster-row', { hasText: sender }).click()
-    await typeMessage(page, `MESSAGE ${bots[1]}|REPORTS:40 is the release ready?`)
+    // The side that answers is the one that concludes: its chat has the settled capsule.
+    await page.locator('.roster-row', { hasText: receiver }).click()
+    await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|REPORTS:40 is the release ready?` })
 
     // Who, what it was about and how it ended: never the conclusion itself, nor Allow, the normal level.
     const settled = page.locator('.transcript .conversation-settled')
-    await expect(settled).toHaveText(`${receiver}· Review· Settled`, { timeout: 30_000 })
+    await expect(settled).toHaveText(`${sender}· Review· Settled`, { timeout: 30_000 })
     const link = settled.locator('.conversation-capsule')
     await expect(link).toHaveAttribute('title', 'Open conversation')
     await page.screenshot({ path: test.info().outputPath('capsule-settled.png'), animations: 'disabled' })
@@ -109,15 +110,15 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     const panel = page.locator('.details-panel .side-chat')
     const card = panel.locator('.round-report').first()
     await expect(card.locator('.round-report-title')).toHaveText('Review')
-    await expect(card.locator('.round-report-line').first()).toContainText(`Conclusion → ${sender}`)
+    await expect(card.locator('.round-report-line').first()).toContainText(`Conclusion → ${receiver}`)
     await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
     await expect(card.locator('.message-fold-toggle').first()).toHaveText('Show less')
     // Taller than the panel, it is read from its message's start, clear of the title over the list.
     await expect(card.getByText('Report line 1:')).toBeInViewport()
     await expect(card.getByText('Report line 40:')).not.toBeInViewport()
-    const row = panel.locator('.chat-row', { has: card })
-    const title = panel.locator('.conversation-header')
-    await expect.poll(async () => (await row.boundingBox())!.y - (await title.boundingBox())!.y - (await title.boundingBox())!.height).toBeGreaterThan(0)
+    const row = (await panel.locator('.chat-row', { has: page.locator('.round-report') }).first().boundingBox())!
+    const title = (await panel.locator('.conversation-header').boundingBox())!
+    expect(row.y).toBeGreaterThan(title.y + title.height)
     await page.screenshot({ path: test.info().outputPath('conclusion-card.png'), animations: 'disabled' })
     await card.locator('.message-fold-toggle').first().click()
     await expect(card.locator('.message-fold').first()).toHaveClass(/folded/)
@@ -127,7 +128,7 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
 
     // Without the conversation the same capsule still has its conclusion.
-    const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[0], limit: 50 })).entries
+    const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[1], limit: 50 })).entries
     conversation = history.find((e) => e.data.conversation)?.data.conversation?.id
     await api(page, 'deleteBot', { botId: conversation })
     await expect(link).toHaveAttribute('aria-expanded', 'false')

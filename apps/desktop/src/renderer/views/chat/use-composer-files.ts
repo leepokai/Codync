@@ -1,9 +1,11 @@
 import { useSyncExternalStore, type ClipboardEvent, type DragEvent } from 'react'
 import type { PickedFile } from '@shared/ipc'
 import { useTr } from '../../lib/use-language'
+import { trackFilesPasted } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { MAX_FILE_SIZE, type OutgoingFile } from '../../store/outgoing-files'
-import { pastedFiles, readPicked } from './composer-files'
+import { editorText, selectionOffsets } from './capsule-editor'
+import { pastedFiles, pastedTextKept, pasteAction, readPicked } from './composer-files'
 
 /**
  * The files a message box sends with its next message: picked (`pick`), dropped on the box (`drop`) or pasted
@@ -17,8 +19,9 @@ export function useComposerFiles(enabled: boolean, key: string) {
   const files = useSyncExternalStore(kept.subscribe, () => kept.get(key))
   // Read from the store, not the render, so a send that ends after the box is gone still clears them.
   const setFiles = (next: (list: OutgoingFile[]) => OutgoingFile[]) => kept.set(key, next(kept.get(key)))
+  /** Adds what fits; how many were added. */
   const append = (incoming: PickedFile[]) => {
-    if (!enabled) return
+    if (!enabled) return 0
     const accepted: OutgoingFile[] = []
     for (const f of incoming) {
       if (f.data.length > MAX_FILE_SIZE) {
@@ -28,6 +31,7 @@ export function useComposerFiles(enabled: boolean, key: string) {
       accepted.push({ id: crypto.randomUUID(), name: f.name, data: f.data })
     }
     setFiles((list) => [...list, ...accepted])
+    return accepted.length
   }
   return {
     files,
@@ -44,13 +48,24 @@ export function useComposerFiles(enabled: boolean, key: string) {
         void readPicked([...e.dataTransfer.files]).then(append)
       },
     },
-    /** ⌘V with a copied file or image attaches it (the field alone would paste a name); plain text is left to the field. */
-    paste: (e: ClipboardEvent) => {
-      const types = [...e.clipboardData.types]
-      if (!enabled || !types.includes('Files')) return
-      if (types.includes('text/plain') && !e.clipboardData.files.length) return
-      e.preventDefault()
-      void pastedFiles(window.codync.app.readClipboardFiles, [...e.clipboardData.files]).then(append)
+    /**
+     * ⌘V with a copied file or image attaches it (the field alone would paste a name); text pasted with it still goes
+     * into the field, which `pasteAction` leaves it to, as it does plain text. Counted as `composer_files_pasted`.
+     */
+    paste: (e: ClipboardEvent<HTMLElement>) => {
+      if (!enabled) return
+      const text = e.clipboardData.getData('text/plain')
+      const action = pasteAction([...e.clipboardData.types], e.clipboardData.files.length, text)
+      if (action === 'text') return
+      if (action === 'files') e.preventDefault()
+      const field = e.currentTarget
+      // Where the field will put the text (none: it can't, and the text is lost).
+      const caret = action === 'both' ? selectionOffsets(field) : undefined
+      void pastedFiles(window.codync.app.readClipboardFiles, [...e.clipboardData.files]).then((picked) => {
+        const files = append(picked)
+        const kept = caret === undefined ? undefined : caret !== null && pastedTextKept(editorText(field), caret.start, text)
+        trackFilesPasted(picked.length, files, kept)
+      })
     },
   }
 }

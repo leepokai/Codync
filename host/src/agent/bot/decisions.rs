@@ -181,10 +181,11 @@ impl Actor {
         }
     }
 
-    /// The open card no longer waits; between turns, a chat that then waits on no one reads idle again.
+    /// The open card no longer waits: a chat that then waits on no one reads as working again, between turns as idle.
     fn take_open_card(&mut self) -> Option<OpenCard> {
         let open = self.open_card.take()?;
         self.no_longer_asks();
+        self.continue_after_decision();
         Some(open)
     }
 
@@ -410,7 +411,6 @@ impl Actor {
             self.answered_open(card, &choice, via)?;
             crate::chat::messages::post(&self.hub, &self.cfg, data)?;
         }
-        self.continue_after_decision();
         Ok(json!({"choice": choice}))
     }
 

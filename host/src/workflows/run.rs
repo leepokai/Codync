@@ -547,6 +547,11 @@ fn settle_run(hub: &Hub, run: &RunRow, steps: &[StepRow], effects: &mut Effects)
         )?;
         Ok(())
     })?;
+    // Its trigger leads to no step.
+    if steps.iter().all(|step| step.kind == "trigger") {
+        let source = serde_json::Map::from_iter([("source".to_owned(), json!(run.source))]);
+        crate::analytics::capture(hub, crate::analytics::Event::WorkflowRunEmpty, source);
+    }
     for step in &steps {
         if step.kind == "agent"
             && let Some(bot) = &step.bot
@@ -1403,13 +1408,13 @@ fn solo_attempt(store: &Store, workflow: &str, node: &str) -> Result<i64> {
 }
 
 fn upstream_text(store: &Store, workflow: &str, graph: &Graph, node: &str) -> Result<Option<String>> {
-    let incoming: Vec<String> =
-        graph.edges.iter().filter(|edge| edge.to == node).map(|edge| edge.from.clone()).collect();
+    let incoming: Vec<_> = graph.edges.iter().filter(|edge| edge.to == node).collect();
     if incoming.is_empty() {
         return Ok(None);
     }
     let mut parts = Vec::new();
-    for from in incoming {
+    // As in a whole run, what it only waits for brings no text.
+    for from in incoming.into_iter().filter(|edge| !edge.is_order()).map(|edge| &edge.from) {
         let output: Option<String> = store.with_immediate(|tx| {
             Ok(tx
                 .query_row(
@@ -1429,6 +1434,83 @@ fn upstream_text(store: &Store, workflow: &str, graph: &Graph, node: &str) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::analytics::tests::queued;
+    use crate::workflows::script::tests::{body, canvas};
+
+    /// A daily schedule `s` and a webhook `w`.
+    fn triggers() -> [Node; 2] {
+        let cron = json!({"type": "cron", "expression": "0 9 * * *", "timeZone": "UTC"});
+        let daily = json!({"trigger": "schedule", "timezone": "UTC"});
+        [
+            json!({"id": "s", "kind": "trigger", "at": {"x": 80, "y": 80}, "fields": daily, "schedule": cron}),
+            json!({"id": "w", "kind": "trigger", "at": {"x": 80, "y": 300}, "fields": {"trigger": "webhook"}}),
+        ]
+        .map(|node| serde_json::from_value(node).unwrap())
+    }
+
+    /// Creates a workflow whose steps can call the bot `a`, and gives its id.
+    fn created(hub: &Hub, graph: Graph, script: Option<&str>) -> String {
+        let bot = json!({"id": "a", "name": "A", "backend": "claude", "cwd": "/tmp"});
+        hub.store.save_bot(&serde_json::from_value(bot).unwrap()).unwrap();
+        let made = hub.workflows.create(hub, "secret", Some(graph), script, None, None).unwrap();
+        made["workflow"]["id"].as_str().unwrap().to_owned()
+    }
+
+    /// What a run started by one of `triggers` had for steps, each with what it was given.
+    fn run_from(hub: &Hub, workflow: &str, trigger: &str) -> Vec<String> {
+        let (source, due) = if trigger == "s" { (RunSource::Schedule, Some(1)) } else { (RunSource::Webhook, None) };
+        let detail = start(hub, workflow, "r", Some(trigger), source, "secret", due).unwrap();
+        let steps = detail["run"]["steps"].as_array().unwrap().iter();
+        let mut steps: Vec<String> = steps
+            .map(|step| format!("{}: {}", step["kind"].as_str().unwrap(), step["input"].as_str().unwrap()))
+            .collect();
+        steps.sort();
+        steps
+    }
+
+    #[test]
+    fn every_trigger_starts_a_script_whose_first_step_does_not_read_its_text() {
+        let sent = queued(|hub| {
+            let script =
+                body(r#"const a = await agent("a", "What is new?"); await output({ target: "notify", text: a });"#);
+            let [daily, hook] = triggers();
+            for nodes in [vec![daily.clone()], vec![hook.clone()], vec![daily, hook]] {
+                let id = created(hub, Graph { nodes: nodes.clone(), ..empty_graph() }, Some(&script));
+                for trigger in nodes {
+                    assert_eq!(run_from(hub, &id, &trigger.id), ["agent: ", "output: ", "trigger: "]);
+                }
+            }
+        });
+        assert!(sent.iter().all(|event| event["event"] != "workflow_run_empty"), "{sent:?}");
+    }
+
+    #[test]
+    fn a_trigger_no_line_leads_from_starts_nothing_and_is_counted_by_its_kind_only() {
+        let sent = queued(|hub| {
+            let mut drawn = canvas("p>o");
+            drawn.nodes.extend(triggers());
+            let id = created(hub, drawn, None);
+            assert_eq!(run_from(hub, &id, "s"), ["trigger: "]);
+            assert_eq!(run_from(hub, &id, "w"), ["trigger: "]);
+        });
+        let empty: Vec<_> = sent.iter().filter(|event| event["event"] == "workflow_run_empty").collect();
+        assert_eq!(
+            empty.iter().map(|event| &event["properties"]["source"]).collect::<Vec<_>>(),
+            ["schedule", "webhook"]
+        );
+        assert!(!format!("{empty:?}").contains("secret"), "{empty:?}");
+    }
+
+    #[test]
+    fn a_step_run_on_its_own_is_given_only_what_its_text_lines_bring() {
+        queued(|hub| {
+            let id = created(hub, canvas("t>a:order a>p:order t>o:order m>o"), None);
+            start(hub, &id, "r", None, RunSource::Manual, "payload", None).unwrap();
+            for (step, given) in [("a", ""), ("p", ""), ("o", "Be brief.")] {
+                assert_eq!(run_solo(hub, &id, step, step).unwrap()["step"]["input"], given, "{step}");
+            }
+        });
+    }
 
     fn row(id: &str, node: &str, status: StepStatus, error: Option<&str>) -> StepRow {
         StepRow {

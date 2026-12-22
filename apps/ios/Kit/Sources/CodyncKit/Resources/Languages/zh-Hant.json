@@ -2793,7 +2793,7 @@
   "From {app}": "來自 {app}",
   "From {app}'s thread {name}": "來自 {app} 的 thread「{name}」",
   "From another thread": "來自另一個 thread",
-  "From another bot": "來自另一個 Bot",
+  "From another bot or thread": "來自另一個 Bot 或 thread",
   "Held to {level} for this turn": "這一輪以「{level}」處理",
   "Answer held to {level}": "以「{level}」回答",
   "Waiting for another thread": "等另一個 thread 回覆",

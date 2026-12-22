@@ -2793,7 +2793,7 @@
   "From {app}": "{app} から",
   "From {app}'s thread {name}": "{app} のスレッド「{name}」から",
   "From another thread": "別のスレッドから",
-  "From another bot": "別のボットから",
+  "From another bot or thread": "別のボットまたはスレッドから",
   "Held to {level} for this turn": "このターンは「{level}」で処理",
   "Answer held to {level}": "「{level}」で回答",
   "Waiting for another thread": "別のスレッドの返答を待っています",

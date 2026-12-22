@@ -1,6 +1,7 @@
 import type { Bot, Conclusion, ConversationLink, Entry } from '../../../shared/models.ts'
 
-/** The conversation a notice leads to, null for any other entry: a message of it, or what it settled on. */
+/** The conversation an entry leads to: a message of it, or what it settled on. Null for one that isn't a notice or words
+ * the host put in a thread. */
 export function conversationOf(e: Entry): string | null {
   if (e.kind !== 'notice' && !(e.kind === 'user' && e.data.from === 'host')) return null
   return e.data.conversation?.id ?? e.data.conclusion?.conversation ?? null
@@ -9,6 +10,19 @@ export function conversationOf(e: Entry): string | null {
 /** Whether `e` goes into the capsule `run` ends with: the same conversation's, until what it settled on closes it. */
 export const joinsCapsule = (run: Entry[], e: Entry) =>
   !!conversationOf(e) && conversationOf(run[0]!) === conversationOf(e) && !run.at(-1)!.data.conclusion
+
+/**
+ * The side a capsule names, whose mark it shows: undefined for one that isn't on this computer. `owner`: the bot whose
+ * chat or thread it is in. A thread that isn't a side itself is there through its bot: what it asked in that bot's
+ * conversation the bot answered, and what the bot wrote for it went to the other side.
+ */
+export function otherSide(entries: Entry[], { members, conversation }: Pick<Bot, 'members' | 'conversation'>, owner: string): string | undefined {
+  const lane = entries[0]!.botId
+  const side = members.includes(lane) ? lane : owner
+  const answered = side !== lane && !conversation?.peer
+    && entries.some(({ data: { conversation: link } }) => link?.incoming || link?.lead === 'asked')
+  return answered ? owner : members.find((member) => member !== side)
+}
 
 const isOver = (l: ConversationLink) => l.status === 'failed' || l.status === 'cancelled'
 

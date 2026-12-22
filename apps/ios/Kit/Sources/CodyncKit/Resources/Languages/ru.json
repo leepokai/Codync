@@ -2793,7 +2793,7 @@
   "From {app}": "От {app}",
   "From {app}'s thread {name}": "Из треда «{name}» приложения {app}",
   "From another thread": "Из другого треда",
-  "From another bot": "От другого бота",
+  "From another bot or thread": "От другого бота или треда",
   "Held to {level} for this turn": "Этот ход выполняется в режиме «{level}»",
   "Answer held to {level}": "Ответ в режиме «{level}»",
   "Waiting for another thread": "Ждёт другой тред",

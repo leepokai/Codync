@@ -2793,7 +2793,7 @@
   "From {app}": "{app}에서",
   "From {app}'s thread {name}": "{app}의 스레드 “{name}”에서",
   "From another thread": "다른 스레드에서",
-  "From another bot": "다른 봇에서",
+  "From another bot or thread": "다른 봇 또는 스레드에서",
   "Held to {level} for this turn": "이번 턴은 “{level}”(으)로 처리",
   "Answer held to {level}": "“{level}”(으)로 답변",
   "Waiting for another thread": "다른 스레드의 답을 기다리는 중",

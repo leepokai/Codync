@@ -62,6 +62,18 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    /// ⌘V attached files to a desktop message box, with the phones' fields. `text` only on a paste with text too:
+    /// whether it reached the field, never the text; `lost` is the dropped-text bug fixed in 2.65.0 (it stays at 0).
+    ComposerFilesPasted {
+        from: PasteSource,
+        /// How many were attached.
+        files: u32,
+        outcome: PasteOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PasteFailure>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<PastedText>,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -886,6 +898,49 @@ pub enum ThreadSource {
     Other,
 }
 
+/// Where a paste into a desktop message box came from (`composer_files_pasted`): its field (the phones' + menu has
+/// no desktop counterpart).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteSource {
+    Field,
+    #[serde(other)]
+    Other,
+}
+
+/// How a file paste ended (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteOutcome {
+    Attached,
+    /// None was added (`error` says why).
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a file paste added nothing (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteFailure {
+    /// None of its files could be read.
+    Unreadable,
+    /// Every one was over 100 MB.
+    TooLarge,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a paste's text reached the field beside its files (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PastedText {
+    Kept,
+    Lost,
+    #[serde(other)]
+    Other,
+}
+
 /// Which settled approval line ran over (`approval_outcome_overflow`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1302,6 +1357,10 @@ mod tests {
         assert_eq!(p, json!({"app": "desktop", "link": "discord"}));
         let (_, p) = read_json(&json!({"event": "signed_out", "email": "me@example.com"})).unwrap();
         assert_eq!(p, json!({"app": "desktop"}));
+        let paste = json!({"event": "composer_files_pasted", "from": "field", "files": 1, "outcome": "attached",
+            "text": "what is in this picture", "name": "shot.png"});
+        let (_, p) = read_json(&paste).unwrap();
+        assert_eq!(p, json!({"app": "desktop", "from": "field", "files": 1, "outcome": "attached", "text": "other"}));
         let overflow =
             json!({"event": "approval_outcome_overflow", "row": "single", "outcome": "Yes, trust ~/src/app"});
         let (_, p) = read_json(&overflow).unwrap();
@@ -1317,6 +1376,16 @@ mod tests {
             (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 1,
+                    "outcome": "attached", "text": "lost"}),
+                Event::ComposerFilesPasted,
+            ),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 0,
+                    "outcome": "failed", "error": "too_large"}),
+                Event::ComposerFilesPasted,
+            ),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,

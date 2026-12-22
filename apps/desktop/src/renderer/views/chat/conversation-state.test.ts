@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Conclusion, ConversationLink, Entry } from '../../../shared/models.ts'
-import { capsule, conversationOf, joinsCapsule } from './conversation-state.ts'
+import { capsule, conversationOf, joinsCapsule, otherSide } from './conversation-state.ts'
 
 const notice = (data: Entry['data']): Entry => ({ id: 'n', seq: 1, botId: 'a', rev: 1, kind: 'notice', turn: 1, data, createdAt: 0, updatedAt: 0 })
 const link = (status: string, more: Partial<ConversationLink> = {}) => notice({ conversation: { id: 'c', name: 'Dex', status, ...more } })
@@ -58,6 +58,23 @@ test('capsules use the other side of the actual lane, including two threads of o
   assert.equal(capsule([relay], conversation).name, 'Tests')
   assert.equal(joinsCapsule([relay], relay), true)
   assert.equal(joinsCapsule([relay, entry], relay), false)
+})
+
+test('a capsule shows the mark of the side it names, in a chat and in a thread that is a side or not', () => {
+  const side = (members: string[], more: Partial<ConversationLink>, lane = 't', peer: { id: string; name: string } | null = null) =>
+    otherSide([{ ...link('completed', more), botId: lane }], { members, conversation: { peer, level: null, threads: [] } }, 'a')
+  const asked = { lead: 'asked' } as const
+  const answer = { incoming: true }
+  assert.equal(side(['a', 'b'], {}, 'a'), 'b', "the bot's own chat")
+  assert.equal(side(['a', 't'], asked), 'a', "its own bot's chat")
+  assert.equal(side(['t', 'u'], answer), 'u', 'another thread')
+  assert.equal(side(['b', 't'], {}), 'b', 'another bot')
+  // Not a side itself: the conversation its task came from, where its own bot answers.
+  assert.equal(side(['b', 'a'], asked), 'a')
+  assert.equal(side(['b', 'a'], answer), 'a')
+  assert.equal(side(['a', 'b'], {}), 'b', 'what its bot wrote for it')
+  assert.equal(side(['b'], answer, 't', { id: 'app:cursor', name: 'Cursor' }), 'b', "an outside app's thread")
+  assert.equal(side(['a'], answer, 't', { id: 'b2@desk', name: 'Owen on desk' }), undefined, 'a bot on another computer')
 })
 
 test('a historical capsule never borrows the only known name from the opposite lane', () => {

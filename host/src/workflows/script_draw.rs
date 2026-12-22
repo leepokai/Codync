@@ -243,9 +243,11 @@ impl Draw<'_> {
     }
 
     /// Reads a sum the way a step is given its input: its own words, then one text, or several as `Input 1:` and on.
+    /// An empty line ends the words. A sum without it is read only as `"words" + text`, as it always was.
     fn said(&self, block: &Block, sum: &Expression) -> Option<Said> {
         let mut parts = Vec::new();
         flatten(sum, &mut parts);
+        let pair = parts.len() == 2;
         // The words before each name, and those after the last one.
         let mut words = vec![String::new()];
         let mut named = Vec::new();
@@ -272,7 +274,12 @@ impl Draw<'_> {
         if !last.is_empty() || (named.len() > 1 && named.iter().any(|texts| texts.len() != 1)) {
             return None;
         }
-        Some(Said { words: own.strip_suffix("\n\n").unwrap_or(own).to_owned(), reads: named.concat() })
+        let own = match own.strip_suffix("\n\n") {
+            Some(own) => own,
+            None if own.is_empty() || pair => own,
+            None => return None,
+        };
+        Some(Said { words: own.to_owned(), reads: named.concat() })
     }
 
     /// The texts `part` names.

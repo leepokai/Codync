@@ -731,6 +731,21 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_long_sum_is_drawn_only_when_an_empty_line_ends_its_words() {
+        for (statements, source) in [
+            (r#"await agent("a", "Look." + "\n\n" + args.input);"#, "graph"),
+            (r#"await agent("a", "Open docs/" + args.input);"#, "graph"),
+            (r#"await agent("a", "Open " + ("docs/" + args.input));"#, "script"),
+            (
+                r#"const s = await agent("s", args.input); await agent("a", "Compare Input 1:\n" + s + "\n\nInput 2:\n" + args.input);"#,
+                "script",
+            ),
+        ] {
+            assert_eq!(saved(statements).source, source, "{statements}");
+        }
+    }
+
+    #[test]
     fn every_match_the_canvas_has_is_read_from_a_script() {
         for (test, op, value) in [
             (r#"a.includes("ship")"#, "contains", "ship"),

@@ -245,7 +245,9 @@ async fn hand_over(hub: &Hub, network: &str, node: &Node, letter: Letter) -> Res
 /// The letters that reach this computer's bots.
 /// `left`: what the last host left for its computers.
 pub async fn listen(hub: Arc<Hub>, network: String, left: Vec<Question>, mut inbox: mpsc::Receiver<Message>) {
-    left.iter().for_each(|question| send_again(&hub, question));
+    for question in &left {
+        send_again(&hub, question);
+    }
     while let Some(m) = inbox.recv().await {
         if let Err(error) = take(&hub, &network, &m) {
             tracing::warn!(error = format!("{error:#}"), "couldn't take a letter from another computer");
@@ -401,7 +403,7 @@ fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<(
     let asker = thread_reply::asking(hub, turn);
     // A thread waits only for a Codync bot, which always answers; an answer that comes from another still goes to it.
     let waits = asker.is_some() && carrier.until.is_none();
-    let (place, for_question) = super::asked_from(hub, turn);
+    let (place, serves) = super::asked_from(hub, turn);
     let ask = Ask {
         id,
         page: &page.id,
@@ -413,7 +415,7 @@ fn open(hub: &Hub, source: &BotConfig, turn: &str, asked: Asked<'_>) -> Result<(
         lead: None,
         back: asker.map_or_else(|| Back::Bot { bot: source.id.clone() }, Back::Thread),
         place: place.as_deref(),
-        for_question,
+        serves,
         hops,
         level,
         waiter: waits.then(|| turn.to_owned()),
@@ -680,7 +682,7 @@ fn requested(hub: &Arc<Hub>, network: &str, target: &BotConfig, m: &Message, bac
         lead: Some(Lead::Request { who, name: peer.clone(), handle: from.clone() }),
         back: back.kept(),
         place: None,
-        for_question: None,
+        serves: None,
         hops: m.hops,
         level: m.level,
         waiter: None,
@@ -840,7 +842,7 @@ mod tests {
         asks(&hub, "to a session", Some("codex:t"), None);
         let ids = |network: &str| left(&hub, network).into_iter().map(|q| q.id).collect::<Vec<_>>();
         assert_eq!(ids("n"), ["q1"]);
-        assert!(ids("another").is_empty());
+        assert_eq!(ids("another"), Vec::<String>::new());
         question.begun = true;
         hub.change_rounds(|c| c.save(&question)).expect("saved");
         assert!(ids("n").is_empty(), "that computer has it");

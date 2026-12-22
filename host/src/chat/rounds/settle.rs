@@ -167,14 +167,13 @@ pub fn stop(hub: &Hub, page: &str) {
             }
             Ok(())
         };
-        let closed = match hub.store.open_round(page) {
-            Ok(Some(round)) => close(hub, round, RoundState::Stopped, write),
-            _ => {
-                if let Err(error) = hub.change_rounds(write) {
-                    tracing::warn!(page, error = format!("{error:#}"), "couldn't end what waits on a stopped page");
-                }
-                None
+        let closed = if let Ok(Some(round)) = hub.store.open_round(page) {
+            close(hub, round, RoundState::Stopped, write)
+        } else {
+            if let Err(error) = hub.change_rounds(write) {
+                tracing::warn!(page, error = format!("{error:#}"), "couldn't end what waits on a stopped page");
             }
+            None
         };
         (due.unwrap_or_default(), ended, closed)
     };

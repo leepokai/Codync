@@ -285,7 +285,9 @@ fn left(c: &Connection, page: &Page) -> Result<Vec<(Entry, Request)>> {
     let entries = c.prepare(&sql)?.query_map([&page.id], row_entry)?.collect::<rusqlite::Result<Vec<_>>>()?;
     let read = |entry: Entry| {
         let request = serde_json::from_value(entry.data["request"].clone());
-        let request = request.inspect_err(|error| tracing::warn!(entry = entry.id, %error, "a request doesn't read"));
+        let request = request.inspect_err(|error| {
+            tracing::warn!(entry = entry.id, error = format!("{error:#}"), "a request doesn't read");
+        });
         Some((entry, request.ok()?))
     };
     Ok(entries.into_iter().filter_map(read).collect())
@@ -302,6 +304,7 @@ struct Speaking {
     started: i64,
 }
 
+/// What that turn answers (the request's id), or what it reads the answer to (its message).
 #[derive(Deserialize)]
 enum Delivery {
     Request(String),
@@ -375,6 +378,9 @@ fn go_on(tx: &Transaction<'_>, page: &Page) -> Result<Vec<String>> {
     // The newest first: work its recipient handed out since is for that one.
     for (entry, request) in asked.iter().rev() {
         let mut question = question(tx, page, round.n, entry, request)?;
+        // Its asker's turn runs on with the answer.
+        question.heard =
+            speaking.values().any(|turn| matches!(&turn.delivery, Delivery::Reply(brings) if *brings == entry.id));
         if question.waits() {
             let goes_on = if question.begun {
                 let runs =
@@ -534,7 +540,7 @@ fn question(c: &Connection, page: &Page, n: i64, entry: &Entry, request: &Reques
         state,
         reason,
         detail: request.detail.clone(),
-        for_question: None,
+        serves: None,
         via: if finished {
             Via::Finished
         } else if is_side_id(&request.to) {
@@ -807,6 +813,7 @@ mod tests {
             .say("spoken", PAGE, ("agent", 4), &asked("spoken", "sent", &json!({})))
             .say("fresh", PAGE, ("agent", 5), &asked("fresh", "queued", &json!({"origin": HELD})))
             .say("told", PAGE, ("agent", 6), &asked("told", "completed", &json!({"relaying": true, "held": "ask"})))
+            .say("reads", PAGE, ("agent", 7), &asked("reads", "completed", &json!({"relaying": true})))
             .say("away", HELD, ("agent", 1), &asked("away", "sent", &json!({"from": "rev@laptop"})))
             .say("sent", HELD, ("agent", 2), &asked("sent", "sent", &json!({"from": "b", "to": "rev@laptop"})));
         // `worked`'s task was handed out before `lost` was asked.
@@ -819,6 +826,7 @@ mod tests {
             ]),
         )
         .keep("reply.relaying.told", &json!("Green."))
+        .speaks(PAGE, "a", &json!({"Reply": "reads"}))
         .speaks(PAGE, "b", &json!({"Request": "spoken"}));
         let store = db.opened();
 
@@ -861,6 +869,7 @@ mod tests {
         let told = question("told");
         assert_eq!((told.state, told.answer.as_deref(), told.held), (State::Answered, Some("Green."), Level::Ask));
         assert!(!told.heard && store.kv_get("reply.relaying.told").is_none());
+        assert!(question("reads").heard, "the turn it was in runs on");
 
         assert!(store.question("away").expect("read").is_none(), "nobody waits for it here");
         assert_eq!(shown("away"), "failed");

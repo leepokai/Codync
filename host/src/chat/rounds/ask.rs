@@ -33,7 +33,7 @@ pub struct Ask<'a> {
     /// The page it is asked from, whose fork there reads the answer; none: the asker's home, or somebody outside.
     pub place: Option<&'a str>,
     /// The question the turn that asks is answering.
-    pub for_question: Option<String>,
+    pub serves: Option<String>,
     pub hops: u8,
     /// The level its words carry.
     pub level: Access,
@@ -103,7 +103,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
             state: State::Waiting,
             reason: None,
             detail: None,
-            for_question: ask.for_question.clone(),
+            serves: ask.serves.clone(),
             via: ask.via,
             lead: ask.lead.clone(),
             back: ask.back.clone(),
@@ -408,8 +408,8 @@ fn to_fork(hub: &Hub, bot: &str, page: &str, question: &Question, hold: Hold) {
             return;
         }
     };
-    if !asked_with(&open, bot, page, question.for_question.as_deref()).any(|q| pages.live(&open, q)) {
-        pages.page(page).add(Due::new(bot, Why::Answers, question.for_question.clone()));
+    if !asked_with(&open, bot, page, question.serves.as_deref()).any(|q| pages.live(&open, q)) {
+        pages.page(page).add(Due::new(bot, Why::Answers, question.serves.clone()));
         go(hub, &mut pages, page);
     }
     drop(pages);
@@ -428,7 +428,7 @@ fn asked_with<'a>(
     open.iter().filter(move |q| {
         matches!(&q.back, Back::Bot { bot: asked } if asked == bot)
             && q.from.as_ref().is_some_and(|from| from.page == page)
-            && q.for_question.as_deref() == question
+            && q.serves.as_deref() == question
     })
 }
 
@@ -557,7 +557,7 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
 
 /// Whether something asked for `question` in turn is still open, or on its way back (`open`: every open question).
 pub(super) fn asked_on(open: &[Question], question: &Question) -> bool {
-    open.iter().any(|q| q.for_question.as_deref() == Some(&question.id))
+    open.iter().any(|q| q.serves.as_deref() == Some(&question.id))
 }
 
 /// Whether work the user can see still stands between `question` and its answer: a task its recipient handed out for it
@@ -693,8 +693,9 @@ pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<Stri
 /// Who `side` of `page` is, as whoever reads there names them: a thread by its task.
 pub(super) fn named(hub: &Hub, page: &BotConfig, side: &str) -> String {
     let peer = page.conversation.as_ref().and_then(|c| c.peer.as_ref()).filter(|peer| peer.id == side);
-    peer.map(|peer| peer.name.clone()).unwrap_or_else(|| {
-        let row = hub.store.bot(side).ok().flatten();
-        row.map_or_else(|| hub.bot_name(side), |row| work::side_name(&hub.store, &row.config))
-    })
+    if let Some(peer) = peer {
+        return peer.name.clone();
+    }
+    let row = hub.store.bot(side).ok().flatten();
+    row.map_or_else(|| hub.bot_name(side), |row| work::side_name(&hub.store, &row.config))
 }

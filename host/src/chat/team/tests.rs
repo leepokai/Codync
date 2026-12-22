@@ -60,7 +60,7 @@ impl Fixture {
         std::fs::write(self.dir.join(bot).join("modes.json"), modes.to_string()).unwrap();
     }
 
-    /// What `bot`'s agent does on prompts that hold given words (`script.json`, tests/fixtures/team_agent.py).
+    /// What `bot`'s agent does on prompts that hold given words (`script.json`, `tests/fixtures/team_agent.py`).
     fn script(&self, bot: &str, rules: &Value) {
         std::fs::write(self.dir.join(bot).join("script.json"), rules.to_string()).unwrap();
     }
@@ -327,7 +327,7 @@ async fn an_answer_sent_with_send_message_is_the_reply() {
     let f = Fixture::new();
     let receipt = f.message("BLOCK review").unwrap();
     f.until(|| f.prompts().len() == 1).await;
-    let turn = crate::chat::group::chats::id(&f.conversation(&receipt), "b");
+    let turn = chats::id(&f.conversation(&receipt), "b");
     f.until(|| f.hub.runtime(&turn).lane.is_some()).await;
     let wrong = Message { to: "a", text: "x", reply_to: Some("nope") };
     let wrong = send(&f.hub, "b", &turn, wrong).await.unwrap_err().to_string();

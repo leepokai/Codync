@@ -355,7 +355,7 @@ mod tests {
             hold: Hold::message(Access::Ask),
             question: None,
         };
-        tell::tell_closing(&hub, "b1", "a", &words, || Ok(())).expect("told");
+        tell::tell(&hub, "b1", "a", &words).expect("told");
         let docs = tasks::load(&hub.store, "b1").into_iter().find(|t| t.id == "a").expect("the task");
         assert!(docs.relayed.is_empty(), "{:?}", docs.relayed);
         let posted = hub.store.history("thread-1", i64::MAX, 5).expect("read");

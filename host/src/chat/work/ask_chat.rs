@@ -114,7 +114,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         lead: Some(Lead::Words { prompt: prompts::question(&task, question) }),
         back: Back::Own { bot: owner.id.clone(), thread: thread.to_owned(), task: task.id.clone() },
         place: None,
-        for_question: None,
+        serves: None,
         hops: task.hops,
         level: hold.without_row(),
         waiter: Some(thread.to_owned()),

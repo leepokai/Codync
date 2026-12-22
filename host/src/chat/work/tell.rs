@@ -49,16 +49,16 @@ pub enum Ended {
     Refuse,
 }
 
-/// The bot passes `text` on to the thread of its task `id` (`tell_thread`), and the task keeps it
-/// (`Task::relayed`) so a session that starts the task, or starts it again, reads it. A working task also gets it as a
-/// message in its thread from the chat (`from: host`, `relay`; every client quotes it there, as what the thread was
+/// The bot passes `words` on to the thread of its task `id` (`tell_thread`), and the task keeps them
+/// (`Task::relayed`) so a session that starts the task, or starts it again, reads them. A working task also gets them as
+/// a message in its thread from the chat (`from: host`, `relay`; every client quotes it there, as what the thread was
 /// told), which waits behind a running turn as the user's does and keeps the task going until it is taken. `now`
 /// hands it to that turn at its next step, or stops the turn for it where the agent takes no message mid-turn
 /// (`agent::bot::steer`). A done or failed task, with [`Ended::Reopen`], is reopened as the user's message reopens it:
 /// its thread goes on in the session that did the work, and reports again; a thread now on a task that followed it
 /// is told there instead, which is the same session.
-pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
-    tell_closing(hub, bot, id, &Words { text, now, passed, ended, hold: Hold::FREE, question: None }, || Ok(()))
+pub(super) fn tell(hub: &Arc<Hub>, bot: &str, id: &str, words: &Words) -> Result<Told> {
+    tell_closing(hub, bot, id, words, || Ok(()))
 }
 
 /// What [`tell`] passes on, and how.
@@ -388,8 +388,12 @@ mod tests {
         hub
     }
 
+    fn words(text: &str, ended: Ended) -> Words<'_> {
+        Words { text, now: false, passed: Passed::Told, ended, hold: Hold::FREE, question: None }
+    }
+
     fn told(hub: &Arc<Hub>, id: &str, text: &str) -> Result<Told> {
-        tell(hub, "b1", id, text, false, Passed::Told, Ended::Reopen)
+        tell(hub, "b1", id, &words(text, Ended::Reopen))
     }
 
     /// A press on a thread's card after its task ended reaches no thread: refused, so the card isn't marked answered.
@@ -489,7 +493,8 @@ mod tests {
             "a repeat is kept once, as the task keeps it, and a bot's answer isn't kept"
         );
 
-        let late = tell(&hub, "b1", "i3", "Prod.", true, Passed::Told, Ended::Refuse).expect_err("too late");
+        let late = Words { now: true, ..words("Prod.", Ended::Refuse) };
+        let late = tell(&hub, "b1", "i3", &late).expect_err("too late");
         assert_eq!(category(&late), Some("ended"));
         let docs = task("i3").expect("there");
         assert_eq!((docs.status, docs.relayed.len()), (Status::Failed, 0), "a late answer never reopens");

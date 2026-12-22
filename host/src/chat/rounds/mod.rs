@@ -250,7 +250,7 @@ impl Pages {
             && (self.all.get(&question.page).is_some_and(|page| page.answers(&question.id))
                 || question.letter.as_ref().is_some_and(|letter| !letter.away && letter.session.is_none())
                 || open.iter().any(|q| {
-                    q.for_question.as_deref() == Some(&question.id)
+                    q.serves.as_deref() == Some(&question.id)
                         && (self.live(open, q) || (!q.waits() && !q.heard && q.from.is_some()))
                 }))
     }
@@ -396,7 +396,7 @@ pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, repor
     }
     let level = Level::of(report.access());
     let due = Due::new(side, Why::Reports(vec![report.task.clone()]), question);
-    kept(hub, page, wake(hub, page, side, level, due))
+    kept(hub, page, &wake(hub, page, side, level, due))
 }
 
 /// The follow-up `id` that `side` set on `page` for `question` is due there. False when it is no side of that page any
@@ -406,11 +406,11 @@ pub fn follow_up(hub: &Hub, side: &str, page: &str, question: Option<String>, id
         return false;
     }
     let due = Due::new(side, Why::FollowUp(id), question);
-    kept(hub, page, wake(hub, page, side, Level::Allow, due))
+    kept(hub, page, &wake(hub, page, side, Level::Allow, due))
 }
 
-fn kept(hub: &Hub, page: &str, woke: anyhow::Result<()>) -> bool {
-    if let Err(error) = &woke {
+fn kept(hub: &Hub, page: &str, woke: &anyhow::Result<()>) -> bool {
+    if let Err(error) = woke {
         crate::analytics::errors::host_error!(hub, "couldn't open a round", error: error, page);
     }
     woke.is_ok()

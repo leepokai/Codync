@@ -543,7 +543,7 @@ fn came(reports: &[Report]) -> String {
 /// What `reports` come to by themselves: what they say, or why none of the work finished. None when they say nothing.
 fn came_to(reports: &[Report]) -> Option<std::result::Result<String, String>> {
     let (words, finished) = (came(reports), reports.iter().any(|r| r.outcome.is_ok()));
-    (!words.is_empty()).then(|| if finished { Ok(words) } else { Err(words) })
+    (!words.is_empty()).then_some(if finished { Ok(words) } else { Err(words) })
 }
 
 /// The strictest level among `reports`.

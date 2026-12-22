@@ -646,7 +646,7 @@ fn ask(hub: &Arc<Hub>, inbox: &Inbox, party: Side<'_>, words: Words<'_>) -> Resu
         lead: Some(lead),
         back,
         place: None,
-        for_question: None,
+        serves: None,
         hops: 1,
         level,
         waiter: None,

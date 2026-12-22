@@ -748,25 +748,6 @@ impl Hub {
         Some(e)
     }
 
-    /// Updates entries, kv rows and durable rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries;
-    /// a failure (nothing written) is logged here, like [`Self::set_entry`].
-    pub(crate) fn set_entries_with_kv(
-        &self,
-        entries: &[(String, Value)],
-        delete: &[String],
-        put: &[crate::store::Put],
-    ) {
-        let _g = self.emit_lock.locked();
-        match self.store.update_entries_kv(entries, delete, &[], put) {
-            Ok(updated) => {
-                for e in &updated {
-                    let _ = self.events.send(entry_event(&self.store, e));
-                }
-            }
-            Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
-        }
-    }
-
     /// Runs one step of a page's rounds ([`Store::change_rounds`]) and broadcasts what it changed. Under this
     /// hub's emission lock and the store's: `step` reads and writes only through its [`Change`](crate::store::rounds::Change).
     pub(crate) fn change_rounds<T>(

@@ -470,7 +470,7 @@ mod tests {
 
         restore(&hub);
         let heard: Vec<_> = hub.store.history("thread-1", i64::MAX, 10).expect("read").into_iter().collect();
-        let words: Vec<&serde_json::Value> = heard.iter().map(|e| &e.data).filter(|d| d["concluded"] == true).collect();
+        let words: Vec<&Value> = heard.iter().map(|e| &e.data).filter(|d| d["concluded"] == true).collect();
         assert_eq!(words.len(), 1, "{heard:?}");
         let told = words[0]["told"].as_str().expect("what it hears");
         assert!(told.contains(r#"from="Refactor""#) && told.contains(r#"level="ask""#), "framed: {told}");

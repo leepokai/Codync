@@ -48,7 +48,9 @@ pub async fn restore(hub: &Arc<Hub>) {
 
 pub(super) fn take_up(hub: &Arc<Hub>) -> Result<()> {
     let (rounds, open) = (hub.store.open_rounds()?, hub.store.open_questions()?);
-    open.iter().for_each(|question| crate::chat::team::assistant::relist(hub, question));
+    for question in &open {
+        crate::chat::team::assistant::relist(hub, question);
+    }
     for round in &rounds {
         for (side, state) in &round.sides {
             if let Some(running) = &state.turn {

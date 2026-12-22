@@ -585,7 +585,7 @@ fn told(
         hold: Hold::FREE,
         question,
     };
-    let to = tell::tell_closing(hub, bot, id, &words, || Ok(()))?;
+    let to = tell::tell(hub, bot, id, &words)?;
     Ok((id.to_owned(), to))
 }
 

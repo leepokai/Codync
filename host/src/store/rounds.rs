@@ -225,9 +225,9 @@ pub struct Question {
     pub reason: Option<Reason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
-    /// The question the turn that asked was itself answering.
+    /// The question it was asked for: the one the turn that asked was itself answering.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub for_question: Option<String>,
+    pub serves: Option<String>,
     pub via: Via,
     /// What its recipient's turn is asked with, until it took it up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -491,17 +491,8 @@ impl Question {
 }
 
 impl Round {
-    pub fn is_open(&self) -> bool {
-        self.state == RoundState::Open
-    }
-
     pub fn side(&self, member: &str) -> SideState {
         self.sides.get(member).cloned().unwrap_or_default()
-    }
-
-    /// Whether one of its sides is in a turn.
-    pub fn runs(&self) -> bool {
-        self.sides.values().any(|side| side.turn.is_some())
     }
 
     /// Holds the rest of it at least as strictly as `level`.
@@ -793,7 +784,7 @@ mod tests {
             state: State::Waiting,
             reason: None,
             detail: None,
-            for_question: None,
+            serves: None,
             via: Via::ToBot,
             lead: None,
             back: Back::Bot { bot: "a".into() },
@@ -826,7 +817,7 @@ mod tests {
         assert_eq!(releveled, ["p"], "the clients draw the level it is held to now");
         let (held, _, releveled) = join("a", Level::Auto);
         assert_eq!((held.n, held.level), (1, Level::Ask), "and never loosen it");
-        assert!(releveled.is_empty());
+        assert_eq!(releveled, Vec::<String>::new());
         assert_eq!(store.open_round("p").unwrap().unwrap().level, Level::Ask);
 
         let ((), news) = store

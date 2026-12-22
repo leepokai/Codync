@@ -63,7 +63,7 @@ rounds     (page, n)             state open | settled | stopped, and
                                  opener, level, since, topic, conclusions,
                                  sides[side]: opened, read, turns, said, owed, turn
 questions  (id)                  page, round, asked_at, open, and
-                                 asker, from, recipient, state, reason, forQuestion, back,
+                                 asker, from, recipient, state, reason, serves, back,
                                  begun, underWay, answer, held, heard, waiter, letter, links
 
 kv conversation.conclusion.*     conclusions their home hasn't read yet

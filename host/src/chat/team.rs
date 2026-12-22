@@ -186,10 +186,6 @@ impl BotReply {
         &self.id
     }
 
-    pub fn access(&self) -> Access {
-        self.hold.access()
-    }
-
     pub fn hold(&self) -> Hold {
         self.hold
     }
@@ -653,7 +649,7 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
     runs(hub, &target)?;
     // It is answered under its bot's name and address, or the app's.
     let (name, handle) = app.as_ref().map_or((&source.name, &source.id), |(id, name, _)| (name, id));
-    let (place, for_question) = asked_from(hub, turn);
+    let (place, serves) = asked_from(hub, turn);
     let id = uuid::Uuid::new_v4().to_string();
     asked(
         hub,
@@ -674,7 +670,7 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
             waiter: asker.is_some().then(|| turn.to_owned()),
             back: asker.map_or_else(|| Back::Bot { bot: source.id.clone() }, Back::Thread),
             place: place.as_deref(),
-            for_question,
+            serves,
             hops: hops(hub, source, turn, Some(&target))?,
             level,
             letter: None,
@@ -704,7 +700,7 @@ pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, tex
         "not an owned work thread"
     );
     let page = conversation::between(hub, &owner, Side::Bot(target))?;
-    let (place, for_question) = asked_from(hub, caller);
+    let (place, serves) = asked_from(hub, caller);
     let id = uuid::Uuid::new_v4().to_string();
     asked(
         hub,
@@ -720,7 +716,7 @@ pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, tex
             lead: Some(Lead::Words { prompt: query_prompt(text) }),
             back: Back::Bot { bot: owner.id.clone() },
             place: Some(place.as_deref().unwrap_or(&page.id)),
-            for_question,
+            serves,
             hops: hops(hub, &owner, caller, None)?,
             level: Access::Allow,
             waiter: None,
@@ -767,7 +763,7 @@ pub fn tell_thread(hub: &Arc<Hub>, from: &BotConfig, to: &BotConfig, told: Threa
             lead: Some(Lead::Words { prompt: told.lead }),
             back: Back::Thread(asker),
             place: None,
-            for_question: None,
+            serves: None,
             hops,
             level: told.level,
             waiter: Some(from.id.clone()),

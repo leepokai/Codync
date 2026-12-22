@@ -74,7 +74,7 @@ impl Talk {
             lead: Some(Lead::Words { prompt: format!("ASKED {id}") }),
             back: Back::Bot { bot: from.to_owned() },
             place: with.from.map(|(page, _)| page),
-            for_question: with.from.and_then(|(_, question)| question.map(str::to_owned)),
+            serves: with.from.and_then(|(_, question)| question.map(str::to_owned)),
             hops: 1,
             level: with.level.unwrap_or(Access::Allow),
             waiter: None,
@@ -475,7 +475,7 @@ async fn a_computer_that_is_away_holds_no_round() {
         lead: None,
         back: Back::Bot { bot: "a".to_owned() },
         place: None,
-        for_question: None,
+        serves: None,
         hops: 1,
         level: Access::Allow,
         waiter: None,
@@ -574,7 +574,7 @@ async fn stop_ends_what_waits_there_and_leaves_an_unread_answer_where_it_was_giv
     assert_eq!((cut.reason, never.reason), (Some(Reason::Stopped), Some(Reason::Stopped)));
     assert!(cut.detail.unwrap().contains("Partial work may have happened"));
     assert_eq!(never.detail.as_deref(), Some("Cancelled before execution."));
-    assert!(talk.due(page).is_empty());
+    assert_eq!(talk.due(page), Vec::<String>::new());
     let answered = talk.question("answered");
     assert_eq!((answered.state, answered.heard), (State::Answered, true));
     let heard = talk.homes_hear();
@@ -718,7 +718,7 @@ async fn the_next_host_takes_up_unread_answers_unread_words_and_what_ran_in_the_
     talk.ends(&side, &turn, Ok(Some("I asked Cy.")), false);
     let mut colour = talk.question("colour");
     let blue = End::Answered { text: "Blue.".into(), held: Access::Ask, shown: true };
-    talk.hub.change_rounds(|c| super::ask::finish(c, &mut colour, &blue, None)).unwrap();
+    talk.hub.change_rounds(|c| ask::finish(c, &mut colour, &blue, None)).unwrap();
     talk.restarts();
     assert_eq!(talk.due(page), ["b Answers"]);
     assert_eq!(talk.round(page).level, Level::Ask, "read no freer than it was given");
@@ -845,7 +845,7 @@ fn question(id: &str, recipient: &str, asked_at: i64) -> Question {
         state: State::Waiting,
         reason: None,
         detail: None,
-        for_question: None,
+        serves: None,
         via: Via::ToBot,
         lead: None,
         back: Back::Bot { bot: "asker".to_owned() },

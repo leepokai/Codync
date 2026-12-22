@@ -1440,7 +1440,7 @@ mod tests {
             let other = thread(other);
             hub.store.save_bot(&other).expect("saved");
             let talk = conversation::between(&hub, &other, conversation::Side::Bot(&told)).expect("made");
-            group::chats::id(&talk.id, "thread-1")
+            chats::id(&talk.id, "thread-1")
         };
         let (old, new, idle) = (side("thread-2"), side("thread-3"), side("thread-4"));
         for (side, at) in [(&old, Some(50)), (&new, Some(150)), (&idle, None)] {
@@ -1715,7 +1715,7 @@ mod tests {
             ..bot("b1", "Mika", "/tmp")
         };
         hub.store.save_bot(&member).expect("saved");
-        let id = crate::chat::group::chats::id("g1", "b1");
+        let id = chats::id("g1", "b1");
         let chat = as_side(&member, member.clone(), id.clone(), 5);
         hub.store.save_bot(&chat).expect("saved");
 

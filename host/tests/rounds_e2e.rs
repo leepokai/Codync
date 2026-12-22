@@ -43,7 +43,7 @@ async fn finals(host: &Host, chat: &str) -> Vec<String> {
 
 /// Waits until `text` was said in `chat`.
 async fn hears(host: &Host, chat: &str, text: &str) {
-    let mut said = Vec::new();
+    let mut said: Vec<String> = Vec::new();
     let heard = tokio::time::timeout(FLOW, async {
         while !said.iter().any(|s| s == text) {
             tokio::time::sleep(Duration::from_millis(50)).await;

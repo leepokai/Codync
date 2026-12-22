@@ -125,7 +125,14 @@ export const parse = (text) => {
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
 // Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
 // Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'timeout', 'lockf', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
+// What a wrapper takes before the program it runs: `values`, its options followed by a word of their own, and
+// `operands`, its own leading words (`nice -n 10 …`, `timeout -k 5 600 …`, `lockf -t 0 <file> …`).
+const WRAPPER_WORDS = {
+  nice: { values: ['-n', '--adjustment'] },
+  timeout: { values: ['-s', '-k', '--signal', '--kill-after'], operands: 1 },
+  lockf: { values: ['-t'], operands: 1 },
+}
 const SHELLS = new Set(['bash', 'sh', 'zsh'])
 
 /**
@@ -141,8 +148,9 @@ export const programs = (text, vars = {}) => parse(text).flatMap((words) => {
       own[name] = value
     }
     if (!WRAPPERS.has(words[k])) break
-    k++
-    while (words[k]?.startsWith('-')) k++
+    const { values = [], operands = 0 } = WRAPPER_WORDS[words[k++]] ?? {}
+    while (words[k]?.startsWith('-')) k += values.includes(words[k]) ? 2 : 1
+    k += operands
   }
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
   if (k === words.length) Object.assign(vars, own)
@@ -265,20 +273,9 @@ const sleepSeconds = (args) => args.reduce((sum, arg) => {
   const m = arg.match(/^(\d+(?:\.\d+)?|\.\d+)([smhd]?)$/)
   return m ? sum + Number(m[1]) * SECONDS[m[2]] : sum
 }, 0)
-// `timeout`'s options that take the next word as their value.
-const TIMEOUT_VALUE_OPTIONS = new Set(['-s', '-k', '--signal', '--kill-after'])
-/** The program a `timeout <duration> <program> …` runs, else the program itself. */
-const unwrapTimeout = (program) => {
-  if (program.name !== 'timeout') return program
-  const { args } = program
-  let k = 0
-  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
-  return k + 1 < args.length ? { ...program, name: basename(args[k + 1]), args: args.slice(k + 2) } : program
-}
-
 /** Why `command` polls CI or waits on time, or null. `background`: the Bash tool's run_in_background. */
 export const pollsCi = (command, { background = false } = {}) => {
-  for (const { name, args, background: own } of programs(command).map(unwrapTimeout)) {
+  for (const { name, args, background: own } of programs(command)) {
     if (name === 'sleep' && !background && !own && sleepSeconds(args) >= 30) {
       return `A foreground \`sleep ${args.join(' ')}\` waits on time and wakes you for nothing new.`
     }

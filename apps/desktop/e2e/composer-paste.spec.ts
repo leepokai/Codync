@@ -44,6 +44,7 @@ test('a paste of text and an image attaches the image and keeps the text, marked
     await paste(field, 'what is in this picture', true)
     await expect(remove).toBeVisible()
     await expect(field).toHaveAttribute('data-value', 'what is in this picture')
+    await page.screenshot({ path: test.info().outputPath('paste-both.png') })
 
     // Sent, the text goes out marked as pasted, as a paste of text alone does.
     await field.press('Enter')

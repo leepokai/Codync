@@ -139,6 +139,7 @@ impl Actor {
                 self.expire_open_card(crate::chat::decision::Expiry::TaskEnded);
             }
             Cmd::TaskOver => {}
+            Cmd::CardsTakenBack { ids } => self.cards_taken_back(&ids),
             Cmd::Permission { entry_id, option_id } => self.answer_permission(&entry_id, option_id).await,
             Cmd::ShowAction { kind, title, detail, action, reply } => {
                 reply.answer(|| self.show_action(kind, &title, &detail, &action));

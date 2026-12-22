@@ -15,7 +15,7 @@ use crate::store::{BotConfig, Entry, EntryKind};
 use anyhow::Result;
 use serde::Serialize;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use tokio::sync::oneshot;
 
@@ -205,6 +205,7 @@ impl Actor {
             work::unhear(&self.hub, &self.cfg, &user.map(|e| work::written(&e.data)).collect::<Vec<_>>());
         }
         self.drop_open_card_if(|card| gone.contains(&card));
+        self.tell_threads_cards_taken_back(&removed);
         self.forget_session();
         self.drop_parked();
         self.drop_handoff();
@@ -213,6 +214,24 @@ impl Actor {
         self.hub.emit_bot(&self.cfg.id);
         let text = entry.data["text"].as_str().unwrap_or_default().to_owned();
         Ok((Rewound { text, removed: removed.len(), folder }, removed))
+    }
+
+    /// The waiting cards of other actors (a thread's, in this chat: `work::card_actor`) among `removed` no longer wait:
+    /// each actor hears which went, so it stops reading as needing the user (#847). One that no longer runs waits on
+    /// nothing.
+    fn tell_threads_cards_taken_back(&self, removed: &[Entry]) {
+        use crate::chat::decision::{self, Status};
+        let mut taken: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let waiting = removed.iter().filter(|e| decision::is_card(e) && Status::of(&e.data) == Some(Status::Pending));
+        for card in waiting {
+            let actor = work::card_actor(card);
+            if actor != self.cfg.id {
+                taken.entry(actor).or_default().push(card.id.clone());
+            }
+        }
+        for (actor, ids) in taken {
+            let _ = self.hub.send_cmd(&actor, super::Cmd::CardsTakenBack { ids });
+        }
     }
 
     /// `recallStopped`, ↑ in the empty box right after a Stop: the message the stopped turn started with comes back to

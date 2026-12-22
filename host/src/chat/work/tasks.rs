@@ -886,7 +886,11 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
             let resend = task.thread.as_deref().filter(|_| !status.ended());
             let resend = resend.and_then(|t| crate::agent::fallback::resend::pending(&hub.store, t));
             let wait = resend.map(|at| Wait::LimitReset { at }).or_else(|| waits.remove(&task.id));
+            // A thread that reads as needing the user when nothing of its waits on them any more (`thread_asks_user`)
+            // doesn't show what it asked either.
+            let stale = rt.as_ref().is_some_and(|rt| rt.status == BotStatus::NeedsYou) && status != Status::NeedsYou;
             let (activity, background) = rt.map(now_doing).unwrap_or_default();
+            let activity = if stale { String::new() } else { activity };
             let dot = super::seen::dot(&hub.store, since, &task, status);
             let phase = phase::of(hub, &task);
             Shown { task, status, activity, wait, background, dot, phase }
@@ -1834,6 +1838,8 @@ mod tests {
         hub.rewind_entries(&cfg.id, card.seq, card.turn).expect("rewound");
         assert_eq!(hub.runtime("thread-847").status, BotStatus::NeedsYou);
         assert_eq!(stands(), (json!("working"), BotStatus::Working), "no card waits on the user any more");
+        hub.set_runtime("thread-847", |r| r.activity = "Asks: Ship?".into());
+        assert_eq!(wire(&hub, &cfg)[0]["activity"], "", "nor does what it asked");
     }
 
     #[test]

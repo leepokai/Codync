@@ -57,6 +57,12 @@ async function addWork(page: Page, botId: string, title: string, brief: string) 
   }, { timeout: 20_000 }).toBe(true)
 }
 
+/** Waits until task `title`'s thread asks the user: its own agent process and session start first, which took over 10 s
+ * on a loaded Mac. */
+async function threadAsks(page: Page, botId: string, title: string) {
+  await expect.poll(async () => (await statuses(page, botId))[title], { timeout: 30_000 }).toBe('needsYou')
+}
+
 /** Stops the bot's work and deletes it. */
 async function cleanUp(page: Page, botId: string | undefined) {
   if (!botId) return
@@ -730,6 +736,7 @@ test("a thread's choice card and the file it shares say they come from the bot's
     botId = await openBot(page, name)
     // The fixture's thread asks `Which?` with the choices A and B, then sends a file.
     await addWork(page, botId, 'Pick one', 'ASK then SHARE')
+    await threadAsks(page, botId, 'Pick one')
 
     const card = page.locator('.decision-card', { hasText: 'Which?' })
     await expect(card).toContainText('Work · Pick one')
@@ -770,6 +777,7 @@ test("a rewind that takes a thread's waiting card out of the chat leaves no Need
   try {
     botId = await openBot(page, name)
     await addWork(page, botId, 'Ask then rest', 'ASK')
+    await threadAsks(page, botId, 'Ask then rest')
     const card = page.locator('.decision-card', { hasText: 'Which?' })
     await expect(card).toContainText('Work · Ask then rest')
     const dot = page.locator('.roster-row', { hasText: name }).locator('[data-dot]')
@@ -786,7 +794,7 @@ test("a rewind that takes a thread's waiting card out of the chat leaves no Need
     await api(page, 'rewind', { botId, entryId: added!.id })
     await expect(card).toHaveCount(0)
     await expect(asking).toHaveAttribute('data-work-status', 'working')
-    await expect(capsule(page)).not.toContainText('Needs you')
+    await expect(capsule(page)).not.toContainText(/Needs you|Which\?/)
     await expect(dot).not.toHaveAttribute('data-dot', 'needsYou')
   } finally {
     await cleanUp(page, botId)

@@ -185,6 +185,24 @@ impl Actor {
         }
     }
 
+    /// A rewind of its bot's chat took back this thread's cards `ids` there: the open one, or an agent's question
+    /// waiting on one, no longer waits, and a thread resting between turns reads as at work again (#847).
+    pub(super) fn cards_taken_back(&mut self, ids: &[String]) {
+        let gone = |id: &str| ids.iter().any(|taken| taken == id);
+        if self.open_card.as_ref().is_some_and(|card| gone(&card.id)) {
+            self.take_open_card();
+            Expiry::TakenBack.capture(&self.hub);
+        }
+        let asked: Vec<String> = self.asked.keys().filter(|id| gone(id)).cloned().collect();
+        for id in asked {
+            if let Some(asked) = self.asked.remove(&id) {
+                let _ = asked.reply.send(Err(anyhow!("the choice expired: {}", Expiry::TakenBack.text())));
+                Expiry::TakenBack.capture(&self.hub);
+            }
+        }
+        self.continue_after_decision();
+    }
+
     /// What the chat needs between turns once its turn ended (`goes_on`: why its task goes on): what that waits on,
     /// else a thread's open card's question. A bot's own chat reads idle between turns with its card open: every
     /// client takes `needsYou` there for a running turn (its composer queues and offers Stop), and the card itself is

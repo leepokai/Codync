@@ -358,7 +358,7 @@ function ManagedComputerCard({ store, ssh: overSSH, nested = false }: { store: B
 function capabilityRows(screen: ScreenState, tr: (text: string) => string) {
   return ([['computerUse', 'Computer use'], ['remoteScreen', 'Remote screen']] as const).map(([feature, label]) => {
     const row = capabilityRow(screen, feature, tr)
-    return row ? <ValueRow key={feature} label={label} detail={row.why}><Text tone="secondary">{tr(row.value)}</Text></ValueRow> : null
+    return row ? <ValueRow key={feature} label={label} detail={row.why} value={tr(row.value)} /> : null
   })
 }
 

@@ -8,6 +8,7 @@ import { RecordingPill } from '../../components/RecordingPill'
 import { Dialog, Sheet, usePresence } from '../../components/Overlay'
 import { VoiceChatSettingsView } from '../settings/VoiceChatSettingsView'
 import { HStack, VStack } from '../../components/Stack'
+import { arrowsOnTab } from '../../lib/arrows-on-tab'
 import { useModel } from '../../lib/observable'
 import type { OutgoingFile } from '../../store/outgoing-files'
 import { useTr } from '../../lib/use-language'
@@ -131,7 +132,7 @@ function DestinationComposer({ botId, reply, about, thread, cancelReply, recallL
   }, [reply])
   // A thread opened or about to start is there to be written to.
   useEffect(() => {
-    if (thread) field.current?.focus({ preventScroll: true })
+    if (thread && !arrowsOnTab()) field.current?.focus({ preventScroll: true })
   }, [])
 
   const suggestions = mentionSuggestions(draft, members)

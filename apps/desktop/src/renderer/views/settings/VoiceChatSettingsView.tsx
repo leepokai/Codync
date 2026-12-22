@@ -104,7 +104,7 @@ function PauseRow() {
 /** The server the engine's Speech mode goes to: typed on the computer itself (`save`), read anywhere else. */
 function ServerRow({ server, disabled, save }: { server: string; disabled: boolean; save?: (typed: string) => Promise<boolean> }) {
   const tr = useTr()
-  if (!save) return <ValueRow label="Server">{voice.serverLabel(server)}</ValueRow>
+  if (!save) return <ValueRow label="Server" value={voice.serverLabel(server)} />
   return (
     <VStack gap={4}>
       <SavedField label="Server" placeholder={voice.serverLabel('')} saved={server} disabled={disabled} save={save} />

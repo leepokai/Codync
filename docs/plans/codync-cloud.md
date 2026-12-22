@@ -279,12 +279,13 @@ second" on Fly) with no app release needed for the provider itself.
 
 - **Codync's host updates itself.** The host installed by the public script is a standalone release, so its
   automatic updater is on (checked on the trial VM: `Host 2.24.0 · upToDate · Automatic updates: on`): once a
-  day, while awake and no bot is working, it fetches the signed release, installs it and restarts under systemd.
+  day, while awake and when that interrupts no bot, it fetches the signed release, installs it and restarts under systemd.
   The release gate already keeps any version the App Store's iPhone app or Google Play's Android app can't talk to from becoming "latest", so
   cloud hosts follow the same compatibility rules as every other host.
 - **Sleeping machines**: a cold resume starts a new host process, which checks about a minute after waking and
-  waits while bots work. Step 2 adds "update, then sleep": the host checks for a release when it decides it is
-  idle, before asking to be stopped, so a wake never lands on an old host or restarts mid-conversation.
+  waits while an update would interrupt a bot. Step 2 adds "update, then sleep": the host checks for a release when
+  it decides it is idle, before asking to be stopped, so a wake never lands on an old host or restarts
+  mid-conversation.
 - **New machines** install the latest release at creation (the setup script), so there's no stale template.
   A per-release saved-snapshot template can come later to cut the ~8 s setup.
 - **The rest of the machine**: a Boat snapshot keeps only what the user changed; the OS and the preinstalled

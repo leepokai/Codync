@@ -37,18 +37,56 @@ normally after a failed attempt instead of staying shut.
 
 The app checks daily.
 Automatic installation waits until no Codync window is focused, there has been no
-keyboard/mouse input for ten minutes, and the local host reports that it is idle.
+keyboard/mouse input for ten minutes, and the local host reports that a restart would
+[cut nothing off](#what-an-update-waits-for).
 When another device asks this computer to update (`installHostUpdate`, see
 [standalone hosts](#standalone-hosts-on-linux-and-macos)), the app downloads the release
-whatever the automatic-download setting and restarts into it in the background as soon as the
-local host is idle, without the focus and input conditions, for as long as the request lasts
+whatever the automatic-download setting and restarts into it in the background as soon as a
+restart would cut nothing off, without the focus and input conditions, for as long as the request lasts
 (ten minutes). A staged update also installs when quitting. Manual installation can interrupt work.
 The release it finds is the one the release gate marked latest, so it always works with the
 phone apps in the App Store and on Google Play
 ([holding releases](../reference/compatibility.md#holding-releases-for-the-stores)).
 
+### What an update waits for
+
 A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
-host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)).
+host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)), so an update doesn't
+wait for it. It waits only for what a restart would cut off, `Hub::cut_off` (`host/src/hub/cut_off.rs`): a setup in a
+terminal (an install, a sign-in), and a turn, or a thread whose task waits between turns, that has no
+[actor row](../architecture/agent-shim.md#the-actor-row-written-as-it-changes). There is no row:
+
+- **on Windows**, where the agents stop with the host, and for an agent that runs without a shim elsewhere;
+- **whatever the agent does**: for a plan thread's, for one whose bot's
+  [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
+  [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
+- **as long as it runs**: a group's turn, a workflow step's, one in a conversation with a bot on another computer, an
+  answer to another of the bot's threads, one the agent began by itself about work it left in the background, one the
+  host began (a call's opening, the watchdog's look, a conversation's conclusions; a follow-up's does go on), one with
+  a switch waiting for its end (another agent, model or folder), and a compaction;
+- **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
+  a stop.
+
+A thread whose task waits between turns for the user (an answer, a sign-in, trust in a folder), for a usage limit to
+reset or for the network has no row as a rule: its agent is let go with the turn (`release_spent`). A card left open
+between turns in a bot's own chat holds nothing up.
+
+The desktop app, the updater and `installHostUpdate` all go by it: the host's loopback `/health` reports it as
+`busy`, and the updater waits up to a minute for such a moment to pass before it gives up (`install::settled`).
+`Hub::busy`, whether anything runs at all, only keeps a cloud computer awake. Until 2.65.0 every update waited for
+every bot, though the screen beside it said none would be interrupted
+([#1317](https://github.com/leepokai/Codync/issues/1317)).
+
+**Known limits**:
+
+- The refusal says "is working" of a thread that only waits, too. For one that waits for a usage limit or the network an
+  update needn't wait: the next host sends its turn again (`fallback::resend`).
+- An update doesn't wait for what an agent left running in the background between turns. Where the agent stops with the
+  host, that work stops, and the task of a thread that waits on it ends as cut off.
+- The desktop app looks every 30 s and then stops the host without looking again, so a turn without a row that starts
+  in between is cut off. The updater looks again right before it stops the host.
+
+### Installing
 
 Before replacement on macOS, Codync unregisters its screen helper and stops the host
 (`codync-host stop`), which runs from inside the app; on Linux the installed host keeps
@@ -198,8 +236,8 @@ Use `--port` for a host on a nondefault port. `--force` explicitly allows a manu
 update to interrupt bots. Stop a manually launched host before replacing it.
 Automatic updates are on by default (`--auto off` turns them off) for a release
 binary that the installed background service runs; Homebrew and app-bundled hosts
-update through their owners. They check daily while idle; failures are reported in
-update status.
+update through their owners. They check daily, when an update would
+[cut nothing off](#what-an-update-waits-for); failures are reported in update status.
 
 The TUI's action
 list (`^k`) has **Check for updates**, which reports the result in the status line.
@@ -224,9 +262,9 @@ open (it polls `/health?app=true` every 5 seconds; `canUpdate` needs a poll in t
 Both cases are decided in one place, `update::route`. A standalone host schedules the
 updater above. An app-bundled host can't replace itself, so it records the request and
 reports it as `updateRequested` (when, in ms) in its loopback `/health` for ten minutes; the
-desktop app downloads its release and restarts into it in the background once no bot is
-working (`apps/desktop/src/main/updates.ts`). The host refuses while a bot is working unless
-the call passes `force`. The TUI keeps **Check for updates** only: it runs on the computer
+desktop app downloads its release and restarts into it in the background once a restart would cut
+nothing off (`apps/desktop/src/main/updates.ts`). While one would, the host refuses unless the call passes
+`force`, and says what is in the way: the bot, or the thread by its title. The TUI keeps **Check for updates** only: it runs on the computer
 or reaches it through `ssh -L`, so `codync-host update` there is the direct fix.
 
 Installed services schedule the updater as an independent launchd job or systemd

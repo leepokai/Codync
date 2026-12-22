@@ -114,9 +114,10 @@ pub fn steps(body: &[StatementListItem], interner: &Interner, hints: &[String]) 
     Some(draw.steps)
 }
 
-/// How many of `steps` call an agent.
-pub fn agents(steps: &[Step]) -> usize {
-    steps.iter().filter(|step| step.kind == NodeKind::Agent).count()
+/// How many of `steps` are calls in the script.
+pub fn calls(steps: &[Step]) -> usize {
+    let called = |kind| matches!(kind, NodeKind::Agent | NodeKind::Approval | NodeKind::Output);
+    steps.iter().filter(|step| called(step.kind)).count()
 }
 
 impl Draw<'_> {

@@ -1243,6 +1243,21 @@ mod tests {
     }
 
     #[test]
+    fn a_script_that_returns_a_call_it_does_not_await_still_makes_it() {
+        for (returned, made) in [
+            (r#"agent("b", a)"#, "b: ship"),
+            (r#"approval("Send it?")"#, "approval: Send it?"),
+            (r#"output({ target: "notify", text: a })"#, "notify: ship"),
+        ] {
+            let script = body(&format!(r#"const a = await agent("a", args.input); return {returned};"#));
+            let blank = crate::workflows::model::default_graph();
+            let applied = prepare(&script, &blank, "", &|_| BotState::Ok).unwrap();
+            assert_eq!(applied.source, "script", "{script}");
+            assert_eq!(scripted(&applied.script, "ship"), ["a: go", made], "{script}");
+        }
+    }
+
+    #[test]
     fn the_script_of_a_canvas_makes_the_calls_the_canvas_makes() {
         for written in DRAWN.into_iter().chain(NOT_DRAWN) {
             let canvas = canvas(written);

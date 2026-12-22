@@ -724,7 +724,6 @@ pub(super) mod tests {
             r#"const a = await agent("a", args.input); await output({ target: "notify", text: "Done." });"#,
             // A step is a call of its own.
             r#"let a; a = await agent("a", args.input); await output({ target: "notify", text: a });"#,
-            r#"const a = await agent("a", args.input); return agent("b", a);"#,
         ] {
             assert_eq!(saved(statements).source, "script", "{statements}");
         }

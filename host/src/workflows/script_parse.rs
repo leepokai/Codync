@@ -119,7 +119,7 @@ fn parse_checked(script: &str) -> Result<Checked> {
     let module = parser
         .parse_module(&boa_ast::scope::Scope::new_global(), &mut interner)
         .map_err(|_| anyhow::anyhow!("This script couldn't be read"))?;
-    let mut forbidden = Forbid { interner: &interner, declared: HashSet::new(), agents: Vec::new() };
+    let mut forbidden = Forbid { interner: &interner, declared: HashSet::new(), agents: Vec::new(), calls: 0 };
     forbidden.module(&module)?;
     for (_, schema) in &forbidden.agents {
         if let Some(schema) = schema {
@@ -130,7 +130,7 @@ fn parse_checked(script: &str) -> Result<Checked> {
     let body = function_body(&module, &interner)?;
     let drawn = draw::steps(body, &interner, &node_comments(script));
     // A call it leaves out, such as one in what the script returns, keeps the script as it is written.
-    let whole = drawn.filter(|steps| draw::agents(steps) == forbidden.agents.len());
+    let whole = drawn.filter(|steps| draw::calls(steps) == forbidden.calls);
     let kind = whole.map_or(Kind::Dynamic, Kind::Static);
     let agents = forbidden.agents.into_iter().map(|(bot, _)| bot).collect();
     Ok(Checked { meta, kind, agents })
@@ -214,6 +214,8 @@ struct Forbid<'a> {
     interner: &'a Interner,
     declared: HashSet<String>,
     agents: Vec<(String, Option<Value>)>,
+    /// How many calls it makes of what the host provides.
+    calls: usize,
 }
 
 impl Forbid<'_> {
@@ -488,6 +490,9 @@ impl Forbid<'_> {
     fn call(&mut self, call: &Call) -> Result<()> {
         if let Expression::Identifier(id) = call.function() {
             let name = self.text(id.sym());
+            if PARAMS.contains(&name.as_str()) {
+                self.calls += 1;
+            }
             if name == "agent" {
                 let bot = call.args().first().and_then(|arg| string_lit(arg, self.interner)).unwrap_or_default();
                 let schema = call.args().get(2).and_then(|arg| object_schema(arg, self.interner));

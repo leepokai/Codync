@@ -87,6 +87,48 @@ extension BotStore {
         return hello?.canUpdate == true ? .available(last: hostUpdate) : .unavailable
     }
 
+    /// The wait for a cloud update runs (`watchCloudUpdate`): behind this app, this app in front, and the link not on its
+    /// way back (a computer that restarts to update drops it, and one asleep isn't updating), so time spent in the
+    /// background or reconnecting never counts towards a stall.
+    var cloudUpdateWaitRuns: Bool {
+        switch connection {
+        case .connecting, .computerOffline: false
+        default: awaitsCloudUpdate && isActive
+        }
+    }
+
+    /// Keeps `cloudUpdateStalled` in step with how long `cloudUpdateWaitRuns` has held (#802).
+    func watchCloudUpdate() {
+        let awaiting = Observations { [weak self] in self?.cloudUpdateWaitRuns ?? false }
+        cloudUpdateWatch = Task { [weak self] in
+            await Self.stallAfter(.seconds(Self.hostUpdateWait), awaiting) { stalled in
+                guard let self, self.cloudUpdateStalled != stalled else { return }
+                if stalled { Analytics.shared.capture(.cloudUpdateStalled) }
+                Motion.animate { self.cloudUpdateStalled = stalled }
+            }
+        }
+    }
+
+    /// Calls `setStalled(true)` once `awaiting` has stayed true for `wait`, and `setStalled(false)` whenever it
+    /// changes: a computer that comes back, or drops the link while it restarts, starts the wait again.
+    static func stallAfter(_ wait: Duration, _ awaiting: some AsyncSequence<Bool, Never>,
+                           setStalled: @escaping @MainActor (Bool) -> Void) async {
+        var last: Bool?
+        var timer: Task<Void, Never>?
+        for await waits in awaiting where waits != last {
+            last = waits
+            timer?.cancel()
+            setStalled(false)
+            if waits {
+                timer = Task {
+                    try? await Task.sleep(for: wait)
+                    if !Task.isCancelled { setStalled(true) }
+                }
+            }
+        }
+        timer?.cancel()
+    }
+
     /// Asks the computer to update itself; the notice follows along until its version changes.
     public func requestHostUpdate() {
         Motion.animate { hostUpdate = .requested(at: .now) }

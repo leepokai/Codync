@@ -279,9 +279,10 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
             };
             let at = Span::styled(format!(" {}", clock(e.created_at)), t.dim);
             let room = width.saturating_sub(w(&at.content));
-            let mut head = match e.data["fromThread"].is_object() && b.group {
-                true => thread_name(out, e, &name, b.two_bots(), color, room),
-                false => vec![Span::styled(format!(" {name}"), name_style(color))],
+            let mut head = if e.data["fromThread"].is_object() && b.group {
+                thread_name(out, e, &name, b.two_bots(), color, room)
+            } else {
+                vec![Span::styled(format!(" {name}"), name_style(color))]
             };
             head.push(at);
             out.lines.push(Line::from(head));

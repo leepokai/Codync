@@ -20,9 +20,11 @@ onFlowComplete:
 - extendedWaitUntil:
     visible: ".*Relayed: Report ${output.title}.*"
     timeout: 40000
-- tapOn: ".*(Handed out|updates).*${output.title}.*"
+- tapOn: ".*${output.title}.*Done.*"
 - extendedWaitUntil:
-    visible: "${output.title}"
+    visible:
+      text: "${output.title}"
+      below: "Today.*"
     timeout: 20000
 - assertNotVisible: ".*A deleted bot.*"
 - takeScreenshot: ended-thread-title

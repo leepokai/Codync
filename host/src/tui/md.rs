@@ -152,8 +152,10 @@ fn bare_links(text: &str) -> Vec<Range<usize>> {
                 && !text[..link.start()].ends_with("](")
         })
         .map(|link| {
+            // GFM leaves emphasis markers out of an address's end (`_see https://a.dev/x_`), as `linkify` doesn't.
+            let address = link.as_str().trim_end_matches(['_', '*', '~']);
             let start = text[..link.start()].chars().count();
-            start..start + link.as_str().chars().count()
+            start..start + address.chars().count()
         })
         .collect()
 }

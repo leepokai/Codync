@@ -96,14 +96,20 @@ async fn a_bots_projects_are_folders_its_agent_may_work_in() {
     let bot = host.fixture_bot("Reader", "memory_files_agent.py", "").await;
     let project = host.home.join("project");
     std::fs::create_dir(&project).unwrap();
-    host.call("updateBot", json!({"id": bot, "projects": [project]})).await;
+    // A project moved away after it was added.
+    let gone = host.home.join("gone");
+    std::fs::create_dir(&gone).unwrap();
+    host.call("updateBot", json!({"id": bot, "projects": [project, gone]})).await;
+    std::fs::remove_dir(&gone).unwrap();
 
     host.reply(&bot, "hello").await;
     let dirs = host.requests(&bot, "session/new")[0]["params"]["additionalDirectories"].clone();
+    let listed = |folder: &std::path::Path| dirs.as_array().unwrap().iter().any(|d| d == folder.to_str().unwrap());
     let memory = host.home.join("bots").join(&bot).join("bot-memory");
     for folder in [&project, &memory] {
-        assert!(dirs.as_array().unwrap().iter().any(|d| d == folder.to_str().unwrap()), "{folder:?} in {dirs}");
+        assert!(listed(folder), "{folder:?} in {dirs}");
     }
+    assert!(!listed(&gone), "a project that isn't a folder is left out: {dirs}");
 }
 
 #[tokio::test]

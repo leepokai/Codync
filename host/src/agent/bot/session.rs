@@ -8,7 +8,7 @@ use super::launch::{
 use super::model_refused;
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
 use crate::agent::own_memory;
-use crate::analytics::{self, Retired};
+use crate::analytics::{self, ProjectWithheld, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
@@ -19,6 +19,13 @@ use codync_agent::mcp_names::{self, Renamed};
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+
+/// A bot's projects outside its session's folder ([`Actor::project_folders`]).
+struct ProjectFolders {
+    found: Vec<std::path::PathBuf>,
+    /// Some project isn't a folder on this computer (moved or deleted).
+    missing: bool,
+}
 
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
@@ -93,30 +100,37 @@ impl Actor {
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
-        if !self.cfg.plain && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
+        if self.cfg.plain {
+            return params;
+        }
+        let projects = self.project_folders();
+        if self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
             let mut folders =
                 if memory::on(&self.base) { memory::files::folders(&self.cfg.as_owner()) } else { Vec::new() };
-            folders.extend(self.project_folders());
+            folders.extend(projects.found);
             if !folders.is_empty() {
                 params["additionalDirectories"] = json!(folders);
             }
+        } else if !projects.found.is_empty() {
+            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Unsupported);
+        }
+        if projects.missing {
+            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Missing);
         }
         params
     }
 
-    /// The bot's projects (a thread's: its bot's) that are folders on this computer, but the session's own folder.
-    fn project_folders(&self) -> Vec<std::path::PathBuf> {
+    /// The bot's projects (a thread's: its bot's) but the session's own folder: those that are folders on this
+    /// computer, and whether any isn't.
+    fn project_folders(&self) -> ProjectFolders {
         let projects = if self.cfg.thread_of.is_some() {
             self.hub.store.bot(self.cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default()
         } else {
             self.cfg.projects.clone()
         };
-        projects
-            .into_iter()
-            .filter(|p| *p != self.cfg.cwd)
-            .map(std::path::PathBuf::from)
-            .filter(|p| p.is_dir())
-            .collect()
+        let (found, missing): (Vec<_>, Vec<_>) =
+            projects.into_iter().filter(|p| *p != self.cfg.cwd).map(std::path::PathBuf::from).partition(|p| p.is_dir());
+        ProjectFolders { found, missing: !missing.is_empty() }
     }
 
     /// What the turn's session calls Codync's MCP servers that it knows by another name.

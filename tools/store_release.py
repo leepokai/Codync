@@ -105,9 +105,11 @@ def too_long(version, base, head):
         notes, source = notes_for(version, platform, base, head)
         path = NOTES[platform].relative_to(ROOT)
         fix = f"write a shorter `## {version}` section in {path}" if source == "PRs" else f"shorten it in {path}"
-        errors += [f"{platform} {version} {locale} notes (from {source}): {len(text)} characters, {len(text) - limit} over "
-                   f"the store's {limit}; {fix}: keep what users notice most, fold small fixes into one line, "
-                   "and say the same in both languages" for locale, text in notes.items() if len(text) > limit]
+        for locale, text in notes.items():
+            if (over := len(text) - limit) > 0:
+                errors.append(f"{platform} {version} {locale} notes (from {source}): {len(text)} characters, {over} over "
+                              f"the store's {limit}; {fix}: keep what users notice most, fold small fixes into one line, "
+                              "and say the same in both languages")
     return errors
 
 
@@ -117,7 +119,7 @@ def main():
         print(f"{version} is already released: no notes to check")
         return
     # The stores' own versions need their keys: the last release stands in for them.
-    if errors := too_long(version, git("describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD"), "HEAD"):
+    if errors := too_long(version, release_base(None, "HEAD"), "HEAD"):
         sys.exit("\n".join(f"::error::{error}" for error in errors))
     print(f"the {version} notes fit both stores")
 

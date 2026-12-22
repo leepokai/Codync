@@ -51,6 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
     notes.write_text("## 2.19.2\n\n### en-US\n\n- Bots react\n\n### zh-Hant\n\n## 2.19.1\n\n### en-US\n\n- Old\n")
     assert store_release.release_notes(notes, "2.19.2") == {"en-US": "- Bots react"}
     assert store_release.release_notes(notes, "2.19.3") == {}
+print("ok")
+
 # Notes too long for a store fail the release PR's check, wherever they come from: the version's section or, without
 # one, the PRs' bullets. Exactly at the limit is fine.
 def too_long(section, prs=()):

@@ -234,7 +234,7 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
              "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             "tools/security-scan.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
+             "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path

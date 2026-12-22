@@ -82,8 +82,9 @@ can be traced from the events around it:
 
 For a direct follow-up to an ended task, `work_finished.directReply` is `thread` when the reply stays
 there or `unexpected_report` if the host generated a report for that round. `tried_again` is a task that was tried again
-from its brief and still answered only in its thread, so its chat never heard how it ended (before 2.65.0, when the user
-had written in the thread first). None records message content.
+from its brief and still answered only in its thread, so its chat never heard how it ended. Only development builds of
+2.65.0 did that, after the user had written in the thread, so one from a release means the bug is back. None records
+message content.
 
 ## Fixing a bug
 

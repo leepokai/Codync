@@ -30,7 +30,23 @@ On macOS and Windows, updating the app also updates this computer's host: the ap
 
 On macOS and Linux, a bot's agent keeps running while Codync restarts: a bot that's working keeps working, and the new version carries on with its reply. An update doesn't wait for it.
 
-It waits only for work the restart would interrupt: a reply in a group chat, a step of a workflow, a plan thread, a thread that asked you something and waits for the answer, a bot whose network is limited, and an install or a sign-in that's running. On Windows a restart interrupts every bot that's working, so an update waits for all of them. When you ask for an update meanwhile, Codync says which bot or thread is in the way; try again when it's done.
+It waits only for work the restart would interrupt:
+
+- A reply in a [group chat](/docs/groups), or to a bot on [another computer](/docs/teamwork#bots-on-your-other-computers).
+- A step of a [workflow](/docs/workflows).
+- A [plan thread](/docs/conversations#plan-threads) that's working.
+- A thread that waits for your answer or for a sign-in. One that waits for a usage limit to reset holds an update up too, though it would go on afterwards.
+- A reply the agent starts by itself, for example when a command it left running in the background ends.
+- A bot whose [network is limited](/docs/bots#sandbox), and on Linux a bot or thread in the **Codync sandbox**, while it works.
+- An install or a sign-in that's running.
+
+On Windows a restart interrupts every bot that's working, so an update waits for all of them.
+
+When you ask for an update meanwhile, Codync says which bot or thread is in the way; try again when it's done. It says that a thread is working even when the thread only waits: answer it, or stop it, to update sooner.
+
+An update doesn't wait for what a bot left running in the background between replies, such as a long command. Where a restart would interrupt the bot's replies, it stops that work too.
+
+On macOS and Windows, **Restart to update** and the sidebar's **Update** button don't wait: you chose the moment, so they restart Codync even when that interrupts such work.
 
 ## The host on its own
 
@@ -49,7 +65,7 @@ codync-host update --status    # progress of an update
 codync-host update --auto off  # turn automatic updates off (on to turn them back on)
 ```
 
-A manual update won't interrupt a bot's work unless you add `--force` ([what an update waits for](#what-an-update-waits-for)). On macOS and Linux, a bot's agent keeps running through a host restart, so an idle bot keeps what it started in the background too (a long command, a dev server). If the host doesn't come back, the agent stops about 10 minutes later. On Windows, interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
+A manual update won't interrupt a bot's work unless you add `--force`: it waits up to a minute for the work [an update waits for](#what-an-update-waits-for), then gives up, and `codync-host update --status` says so. On macOS and Linux, a bot's agent keeps running through a host restart, so an idle bot keeps what it started in the background too (a long command, a dev server), unless [a restart would interrupt that bot](#what-an-update-waits-for). If the host doesn't come back, the agent stops about 10 minutes later. On Windows, interrupted bots pick up their sessions again. In the terminal UI, press `^k` and choose **Check for updates**.
 
 ## A computer's version and its update
 

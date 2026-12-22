@@ -52,17 +52,39 @@ phone apps in the App Store and on Google Play
 
 A turn still running when the host stops goes on in the same agent process on macOS and Linux, and the new
 host takes it over ([agents that outlive a host restart](../architecture/agent-shim.md)), so an update doesn't
-wait for it. It waits only for what a restart would cut off, `Hub::cut_off` (`host/src/hub/cut_off.rs`): a turn, or a thread
-whose task waits between turns, that has no actor row, and a setup in a terminal (an install, a sign-in). A turn
-has no row on Windows, where the agents stop with the host, and while
-[something ties its agent to the host](../architecture/agent-shim.md#the-actor-row-written-as-it-changes): a workflow step's or
-a group's turn, a plan thread's sandbox, a limited network, or for a moment its start or an unanswered stop.
+wait for it. It waits only for what a restart would cut off, `Hub::cut_off` (`host/src/hub/cut_off.rs`): a setup in a
+terminal (an install, a sign-in), and a turn, or a thread whose task waits between turns, that has no
+[actor row](../architecture/agent-shim.md#the-actor-row-written-as-it-changes). There is no row:
+
+- **on Windows**, where the agents stop with the host, and for an agent that runs without a shim elsewhere;
+- **whatever the agent does**: for a plan thread's, for one whose bot's
+  [network is limited](../features/codync-sandbox.md#a-bots-network), on Linux for one in
+  [Codync's sandbox](../features/codync-sandbox.md), and on a cloud computer for one holding keeper grants;
+- **as long as it runs**: a group's turn, a workflow step's, one in a conversation with a bot on another computer, an
+  answer to another of the bot's threads, one the agent began by itself about work it left in the background, one the
+  host began (a call's opening, the watchdog's look, a conversation's conclusions; a follow-up's does go on), one with
+  a switch waiting for its end (another agent, model or folder), and a compaction;
+- **for a moment**: until a turn's prompt is out, while the agent takes in a message sent into it, and until it answers
+  a stop.
+
+A thread whose task waits between turns for the user (an answer, a sign-in, trust in a folder), for a usage limit to
+reset or for the network has no row as a rule: its agent is let go with the turn (`release_spent`). A card left open
+between turns in a bot's own chat holds nothing up.
 
 The desktop app, the updater and `installHostUpdate` all go by it: the host's loopback `/health` reports it as
 `busy`, and the updater waits up to a minute for such a moment to pass before it gives up (`install::settled`).
 `Hub::busy`, whether anything runs at all, only keeps a cloud computer awake. Until 2.65.0 every update waited for
 every bot, though the screen beside it said none would be interrupted
 ([#1317](https://github.com/leepokai/Codync/issues/1317)).
+
+**Known limits**:
+
+- The refusal says "is working" of a thread that only waits, too. For one that waits for a usage limit or the network an
+  update needn't wait: the next host sends its turn again (`fallback::resend`).
+- An update doesn't wait for what an agent left running in the background between turns. Where the agent stops with the
+  host, that work stops, and the task of a thread that waits on it ends as cut off.
+- The desktop app looks every 30 s and then stops the host without looking again, so a turn without a row that starts
+  in between is cut off. The updater looks again right before it stops the host.
 
 ### Installing
 

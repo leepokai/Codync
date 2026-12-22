@@ -23,4 +23,7 @@ import Testing
     // would take its place, and the tap would be lost.
     #expect(DialogAction("Save", enabled: false) {}.id == DialogAction("Save") {}.id)
     #expect(DialogAction("Rewind") {}.id != DialogAction("Rewind with folder") {}.id)
+    // The tasks that may give way: a title with a clock in it, and two of one name.
+    #expect(DialogAction("Fix it · 0:01", id: "a") {}.id == DialogAction("Fix it · 0:02", id: "a") {}.id)
+    #expect(DialogAction("Fix it · 0:01", id: "a") {}.id != DialogAction("Fix it · 0:01", id: "b") {}.id)
 }

@@ -5,6 +5,7 @@
 //   kills that shell and leaves the tool call hanging: once for 7.7 hours.
 // - `git commit --no-verify` and `git push --no-verify` skip the hooks' checks CI would fail on anyway.
 // - Apple builds go through tools/xcodebuild.sh to build/dd only, so macOS never launches a stale copy.
+// - Xcode asks before it runs a package plugin or macro nobody reviewed; nothing turns that off.
 // - CI is waited for by `tools/pr-gate.py --watch`, never polled from the model: each wake re-reads the whole context
 //   (about 182k tokens a wake on 83 threads, 2026-12-15) for a few hundred bytes of news.
 // - No foreground call holds the agent for more than 4 minutes: a workflow step's or subagent's prompt cache lives 5,
@@ -24,6 +25,7 @@ const NO_VERIFY_FIX = 'Fix what the hook (pre-commit, pre-push) reports and run 
 const WAIT_FIX = 'Wait without polling (docs/guides/clean-code.md#waiting-for-ci): a pull request\'s CI and reviews with `python3 ' + tool('pr-gate.py') + ' <pr> --watch --approve-ci <sha>`, one workflow run with `python3 ' + tool('pr-gate.py') + ' --run <id> --watch`; each prints one line once there is something to decide, and while that line says waiting or error you run its `rerun=` command again. In a workflow step or a subagent run it in the foreground with the Bash tool\'s timeout at 300000 (you are not woken when a background command ends); in a top-level session you may run it with run_in_background, `--budget 6600` and a 7200000 ms timeout. To wait for a reviewer\'s answer: `--watch --hold 180`.'
 const LONG_FIX = 'Run it as `python3 ' + tool('run-long.py') + ' --limit <seconds> -- \'<command>\'` with the Bash tool\'s timeout at 300000: it goes on in the background, the call returns when it ends or after 4 minutes, and while its line says running you run its `rerun=` command again, one call a turn; only --limit stops it. To wait for a lock, a log or a server: `-- \'until <check>; do sleep 5; done\'`. A top-level session may use run_in_background instead (docs/guides/clean-code.md#waiting-for-anything-else).'
 const XCODEBUILD_FIX = 'Build through `' + tool('xcodebuild.sh') + '` (same arguments, shared compile cache) with `-derivedDataPath build/dd` (or `<worktree>/build/dd`): docs/guides/xcode-build-cache.md.'
+const TRUST_FIX = 'Leave it out: a package plugin or macro runs code on this computer, and Xcode runs only the ones we reviewed (tools/swift-plugins.json). When a build stops at "Validate plug-in", read what that plugin runs, then list it there: docs/guides/dependency-updates.md#package-plugins.'
 
 // `<<EOF`, `<<-'EOF'`: the body that follows is text, not commands.
 const HEREDOC = /^<<-?\s*(['"]?)([A-Za-z_]\w*)\1/
@@ -134,17 +136,26 @@ export const parse = (text) => {
 const ASSIGNMENT = /^([A-Za-z_]\w*)=(.*)$/s
 // Words that run the next one: `sudo …`, `env …`, `xcrun xcodebuild …`.
 // Shell keywords that start a command (`until …; do sleep 60; done`) count the same way.
-const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
+const WRAPPERS = new Set(['sudo', 'env', 'command', 'exec', 'nohup', 'time', 'nice', 'timeout', 'lockf', 'xcrun', 'do', 'then', 'else', 'elif', 'while', 'until', 'if', '{', '!'])
+// What a wrapper takes before the program it runs: `values`, its options followed by a word of their own, and
+// `operands`, its own leading words (`nice -n 10 …`, `timeout -k 5 600 …`, `lockf -t 0 <file> …`).
+const WRAPPER_WORDS = {
+  nice: { values: ['-n', '--adjustment'] },
+  timeout: { values: ['-s', '-k', '--signal', '--kill-after'], operands: 1 },
+  lockf: { values: ['-t'], operands: 1 },
+}
 const SHELLS = new Set(['bash', 'sh', 'zsh'])
 
 /**
  * The programs a command line runs, as `{ name, args, vars }`: past `VAR=value` words and wrappers, a shell's script
- * (`bash tools/x.sh`) or its `-c` text read as commands of their own. `vars` holds the variables set so far.
+ * (`bash tools/x.sh`) or its `-c` text read as commands of their own. `vars` holds the variables set so far, `limit`
+ * the duration of the `timeout` it runs under.
  */
 export const programs = (text, vars = {}) => parse(text).flatMap((words) => programsOf(words, vars))
 
 const programsOf = (words, vars) => {
   let k = 0
+  let limit
   const own = { ...vars }
   for (;;) {
     while (k < words.length && ASSIGNMENT.test(words[k])) {
@@ -152,19 +163,22 @@ const programsOf = (words, vars) => {
       own[name] = value
     }
     if (!WRAPPERS.has(words[k])) break
-    k++
-    while (words[k]?.startsWith('-')) k++
+    const wrapper = words[k++]
+    const { values = [], operands = 0 } = WRAPPER_WORDS[wrapper] ?? {}
+    while (words[k]?.startsWith('-')) k += values.includes(words[k]) ? 2 : 1
+    if (wrapper === 'timeout') limit = words[k]
+    k += operands
   }
   // A line of assignments only (`DD=build/dd; …`) sets them for the commands after it.
-  if (k === words.length) Object.assign(vars, own)
+  if (k >= words.length) Object.assign(vars, own)
   if (SHELLS.has(words[k])) {
     const script = words.findIndex((word, at) => at > k && /^-[a-z]*c[a-z]*$/.test(word))
-    if (script >= 0) return programs(words[script + 1] ?? '', own)
+    if (script >= 0) return programs(words[script + 1] ?? '', own).map((one) => ({ ...one, limit: one.limit ?? limit }))
     k++
     while (words[k]?.startsWith('-')) k++
   }
-  if (k === words.length) return []
-  const program = { name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background }
+  if (k >= words.length) return []
+  const program = { name: basename(words[k]), args: words.slice(k + 1), vars: own, background: words.background, limit }
   return [program, ...handedOver(program)]
 }
 
@@ -277,31 +291,29 @@ export const strayXcodeBuild = (command) => {
   return null
 }
 
+/** What stops Xcode or SwiftPM from checking, or confining, the code a package runs while it builds. Read by git grep's
+ * -E too (tools/repo-lint.mjs), so no `\w` or `\s`. */
+export const PACKAGE_CHECKS_OFF = 'skipPackagePluginValidation|skipMacroValidation|skipPackageSignatureValidation|IDESkip(PackagePlugin|Macro|PackageSignature)|IDEPackageSupportDisable[A-Za-z]*Sandbox|packageFingerprintPolicy[ =]+warn|swift (build|test|run|package) .*--disable-sandbox'
+const CHECKS_OFF = new RegExp(PACKAGE_CHECKS_OFF)
+/** Why `command` builds with a check on package code turned off, or null. */
+export const skipsPackageChecks = (command) => {
+  for (const { name, args } of programs(command)) {
+    const off = ['xcodebuild', 'xcodebuild.sh', 'defaults', 'swift'].includes(name) && [name, ...args].join(' ').match(CHECKS_OFF)
+    if (off) return `\`${off[0]}\` lets a package run code nobody reviewed.`
+  }
+  return null
+}
+
 const SECONDS = { '': 1, s: 1, m: 60, h: 3600, d: 86400 }
 /** The seconds a `sleep`'s arguments add up to (`30`, `1m`, `0.5h`). */
 const sleepSeconds = (args) => args.reduce((sum, arg) => {
   const m = arg.match(/^(\d+(?:\.\d+)?|\.\d+)([smhd]?)$/)
   return m ? sum + Number(m[1]) * SECONDS[m[2]] : sum
 }, 0)
-// `timeout`'s options that take the next word as their value.
-const TIMEOUT_VALUE_OPTIONS = new Set(['-s', '-k', '--signal', '--kill-after'])
-/** Where `timeout`'s duration stands in its arguments. */
-const durationAt = (args) => {
-  let k = 0
-  while (args[k]?.startsWith('-')) k += TIMEOUT_VALUE_OPTIONS.has(args[k]) ? 2 : 1
-  return k
-}
-/** The program a `timeout <duration> <program> …` runs, else the program itself. */
-const unwrapTimeout = (program) => {
-  if (program.name !== 'timeout') return program
-  const { args } = program
-  const k = durationAt(args)
-  return k + 1 < args.length ? { ...program, name: basename(args[k + 1]), args: args.slice(k + 2) } : program
-}
 
 /** Why `command` polls CI or waits on time, or null. `background`: the Bash tool's run_in_background. */
 export const pollsCi = (command, { background = false } = {}) => {
-  for (const { name, args, background: own } of programs(command).map(unwrapTimeout)) {
+  for (const { name, args, background: own } of programs(command)) {
     if (name === 'sleep' && !background && !own && sleepSeconds(args) >= 30) {
       return `A foreground \`sleep ${args.join(' ')}\` waits on time and wakes you for nothing new.`
     }
@@ -346,16 +358,15 @@ export const holdsTooLong = (command, { background = false, timeout } = {}) => {
   if (background || process.platform === 'win32') return null
   const given = timeout ?? BASH_TIMEOUT
   const foreground = programs(command).filter((program) => !program.background)
-  const waits = foreground.map((program) => boundedWait(unwrapTimeout(program))).filter((seconds) => seconds !== null)
+  const waits = foreground.map(boundedWait).filter((seconds) => seconds !== null)
   if (waits.length) {
     const longest = Math.max(...waits)
     if (longest > LONGEST_WAIT) return `\`--budget ${longest}\` in the foreground waits longer than the ${LONGEST_WAIT} s a prompt cache allows.`
     return longest * 1000 + CHECK_ROOM <= given ? null
       : `This waits up to ${longest} s, so the Bash tool's timeout (${given / 1000} s) would cut it off before its answer: give it 300000 and run the same command again.`
   }
-  for (const { name, args } of foreground) {
-    if (name !== 'timeout') continue
-    const seconds = sleepSeconds([args[durationAt(args)] ?? ''])
+  for (const { limit = '' } of foreground) {
+    const seconds = sleepSeconds([limit])
     if (seconds > LONGEST_WAIT) return `A foreground \`timeout ${seconds}\` may hold this turn for ${Math.round(seconds / 60)} minutes, and past 4 the prompt cache is gone: your whole context is written again.`
   }
   if (given > LONGEST_WAIT * 1000) {
@@ -364,7 +375,7 @@ export const holdsTooLong = (command, { background = false, timeout } = {}) => {
   return null
 }
 
-const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
+const CHECKS = [[selfMatching, PKILL_FIX], [skipsHooks, NO_VERIFY_FIX], [skipsPackageChecks, TRUST_FIX], [strayXcodeBuild, XCODEBUILD_FIX], [pollsCi, WAIT_FIX], [holdsTooLong, LONG_FIX]]
 
 const main = () => {
   let input

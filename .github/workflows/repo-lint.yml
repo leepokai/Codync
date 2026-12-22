@@ -27,8 +27,9 @@ jobs:
         with:
           node-version: 24
       - run: node tools/repo-lint.mjs
-      # Swift pins Dependabot can't read (apps/project.yml): a version that differs between places fails; a newer
-      # stable release, or GitHub being unreachable, is only a warning.
+      # Swift pins Dependabot can't read (apps/project.yml): a version that differs between places fails, and so
+      # does a package plugin reviewed at another commit; a newer stable release, or GitHub being unreachable, is only
+      # a warning.
       - name: Swift package pins
         run: python3 tools/check-swift-pins.py
         env:

@@ -22,8 +22,8 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
         "installHostUpdate" => {
             let port = hub.port;
             let force = b["force"].as_bool().unwrap_or(false);
-            if !force && hub.busy() {
-                bail!("A bot is working on this computer. Update it once the bot is done.");
+            if !force && let Some(held) = hub.cut_off() {
+                return Err(held.refusal());
             }
             tokio::task::spawn_blocking(move || crate::update::request_install(port, force)).await??;
             json!({"scheduled": true})

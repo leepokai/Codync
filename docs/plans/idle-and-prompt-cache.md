@@ -53,7 +53,7 @@ One 30-minute timer for every agent ignores the cache it is meant to protect:
 | Cost | Paid by | Depends on |
 |---|---|---|
 | **Process and session lifetime**: the agent's RAM, its MCP servers, file watchers, a login profile held | the computer | how long the agent runs |
-| **Cache warmth**: the next call reads the prefix (≈0.1× input) instead of writing it again (1.25×–2× on Anthropic, 1.25×–2.5× on OpenAI's GPT-5.6+, free on earlier OpenAI models) | the user's tokens or plan limits | time since the last call to the provider, and whether the prefix is byte-identical |
+| **Cache warmth**: the next call reads the prefix (0.05× input on Claude Opus and Sonnet 5.5 and 5.6, [other Claude models](../architecture/agent-prompt-and-cache.md#1-how-a-turn-reaches-the-model); ≈0.1× elsewhere) instead of writing it again (1.25×–2× on Anthropic, 1.25×–2.5× on OpenAI's GPT-5.6+, free on earlier OpenAI models) | the user's tokens or plan limits | time since the last call to the provider, and whether the prefix is byte-identical |
 
 The provider's cache is keyed by the request's prefix, not by our process. A stopped agent doesn't drop the cache;
 it only matters for the cache if **restarting and resuming sends a different prefix**. That is the question this
@@ -129,10 +129,14 @@ What it means for Codync:
    bursts or one on a tight machine. Cheap to add on top of any option; *auto* is the default and the only one most
    users see.
 5. **Keep-warm pings.** Send a tiny request before the TTL runs out to refresh the cache. Rejected:
-   - every ping is a real call on the user's tokens or plan limits, and re-reads the whole cached prefix (0.1× input
-     each time, 10k–100k+ tokens);
-   - on a five-minute cache, an hour of pings every 4.5 minutes re-reads the context about 13 times (≈1.3×), more
-     than the one 1.25× write it saves; on Anthropic's 1-hour TTL it isn't needed at all;
+   - every ping is a real call on the user's tokens or plan limits, and re-reads the whole cached prefix (10k–100k+
+     tokens, at 0.05× input on Claude Opus and Sonnet 5.5 and 5.6);
+   - on a five-minute cache, an hour of pings every 4.5 minutes re-reads the context about 13 times. At 0.05× that is
+     ≈0.65×, half of the one 1.25× write it saves, and only if the user does come back; after about 25 pings, under
+     two hours, it costs more than the write (at 0.1× within the hour). Price alone no longer rules out a short stretch
+     of pings; the reasons below, and an idle compaction costing less than about eight pings
+     ([keep-warm pings](../architecture/agent-prompt-and-cache.md#8-idle-compaction-is-the-rebase)), do. On Anthropic's
+     1-hour TTL it isn't needed at all;
    - Gemini says outright that keep-alive requests don't guarantee a prefix stays cached;
    - it is a turn the user didn't ask for, in the user's transcript and the agent's session (or a side channel the
      agent doesn't have);

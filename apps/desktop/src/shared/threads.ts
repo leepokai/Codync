@@ -46,7 +46,7 @@ function toldBy(e: Entry, tr: (s: string) => string): string | null {
   const { fromThread: from, mcp } = e.data
   if (from) return threadSource(from, tr)
   if (mcp) return fill(tr('From {app}'), { app: mcp.label })
-  if (e.data.botReply) return tr('From another bot')
+  if (e.data.botReply) return tr('From another bot or thread')
   return e.data.relay ? tr('From the chat') : null
 }
 

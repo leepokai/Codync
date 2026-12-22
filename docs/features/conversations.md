@@ -382,7 +382,9 @@ medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the 
 `views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
 can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
-host relays use this same entry point. A typed user message always breaks the run.
+host relays use this same entry point, and so do the answers to what it asked: another thread's, another bot's (here
+or on another computer) and its own chat's. An answer's capsule opens at the question it answers. A typed user message
+always breaks the run.
 
 ### Conclusion cards
 
@@ -424,7 +426,8 @@ and `failed`.
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
   after it starts the next one.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
-  name, where it is (`on laptop`) or the outside app's name, how it stands, the level it is held to, a chevron.
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the level it is held to, a chevron. A thread
+  that isn't a side itself (its task came from the conversation) shows its own bot's mark for what it asked there.
 - **Settled**: no lead word; what it was about comes after the name instead ("Dan · Friday's release · Settled"),
   when its side named it. Always one line with nothing under it, in a chat and in a thread: what was said is on the
   conversation's page.
@@ -449,9 +452,12 @@ and `failed`.
 
 **Wire.** A row is a notice with `data.conversation`: `{id, name, status, incoming, lead?, app?: {label}}`, `status`
 `queued`, `sent`, `completed`, `failed` or `cancelled`, `lead` `handedOut` or `asked`
-(`team::conversation::{Link, link, mark}`). A conclusion is a notice with `data.conclusion`: `{conversation, from, to,
-topic, text, level, failed}`, `conversation` empty when none took the report. `text` is cut at 600 bytes where the page
-has the rest, at 8,000 without one. Older notices lack `to`, `topic` and `failed`. The conversation's own bot row carries `conversation`: `level`
+(`team::conversation::{Link, link, mark}`). In a thread, a `user` entry the host wrote (`from: "host"`) with that object
+is a row too: what its bot told it (`work::exchange::incoming`), and an answer to what it asked
+(`team::conversation::link_answer`), whose `status` is its request's and whose `conversationAnchor` is the question's
+message. `text` stays what the thread's agent reads. A conclusion is a notice with `data.conclusion`: `{conversation,
+from, to, topic, text, level, failed}`, `conversation` empty when none took the report. `text` is cut at 600 bytes where
+the page has the rest, at 8,000 without one. Older notices lack `to`, `topic` and `failed`. The conversation's own bot row carries `conversation`: `level`
 (read from the rules as they are now; a rule change sends the rows again), `threads` (`{id, taskId, title, botId}`: the
 sides that are threads, which no list shows) and, for a side elsewhere, `peer.label` and `peer.place`.
 
@@ -463,7 +469,8 @@ Feature use only, never content; the fields are in [analytics events](../referen
 `conversation_started`, `conversation_turn` (whether the guidance keeps conversations short now that nothing stops
 them), `conversation_settled`, `conclusion_read`, `conversation_rounds_limited`, `conversation_opened`, `chat_asked` and
 `chat_answered`. Two failure events must stay at zero: `main_chat_held` (a turn of a bot's chat started held) and
-`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home).
+`conclusion_lost` with `nothing_said` (a settled conversation handed nothing home). `answer_unlinked` must stay rare: a
+thread shows an answer's words as a quote only when the conversation they were given in is gone.
 
 ## Compatibility
 

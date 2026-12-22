@@ -340,7 +340,7 @@ struct ThreadChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { pushedChat = $0 }
+            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.
             EmptyView()

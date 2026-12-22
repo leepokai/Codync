@@ -27,7 +27,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
 - 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
-- Bot 之間、Bot 和 thread、thread 之間的往來，聊天裡都統一成一顆膠囊：寫明對方是誰、目前進度，權限受限（Auto 或 Ask）時也會標出；談完後固定一行，寫出談了什麼和結果，點了就打開對話，直接看到那次的結論。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天和 thread 裡都統一成一顆膠囊，thread 收到的回覆也是：寫明對方是誰、目前進度，權限受限（Auto 或 Ask）時也會標出；談完後固定一行，寫出談了什麼和結果，點了就打開對話，直接看到那次的結論。
 - 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
 - 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 - Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
@@ -64,7 +64,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
 - A conversation between two bots names the thread that asked and opens it.
-- Bots talking to each other, to their threads, and threads to each other now show as one capsule in the chat: who it is with, how it stands and, when they are held back, the level (Auto or Ask). Once done it is a single line with what it was about and how it ended; tap it to open the conversation right at that conclusion.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in chats and threads, the answers a thread gets included: who it is with, how it stands and, when they are held back, the level (Auto or Ask). Once done it is a single line with what it was about and how it ended; tap it to open the conversation right at that conclusion.
 - Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
 - Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 - Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.

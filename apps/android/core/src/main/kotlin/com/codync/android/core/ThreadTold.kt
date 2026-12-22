@@ -22,7 +22,7 @@ private fun Entry.toldBy(tr: (String) -> String): String? {
     val app = (data["mcp"] as? JsonObject)?.text("label")
     return askingThread?.source(tr) ?: when {
         app != null -> fill(tr("From {app}"), "app" to app)
-        data["botReply"]?.jsonPrimitive?.booleanOrNull == true -> tr("From another bot")
+        data["botReply"]?.jsonPrimitive?.booleanOrNull == true -> tr("From another bot or thread")
         data["relay"]?.jsonPrimitive?.booleanOrNull == true -> tr("From the chat")
         else -> null
     }

@@ -13,14 +13,14 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { Conclusion } from './ConclusionCards'
-import { anchorOf, capsule, cardOf } from './conversation-state'
+import { anchorOf, capsule, cardOf, otherSide } from './conversation-state'
 import { OpenConversation } from './DetailsPanel'
 import { LevelMark } from './LevelMark'
 
-/** A conversation in a chat or a thread that is one of its sides (`botId`), from the run of its notices there: who it
- * is with, how it stands and what it is held to, then what it was about; never what was said. Opens it, at the card of
- * what it settled on. One that settled with no conversation to open shows that card under it. */
-export function ConversationCapsule({ botId, entries }: { botId: string; entries: Entry[] }) {
+/** A conversation in a chat or a thread of the bot `owner`, from the run of its messages there: who it is with, how it
+ * stands and what it is held to, then what it was about; never what was said. Opens it, at the card of what it settled
+ * on. One that settled with no conversation to open shows that card under it. */
+export function ConversationCapsule({ owner, entries }: { owner: string; entries: Entry[] }) {
   const tr = useTr()
   const store = useStore()
   const open = useContext(OpenConversation)
@@ -28,7 +28,7 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   const id = entries.findLast((e) => e.data.conversation)?.data.conversation!.id ?? entries.at(-1)!.data.conclusion?.conversation
   const conversation = id ? store.bots.get(id) : undefined
   const { lead, count, name, app, topic, state, attention, failed, working, level, conclusion } = capsule(entries, conversation)
-  const other = conversation?.members.find((member) => member !== botId)
+  const other = conversation && otherSide(entries, conversation, owner)
   const { label, place } = conversation?.conversation?.peer ?? {}
   const inPlace = conversation ? null : conclusion
   return (

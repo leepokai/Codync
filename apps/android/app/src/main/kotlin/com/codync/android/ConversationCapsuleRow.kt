@@ -34,11 +34,11 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
 
-/** A conversation in a chat or a thread that is one of its sides (iOS `ConversationCapsuleRow`): who it is with, how it
- *  stands and what it is held to, then what it was about; never what was said. A tap opens it, at the card of what it
- *  settled on. One that settled with no conversation to open shows that card under it. [entries] is a run of notices that
- *  lead to one conversation, oldest first. */
-@Composable internal fun ConversationCapsuleRow(botId: String, entries: List<Entry>, state: AppState, store: AppStore) {
+/** A conversation in a chat or a thread of the bot [owner] (iOS `ConversationCapsuleRow`): who it is with, how it stands
+ *  and what it is held to, then what it was about; never what was said. A tap opens it, at the card of what it settled
+ *  on. One that settled with no conversation to open shows that card under it. [entries] is a run of messages that lead
+ *  to one conversation, oldest first. */
+@Composable internal fun ConversationCapsuleRow(owner: String, entries: List<Entry>, state: AppState, store: AppStore) {
     val id = entries.lastOrNull()?.conversationId
     val conversation = state.bots.firstOrNull { it.id == id }
     val capsule = conversationCapsule(entries, conversation)
@@ -62,7 +62,7 @@ import com.codync.android.design.*
             .clip(CircleShape).background(Palette.field).padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)
-            ConversationSide(conversation?.members?.firstOrNull { it != botId }, conversation, state)
+            ConversationSide(conversation?.otherSide(entries, owner), conversation, state)
             lead?.let { Text(it, style = Type.footnote, color = quiet, maxLines = 1) }
             // Too long for its line, what it was about gives way first, then the name; what follows them is never cut.
             val who = buildAnnotatedString {

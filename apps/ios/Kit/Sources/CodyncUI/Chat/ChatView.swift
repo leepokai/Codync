@@ -300,7 +300,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { pushedChat = $0 }
+            ConversationCapsuleRow(owner: botId, entries: entries) { pushedChat = $0 }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):

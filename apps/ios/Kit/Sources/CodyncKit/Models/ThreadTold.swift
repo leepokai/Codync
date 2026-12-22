@@ -11,7 +11,7 @@ public extension Entry {
     private var toldBy: String? {
         if let from = data.fromThread { return from.source }
         if let mcp = data.mcp { return L10n.fill(L10n.tr("From {app}"), ["app": mcp.label]) }
-        if data.botReply == true { return L10n.tr("From another bot") }
+        if data.botReply == true { return L10n.tr("From another bot or thread") }
         return data.relay == true ? L10n.tr("From the chat") : nil
     }
 

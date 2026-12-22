@@ -78,10 +78,22 @@ impl<'a> Standing<'a> {
     }
 }
 
-/// A conversation's capsule: `run`, never empty, the rows in a row that lead to it ("· Messaged O Owen Ask ›",
-/// "· O Owen · Friday's release · Settled Ask ›"): who, how it stands and what it is held to, then what it was about,
-/// never what was said. A click or `↵` opens it, or with no conversation to open unfolds what it settled on.
-pub(super) fn capsule(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width: usize) {
+/// The side a capsule in `lane` (a chat, or a thread of the bot `owner`) names, whose mark it shows: a bot's or a
+/// thread's id, none for one that isn't on this computer. A thread that isn't a side itself is there through its bot:
+/// what it asked in that bot's conversation the bot answered, and what the bot wrote for it went to the other side.
+fn other_side<'a>(talk: &'a Bot, links: &[&Value], lane: &'a str, owner: &'a str) -> Option<&'a str> {
+    let side = if talk.members.iter().any(|m| m == lane) { lane } else { owner };
+    if side != lane && talk.peer.is_none() && links.iter().any(|l| l["incoming"] == true || l["lead"] == "asked") {
+        return Some(owner);
+    }
+    talk.members.iter().map(String::as_str).find(|m| *m != side)
+}
+
+/// A conversation's capsule in `lane`, a chat or a thread of the bot `owner`: `run`, never empty, the rows in a row
+/// that lead to it ("· Messaged O Owen Ask ›", "· O Owen · Friday's release · Settled Ask ›"): who, how it stands and
+/// what it is held to, then what it was about, never what was said. A click or `↵` opens it, or with no conversation to
+/// open unfolds what it settled on.
+pub(super) fn capsule(out: &mut Built, app: &App, lane: &str, owner: &str, run: &[&Entry], width: usize) {
     let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
     let links: Vec<&Value> = run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
     let conclusion = Some(&last.data["conclusion"]).filter(|c| c.is_object());
@@ -101,7 +113,7 @@ pub(super) fn capsule(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width
     };
     let name =
         links.last().and_then(|l| l["name"].as_str()).or_else(|| conclusion?["from"].as_str()).unwrap_or_default();
-    let name = talk.and_then(|c| c.counterparts.get(&b.id)).map_or(name, String::as_str);
+    let name = talk.and_then(|c| c.counterparts.get(lane)).map_or(name, String::as_str);
     let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
     let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
     let level = level.and_then(held_word).map(|word| format!("  {}", tr(word)));
@@ -111,7 +123,7 @@ pub(super) fn capsule(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width
     if let Some(lead) = lead {
         line.push(Span::styled(format!("{lead} "), if failed { t.red } else { t.secondary }));
     }
-    let peer = talk.and_then(|c| c.members.iter().find(|m| **m != b.id)).and_then(|m| app.bots.get(m));
+    let peer = talk.and_then(|c| other_side(c, &links, lane, owner)).and_then(|id| app.bots.get(id));
     if let Some(peer) = peer {
         line.extend([person(app, &peer.id), Span::raw(" ")]);
     }
@@ -262,7 +274,7 @@ mod tests {
     /// The capsule of `run` in Egan's chat.
     fn drawn(app: &App, run: &[&Entry], width: usize) -> Vec<String> {
         let mut out = Built::default();
-        capsule(&mut out, app, &app.bots["a"], run, width);
+        capsule(&mut out, app, "a", "a", run, width);
         assert_eq!(out.messages.len(), 1, "it can be picked");
         text(&out.lines)
     }
@@ -278,7 +290,7 @@ mod tests {
         let mut app = app_with_bots();
         let render = |app: &App, status: &str| {
             let mut out = Built::default();
-            capsule(&mut out, app, &app.bots["a"], &[&link_entry(status)], 80);
+            capsule(&mut out, app, "a", "a", &[&link_entry(status)], 80);
             out
         };
         let line = |out: &Built| out.lines[0].to_string().trim_end().to_owned();
@@ -337,6 +349,31 @@ mod tests {
         assert_eq!(draw(&[&handed, &lost], 80), [" · Handed out Fix login ›"]);
     }
 
+    #[test]
+    fn a_capsule_in_a_thread_shows_the_mark_of_the_side_it_names() {
+        let mut app = app_with_bots();
+        // In thread `t` of Egan, `a`: how each conversation leads to it, and whose mark the capsule has.
+        let mut mark = |members: Value, peer: Value, link: &Value| {
+            app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A talk",
+                "kind": "group", "members": members, "conversation": {"peer": peer}}})));
+            other_side(&app.bots["c"], &[link], "t", "a").map(str::to_owned)
+        };
+        let (asked, answer, messaged) =
+            (json!({"lead": "asked", "incoming": false}), json!({"incoming": true}), json!({"incoming": false}));
+        let mark_of = |id: &str| Some(id.to_owned());
+        assert_eq!(mark(json!(["a", "t"]), Value::Null, &asked), mark_of("a"), "its own bot's chat");
+        assert_eq!(mark(json!(["t", "u"]), Value::Null, &answer), mark_of("u"), "another thread");
+        assert_eq!(mark(json!(["b", "t"]), Value::Null, &messaged), mark_of("b"), "another bot");
+        // Not a side itself: the conversation its task came from, where its own bot answers.
+        assert_eq!(mark(json!(["b", "a"]), Value::Null, &asked), mark_of("a"));
+        assert_eq!(mark(json!(["b", "a"]), Value::Null, &answer), mark_of("a"));
+        assert_eq!(mark(json!(["a", "b"]), Value::Null, &messaged), mark_of("b"), "what its bot wrote for it");
+        let app_side = json!({"id": "app:cursor", "name": "Cursor"});
+        assert_eq!(mark(json!(["b"]), app_side, &answer), mark_of("b"), "an outside app's thread");
+        let away = json!({"id": "b2@desk", "name": "Owen on desk"});
+        assert_eq!(mark(json!(["a"]), away, &answer), None, "a bot on another computer has no mark here");
+    }
+
     fn settled(conclusion: &Value) -> Entry {
         let mut row = link_entry("completed");
         row.data = json!({"text": "Settled with Owen: Done.", "conclusion": conclusion});
@@ -385,7 +422,7 @@ mod tests {
         let shown = [" × Export · Failed ▴", "", " × Conclusion", "   Failed · → Egan", "", "   Out of disk."];
         assert_eq!(drawn(&app, &[&alone], 80), shown);
         let mut out = Built::default();
-        capsule(&mut out, &app, &app.bots["a"], &[&alone], 80);
+        capsule(&mut out, &app, "a", "a", &[&alone], 80);
         assert!(matches!(out.buttons.as_slice(), [(0, 3, _, Click::Capsule(_))]), "a click folds it again");
         assert_eq!(out.messages, [("n".to_owned(), 0, shown.len())], "the card belongs to it");
     }

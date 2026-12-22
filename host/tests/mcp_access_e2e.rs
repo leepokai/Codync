@@ -530,6 +530,9 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["app"]["label"], "AppX", "{rows:?}");
     assert_eq!(rows[0]["status"], "completed", "{rows:?}");
+    // The answer in the thread leads to the same conversation.
+    let answer = told(&host, &bot, &done, "Chat: which database?").await;
+    assert_eq!((&answer["conversation"]["id"], &answer["conversation"]["name"]), (&rows[0]["id"], &json!("Mika")));
     let snapshot = host.snapshot().await;
     let talk = snapshot["bots"].as_array().expect("a list").iter().find(|b| b["id"] == rows[0]["id"]);
     assert_eq!(talk.expect("their conversation")["conversation"]["level"], "ask", "what its capsule draws");
@@ -541,6 +544,15 @@ async fn an_apps_thread_asks_the_chat_whose_side_is_held_to_the_app_and_the_chat
     let chat_modes = modes(&chat);
     assert_eq!(chat_modes.last(), Some(&json!("bypassPermissions")), "{chat_modes:?}");
     assert!(!chat_modes.contains(&json!("default")), "the chat was never held: {chat_modes:?}");
+}
+
+/// What `bot`'s thread of task `row` was told that says `words`: its entry's data.
+async fn told(host: &Host, bot: &str, row: &Value, words: &str) -> Value {
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": row["thread"]})).await;
+    let entries = entries["entries"].as_array().expect("entries is a list");
+    let says =
+        |e: &&Value| e["data"]["from"] == "host" && e["data"]["text"].as_str().is_some_and(|t| t.contains(words));
+    entries.iter().find(says).expect("told")["data"].clone()
 }
 
 /// The conversation `bot` has with someone who isn't a bot here, by that one's name.
@@ -585,6 +597,11 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     let heard = result(&host, &id, "Heard bot:").await;
     assert!(heard.contains("Request done"), "{heard}");
     let conversation = conversation_with(&host, &bo, "AppX").await.expect("X's own conversation with Bo");
+    // The thread isn't a side of that conversation, and shows the answer as its capsule all the same.
+    let row = task(&host, &mika, &id, |t| t["status"] == "done").await;
+    let answer = told(&host, &mika, &row, "Request done").await;
+    let link = &answer["conversation"];
+    assert_eq!((&link["id"], &link["name"]), (&conversation["id"], &json!("Bo")), "{answer}");
     let snapshot = host.snapshot().await;
     let between = snapshot["bots"].as_array().expect("a list").iter().filter(|b| b["conversation"].is_object()).count();
     assert_eq!(between, 1, "nothing in a conversation of the two bots");

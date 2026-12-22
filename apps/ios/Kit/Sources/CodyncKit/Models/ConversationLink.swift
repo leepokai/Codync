@@ -73,7 +73,8 @@ public enum HeldLevel: String, Sendable {
 }
 
 public extension Entry {
-    /// The conversation this notice leads to, nil for any other entry: a message of it, or what it settled on.
+    /// The conversation this entry leads to: a message of it, or what it settled on; nil for one that isn't a notice or
+    /// words the host put in a thread.
     var conversationId: String? {
         (kind == "notice" || (kind == "user" && data.from == "host")) ? data.conversation?.id ?? data.conclusion?.conversation : nil
     }
@@ -141,5 +142,16 @@ public struct ConversationCapsule: Equatable, Sendable {
     public static func joins(_ run: [Entry], _ entry: Entry) -> Bool {
         guard let id = entry.conversationId, !id.isEmpty else { return false }
         return run.first?.conversationId == id && run.last?.data.conclusion == nil
+    }
+
+    /// The side the capsule of `entries` names, whose mark it shows; nil for one that isn't on this computer. `owner`:
+    /// the bot whose chat or thread it is in. A thread that isn't a side itself is there through its bot: what it asked
+    /// in that bot's conversation the bot answered, and what the bot wrote for it went to the other side.
+    public static func otherSide(_ entries: [Entry], in conversation: Bot, owner: String) -> String? {
+        let lane = entries.first?.botId ?? owner
+        let side = conversation.members.contains(lane) ? lane : owner
+        let answered = side != lane && conversation.conversation?.peer == nil
+            && entries.contains { $0.data.conversation?.incoming == true || $0.data.conversation?.lead == .asked }
+        return answered ? owner : conversation.members.first { $0 != side }
     }
 }

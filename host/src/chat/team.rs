@@ -214,7 +214,14 @@ impl BotReply {
         self.entry.is_some() && !self.elsewhere && !self.outcome.as_ref().is_err_and(|why| restart::is_host_word(why))
     }
 
-    /// The reply's words, as a thread that asked shows them and hears them in its `<bot_reply>`
+    /// The message it answers, where the capsule a thread that asked shows for it opens. None where the user closed the way
+    /// back ([`heard`]): the thread hears only that, while the conversation has the answer it didn't get.
+    fn answers(&self) -> Option<&str> {
+        let closed = self.outcome.as_ref().is_err_and(|why| why == restart::NO_WAY_BACK);
+        self.entry().filter(|_| !closed)
+    }
+
+    /// The reply's words, as a thread that asked keeps them and hears them in its `<bot_reply>`
     /// (`work::thread_reply::framed`).
     fn words(&self) -> String {
         let (name, id, quote) = (&self.from_name, &self.request_id, &self.quote);
@@ -257,11 +264,14 @@ fn send_reply(hub: &Hub, sender: &str, origin: Option<&str>, asker: Option<&Aske
         && thread_reply::answer(
             &me,
             asker,
-            &reply.request_id,
-            &reply.words(),
-            reply.hops,
-            reply.hold(),
-            reply.is_from_here(),
+            &thread_reply::Answer {
+                request: &reply.request_id,
+                message: reply.answers(),
+                text: &reply.words(),
+                hops: reply.hops,
+                hold: reply.hold(),
+                here: reply.is_from_here(),
+            },
         )
     {
         // In the thread now, which keeps it: a restart doesn't send it again.

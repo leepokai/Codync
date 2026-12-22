@@ -39,6 +39,7 @@ mod section_order;
 pub mod setups;
 mod slash;
 mod steps;
+mod thread_items;
 mod thread_keep;
 mod thread_options;
 mod ui;
@@ -64,6 +65,7 @@ pub use roster::{RosterLine, cursor_line, rename_fold, roster_lines, stops};
 pub use sandbox::{Folder as SandboxFolder, network_label};
 pub use slash::SlashAction;
 pub(super) use steps::{nested, running_turn, subagent_line, working_steps};
+pub use thread_items::{ThreadItem, picks};
 pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,

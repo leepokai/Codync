@@ -129,7 +129,58 @@ test("a thread that asks another bot is named over its question in the bots' con
     await page.locator('.transcript .conversation-capsule', { hasText: title }).click()
     await thread.last().click()
     await expect(page.locator('.message.user', { hasText: title })).toBeVisible()
-    await expect(page.locator('.work-thread-source', { hasText: 'From another bot' })).toBeVisible()
+    // Its answer came as that conversation's capsule too, not as a quote.
+    await expect(page.locator('.transcript .conversation-capsule', { hasText: reviewer }).last()).toContainText(/From|2 messages with/)
+    await expect(page.locator('.work-thread-quote')).toHaveCount(0)
+  } finally {
+    for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test("what another thread or bot answers is their conversation's capsule, which opens on the question and the answer", async () => {
+  test.setTimeout(240_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [asker, sibling, reviewer, owner] = [`Fix login ${stamp}`, `Rate limits ${stamp}`, `Reviewer e2e ${stamp}`, `Answers e2e ${stamp}`]
+  const bots: string[] = []
+  try {
+    bots.push(await bypassBot(page, owner), await bypassBot(page, reviewer))
+    const working = async (title: string) => {
+      type Row = { id: string; title: string; status: string; thread: string }
+      const row = async () => (await api<{ bot: { work: Row[] } }>(page, 'updateBot', { id: bots[0] })).bot.work.find((t) => t.title === title)
+      await api(page, 'send', { botId: bots[0], text: `ADD ${title}|HOLD:on` })
+      await expect.poll(async () => (await row())?.status, { timeout: 20_000 }).toBe('working')
+      return (await row())!
+    }
+    const [asked, asking] = [await working(sibling), await working(asker)]
+    await openPage(page, 'Threads')
+    await page.locator(`[data-thread-row="${asker}"]`).click()
+    const ask = (to: string, text: string) => api(page, 'chatCall', { botId: asking.thread, name: 'send_message', arguments: { to, text } })
+    const capsule = (name: string) => page.locator('.transcript .conversation-capsule', { hasText: name })
+    // Each side answers from an agent process of its own, started for the question: 2 s, and past 20 s on a loaded Mac.
+    const answered = (name: string) => expect(capsule(name).last()).toContainText('2 messages with', { timeout: 60_000 })
+
+    await ask(`thread:${asked.id}`, 'what will you change?')
+    await answered(sibling)
+    await ask(`bot:${bots[1]}`, 'is the redirect safe?')
+    await answered(reviewer)
+    // Its own bot's chat, after the capsule its assignment came in.
+    await ask('coordinator', 'which branch?')
+    await answered(owner)
+    await expect(page.locator('.work-thread-quote')).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('answered.png') })
+
+    // The words are there: the question it opens on, and the answer under it, once.
+    const talk = page.locator('.details-panel .side-chat .transcript:visible')
+    for (const [name, question, answer] of [
+      [sibling, 'what will you change?', 'Heard thread: what will you change?'],
+      [owner, 'which branch?', 'Chat: which branch?'],
+    ] as const) {
+      await capsule(name).last().click()
+      await expect(talk.getByText(question, { exact: true })).toBeInViewport()
+      await expect(talk.getByText(answer, { exact: true })).toHaveCount(1)
+    }
   } finally {
     for (const botId of bots) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
@@ -168,7 +219,7 @@ test("two threads that ended days ago still open what they said to each other", 
     await openPage(page, 'Threads')
 
     await page.locator(`[data-thread-row="${asker}"]`).click({ timeout: 15_000 })
-    await page.locator('.conversation-capsule', { hasText: asked }).click({ timeout: 15_000 })
+    await page.locator('.conversation-capsule', { hasText: asked }).first().click({ timeout: 15_000 })
     await expect(page.locator('.details-panel .side-chat .transcript')).toBeVisible()
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

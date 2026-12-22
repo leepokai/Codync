@@ -116,7 +116,7 @@ pub(super) fn build_chat(app: &App, b: &Bot, width: usize) -> Built {
             Item::Entry(e) => {
                 entry_lines(&mut out, app, b, e, &info, width);
             }
-            Item::Conversation(run) => capsule(&mut out, app, b, &run, width),
+            Item::Conversation(run) => capsule(&mut out, app, &b.id, &b.id, &run, width),
             Item::Runs { last, count } => {
                 gap(&mut out);
                 notice_line(&mut out, format!("{} ({count})", last.notice_text()), width);
@@ -208,6 +208,19 @@ fn group_task_text(e: &Entry) -> Option<String> {
 pub(super) fn shared_entry_lines(app: &App, b: &Bot, e: &Entry, width: usize) -> Vec<Line<'static>> {
     let mut out = Built { thread: true, ..Built::default() };
     entry_lines(&mut out, app, b, e, &HashMap::new(), width);
+    out.lines
+}
+
+/// The lines of a conversation's capsule on the page of `owner`'s thread `thread`, as a chat draws one.
+pub(super) fn thread_capsule_lines(
+    app: &App,
+    thread: &str,
+    owner: &str,
+    run: &[&Entry],
+    width: usize,
+) -> Vec<Line<'static>> {
+    let mut out = Built { thread: true, ..Built::default() };
+    capsule(&mut out, app, thread, owner, run, width);
     out.lines
 }
 
@@ -360,10 +373,6 @@ fn entry_lines(out: &mut Built, app: &App, b: &Bot, e: &Entry, info: &HashMap<i6
         }
         Kind::Notice => {
             let from = out.lines.len();
-            if e.capsule() {
-                capsule(out, app, b, &[e], width);
-                return;
-            }
             let text = if let Some(line) = folder_trust_line(e) {
                 line
             } else if let Some(status) = e.data["connectionRequest"]["status"].as_str() {

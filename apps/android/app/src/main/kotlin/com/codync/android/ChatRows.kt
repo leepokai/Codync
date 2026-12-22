@@ -178,7 +178,7 @@ internal fun findable(items: List<ChatItem>): List<Pair<String, String>> =
             RoundReports(entry)
         }
         "permission" -> Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat?.hasTwoBots ?: true, openAsker = openAsker)
+            if (group) AuthorLabel(entry.data.text("author"), state, from = entry.askingThread, owned = chat.hasTwoBots, openAsker = openAsker)
             PermissionCard(entry, state.hostName, answering = "permission:" + entry.id in state.busy) {
                 store.respond(entry, it)
             }

@@ -33,7 +33,8 @@
   flex: 0 1 auto;
   min-width: 0;
 }
-/* How it ended, right after its name, the chevron beside it (never pushed to the far end). */
+/* How it ended, right after its name, the chevron beside it (never pushed to the far end); a long ending (a path) gives
+   way with an ellipsis, as the name does, so the chevron stays in the line. */
 .request-line-end {
   padding-left: 4px;
 }

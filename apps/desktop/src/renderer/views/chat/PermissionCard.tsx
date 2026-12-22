@@ -13,6 +13,7 @@ import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permi
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
+import { useRequestLineOverflow } from './use-request-line-overflow'
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
 export const permissionHeadline = (toolKind?: string) => {
@@ -288,11 +289,12 @@ export function DiffView({ diff }: { diff: FileDiff }) {
 function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: string; expanded: boolean; onClick: () => void }) {
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
+  const ref = useRequestLineOverflow('single', end)
   return (
-    <Action className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <Action ref={ref} className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
-      <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
+      <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
     </Action>
   )
@@ -308,13 +310,15 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
   const mark = runMark(entries)
   const icons = new Set(entries.map((e) => requestIcon(e.data.toolKind, e.data.title)))
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
+  const end = outcome(entries[0])
+  const ref = useRequestLineOverflow('grouped', end)
   return (
     <div className="agent-inset">
-      <Action className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action ref={ref} className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
-        <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>
+        <Text size="caption" tone="tertiary" truncate className="request-line-end">{end}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
       </Action>
       <Reveal show={open}>

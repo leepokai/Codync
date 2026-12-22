@@ -231,6 +231,24 @@ pub fn approval_unmatched(hub: &Hub, agent: &str, why: UnmatchedApproval) {
     capture(hub, Event::ApprovalUnmatched, obj(json!({"agent": agent, "reason": why.as_str()})));
 }
 
+/// When the host ended the calls of a subagent that its agent never ends itself (Devin).
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StepsClosed {
+    /// As the agent said their subagent ended.
+    WithSubagent,
+    /// As they came, after that.
+    Late,
+    /// Only with the turn, their subagent's end never heard: their spinners ran until then, the bug (#867).
+    WithTurn,
+}
+
+/// `subagent_steps_closed`: how many calls of a subagent the host ended because its agent left them open, and when.
+/// Never what they are.
+pub fn subagent_steps_closed(hub: &Hub, agent: &str, when: StepsClosed, steps: usize) {
+    capture(hub, Event::SubagentStepsClosed, obj(json!({"agent": agent, "when": when, "steps": steps})));
+}
+
 /// `stop_forced`: the agent of a turn the user stopped ignored the cancel until the host stopped its process.
 /// `adapter`: as `turn_finished`'s, so Codync's own adapters read apart. What the turn was doing then: `tool`, the kind
 /// of a tool call still running (`execute`, `other`, ...); `streaming`, `text` or `thought` when it was writing one;

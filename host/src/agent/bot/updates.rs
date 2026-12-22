@@ -5,6 +5,7 @@ use super::own_tool::Spelling;
 use super::tool_entry::{
     HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
 };
+use super::turn::tool_open;
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
 use crate::analytics::{Citations, CitedVia};
@@ -182,6 +183,7 @@ impl Actor {
                 });
                 merge_tool_content(&mut data, call.content.as_deref());
                 merge_subagent(&mut data, call.parent, call.subagent);
+                self.mark_made_by(&mut data, call.made_by);
                 self.label_tool(&mut data, call.input.as_ref(), true);
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
@@ -239,7 +241,7 @@ impl Actor {
     /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
     fn tool_running(&self, id: &str) -> bool {
         let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
-        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+        entry.is_some_and(|e| tool_open(&e.data))
     }
 
     /// Writes what an update changed about a tool call on the call's entry.
@@ -248,6 +250,9 @@ impl Actor {
         self.last_chunk_unrecognized_limit = false;
         if let Some(conn) = self.conn.as_mut() {
             conn.sources.extend(call.sources);
+        }
+        if let Some(subagent) = &call.subagent {
+            self.hear_of_subagent(subagent);
         }
         let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
         let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
@@ -261,6 +266,7 @@ impl Actor {
         }
         merge_tool_content(&mut e.data, call.content.as_deref());
         merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.mark_made_by(&mut e.data, call.made_by);
         self.label_tool(&mut e.data, call.input.as_ref(), true);
         mark_bookkeeping(&self.cfg, &mut e.data);
         crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);

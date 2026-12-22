@@ -20,6 +20,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case computerFoundOnNetwork
     /// A computer refused this app's channel handshake (`reject unsupportedVersion`, close 4400): which side must update.
     case channelVersionRefused(needs: UpdateSide)
+    /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802): the app
+    /// stopped showing it as updating. Once per wait.
+    case cloudUpdateStalled
     case addToAccountAsked
     case addToAccountCompleted
     case addToAccountFailed(AddToAccountFailure)
@@ -459,6 +462,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .continuedWithoutAccount: "continued_without_account"
         case .computerFoundOnNetwork: "computer_found_on_network"
         case .channelVersionRefused: "channel_version_refused"
+        case .cloudUpdateStalled: "cloud_update_stalled"
         case .addToAccountAsked: "add_to_account_asked"
         case .addToAccountCompleted: "add_to_account_completed"
         case .addToAccountFailed: "add_to_account_failed"
@@ -593,6 +597,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             p["cause"] = cause.map { .string($0.rawValue) }
             return p
         case let .channelVersionRefused(needs): return ["needs": .string(needs.rawValue)]
+        case .cloudUpdateStalled: return [:]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]
         case let .accessRequestFailed(reason): return ["reason": .string(reason.rawValue)]

@@ -327,7 +327,12 @@ impl Actor {
     /// The level the running turn was really lowered to: none where the session would run in this mode without the
     /// messages the turn handles (no ceiling of theirs, or the bot's mode or the thread's own level is as careful).
     pub(super) fn lowered_to(&self) -> Option<Level> {
-        let hold = self.hub.ceilings.held(&self.cfg.id);
+        let mut hold = self.hub.ceilings.held(&self.cfg.id);
+        if self.cfg.is_thread() && !self.cfg.is_group_chat() && hold.is_from_message() {
+            // What an app held its words to in its own thread (`accessLimit`) is the message's, not the thread's own.
+            hold.carried = crate::access::stricter(hold.carried, hold.said);
+            hold.own = crate::chat::work::ceiling_of(&self.hub, &self.cfg).0;
+        }
         let modes = self.conn.as_ref()?.modes.get(self.turn_session.as_ref()?)?;
         let turbo = codync_agent::turbo::is_mode(&self.cfg.backend, self.cfg.mode.as_deref());
         lowered(modes, self.cfg.mode.as_deref(), turbo, hold)

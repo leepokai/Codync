@@ -9,7 +9,9 @@ struct MessageFold<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
+            // Laid out whole, then cut: a height cap alone makes each paragraph give way to one truncated line.
             content
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: expanded ? nil : Self.foldedHeight, alignment: .top)
                 .clipped()
                 .mask { fade }

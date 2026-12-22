@@ -44,6 +44,8 @@ pub struct Question {
     id: String,
     /// Its capsules, in the bot's chat and in the thread.
     rows: Vec<String>,
+    /// Its message in the conversation, once it is there: where its answer's capsule opens.
+    message: Option<String>,
 }
 
 impl Question {
@@ -53,6 +55,7 @@ impl Question {
             task: task.to_owned(),
             id: uuid::Uuid::new_v4().to_string(),
             rows: Vec::new(),
+            message: None,
         }
     }
 }
@@ -74,17 +77,19 @@ fn add_rows(hub: &Hub, owner: &BotConfig, thread: &str, task: &Task, conversatio
 }
 
 /// Writes `question` into `conversation` as `thread`'s words, kept at the level they carry: whoever reads them there
-/// later is held as far.
-fn say(hub: &Hub, conversation: &str, thread: &str, question: &str, carried: Access) {
+/// later is held as far. Answers its entry id.
+fn say(hub: &Hub, conversation: &str, thread: &str, question: &str, carried: Access) -> Option<String> {
     let mut data = json!({"text": question, "final": true, "author": thread});
     if carried.is_ceiling() {
         msg_level::stamp(&mut data, carried);
     }
     super::thread_reply::sign(hub, thread, &mut data);
     let turn = hub.store.max_turn(conversation) + 1;
-    if hub.add_entry(&Lane::main(conversation), EntryKind::Agent, turn, &data).is_none() {
+    let said = hub.add_entry(&Lane::main(conversation), EntryKind::Agent, turn, &data);
+    if said.is_none() {
         tracing::warn!(thread, "couldn't show a thread's question in its conversation");
     }
+    said.map(|e| e.id)
 }
 
 /// Shows on its `rows` where a question stands; one that is over stays so.
@@ -117,7 +122,7 @@ pub fn unheard(hub: &Arc<Hub>, question: &Question) {
     };
     let text = "Your chat's turn on your question was stopped, failed or ended without an answer, so no answer comes. \
                 Go on without it.";
-    let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, hold: Hold::FREE };
+    let words = Words { text, now: true, passed: Passed::Told, ended: Ended::Refuse, hold: Hold::FREE, answers: None };
     if let Err(error) = tell::tell_closing(hub, &bot, task, &words, close) {
         if analytics::category(&error) != REPLACED {
             tracing::warn!(task, error = format!("{error:#}"), "couldn't tell a thread its question wasn't heard");
@@ -222,7 +227,7 @@ fn put(hub: &Hub, thread: &str, args: &Value) -> Result<()> {
         show(hub, &asked.rows, RequestStatus::Failed);
         return Err(Refused::error("ended", "your task ended: nothing was asked".to_owned()));
     }
-    say(hub, &group, thread, question, hold.without_row());
+    asked.message = say(hub, &group, thread, question, hold.without_row());
     let prompt = prompts::question(&task, question);
     crate::chat::group::speak::question(hub, &group, &owner.id, prompt, task.hops, hold, asked);
     msg_level::record_cross_domain(hub, task.started_by.as_ref(), None, "ask_chat", Level::of(hold.carried), "sent");
@@ -277,7 +282,7 @@ const REPLACED: &str = "replaced";
 /// Ends the wait of `question`'s thread, when this is still the question it waits for.
 fn close_open(hub: &Hub, question: &Question) -> bool {
     let mut questions = hub.work.questions.locked();
-    let open = questions.get(&question.thread) == Some(question);
+    let open = questions.get(&question.thread).is_some_and(|open| open.id == question.id);
     if open {
         questions.remove(&question.thread);
     }
@@ -308,7 +313,8 @@ pub fn answered(hub: &Arc<Hub>, question: &Question, text: &str, held: Access) {
     };
     let answer = answer_of(text);
     let hold = Hold::message(held);
-    let words = Words { text: &answer, now: true, passed: Passed::Told, ended: Ended::Refuse, hold };
+    let answers = question.message.as_deref();
+    let words = Words { text: &answer, now: true, passed: Passed::Told, ended: Ended::Refuse, hold, answers };
     let told = tell::tell_closing(hub, &bot, &question.task, &words, close);
     show(hub, &question.rows, if told.is_ok() { RequestStatus::Completed } else { RequestStatus::Failed });
     if let Err(error) = told {

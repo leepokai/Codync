@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
+use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared, picks};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
@@ -169,12 +169,9 @@ impl App {
         self.lane(bot).into_iter().filter(|e| e.data["thread"]["id"] == thread && is_shared(e)).collect()
     }
 
-    /// What `thread`'s page picks with `tab`, oldest first: what it put in `bot`'s chat, and its requests to other bots.
+    /// What `thread`'s page picks with `tab`, oldest first: what it put in `bot`'s chat, and its conversations.
     pub fn pickable(&self, bot: &str, thread: &str) -> Vec<&Entry> {
-        let asked = self.thread_entries.of(thread).filter(|e| e.capsule());
-        let mut lines: Vec<&Entry> = self.shared(bot, thread).into_iter().chain(asked).collect();
-        lines.sort_by_key(|e| e.created_at);
-        lines
+        picks(&self.thread_items(bot, thread))
     }
 
     /// What `s`'s thread put in its bot's chat, and the choice cards of its own transcript (a plan thread's), that
@@ -512,15 +509,18 @@ impl App {
             }
             KeyCode::Enter if s.pick.is_some() => {
                 let Some(entry) = s.pick.clone() else { return Some(Overlay::Thread(s)) };
-                let asked = self.thread_entries.of(&s.thread).find(|e| e.id == entry).and_then(Entry::conversation);
-                if let Some(conversation) = asked {
-                    let conversation = conversation.to_owned();
-                    self.leave_thread(&s);
-                    self.overlays.clear();
-                    self.open_conversation(&conversation);
-                } else {
+                if !self.thread_entries.of(&s.thread).any(|e| e.id == entry) {
                     self.show_in_chat(&s, &entry);
+                    return None;
                 }
+                // A conversation that was deleted leads nowhere: the page stays.
+                let to = self.thread_exchange_at(&s.bot, &s.thread, &entry);
+                let Some(to) = to.filter(|to| self.bots.contains_key(&to.conversation)) else {
+                    return Some(Overlay::Thread(s));
+                };
+                self.leave_thread(&s);
+                self.overlays.clear();
+                self.open_exchange(&to);
                 return None;
             }
             KeyCode::Esc if s.pick.is_some() => s.pick = None,
@@ -1002,6 +1002,62 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert!(app.overlays.is_empty());
         assert_eq!(app.selected.as_deref(), Some("c"));
+
+        // The answer it got leads there too, to the question it answers.
+        let question = json!({"id": "q", "botId": "c", "seq": 1, "rev": 2, "kind": "agent", "turn": 1,
+            "data": {"text": "Is it safe?", "final": true}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": question})));
+        app.open_thread("a", &own);
+        let step = json!({"id": "step", "botId": "thread-1", "seq": 2, "rev": 3, "kind": "tool", "turn": 1,
+            "createdAt": 1, "data": {"title": "cargo test"}});
+        let link = json!({"id": "c", "name": "Reviewer", "incoming": true, "status": "completed"});
+        let answer = json!({"id": "answer", "botId": "thread-1", "seq": 3, "rev": 4, "kind": "user", "turn": 1,
+            "createdAt": 2, "data": {"text": "Reviewer replied: Yes.", "from": "host", "botReply": true,
+                "conversation": link, "conversationAnchor": "q"}});
+        for entry in [step, answer] {
+            app.on_msg(Msg::Event(json!({"type": "threadEntry", "thread": "thread-1", "entry": entry})));
+        }
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        assert_eq!(sheet(&app).pick.as_deref(), Some("answer"));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("q")));
+
+        // A conversation that was deleted leads nowhere: the page stays.
+        app.open_thread("a", &own);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "deleted": true}})));
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(sheet(&app).pick.as_deref(), Some("answer"));
+    }
+
+    #[tokio::test]
+    async fn a_question_and_its_answer_in_one_capsule_open_at_the_question() {
+        let mut app = test_app();
+        let work = json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]);
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A", "work": work}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Fix login", "kind": "group",
+            "members": ["a", "thread-1"], "conversation": {"level": "allow"}}})));
+        for (seq, (id, text)) in (1..).zip([("q", "Which branch?"), ("r", "dev.")]) {
+            let said = json!({"id": id, "botId": "c", "seq": seq, "kind": "agent", "turn": seq,
+                "data": {"text": text, "final": true}});
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": said})));
+        }
+        // The row of what it asks its own chat names no message there, the answer's names the question (`ask_chat`).
+        let asked = json!({"text": "Asked A",
+            "conversation": {"id": "c", "name": "A", "lead": "asked", "incoming": false, "status": "completed"}});
+        let answer = json!({"text": "dev.", "from": "host", "relay": true, "conversationAnchor": "q",
+            "conversation": {"id": "c", "name": "A", "incoming": true, "status": "completed"}});
+        for (seq, (id, kind, data)) in (1..).zip([("asked", "notice", asked), ("answer", "user", answer)]) {
+            let entry = json!({"id": id, "botId": "thread-1", "seq": seq, "rev": seq, "kind": kind, "turn": 1,
+                "createdAt": seq, "data": data});
+            app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": seq, "thread": "thread-1", "entry": entry})));
+        }
+        let own = app.bots["a"].work[0].clone();
+        app.open_thread("a", &own);
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        assert_eq!(sheet(&app).pick.as_deref(), Some("asked"), "one capsule, picked by its first message");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("q")));
     }
 
     #[tokio::test]

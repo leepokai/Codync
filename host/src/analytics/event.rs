@@ -361,6 +361,9 @@ pub enum Event {
     ConversationSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
+    /// A thread shows an answer's words, not their conversation's capsule: the conversation is gone (`from`: `chat`,
+    /// `here`, `elsewhere`) (`work::tell`).
+    AnswerUnlinked,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
     /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
@@ -976,6 +979,7 @@ impl Event {
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
+            Self::AnswerUnlinked => "answer_unlinked",
             Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",

@@ -985,6 +985,7 @@ mod turbo_tests {
     use codync_agent::modes::BYPASS as TURBO;
     use codync_network::Access;
     use serde_json::{Value, json};
+    use std::sync::{Arc, OnceLock};
     use std::time::Duration;
 
     const PROCESS_EXIT: Duration = Duration::from_secs(20);
@@ -1213,6 +1214,43 @@ mod turbo_tests {
         assert!(prompt["params"].to_string().contains("HELD WORDS"), "read again: {prompt}");
         assert_restricted(&log, "a rebuilt room prompt");
         assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
+    }
+
+    /// What a conversation finds of its side's row at the moment it hears how the turn ended.
+    struct Hears {
+        hub: Arc<crate::hub::Hub>,
+        row: OnceLock<bool>,
+    }
+
+    impl std::task::Wake for Hears {
+        fn wake(self: Arc<Self>) {
+            self.row.get_or_init(|| crate::agent::shim::left_running(&self.hub.store, "shut-down"));
+        }
+    }
+
+    /// A conversation that finds a stopped side's row waits for the next host to go on with the turn (`group::speak`):
+    /// one whose agent stops with this host has none by the time the conversation hears that it failed.
+    #[tokio::test]
+    async fn a_conversation_hears_a_turn_failed_once_its_row_is_gone() {
+        use crate::agent::shim;
+        crate::agent::init_runtime();
+        let dir = fixture_dir("shut-down");
+        let cfg = turbo_cfg("shut-down", &dir, None, false);
+        let hub = hub();
+        let mut fixture = turbo_test_actor(hub.clone(), cfg, &dir, Access::Allow, Some(false)).await;
+        let row: shim::Kept =
+            serde_json::from_str(include_str!("../../../tests/fixtures/durable/actor/v6.json")).expect("a kept agent");
+        shim::save(&hub.store, "shut-down", &row).expect("the row as its turn ran");
+        fixture.actor.row = Some(String::new());
+        let (reply, mut ended) = tokio::sync::oneshot::channel();
+        fixture.actor.active_group = Some(GroupTurn { reply, ..group_turn(&fixture, Access::Allow) });
+        let conversation = Arc::new(Hears { hub, row: OnceLock::new() });
+        let waker = std::task::Waker::from(conversation.clone());
+        let waits = std::pin::Pin::new(&mut ended).poll(&mut std::task::Context::from_waker(&waker));
+        assert!(waits.is_pending(), "its turn runs");
+        fixture.actor.shut_down().await;
+        assert!(ended.await.expect("it hears how the turn ended").is_err(), "the turn failed");
+        assert_eq!(conversation.row.get(), Some(&false), "its row was gone as it heard");
     }
 
     async fn assert_thread_boundary(level: Level) {

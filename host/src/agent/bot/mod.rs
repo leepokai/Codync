@@ -908,8 +908,18 @@ impl Actor {
                 },
             }
         }
+        self.shut_down().await;
+    }
+
+    /// The actor's end: its agent stays in its shim for the next host, or stops here with what waits on it.
+    async fn shut_down(&mut self) {
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
+        if !kept {
+            // Before its conversation hears that the turn failed: a row there says that the next host goes on with it
+            // (`group::speak`).
+            self.forget_row();
+        }
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
         self.complete_group(Err(anyhow!("bot shut down")));
@@ -925,9 +935,6 @@ impl Actor {
         }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
-        }
-        if !kept {
-            self.forget_row();
         }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {

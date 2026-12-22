@@ -238,6 +238,21 @@ fn pause_unreadable(routines: &mut [Routine], now: i64) -> Vec<(Routine, &'stati
     paused
 }
 
+/// Tells each paused routine's bot chat why it stopped (`restore`), and counts it (`routine_schedule_unreadable`).
+pub fn report_paused(hub: &Hub, paused: Vec<(Routine, &'static str)>) {
+    for (routine, category) in paused {
+        let text = format!("Paused routine: {} · {UNREADABLE_SCHEDULE}", routine.name);
+        let notice = json!({"text": text, "routineId": routine.id, "style": crate::agent::bot::NoticeStyle::Error});
+        hub.add_entry(&Lane::main(&routine.bot_id), EntryKind::Notice, 0, &notice);
+        let p = json!({"error": category});
+        crate::analytics::capture(
+            hub,
+            crate::analytics::Event::RoutineScheduleUnreadable,
+            p.as_object().cloned().unwrap_or_default(),
+        );
+    }
+}
+
 /// A run the last host worked as a turn in its bot's chat (before every run was a task in the box), cut off by the
 /// restart: it is settled as a run the box lost (`chat::work::sources::settle_runs`: interrupted, then tried again or
 /// offered a retry as its routine's rules say), and the chat neither resumes that turn nor keeps the run's session.
@@ -251,8 +266,9 @@ fn from_the_chat(store: &Store, run: &mut Run) {
 }
 
 impl Routines {
-    pub fn restore(&self, hub: &Hub) -> Result<()> {
-        let store = &hub.store;
+    /// Loads the stored routines at host start; returns the ones paused because their cron no longer reads, for
+    /// `report_paused` once the hub can post to their chats.
+    pub fn restore(&self, store: &Store) -> Result<Vec<(Routine, &'static str)>> {
         let mut state = stored(store)?;
         let paused = pause_unreadable(&mut state.routines, now_ms());
         for run in &mut state.runs {
@@ -266,18 +282,7 @@ impl Routines {
         store.kv_set(STATE_KEY, &serde_json::to_string(&state)?)?;
         *self.state.locked() = state;
         self.hooks_rev.send_modify(|v| *v += 1);
-        for (routine, category) in paused {
-            let text = format!("Paused routine: {} · {UNREADABLE_SCHEDULE}", routine.name);
-            let notice = json!({"text": text, "routineId": routine.id, "style": crate::agent::bot::NoticeStyle::Error});
-            hub.add_entry(&Lane::main(&routine.bot_id), EntryKind::Notice, 0, &notice);
-            let p = json!({"error": category});
-            crate::analytics::capture(
-                hub,
-                crate::analytics::Event::RoutineScheduleUnreadable,
-                p.as_object().cloned().unwrap_or_default(),
-            );
-        }
-        Ok(())
+        Ok(paused)
     }
 
     /// The webhook routines the relay registers with the cloud.

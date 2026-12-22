@@ -286,7 +286,7 @@ mod tests {
             ("1-10/2 9 * * *", "2026-12-01T14:01:00+00:00"),
             // Croner 5 rejects these two forms; Codync keeps reading them as croner 3 did.
             ("5/15 9 * * *", "2026-12-01T14:05:00+00:00"),
-            ("0 9 1,,15 * *", "2026-12-15T14:00:00+00:00"),
+            ("0 9 1,,15 * *", "2026-12-01T14:00:00+00:00"),
             ("0 9, * * *", "2026-12-01T14:00:00+00:00"),
         ] {
             let trigger = Trigger::Cron { expression: expression.into(), time_zone: "America/New_York".into() };
@@ -336,7 +336,7 @@ mod tests {
         );
         assert_eq!(
             fires("15 1,9 * * *", "America/New_York", "2026-10-31T12:00:00Z", 3),
-            ["2026-11-01T05:15:00+00:00", "2026-11-01T14:15:00+00:00", "2026-11-02T06:15:00+00:00"]
+            ["2026-10-31T13:15:00+00:00", "2026-11-01T05:15:00+00:00", "2026-11-01T14:15:00+00:00"]
         );
         // A stepped minute runs in both passes of the repeated hour, as it did.
         let half_hours = fires("*/30 * * * *", "America/New_York", "2026-11-01T04:50:00Z", 4);

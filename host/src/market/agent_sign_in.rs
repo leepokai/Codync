@@ -148,14 +148,15 @@ fn cancel_others(
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
 /// can't tell).
 #[cfg(not(test))]
-async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>, fetch: Fetch) -> Result<Option<bool>> {
-    Ok(match login_profile {
-        Some(id) => Some(login_profiles::check(&hub.store, id).await?.account.signed_in),
-        None => crate::agent::auth::check_signed_in(&hub.store, backend, fetch).await?,
-    })
+async fn check(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, fetch: Fetch) -> Result<Option<bool>> {
+    let Some(id) = login_profile else {
+        crate::agent::auth::open_vault(hub, backend, None).await?;
+        return crate::agent::auth::check_signed_in(&hub.store, backend, fetch).await;
+    };
+    Ok(Some(login_profiles::check(&hub.store, id).await?.account.signed_in))
 }
 #[cfg(test)]
-async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>, _: Fetch) -> Result<Option<bool>> {
+async fn check(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>, _: Fetch) -> Result<Option<bool>> {
     tests::check(hub, backend, login_profile).await
 }
 
@@ -312,7 +313,7 @@ pub fn agent_signed_in(hub: &Hub, backend: &str) -> Result<()> {
 
 /// The card `bot` got for agent `backend` is answered: whether the login it waits on is signed in now, which
 /// completes that login's cards.
-pub async fn confirm(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<bool> {
+pub async fn confirm(hub: &Arc<Hub>, backend: &str, login_profile: Option<&str>) -> Result<bool> {
     if check(hub, backend, login_profile, Fetch::Allowed).await? != Some(true) {
         return Ok(false);
     }

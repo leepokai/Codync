@@ -427,7 +427,7 @@ async fn a_bot_kept_off_the_network_and_a_deny_rule_keep_letters_out() {
     assert!(offered.contains(&&json!("reviewer")), "{offered:?}");
     assert!(!offered.contains(&&json!("secret")), "kept off the network: {offered:?}");
 
-    // The desk takes nothing from the laptop's bots; the lead's message_bot says why.
+    // The desk takes nothing from the laptop's bots; the lead's send_message says why.
     let rules = json!([{"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "deny"}]);
     let view = desk.call("setNetworkRules", json!({"rules": rules})).await;
     assert_eq!(view["networks"][0]["rules"][0]["access"], "deny");
@@ -447,6 +447,51 @@ async fn a_bot_kept_off_the_network_and_a_deny_rule_keep_letters_out() {
     desk.call("send", json!({"botId": secret, "text": "TRY lead@laptop status?"})).await;
     let answered = desk.wait_for(&secret, exchange("completed")).await;
     assert_eq!(desk.answer(&answered).await, "reply: status?");
+}
+
+/// A rule names an agent here by its address: it holds for that agent once it goes by another, a bot the user renames and
+/// a coding agent's session that names itself.
+#[tokio::test]
+async fn a_rule_holds_for_an_agent_here_under_its_next_address() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    let codex = |name: &str, arguments: Value| {
+        let agent = json!({"kind": "codex", "session": "t1", "process": "1-e2e", "cwd": "/work/api"});
+        json!({"agent": agent, "name": name, "arguments": arguments})
+    };
+    let address = desk.call("agentCall", codex("whoami", json!({}))).await["address"].as_str().unwrap().to_owned();
+    let rules = json!([
+        {"fromComputer": "laptop", "fromAgent": "*", "toAgent": "reviewer", "access": "deny"},
+        {"fromComputer": "laptop", "fromAgent": "*", "toAgent": address, "access": "allow"},
+        {"fromComputer": "*", "fromAgent": "*", "toAgent": "*", "access": "allow"},
+    ]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    desk.call("updateBot", json!({"id": reviewer, "name": "Coder"})).await;
+    let named = desk.call("agentCall", codex("set_name", json!({"name": "api-helper"}))).await;
+    assert_eq!(named["address"], "api-helper");
+    let view = desk.call("networkView", json!({})).await;
+    let to: Vec<&str> =
+        view["networks"][0]["rules"].as_array().unwrap().iter().filter_map(|r| r["toAgent"].as_str()).collect();
+    assert_eq!(to, ["coder", "api-helper", "*"], "the apps show where each is reached now");
+    let offered = async || {
+        let peers = laptop.call("networkPeers", json!({})).await;
+        let agents = computer(&peers, "desk")["agents"].as_array().unwrap().clone();
+        ["coder", "api-helper"].iter().all(|name| agents.iter().any(|a| a["id"] == *name))
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !offered().await {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the desk never offered both under their new addresses");
+
+    laptop.call("send", json!({"botId": lead, "text": "TRY coder@desk review this"})).await;
+    let refused = laptop.wait_for(&lead, is_final).await;
+    let text = refused["data"]["text"].as_str().unwrap();
+    assert!(text.contains("coder doesn't take messages from lead@laptop"), "{text}");
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE api-helper@desk hello session"})).await;
+    let inbox = desk.call("agentCall", codex("check_inbox", json!({"waitSecs": 20}))).await;
+    assert!(inbox["letters"].as_str().unwrap().contains("hello session"), "{inbox}");
 }
 
 /// The session modes a bot's agent lists from its next session on, the first the one it opens in.
@@ -974,8 +1019,8 @@ async fn a_session_a_rule_opens_takes_letters_from_another_computer_in_its_mailb
     let letters = inbox["letters"].as_str().unwrap();
     assert!(letters.contains("from=\"lead@laptop\"") && letters.contains("hello session"), "{inbox}");
     let id = letters.split(" id=\"").nth(1).and_then(|rest| rest.split('"').next()).unwrap().to_owned();
-    let mut answer = call(Some("t1"), "message_bot");
-    answer["arguments"] = json!({"botId": "lead@laptop", "message": "hi back", "replyTo": id});
+    let mut answer = call(Some("t1"), "send_message");
+    answer["arguments"] = json!({"to": "bot:lead@laptop", "text": "hi back", "replyTo": id});
     assert_eq!(desk.call("agentCall", answer).await["status"], "delivered");
     let answered = |e: &Value| is_final(e) && e.to_string().contains("hi back");
     laptop.wait_for(&lead, answered).await;
@@ -1056,8 +1101,8 @@ async fn an_agents_hook_tells_its_session_of_new_mail_in_the_shape_its_agent_rea
         host.call("agentCall", tool(kind, session, "whoami", json!({}))).await["address"].as_str().unwrap().to_owned()
     };
     let mail = async |to: &str| {
-        let letter = json!({"botId": to, "message": "did the API change?"});
-        host.call("agentCall", tool("claude-code", "s1", "message_bot", letter)).await;
+        let letter = json!({"to": format!("bot:{to}"), "text": "did the API change?"});
+        host.call("agentCall", tool("claude-code", "s1", "send_message", letter)).await;
     };
     assert_eq!(run("codex", &event("PostToolUse", "t1"), &[]).await, "", "a session its MCP server never registered");
     let (codex, copilot) = (address("codex", "t1").await, address("copilot", "c1").await);

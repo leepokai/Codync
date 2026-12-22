@@ -42,6 +42,8 @@ A step that runs more than 20 times in one run (a loop that never ends) fails wi
 
 A trigger can be manual, a schedule, or a webhook. The schedule uses the same time and time zone fields as a routine. A webhook has a URL and a secret. The secret is hidden until you reveal it. Rotating it asks you to confirm, and the previous secret stops working.
 
+A schedule or a webhook runs the steps its trigger leads to. A workflow made in a chat or from a script has a line from the trigger to its first step; on the canvas, you draw it. If a scheduled run ends without doing anything, that line is missing.
+
 Someone calling the webhook while a run is already going gets a busy response and can try again later. A paused workflow refuses the call.
 
 ## Versions

@@ -103,6 +103,8 @@ The canvas and the script are two faces of one workflow. A person draws on the d
 
 The static subset is the shape the canvas can already draw (`script_draw.rs`): prompts, `agent`, `approval` and `output` one after another, and conditions with any number of steps on each side, further conditions included. `parallel`, `pipeline`, loops, `phase`, `log`, arrow functions and `.map` make a dynamic script. The canvas does not split that body into draggable nodes.
 
+Every trigger has a text line to each step that reads `args.input`. When the first step doesn't read it, every trigger has an order line to that step, so a schedule or a webhook starts it too. Only reading a script draws that line: a step left unconnected on the canvas runs with the whole workflow, not from a trigger.
+
 A condition is an `if` that asks `a.includes("x")`, `a === "x"`, `match(a, "x")` or `a.trim() === ""`. Its lines on the canvas:
 
 - The first step on a side takes that side's one line. It is a text line when the step reads exactly what the condition tested, else an order line beside the step's own text lines.
@@ -206,13 +208,15 @@ The outline is a reading order over the steps. Numbered rows show parent and chi
 
 `run::start` builds an idempotency key: `manual:<request>`, `schedule:<node>:<when>`, or `webhook:<node>:<delivery>`. A repeat of that key returns the existing run. Under the workflow gate it then checks: the workflow exists, a trigger is present when one is required (`Add a trigger first`), a paused workflow refuses a schedule or webhook (`This workflow is paused`), and no run is open (`A run is already in progress`). A manual run of a graph that has steps and no trigger starts from the steps with no incoming line. A blank canvas, a script, or a schedule or webhook without a trigger needs a trigger.
 
+A canvas run started from a trigger, as every schedule and webhook is, covers the steps its lines lead to and the ones those need. When they lead to none, it ends at once and sends `workflow_run_empty`.
+
 A script insert freezes `script_text` and `exec = script`, then the gate drops and `script_run::replay` runs. A graph insert freezes `graph_json` and walks.
 
 ### Walking
 
 `walk.rs` advances every step that is ready. An agent step becomes a `Cmd::WorkflowStep` and the walk stops on that branch until the actor settles. A prompt copies its text forward. A condition picks Yes or No. An approval waits. An output notifies or posts into a chat, then the walk continues. Annotations are skipped. More than 20 passes fails the step and the run.
 
-A step with text lines into it starts when at least one is open, and reads the texts of the open ones, numbered when there are several. A line is open when the step before it finished and, from a condition, on the side it took. An order line (its id ends in `:order`) carries no text: the step is skipped unless that line is open too.
+A step with text lines into it starts when at least one is open, and reads the texts of the open ones, numbered when there are several. A line is open when the step before it finished and, from a condition, on the side it took. An order line (its id ends in `:order`) carries no text: the step is skipped unless that line is open too. A run waits for no line of a trigger it didn't start from, and an order line from its own trigger starts a step even when only another trigger brings that step a text.
 
 ### Stopping, retry, approval
 
@@ -278,7 +282,7 @@ Methods, all `POST /api/<method>`:
 
 Live events are `{"type":"workflow","change":"graph"|"enabled"|"run"|"step"|"deleted","workflowId","runId"}`. They are not in the catch-up list and they have no `rev`. Clients that do not know the type ignore it. Applying one refreshes the workflow. It does not bump the rev cursor.
 
-Analytics, when on, count feature use from `api::dispatch`. They do not include titles, scripts or step text. A script the host refuses, and a save that takes the steps off the canvas, send `workflow_script_save_failed` with the kind of problem only ([analytics events](../reference/analytics-events.md)).
+Analytics, when on, count feature use from `api::dispatch`. They do not include titles, scripts or step text. A script the host refuses, and a save that takes the steps off the canvas, send `workflow_script_save_failed` with the kind of problem only, and a canvas run that starts no step sends `workflow_run_empty` with what started it ([analytics events](../reference/analytics-events.md)).
 
 ## Desktop canvas
 

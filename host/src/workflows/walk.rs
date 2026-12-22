@@ -54,9 +54,9 @@ pub fn next_actions(
                 newer(source, had) && (edge.branch.is_none() || source.is_some_and(|s| s.branch == edge.branch))
             })
     };
+    let trigger = |id: &str| graph.nodes.iter().any(|n| n.id == id && n.kind == NodeKind::Trigger);
     // A trigger the run did not start from never moves, so it is nothing to wait for.
-    let unselected_trigger =
-        |id: &str| !scope.contains(id) && graph.nodes.iter().any(|n| n.id == id && n.kind == NodeKind::Trigger);
+    let unselected_trigger = |id: &str| !scope.contains(id) && trigger(id);
     let order = topo(graph, &nodes, loops);
     let mut actions = Vec::new();
     for id in &order {
@@ -84,10 +84,12 @@ pub fn next_actions(
             actions.push(Action::Skip { node_id: (*id).to_owned() });
             continue;
         }
+        // The run's own trigger starts it without a text: what only another trigger brings isn't missing.
+        let started = ins.iter().any(|edge| edge.is_order() && scope.contains(&edge.from) && trigger(&edge.from));
         let mut parts = Vec::new();
         let mut text_edges = 0;
         for edge in &ins {
-            if edge.is_order() {
+            if edge.is_order() || (started && unselected_trigger(&edge.from)) {
                 continue;
             }
             text_edges += 1;
@@ -406,14 +408,13 @@ pub(super) mod tests {
 
     #[test]
     fn an_unselected_trigger_does_not_hold_up_a_shared_step() {
-        let graph = Graph {
-            nodes: vec![node("t1", NodeKind::Trigger), node("t2", NodeKind::Trigger), node("a", NodeKind::Agent)],
-            edges: vec![edge("t1>a:text", "t1", "a", None), edge("t2>a:text", "t2", "a", None)],
-            strokes: vec![],
-        };
-        let scope = HashSet::from(["t1".into(), "a".into()]);
-        let next = next_actions(&graph, &[done("t1", None, 1)], &scope, &HashSet::new());
-        assert!(next.iter().any(|a| matches!(a, Action::Start { node_id, .. } if node_id == "a")));
+        for written in ["t1>a t2>a", "t1>a:order t2>a:order", "t1>a:order t2>a"] {
+            let nodes = vec![node("t1", NodeKind::Trigger), node("t2", NodeKind::Trigger), node("a", NodeKind::Agent)];
+            let graph = Graph { nodes, edges: lines(written), strokes: vec![] };
+            let scope = HashSet::from(["t1".into(), "a".into()]);
+            let next = next_actions(&graph, &[done("t1", None, 1)], &scope, &HashSet::new());
+            assert!(next.iter().any(|a| matches!(a, Action::Start { node_id, .. } if node_id == "a")), "{written}");
+        }
     }
 
     #[test]

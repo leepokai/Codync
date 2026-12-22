@@ -30,6 +30,8 @@ pub struct Step {
 enum Input {
     /// `args.input`, the text that started the run.
     Args,
+    /// The run started. Its text isn't read.
+    Start,
     /// The text of that step.
     Text(usize),
     /// That step finished. Its text isn't read.
@@ -355,6 +357,8 @@ impl Draw<'_> {
         let handed = block.handed.iter().find(|handed| handed.reads == reads);
         let mut inputs = handed.map_or_else(|| reads.concat(), |handed| handed.lines.clone());
         match block.after {
+            // A schedule or a webhook starts only what its trigger leads to.
+            After::Start if !inputs.contains(&Input::Args) => inputs.push(Input::Start),
             After::Step(last) if !inputs.contains(&Input::Text(last)) => inputs.push(Input::Wait(last)),
             After::Side { condition, branch } if handed.is_none() => {
                 inputs.push(Input::Side { condition, branch, text: false });
@@ -384,7 +388,7 @@ impl Draw<'_> {
     /// either a line it has to wait for comes from there, or every line does.
     fn stays_on(&self, side: usize, inputs: &[Input]) -> bool {
         let inside = |input: &Input| match *input {
-            Input::Args => false,
+            Input::Args | Input::Start => false,
             // A prompt has its text whichever side is taken.
             Input::Text(at) | Input::Wait(at) => at > side && self.steps[at].kind != NodeKind::Prompt,
             Input::Side { condition, .. } => condition >= side,
@@ -445,6 +449,7 @@ pub fn assemble(previous: &Graph, steps: &[Step]) -> Graph {
         for input in &step.inputs {
             match *input {
                 Input::Args => edges.extend(triggers.iter().map(|trigger| edge(trigger, &id, None))),
+                Input::Start => edges.extend(triggers.iter().map(|trigger| order_edge(trigger, &id))),
                 Input::Text(at) => edges.push(edge(&ids[at], &id, None)),
                 Input::Wait(at) => edges.push(order_edge(&ids[at], &id)),
                 Input::Side { condition, branch, text } => edges.push(side_edge(&ids[condition], &id, branch, text)),

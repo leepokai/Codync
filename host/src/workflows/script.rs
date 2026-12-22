@@ -752,7 +752,7 @@ pub(super) mod tests {
     }
 
     /// Canvases a script can draw, as `canvas` reads them.
-    pub const DRAWN: [&str; 12] = [
+    pub const DRAWN: [&str; 13] = [
         "t>a a>c c.yes>b b>o c.no>q",
         "t>c c.yes>o c.no>q",
         "t>a u>a a>c c.yes>b c.no>n",
@@ -768,6 +768,8 @@ pub(super) mod tests {
         "t>a a>c c.yes>b b>p c.no>p p>x",
         // `b` also reads `s`, and only on the Yes side.
         "t>s s>a:order t>a a>c c.yes>b:order a>b s>b c.no>o",
+        // Either trigger starts `a`, which reads neither.
+        "t>a:order u>a:order a>c c.yes>b c.no>o",
     ];
 
     /// Canvases no script draws, because a line from outside a side starts a step whichever side is taken.

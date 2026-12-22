@@ -429,7 +429,7 @@ mod tests {
         let _actor = hub.attach_bot_for_test("dev");
         let refused = call(&hub.workflows, &hub, "dev", "save_workflow", &args).await.expect_err("refused").to_string();
         assert_eq!(refused, "Pick when this workflow runs");
-        assert!(crate::actions::pending_of(&hub, "dev").is_empty());
+        assert_eq!(crate::actions::pending_of(&hub, "dev").len(), 0);
         let sent = crate::analytics::tests::drained(&hub);
         let failed: Vec<_> = sent.iter().filter(|event| event["event"] == "workflow_script_save_failed").collect();
         assert_eq!(failed.iter().map(|event| &event["properties"]["problem"]).collect::<Vec<_>>(), ["schedule"]);

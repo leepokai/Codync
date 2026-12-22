@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Publish an iOS Dev build for over-the-air install from anywhere on the tailnet, and print its install link.
-# Packs the signed .app (development profile: only the registered iPhones can install it) into an IPA with its
-# itms-services manifest in ~/.codync-ota, served by a localhost-only static server (launchd agent) behind Tailscale
-# Serve on https port 8443: tailnet only, never Funnel. The Mac App Store/standalone Tailscale is sandboxed and can't
-# serve a folder itself, hence the local server.
+# Publish an iOS Dev build for over-the-air install from anywhere on the tailnet, and print the address of its install
+# page. Packs the signed .app (development profile: only the registered iPhones can install it) into an IPA with its
+# itms-services manifest and a page with the install button in ~/.codync-ota, served by a localhost-only static server
+# (launchd agent) behind Tailscale Serve on https port 8443: tailnet only, never Funnel. The Mac App Store/standalone
+# Tailscale is sandboxed and can't serve a folder itself, hence the local server.
 # Usage: tools/ios-ota.sh <path/to/App.app>
 set -euo pipefail
 
@@ -26,12 +26,13 @@ else
 fi
 
 host=$("$tailscale_cli" status --json | jq -er '.Self.DNSName | rtrimstr(".")')
+url="https://$host:$https_port"
 info() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
 bundle_id=$(info CFBundleIdentifier)
 version=$(info CFBundleShortVersionString)
 title=$(info CFBundleName)
 
-# IPA = the .app inside Payload/, signature untouched. Both files are staged inside the served folder, then moved into
+# IPA = the .app inside Payload/, signature untouched. The files are staged inside the served folder, then moved into
 # place, so the server never hands out a half-written one.
 mkdir -p "$dir"
 stage=$(mktemp -d "$dir/.stage.XXXXXX")
@@ -45,7 +46,7 @@ cat >"$stage/manifest.plist" <<EOF
 <plist version="1.0"><dict><key>items</key><array><dict>
   <key>assets</key><array><dict>
     <key>kind</key><string>software-package</string>
-    <key>url</key><string>https://$host:$https_port/app.ipa</string>
+    <key>url</key><string>$url/app.ipa</string>
   </dict></array>
   <key>metadata</key><dict>
     <key>bundle-identifier</key><string>$bundle_id</string>
@@ -55,7 +56,23 @@ cat >"$stage/manifest.plist" <<EOF
   </dict>
 </dict></array></dict></plist>
 EOF
-mv "$stage/app.ipa" "$stage/manifest.plist" "$dir/"
+# The address to give is this page's: Codync's chat, like most apps, opens web links only, never an itms-services one.
+cat >"$stage/index.html" <<EOF
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>$title</title>
+<style>
+:root{color-scheme:light dark}
+body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
+a{display:inline-block;padding:14px 28px;border-radius:999px;background:CanvasText;color:Canvas;text-decoration:none;font-weight:600}
+p{margin:0;opacity:.7;font-size:15px}
+</style></head>
+<body>
+<a href="itms-services://?action=download-manifest&amp;url=$url/manifest.plist">安裝 $title</a>
+<p>按下後選「安裝」，再回到主畫面等它裝完。</p>
+</body></html>
+EOF
+mv "$stage/app.ipa" "$stage/manifest.plist" "$stage/index.html" "$dir/"
 
 # The server: bound to 127.0.0.1, serving only this folder; kept alive by launchd across logins, and restarted when its
 # plist (port or folder) changed.
@@ -80,4 +97,4 @@ if ! cmp -s "$stage/agent.plist" "$plist" || ! launchctl print "gui/$(id -u)/$la
 fi
 "$tailscale_cli" serve --bg --https="$https_port" "http://127.0.0.1:$local_port" >/dev/null
 
-echo "itms-services://?action=download-manifest&url=https://$host:$https_port/manifest.plist"
+echo "$url/"

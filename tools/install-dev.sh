@@ -4,7 +4,7 @@
 # The iPhone is best-effort: tried once, and a phone that is away, locked (CoreDevice 4016) or unreachable is reported
 # as skipped, never retried or waited for, and never makes the run fail. Only this Mac and the Mac mini can fail it.
 # Every iPhone build is also published for over-the-air install over the tailnet (tools/ios-ota.sh); a phone that
-# wasn't installed gets the link in the report, to tap from anywhere.
+# wasn't installed gets the address of its install page in the report, to open from anywhere.
 # Run on the Mac mini itself, this Mac is the Mac mini: it is installed once, without ssh.
 # Usage: tools/install-dev.sh   (IPHONE_UDID=<udid> picks the phone when more than one is connected)
 set -euo pipefail

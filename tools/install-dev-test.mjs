@@ -2,7 +2,7 @@
 // The packaging stand-in fails once it is reached, so no run ever gets to the steps that install on this computer.
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -26,7 +26,7 @@ mkdir -p build/dd/Build/Products/DevRelease/CodyncDevScreen.app
 event "$name build ends"
 `
 
-/** Runs install-dev.sh with no phone connected: the order things happened in and its report. */
+/** Runs install-dev.sh with no phone connected: the order things happened in, its report and the install page it published. */
 function installDev({ screen = '' } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'codync-install-dev-'))
   try {
@@ -52,18 +52,30 @@ function installDev({ screen = '' } = {}) {
       NODE_OPTIONS: `--import=${pathToFileURL(join(dir, 'mac.mjs'))}`, npm_config_update_notifier: 'false',
     }
     const run = spawnSync('bash', [join(dir, 'tools/install-dev.sh')], { env, encoding: 'utf8', timeout: 120_000 })
-    return { events: readFileSync(env.EVENTS, 'utf8').trim().split('\n'), output: run.stdout + run.stderr }
+    const page = join(dir, '.codync-ota/index.html')
+    return {
+      events: readFileSync(env.EVENTS, 'utf8').trim().split('\n'),
+      output: run.stdout + run.stderr,
+      page: existsSync(page) ? readFileSync(page, 'utf8') : 'no page',
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 }
 
+const installed = installDev()
+
 test('Codync Screen builds before the iPhone app, which builds beside the packaging', () => {
-  assert.deepEqual(installDev().events, ['Screen build starts', 'Screen build ends', 'project rewritten', 'iPhone build starts', 'packaged', 'iPhone build ends'])
+  assert.deepEqual(installed.events, ['Screen build starts', 'Screen build ends', 'project rewritten', 'iPhone build starts', 'packaged', 'iPhone build ends'])
 })
 
 test('a Codync Screen that fails to build stops the desktop app, not the iPhone', () => {
   const { events, output } = installDev({ screen: 'broken' })
   assert.deepEqual(events, ['Screen build starts', 'Screen build fails', 'project rewritten', 'iPhone build starts', 'iPhone build ends'])
   assert.match(output, /^failed: this Mac: build failed/m)
+})
+
+test('the iPhone line gives a web address, whose page has the button that installs', () => {
+  assert.match(installed.output, new RegExp(`^iPhone: +not connected; install over the tailnet: https://${HOST}:8443/ `, 'm'))
+  assert.match(installed.page, new RegExp(`<a href="itms-services://\\?action=download-manifest&amp;url=https://${HOST}:8443/manifest.plist">`))
 })

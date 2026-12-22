@@ -1,4 +1,4 @@
-// The desktop app's pictures: the renderer on made-up data in Chromium (apps/desktop/e2e/screenshots). About 40 s a side.
+// The desktop app's pictures: the renderer on made-up data in Chromium (apps/desktop/e2e/screenshots). Half a minute a side.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,7 +12,15 @@ export function take(root, out, head) {
   const app = join(root, 'apps/desktop')
   const suite = join(app, 'e2e/screenshots/playwright.config.ts')
   if (!existsSync(suite)) return
-  const run = (command, args, env) => execFileSync(command, args, { cwd: app, stdio: 'inherit', env: { ...process.env, ...env } })
+  const run = (command, args, env) => {
+    try {
+      execFileSync(command, args, { cwd: app, encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...env } })
+    } catch (error) {
+      // Playwright says so of each picture, and writing them is the point.
+      console.error([error.stdout, error.stderr].join('\n').replace(/^.*A snapshot doesn't exist at .*\n/gm, ''))
+      throw new Error(`${command} ${args.join(' ')} failed in ${app}`)
+    }
+  }
   const modules = join(app, 'node_modules')
   const lent = join(head, 'apps/desktop')
   const lock = (dir) => readFileSync(join(dir, 'package-lock.json'), 'utf8')

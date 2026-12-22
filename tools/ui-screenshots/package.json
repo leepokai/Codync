@@ -4,7 +4,6 @@
   "type": "module",
   "description": "Compares the apps' main screens before and after a change (docs/guides/ui-screenshots.md)",
   "dependencies": {
-    "pixelmatch": "8.0.0",
     "pngjs": "7.0.0"
   }
 }

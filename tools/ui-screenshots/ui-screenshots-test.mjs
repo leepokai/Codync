@@ -1,0 +1,243 @@
+#!/usr/bin/env node
+// Tests the picture comparison (docs/guides/ui-screenshots.md): what counts as a change, when pictures are taken at all,
+// and what is said on the pull request. Pictures are a few made-up pixels and `gh` is a stand-in, so nothing leaves here.
+//
+//   node tools/ui-screenshots/ui-screenshots-test.mjs
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { compare } from './compare.mjs'
+import { pair } from './pair.mjs'
+import { PNG } from './png.mjs'
+import { headline, markdown, marker } from './report.mjs'
+
+// A git hook runs this with GIT_DIR and friends pointing at the real repository: cleared, or the scratch one isn't used.
+for (const name of Object.keys(process.env)) if (name.startsWith('GIT_')) delete process.env[name]
+const scratch = mkdtempSync(join(tmpdir(), 'ui-screenshots-test-'))
+process.on('exit', () => rmSync(scratch, { recursive: true, force: true }))
+let folders = 0
+const folder = () => join(scratch, `f${folders++}`)
+const write = (file, data) => {
+  mkdirSync(dirname(file), { recursive: true })
+  writeFileSync(file, data)
+}
+
+/** A grey picture with some pixels of another colour. */
+function drawn(width, height, dots = []) {
+  const png = new PNG({ width, height })
+  png.data.fill(200)
+  for (const [x, y] of dots) png.data.writeUInt32LE(0xff0000ff, (y * width + x) * 4)
+  return png
+}
+/** A folder of pictures: `{ 'light/chat': png }`. */
+function shots(all) {
+  const dir = folder()
+  mkdirSync(dir, { recursive: true })
+  for (const [name, png] of Object.entries(all)) write(join(dir, `${name}.png`), PNG.sync.write(png))
+  return dir
+}
+const compared = (before, after, more) => {
+  const out = folder()
+  return { out, report: compare({ before: shots(before), after: shots(after), out, platform: 'desktop', ...more }) }
+}
+
+// One pixel is a change, and the same picture is none.
+{
+  const { out, report } = compared(
+    { 'light/chat': drawn(100, 60), 'dark/chat': drawn(100, 60), 'light/old': drawn(5, 5) },
+    { 'light/chat': drawn(100, 60, [[40, 20], [42, 25]]), 'dark/chat': drawn(100, 60), 'light/new': drawn(5, 5) },
+  )
+  assert.deepEqual(report.changed, [{ name: 'light/chat', share: 2 / 6000, box: { x: 40, y: 20, width: 3, height: 6 } }])
+  assert.deepEqual([report.added, report.removed, report.same], [['light/new'], ['light/old'], 1])
+  assert.equal(headline(report), 'Desktop screens: 1 changed, 1 new, 1 gone, 1 the same')
+  assert.deepEqual(readdirSync(join(out, 'after/light')).sort(), ['chat.png', 'new.png'])
+  assert.match(readFileSync(join(out, 'desktop.html'), 'utf8'), /<section id="light\/chat">.*before.*after/)
+}
+
+// A picture that grew differs where it has more, and its share is of the bigger one.
+assert.deepEqual(compared({ 'light/a': drawn(10, 10) }, { 'light/a': drawn(10, 20) }).report.changed[0], { name: 'light/a', share: 0.5, box: { x: 0, y: 10, width: 10, height: 10 } })
+
+// The digest names the set of changes: the same again for the same pictures, another one when a picture changes otherwise.
+{
+  const digest = (dot) => compared({ 'light/a': drawn(9, 9), 'light/b': drawn(9, 9) }, { 'light/a': drawn(9, 9, [dot]), 'light/b': drawn(9, 9) }).report.digest
+  assert.equal(digest([1, 1]), digest([1, 1]))
+  assert.notEqual(digest([1, 1]), digest([2, 1]))
+}
+
+// Names reach a comment as plain words, a long table is folded, and a base that failed is said.
+{
+  const { report } = compared({}, { 'light/<img src=x onerror=1>|`@someone`': drawn(2, 2) }, { note: 'The base could not be drawn whole.' })
+  const text = markdown(report, 'https://example.com/page')
+  assert.ok(!/[<>@]|\|`/.test(text.split('\n').find((line) => line.includes('someone')).replace(/^\| `|` \| new \|$/g, '')), text)
+  assert.match(text, /\[Before and after, side by side\]\(https:\/\/example\.com\/page\)/)
+  assert.match(text, /The base could not be drawn whole\./)
+  assert.ok(!text.includes('<details>'))
+  const many = compared({}, Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`light/s${i}`, drawn(2, 2)])))
+  assert.ok(markdown(many.report).includes('<details>'))
+}
+
+// A pair is cut to what changed with half of each side around it at least, and shows a whole side where most of it changed.
+{
+  const small = pair(drawn(1280, 800), drawn(1280, 800), { x: 1200, y: 10, width: 20, height: 20 })
+  assert.deepEqual([small.width, small.height], [640 * 2 + 24, 400])
+  const whole = pair(drawn(1280, 800), drawn(1280, 900), { x: 0, y: 0, width: 1280, height: 900 })
+  assert.deepEqual([whole.width, whole.height], [1280 * 2 + 24, 900])
+  const [before, after] = [drawn(300, 300), drawn(300, 300, [[290, 290]])]
+  const cut = pair(before, after, { x: 290, y: 290, width: 1, height: 1 })
+  assert.equal(cut.data.readUInt32LE(((290 - 150) * cut.width + 150 + 24 + 140) * 4), 0xff0000ff)
+}
+
+// `gh`, standing in: notes every call, answers from files, and keeps what is sent to it.
+const bin = join(scratch, 'bin')
+write(join(bin, 'gh'), `#!/usr/bin/env node
+const { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync } = require('node:fs')
+const args = process.argv.slice(2), line = args.join(' '), dir = process.env.GH_DIR
+const input = args.includes('--input') ? readFileSync(0, 'utf8') : undefined
+appendFileSync(dir + '/calls.jsonl', JSON.stringify({ args, input }) + '\\n')
+const answer = (name, otherwise) => process.stdout.write(existsSync(dir + '/' + name) ? readFileSync(dir + '/' + name, 'utf8') : otherwise)
+if (args[0] === 'pr' && args[1] === 'view') answer('head', 'a'.repeat(40))
+else if (args[0] === 'pr' && args[1] === 'comment') answer('url', 'https://github.com/o/r/pull/7#issuecomment-9')
+else if (args[0] === 'run' && args[1] === 'list') answer('runs', '[]')
+else if (args[0] === 'run' && args[1] === 'download') cpSync(dir + '/' + args[args.indexOf('--name') + 1], args[args.indexOf('--dir') + 1], { recursive: true })
+else if (line.includes('/artifacts')) answer('artifacts', '')
+else if (line.includes('mutation')) answer('nothing', '{}')
+else if (args[1] === 'graphql') answer('mine', '{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"comments":{"nodes":[]}}}}}')
+else if (args[0] === 'api' && line.includes('--paginate')) answer('comments', '[[]]')
+`)
+execFileSync('chmod', ['+x', join(bin, 'gh')])
+function run(script, args, answers = {}, env = {}) {
+  const dir = folder()
+  mkdirSync(dir, { recursive: true })
+  for (const [name, text] of Object.entries(answers)) if (typeof text === 'string') write(join(dir, name), text)
+    else cpSync(text.dir, join(dir, name), { recursive: true })
+  const { status, stdout, stderr } = spawnSync(process.execPath, [join(import.meta.dirname, script), ...args], { encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_DIR: dir, ...env } })
+  const calls = existsSync(join(dir, 'calls.jsonl')) ? readFileSync(join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []
+  return { status, stdout, stderr, calls }
+}
+
+const same = compared({ 'light/a': drawn(9, 9) }, { 'light/a': drawn(9, 9) }).report
+const one = compared({ 'light/chat': drawn(400, 400), 'dark/chat': drawn(400, 400), 'light/usage': drawn(400, 400) }, { 'light/chat': drawn(400, 400, [[1, 1]]), 'dark/chat': drawn(400, 400, [[1, 1], [2, 2]]), 'light/usage': drawn(400, 400, [[5, 5]]) })
+const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(400, 400, [[7, 7]]) }, { platform: 'android' })
+
+// CI's comment: none while nothing changed, one when something did, and the same one brought up to date after.
+{
+  const env = { REPO: 'o/r', NUMBER: '7', DESKTOP_PAGE: 'https://example.com/page' }
+  const comment = (report, comments) => run('comment.mjs', [], comments ? { comments: JSON.stringify([comments]) } : {}, { ...env, DESKTOP_REPORT: report ? JSON.stringify(report) : '' })
+  const written = ({ calls }) => calls.filter((call) => call.args.includes('--method')).map(({ args, input }) => [args[args.indexOf('--method') + 1], JSON.parse(input).body])
+  assert.deepEqual(written(comment(same)), [])
+  assert.deepEqual(written(comment(null)), [])
+  const [[method, body]] = written(comment(one.report))
+  assert.equal(method, 'POST')
+  assert.equal(body.split('\n')[0], `<!-- ui-screenshots desktop:${one.report.digest} -->`)
+  assert.match(body, /\| `chat` \| <0\.01% \| <0\.01% \|/)
+  const mine = { id: 5, user: { login: 'github-actions[bot]' }, body }
+  assert.deepEqual(written(comment(one.report, [mine])), [], 'the same again is no edit')
+  const [[again, now]] = written(comment(null, [{ ...mine, id: 4, user: { login: 'someone' } }, mine]))
+  assert.equal(again, 'PATCH')
+  assert.match(now, /^<!-- ui-screenshots -->\nNo screen changed\.$/m)
+  assert.notEqual(comment({ ...one.report, digest: '-->' }).status, 0)
+}
+
+// The reasons: every changed screen needs one, and a pattern may give many the same.
+{
+  const answers = {
+    runs: JSON.stringify([{ databaseId: 3, status: 'completed', url: 'https://example.com/run' }]),
+    artifacts: 'desktop.html\nui-screenshots-desktop\nui-screenshots-android\n',
+    'ui-screenshots-desktop': { dir: one.out },
+    'ui-screenshots-android': { dir: twice.out },
+  }
+  const post = (...args) => run('post.mjs', ['7', ...args], answers)
+  const listed = post()
+  assert.equal(listed.status, 0, listed.stderr)
+  assert.match(listed.stdout, /desktop\/chat: (light|dark) .*\n.*desktop-(light|dark)-chat\.png/)
+  assert.match(listed.stdout, /3 screens changed/)
+  assert.ok(!listed.calls.some(({ args }) => args[1] === 'comment'))
+
+  const missing = post('--meant', 'desktop/chat: new sides')
+  assert.notEqual(missing.status, 0)
+  assert.match(missing.stderr, /nobody said why these changed: (android\/chat, desktop\/usage|desktop\/usage, android\/chat)/)
+  assert.match(post('--meant', '*: all', '--meant', 'thread: x').stderr, /no changed screen is left for 'x'/)
+  assert.match(post('--meant', 'chat').stderr, /a reason reads/)
+
+  const posted = post('--not-meant', 'android/ch*: a font on the runner', '--meant', 'chat, usage: new sides: 8')
+  assert.equal(posted.status, 0, posted.stderr)
+  const call = posted.calls.find(({ args }) => args[0] === 'pr' && args[1] === 'comment').args
+  const body = readFileSync(call[call.indexOf('--body-file') + 1], 'utf8')
+  assert.equal(body.split('\n')[0], marker([{ ...one.report }, { ...twice.report }], true))
+  assert.match(body, /\*\*Not meant\*\*: a font on the runner\nSeen on `android\/chat`\./)
+  assert.match(body, /\*\*Meant\*\*: new sides: 8\nSeen on `desktop\/(chat|usage)`, `desktop\/(chat|usage)`\./)
+  const attached = call.filter((_, i) => call[i - 1] === '--attach')
+  assert.equal(attached.length, 3)
+  for (const file of attached) assert.ok(existsSync(file) && body.includes(`(./${file.split('/').at(-1)})`))
+  rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
+
+  assert.match(run('post.mjs', ['7'], { ...answers, runs: JSON.stringify([{ databaseId: 3, status: 'in_progress', url: 'https://example.com/run' }]) }).stderr, /still being taken/)
+  assert.match(run('post.mjs', ['7']).stdout, /No screen changed/)
+  assert.match(run('post.mjs', ['7', '--from', one.out]).stdout, /2 screens changed/)
+}
+
+// When pictures are taken: none for a change no picture can show, the base's once for all runs, and a broken base holds nothing.
+{
+  const repo = folder()
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { encoding: 'utf8' }).trim()
+  mkdirSync(repo, { recursive: true })
+  git('init', '--quiet')
+  const tools = join(repo, 'tools/ui-screenshots')
+  for (const file of ['compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
+  // A platform whose one screen is the file app/screen, and which notes where it drew.
+  write(join(tools, 'desktop.mjs'), `
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { PNG } from './png.mjs'
+export const sources = ['app']
+export const except = ['app/*.test']
+export function take(root, out, head) {
+  appendFileSync(process.env.TAKEN, (root === head ? 'after' : 'before') + '\\n')
+  const text = readFileSync(root + '/app/screen', 'utf8')
+  if (text.startsWith('broken')) throw new Error('the screen is broken')
+  const png = new PNG({ width: 4, height: 4 })
+  png.data.fill(text.charCodeAt(0))
+  mkdirSync(out + '/light')
+  writeFileSync(out + '/light/screen.png', PNG.sync.write(png))
+}
+`)
+  const commit = (text) => {
+    write(join(repo, 'app/screen'), text)
+    git('add', '.')
+    git('commit', '--quiet', '-m', text)
+    return git('rev-parse', 'HEAD')
+  }
+  const [taken, cacheHome] = [join(scratch, 'taken'), folder()]
+  const take = (base) => {
+    rmSync(taken, { force: true })
+    const output = join(scratch, 'output')
+    rmSync(output, { force: true })
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(tools, 'run.mjs'), 'desktop', '--base', base], { encoding: 'utf8', env: { ...process.env, TAKEN: taken, XDG_CACHE_HOME: cacheHome, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: join(scratch, 'summary') } })
+    return { status, stdout, stderr, taken: existsSync(taken) ? readFileSync(taken, 'utf8').trim().split('\n') : [], report: existsSync(output) ? JSON.parse(readFileSync(output, 'utf8').slice('report='.length)) : null }
+  }
+  const first = commit('one')
+  write(join(repo, 'app/unit.test'), 'x')
+  write(join(repo, 'docs'), 'x')
+  assert.deepEqual(take(first), { status: 0, stdout: 'Desktop screens: nothing changed that a picture can show\n', stderr: '', taken: [], report: null })
+
+  write(join(repo, 'app/screen'), 'two')
+  const drew = take(first)
+  assert.equal(drew.status, 0, drew.stderr)
+  assert.deepEqual(drew.taken, ['after', 'before'])
+  assert.deepEqual(drew.report.changed.map(({ name }) => name), ['light/screen'])
+  assert.equal(git('worktree', 'list').split('\n').length, 1, 'the base\'s checkout is removed')
+  assert.deepEqual(take(first).taken, ['after'], 'the base\'s pictures are kept')
+  assert.deepEqual(readdirSync(join(cacheHome, 'codync-ui-screenshots/desktop')).filter((name) => name.startsWith('.')), [])
+
+  const broken = commit('broken')
+  write(join(repo, 'app/screen'), 'mended')
+  const mended = take(broken)
+  assert.equal(mended.status, 0, mended.stderr)
+  assert.deepEqual([mended.report.added, mended.report.note], [['light/screen'], 'The base could not be drawn whole: a screen it lacks counts as new.'])
+  assert.deepEqual(take(broken).taken, ['after', 'before'], 'a broken base isn\'t kept')
+  write(join(repo, 'app/screen'), 'broken again')
+  assert.notEqual(take(first).status, 0, 'the change itself must be drawn')
+}
+
+console.log('ui-screenshots: ok')

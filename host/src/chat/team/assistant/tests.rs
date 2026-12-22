@@ -17,6 +17,11 @@ async fn call(hub: &Arc<Hub>, user: &str, tool: &str, args: &Value) -> Value {
     answer(hub, &call).await
 }
 
+/// `bot`'s running turn sends `text` to `bot:<to>`.
+async fn bot_sends(hub: &Arc<Hub>, bot: &str, to: &str, text: &str) -> Value {
+    crate::chat::team::send(hub, bot, bot, Message { to, text, reply_to: None }).await.unwrap()
+}
+
 /// The reply letter to `request` waiting in the mailbox at `key`, without reading it.
 fn reply(hub: &Hub, key: &str, request: &str) -> Option<Mail> {
     hub.network.sessions.letters(&hub.store, key).into_iter().find(|m| m.reply_to.as_deref() == Some(request))
@@ -547,9 +552,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
         crate::chat::team::list_bots(hub, "b", "b", &json!({"kind": "codex", "query": address})).await.unwrap();
     // As the desktop e2e asks: narrowed to its address, with the same shape.
     assert_eq!(listed["bots"][0]["id"], *address, "{listed}");
-    let from_b =
-        async |to: &str, text: &str| crate::chat::team::send(hub, "b", "b", Message { to, text, reply_to: None }).await;
-    let sent = from_b(&address, "is the API done?").await.unwrap();
+    let sent = bot_sends(hub, "b", &address, "is the API done?").await;
     let request = sent["requestId"].as_str().unwrap().to_owned();
     let inbox = local_call(hub, &codex, None, "check_inbox", &json!({}), Shape::Result).await.unwrap();
     assert!(inbox["letters"].as_str().unwrap().contains(&format!("id=\"{request}\"")), "{inbox}");
@@ -587,7 +590,7 @@ async fn a_bot_messages_a_session_and_gets_its_answer() {
 
     // A request whose letter a full inbox drops unread ends, as failed.
     hub.team.start_turn("b", 0);
-    let sent = from_b(&address, "still there?").await.unwrap();
+    let sent = bot_sends(hub, "b", &address, "still there?").await;
     let dropped = sent["requestId"].as_str().unwrap().to_owned();
     for n in 0..100 {
         local_call(
@@ -712,10 +715,6 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
     let hub = &f.hub;
     in_account(hub);
     crate::remote::assistants::mailbox(hub, GPT, "chatgpt", "ChatGPT").unwrap();
-    let bot = async |to: &str, text: &str| {
-        hub.team.start_turn("b", 0);
-        crate::chat::team::send(hub, "b", "b", Message { to, text, reply_to: None }).await
-    };
     // Always open to this computer's bots, the Cloud assistants switch off or on.
     let listed = crate::chat::team::list_bots(hub, "b", "b", &json!({"kind": "cloud"})).await.unwrap();
     assert_eq!(
@@ -723,7 +722,8 @@ async fn a_bot_and_a_session_write_to_a_cloud_assistant_and_get_its_answers() {
         (&json!("chatgpt@cloud"), &json!("cloud")),
         "{listed}"
     );
-    let sent = bot("chatgpt@cloud", "the build is green").await.unwrap();
+    hub.team.start_turn("b", 0);
+    let sent = bot_sends(hub, "b", "chatgpt@cloud", "the build is green").await;
     assert!(sent["note"].as_str().unwrap().contains("through Codync's cloud to ChatGPT"), "{sent}");
     let letter = sent["requestId"].as_str().unwrap().to_owned();
     assert_eq!(f.hub.network.sessions.unread(&hub.store, &gpt_box()), 1);
@@ -787,11 +787,10 @@ async fn a_bot_keeps_its_name_and_x_at_cloud_still_names_the_assistant() {
     // The bot "b" was there first: the assistant called b doesn't take the name from it.
     crate::remote::assistants::mailbox(hub, GPT, "b", "ChatGPT").unwrap();
     hub.team.start_turn("c", 0);
-    let to_bot = crate::chat::team::send(hub, "c", "c", Message { to: "b", text: "hi", reply_to: None }).await.unwrap();
+    let to_bot = bot_sends(hub, "c", "b", "hi").await;
     assert!(to_bot["note"].as_str().unwrap().contains("reply comes back"), "the bare name is the bot's: {to_bot}");
     hub.team.start_turn("c", 0);
-    let to_cloud =
-        crate::chat::team::send(hub, "c", "c", Message { to: "b@cloud", text: "hi", reply_to: None }).await.unwrap();
+    let to_cloud = bot_sends(hub, "c", "b@cloud", "hi").await;
     assert_eq!(to_cloud["botId"], "b@cloud", "{to_cloud}");
     // A computer called cloud is always named with its network.
     assert!(super::super::cloud_mail::mailbox_named(hub, "b@cloud.home").unwrap().is_none());
@@ -834,7 +833,7 @@ async fn an_outside_agent_writes_only_to_what_list_bots_lists() {
         assert!(local_call(hub, &claude, None, SEND, &args, Shape::Result).await.is_err(), "{to}");
     }
     refused(&call(hub, "user_1", SEND, &json!({"to": "user", "text": "hi"})).await, "takes only to \"bot:<id>\"");
-    assert!(f.finals("b").is_empty());
+    assert_eq!(f.finals("b"), [""; 0]);
     f.shutdown().await;
 }
 

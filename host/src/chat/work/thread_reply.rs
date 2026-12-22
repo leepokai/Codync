@@ -1,5 +1,5 @@
-//! A thread asks another bot (`send_message`, which a thread calls as its bot: `tools::acting_as`): the answer comes back
-//! to that thread, never to the bot's chat. While a request it sent is open its task waits for the answer as for
+//! A thread asks another bot (`send_message`, which a thread calls as its bot: `tools::acting_as`): the answer comes
+//! back to that thread, never to the bot's chat. While a request it sent is open its task waits for the answer as for
 //! `ask_chat` (`ask_chat::waits`), so its result isn't posted before it; a routine's time limit still counts, from the
 //! run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own, held to
 //! the level it came with. One that comes once its task has ended (past a run's time limit, cut off by a restart)

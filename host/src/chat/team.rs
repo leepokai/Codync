@@ -621,8 +621,8 @@ impl Drop for MessageLifetime {
 }
 
 /// The prompt that asks a recipient's turn in the conversation for request `id`: a `<bot_request>` that `who` opens
-/// ("Another Codync bot, Ada,"), answered to `to` (its name) at `handle` (what `send_message` takes after `bot:`), then the request
-/// itself.
+/// ("Another Codync bot, Ada,"), answered to `to` (its name) at `handle` (what `send_message` takes after `bot:`), then
+/// the request itself.
 fn request_prompt(who: &str, to: &str, handle: &str, id: &str, access: Access, message: &str) -> String {
     let caution = caution(access);
     // Under a ceiling no task can be added (`Ceilings::check_tool`).
@@ -706,8 +706,8 @@ pub async fn list_bots(hub: &Arc<Hub>, from: &str, turn: &str, args: &Value) -> 
 /// `send_message` to `bot:<address>` from `turn`'s running turn (`turn` as in [`list_bots`]): one to a bot on another
 /// computer goes over the network.
 pub async fn send(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -> Result<Value> {
-    let Message { to, reply_to, .. } = message;
-    let text = message.text.trim();
+    let message = Message { text: message.text.trim(), ..message };
+    let Message { to, text, reply_to } = message;
     if app_of(hub, turn).is_some() {
         return send_from_app(hub, from, turn, message);
     }
@@ -754,7 +754,7 @@ fn send_from_app(hub: &Arc<Hub>, from: &str, turn: &str, message: Message<'_>) -
         bail!("no request was sent to this thread: leave replyTo out");
     }
     match hub.network.recipient(message.to) {
-        Ok(Recipient::Here(to)) => ask_bot(hub, &source, turn, &to, message.text.trim()),
+        Ok(Recipient::Here(to)) => ask_bot(hub, &source, turn, &to, message.text),
         _ => bail!("a thread an outside app started messages only this computer's bots: list_bots lists them"),
     }
 }

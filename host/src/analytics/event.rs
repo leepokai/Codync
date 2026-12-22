@@ -327,8 +327,8 @@ pub enum Event {
     BotRequestEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
-    /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was refused
-    /// because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
+    /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was
+    /// refused because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,

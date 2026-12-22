@@ -40,8 +40,8 @@ fn refuse_in_thread(hub: &Hub, bot: &str, what: &str) -> Result<()> {
 }
 
 /// The bot a call to the servers that are the bot's own (`routines`, `team`) acts as. The bot's chat in a group is
-/// the bot there, as its own chat is, but for `send_message` to a bot in a group the user made: the room is in the open, where
-/// bots talk by @-mention (two bots' conversation is where `send_message` goes). A thread on a routine run is its bot
+/// the bot there, as its own chat is, but for `send_message` to a bot in a group the user made: the room is in the open,
+/// where bots talk by @-mention (two bots' conversation is where `send_message` goes). A thread on a routine run is its bot
 /// there, as that turn was when it ran in the chat (a run saves its progress and sets follow-ups); any other thread is
 /// for asking other bots alone (`thread_reply`).
 pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
@@ -54,8 +54,8 @@ pub fn acting_as(hub: &Hub, bot: &str, what: &str) -> Result<String> {
         if what == SEND && conversation.is_none() {
             analytics::capture(hub, Event::GroupMessageBotRefused, serde_json::Map::new());
             bail!(
-                "send_message to a bot isn't available in a group chat: the room talks in the open. @-mention the bot in your \
-                 message here instead; it answers in the room."
+                "send_message to a bot isn't available in a group chat: the room talks in the open. @-mention the bot \
+                 in your message here instead; it answers in the room."
             );
         }
         return Ok(cfg.owner().to_owned());

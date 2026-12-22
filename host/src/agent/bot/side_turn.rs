@@ -1,4 +1,5 @@
-//! Only turns on a local bot's `send_message` request have both a durable destination and a sender whose wait can be rebuilt.
+//! Only turns on a local bot's `send_message` request have both a durable destination and a sender whose wait can
+//! be rebuilt.
 use super::{Actor, Inflight};
 use crate::access::Level;
 use crate::agent::shim::Unkept;

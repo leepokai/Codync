@@ -143,7 +143,8 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. Base UI `Tabs` (← and → move between
- * them); its indicator is the capsule, following the chosen label since the labels are not the same width. */
+ * them, Enter or Space picks: a value on the way would be saved, and could clear what the last one held); its
+ * indicator is the capsule, following the chosen label since the labels are not the same width. */
 export function SegmentedChoice<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
@@ -160,12 +161,12 @@ export function SegmentedChoice<T extends string>({ selection, options, onChange
   )
 }
 
-/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule. */
+/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule; ← and → show the page beside it. */
 export function TabChoice<T extends string>({ label, selection, options, onChange }: { label: string; selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
     <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
-      <BaseTabs.List className="tab-choice" aria-label={tr(label)}>
+      <BaseTabs.List activateOnFocus className="tab-choice" aria-label={tr(label)}>
         {options.map((o) => (
           <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option">
             {tr(o.label)}
@@ -299,16 +300,15 @@ export function RowLabel({ label, detail, labelId, detailId, grow = false, shrin
   )
 }
 
-/** Label on the left, value on the right: the replacement for `LabeledContent`. Plain text goes in `value`, where a long
- * one wraps beside the label (or ends in an ellipsis, `truncate`); a control goes in `children`. */
+/** Label on the left, value on the right: the replacement for `LabeledContent`. Text goes in `value`, where a long one
+ * wraps beside the label (or ends in an ellipsis, `truncate`); controls go in `children`, after the text if any. */
 export function ValueRow({ label, detail, value, truncate = false, children }: { label: string; detail?: string | null; value?: string; truncate?: boolean; children?: ReactNode }) {
+  const text = value === undefined ? null : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>
   return (
-    <div className="value-row">
+    <div className={`value-row${truncate ? ' truncated' : ''}`}>
       <RowLabel label={label} detail={detail} shrink={false} />
       <Spacer min={12} />
-      {value === undefined
-        ? <HStack as="span" className="value-row-value">{children}</HStack>
-        : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>}
+      {text && !children ? text : <HStack as="span" shrink={text !== null} className="value-row-value">{text}{children}</HStack>}
     </div>
   )
 }

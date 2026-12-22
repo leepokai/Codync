@@ -15,8 +15,7 @@ import { WORKTREE_MODES, sharedFolderName, withDefaultProject, withSharedFolder,
 export function HomeFolderRow({ bot }: { bot: Bot }) {
   const [copied, copy] = useCopied()
   return (
-    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here.">
-      <Text truncate tone="secondary" title={bot.cwd}>{bot.cwd}</Text>
+    <ValueRow label="Bot's folder" detail="Its chat, routines and files live here." value={bot.cwd} truncate>
       <IconButton
         title={copied ? 'Path copied' : 'Copy path'}
         icon={copied ? 'checkmark' : 'square.on.square'}

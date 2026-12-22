@@ -44,13 +44,16 @@ pill (`accent-fill`) with the ground's color as its text.
 
 The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same values in both) is starker: light
 ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink `#f2f2f2`. The
-user's bubble is `#e2e2e2` / `#363636`, an agent's cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws the light
-values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary`, `tertiary` and
+user's bubble is `#e2e2e2` / `#363636`, an agent's bubble and cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws
+the light values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary`, `tertiary` and
 `codeBackground`.
 
-Known limit: in dark mode a code block's fill (`codeBackground`, `#111111`) in an agent's reply lies straight on the
-`#0a0a0a` ground, since the reply has no bubble. That is about 1.05:1, so the block's edge barely shows; its text
-(`#f2f2f2`, about 17:1) reads clearly.
+A bot's reply sits in a bubble on every client, never straight on the page, whatever is in it (code, a table, a long
+message folded): on the phones `bubbleAgent`, radius 18, 16 pt at the sides and 10 above and below (`AgentBubble` in
+`ChatRows.swift` / `ChatRows.kt`).
+
+Known limit: a code block's fill (`codeBackground`, `#f4f4f4` / `#111111`) is close to the bubble it lies in, about
+1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its text (about 17:1 in both) reads clearly.
 
 ## Type
 

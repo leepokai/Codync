@@ -626,11 +626,13 @@ impl Task {
         self.progress = None;
     }
 
-    /// Back to waiting at the front of `tasks`, to start again in a new thread.
+    /// Back to waiting at the front of `tasks`, to start again in a new thread. That one works for its source, whoever
+    /// the last round in the old one answered.
     pub(super) fn set_aside(&mut self, front: i64) {
         self.status = Status::Waiting;
         self.order = front;
         self.thread = None;
+        self.reply_to = ReplyTo::Source;
         self.started_at = None;
         self.began = false;
         self.new_round();
@@ -1352,6 +1354,15 @@ fn summary(live: &[(Status, &str, &str)], most: Option<u8>, slow: bool, whose: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_that_starts_again_in_a_new_thread_reports_to_its_chat() {
+        let mut task = Task::waiting("Docs", "x", None, None, 0);
+        // The user wrote to its ended thread, and that round answered them there.
+        (task.thread, task.reply_to) = (Some("thread-1".into()), ReplyTo::Thread);
+        task.set_aside(0);
+        assert_eq!((task.thread, task.reply_to), (None, ReplyTo::Source));
+    }
 
     #[test]
     fn only_the_bots_own_tasks_still_to_come_report_to_its_chat() {

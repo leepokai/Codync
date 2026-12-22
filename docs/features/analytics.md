@@ -81,7 +81,9 @@ can be traced from the events around it:
   (the host's `track` refuses it: the desktop's `plan_viewed` and `plan_tab_opened` never arrived before 2.65.0).
 
 For a direct follow-up to an ended task, `work_finished.directReply` is `thread` when the reply stays
-there or `unexpected_report` if the host generated a report for that round. Neither records message content.
+there or `unexpected_report` if the host generated a report for that round. `tried_again` is a task that was tried again
+from its brief and still answered only in its thread, so its chat never heard how it ended (before 2.65.0, when the user
+had written in the thread first). None records message content.
 
 ## Fixing a bug
 

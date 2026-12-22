@@ -278,8 +278,9 @@ chat's own queue: nothing here is a second copy of it.
   [agent fallback](agent-fallback.md)). A worktree that was kept is its folder again; one that was
   removed or is gone leaves the thread in its folder (`Task::folder`). The answer stays in the thread. The task keeps its result and notes for
   recall. Its saved `replyTo` is `thread` for this round, so it creates no report, even on failure or restart.
-  A new delegation from the bot (`intent: "resume"`) restores `source`. An answer to a decision or a thread's
-  question keeps the existing destination. The preceding delegation keeps its own report. A
+  A new delegation from the bot (`intent: "resume"`) restores `source`, and so does the task starting again in a new
+  thread (tried again, or it gave way). An answer to a decision or a thread's question keeps the existing
+  destination. The preceding delegation keeps its own report. A
   restart or the hourly look that cuts a reopened task's turn off, where the session can't be picked up, ends it
   `failed` (`restarted` is set as it reopens): the work was done once and isn't started again from its brief.
 - **What the thread hears.** The user's words as written, then one line saying the user wrote them in the task's

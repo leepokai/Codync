@@ -1050,7 +1050,13 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
         properties["planOpen"] = true.into();
     }
     if task.reply_to == tasks::ReplyTo::Thread {
-        properties["directReply"] = if task.report.is_some() { "unexpected_report" } else { "thread" }.into();
+        // A direct follow-up reopens its task (`restarted`): one tried again from its brief reports to its chat.
+        properties["directReply"] = match (task.restarted, task.report.is_some()) {
+            (false, _) => "tried_again",
+            (true, true) => "unexpected_report",
+            (true, false) => "thread",
+        }
+        .into();
     }
     if let Some(started) = task.started_at {
         properties["waitedMs"] = (started - task.created_at).max(0).into();
@@ -1769,6 +1775,9 @@ mod tests {
         let earlier = saved[0].report.as_ref().expect("still pending");
         assert_eq!(earlier.outcome, Ok("original".into()));
         assert!(earlier.level.is_none());
+        // Tried again from its brief, it is no follow-up: ending in its thread is counted apart.
+        let again = Task { restarted: false, ..ended };
+        assert_eq!(finished_properties(&again, None)["directReply"], "tried_again");
     }
 
     #[test]

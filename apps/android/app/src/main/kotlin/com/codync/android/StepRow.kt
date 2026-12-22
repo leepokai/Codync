@@ -3,14 +3,9 @@ package com.codync.android
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.codync.android.core.Bot
 import com.codync.android.core.compactCount
 import com.codync.android.core.Entry
 import com.codync.android.design.*
@@ -32,40 +26,12 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
-/** "Full conversation": everything the agent did, grouped by turn (iOS `TraceView`). */
-@Composable internal fun TraceView(bot: Bot, state: AppState) {
-    val all = state.entries.filter { it.botId == bot.id }
-    val turns = all.groupBy { it.turn }.toSortedMap().toList()
-    // The running turn's thoughts start unfolded.
-    val running = runningTurn(all, bot.isWorking(bot.id))
-    val list = rememberLazyListState()
-    // Opens at the end and follows any new step there (in whichever turn) until the reader scrolls up.
-    rememberFollowing(list, turns.firstOrNull()?.first?.toString(), turns.lastOrNull()?.first?.toString(), all.maxOfOrNull { it.rev }, working = false, bottom = 0.dp)
-    Column(Modifier.fillMaxSize()) {
-        ModalHeader("Full conversation")
-        LazyColumn(state = list, contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            if (turns.isEmpty()) item { Text(tr("Nothing yet."), style = Type.body, color = Palette.tertiary) }
-            items(turns, key = { it.first }) { (turn, entries) ->
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entries.firstOrNull { it.kind == "user" }?.text ?: tr("Turn {turn}").replace("{turn}", turn.toString()), Modifier.padding(start = 4.dp),
-                        style = Type.subheadline.semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    CardSection { for ((entry, depth) in nestedSteps(entries)) row { Box(Modifier.nested(depth)) { TraceRow(entry, unfolded = turn == running) } } }
-                }
-            }
-        }
-    }
-}
-
-/** The turn running now while the bot works in this chat; a queued message already holds the next turn. */
-internal fun runningTurn(entries: List<Entry>, working: Boolean): Long? =
-    if (working) entries.filter { it.status != "queued" }.maxOfOrNull { it.turn } else null
-
-/** What the running turn has done so far, in order: the steps the working indicator unfolds. */
+/** What the running turn has done so far, in order: the steps the working indicator unfolds. A queued message already
+ *  holds the next turn. */
 internal fun workingSteps(entries: List<Entry>): List<Entry> {
-    val turn = runningTurn(entries, working = true)
+    val turn = entries.filter { it.status != "queued" }.maxOfOrNull { it.turn }
     return entries.filter { it.turn == turn && it.isWorkingStep }
 }
 
@@ -109,17 +75,14 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
     return parts.joinToString(" · ")
 }
 
-/** The running turn's thoughts start `unfolded`, so its reasoning reads as it comes in. */
-@Composable internal fun TraceRow(entry: Entry, unfolded: Boolean) {
+/** One step of the running turn, under the working indicator: thinking (unfolded, so its reasoning reads as it comes
+ *  in), narration, a tool call or a plan ([isWorkingStep]). */
+@Composable internal fun StepRow(entry: Entry) {
     val d = entry.data
-    var expanded by rememberSaveable { mutableStateOf(unfolded) }
+    var expanded by rememberSaveable { mutableStateOf(true) }
     when (entry.kind) {
-        "user" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Symbol("person.fill", size = 16.dp, tint = Palette.secondary)
-            Text(entry.text, style = Type.subheadline, color = Palette.text)
-        }
         "agent" -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(tr(if (d["final"]?.jsonPrimitive?.booleanOrNull == true) "Reply" else "Said"), style = Type.caption2.bold, color = Palette.tertiary)
+            Text(tr("Said"), style = Type.caption2.bold, color = Palette.tertiary)
             MarkdownText(entry.text)
         }
         "thought" -> Disclosure(expanded, { expanded = !expanded }, label = {
@@ -142,11 +105,6 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
                 }
             }
         }
-        "permission" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Symbol("hand.raised", size = 16.dp, tint = Palette.secondary)
-            Text(networkTitle(d) ?: d.toolLabel?.let { tr(it.title) } ?: d.text("title") ?: "Approval", style = Type.subheadline, color = Palette.secondary)
-        }
-        else -> Text(tr(entry.text), style = Type.footnote, color = Palette.tertiary)
     }
 }
 

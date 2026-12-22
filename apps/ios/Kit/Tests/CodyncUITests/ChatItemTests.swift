@@ -5,7 +5,7 @@ import Testing
 @testable import CodyncUI
 
 /// The chat shows user messages and the bot's messages (Grok Bot's `send_message`), each its
-/// own bubble; what the bot writes along the way, and room passes, stay in the trace.
+/// own bubble; what the bot writes along the way, and room passes, stay out of it.
 @Test func chatShowsOnlyMessagesForTheUser() {
     func entry(_ seq: Int64, _ kind: String, _ text: String? = nil, final: Bool? = nil) -> Entry {
         var data = EntryData(text: text)
@@ -65,17 +65,6 @@ import Testing
     let pendingItems = ChatItem.build([optimistic])
     let deliveredItems = ChatItem.build([delivered])
     #expect(pendingItems.map(\.id) == deliveredItems.map(\.id))
-}
-
-/// The trace unfolds the turn running now, not a queued message that already holds the next turn.
-@Test func traceRunningTurnSkipsQueuedMessages() {
-    func entry(_ id: String, turn: Int64, status: String? = nil) -> Entry {
-        Entry(id: id, seq: 0, botId: "b", rev: 0, kind: "user", turn: turn,
-              data: EntryData(text: id, status: status), createdAt: 0, updatedAt: 0)
-    }
-    let entries = [entry("u1", turn: 1), entry("t1", turn: 1), entry("q", turn: 2, status: "queued")]
-    #expect(Entry.runningTurn(entries, working: true) == 1)
-    #expect(Entry.runningTurn(entries, working: false) == nil)
 }
 
 /// The working indicator unfolds the running turn's work, without what the chat or memory already show.

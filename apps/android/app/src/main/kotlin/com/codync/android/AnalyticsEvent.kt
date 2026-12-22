@@ -732,7 +732,7 @@ internal enum class ConnectFailure(override val wire: String) : CatalogValue { I
 
 /** `screen_viewed` values (the catalog's *Screens* table, iOS/Android column). */
 internal enum class AnalyticsScreen(override val wire: String) : CatalogValue {
-    Bots("bots"), State("state"), Chat("chat"), Trace("trace"), BotDetails("bot_details"), Memory("memory"),
+    Bots("bots"), State("state"), Chat("chat"), BotDetails("bot_details"), Memory("memory"),
     Routines("routines"), Marketplace("marketplace"), Settings("settings"), Computers("computers"), Usage("usage"),
     Account("account"), Pairing("pairing"), VoiceSettings("voice_settings"), RemoteScreen("remote_screen"),
     Library("library"), Artifact("artifact"), Network("network"), BotComputer("bot_computer"), Thread("thread"), AllWork("all_work"), ThreadUsage("thread_usage"),

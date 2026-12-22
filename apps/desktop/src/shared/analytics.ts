@@ -11,7 +11,6 @@ import type { AppUpdateError, AppUpdateStage } from './update-failure'
 /** Screens, sheets and tabs, named the same on every client. */
 export type Screen =
   | 'chat'
-  | 'trace'
   | 'bot_details'
   | 'bot_computer'
   | 'bot_browser'

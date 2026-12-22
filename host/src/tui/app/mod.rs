@@ -70,7 +70,7 @@ pub use thread_keep::palette_label;
 pub use ui::{
     ACTIONS, Action, BothOn, COLORS, Click, Confirm, ConfirmAct, Dir, FIELDS, FILTERS, Field, Focus, FolderMode,
     FolderPicker, Form, Goto, GotoItem, GroupField, GroupForm, Hits, NewBot, NewBotField, Overlay, PairCode, Runs,
-    SHAPES, Scope, Toast, Toggle, TraceMode, Width,
+    SHAPES, Scope, Toast, Toggle, Width,
 };
 pub use whats_new::WhatsNew;
 pub use work::{
@@ -175,10 +175,6 @@ pub struct App {
     sends: HashMap<String, PendingSend>,
     /// Lines scrolled up from the bottom of the chat (0 = follow new messages).
     pub chat_scroll: usize,
-    pub trace_scroll: usize,
-    pub trace: TraceMode,
-    /// Turn shown in the trace; `None` follows the latest.
-    pub trace_turn: Option<i64>,
     /// The bot and turn whose working steps are unfolded.
     pub steps_open: Option<(String, i64)>,
     pub compact: bool,
@@ -189,7 +185,7 @@ pub struct App {
     pub quit: bool,
     pub hits: Hits,
     pub width: Width,
-    /// Chat/trace viewport heights from the last draw, for page scrolling.
+    /// The chat's viewport height from the last draw, for page scrolling.
     pub chat_height: usize,
     pub chat_top: bool,
     /// The message the next one sent replies to (`r` on a picked message; esc cancels).
@@ -338,9 +334,6 @@ impl App {
             pasted: HashMap::new(),
             sends: HashMap::new(),
             chat_scroll: 0,
-            trace_scroll: 0,
-            trace: TraceMode::Off,
-            trace_turn: None,
             steps_open: None,
             esc_at: None,
             compact: false,
@@ -505,14 +498,6 @@ impl App {
         .unwrap_or_else(|| "A deleted bot".into())
     }
 
-    /// The chat's turns, oldest first: the trace steps through these.
-    pub fn lane_turns(&self, bot: &str) -> Vec<i64> {
-        let mut v: Vec<i64> = self.lane(bot).iter().map(|e| e.turn).collect();
-        v.sort_unstable();
-        v.dedup();
-        v
-    }
-
     /// Whether every older entry of this bot is loaded.
     pub fn history_complete(&self, id: &str) -> bool {
         self.history_done.contains(id)
@@ -525,7 +510,7 @@ impl App {
     }
 
     pub fn chat_visible(&self) -> bool {
-        self.selected.is_some() && (self.width != Width::Narrow || self.chat_page) && self.trace != TraceMode::Full
+        self.selected.is_some() && (self.width != Width::Narrow || self.chat_page)
     }
 
     pub fn animating(&self) -> bool {
@@ -544,8 +529,6 @@ impl App {
             self.reply = None;
             self.pick = None;
             self.chat_scroll = 0;
-            self.trace_scroll = 0;
-            self.trace_turn = None;
         }
     }
 

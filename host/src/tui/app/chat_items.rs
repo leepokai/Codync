@@ -43,7 +43,7 @@ impl Lead {
     }
 }
 
-/// Whether the chat draws this entry (the rest is trace, and memory and context bookkeeping).
+/// Whether the chat draws this entry (the rest is steps, and memory and context bookkeeping).
 fn is_visible(e: &Entry) -> bool {
     match e.kind {
         Kind::Notice => !e.is_silent_notice(),
@@ -89,7 +89,7 @@ fn joins_conversation<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
     true
 }
 
-/// The chat's rows, in order; trace entries neither break nor appear in them, and neither do routines' run lines
+/// The chat's rows, in order; steps neither break nor appear in them, and neither do routines' run lines
 /// unless `routine_runs` (Show routine runs).
 pub fn group<'a>(entries: &[&'a Entry], routine_runs: bool) -> Vec<Item<'a>> {
     let mut out = vec![];

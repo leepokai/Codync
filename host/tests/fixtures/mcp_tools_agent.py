@@ -19,7 +19,7 @@ def turn(rid):
         "toolCall":{"toolCallId":"t5","title":"github-create_pull_request: create_pull_request","kind":"other",
             "rawInput":{"title":"Fix login redirect","head":"fix/login","base":"dev","token":"ghp_secret123"}},
         "options":[{"optionId":"allow","name":"Allow once","kind":"allow_once"},{"optionId":"deny","name":"Deny","kind":"reject_once"}]}})
-    answered.wait(120)
+    answered.wait(300)
     upd({"sessionUpdate":"tool_call_update","toolCallId":"t5","status":"completed","content":[{"type":"content","content":{"type":"text","text":"https://github.com/example/app/pull/812"}}]})
     time.sleep(5)
     upd({"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Opened the pull request."}})

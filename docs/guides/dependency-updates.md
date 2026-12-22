@@ -166,7 +166,7 @@ it changes). SwiftTerm (`apps/ios/Kit`) has one, `SwiftTermBuildInfoPlugin`: its
 checkout (`git branch`, `describe`, `rev-parse`, `status`, and its `swifterm-terminfo` file) and writes two Swift
 files into the plugin's work folder, with no network. Builds that can't answer the prompt skip it: `tools/xcodebuild.sh`
 and the `kit.yml` and `ios-e2e.yml` workflows pass `-skipPackagePluginValidation`, and Xcode Cloud runs
-`apps/ci_scripts/ci_post_clone.sh`, which sets `IDESkipPackagePluginFingerprintValidatation` (Apple's spelling). Every
+`apps/ci_scripts/ci_post_clone.sh`, which sets `IDESkipPackagePluginFingerprintValidatation` (Apple's spelling; unverified until the first release archive after SwiftTerm 1.99.6: if the prompt still stops it, the iPhone release fails there). Every
 package is pinned to an exact version, so a plugin only changes through a bump: when one adds or changes a plugin,
 read its source (what it runs at build time, no downloads) before merging, as for SwiftTerm 1.99.6. In Xcode itself,
 trust it once when asked.

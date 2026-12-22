@@ -12,7 +12,7 @@ import {
   type ScreenState,
   type Usage,
   normalizeBot,
-  withoutRemoved,
+  shownEntries,
 } from '@shared/models'
 import type { NetworkView, RecoveryCode } from '@shared/network'
 import { changedToNotice, type AgentSetup } from '@shared/agent-setups'
@@ -439,7 +439,7 @@ export class BotMirror extends Observable {
   /** A bot's or group's chat, trace entries included. */
   allEntries(botId: string) {
     const list = this.entries.get(botId)
-    return list ? withoutRemoved(list) : []
+    return list ? shownEntries(list) : []
   }
 
   /** Not while everything is fetched again (`refetchAll`): a page would sit below entries about to go. */

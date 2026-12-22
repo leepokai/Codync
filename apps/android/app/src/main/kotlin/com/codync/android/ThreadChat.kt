@@ -342,7 +342,7 @@ private const val PR_REFRESH_MS = 2 * 60 * 1000L
 internal fun threadChatItems(entries: List<Entry>, chat: List<Entry>, threadId: String?, sends: List<PendingSend>, live: Boolean): List<ChatItem> {
     val thread = threadTranscript(entries)
     val own = listOfNotNull(thread.told) + thread.hidingQueue(live)
-    val shown = if (threadId == null) own else sharing(own, chat.filterNot { it.isRemoved }, threadId)
+    val shown = if (threadId == null) own else sharing(own, chat.filter { it.isShown }, threadId)
     // A send whose message arrived shows as that message, wherever it is (waiting above the composer too).
     return chatItems(shown.filter { it.isChat }, sends.filter { send -> entries.none { it.clientNonce == send.nonce } })
 }

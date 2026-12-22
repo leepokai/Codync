@@ -39,6 +39,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
 - 雲端電腦超過 10 分鐘還沒升級完成時，不再一直轉圈，會說明沒有升級和去哪裡回報。
+- Bot 還在忙時回答選項卡，Claude、Codex 和 omp 會馬上讀到；其他代理會在卡片上說明這一輪結束後讀到，也可以按「立即送出」。按下的選項不再像一則排隊中的訊息。
 ### en-US
 - Only alerts that match your notification level reach your phone. Other updates stay in the app.
 - Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
@@ -70,6 +71,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 - Long messages in conversations now fade out inside their bubble, with Show more and a chevron that unfolds them smoothly.
 - A cloud computer that hasn't updated after 10 minutes no longer spins forever: the app says so and where to report it.
+- Answer a choice card while the bot works: Claude, Codex and omp read it right away. With other agents the card says it is read once this turn ends, with Send now on it. The option you pressed no longer sits in the queue as a message.
 
 ## 2.64.3
 ### zh-Hant

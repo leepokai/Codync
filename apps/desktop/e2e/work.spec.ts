@@ -763,6 +763,41 @@ test("a thread's choice card and the file it shares say they come from the bot's
   }
 })
 
+test("an option pressed on a working thread's card waits on that card, in the chat and in the thread, and is no message there", async () => {
+  const { browser, page } = await attach()
+  const name = `Work choice waits e2e ${Date.now()}`
+  const waits = 'The bot reads it once this turn ends'
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    // The thread asks `Which?` and works on; its agent takes nothing into a running turn.
+    await addWork(page, botId, 'Pick one', `ASK ${HOLD}`)
+    const card = page.locator('.transcript:not(.thread-chat .transcript) .decision-card', { hasText: 'Which?' })
+    await card.getByRole('button', { name: 'B', exact: true }).click()
+    await expect(card.locator('.decision-outcome')).toHaveText('B')
+    await expect(card).toContainText(waits)
+
+    const details = await openDetailsFromCapsule(page)
+    const thread = await openThread(details, row(details, 'Threads', 'Pick one'))
+    await expect(thread.locator('.decision-card', { hasText: 'Which?' })).toContainText(waits)
+    // What the user writes there after it is the only message that waits.
+    await typeInThread(details, 'and the docs')
+    const queued = thread.locator('.work-thread-mine[data-message-status="queued"]')
+    await expect(queued).toHaveCount(1)
+    await expect(queued).toContainText('and the docs')
+
+    // Its turn ends by itself: the thread reads the option, then the message.
+    writeFileSync(join(sandbox().home, 'bots', botId, 'workspace', 'release-e2e'), '')
+    await expect(thread).toContainText('Thread B: same session')
+    await expect(thread).toContainText('Thread and the docs: same session')
+    await expect(queued).toHaveCount(0)
+    await expect(card).not.toContainText(waits)
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
 test('a working row stops once asked, and a stopped task tries again', async () => {
   const { browser, page } = await attach()
   const name = `Work stop e2e ${Date.now()}`

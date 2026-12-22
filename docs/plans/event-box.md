@@ -11,7 +11,7 @@ merged in 2.48.0 ([its first design](../archive/background-tasks-plan-2026-11-15
 refused" becomes a queue.
 
 Everything a bot should work on away from its chat is a **task** in a durable box. A bounded number of the bot's
-threads take tasks from it. The owner's decisions are marked *(owner)*.
+threads take tasks from it.
 
 ## Words
 
@@ -43,15 +43,15 @@ report (until the coordinator's turn for it has ended)`.
 
 ## What goes in
 
-*(owner)* The user talks to the coordinator; when it judges the request worth it, it adds a task. Short things it
+**Decided.** The user talks to the coordinator; when it judges the request worth it, it adds a task. Short things it
 answers itself. A run of one of the bot's routines and another bot's request are tasks too (stage 3): the host adds
 them, and their result goes to the chat as the routine's message or back to the asking bot, not through the
 coordinator.
 
 ## The dispatcher
 
-*(owner)* The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 99, or Unlimited (`null`, the default) where `hello.unlimitedThreads`; Unlimited / Specific number in **Limits**).
-*(owner, 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
+**Decided.** The user sets one number per bot, **threads at once** (`maxThreads`, 1 to 99, or Unlimited (`null`, the default) where `hello.unlimitedThreads`; Unlimited / Specific number in **Limits**).
+*(Decided 2026-11-15)* There is no limit for the computer as a whole: each bot's own number is the only ceiling. Within it the dispatcher decides how many run: the number is a ceiling, not a target.
 
 One function, `work::dispatch(hub, bot)`, run whenever the bot's box or one of its threads changes (a task added,
 moved, dropped or retried; a worker's turn over; the coordinator's turn over; the setting changed; host start). For
@@ -73,7 +73,7 @@ ahead, `after` (it follows a working task), `usage`.
 
 ## Steering
 
-*(owner)* Three places to cut in; the box's own is only about order.
+**Decided.** Three places to cut in; the box's own is only about order.
 
 | Where | What it does |
 | --- | --- |
@@ -108,7 +108,8 @@ the box in a few lines (counts, then the live and waiting titles with their ids)
 doing?" and place an `after` without a tool call.
 
 A thread's first message is the task (title, brief, words, notes). A thread's last message of a turn is its task's
-result and report: `Cmd::TaskReport` as today, one per task, reports that arrive together taken in one turn.
+result and report: the thread's last message in its (bot, thread) conversation, whose conclusion reaches the chat
+([work](../features/work.md#report); `Cmd::TaskReport` until the conversations plan's PR 3).
 
 ## API (clients)
 
@@ -127,7 +128,7 @@ stay: a thread's transcript, by the task's `thread`.
 
 ## In the apps
 
-*(owner)* The chat stays as it is: messages and what needs the user. The capsule is the one sign of work. The bot's
+**Decided.** The chat stays as it is: messages and what needs the user. The capsule is the one sign of work. The bot's
 inspector changes so that **Details is what the bot does** and **Settings is how it is set up**.
 
 **Capsule** (above the composer of the bot's own chat, while any task is live or waiting):
@@ -139,7 +140,7 @@ the time, as today. It opens Details. Its Stop (one task working) asks once, the
 
 | Section | Rows |
 | --- | --- |
-| **Threads** | *(owner: the running threads and the box are told apart.)* The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens its thread, which shows the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
+| **Threads** | The threads that run now. The heading carries `2 / 3`: how many run, of the most allowed. Tasks that need you first (the attention mark, what the card asks; opens its thread, which shows the card), then working tasks (the thinking orb, the thread's activity, elapsed time). Both kinds of row have Stop. A working row opens its thread (stage 11; the thread's transcript before it) and says where it works. A thread the bot may still start is one faint row, `Free`, so the ceiling is visible. |
 | **Outside the limit** | *(Built later; since 2.58.1 part of Threads: a second, dashed card a small gap below the seats, no title, each row with an info button.)* Formerly a dashed card: the live threads that take no seat (`seat: false`: started by the user or an outside app), as the Threads rows, then the bot's chats in groups at work (`bot.groupChats`), each opening its group. The heading carries how many. Left out when empty ([work](../features/work.md#in-the-apps)). |
 | **Event box** | What waits for a thread, numbered 1, 2, 3 in the order it will be taken, with why it waits. The heading carries how many. **First** on every row but the first; **Cut in** on the first row when every thread of the bot is busy (not on a row that follows unfinished work or waits for usage), which asks which working task gives way; **Drop**. Left out when nothing waits. |
 | **Later** | Follow-ups the bot set (the dashed card, as today). |
@@ -398,9 +399,7 @@ forks, the others keep starting from a brief. Results go in the agent's page und
 
 ## Stage 11: talking to a thread
 
-Decided 2026-11-16 (the user: "右邊的 panel 變成 threads panel … 可以聊天 queue 和 steering", then "好幫我處理好" to
-the proposal below). It replaces the earlier rule that the user never writes into a thread: the user writes to a
-thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/artifact/ETxnJuT8uNLCLqWy6nkK5H.
+Decided 2026-11-16. Users can write directly to a thread, queue messages and steer work from the Threads panel. Demo of the desktop panel: https://claude.ai/artifact/ETxnJuT8uNLCLqWy6nkK5H.
 
 - **Opening a thread.** A row of the bot's own task opens the thread **in place of** what listed it, not in a dialog:
   on the desktop the inspector's panel slides to the thread (a back button returns to Details; the chat stays beside
@@ -423,8 +422,7 @@ thread directly, as to a chat. Demo of the desktop panel: https://claude.ai/arti
 - **Wording.** A waiting task held back by usage reads `Waiting: {agent} usage near limit` (Built,
   2026-11-30, with Start anyway and the Slow down near usage limit switch).
 
-**Where it works, shown** (decided 2026-11-16: "顯示資料夾並且顯示這是不是 git project … information button … 打開我的 docs
-網站"; review page https://claude.ai/artifact/AeeXyBAeQFpSB4MR1wSnhd):
+**Where it works, shown** (decided 2026-11-16, review page https://claude.ai/artifact/AeeXyBAeQFpSB4MR1wSnhd):
 
 - Every row of a task a thread has (Threads, and Recent while its thread is kept) has one more quiet line on iPhone,
   Android and desktop: the folder symbol and the folder (home as `~`) when the thread works in the bot's folder,

@@ -25,7 +25,8 @@ export default defineConfig({
   globalSetup: './leftovers.ts',
   // Deletes the run's temporary folder, Playwright's trace recordings with it (run-tmp.ts).
   globalTeardown: './run-tmp.ts',
-  reporter: [['list']],
+  // Fails the run when a spec made the sandbox host refuse a real agent, naming it (real-agent-guard.ts).
+  reporter: [['list'], ['./real-agent-guard.ts']],
   outputDir: '../test-results',
   use: { trace: 'retain-on-failure' },
 })

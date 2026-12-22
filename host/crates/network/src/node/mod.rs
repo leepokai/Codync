@@ -8,7 +8,7 @@ mod hello;
 mod inbound;
 mod outbox;
 
-use crate::guard::{self, Guard};
+use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
@@ -20,7 +20,7 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
@@ -43,6 +43,9 @@ struct Inner {
     dir: PathBuf,
     roster: Mutex<Option<Roster>>,
     agents: Mutex<Vec<(Agent, Reach)>>,
+    /// This start of the node, and how many offers it has made since ([`wire::Edition`]).
+    run: String,
+    offers: AtomicU64,
     /// Names the app also sends as without offering them (`set_senders`).
     senders: Mutex<Vec<String>>,
     /// The app offered its agents since the node started: until then, letters wait at the sender.
@@ -106,6 +109,8 @@ impl Node {
             dir: dir.to_path_buf(),
             roster: Mutex::new(Roster::load(dir)?),
             agents: Mutex::default(),
+            run: wire::random_hex(8),
+            offers: AtomicU64::new(0),
             senders: Mutex::default(),
             ready: AtomicBool::new(false),
             heard: Mutex::default(),
@@ -359,7 +364,6 @@ impl Node {
         {
             letter.hops = hops.saturating_add(1);
         }
-        guard::check_hops(letter.hops).map_err(anyhow::Error::msg)?;
         let roster = locked(&self.inner.roster).clone();
         let id = match &roster {
             None => self.id(),
@@ -385,7 +389,7 @@ impl Node {
         }
         // After the letters still waiting for that computer, never before them: it joins them at once (so a newer one
         // can't pass it, and Stop can still take it back), then waits its turn to send them, and hears how it went.
-        if self.inner.waits_for(id) {
+        if self.inner.waits_before(id, &envelope) {
             let letter = envelope.id.clone();
             let lane = self.inner.lane(id);
             // A full outbox makes room first: the older letters go, then this one joins what still waits.
@@ -409,7 +413,7 @@ impl Node {
                 None => Ok(Sent::Queued),
             };
         }
-        match self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await {
+        match self.inner.call(id, &Request::deliver(envelope.clone())).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
             Ok(Response::Later { reason }) => {
@@ -464,6 +468,17 @@ impl Inner {
 
     fn offered(&self) -> Vec<Agent> {
         locked(&self.agents).iter().map(|(agent, _)| agent.clone()).collect()
+    }
+
+    /// What this computer offers, for a hello. Counted under the agents' lock, so a later count never carries an
+    /// older list.
+    fn offer(&self) -> wire::Offer {
+        let agents = locked(&self.agents);
+        let count = self.offers.fetch_add(1, Ordering::Relaxed);
+        wire::Offer {
+            agents: agents.iter().map(|(agent, _)| agent.clone()).collect(),
+            edition: Some(wire::Edition { run: self.run.clone(), count }),
+        }
     }
 
     fn member(&self, computer: &str) -> Result<EndpointId> {

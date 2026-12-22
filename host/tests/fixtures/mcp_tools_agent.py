@@ -12,7 +12,7 @@ def call(cid,title,raw,status="completed",kind=None):
     upd(u)
 def turn(rid):
     call("t1","mcp__chat__add_task",{"title":"Fix login redirect","brief":"Keep the return URL across sign-in."},kind="other")
-    call("t2","mcp__chat__tell_thread",{"thread":"nope","text":"Also check the API page."},kind="other")
+    call("t2","mcp__chat__send_message",{"to":"thread:nope","text":"Also check the API page."},kind="other")
     call("t4","mcp__linear__create_issue",{"team":"ENG","title":"Login redirect"},status="failed",kind="other")
     call("t5","mcp__github__create_pull_request",{"title":"Fix login redirect","head":"fix/login","base":"dev","token":"ghp_secret123"},status="pending",kind="other")
     send({"jsonrpc":"2.0","id":900,"method":"session/request_permission","params":{"sessionId":"s1",

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, expectPlanUnavailable, openDetails, openPage, planUnavailable, withPrefs, workBot } from './sandbox.ts'
+import { api, attach, expectPlanUnavailable, openDetails, openPage, planUnavailable, taskRow, withPrefs, workBot } from './sandbox.ts'
 import { PLAN_HOLD } from '../src/shared/plans.ts'
 
 // Plan threads (docs/plans/plan-threads.md): `/plan` from the chat opens one, its notice opens it in the panel beside
@@ -55,8 +55,8 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     const details = page.locator('.details-panel')
     const threads = details.locator('.details-section', { has: page.locator('.details-section-title', { hasText: /^Threads$/ }) })
     // Its start card is open, so it reads needsYou and lists once (never also as an open plan).
-    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic })).toHaveCount(1)
-    await expect(threads.locator('.work-row[data-work-status]', { hasText: topic }).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
+    await expect(taskRow(threads, topic)).toHaveCount(1)
+    await expect(taskRow(threads, topic).getByRole('button', { name: 'Outside the thread limit' })).toBeVisible()
 
     // The notice opens the plan thread in the panel beside the chat, as its tab: the window stays on Bots.
     await notice.click()
@@ -158,7 +158,7 @@ test('a plan opened with /plan shows its plan beside it, reads only, and its sta
     await openPage(page, 'Bots')
     await page.locator('.roster-row', { hasText: name }).click()
     const panel = await openDetails(page, 'Details')
-    const open = panel.locator('.details-section .outlined-card.dashed .work-row[data-work-status]', { hasText: 'Second PLAN:save' })
+    const open = taskRow(panel.locator('.details-section .outlined-card.dashed'), 'Second PLAN:save')
     await expect(open).toHaveCount(1)
     await expect(open).toContainText('Planning')
   } finally {

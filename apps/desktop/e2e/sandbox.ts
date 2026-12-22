@@ -1,6 +1,6 @@
 import { chromium, expect, test, type Browser, type CDPSession, type Locator, type Page } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, join, resolve } from 'node:path'
@@ -119,6 +119,13 @@ function listener(port: number) {
     .find((cols) => cols[3] === 'LISTENING' && cols[1]?.endsWith(`:${port}`))
   if (!row) throw new Error(`Nothing listens on port ${port}.`)
   return Number(row[4])
+}
+
+/** The binary the sandbox host runs from, for a bot on one of Codync's own adapters (`agent-native`). Not on Windows. */
+export function hostBinary() {
+  const pid = listener(sandbox().port)
+  if (process.platform === 'linux') return realpathSync(`/proc/${pid}/exe`)
+  return execFileSync('ps', ['-o', 'comm=', '-p', String(pid)], { encoding: 'utf8' }).trim()
 }
 
 /**
@@ -318,6 +325,11 @@ export async function expectPlanUnavailable(page: Page, pick: () => Promise<void
   await expect(dialog).toHaveCount(0)
   await expect(page.locator('.composer:not(.thread-chat .composer) .composer-input')).toHaveAttribute('data-value', before ?? '')
 }
+
+/** A task's row in `within`, not the row of a conversation named after it (`<bot> ⇄ <task>`): the bot's conversation
+ * with its thread is listed under Threads too while the bot answers there. */
+export const taskRow = (within: Locator, task: string) =>
+  within.locator('.work-row[data-work-status]', { hasText: task }).filter({ hasNotText: '⇄' })
 
 /** Has a `workBot` add the task `title`, whose thread works until it is stopped (`stopWork`), and waits for it. */
 export async function holdTask(page: Page, botId: string, title: string) {

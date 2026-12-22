@@ -55,7 +55,7 @@ jobs:
         run: |
           DEVICE=$(xcrun simctl create "Codync build" "iPhone 17")
           xcodegen generate --spec apps/project.yml
-          xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
+          xcodebuild build -skipPackagePluginValidation -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
             -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
           app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)

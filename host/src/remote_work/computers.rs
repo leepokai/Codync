@@ -3,6 +3,7 @@
 //! that is away still lists with what it allowed, and so a turn can say what changed without asking anyone
 //! ([the warm patch](../../../docs/features/remote-computers.md#what-the-agent-is-told)).
 
+use super::grants::Sandbox;
 use crate::hub::Hub;
 use crate::network::calls::{Ask, Op};
 use codync_network::{CallError, Caller};
@@ -21,17 +22,53 @@ pub struct Allowed {
     pub files: bool,
     pub shell: bool,
     pub screen: bool,
+    /// An older computer doesn't say: it always sandboxes where it can.
+    #[serde(default)]
+    pub sandbox: Sandbox,
     #[serde(default)]
     pub folders: Vec<String>,
 }
 
 impl Allowed {
+    /// As a grant keeps it: shell has files, and without shell the sandbox is on.
+    #[must_use]
+    pub fn normal(self) -> Self {
+        let sandbox = if self.shell { self.sandbox } else { Sandbox::On };
+        Self { files: self.files || self.shell, sandbox, ..self }
+    }
+
+    /// Shell on with the sandbox off.
+    pub fn unsandboxed(&self) -> bool {
+        self.shell && self.sandbox == Sandbox::Off
+    }
+
     /// The grants on, as the prompt and `remote_computers` name them.
     pub fn named(&self) -> Vec<&'static str> {
         [(self.files, "files"), (self.shell, "shell"), (self.screen, "screen")]
             .into_iter()
             .filter_map(|(on, name)| on.then_some(name))
             .collect()
+    }
+}
+
+/// Whether a computer can run the sandbox around the commands it runs for bots (`codync_sandbox::Support`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SandboxSupport {
+    Full,
+    /// Runs it, with gaps it names.
+    Partial,
+    /// Can't: commands run as they are.
+    Unsupported,
+}
+
+impl SandboxSupport {
+    pub fn of(support: &codync_sandbox::Support) -> Self {
+        match support {
+            codync_sandbox::Support::Full => Self::Full,
+            codync_sandbox::Support::Partial(_) => Self::Partial,
+            codync_sandbox::Support::Unsupported(_) => Self::Unsupported,
+        }
     }
 }
 
@@ -66,6 +103,12 @@ pub struct Row {
     /// Whether its screen can be used now (its own computer access set up).
     #[serde(default)]
     pub computer_use: bool,
+    /// Whether it can run the sandbox, `None` from a computer too old to say (and to take the switch).
+    #[serde(default)]
+    pub sandbox_support: Option<SandboxSupport>,
+    /// What its sandbox doesn't hold there, or why it can't run one (plain sentences).
+    #[serde(default)]
+    pub sandbox_gaps: String,
     #[serde(default)]
     pub os: String,
     #[serde(default)]
@@ -86,8 +129,15 @@ impl Row {
             "os": self.os,
             "computerUse": self.computer_use,
         });
+        // Only when off, so a session told before the switch existed isn't owed a note for nothing.
+        if self.allowed.as_ref().is_some_and(Allowed::unsandboxed) {
+            row["sandbox"] = "off".into();
+        }
         if self.reach == Reach::TooOld {
             row["note"] = format!("Codync on {} is too old for remote work", self.computer).into();
+        } else if self.allowed.as_ref().is_some_and(|a| a.screen) && !self.computer_use {
+            row["note"] =
+                format!("Computer access isn't set up on {} yet: its screen can't be used", self.computer).into();
         }
         row
     }
@@ -166,7 +216,7 @@ pub async fn refresh(hub: &Hub, bot: &str) -> Vec<Row> {
         }
     });
     let rows = join_all(asked).await;
-    keep(hub, bot, &before, &rows);
+    keep(hub, bot, &rows);
     rows
 }
 
@@ -179,6 +229,8 @@ pub fn heard(row: &mut Row, answer: Result<Value, CallError>) {
             row.allowed = serde_json::from_value(v["grant"].clone()).ok().flatten();
             row.pending = serde_json::from_value(v["pending"].clone()).ok().flatten();
             row.computer_use = v["computerUse"] == true;
+            row.sandbox_support = serde_json::from_value(v["sandboxSupport"].clone()).ok();
+            v["sandboxGaps"].as_str().unwrap_or_default().clone_into(&mut row.sandbox_gaps);
             v["os"].as_str().unwrap_or_default().clone_into(&mut row.os);
             v["version"].as_str().unwrap_or_default().clone_into(&mut row.version);
             row.answered_at = crate::store::now_ms();
@@ -191,12 +243,16 @@ pub fn heard(row: &mut Row, answer: Result<Value, CallError>) {
     }
 }
 
-/// Keeps `rows` for `bot`, telling open clients when they differ from `before`.
-pub fn keep(hub: &Hub, bot: &str, before: &[Row], rows: &[Row]) {
-    if let Err(error) = hub.store.kv_set_json(&format!("{KV}{bot}"), &rows) {
+/// Keeps `rows` for `bot`, telling open clients when they differ from the rows kept before. Not from
+/// [`cached`]'s, which take `online` from the network's directory: a computer the directory still lists but that
+/// doesn't answer would differ on every ask, and a client that lists again on the event would never stop.
+fn keep(hub: &Hub, bot: &str, rows: &[Row]) {
+    let key = format!("{KV}{bot}");
+    let before: Vec<Row> = hub.store.kv_get_json(&key).unwrap_or_default();
+    if let Err(error) = hub.store.kv_set_json(&key, &rows) {
         tracing::warn!(error = format!("{error:#}"), "couldn't keep a bot's computers");
     }
-    if changed(before, rows) {
+    if changed(&before, rows) {
         hub.send_event(json!({"type": "botComputers", "botId": bot}));
     }
 }
@@ -210,12 +266,11 @@ fn changed(before: &[Row], rows: &[Row]) -> bool {
 
 /// Keeps what one computer just said about `bot` (a tool call heard it), as [`refresh`] would.
 pub fn heard_from(hub: &Hub, bot: &str, computer_id: &str, answer: Result<Value, CallError>) {
-    let before = cached(hub, bot);
-    let mut rows = before.clone();
+    let mut rows = cached(hub, bot);
     if let Some(row) = rows.iter_mut().find(|r| r.computer_id == computer_id) {
         heard(row, answer);
     }
-    keep(hub, bot, &before, &rows);
+    keep(hub, bot, &rows);
 }
 
 /// Computer `computer_id` said it changed what it lets this computer's bot `handle` do (`*`: every bot): asks it again
@@ -258,7 +313,7 @@ mod tests {
 
     #[test]
     fn a_rows_grants_are_named_for_the_agent() {
-        let allowed = Allowed { files: true, shell: true, screen: false, folders: vec!["/srv/app".into()] };
+        let allowed = Allowed { files: true, shell: true, folders: vec!["/srv/app".into()], ..Allowed::default() };
         assert_eq!(allowed.named(), ["files", "shell"]);
         let mut row = Row {
             computer: "vps".into(),
@@ -266,9 +321,11 @@ mod tests {
             network: "n".into(),
             online: true,
             reach: Reach::TooOld,
-            allowed: Some(allowed),
+            allowed: Some(allowed.clone()),
             pending: None,
             computer_use: false,
+            sandbox_support: Some(SandboxSupport::Full),
+            sandbox_gaps: String::new(),
             os: "linux".into(),
             version: "2.65.0".into(),
             answered_at: 1,
@@ -277,6 +334,24 @@ mod tests {
         assert!(row.told()["note"].as_str().is_some_and(|n| n.contains("too old")));
         row.reach = Reach::Ready;
         assert!(row.told().get("note").is_none());
+        assert!(row.told().get("sandbox").is_none(), "said only when off");
+        row.allowed = Some(Allowed { sandbox: Sandbox::Off, ..allowed });
+        assert_eq!(row.told()["sandbox"], "off");
+    }
+
+    #[test]
+    fn an_older_computer_reads_as_sandboxed_and_unable_to_take_the_switch() {
+        let mut row = peers_free_row();
+        heard(&mut row, Ok(json!({"grant": {"files": true, "shell": true, "screen": false, "folders": ["/a"]}})));
+        assert_eq!(row.allowed.as_ref().map(|a| a.sandbox), Some(Sandbox::On));
+        assert_eq!(row.sandbox_support, None);
+        heard(
+            &mut row,
+            Ok(json!({"grant": {"files": true, "shell": true, "screen": false, "sandbox": "off", "folders": ["/a"]},
+                "sandboxSupport": "partial", "sandboxGaps": "Unix sockets aren't limited"})),
+        );
+        assert_eq!(row.allowed.as_ref().map(|a| a.sandbox), Some(Sandbox::Off));
+        assert_eq!(row.sandbox_support, Some(SandboxSupport::Partial));
     }
 
     #[test]
@@ -312,5 +387,24 @@ mod tests {
         };
         assert!(!changed(&[row(true, 1)], &[row(true, 2)]), "answered again, nothing new");
         assert!(changed(&[row(true, 1)], &[row(false, 2)]));
+    }
+
+    #[test]
+    fn a_computer_that_keeps_not_answering_tells_clients_once() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let mut events = hub.events.subscribe();
+        // Each ask starts from the directory's word (online) and ends away: the same rows as last time.
+        let away = || {
+            let mut row = peers_free_row();
+            heard(&mut row, Err(CallError::Away("vps".into())));
+            vec![row]
+        };
+        keep(&hub, "lead", &away());
+        keep(&hub, "lead", &away());
+        let mut told = 0;
+        while let Ok(event) = events.try_recv() {
+            told += usize::from(event["type"] == "botComputers");
+        }
+        assert_eq!(told, 1, "only the first ask had something new");
     }
 }

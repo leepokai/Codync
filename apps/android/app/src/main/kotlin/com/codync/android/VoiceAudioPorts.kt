@@ -64,7 +64,7 @@ internal class AndroidMic(private val context: Context) : MicSource {
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { if (isActive) failed() }
             finally {
-                runCatching { microphone.stop() }; echo?.release(); microphone.release()
+                val _ = runCatching { microphone.stop() }; echo?.release(); microphone.release()
                 if (recorder === microphone) recorder = null
             }
         }
@@ -72,7 +72,7 @@ internal class AndroidMic(private val context: Context) : MicSource {
 
     override suspend fun stop() = withContext(NonCancellable) {
         val old = reading; reading = null
-        old?.cancel(); runCatching { recorder?.stop() }; old?.join()
+        old?.cancel(); val _ = runCatching { recorder?.stop() }; old?.join()
         Unit
     }
 
@@ -132,7 +132,7 @@ internal object AndroidClipPlayer : ClipPlayer {
     override suspend fun play(audio: ByteArray, format: String) = suspendCancellableCoroutine { done ->
         val player = MediaPlayer()
         var released = false
-        fun release() { if (!released) { released = true; runCatching { player.stop() }; player.release() } }
+        fun release() { if (!released) { released = true; val _ = runCatching { player.stop() }; player.release() } }
         player.setAudioAttributes(callAudio)
         player.setDataSource(object : MediaDataSource() {
             override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {

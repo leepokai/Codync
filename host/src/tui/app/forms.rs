@@ -40,6 +40,7 @@ impl App {
             }));
             return;
         }
+        self.refresh_sandbox(&b.id);
         let mut f = Form {
             bot_id: b.id.clone(),
             name: Editor::with(&b.name),
@@ -74,6 +75,7 @@ impl App {
             shared_folders: (self.projects && self.worktree_fill).then(|| b.shared_folders.clone()),
             project: 0,
             shared_name: Editor::default(),
+            sandbox_item: Editor::default(),
             notify: b.notify,
             notification_level: b.notification_level,
             computer: b.computer,
@@ -83,6 +85,7 @@ impl App {
             compaction_sizes: b.compaction_sizes.clone(),
             agent_compact_size: b.agent_compact_size,
             idle_compaction: b.idle_compaction,
+            idle_compaction_via: b.idle_compaction_via.clone(),
             cache_warming: b.cache_warming,
             color: COLORS.iter().position(|c| *c == b.color).unwrap_or(7),
             shape: SHAPES.iter().position(|s| *s == b.shape).unwrap_or(0),
@@ -138,6 +141,15 @@ impl App {
         {
             return Some(Overlay::Form(f));
         }
+        if let Some(asks) = self.sandbox_key(&mut f, k) {
+            if !asks {
+                return Some(Overlay::Form(f));
+            }
+            let id = f.bot_id.clone();
+            self.overlays.push(Overlay::Form(f));
+            self.confirm_apps_bare(&id);
+            return None;
+        }
         match k.code {
             KeyCode::Esc => return None,
             KeyCode::Char('s') if ctrl => {
@@ -165,8 +177,8 @@ impl App {
                 }
             }
             KeyCode::Backspace | KeyCode::Delete if field == Field::Folder && f.projects.is_none() => f.cwd.clear(),
-            // A project is added with the folder picker (recent, browse, or ^L a path).
-            KeyCode::Enter if field == Field::Projects => {
+            // A project or a folder is added with the folder picker (recent, browse, or ^L a path).
+            KeyCode::Enter if matches!(field, Field::Projects | Field::SandboxFolders) => {
                 self.overlays.push(Overlay::Form(f));
                 self.open_folder("");
                 return None;
@@ -327,7 +339,10 @@ impl App {
                     Field::CacheWarming => f.cache_warming = f.cache_warming.map(AgentSwitch::toggled),
                     Field::Notify => f.notify = !f.notify,
                     Field::NotifyLevel => f.notification_level = super::notify_level::step(f.notification_level, d),
-                    Field::Computer => f.computer = !f.computer,
+                    // One this computer can't do at all only turns off.
+                    Field::Computer => {
+                        f.computer = !f.computer && !crate::tui::view::computer_access::impossible(&self.screen);
+                    }
                     Field::Team => f.manage_team = f.manage_team.map(|on| !on),
                     Field::AgentMessaging => f.agent_messaging = f.agent_messaging.map(|on| !on),
                     Field::Network => f.offered_to_network = f.offered_to_network.map(|on| !on),
@@ -561,6 +576,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn use_the_computer_only_turns_off_where_the_computer_cant_do_it() {
+        let mut app = test_app();
+        app.screen =
+            json!({"capabilities": [{"feature": "computerUse", "level": "unsupported", "reason": "noDisplay"}]});
+        for (on, after) in [(false, false), (true, false)] {
+            let bot = json!({"id": "b", "backend": "claude", "computer": on});
+            app.bots.insert("b".into(), Bot::parse(&bot).expect("a bot"));
+            app.selected = Some("b".into());
+            app.edit_bot();
+            let Some(Overlay::Form(mut f)) = app.overlays.pop() else { panic!("the editor opens") };
+            f.field = FIELDS.iter().position(|x| *x == Field::Computer).expect("the field");
+            let Some(Overlay::Form(f)) = app.form_key(f, KeyEvent::from(KeyCode::Char(' '))) else { panic!("stays") };
+            assert_eq!(f.computer, after);
+        }
+    }
+
+    #[tokio::test]
     async fn the_agents_own_session_messaging_shows_only_where_the_host_offers_it_and_turns_on_with_space() {
         let mut app = test_app();
         for (id, bot) in [
@@ -672,6 +704,16 @@ mod tests {
             Some(Limit { on: true, at: 100 }),
             "stops at the top"
         );
+    }
+
+    /// Every limit the apps show is set here too: a bot's in its form, a group's in its own.
+    #[test]
+    fn every_limit_has_a_field() {
+        let missing: Vec<_> = crate::store::LimitKey::ALL
+            .into_iter()
+            .filter(|key| !FIELDS.contains(&Field::Limit(*key)) && !crate::tui::app::ui::GROUP_LIMITS.contains(key))
+            .collect();
+        assert!(missing.is_empty(), "{missing:?}");
     }
 
     #[tokio::test]

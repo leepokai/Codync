@@ -21,13 +21,11 @@ pub(crate) fn system_prompt(system: &str) -> Value {
 /// Claude's `_meta`: the bot's instructions appended to Claude Code's own system prompt, and its options. The
 /// per-session parts of Claude Code's prompt (working directory, git status) move to the first message, so a
 /// bot's chat, groups and routines share one cached system prompt.
-/// `idle_own`: whether the user's own settings turn Claude Code's idle compaction on or off; where they don't, it is
-/// turned off, since Codync compacts the idle chat itself (`agent::idle_compaction`).
-pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str, idle_own: Option<bool>) -> Value {
+/// Claude Code's own idle compaction stays off, whatever the user's settings say: Codync compacts the idle chat
+/// itself, through its `/compact` (`agent::idle_compaction`).
+pub(super) fn claude_meta(cfg: &BotConfig, sandboxed: bool, system: &str) -> Value {
     let mut options = claude_options(cfg, sandboxed);
-    if idle_own.is_none() {
-        codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
-    }
+    codync_agent::idle_compaction::claude_settings_off(&mut options["settings"]);
     acp::claude::session_meta(system, &options)
 }
 
@@ -47,8 +45,9 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         acp::claude::set_compact_window(&mut settings, tokens);
     }
-    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread) runs none of Claude Code's own
-    // sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's own permission profile.
+    // An agent in Codync's sandbox (a plan thread, always; an outside app's thread; a bot's when its user turned it
+    // on) runs none of Claude Code's own sandbox (Seatbelt can't run inside Seatbelt); a plan thread keeps the bot's
+    // own permission profile.
     if sandboxed {
         codync_agent::footprint::claude_sandbox_off(&mut settings);
     }
@@ -63,7 +62,7 @@ fn claude_options(cfg: &BotConfig, sandboxed: bool) -> Value {
 /// Codex's `CODEX_CONFIG`: its `/compact` takes no instructions, so the keep-list is its config's `compact_prompt`;
 /// and the size the user set, where Codex compacts on its own.
 pub(super) fn codex_config(cfg: &BotConfig) -> Value {
-    let mut config = json!({"compact_prompt": codync_mem::compaction::KEEP});
+    let mut config = json!({"compact_prompt": crate::chat::context::keep_list()});
     if let Some(tokens) = super::compaction::agent_compact_at(cfg) {
         config["model_auto_compact_token_limit"] = tokens.into();
     }
@@ -253,10 +252,12 @@ pub(crate) async fn start_first<F: Future<Output = Result<Conn>>>(
 }
 
 /// Whether an agent is asked to report the work it runs apart from its turn ([`Event::Task`](codync_agent::events::Event::Task)).
-/// A thread's is: its task waits on that work, and the user follows it there.
+/// A thread's is: its task waits on that work, and the user follows it there. A bot's own chat hears only of the turns
+/// its agent begins by itself (after such work, or a message from another of the user's sessions), to show them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Background {
     Reported,
+    OwnTurns,
     Unreported,
 }
 
@@ -281,9 +282,12 @@ pub(crate) async fn start_agent(
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
     // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
-    if background == Background::Reported
-        && let Value::Object(asks) = acp::claude::background_tasks_meta()
-    {
+    let asks = match background {
+        Background::Reported => acp::claude::background_tasks_meta(),
+        Background::OwnTurns => acp::claude::own_turns_meta(),
+        Background::Unreported => Value::Null,
+    };
+    if let Value::Object(asks) = asks {
         meta.extend(asks);
     }
     let init = tokio::time::timeout(
@@ -348,14 +352,18 @@ impl Conn {
             started: Instant::now(),
             opening: false,
             fast_options: HashMap::new(),
+            current_model: HashMap::new(),
             modes: HashMap::new(),
             mode_set: HashSet::new(),
             reports_compaction: false,
+            sources: codync_agent::native::codex::citations::Sources::default(),
             usage: HashMap::new(),
             renamed: HashMap::new(),
             on_profile: None,
             codex_home: None,
             locks: None,
+            proxy: None,
+            under: None,
         }
     }
 }
@@ -763,7 +771,7 @@ mod tests {
         };
         let limit = |c: Value| codex_config(&bot(c))["model_auto_compact_token_limit"].clone();
         assert_eq!(limit(json!(300_000)), 300_000);
-        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], codync_mem::compaction::KEEP);
+        assert_eq!(codex_config(&bot(json!("off")))["compact_prompt"], crate::chat::context::keep_list());
         for agents_own in [json!("off"), json!("early"), json!("nearLimit")] {
             assert_eq!(limit(agents_own.clone()), Value::Null, "{agents_own}: the user's Codex setting");
         }
@@ -797,6 +805,17 @@ mod tests {
                 .unwrap();
         assert_eq!(claude_options(&cfg, true)["settings"]["sandbox"]["enabled"], false, "an app's thread too");
         assert!(claude_options(&cfg, false)["settings"].get("sandbox").is_none(), "the user's setting outside");
+    }
+
+    #[test]
+    fn claude_codes_own_idle_compaction_is_always_off_in_codyncs_launch() {
+        // Even where the user's own settings turn it on: Codync runs its `/compact` for them instead.
+        let cfg: BotConfig = serde_json::from_value(
+            json!({"id": "a", "name": "B", "backend": "claude", "cwd": "/work/app", "idleCompaction": true}),
+        )
+        .unwrap();
+        let meta = claude_meta(&cfg, false, "system");
+        assert_eq!(meta["claudeCode"]["options"]["settings"]["idleCompaction"], false);
     }
 
     #[test]

@@ -63,6 +63,17 @@ struct Attempt {
     text: String,
 }
 
+impl Attempt {
+    /// Whether it is a turn the agent began by itself (`relay_own_turn`), also once a message joined it.
+    fn own_turn(&self) -> bool {
+        self.text.starts_with(&own_turn_note())
+    }
+}
+
+fn own_turn_note() -> String {
+    prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE)
+}
+
 /// The running turn's place in the chain.
 #[derive(Default)]
 pub(super) struct Relay {
@@ -191,8 +202,8 @@ impl Actor {
         fallback::first_step(&self.hub.store, &self.base, now, |key| self.passed(key))
     }
 
-    /// A turn the agent began by itself: no prompt of its own to send again, so the next agent is asked for the
-    /// report instead.
+    /// A turn the agent began by itself: no prompt of its own to send again, so a thread's next agent is asked for the
+    /// report instead. A bot's chat owes none: the turn ends as it failed.
     pub(super) fn relay_own_turn(&mut self) {
         self.relay.tried.clear();
         self.relay.failed.clear();
@@ -201,8 +212,11 @@ impl Actor {
         self.relay.held = None;
         self.relay.new_attempt();
         self.relay.line = None;
-        let text = prompt::note(NoteKind::ReportDue, OWN_TURN_NOTE);
-        self.relay.attempt = Some(Attempt { lane: self.lane.clone(), entries: Vec::new(), text });
+        self.relay.attempt = self.cfg.is_thread().then(|| Attempt {
+            lane: self.lane.clone(),
+            entries: Vec::new(),
+            text: own_turn_note(),
+        });
     }
 
     /// A turn of before the host restarted, taken over or resumed: as it was, so it can still move on.
@@ -410,6 +424,7 @@ impl Actor {
         if !back && reason.is_none() {
             crate::analytics::fallback_reason_missing(&self.hub, from);
         }
+        let label = if back { "Switched back" } else { reason.map_or("Can't answer", Reason::switch_label) };
         let text = if back {
             format!("Back on {to_name}.")
         } else {
@@ -424,6 +439,7 @@ impl Actor {
             "text": text,
             "style": "info",
             "agentSwitch": {
+                "fromName": from_name, "toName": to_name, "label": label,
                 "from": from, "to": to, "back": back, "reason": reason, "resetsAt": until, "carried": null,
             },
         });
@@ -474,6 +490,7 @@ impl Actor {
                 Change::Folder => Carried::Move,
                 Change::Model => Carried::Model,
                 Change::Rewind => Carried::Rewind,
+                Change::Rebase => Carried::Rebase,
             };
             let (text, history) = self.recap_text(from, from_session, room, change)?;
             (kind, room, text, history)
@@ -674,7 +691,7 @@ impl Actor {
             };
             // Its streamed text is flushed first, so the summary holds its last note; a tool still open reads
             // "didn't finish" there, before `close_attempt` marks it failed.
-            self.end_seg(false);
+            self.close_seg();
             let done = self.so_far();
             let done_bytes = done.as_ref().map_or(0, String::len);
             crate::analytics::agent_fell_back(&self.hub, &agent, on_profile, reason, kind, done_bytes);
@@ -768,9 +785,16 @@ impl Actor {
         if self.relay.offline {
             return self.offline_notice(data, text);
         }
+        if crate::sandbox::fixed_in_settings(error) {
+            data["sandboxSettings"] = true.into();
+        }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
-        let resend = self.resend_at().filter(|at| self.hold_until(*at));
+        let back_at = self.chain_back_at();
+        let resend = back_at.filter(|at| self.hold_until(*at));
+        if back_at.is_some() && resend.is_none() {
+            crate::analytics::fallback_missed(&self.hub, &self.cfg.backend, crate::analytics::Missed::NotResent);
+        }
         match fallback::reason::of(error) {
             Some(Reason::UsageLimit | Reason::OutOfCredits | Reason::RateLimited | Reason::Overloaded)
                 if self.base.fallbacks.is_empty() =>
@@ -1014,6 +1038,9 @@ mod tests {
             let chat = store.history("moves", i64::MAX, 10).expect("the chat reads");
             let line = chat.iter().find(|e| e.data["agentSwitch"].is_object()).expect("the move is in the chat");
             let switch = &line.data["agentSwitch"];
+            assert_eq!(switch["label"], "Usage limit");
+            assert_eq!(switch["fromName"].as_str().unwrap().contains(" · "), model_only);
+            assert_eq!(switch["toName"], "Codex");
             assert_eq!((&switch["reason"], &switch["resetsAt"]), (&json!("usageLimit"), &json!(until)), "{switch}");
             let text = line.data["text"].as_str().expect("text");
             assert!(text.contains("reached its usage limit (resets in"), "{text}");

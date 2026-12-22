@@ -4,7 +4,7 @@ export const meta = {
   whenToUse: 'When the user says "pr to main" (or asks for a release): it prepares the release PR and works its gate until it passes, then stops without merging (outcome ready). Merge only when the user explicitly says to merge: rerun with {merge: true}, which picks up the open release PR, rechecks the gate and merges. It also stops for a MIN_APP raise, a finding that needs a decision, a cloud prerequisite only the maintainer can create, or a gate it can\'t pass. args: {allowMinAppRaise?: true, once the user approved releasing a MIN_APP raise; merge?: true, only once the user explicitly said to merge}',
   phases: [
     { title: 'Prepare', detail: 'what the release holds; release branch, version, notes, the PR' },
-    { title: 'Gate', detail: 'CI and Greptile on the head; verified findings fixed on the release branch, at most 4 rounds' },
+    { title: 'Gate', detail: 'CI and Greptile on the head; verified findings fixed on the release branch, round after round until none is left' },
     { title: 'Release', detail: 'only with {merge: true}: cloud prerequisites checked, merge commit into main; CI then deploys main\'s Workers, tags, merges main back into dev, deletes the release branch and opens an issue for a failed release run (.github/workflows/release-followup.yml); only the local worktree is cleaned up here' },
   ],
 }
@@ -16,7 +16,6 @@ const rerunWith = (a) => {
   return set.length ? `rerun with {${set.join(', ')}}` : 'rerun'
 }
 const rerun = rerunWith({ merge: input.merge, allowMinAppRaise: input.allowMinAppRaise })
-const MAX_ROUNDS = 4
 const REPO = 'leepokai/Codync'
 const MAIN_PULL = '`git -C <main checkout> pull --ff-only origin dev`'
 const PATHS = 'The repository is ' + REPO + '. The main checkout is the parent folder of \`git rev-parse --path-format=absolute --git-common-dir\`; other agents work there on dev with uncommitted changes, so never edit, stash, reset or check out anything in it (the one exception: the closing ' + MAIN_PULL + ', which never stashes and leaves the checkout as it is when it would touch someone\'s uncommitted files). Commit with plain \`git commit\` (the clone\'s core.hooksPath runs the hooks; tools/hooks/bash-guard.mjs refuses a \`-c core.hooksPath=\`); never --no-verify, never force-push.'
@@ -159,7 +158,7 @@ const { pr, worktree, branch, version } = prepared
 phase('Gate')
 const gateRound = (round, pushed) => agent(`Run the merge gate of release PR #${pr}, round ${round}, from the worktree ${worktree} (branch ${branch}). ${PATHS} ${UNTRUSTED}
 1. Commit what's uncommitted there (Conventional Commit in English saying what it fixes), then \`git push origin HEAD:${branch}\`; nothing new to push is fine. Refused as non-fast-forward: status head_moved (someone else pushed to the release branch; never pull or force). <sha> is then \`git rev-parse HEAD\`${pushed.length ? '; earlier rounds pushed ' + pushed.join(', ') : ''}.
-2. Wait for the gate: ${watch(`${pr} --approve-ci <sha>`)}; up to 420 minutes in all (a release PR also runs the iPhone's macOS checks and the upstream agent check on every agent, which pr-gate.py requires there: the Maestro suite takes about an hour and a quarter on its five simulators, and macOS jobs have queued for hours first), then status timed_out. Exit 4: status head_moved. Once every check has finished and the head is unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing).
+2. Wait for the gate: ${watch(`${pr} --approve-ci <sha>`)}; up to 420 minutes in all (a release PR also runs the iPhone's macOS checks and the upstream agent check on every agent, which pr-gate.py requires there: the Maestro suite takes about an hour and a quarter on its five simulators, and macOS jobs have queued for hours first), then status timed_out. Exit 4: status head_moved. Once every check has finished and the head is unchanged, if Greptile still hasn't reviewed <sha> 10 minutes later, comment \`@greptileai review\` once (never while still pushing, nor when the gate's line has \`greptile=\`) and keep waiting: after 30 minutes without any answer the gate takes Greptile as out of credits and needs no score (docs/guides/clean-code.md#when-greptile-is-out-of-credits); never decide that yourself. \`greptile=skipped:…\` is no finding.
 3. Exit 1: status not_ready. Exit 0: status ready. Either way, from the line and its details file, list in findings each failing check (its name, job, log tail file, whether \`infra_failing\` names it), each \`test\` entry of \`earlier_failures\` (a red attempt a rerun turned green: still to be settled), the findings in Greptile's latest summary of <sha>, each entry of the gate's \`unhandled\` (url, severity and why) and every unresolved review thread of Greptile, Codex or Claude, whatever commit it was left on: a later push doesn't fix it and a summary needn't repeat it (\`gh api graphql\` on the PR's reviewThreads: id, isResolved, isOutdated, path, line, originalLine (an outdated thread's line is null: use originalLine) and the first comment of each thread whose author is greptile-apps, chatgpt-codex-connector or github-actions). The check's pass alone says nothing about open findings, and pr-gate.py itself stays at exit 1 while its \`unhandled\` names a finding (no reply, also one its reviewer resolved; a P0, P1 or unrated one without a reply starting \`Fixed in <sha>\` or \`False positive:\`; or a thread left open); a release needs Greptile's 4/5 whatever paths it touches.`,
   { label: `gate:${round}`, phase: 'Gate', schema: GATE, model: 'sonnet' })
 
@@ -173,14 +172,18 @@ let gate = null
 let ready = false
 const fixes = []
 const pushed = []
-for (let round = 1; round <= MAX_ROUNDS; round++) {
+// No cap on rounds (docs/guides/after-code-change.md): fixing goes on until no real finding is left. The guard is against
+// no progress: rounds in a row whose fixes changed no code (only reruns and replies).
+let repeats = 0
+for (let round = 1; ; round++) {
   gate = await gateRound(round, pushed)
   if (gate?.head) pushed.push(gate.head)
   if (!gate || !['ready', 'not_ready'].includes(gate.status)) break
   // Merging pins this exact commit, so a gate that names none never counts as passed.
   if (!/^[0-9a-f]{40}$/.test(gate.head ?? '')) break
   if (gate.status === 'ready' && !gate.findings.length) { ready = true; break }
-  if (round === MAX_ROUNDS) break
+  repeats = fixes.length && !fixes.at(-1).applied.length ? repeats + 1 : 0
+  if (repeats > 2) break
   const fixed = await fixRound(round, gate)
   if (!fixed) break
   fixes.push(fixed)
@@ -206,7 +209,7 @@ if (!ready) return end({ outcome: 'stopped', pr, gate, fixes, why: gate?.detail 
 log(`#${pr}: gate passed on ${gate.head}`)
 // The maintainer decides when to merge (said explicitly); until then the gated PR waits.
 if (!input.merge) {
-  return end({ outcome: 'ready', pr, version, gate, fixes, next: `Report to the user that release PR #${pr} passed CI and Greptile on ${gate.head} and is waiting for them. Merge only when they explicitly say to: then ${rerunWith({ merge: true, allowMinAppRaise: input.allowMinAppRaise })}.` })
+  return end({ outcome: 'ready', pr, version, gate, fixes, next: `Report to the user that release PR #${pr} passed its gate on ${gate.head} (when the gate says \`greptile=skipped:…\`, say that Greptile gave no score because it is out of credits) and is waiting for them. Merge only when they explicitly say to: then ${rerunWith({ merge: true, allowMinAppRaise: input.allowMinAppRaise })}.` })
 }
 
 phase('Release')
@@ -222,7 +225,7 @@ status ready only when 1 and 2 hold and main lacks nothing; otherwise needs_main
     { label: 'prereq:cloud', phase: 'Release', schema: CLOUD_READY })
   if (cloud?.status !== 'ready') return end({ outcome: 'ask', pr, gate, fixes, cloud, why: cloud?.detail ?? 'checking cloud/ did not finish', next: `Nothing merged. Ask the user to settle the cloud prerequisites; once they are, ${rerun}.` })
 }
-const merged = await agent(`Merge release PR #${pr}, which passed its gate on ${gate.head}: \`gh pr merge ${pr} --repo ${REPO} --merge --match-head-commit ${gate.head}\`, a merge commit, never squash or rebase (the crate mirrors only fast-forward). Do nothing else. If it fails: status merge_failed with why. Otherwise status merged with merge_commit (\`gh pr view ${pr} --repo ${REPO} --json mergeCommit\`).`,
+const merged = await agent(`Merge release PR #${pr}, which passed its gate on ${gate.head}. First ${watch(`${pr} --approve-ci ${gate.head}`)}; 15 minutes at most. Exit 1, 4 or 5, or the time is up: status merge_failed with its line. Exit 0: when its details file has a \`greptile.note\`, post that text as a pull request comment unless it is there already (\`gh pr comment ${pr} --repo ${REPO} --body "<note>"\`). Then \`gh pr merge ${pr} --repo ${REPO} --merge --match-head-commit ${gate.head}\`, a merge commit, never squash or rebase (the crate mirrors only fast-forward). Do nothing else. If it fails: status merge_failed with why. Otherwise status merged with merge_commit (\`gh pr view ${pr} --repo ${REPO} --json mergeCommit\`).`,
   { label: 'merge', phase: 'Release', schema: MERGED, model: 'haiku' })
 if (merged?.status !== 'merged') {
   return end({ outcome: 'stopped', pr, version, facts, gate, fixes, merge: merged, why: merged?.detail ?? 'merging did not finish', next: `Check \`gh pr view ${pr} --json state,mergeCommit\` before saying anything: if it did merge, the release steps after the merge (watching main's Cloudflare deploy and the release runs, merging ${branch} into dev, cleanup) are still to do. If not, report why; the release branch and its worktree are kept.` })

@@ -4,6 +4,7 @@
 //! and spawns no threads. It reads and writes its own tables on the caller's SQLite connection, inside the
 //! caller's transaction, so a memory change and whatever the caller records with it commit together.
 
+pub mod cache_ttl;
 pub mod check;
 pub mod compaction;
 pub mod dream;

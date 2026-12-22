@@ -48,7 +48,7 @@ export function Spacer({ min }: { min?: number }) {
 /** A fixed-width column that centers an icon, so the labels beside it line up (`width` in points). */
 export function IconSlot({ width, tone, className, children, ...rest }: { width: number; tone?: Tone; className?: string; children: ReactNode } & Omit<ComponentPropsWithoutRef<'span'>, 'className' | 'children'>) {
   return (
-    <HStack as="span" align="stretch" justify="center" className={`icon-slot${className ? ` ${className}` : ''}`} style={{ width, color: tone && `var(--${tone})` }} {...rest}>
+    <HStack as="span" align="stretch" justify="center" className={`icon-slot ${className ? ` ${className}` : ''}`} style={{ width, color: tone && `var(--${tone})` }} {...rest}>
       {children}
     </HStack>
   )

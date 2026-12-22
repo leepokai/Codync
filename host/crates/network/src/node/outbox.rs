@@ -77,23 +77,41 @@ impl Inner {
         locked(&self.lanes).entry(id).or_default().clone()
     }
 
-    /// Whether letters wait for `id`: a new one goes after them ([`Node::send`](super::Node::send)).
+    /// Whether letters wait for `id`.
     pub(super) fn waits_for(&self, id: EndpointId) -> bool {
         locked(&self.outbox).iter().any(|q| q.to == id)
     }
 
+    /// Whether letters wait for `id` that `envelope` goes after ([`Node::send`](super::Node::send)): those that carry a
+    /// level as it does, or none as it does. A computer from before levels travelled takes none that carries one
+    /// ([`Request::DeliverHeld`]), so such a letter never stands before the others.
+    pub(super) fn waits_before(&self, id: EndpointId, envelope: &Envelope) -> bool {
+        let held = envelope.level.is_ceiling();
+        locked(&self.outbox).iter().any(|q| q.to == id && q.envelope.level.is_ceiling() == held)
+    }
+
     /// Sends the letters waiting for `id`, oldest first, each kept until it went (a newer one queues behind it);
     /// called with its [`Inner::lane`] held. Stops at one that can't go yet (that computer is away again, or still
-    /// starting).
+    /// starting); past one that carries a level, those that carry none still go ([`Inner::waits_before`]).
     pub(super) async fn drain(self: &Arc<Self>, id: EndpointId) {
+        let mut held_wait = false;
         loop {
-            let next = locked(&self.outbox).iter().find(|q| q.to == id).map(|q| q.envelope.clone());
+            let next = locked(&self.outbox)
+                .iter()
+                .find(|q| q.to == id && !(held_wait && q.envelope.level.is_ceiling()))
+                .map(|q| q.envelope.clone());
             let Some(envelope) = next else { return };
             let letter = envelope.id.clone();
-            let how = match self.call(id, &Request::Deliver { envelope }).await {
+            let held = envelope.level.is_ceiling();
+            let how = match self.call(id, &Request::deliver(envelope)).await {
                 Ok(Response::Refused { reason }) => {
                     tracing::warn!(id = %letter, reason, "a waiting letter was refused");
                     Went::Refused(reason)
+                }
+                // That computer may only be too old for a letter that carries a level.
+                Err(_) if held => {
+                    held_wait = true;
+                    continue;
                 }
                 // Still starting there, or away again: it waits for the next answer.
                 Ok(Response::Later { .. }) | Err(_) => return,
@@ -274,6 +292,31 @@ mod tests {
         let sending = tokio::spawn(async move { laptop.send(letter).await });
         until("it waits for the lane", || Arc::strong_count(lane) > users).await;
         sending
+    }
+
+    /// A letter that carries a level can't go to a computer from before levels travelled, for as long as it waits: those
+    /// that carry none still go past it, a new one and one that already waited.
+    #[tokio::test]
+    async fn a_letter_that_carries_a_level_never_holds_up_the_others() {
+        let (root, desk, laptop, mut inbox) = a_desk_with_a_letter_waiting("level").await;
+        // No frame takes it, so it fails each time, as at a computer that can't read it.
+        let body = "x".repeat(2 * wire::MAX_FRAME);
+        let held = Letter::new("lead", reviewer(), body).level(crate::Access::Ask).seal(wire::now_ms());
+        locked(&laptop.inner.outbox)
+            .insert(0, Queued { to: desk.id(), envelope: held, since: Instant::now(), awaited: false });
+        // "first" waits behind it; "second" is sent after both.
+        assert_eq!(laptop.send(Letter::new("lead", reviewer(), "second")).await.expect("sent"), Sent::Delivered);
+        assert_eq!(laptop.send(Letter::new("lead", reviewer(), "third")).await.expect("sent"), Sent::Delivered);
+        let mut bodies = vec![];
+        for _ in 0..3 {
+            let taken = tokio::time::timeout(Duration::from_secs(10), inbox.recv()).await;
+            bodies.push(taken.expect("a letter in time").expect("the inbox is open").body);
+        }
+        assert_eq!(bodies, ["first", "second", "third"]);
+        assert!(laptop.inner.waits_for(desk.id()), "the one that carries a level still waits");
+        desk.shutdown().await;
+        laptop.shutdown().await;
+        let _ = std::fs::remove_dir_all(root);
     }
 
     /// Stop while a letter waits its turn behind older ones takes it back: it never reaches the other computer.

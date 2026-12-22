@@ -26,7 +26,7 @@ import androidx.compose.ui.viewinterop.AndroidView
     val context = LocalContext.current
     val links = LocalUriHandler.current
     val onGone by rememberUpdatedState(gone)
-    val view = remember(id) { ArtifactView(context, id, interactive, { url -> runCatching { links.openUri(url) } }) { onGone() } }
+    val view = remember(id) { ArtifactView(context, id, interactive, { url -> val _ = runCatching { links.openUri(url) } }) { onGone() } }
     AndroidView({ view }, modifier, onRelease = ArtifactView::destroy, update = { it.show(html) })
 }
 

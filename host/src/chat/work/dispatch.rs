@@ -7,6 +7,8 @@ use super::{Outcome, finished, of, prompts};
 use crate::LockExt;
 use crate::agent::fallback;
 use crate::analytics::errors::host_error;
+use crate::chat::team::RequestStatus;
+use crate::chat::team::conversation::{self, Lead, Link};
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, THREAD_PREFIX, now_ms};
 use anyhow::{Context as _, Result};
@@ -168,10 +170,16 @@ pub(super) fn held(hub: &Hub, task: &Task) -> bool {
     sources::held(hub, task) || task.worktree.as_ref().is_some_and(|w| w.left == worktree::Left::Settling)
 }
 
-/// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked (its status still says it
-/// works).
+/// Whether the turn `id`'s status still shows has ended: `over`'s, whose end this pass looks from, or one whose own
+/// pass went before ([`Hub::mark_turn_ended`]). A turn's pass comes before its status changes, so two turns that end at once would each
+/// find the other's still running, and neither would start what waits.
+fn turn_ended(hub: &Hub, id: &str, over: Option<&str>) -> bool {
+    over == Some(id) || hub.runtime(id).turn_ended()
+}
+
+/// Whether a turn of `id` runs. `over`: the actor whose turn is ending as this is asked.
 fn turn_runs(hub: &Hub, id: &str, over: Option<&str>) -> bool {
-    over != Some(id) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou)
+    !turn_ended(hub, id, over) && matches!(hub.runtime(id).status, BotStatus::Working | BotStatus::NeedsYou)
 }
 
 /// A thread busy with its agent's background work is busy with its task, which waits on it (`Outcome::Waiting`); one
@@ -193,11 +201,17 @@ pub(super) fn capacity(hub: &Hub, cfg: &BotConfig, tasks: &[Task], over: Option<
     let free = seats_left(cfg, tasks, stopping);
     // A turn the last host process left cut off is resumed by the bot's actor: it runs, though nothing says so yet.
     // A card left open past the chat's turn runs nothing.
-    let chat_free = over == Some(cfg.id.as_str())
+    let chat_free = turn_ended(hub, &cfg.id, over)
         || !(hub.runtime(&cfg.id).turn_runs() || crate::agent::bot::resumable(&hub.store, &cfg.id));
     let near_limit =
         cfg.slow_near_limit && crate::usage::above(hub, &starts_on(hub, cfg), f64::from(cfg.slow_near_limit_percent));
     Capacity { free, running, near_limit, chat_free }
+}
+
+/// Where each waiting task of `cfg`'s box `tasks` stands now.
+pub(super) fn standings_now(hub: &Hub, cfg: &BotConfig, tasks: &[Task]) -> Vec<(String, Standing)> {
+    let capacity = capacity(hub, cfg, tasks, None);
+    standings(tasks, &capacity, |thread| thread_state(hub, thread, None), |task| held(hub, task))
 }
 
 /// The agent a new thread of `cfg`'s starts on, whose usage limit the guard watches: the threads' own (with Thread
@@ -515,6 +529,13 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
         }
         // The task's own chain, not the one a task before it left on this thread.
         hub.work.answering(&thread.id, task.hops);
+        // Handed out by its bot: the two talk in a conversation of their own, which this task opens.
+        if task.source == Source::Bot
+            && let Err(error) = conversation::handed(hub, bot, &thread.id, &task.id)
+                .and_then(|talk| show_handed_out(hub, bot, task, &talk.id))
+        {
+            tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't open a thread's conversation");
+        }
         let message = match task.source {
             // The first is what the thread was told, shown folded as sent; a later one is quoted where it happened,
             // in words.
@@ -547,12 +568,41 @@ fn begin(hub: &Arc<Hub>, bot: &str, thread: &BotConfig, task: &Task, first: bool
                 Ok(message)
             }
         };
-        message.and_then(|message| super::thread::post(hub, thread, message))
+        message.and_then(|mut message| {
+            let group = super::exchange::incoming(hub, thread, task, &mut message)?;
+            if let Some(id) = &group {
+                message["conversationAnchor"] = format!("exchange:{id}:assignment:{}", task.id).into();
+            }
+            let entry = super::thread::post(hub, thread, message)?;
+            if let Some(group) = group
+                && let Err(error) = super::exchange::assigned(hub, &group, bot, task)
+            {
+                tracing::warn!(error = format!("{error:#}"), "couldn't record the assignment");
+            }
+            Ok(entry)
+        })
     };
     if let Err(error) = posted {
         host_error!(hub, "couldn't hand work to a thread", error: &error, thread = %thread.id);
         finished(hub, thread, Outcome::not_dispatched(&error));
     }
+}
+
+/// The capsule in `bot`'s chat of `task`, which it handed out from there: it leads to `conversation`, and follows the
+/// task's status from here on (`tasks::change`). Under the box's lock.
+fn show_handed_out(hub: &Hub, bot: &str, task: &Task, conversation: &str) -> Result<()> {
+    if task.chat.group().is_some() {
+        return Ok(());
+    }
+    let text = format!("Handed out {}", task.title);
+    let lead = Some(Lead::HandedOut);
+    let link = Link { conversation, name: &task.title, incoming: false, lead, app: None, text: &text };
+    let Some(row) = conversation::link(hub, bot, hub.store.max_turn(bot), &link) else { return Ok(()) };
+    conversation::mark(hub, &row, RequestStatus::Sent, |_| false);
+    tasks::change_held(hub, bot, |tasks| {
+        tasks::find(tasks, &task.id)?.capsule = Some(row);
+        Ok(())
+    })
 }
 
 /// The files the user started a task of `bot`'s with, copied from the bot's uploads to `thread`'s, where the thread
@@ -960,6 +1010,40 @@ mod tests {
         let p = super::capacity(&hub, &cfg, &replaced, None);
         assert_eq!((p.free, p.running), (0, 1), "the replacement waits for it");
         assert_eq!(super::capacity(&hub, &cfg, &replaced, Some("thread-1")).free, 1, "its turn is over");
+    }
+
+    /// The turns of the chat and of a thread it stopped end at once: each looks while the other still reads as
+    /// working. The second to look starts what waits, or nobody does until the hourly look.
+    #[test]
+    fn of_two_turns_that_end_at_once_the_second_finds_the_chat_and_the_seat_free() {
+        for (first, second) in [("b1", "thread-1"), ("thread-1", "b1")] {
+            let hub = hub();
+            let cfg = BotConfig { max_threads: Some(1), ..bot("b1", "Mika", "/tmp") };
+            hub.store.save_bot(&cfg).expect("saved");
+            let thread = BotConfig { id: "thread-1".into(), thread_of: Some("b1".into()), ..cfg.clone() };
+            hub.store.save_bot(&thread).expect("saved");
+            let works = |id: &str, since: i64| {
+                hub.set_runtime(id, |rt| {
+                    rt.status = BotStatus::Working;
+                    rt.started_at = Some(since);
+                });
+            };
+            works("b1", 1);
+            works("thread-1", 2);
+            let box_ = [on("thread-1", task("a", Status::Stopped, 0)), task("b", Status::Waiting, 1)];
+            let json = serde_json::to_string(&box_).expect("json");
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json).expect("saved");
+
+            hub.mark_turn_ended(first);
+            run(&hub, "b1", Some(first));
+            assert_eq!(tasks::load(&hub.store, "b1")[1].status, Status::Waiting, "{second} still runs");
+            let p = super::capacity(&hub, &cfg, &box_, Some(second));
+            assert_eq!((p.free, p.chat_free), (1, true), "{first} ended before {second}");
+            // Its next turn runs like any other.
+            works(first, 3);
+            let p = super::capacity(&hub, &cfg, &box_, Some(second));
+            assert!(p.free == 0 || !p.chat_free, "{first} works again");
+        }
     }
 
     #[test]

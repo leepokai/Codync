@@ -99,7 +99,7 @@ struct TraceRow: View {
                 }
             }
         case "permission":
-            Label(ToolLabels.title(d) ?? d.title ?? "Approval", systemImage: "hand.raised")
+            Label(Request.networkTitle(d) ?? ToolLabels.title(d) ?? d.title ?? "Approval", systemImage: "hand.raised")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
         default:
@@ -158,7 +158,13 @@ struct ToolRow: View {
         return HStack(spacing: 8) {
             ToolMark(data: data, fallback: icon, size: 14).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title == "Tool" ? L10n.tr("Tool") : title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title == "Tool" ? L10n.tr("Tool") : title).font(.subheadline).foregroundStyle(Palette.text).lineLimit(2)
+                    // A remote tool's call names the other computer it ran on.
+                    if let computer = data.remoteComputer {
+                        Text(verbatim: computer).font(.subheadline).foregroundStyle(Palette.tertiary).lineLimit(1)
+                    }
+                }
                 if let line = data.subagent?.line {
                     Text(line).font(.footnote).foregroundStyle(Palette.tertiary).lineLimit(1)
                 }

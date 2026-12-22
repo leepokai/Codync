@@ -4,6 +4,11 @@
     "displays": [{"id": 1, "name": "Built-in Retina Display", "width": 1512, "height": 982, "main": true}]}}},
   {"name": "status before setup", "notification": {"method": "status", "params": {
     "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": false, "input": false, "trickle": true, "displays": []}}},
+  {"name": "status through a portal", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": true, "input": true, "trickle": true, "portal": "remembered", "gstreamer": "1.24",
+    "displays": [{"id": 0, "name": "Display 1", "width": 2560, "height": 1600, "main": true, "desktop": {"x": 1920, "y": 0, "scale": 2}}]}}},
+  {"name": "status while the approval is restored", "notification": {"method": "status", "params": {
+    "protocol": 1, "platform": "linux", "permissionApp": "Codync Screen", "capture": false, "input": false, "trickle": true, "portal": "reopening", "displays": []}}},
   {"name": "session connected", "notification": {"method": "session", "params": {"session": "s", "state": "connected"}}},
   {"name": "session closed", "notification": {"method": "session", "params": {"session": "s", "state": "closed"}}},
   {"name": "session failed", "notification": {"method": "session", "params": {"session": "s", "state": "failed", "error": "capture"}}},
@@ -45,8 +50,5 @@
   {"name": "input scroll", "request": {"method": "input", "params": {"display": 0, "event": {"type": "scroll", "x": 1, "y": 2, "dx": 0, "dy": 3}}}, "reply": {}},
   {"name": "input move", "request": {"method": "input", "params": {"display": 0, "event": {"type": "move", "x": 1, "y": 2}}}, "reply": {}},
   {"name": "input text", "request": {"method": "input", "params": {"display": 0, "event": {"type": "text", "text": "héllo"}}}, "reply": {}},
-  {"name": "input key", "request": {"method": "input", "params": {"display": 0, "event": {"type": "key", "key": "return", "modifiers": []}}}, "reply": {}},
-  {"name": "uiTree", "request": {"method": "uiTree", "params": {"display": 0}},
-    "reply": {"app": "firefox", "tree": {"role": "frame", "frame": [0, 0, 100, 50]}, "truncated": false}},
-  {"name": "openApp", "request": {"method": "openApp", "params": {"name": "firefox"}}, "reply": {}}
+  {"name": "input key", "request": {"method": "input", "params": {"display": 0, "event": {"type": "key", "key": "return", "modifiers": []}}}, "reply": {}}
 ]

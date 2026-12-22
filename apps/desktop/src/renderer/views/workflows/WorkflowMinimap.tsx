@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useTr } from '../../lib/use-language'
 import { boundsOf, minimapPoint, viewBounds, type Camera } from './camera'
 import { nodeBox, type Graph } from './workflow'
@@ -18,7 +19,7 @@ export function WorkflowMinimap({ graph, camera, viewport, heights, onJump }: {
   const frame = minimapPoint(view, bounds, SIZE)
   const frameSize = minimapPoint({ x: view.x + view.width, y: view.y + view.height }, bounds, SIZE)
   return (
-    <button
+    <Action
       type="button"
       className="workflow-minimap"
       aria-label={tr('Minimap')}
@@ -35,6 +36,6 @@ export function WorkflowMinimap({ graph, camera, viewport, heights, onJump }: {
         return <span key={`${rect.x}-${rect.y}`} className="workflow-minimap-node" style={{ left: at.x, top: at.y, width: Math.max(far.x - at.x, 2), height: Math.max(far.y - at.y, 2) }} />
       })}
       <span className="workflow-minimap-view" style={{ left: frame.x, top: frame.y, width: Math.max(frameSize.x - frame.x, 8), height: Math.max(frameSize.y - frame.y, 8) }} />
-    </button>
+    </Action>
   )
 }

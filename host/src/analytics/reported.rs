@@ -46,6 +46,15 @@ pub enum Reported {
         at_login: Option<bool>,
     },
     WindowOpened,
+    /// The desktop app's full Quit (Quit Codync, ⌘Q), which stops the host with it.
+    AppQuit {
+        outcome: QuitOutcome,
+    },
+    /// `codync-host login` failed: the host's start at login couldn't follow the app's Open at login.
+    HostLoginStartFailed {
+        /// What it was being set to.
+        on: bool,
+    },
     /// A `PageUp` in the desktop message box found `.chat-view` keyboard-scrollable.
     ComposerPageupScrolledChat,
     /// A message box's saved draft came back without some of its files: their kept copies were gone or unreadable.
@@ -136,6 +145,10 @@ pub enum Reported {
         /// Whether the quoted message was among the loaded ones and came into view.
         found: bool,
     },
+    PanelTabsDragged {
+        action: PanelDrag,
+        outcome: PanelDragOutcome,
+    },
     /// A member's line in a group about a task it started there was opened (desktop click).
     GroupTaskOpened {
         /// Whether the task was still in the member's work and its thread opened (else the member's chat did).
@@ -191,6 +204,15 @@ pub enum Reported {
     SshStepAfterDisconnect,
     SshConnectProblem {
         problem: SshProblem,
+    },
+    /// The desktop app's own update failed: where, a category of what it ran into, and whether the person started it.
+    AppUpdateFailed {
+        stage: AppUpdateStage,
+        error: AppUpdateError,
+        manual: bool,
+    },
+    SshKexGap {
+        reason: SshKexGap,
     },
     SetupTerminalFailed {
         reason: SetupTerminalFailure,
@@ -304,6 +326,15 @@ pub enum Reported {
     /// A page opened in the details panel's Browser tab.
     PreviewOpened {
         from: PreviewFrom,
+    },
+    /// A plan thread's plan shown in its panel tab: the version shown.
+    PlanViewed {
+        version: u32,
+    },
+    /// A plan thread's `v<n>` button or `Plan saved` row opened its plan as a tab of the bot's panel, or found no tab
+    /// for it (`no_tab`: before 2.59.0 it showed the empty view chooser).
+    PlanTabOpened {
+        outcome: PlanTabOutcome,
     },
     /// Group by computer or Group by status switched on a desktop list.
     ListLayoutChanged {
@@ -439,6 +470,21 @@ pub enum ChipPlace {
     Other,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDrag {
+    Reorder,
+    Pan,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PanelDragOutcome {
+    Changed,
+    Unchanged,
+    Cancelled,
+}
+
 /// How a list was put in another order (`Reported::FallbackReordered`): a row dragged, stepped with the keyboard, or
 /// moved with a screen reader's action.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -505,6 +551,35 @@ pub enum ComputerHeadingTarget {
     Other,
 }
 
+/// Where the desktop app's own update failed (`app_update_failed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateStage {
+    Check,
+    Download,
+    Install,
+    /// Stopping the host before the installer runs.
+    Prepare,
+    #[serde(other)]
+    Other,
+}
+
+/// What the desktop app's update ran into, as a category (`apps/desktop/src/shared/update-failure.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AppUpdateError {
+    Network,
+    /// The app runs from a disk image or a translocated copy, which Squirrel.Mac can't replace.
+    ReadOnly,
+    Permission,
+    DiskFull,
+    Signature,
+    /// The release feed or its files (electron-updater's `ERR_UPDATER_*`).
+    Feed,
+    #[serde(other)]
+    Other,
+}
+
 /// Why an SSH computer isn't connected: it doesn't answer, a computer that had the host no longer runs it, or it never had it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -512,6 +587,16 @@ pub enum SshProblem {
     Unreachable,
     HostMissing,
     NotInstalled,
+    #[serde(other)]
+    Other,
+}
+
+/// Why an SSH sign-in names no post-quantum key exchange: the computer's ssh has none, or didn't say which it has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SshKexGap {
+    Unsupported,
+    Unanswered,
     #[serde(other)]
     Other,
 }
@@ -760,6 +845,16 @@ pub enum Screen {
 pub enum PreviewFrom {
     Address,
     DevServer,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a plan opened as a tab of its bot's panel (`Reported::PlanTabOpened`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanTabOutcome {
+    Shown,
+    NoTab,
     #[serde(other)]
     Other,
 }
@@ -1095,6 +1190,21 @@ pub enum PreviewFailure {
     Other,
 }
 
+/// How a full Quit ended (`Reported::AppQuit`): sent before the host stops, so a host that did stop sends
+/// nothing more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuitOutcome {
+    /// The person confirmed; the host is stopping.
+    Quit,
+    /// The person kept Codync open at the prompt.
+    Canceled,
+    /// The host couldn't be stopped: it keeps running.
+    StopFailed,
+    #[serde(other)]
+    Other,
+}
+
 /// Why a computer couldn't be added to the account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1180,6 +1290,8 @@ mod tests {
         let cases = [
             (json!({"event": "app_opened", "app": "desktop", "at_login": true}), Event::AppOpened),
             (json!({"event": "window_opened", "app": "desktop"}), Event::WindowOpened),
+            (json!({"event": "app_quit", "app": "desktop", "outcome": "stop_failed"}), Event::AppQuit),
+            (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
             (
@@ -1248,6 +1360,10 @@ mod tests {
             ),
             (json!({"event": "quote_opened", "app": "desktop", "found": false}), Event::QuoteOpened),
             (json!({"event": "outside_thread_opened", "app": "desktop", "kind": "reply"}), Event::OutsideThreadOpened),
+            (
+                json!({"event": "panel_tabs_dragged", "app": "desktop", "action": "pan", "outcome": "changed"}),
+                Event::PanelTabsDragged,
+            ),
             (json!({"event": "group_task_opened", "app": "desktop", "found": true}), Event::GroupTaskOpened),
             (
                 json!({"event": "conversation_opened", "app": "desktop", "from": "row", "found": true}),
@@ -1291,6 +1407,11 @@ mod tests {
             (
                 json!({"event": "ssh_connect_problem", "app": "desktop", "problem": "host_missing"}),
                 Event::SshConnectProblem,
+            ),
+            (json!({"event": "ssh_kex_gap", "app": "desktop", "reason": "unanswered"}), Event::SshKexGap),
+            (
+                json!({"event": "app_update_failed", "app": "desktop", "stage": "download", "error": "read_only", "manual": false}),
+                Event::AppUpdateFailed,
             ),
             (
                 json!({"event": "setup_terminal_failed", "app": "desktop", "reason": "outdated_host"}),
@@ -1420,6 +1541,24 @@ mod tests {
             assert_eq!(name, event.name(), "the catalog name");
             assert_eq!(read_json(&body), Some((event, expected)), "{body}");
         }
+    }
+
+    /// The desktop's plan panel reported these from 2.59.0 on, and the host refused both as unknown events.
+    #[test]
+    fn the_desktop_plan_events_get_through() {
+        let cases = [
+            (json!({"event": "plan_viewed", "app": "desktop", "version": 2}), "plan_viewed"),
+            (json!({"event": "plan_tab_opened", "app": "desktop", "outcome": "shown"}), "plan_tab_opened"),
+            (json!({"event": "plan_tab_opened", "app": "desktop", "outcome": "no_tab"}), "plan_tab_opened"),
+        ];
+        for (body, name) in cases {
+            let (event, properties) = read_json(&body).unwrap_or_else(|| panic!("{body} is refused"));
+            let mut expected = body.clone();
+            expected.as_object_mut().unwrap().remove("event");
+            assert_eq!((event.name(), properties), (name, expected));
+        }
+        let odd = read_json(&json!({"event": "plan_tab_opened", "outcome": "sideways"}));
+        assert_eq!(odd.map(|(_, p)| p), Some(json!({"app": "desktop", "outcome": "other"})));
     }
 
     #[test]

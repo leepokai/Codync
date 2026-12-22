@@ -63,7 +63,7 @@ draw what the host says. A card is in one of three states: **waiting**, **answer
 
 | Card | Does the agent stop? | Answered by | No longer valid when |
 |---|---|---|---|
-| Choice (`request_decision`) | No: it asks and goes on, or ends its turn | A press, or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, a message written in the thread, or the chat answering it on the user's word (`answer_thread` `forUser`) | The bot asks again, Stop, a `/command`, its thread's task ends, a host restart |
+| Choice (`request_decision`) | No: it asks and goes on, or ends its turn | A press, or any message the user writes where it waits (a number, an option or their own words); in a bot's chat a thread's card takes a press only, or a message written in the thread | The bot asks again, Stop, a `/command`, its thread's task ends, a host restart |
 | The agent's own question | Yes | A press, or a typed option or number (own words too when the agent takes them) | Any other message, its turn ends, the agent cancels it, a host restart |
 | Approval (a tool, Manage the team, a dev server, a workflow) | Yes | A press only; typing doesn't answer it | Its turn ends, Stop, a host restart; Codync's own also after 270 s unanswered |
 | Plan start | No: the plan thread's turn ended | A press, the option typed, or `/start` | Any other message (the user wants changes), a new plan version, the plan is stopped, a host restart (the agent may ask again) |
@@ -146,10 +146,10 @@ records `dots.since`; what came before it counts as seen.
 
 - **Amber and red always push**: a card waiting on the user (a bot-started thread's card through its bot's chat), a
   failed turn or a failed thread the user started.
-- **Levels** decide whether a push sounds or arrives silently, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
+- **Levels** decide whether to send a push, never whether it shows a dot: [levels](push-and-live-activity.md#levels).
 - **One card, one push**: a turn that ends while the choice card it raised still waits doesn't also push that it is
   done (`alert_skipped`).
-- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (silent at Important: `source` `thread`).
+- **White** pushes for a bot's chat (its replies, as before) and for replies in threads the user started (only at All: `source` `thread`).
 - **Threads a bot started never push** (`push::notify` drops a box thread's alert unless the user started it), whatever *Show bot threads' status* says.
 - A thread's alert names its bot (`botId`) and the thread (`threadId`), and its sealed face is its bot's: tapping it
   opens the thread. It follows its bot's notifications setting (a thread has none of its own). A thread without a bot

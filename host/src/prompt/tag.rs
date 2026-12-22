@@ -42,7 +42,6 @@ tags! {
     /// A thread asking its bot's chat (`ask_chat`).
     ThreadQuestion => "thread_question",
     /// A thread answering its bot's chat.
-    ThreadAnswer => "thread_answer",
     /// A message from another thread of the same bot.
     ThreadMessage => "thread_message",
     /// Another bot's reply to `message_bot`.
@@ -85,11 +84,8 @@ tags! {
     Ledger => "ledger",
     /// What was said while an agent was away, when it comes back.
     CatchUp => "catch_up",
-    /// The bot's memory files changed.
-    MemoryUpdate => "memory_update",
-    /// The bot's name, description or role changed.
-    AgentProfileUpdate => "agent_profile_update",
-    /// What changed since the session's instructions, at a turn's start, its `kind` saying what it is about.
+    /// What changed since the session's instructions, with a turn's message, its `kind` saying what it is about
+    /// (`PatchKind`): memory, the profile, instructions, computers, connectors.
     WarmPatch => "warm_patch",
     /// A thread's folder on another computer: its instruction files and skills, as that computer has them.
     RemoteProjectInstructions => "remote_project_instructions",

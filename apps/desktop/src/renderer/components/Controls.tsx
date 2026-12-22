@@ -1,3 +1,8 @@
+import { FilterInput } from './FilterList'
+import { Progress } from '@base-ui/react/progress'
+import { Collapsible } from '@base-ui/react/collapsible'
+import { Separator } from '@base-ui/react/separator'
+import { Action, TextInput } from './Primitives'
 import { Radio as BaseRadio } from '@base-ui/react/radio'
 import { RadioGroup as BaseRadioGroup } from '@base-ui/react/radio-group'
 import { Switch as BaseSwitch } from '@base-ui/react/switch'
@@ -31,9 +36,9 @@ export function Button({ kind = 'primary', children, onClick, disabled, classNam
 }) {
   const tr = useTr()
   return (
-    <button className={`styled-button ${kind} ${className ?? ''}`} onClick={onClick} disabled={disabled} title={title ? tr(title) : title} aria-label={label ? tr(label) : label}>
+    <Action className={`styled-button ${kind} ${className ?? ''}`} onClick={onClick} disabled={disabled} title={title ? tr(title) : title} aria-label={label ? tr(label) : label}>
       {typeof children === 'string' ? tr(children) : children}
-    </button>
+    </Action>
   )
 }
 
@@ -75,7 +80,7 @@ export function ProgressRing({ value, size = 14 }: { value: number; size?: numbe
 export function Switch({ on, onChange, children, label, disabled, className }: { on: boolean; onChange: (on: boolean) => void; children?: ReactNode; label?: string; disabled?: boolean; className?: string }) {
   const tr = useTr()
   return (
-    <BaseSwitch.Root nativeButton render={<button />} className={`switch${className ? ` ${className}` : ''}`} checked={on} onCheckedChange={onChange} aria-label={label ? tr(label) : label} disabled={disabled}>
+    <BaseSwitch.Root nativeButton render={<button />} className={`switch ${className ? ` ${className}` : ''}`} checked={on} onCheckedChange={onChange} aria-label={label ? tr(label) : label} disabled={disabled}>
       {children !== undefined ? <span className="switch-label">{typeof children === 'string' ? tr(children) : children}</span> : null}
       <span className="switch-track">
         <BaseSwitch.Thumb className="switch-knob" />
@@ -103,9 +108,9 @@ export function DropdownMenu({ items, children, className, style, title, disable
   const ref = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <button ref={ref} className={className} style={style} title={title} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action ref={ref} className={className} style={style} title={title} disabled={disabled} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {children}
-      </button>
+      </Action>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchor={ref} items={items} search={search} />
     </>
   )
@@ -138,7 +143,8 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. Base UI `Tabs` (← and → move between
- * them); its indicator is the capsule, following the chosen label since the labels are not the same width. */
+ * them, Enter or Space picks: a value on the way would be saved, and could clear what the last one held); its
+ * indicator is the capsule, following the chosen label since the labels are not the same width. */
 export function SegmentedChoice<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
@@ -155,12 +161,12 @@ export function SegmentedChoice<T extends string>({ selection, options, onChange
   )
 }
 
-/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule. */
+/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule; ← and → show the page beside it. */
 export function TabChoice<T extends string>({ label, selection, options, onChange }: { label: string; selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
     <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
-      <BaseTabs.List className="tab-choice" aria-label={tr(label)}>
+      <BaseTabs.List activateOnFocus className="tab-choice" aria-label={tr(label)}>
         {options.map((o) => (
           <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option">
             {tr(o.label)}
@@ -191,13 +197,19 @@ export function ChipChoice<T extends string | number>({ label, selection, option
   )
 }
 
-/** A list of choices, one per row with a checkmark: the replacement for `.inline` pickers. */
-export function ChoiceList<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string; detail?: string | null }[]; onChange: (id: T) => void }) {
+/** A list of choices, one per row with a checkmark: the replacement for `.inline` pickers (Base UI `RadioGroup`). A
+ * `disabled` one says why in its `detail`; `label` names the group where nothing above it does. */
+export function ChoiceList<T extends string>({ label, selection, options, onChange }: {
+  label?: string
+  selection: T
+  options: { id: T; label: string; detail?: string | null; disabled?: boolean }[]
+  onChange: (id: T) => void
+}) {
   const tr = useTr()
   return (
-    <VStack gap={10}>
+    <BaseRadioGroup value={selection} onValueChange={(id: T) => onChange(id)} aria-label={label ? tr(label) : undefined} render={<VStack gap={10} />}>
       {options.map((o) => (
-        <button key={o.id} className="choice-row" onClick={() => onChange(o.id)}>
+        <BaseRadio.Root key={o.id} value={o.id} disabled={o.disabled} nativeButton render={<button />} className="choice-row">
           <VStack gap={2} className="choice-row-label">
             <Text tone="text">{tr(o.label)}</Text>
             {o.detail ? <Text size="compactSecondary" tone="secondary">{tr(o.detail)}</Text> : null}
@@ -205,9 +217,9 @@ export function ChoiceList<T extends string>({ selection, options, onChange }: {
           <span className={`check-slot${o.id === selection ? ' on' : ''}`}>
             <Icon name="checkmark" size={10} weight="semibold" />
           </span>
-        </button>
+        </BaseRadio.Root>
       ))}
-    </VStack>
+    </BaseRadioGroup>
   )
 }
 
@@ -239,7 +251,7 @@ export function CardSection({ title, footer, accessory, fold, children }: { titl
         {rows.map((row, i) => (
           <Fragment key={i}>
             <div className="card-row">{row}</div>
-            {i < rows.length - 1 ? <div className="hairline inset" /> : null}
+            {i < rows.length - 1 ? <Separator className="hairline inset" /> : null}
           </Fragment>
         ))}
       </div>
@@ -247,14 +259,14 @@ export function CardSection({ title, footer, accessory, fold, children }: { titl
     </>
   )
   return (
-    <section className={folded ? 'card-section folded' : 'card-section'}>
+    <Collapsible.Root render={<section />} open={!folded} onOpenChange={toggle} className={folded ? `card-section folded` : 'card-section'}>
       {heading || accessory ? (
         <div className="card-section-title">
           {fold ? (
-            <button className="card-section-fold" aria-expanded={!folded} onClick={toggle}>
+            <Collapsible.Trigger className="card-section-fold">
               <Text as="h3" size="body" weight="semibold" tone="text">{heading}</Text>
               <Icon name="chevron.down" size={9} weight="semibold" color="var(--tertiary)" className="card-section-chevron" />
-            </button>
+            </Collapsible.Trigger>
           ) : heading ? <Text as="h3" size="body" weight="semibold" tone="text">{heading}</Text> : null}
           <Spacer />
           {folded ? null : accessory}
@@ -265,41 +277,45 @@ export function CardSection({ title, footer, accessory, fold, children }: { titl
           <div className="card-section-inner">{body}</div>
         </div>
       ) : body}
-    </section>
+    </Collapsible.Root>
   )
 }
 
 /** A 1-pixel separator line in the border color. */
 export function Hairline({ className, style }: { className?: string; style?: CSSProperties }) {
-  return <div className={`hairline${className ? ` ${className}` : ''}`} style={style} />
+  return <Separator className={`hairline ${className ? ` ${className}` : ''}`} style={style} />
 }
 
-/** A row's title with an optional note under it (rows, fields and switches share it). */
-export function RowLabel({ label, detail, labelId, detailId, grow = false }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean }) {
+/** A row's title with an optional note under it (rows, fields and switches share it). `shrink` off keeps the title's
+ * words whole beside a long value. */
+export function RowLabel({ label, detail, labelId, detailId, grow = false, shrink = true }: { label: ReactNode; detail?: string | null; labelId?: string; detailId?: string; grow?: boolean; shrink?: boolean }) {
   const tr = useTr()
   const heading = typeof label === 'string' ? tr(label) : label
   const note = detail ? tr(detail) : detail
   return (
-    <VStack as="span" gap={3} grow={grow} shrink>
+    <VStack as="span" gap={3} grow={grow} shrink={shrink}>
       <Text id={labelId} tone="text">{heading}</Text>
       {note ? <span id={detailId} className="detail-note" title={note}>{note}</span> : null}
     </VStack>
   )
 }
 
-/** Label on the left, value on the right: the replacement for `LabeledContent`. */
-export function ValueRow({ label, detail, children }: { label: string; detail?: string | null; children?: ReactNode }) {
+/** Label on the left, value on the right: the replacement for `LabeledContent`. Text goes in `value`, where a long one
+ * wraps beside the label (or ends in an ellipsis, `truncate`); controls go in `children`, after the text if any. */
+export function ValueRow({ label, detail, value, truncate = false, children }: { label: string; detail?: string | null; value?: string; truncate?: boolean; children?: ReactNode }) {
+  const text = value === undefined ? null : <Text tone="secondary" truncate={truncate} className="value-row-text" title={truncate ? value : undefined}>{value}</Text>
   return (
-    <div className="value-row">
-      <RowLabel label={label} detail={detail} />
+    <div className={`value-row${truncate ? ' truncated' : ''}`}>
+      <RowLabel label={label} detail={detail} shrink={false} />
       <Spacer min={12} />
-      <HStack as="span" className="value-row-value">{children}</HStack>
+      {text && !children ? text : <HStack as="span" shrink={text !== null} className="value-row-value">{text}{children}</HStack>}
     </div>
   )
 }
 
 /** A search box: the replacement for `.searchable`. */
 export function SearchField({
+  filter = false,
   value,
   onChange,
   prompt = 'Search',
@@ -309,6 +325,7 @@ export function SearchField({
   value: string
   onChange: (v: string) => void
   prompt?: string
+  filter?: boolean
   inputRef?: React.RefObject<HTMLInputElement | null>
   onKeyDown?: (e: KeyboardEvent<HTMLInputElement>) => void
 }) {
@@ -317,11 +334,11 @@ export function SearchField({
   return (
     <div className="search-field">
       <Icon name="magnifyingglass" size={12} color="var(--secondary)" />
-      <input ref={inputRef} value={value} placeholder={tr(prompt)} aria-label={tr(prompt)} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />
+      {filter ? <FilterInput autoFocus placeholder={tr(prompt)} aria-label={tr(prompt)} spellCheck={false} /> : <TextInput ref={inputRef} value={value} placeholder={tr(prompt)} aria-label={tr(prompt)} spellCheck={false} onChange={(e) => onChange(e.target.value)} onKeyDown={onKeyDown} />}
       {value ? (
-        <button aria-label={clear} title={clear} className="search-clear" onClick={() => onChange('')}>
+        <Action aria-label={clear} title={clear} className="search-clear" onClick={() => onChange('')}>
           <Icon name="xmark.circle.fill" size={12} />
-        </button>
+        </Action>
       ) : null}
     </div>
   )
@@ -331,17 +348,17 @@ export function SearchField({
  * `accessory` sits at the row's end, before the chevron. */
 export function Disclosure({ expanded, onToggle, label, accessory, children }: { expanded: boolean; onToggle: () => void; label: ReactNode; accessory?: ReactNode; children: ReactNode }) {
   return (
-    <VStack gap={8}>
-      <button className="disclosure-label" onClick={onToggle} aria-expanded={expanded}>
+    <Collapsible.Root className="disclosure" open={expanded} onOpenChange={onToggle}>
+      <Collapsible.Trigger className="disclosure-label">
         {label}
         <Spacer min={8} />
         {accessory}
         <span className={`disclosure-chevron${expanded ? ' open' : ''}`}>
           <Icon name="chevron.right" size={10} weight="semibold" />
         </span>
-      </button>
+      </Collapsible.Trigger>
       <Reveal show={expanded}><VStack gap={8}>{children}</VStack></Reveal>
-    </VStack>
+    </Collapsible.Root>
   )
 }
 
@@ -359,7 +376,7 @@ export function Reveal({ show, animateOnMount, children }: { show: boolean; anim
 /** A filled rounded value box, or outlined (outline or fill, never both). */
 export function Pill({ children, fill = 'var(--background)', outlined = false, className }: { children: ReactNode; fill?: string; outlined?: boolean; className?: string }) {
   return (
-    <span className={`pill${outlined ? ' outlined' : ''}${className ? ` ${className}` : ''}`} style={{ background: outlined ? undefined : fill }}>
+    <span className={`pill ${outlined ? ' outlined' : ''}${className ? ` ${className}` : ''}`} style={{ background: outlined ? undefined : fill }}>
       {children}
     </span>
   )
@@ -368,10 +385,9 @@ export function Pill({ children, fill = 'var(--background)', outlined = false, c
 /** Determinate progress (`value` 0...1): a thin capsule track that fills from the left. */
 export function ProgressBar({ value, label, fill, className }: { value: number; label: string; fill?: string; className?: string }) {
   return (
-    // eslint-disable-next-line no-restricted-syntax -- ProgressBar is the app's one determinate bar
-    <div className={`progress-track${className ? ` ${className}` : ''}`} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value * 100)}>
-      <div className="progress-fill" style={{ transform: `scaleX(${value})`, background: fill }} />
-    </div>
+    <Progress.Root className={`progress-track ${className ? ` ${className}` : ''}`} aria-label={label} value={value * 100}>
+      <Progress.Indicator className="progress-fill" style={{ background: fill }} />
+    </Progress.Root>
   )
 }
 

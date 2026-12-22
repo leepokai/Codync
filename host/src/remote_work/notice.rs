@@ -8,7 +8,7 @@
 use super::computers::{self, Row};
 use super::tools;
 use crate::hub::Hub;
-use crate::prompt::{Element, PatchKind, Tag};
+use crate::prompt::PatchKind;
 use crate::store::{BotConfig, Store};
 use serde_json::Value;
 
@@ -83,8 +83,8 @@ pub fn compacted(store: &Store, bot: &str, session: &str) {
 fn patch(before: &[Value], now: &[Value]) -> String {
     let lines: Vec<String> = now.iter().map(line).collect();
     let changes = changes(before, now);
-    let mut el = Element::new(Tag::WarmPatch)
-        .attr("kind", PatchKind::Computers)
+    let mut el = PatchKind::Computers
+        .element()
         .ours("The user's other computers, as they are now (use them with the remote tools):");
     // Computer names and folders are the user's and the other computer's words.
     el = el.data(&lines.join("\n"));
@@ -119,6 +119,9 @@ fn line(row: &Value) -> String {
             let at: Vec<String> = folders.iter().map(|f| format!("{name}:{f}")).collect();
             parts.push(format!("in {}", at.join(", ")));
         }
+        if row["sandbox"] == "off" {
+            parts.push("its commands run without the sandbox (the user turned it off)".into());
+        }
         if given.iter().any(|g| g == "screen") && row["computerUse"] != true {
             parts.push("its screen isn't set up for computer use".into());
         }
@@ -145,6 +148,10 @@ fn changes(before: &[Value], now: &[Value]) -> Vec<String> {
         }
         if folders(was) != folders(row) {
             out.push(format!("- {}'s folders changed", name(row)));
+        }
+        if was["sandbox"] != row["sandbox"] {
+            let now = if row["sandbox"] == "off" { "without the sandbox" } else { "in the sandbox again" };
+            out.push(format!("- {}'s commands now run {now}", name(row)));
         }
         if was["online"] != row["online"] {
             let state = if row["online"] == true { "came back" } else { "went away" };

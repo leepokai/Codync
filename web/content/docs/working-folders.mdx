@@ -9,6 +9,8 @@ Every bot has two kinds of folder, under **Workspace** in the bot's **Settings**
 
 How to add, order and remove projects is in [Workspace: its own folder and its projects](/docs/bots#workspace-its-own-folder-and-its-projects).
 
+To keep a bot from changing files anywhere else, turn on its [sandbox](/docs/bots#sandbox).
+
 ## Versions of a bot's own folder
 
 When Git is installed, a bot's own folder is a Git repository that Codync keeps for it:
@@ -47,6 +49,8 @@ The copy is a Git worktree: a separate checkout under `~/.codync/worktrees`, on 
 A copy holds what is committed. Changes in your folder that aren't committed aren't in it, and neither is what Git ignores there, such as installed packages and `.env` files, unless you [fill it](#filling-a-new-copy).
 
 **Worktree mode** is under **Workspace** in the bot's **Settings**. It shows only once one of the bot's projects is in a Git repository.
+
+A thread can also work in a folder on [another of your computers](/docs/other-computers#threads-in-a-folder-there) that lets the bot in; a worktree for it is made on that computer.
 
 ## Filling a new copy
 

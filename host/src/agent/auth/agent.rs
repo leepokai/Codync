@@ -62,14 +62,28 @@ async fn on_computer(candidates: Vec<Candidate>) -> Vec<Candidate> {
     here
 }
 
-/// [`start_with`] for a check the user didn't ask for (a settings screen reads every agent's models): only in the ways
-/// that download nothing, else [`NotDownloaded`]. An agent with only its registry build, which a bot has run on
-/// ([`used`]), starts as that bot would start it.
+/// A past launch doesn't guarantee the current build is still on disk.
 pub(super) async fn start_downloaded(store: &Store, backend: &str, login_profile: Option<&str>) -> Result<Started> {
-    let mut launch = backends::launch_candidates_async(backend).await?;
-    if !(used::only_builds(&launch.candidates) && used::by_a_bot(store, backend)) {
-        launch.candidates = on_computer(launch.candidates).await;
+    let launch = backends::launch_candidates_async(backend).await?;
+    start_local(store, backend, login_profile, launch).await
+}
+
+/// Model lists may refresh a registry build that a bot uses when there's no CLI.
+pub(super) async fn start_for_models(store: &Store, backend: &str, login_profile: Option<&str>) -> Result<Started> {
+    let launch = backends::launch_candidates_async(backend).await?;
+    if used::only_builds(&launch.candidates) && used::by_a_bot(store, backend) {
+        return start_launch(store, backend, login_profile, &[], launch).await;
     }
+    start_local(store, backend, login_profile, launch).await
+}
+
+async fn start_local(
+    store: &Store,
+    backend: &str,
+    login_profile: Option<&str>,
+    mut launch: backends::Launch,
+) -> Result<Started> {
+    launch.candidates = on_computer(launch.candidates).await;
     if launch.candidates.is_empty() {
         return Err(NotDownloaded(crate::agent::fallback::name(backend)).into());
     }
@@ -118,7 +132,7 @@ async fn start_candidates(
     let mut last = None;
     let count = candidates.len();
     for (i, candidate) in candidates.into_iter().enumerate() {
-        // A first `npx` run downloads the package: give the last candidate time.
+        // Allow a slow handshake on the last candidate after trying alternatives briefly.
         let budget = Duration::from_secs(if i + 1 < count { 20 } else { 180 });
         let server = Server::of(&candidate, false);
         let failed = |e: anyhow::Error, trail: &mut LaunchTrail| {

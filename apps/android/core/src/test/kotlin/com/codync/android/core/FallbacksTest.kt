@@ -9,13 +9,28 @@ private fun Bot.stepBanner(name: (Login, own: Boolean) -> String, clock: (Long) 
     stepBannerPhrase(name, clock, now)?.let { fill(it.key, it.values) }
 
 class FallbacksTest {
+    @Test fun switchShowsTheResetOnlyForUsage() {
+        val change = buildJsonObject {
+            put("fromName", "Claude · Opus")
+            put("toName", "Claude · Sonnet")
+            put("label", "Usage limit")
+            put("reason", "usageLimit")
+            put("resetsAt", 5)
+        }
+        assertEquals("Usage limit · Resets 5", change.switchNote({ it }, Long::toString))
+        val back = JsonObject(change + mapOf("back" to JsonPrimitive(true), "label" to JsonPrimitive("Switched back")))
+        assertEquals("Switched back", back.switchNote({ it }, Long::toString))
+    }
+
     @Test fun `a bot decodes its fallbacks, the step it runs on and its resting agents, and an older host's without them`() {
         val bot = HostClient.decode(Json.parseToJsonElement("""{"id":"b","name":"Scout","backend":"claude",
             "fallbacks":[{"backend":"codex","model":"gpt-5.5","modelOptions":{"effort":"high"}},{"backend":"gemini","model":null}],
-            "selfFallbacks":false,"agentStep":{"step":1,"agent":"codex","model":"gpt-5.5","since":5,"reason":"usageLimit"},
+            "mode":"bypassPermissions","runningMode":"workspace","selfFallbacks":false,"agentStep":{"step":1,"agent":"codex","model":"gpt-5.5","since":5,"reason":"usageLimit"},
             "resting":[{"agent":"claude","until":2000,"reason":"usageLimit"},{"agent":"gemini","until":500,"reason":"signedOut"}]}""").jsonObject)
         assertEquals(listOf(Fallback("codex", model = "gpt-5.5", modelOptions = mapOf("effort" to "high")), Fallback("gemini")), bot.fallbacks)
         assertEquals(false, bot.selfFallbacks)
+        assertEquals("workspace", bot.runningMode)
+        assertEquals("bypassPermissions", bot.mode)
         assertEquals("codex", bot.agentStep?.agent)
         assertEquals("Usage resets 3:00 PM", bot.restOf(Login("claude"), now = 1000)?.line("3:00 PM"))
         assertNull("a rest whose time has passed is over", bot.restOf(Login("gemini"), now = 1000))

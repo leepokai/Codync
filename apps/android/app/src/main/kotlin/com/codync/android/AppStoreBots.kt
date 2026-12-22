@@ -100,6 +100,36 @@ fun AppStore.saveGroup(draft: GroupDraft, onSaved: () -> Unit) = action("editor"
 fun AppStore.setProjectSettings(bot: Bot, on: Boolean, fromOffer: Boolean = false) = command("setProjectSettings",
     buildJsonObject { put("botId", bot.id); put("on", on); if (fromOffer) put("via", "offer") }, projectSettingsKey(bot))
 
+/** Saves a change to the bot's Sandbox setting at once (a null field stays); the host refuses what can't be held, with the reason. */
+fun AppStore.setBotSandbox(bot: Bot, hold: BotSandbox.Holder? = null, writable: List<String>? = null, isolateApps: Boolean? = null,
+    network: BotSandbox.Network? = null, domains: List<String>? = null, localPorts: List<Int>? = null) =
+    command("setBotSandbox", sandboxChange(bot) {
+        hold?.let { put("hold", WireJson.encodeToJsonElement(it)) }
+        writable?.let { put("writable", WireJson.encodeToJsonElement(it)) }
+        isolateApps?.let { put("isolateApps", it) }
+        network?.let { put("network", WireJson.encodeToJsonElement(it)) }
+        domains?.let { put("domains", WireJson.encodeToJsonElement(it)) }
+        localPorts?.let { put("localPorts", WireJson.encodeToJsonElement(it)) }
+    }, sandboxKey(bot))
+
+/** Saves a list the user types into ([domains] or [localPorts]). Throws when the computer didn't take it, so the prompt says why. */
+suspend fun AppStore.saveSandboxList(bot: Bot, domains: List<String>? = null, localPorts: List<Int>? = null) =
+    receiveReply(callHost("setBotSandbox", sandboxChange(bot) {
+        domains?.let { put("domains", WireJson.encodeToJsonElement(it)) }
+        localPorts?.let { put("localPorts", WireJson.encodeToJsonElement(it)) }
+    }))
+
+private fun sandboxChange(bot: Bot, change: JsonObjectBuilder.() -> Unit) = buildJsonObject {
+    put("botId", bot.id)
+    putJsonObject("change", change)
+}
+
+/** Reads the bot's sandbox again: the agent's own settings change without the host knowing. */
+fun AppStore.refreshBotSandbox(bot: Bot) = command("botSandbox", body("botId" to bot.id), sandboxKey(bot))
+
+/** The busy key of [setBotSandbox] for [bot]. */
+internal fun sandboxKey(bot: Bot) = "sandbox:" + bot.id
+
 /** Answers the chat's folder trust card [entryId] (`answerFolderTrust`): the host trusts the folder (or not) and returns the
  *  card's entry. Throws when the computer didn't take it, so the card shows why. */
 suspend fun AppStore.answerFolderTrust(entryId: String, trust: Boolean) =

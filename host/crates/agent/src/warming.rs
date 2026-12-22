@@ -16,7 +16,7 @@
 //! - Hermes Agent and Devin: always on for ACP sessions, with no setting to turn them off (Hermes' developer guide:
 //!   "no config key"; Devin's comes from its server).
 
-use crate::user_config::{OPENCODE_CONFIG_CONTENT, json_file, opencode_configs, var, yaml_file};
+use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::path::Path;
@@ -71,7 +71,7 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool>
                 .chain([cwd.join(".omp").join("config.yml"), cwd.join(".omp").join("config.yaml")]);
             files.filter_map(|f| yaml_file(&f)).find_map(|c| omp_pings(&c))
         }
-        "opencode" => opencode_configs(env, cwd).find_map(|c| opencode_pings(&c)),
+        "opencode" => opencode_configs(env, Some(cwd)).find_map(|c| opencode_pings(&c)),
         "droid" => {
             let user = home.map(|h| h.join(".factory"));
             let dirs = [cwd.join(".factory")].into_iter().chain(user);
@@ -89,38 +89,19 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path) -> Option<bool>
 /// (other overlays, the rest of an inline config) is kept; an inline config that isn't a JSON object is left as it is.
 pub fn apply(id: &str, on: bool, app: &str, env: &mut Vec<(String, String)>, dir: &Path) -> Result<()> {
     match (id, on) {
-        ("pi", false) => set(env, crate::pi::warming_var(app), "off".into()),
+        ("pi", false) => set(env, &crate::pi::warming_var(app), "off".into()),
         ("omp", false) => {
             let file = dir.join("omp-no-cache-warming.yml");
             write_whole(&file, "providers:\n  cacheWarming: off\n  anthropic:\n    cacheKeepalive: false\n")?;
             let theirs = var(env, OMP_OVERLAY).map(|v| std::env::split_paths(&v).collect::<Vec<_>>());
             let files = std::env::join_paths(theirs.into_iter().flatten().chain([file]))
                 .context("an overlay path holds the list separator")?;
-            set(env, OMP_OVERLAY.into(), files.to_string_lossy().into_owned());
+            set(env, OMP_OVERLAY, files.to_string_lossy().into_owned());
         }
-        ("opencode", true) => {
-            let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
-            let theirs =
-                theirs.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).filter(|c| !c.trim().is_empty());
-            let mut config = match theirs {
-                None => Value::Object(serde_json::Map::new()),
-                Some(c) => match serde_json::from_str::<Value>(&c) {
-                    Ok(config @ Value::Object(_)) => config,
-                    _ => return Ok(()),
-                },
-            };
-            config["warming"] = Value::Bool(true);
-            set(env, OPENCODE_CONFIG_CONTENT.into(), config.to_string());
-        }
+        ("opencode", true) => merge_opencode_config(env, |config| config["warming"] = Value::Bool(true)),
         _ => {}
     }
     Ok(())
-}
-
-/// Sets variable `name` in `env`, in place of any value it had there.
-fn set(env: &mut Vec<(String, String)>, name: String, value: String) {
-    env.retain(|(k, _)| *k != name);
-    env.push((name, value));
 }
 
 /// oh-my-pi's pings in one of its config files: off when either kind is off, on when either is on.
@@ -160,6 +141,7 @@ fn write_whole(file: &Path, text: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::user_config::OPENCODE_CONFIG_CONTENT;
     use serde_json::json;
     use std::path::PathBuf;
 

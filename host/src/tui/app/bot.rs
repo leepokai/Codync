@@ -11,6 +11,7 @@ use crate::agent::fallback::Reason;
 
 use super::model::{Mark, Status};
 use super::project_settings::ProjectSettings;
+use super::sandbox::BotSandbox;
 use super::tilde;
 use super::work::{self, WorkTask};
 
@@ -46,6 +47,7 @@ pub struct Bot {
     pub login_profile: Option<String>,
     pub cwd: String,
     pub managed_workspace: bool,
+    pub running_mode: Option<String>,
     /// The agent mode it works in, which alone says how it is approved (`codync_agent::modes`); none for the
     /// agent's default.
     pub mode: Option<String>,
@@ -104,6 +106,9 @@ pub struct Bot {
     pub agent_compact_size: Option<u64>,
     /// Compact while idle (`idleCompaction`); `None` where Codync doesn't summarize its chats.
     pub idle_compaction: Option<AgentSwitch>,
+    /// What Compact while idle runs (`idleCompactionVia`): the agent's own compact command, or `None` where it has none
+    /// and Codync starts a new session with a summary.
+    pub idle_compaction_via: Option<String>,
     /// Keep the cache warm (`cacheWarming`): the agent's own keep-warm pings; `None` for an agent that sends none.
     pub cache_warming: Option<AgentSwitch>,
     /// Agents that carry on, in order, when its own can't answer (`agent::fallback`).
@@ -153,6 +158,9 @@ pub struct Bot {
     pub group: bool,
     /// The group is two bots' conversation: not listed, opened from the line in either one's chat.
     pub conversation: bool,
+    pub counterparts: std::collections::HashMap<String, String>,
+    /// The level a conversation's side session here runs at now (`allow`, `auto`, `ask`).
+    pub level: Option<String>,
     /// A conversation's other side when it isn't a bot here: its id (its entries' author) and name.
     pub peer: Option<(String, String)>,
     pub members: Vec<String>,
@@ -192,6 +200,8 @@ pub struct Bot {
     pub shared_folders: BTreeMap<String, Vec<String>>,
     /// How its default project's agent config reaches the chat; `None` without one (or from an older host).
     pub project_settings: Option<ProjectSettings>,
+    /// What its Sandbox fields show; `None` for a group, and from an older host.
+    pub sandbox: Option<BotSandbox>,
     /// Why its chat has no plan mode on this computer (`planUnavailable`); `None` where it has, and from an older host.
     pub plan_unavailable: Option<PlanUnavailable>,
 }
@@ -289,6 +299,12 @@ impl AgentModel {
                 || ["effort", "reasoning_effort", "reasoning-effort", "thought_level"].contains(&id.as_str());
             Some(ModelOption { id, name, values, default, reasoning })
         });
+        // An agent with several providers: the field shows one model at a time, so its name says whose it is.
+        let group = &v["group"];
+        let name = match (group["model"].as_str(), group["name"].as_str()) {
+            (Some(model), Some(provider)) => format!("{model} · {provider}"),
+            _ => name,
+        };
         Some(Self {
             id,
             name,
@@ -338,7 +354,15 @@ impl Bot {
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_owned();
         Some(Self {
             id: v["id"].as_str()?.to_owned(),
-            name: s("name"),
+            name: v["conversation"]["topic"]
+                .as_str()
+                .map_or_else(|| s("name"), |topic| format!("{topic} · {}", s("name"))),
+            counterparts: v["conversation"]["counterparts"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect(),
             description: s("description"),
             color: v["avatarColor"].as_str().unwrap_or("blue").to_owned(),
             shape: v["avatarShape"].as_str().unwrap_or("blob").to_owned(),
@@ -346,6 +370,7 @@ impl Bot {
             login_profile: v["loginProfile"].as_str().map(str::to_owned),
             cwd: s("cwd"),
             managed_workspace: v["managedWorkspace"] == true,
+            running_mode: v["runningMode"].as_str().map(str::to_owned),
             mode: v["mode"].as_str().map(str::to_owned),
             model: v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_owned),
             model_options: v["modelOptions"]
@@ -388,6 +413,7 @@ impl Bot {
             compaction_sizes: serde_json::from_value(v["compactionTokens"].clone()).ok().flatten(),
             agent_compact_size: v["agentCompactSize"].as_u64(),
             idle_compaction: AgentSwitch::parse(v, "idleCompaction"),
+            idle_compaction_via: v["idleCompactionVia"].as_str().map(str::to_owned),
             cache_warming: AgentSwitch::parse(v, "cacheWarming"),
             fallbacks: serde_json::from_value(v["fallbacks"].clone()).unwrap_or_default(),
             self_fallbacks: v["selfFallbacks"].as_bool().unwrap_or(true),
@@ -438,6 +464,7 @@ impl Bot {
             last_at: v["lastAt"].as_i64().unwrap_or(0),
             group: v["kind"] == "group",
             conversation: v["conversation"].is_object(),
+            level: v["conversation"]["level"].as_str().map(str::to_owned),
             peer: v["conversation"]["peer"]["id"]
                 .as_str()
                 .zip(v["conversation"]["peer"]["name"].as_str())
@@ -459,6 +486,7 @@ impl Bot {
             worktree_mode: serde_json::from_value(v["worktreeMode"].clone()).ok(),
             shared_folders: serde_json::from_value(v["sharedFolders"].clone()).unwrap_or_default(),
             project_settings: ProjectSettings::parse(&v["projectSettings"]),
+            sandbox: BotSandbox::parse(&v["sandbox"]),
             plan_unavailable: PlanUnavailable::deserialize(&v["planUnavailable"]).ok(),
         })
     }

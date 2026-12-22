@@ -10,6 +10,8 @@ impl Hub {
     pub fn bot_json(&self, row: &BotRow) -> Value {
         let cfg = &row.config;
         let mut v = serde_json::to_value(cfg).expect("BotConfig is plain data and always serializes");
+        // What is in effect beside what the user chose (`sandbox::wire`).
+        v["sandbox"] = crate::sandbox::wire(&self.store, cfg);
         v["managedWorkspace"] = crate::agent::workspace::is_managed(cfg).into();
         // The bot editor's switch: a view of the bot's `cloud:* → <bot> deny` row.
         v["reachableByAssistants"] = crate::access::open_to_cloud(&crate::access::load(&self.store), cfg).into();
@@ -24,8 +26,10 @@ impl Hub {
         let compacts = crate::agent::bot::offers_threshold(&self.store, cfg);
         v["compaction"] = if compacts { v["compaction"].take() } else { Value::Null };
         // *Compact while idle* sits beside it, and goes where it goes.
-        (v["idleCompaction"], v["idleCompactionFrom"]) =
-            if compacts { crate::agent::idle_compaction::wire(&self.store, cfg) } else { (Value::Null, Value::Null) };
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg));
+        for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
+            v[key] = value;
+        }
         // *Keep the cache warm*: only for agents that send pings of their own.
         (v["cacheWarming"], v["cacheWarmingFrom"]) = crate::agent::warming::wire(&self.store, cfg);
         let window = compacts.then(|| crate::agent::bot::context_window(&self.store, cfg)).flatten();
@@ -33,6 +37,9 @@ impl Hub {
         // Where the agent compacts on its own by the user's settings, shown beside Auto ("Default · 400K").
         v["agentCompactSize"] =
             compacts.then(|| crate::agent::bot::agents_own_size(&self.store, &cfg.id)).flatten().into();
+        if cfg.conversation.is_some() {
+            v["conversation"] = crate::chat::team::conversation::wire(self, cfg);
+        }
         if !cfg.is_group() {
             v["harnessMemoryShared"] = crate::agent::own_memory::shared(cfg).into();
             v["sharedMemory"] = crate::chat::memory::shared(cfg).into();
@@ -95,10 +102,13 @@ impl Hub {
                 // (`headRest`: its login, or its own model on it), and whether it stopped (`headBack`): its next turn
                 // goes back to it.
                 let on = crate::agent::fallback::effective(cfg, step.step);
+                v["runningMode"] = crate::agent::bot::running_mode(self, &on).into();
                 v["agentStep"]["modelOptions"] = json!(on.model_options);
                 let head_rest = crate::agent::fallback::head_rest(&self.store, cfg, crate::store::now_ms());
                 v["agentStep"]["headRest"] = head_rest.map(|r| json!({"until": r.until, "reason": r.reason})).into();
                 v["agentStep"]["headBack"] = head_rest.is_none().into();
+            } else {
+                v["runningMode"] = crate::agent::bot::running_mode(self, cfg).into();
             }
             v["resting"] = json!(crate::agent::fallback::resting(&self.store, cfg, crate::store::now_ms()));
         }
@@ -147,6 +157,7 @@ mod tests {
         let claude = hub.bot_value_for_test("c");
         assert_eq!(claude["compaction"], 300_000);
         assert_eq!(claude["idleCompaction"], true, "on unless the user turns it off");
+        assert_eq!(claude["idleCompactionVia"], "/compact", "Claude Code's own command");
         assert!(claude["compactionTokens"].is_null(), "no window reported yet");
         hub.store.kv_set("fallback.window.c.claude", "1000000").unwrap();
         assert_eq!(
@@ -157,6 +168,7 @@ mod tests {
         let gemini = hub.bot_value_for_test("g");
         assert!(gemini["compaction"].is_null() && gemini["compactionTokens"].is_null(), "not known to report its use");
         assert!(gemini["idleCompaction"].is_null(), "shown only beside the threshold");
+        assert!(gemini["idleCompactionVia"].is_null(), "goes where the switch goes");
         hub.store.kv_set("fallback.window.g.codex", "200000").unwrap();
         assert!(hub.bot_value_for_test("g")["compaction"].is_null(), "a window another agent reported");
         hub.store.kv_set("fallback.window.g.gemini", "1000000").unwrap();

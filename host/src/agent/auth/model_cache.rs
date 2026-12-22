@@ -97,6 +97,7 @@ async fn fetch(
             },
             "background": background,
             "seconds": started.elapsed().as_secs(),
+            "providers": answer.as_ref().map_or(0, codync_agent::acp::models::provider_count),
         });
         analytics::capture(hub, Event::ModelListFetched, properties.as_object().cloned().unwrap_or_default());
         answer

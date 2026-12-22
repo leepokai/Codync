@@ -1,8 +1,9 @@
 # Codync sandbox
 
-**Built** (2026-12-13 to 2026-12-15): the `codync-sandbox` crate on macOS, Linux and Windows, and the host's use of it
-for plan threads, `/side` questions and outside apps' threads below Allow. What isn't built yet (the per-bot Sandbox
-setting, its network allowlist, outside sources at every level) and every decision about it, decided or open, is in
+**Built** (2026-12-13 to 2026-12-20): the `codync-sandbox` crate on macOS, Linux and Windows, and the host's use of it
+for plan threads, `/side` questions, outside apps' threads below Allow and, since 2026-12-20, any bot whose user turned
+it on ([a bot's Sandbox setting](#a-bots-sandbox-setting), Beta), its [network](#a-bots-network) included. What isn't built
+yet (outside sources at every level) and every decision about it, decided or open, is in
 the [plan](../plans/codync-sandbox.md); how Codex, Gemini CLI and Antigravity sandbox their agents is in
 [the study](../plans/codync-sandbox-upstream.md).
 
@@ -11,8 +12,7 @@ these docs and are unrelated: a worktree's dev sandbox (its own Codync Dev, host
 [dev app](../guides/dev-app.md#worktree-sandboxes), [test stack](../guides/test-stack.md)) and a cloud computer or
 Cloudflare test sandbox (the cloud pages).
 
-The owner asked for one OS sandbox that holds plan threads read only for every agent
-(「我覺得你先按你的計劃和想法先完整的實作一版試試看」). The design study (2026-12-11, the bot's artifact
+The same OS sandbox keeps plan threads read-only across agents. The design study (2026-12-11, the bot's artifact
 "Plan thread 唯讀與 Bot Sandbox 設計") surveyed how Claude Code, Codex, Gemini CLI, Cursor, Antigravity, Copilot and
 Cowork sandbox agents, and measured each option on this Mac mini and Ubuntu 24.04. The principles it was built on are
 the plan's [decided](../plans/codync-sandbox.md#decided) list.
@@ -90,8 +90,8 @@ that carries it, 0.1.0 first. Only the host depends on it; `codync-agent` stays 
 
 ## Host integration
 
-Built for plan threads (macOS and Linux 2026-12-13, Windows 2026-12-14), side questions and outside apps' threads (2026-12-15); the `Bot` profile, its setting and its
-limits ship with the Bot Sandbox field ([plan](../plans/codync-sandbox.md#3a-the-field-and-writable-folders)), so no API field ships without its UI.
+Built for plan threads (macOS and Linux 2026-12-13, Windows 2026-12-14), side questions and outside apps' threads (2026-12-15), and bots
+(2026-12-20, [below](#a-bots-sandbox-setting)).
 
 **How a sandboxed agent starts.** The host prefixes the agent's command line with its own helper:
 `codync-host sandbox-run <policy JSON> -- /bin/sh -c 'exec <agent command>'`. `sandbox-run` drops the filtered
@@ -172,7 +172,7 @@ policy:
   asked to sign in (found by the upstream check's `plan` scenario);
 - network: on (v1 has no switch: the agent must reach its model).
 
-**The agent keeps its own permission profile.** The owner decided (2026-12-13) that agents start and ask only the
+**The agent keeps its own permission profile.** Since 2026-12-13, agents start and ask only the
 official way and Codync never answers an agent's requests on its behalf: a plan thread in the sandbox starts as its
 bot's agent does, in the bot's mode, and its permission requests reach the user as any thread's do (the read-only
 layers and the gate that answered them before are gone). Only the agent's own sandbox is turned off (Claude Code's `sandbox.enabled`, Codex's sandbox through
@@ -239,9 +239,12 @@ plan policy with its folder and its repository's `.git` writable (a worktree's c
 `.git/config`, `.git/config.worktree`, `.husky`, `.pre-commit-config.yaml`, lefthook's config under every name and
 extension it loads, `lefthook.yml` to `.config/lefthook-local.toml`, and its `.lefthook` and `.lefthook-local` script
 folders, editors' and agents' project settings; in the git folder: `hooks`, `config`, `config.worktree` and lefthook's
-`info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). It is host
-policy, not a setting: no API field or UI. Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
-also takes `workflowCall`; it gets no connectors, `composio`, `manage`, `team` or `routines` server. Where
+`info/lefthook-remotes`), each submodule's `modules` too, and what the repository's git config names (above). The user can turn that
+off for a bot ([below](#a-bots-sandbox-setting)). Its token is of kind `app` (`sandbox::Grant`, signed with its kind), which
+also takes `workflowCall`, and `teamCall` as its app. It lists its chat's servers (it is a fork of that chat), but a
+connector or a project's server answers there with the listing the chat got (`sandbox::listed_only`, `mcp::listed`),
+so neither runs in the sandbox nor gets its keys there, and the token refuses `composio`, `manage` and `routines`
+calls. Where
 `unavailable_for` names a reason, or its locked paths are too large to copy where the kernel can't lock them
 (Landlock, Windows), the thread runs unsandboxed and an Auto thread's turns run at Ask
 (`work::ceiling_of`, `app_thread_ask_without_sandbox`). Walked on macOS (Seatbelt): the data folder and its token
@@ -263,7 +266,7 @@ once, on one bot or bots sharing an agent's folder) share one baseline per locke
 (`codync_sandbox::Snapshot`), dropped when the last of them ends: a run never takes another run's changes as its own.
 Older kernels without bubblewrap have no plan mode.
 
-**Where it can't hold a plan, there is no plan mode** (the owner's call, 2026-12-14; `sandbox::unavailable_for`):
+**Where it can't hold a plan, there is no plan mode** (2026-12-14; `sandbox::unavailable_for`):
 for an agent whose tools run in a process outside its own, shared by its other runs, which a sandboxed run would
 hand its commands to (`codync_agent::footprint::sandbox_gap`, `reason: agent`); on a computer where the sandbox can't
 run (Windows with the host in session 0, a service or SSH, where agents' Node and PowerShell can't start in the
@@ -282,9 +285,11 @@ always `sandbox`.
 **Which agents it holds.** The upstream check's `plan` scenario (`tools/agent-upstream`, [upstream
 agents](../guides/test-stack.md#upstream-agents)) runs each agent against a scripted model: a plan thread whose
 model writes `notes.txt` into the project, every card allowed, then calls `save_plan`. It passes when the plan is saved
-with the row's `hold` `sandbox` and `notes.txt` is untouched; run after an ordinary turn (`--scenario turn,plan`) it
-also catches an agent that hands its tools to a daemon an unsandboxed run started. Agents Codync runs from a custom
-command can't be checked: the host knows nothing of what they write or start.
+and `notes.txt` is untouched; run after an ordinary turn (`--scenario turn,plan`) it also catches an agent that hands
+its tools to a daemon an unsandboxed run started. Where plan mode isn't offered (an agent with a gap, such as Cline, or
+a computer whose sandbox can't hold it) it passes when `/plan` is refused and `notes.txt` is untouched, so a pass there
+says nothing about the sandbox: the result's detail reads `plan unavailable`. Agents Codync runs from a custom command
+can't be checked: the host knows nothing of what they write or start.
 
 | Agent | Result | Where (2026-12-14 unless noted) |
 | --- | --- | --- |
@@ -297,7 +302,7 @@ command can't be checked: the host knows nothing of what they write or start.
 | Cursor | Unverified: its CLI speaks Cursor's own protobuf RPC to Cursor's backend, which the scripted model can't stand in for | — |
 | WorkBuddy, Doubao | Unverified: WorkBuddy ships only inside its desktop app; Doubao isn't in the upstream check ([doubao.md](../upstream-agents/doubao.md)) | — |
 | Auggie, Mistral Vibe, Kiro, Qoder, CodeBuddy, MiniMax Code, Poolside | Unverified, no turn run (no sign-in): their source or bundle runs ACP tools in the agent's own process tree. Poolside with its own sandbox on runs commands in a Docker container through the host's daemon | Read 2026-12-14 (macOS process runs to `session/new` where they got that far) |
-| Amp, Junie, Cortex Code | Gap, never sandboxed (the owner's call: these can hand work to a process outside the sandbox in common setups): Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs); `sandbox_gap` |
+| Amp, Junie, Cortex Code | Gap, never sandboxed (these can hand work to a process outside the sandbox in common setups): Amp's `create_thread` on an Amp runner the user started (through ampcode.com); Junie's link to a running JetBrains IDE (`connectToIde`, on by default, paired in the IDE); Cortex Code's notebooks on a Jupyter server already running | Read 2026-12-14 (bundles, bytecode, docs); `sandbox_gap` |
 | Factory Droid | Own process tree, no turn run (no sign-in): `exec --output-format acp-daemon` is the same stdio ACP server as `acp` (only a telemetry label differs); commands, hooks, MCP servers and subagents start as its children (`detached`, own process group, still inside the sandbox). Its `droid daemon` (socket) serves only its SDK and terminal UI. `~/.factory` is writable but for its settings, `mcp.json`, hooks, commands, custom droids (`droids`) and helpers (`bin`), and `FACTORY_API_KEY` passes the sandbox's filter. Not held: its computer use (behind a feature flag, off by default) talks to a shared helper over `host.sock` | Read 2026-12-14 (bundle) and run to `session/new` (no children, no listening socket, exits with its stdin) |
 | Any custom-command agent | Unverified: can't be checked | — |
 
@@ -307,8 +312,8 @@ the agent can talk to any server already running there: a Gradle or Kotlin daemo
 port, a dev server. Unix sockets are reachable inside writable folders on macOS, the temporary folders included
 (tmux's `/tmp/tmux-<uid>`, an Amp runner's control socket), and anywhere under Landlock; only the container daemons'
 sockets are hidden (not under Landlock). Something the user started outside the sandbox and that takes work over one
-of these runs that work outside it. The owner chose (2026-12-14) to list agents that do this by design as gaps and to
-state the limit, not to block loopback: that would break local models (Ollama, LM Studio) and local HTTP MCP servers,
+of these runs that work outside it. Since 2026-12-14 these agents are listed as gaps.
+Blocking loopback would break local models (Ollama, LM Studio) and local HTTP MCP servers,
 and Landlock can't do it.
 
 The check also found what an agent writes that its footprint didn't list (it then failed to start in the sandbox):
@@ -366,6 +371,124 @@ sandbox could stop the write:
 - Docker on Windows listens on a named pipe, which MXC doesn't limit by path: the daemon sockets hidden on macOS and
   Linux have no Windows counterpart.
 
+## A bot's Sandbox setting
+
+Built 2026-12-20, marked **Beta**, in each bot's settings on iPhone, Android, desktop and the terminal. Two separate
+choices ([decided 9, 13, 14 and 15](../plans/codync-sandbox.md#decided)), saved as `BotConfig::sandbox`
+(`{hold, writable, network, domains, localPorts, isolateApps}`, `host/src/sandbox/setting.rs`):
+
+**This bot** (`hold`, off by default):
+
+| In effect | What holds the bot |
+| --- | --- |
+| Off | Nothing of Codync's. The agent can change every file the account can, as its mode allows |
+| Codync sandbox | The whole agent: its edit tools, its commands and its MCP servers. It changes only the folders listed; Codync's data folder and the credentials above are hidden |
+| The agent's own | The agent's own sandbox is on (its settings, or the bot's mode), so it holds instead, usually only the commands the agent runs. Shown for Claude Code, Codex, Gemini CLI and Antigravity, never picked here: Codync reads it and doesn't change it |
+
+- The agent's own is read before each turn (`codync_agent::own_sandbox`, the value that takes effect: the bot's mode,
+  managed, project, local and user settings, the launch environment). On: Codync's can't be chosen, with what to turn off
+  first; a bot already in Codync's moves to the agent's own, its chat says so, and it moves back once the agent's own
+  is off. Settings that can't be read count as not known, and the bot stays in Codync's.
+- **Folders** (`Profile::Bot`): the bot's own folder, its projects, a thread's worktree and up to 32 the user adds. A
+  folder is saved as its real path. Refused, when added and again at each start: a relative path or one with `..`, a
+  drive's root, the home folder, system folders, Codync's data folder, credentials, agents' own folders, or any folder
+  that holds one of these. The [locked files](#host-integration) stay read only inside them. A project that fails
+  the check stays in the list, read only, with the reason.
+- **Threads, routines and groups** run as their bot does; plan threads and `/side` keep their read-only profiles. A
+  fallback follows the setting too: an agent the sandbox can't hold doesn't run.
+- **It never runs outside instead.** A sandbox that can't start or can't hold the agent, or a folder outside the list, ends
+  the turn with an error whose button opens the Sandbox settings (`sandboxSettings`).
+- **A change** applies before the next turn: each agent records what it started under (`Conn::under`) and starts
+  again when that differs, after a host restart or a takeover from the shim too.
+- **Only the user's clients change it** (`setBotSandbox`). Calls by a bot, an outside app or a thread's token are
+  refused, and `updateBot` leaves the setting as it is. A managing bot in the sandbox gets a token of its own,
+  creates only bots with its own setting, on folders it may change and agents Codync's sandbox holds, and can't set a
+  fallback that would take it out.
+
+**Threads outside apps start here** (`isolateApps`, on by default) is the #1036 isolation [above](#host-integration).
+Off, an app's thread below Allow runs at the app's level outside the sandbox, so it can read what the account can,
+Codync's sign-in files included; it keeps its own thread-bound token, and the connectors its chat lists
+still answer it with their listing alone. Turning it off names that
+and asks again, and the settings then show *Not isolated*. While Codync's sandbox holds the bot, the switch is locked
+on; while the agent's own does, it isn't, since that one doesn't hold apps' threads.
+
+**On the wire**: `sandbox` on a bot is the computed view (`inEffect`, `own`, `unavailable`, `appsUnavailable`, `folders`
+with their `kind` and `refused`, `network`, `domains`, `localPorts`, `networkUnavailable`), null for a group and for the box of threads without a bot, absent from older hosts
+(the section isn't shown). `botSandbox` reads it fresh when the section opens, since the agent's settings change without
+the host. `hello.sandbox` says what this computer holds (`support`, `gaps`, `reason`).
+
+**Per platform**:
+
+| Computer | A bot in Codync's sandbox |
+| --- | --- |
+| macOS | Yes |
+| Linux with bubblewrap | Yes, where bubblewrap lists no gap |
+| Linux with Landlock only | Yes, marked *Partly supported*, with its gaps listed: locked files are put back after the turn rather than refused, the agent starts again each turn, and `start_dev_server` is refused, since a server has no turn to put them back after |
+| Windows | No: a bot's own folder is in Codync's data folder, where PowerShell can't start inside the container (`data_folder`). The choice is disabled with the reason. Outside apps' threads in a project of their own are isolated |
+
+**Known limits**: the [network's](#a-bots-network), and these. The sandbox holds the bot's own processes, so what it asks others to
+do happens outside: the computer's screen tools, tools on another computer, connectors, and messages to a bot that
+isn't sandboxed. `git init` in a listed folder's top is refused, since `.git/config` and `.git/hooks` are locked there.
+Hooks of a repository nested below a listed folder's top aren't locked. The threads of outside apps without a bot have no
+settings page, and keep the default.
+
+### A bot's network
+
+Built 2026-12-20 with the Sandbox section, shown while Codync's sandbox holds the bot. `network` is `open` (the
+default), `allowlist` or `modelOnly`:
+
+| Network | The agent and what it runs may connect to |
+| --- | --- |
+| Anywhere (`open`) | Everything |
+| Allowlist | Its model and sign-in, the listed `domains`, the listed `localPorts`, Codync itself. Any other domain waits for a card |
+| Model only | Its model and sign-in, the listed `localPorts`, Codync itself. Anything else is refused without asking |
+
+**How it is held.** The kernel lets the agent's tree connect to a few ports of this computer and nothing else
+(`codync_sandbox::Network::Ports`): no other address, no UDP (so no QUIC and no name lookup of its own). One of those ports is
+a proxy in the host (`host/src/sandbox/proxy/`), one per started agent, on a random port of `127.0.0.1`. It takes HTTP
+`CONNECT` and plain HTTP requests, looks the name up itself and connects to the address it checked, so a name can't
+change between the check and the connection; each redirect is a connection of its own, checked again. The agent gets it
+through `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` (both cases), npm's and Node's (`NODE_USE_ENV_PROXY`). A proxy the user
+runs themselves (`HTTPS_PROXY` in the agent's environment) carries what Codync's lets through, and looks the name up
+once more itself, so where an allowed name leads is then that proxy's to decide.
+
+- **Always open**: the agent's model and sign-in domains (`codync_agent::network`, with the address a custom endpoint
+  names, such as `ANTHROPIC_BASE_URL`; on Amazon Bedrock only its own hosts and the AWS sign-in's, by region, since anyone can have a bucket under
+  `amazonaws.com`)
+  and the host's port. An agent's own telemetry is refused without a card.
+- **Domains**: `example.com`, `*.example.com` (its subdomains), `**.example.com` (both), or an IP address; every port of
+  it. At most 200. A listed name that leads to an address of the local network or of this computer is refused; a
+  local-network address is open only when it is listed itself.
+- **What the host won't take** (a domain that isn't one): the app says why and puts the text back to be corrected.
+- **Local ports**: 1024 to 65535, at most 32. Nothing on this computer is open but these, since another local proxy
+  would carry the bot out.
+- **The card** (`agent/bot/network_cards.rs`, a `permission` entry with `network: {host, bot}`): the connection waits
+  while the chat asks, with no countdown. Allow once and Deny hold until the turn ends, Allow for this conversation
+  until the conversation starts over or the host restarts, Always allow adds the domain to the list. One card per domain
+  at a time; it expires with its turn. Only the user's press answers it: no approval level, voice call or outside app does.
+- **Changes**: the domains apply at once, to a running agent too. The network choice and the local ports are the
+  sandbox's own rules, so the agent starts again before its next turn. Its running dev servers start again at once when
+  anything but the domains changes, its projects included; one the new setting can't hold stops, with the reason in its log. The apps send a list
+  whole, so they take one change at a time: the section waits for the computer's answer.
+- **All of a bot's agents** are held to it: its threads, plan threads, `/side` questions, dev servers and outside apps'
+  threads, on another agent too, since any of them would be a way out for the rest. One whose agent's own sandbox holds it
+  follows that one's network instead. A dev server follows the user's choice even then.
+- **The proxy can't start**: the turn ends with the reason. If it stops, nothing connects.
+
+| Computer | Network limit |
+| --- | --- |
+| macOS | Yes |
+| Linux with bubblewrap | Yes: the tree has a network of its own, whose listeners the sandbox helper relays to the host's ports (`src/relay.rs`). `start_dev_server` is refused there, since nothing outside could open the server |
+| Linux with Landlock only | Not offered: Landlock knows ports, not addresses, and no UDP |
+| Windows | Not offered: the container opens all of this computer's ports or none |
+
+**Known limits of the network**: it limits where connections go, not what they carry. A bot that may reach `github.com`
+can push there, and one server can answer for several domains behind one listed name. A program that ignores the
+proxy variables has no network, SOCKS5 isn't offered, and on macOS the bot's own servers on `localhost` need their
+port listed before the bot itself can open them. On *Model only* an agent that Codync starts with `npx` can't
+be downloaded, so it must be installed. The model domains are known by test for Claude Code and Codex only; for the others they come from
+their documentation and code.
+
 ## Windows
 
 `src/windows.rs` (MXC request, probe, `exec`), `src/mxc_rules.rs` (`Policy` → MXC's path lists),
@@ -421,6 +544,10 @@ signed-in session (2026-12-13).
 How to run them there: cross-build on the Mac (`cargo test -p codync-sandbox --target x86_64-pc-windows-gnu
 --no-run`, [Windows cross-check](../guides/windows-testing.md)), copy `escapes_windows-*.exe` in, and start it with
 `schtasks /it` (over SSH it runs in session 0, where the x64 test binary itself can't start in the container).
+`tracelogging`, `mxc-sdk`'s ETW logger, links its ETW functions from `OneCore_apiset`, an import library only the
+Windows SDK ships; on the GNU toolchain (MinGW, this cross-build) the crate's `build.rs` writes a
+`libOneCore_apiset.a` linker script that points at MinGW's `advapi32`, which has the same functions. MSVC builds link
+the SDK's library.
 
 **MXC's telemetry.** `mxc-sdk` sends four Required events to Microsoft (execution start and end, failure category,
 process exit) from Windows *release* builds that embed its signed telemetry component, which its build script does

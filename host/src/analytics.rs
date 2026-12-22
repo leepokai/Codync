@@ -14,7 +14,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use tokio::sync::{mpsc, oneshot};
 
+mod citations;
 mod dream;
+mod dream_failure;
 pub mod errors;
 mod event;
 mod lifecycle;
@@ -26,37 +28,48 @@ pub mod reported;
 mod sandbox;
 mod session;
 mod side;
+mod skills;
 mod turns;
 
-pub use dream::{
-    dream_failed, dream_ran, failure as failure_category, memory_edited, memory_imported, memory_tool,
-    refusal as memory_refusal,
-};
+pub use citations::{Citations, CitedVia, message_citations};
+pub use dream::{dream_failed, dream_ran, memory_edited, memory_imported, memory_tool, refusal as memory_refusal};
+pub use dream_failure::why_failed as dream_why_failed;
 pub use event::Event;
+#[cfg(any(target_os = "linux", test))]
+pub use lifecycle::computer_use_turned_off;
 #[cfg(unix)]
 pub use lifecycle::screen_peer_refused;
 pub use lifecycle::{
     DiscoveryStage, KV_STARTED, KeeperState, PairedAccount, PathStage, SleepOutcome, Via, alert_pushed, alert_skipped,
-    cloud_keeper_checked, cloud_sleep_asked, computer_refused, device_paired, discovery_failed, handshake_failed,
-    host_started, join_from_phone_answered, login_path_checked, login_typed, phone_connected, push_trimmed,
-    remote_screen_finished,
+    cloud_keeper_checked, cloud_sleep_asked, computer_capability, computer_refused, device_paired, discovery_failed,
+    handshake_failed, host_started, host_update_finished, join_from_phone_answered, login_path_checked, login_typed,
+    phone_connected, push_trimmed, remote_screen_finished,
 };
 pub use link_failure::LinkFailure;
 pub use observe::{answered, failed, observe_call};
 pub use refused::{Refused, category};
-pub use remote_work::{remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed};
+pub use remote_work::{
+    remote_call, remote_call_served, remote_folder_used, remote_grant_changed, remote_path_mixed,
+    remote_sandbox_changed,
+};
 pub use reported::track;
-pub use sandbox::{app_thread_held_to_ask, sandbox_failed, sandbox_lock_restored, sandbox_started};
+pub use sandbox::{
+    app_thread_held_to_ask, sandbox_failed, sandbox_held_changed, sandbox_lock_restored, sandbox_network_answered,
+    sandbox_network_blocked, sandbox_setting_changed, sandbox_started,
+};
 pub use side::{SideCard, SideEnd, SideUnavailable, side_answered, side_asked, side_card, side_unavailable};
+pub use skills::agent_skill_unlisted;
 pub use turns::{
-    Carried, CompactBy, CompactionFailure, ConversationStart, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait,
-    Recall, Resend, Retired, Returned, Steer, StepKind, TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource,
-    agent_command_sent, agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned,
-    agent_server_started, agent_skills_remarked, agent_skills_unread, agent_switched_by_user, cache_warming_applied,
-    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, conversation_session_started,
-    fallback_flapped, fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered,
-    model_fell_back, network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, resend,
-    skill_command_sent, stop_forced, thread_fallbacks_stale, thread_phase_invalid, turbo_launch, turn_finished,
+    Carried, CompactionFailure, IdleHold, IdleStop, IdleTimer, Missed, NetworkWait, Rebase, RebaseCause, RebaseHeld,
+    RebaseOutcome, RebaseVia, Recall, Resend, Retired, Returned, SessionKind, SessionStart, Steer, StepKind,
+    TurboLaunch, TurboTurn, TurnEnd, TurnOutcome, TurnSource, agent_build_installed, agent_command_sent,
+    agent_fell_back, agent_idle_held, agent_registry_missing, agent_retired, agent_returned, agent_server_started,
+    agent_skills_remarked, agent_skills_unread, agent_switched_by_user, agent_tools_missing, cache_warming_applied,
+    chat_model_picked, context_compacted, context_compaction_failed, context_rolled_over, fallback_flapped,
+    fallback_missed, fallback_reason_missing, handoff_carried, memory_notice, message_steered, model_fell_back,
+    network_wait, opencode_logins_imported, plugin_skills_checked, queued_message_recalled, rebase, resend,
+    session_started, skill_command_sent, stop_crossed_message, stop_forced, thread_fallbacks_stale,
+    thread_phase_invalid, turbo_launch, turn_finished, warm_patch, work_started_late,
 };
 
 const KV_ENABLED: &str = "analytics_enabled";
@@ -186,6 +199,8 @@ pub enum ApprovalsStage {
     /// A bot's stored mode was an agent's that its new agent lacks, and it was rewritten to the stand-in it runs in, so
     /// every client shows the mode in effect.
     StandIn,
+    /// A stand-in was applied, but no corresponding session mode could be shown.
+    Display,
     /// The agent began a turn by itself on a side session its conversation holds, and its session didn't take the hold
     /// in time: the turn was stopped.
     OwnTurn,
@@ -226,6 +241,7 @@ pub fn approvals_sync_failed(hub: &Hub, stage: ApprovalsStage) {
         ApprovalsStage::Save => "save",
         ApprovalsStage::Switch => "switch",
         ApprovalsStage::StandIn => "stand_in",
+        ApprovalsStage::Display => "display",
         ApprovalsStage::OwnTurn => "own_turn",
     };
     p.insert("stage".into(), stage.into());

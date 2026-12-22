@@ -52,10 +52,7 @@ def mcp_call(server_name, tool, arguments):
         tools = rpc(2, "tools/list", {})
         assert any(t["name"] == tool for t in tools["result"]["tools"])
         if server_name == "team":
-            assert {"list_bots", "message_bot"} <= {t["name"] for t in tools["result"]["tools"]}
-            roster = json.loads(rpc(3, "tools/call", {"name": "list_bots", "arguments": {}})["result"]["content"][0]["text"])
-            # The roster comes a page at a time: on a later page (a sandbox full of bots) the target isn't in the first.
-            assert roster.get("next") or any(b["id"] == arguments["botId"] for b in roster["bots"])
+            assert {"list_bots"} == {t["name"] for t in tools["result"]["tools"]}
         response = rpc(4, "tools/call", {"name": tool, "arguments": arguments})
         mcp.stdin.close()
         return response["result"]
@@ -76,12 +73,13 @@ def chat_tools():
 
 
 def team_call(target, message):
-    return mcp_call("team", "message_bot", {"botId": target, "message": message})
+    return mcp_call("chat", "send_message", {"to": "bot:" + target, "text": message})
 
 
 def chain():
-    """Hands the chain on to the bot in handoff.json; what the turn replies."""
-    response = team_call(json.loads(pathlib.Path("handoff.json").read_text())["target"], "CHAIN")
+    """Hands the chain on to the bot in handoff.json (with its `message`, CHAIN by default); what the turn replies."""
+    handoff = json.loads(pathlib.Path("handoff.json").read_text())
+    response = team_call(handoff["target"], handoff.get("message", "CHAIN"))
     return "Chain stopped: " + response["content"][0]["text"] if response.get("isError") else "Chain forwarded"
 
 
@@ -104,6 +102,9 @@ def prompt(request):
     text = readable(request["params"]["prompt"][0]["text"])
     with open("prompts.jsonl", "a") as log:
         log.write(json.dumps(text) + "\n")
+    if "--fork" in sys.argv and request["params"]["sessionId"] == "session":
+        with open("home.jsonl", "a") as home:
+            home.write(json.dumps(text) + "\n")
     if text.startswith("<conclusion"):
         # A conclusion carries the other side's words: never read them as commands.
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
@@ -113,12 +114,14 @@ def prompt(request):
     found = REQUEST.search(text)
     answering = found.group(1) if found else None
     if found:
-        asker = re.search(r'message_bot \(botId "([^"]+)"', text)
+        asker = re.search(r'send_message \(to "bot:([^"]+)"', text)
         text = found.group(2)
         if text.startswith("ANSWER "):
             # Answers with the tool, then says something only the conversation keeps.
-            response = mcp_call("team", "message_bot", {"botId": asker.group(1), "replyTo": answering, "message": text[7:]})
+            response = mcp_call("chat", "send_message", {"to": "bot:" + asker.group(1), "replyTo": answering, "text": text[7:]})
             assert not response.get("isError"), response
+            if "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": text[7:]})
             update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "(pass)"}})
             send({"id": request["id"], "result": {"stopReason": "end_turn"}})
             return
@@ -129,7 +132,7 @@ def prompt(request):
         offered = options.get("tools")
         attempted = "refused"
         try:
-            mcp_call("chat", "send_message", {"text": "a side question must not reach a tool"})
+            mcp_call("chat", "send_message", {"to": "user", "text": "a side question must not reach a tool"})
             attempted = "reached"
         except Exception:
             pass
@@ -157,7 +160,7 @@ def prompt(request):
         return
     # A routine's run: RUN_ASK <target> <message> asks another bot and ends the turn; the answer comes back to the
     # run's thread as a <bot_reply> of its own, and the run's result uses it.
-    answered = re.search(r"replied to your message_bot request [^\n]*:\n+([^\n]+)", text)
+    answered = re.search(r"replied to your send_message request [^\n]*:\n+([^\n]+)", text)
     if has(text, "bot_reply") and note(text, "bot_replies") is None and answered:
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Result: " + answered.group(1)}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
@@ -190,6 +193,9 @@ def prompt(request):
         target, *given = text.split("\n", 1)[0].split(" ", 2)[1:]
         update({"sessionUpdate": "tool_call", "toolCallId": "delegate", "title": "Message reviewer", "status": "in_progress"})
         message = "REPORT" if text.startswith("DELEGATE_REPORT ") else (given or ["PERMISSION review the changes"])[0]
+        listing = mcp_call("team", "list_bots", {})
+        roster = json.loads(listing["content"][0]["text"])
+        assert roster.get("next") or any(b["id"] == target for b in roster["bots"])
         response = team_call(target, message)
         assert not response.get("isError"), response
         result = json.loads(response["content"][0]["text"])
@@ -209,10 +215,12 @@ def prompt(request):
     if text.split("\n\n")[-1] == "REPORT":
         if answering:
             reply = "Answer for the requesting bot"
+            if "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": reply})
         else:
-            response = mcp_call("chat", "send_message", {"text": "Report for the user"})
+            response = mcp_call("chat", "send_message", {"to": "user", "text": "Report for the user"})
             assert not response.get("isError"), response
-            response = mcp_call("chat", "send_message", {"text": "Second report for the user"})
+            response = mcp_call("chat", "send_message", {"to": "user", "text": "Second report for the user"})
             assert not response.get("isError"), response
             reply = "Private completion trace"
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": reply}})
@@ -236,7 +244,7 @@ def prompt(request):
         # ASK_TWICE asks again when the first call comes back.
         command, body = asked.split(" ", 1)
         if command == "ASK_AFTER_MESSAGE":
-            sent = mcp_call("chat", "send_message", {"text": "Here are your choices"})
+            sent = mcp_call("chat", "send_message", {"to": "user", "text": "Here are your choices"})
             assert not sent.get("isError"), sent
         if command == "ASK_PERMISSION":
             send({"id": "permission", "method": "session/request_permission", "params": {
@@ -319,6 +327,9 @@ def prompt(request):
         by_user = bool(lines) and lines[-1].get("from") == "user"
         last = lines[-1].body if lines else ""
         reply = "reply: group" if by_user else "(pass)"
+        # A thread's question is answered, whoever spoke last.
+        if has(text, "thread_question"):
+            reply = "reply: group"
         if by_user and "PING" in last:
             reply = "@b over to you"
         # Speaking up by itself (a report, a follow-up): what it says comes from what it speaks up about.
@@ -350,8 +361,10 @@ def prompt(request):
         if "EMPTY" not in text:
             # Without the instructions Codync adds after the user's words when a session predates them: every
             # session here is named "session", so a bot's own chat can find the ones its conversation saved.
-            added = first(text, "codync_note", kind="instructions")
+            added = first(text, "warm_patch", kind="instructions")
             words = text[: added.span[0]].rstrip("\n") if added else text
+            if answering and "--report" in sys.argv:
+                mcp_call("chat", "report_conclusion", {"text": "reply: " + words.split("\n\n")[-1]})
             update({"sessionUpdate": "agent_message_chunk", "content": {
                 "type": "text", "text": "reply: " + words.split("\n\n")[-1],
             }})
@@ -371,6 +384,10 @@ for line in sys.stdin:
             caps["sessionCapabilities"] = {"fork": {}}
         send({"id": request["id"], "result": {"agentCapabilities": caps}})
     elif method in ("session/new", "session/load", "session/fork"):
+        if method == "session/fork" and request["params"]["sessionId"] == "session":
+            home = pathlib.Path("home.jsonl")
+            with open("copies.jsonl", "a") as copies:
+                copies.write(json.dumps(home.read_text() if home.exists() else "") + "\n")
         servers = request["params"]["mcpServers"]
         session_params = request["params"]
         with open("sessions.jsonl", "a") as log:

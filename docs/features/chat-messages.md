@@ -57,10 +57,33 @@ default browser. The phones open it with the system (`openURL`, `UriHandler`). O
 reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
 mail link labels only; it has no pointer tooltip or link-opening action.
 
+A link reference definition (`[label]: destination`) counts on the phones only when the
+parentheses in a bare destination are balanced, as CommonMark has it (commonmark-java 0.32+ on
+Android): `[a]: https://x.dev/p(` stays as text, and a valid definition shows nothing. Foundation
+on the iPhone accepts unbalanced ones too, so `MarkdownLinkReferences.swift` escapes such a line's
+`[` before `MarkdownInline.parse`; Android's `MarkdownText.inline` skips the
+`LinkReferenceDefinition` nodes it parses. Known gap: on the iPhone a reply with Windows line
+endings (CRLF) has only its first line checked, since Swift reads `\r\n` as one character, so a
+later unbalanced line is still hidden there as a definition.
+
+## Web citations from Codex
+
+Codex's models cite a web page with a marker of their own: U+E200 `cite`, each source's id (`turn0search1`) after
+U+E202, then U+E201. A person never reads one (`host/crates/agent/src/native/codex/citations.rs`):
+
+- A citation becomes a Markdown link to its page in brackets, ` ([example.com](https://example.com/a))`, when a search
+  of the session named that page (`results` of a `webSearch` item, which only Codex's own search tool fills in), and is
+  left out when none did. An address is never guessed from an id.
+- The Codex adapter does this for what the agent writes, holding a marker that is still streaming back until it is
+  whole. `send_message` and a voice note's text come straight from the model over MCP, so the host does it there
+  (`Actor::cited`), for any agent, with the pages the adapter passes on each finished search
+  (`_meta.codync.sources`).
+- `message_citations` reports what became of them; `outcome: raw` is a message that still shows one.
+
 ## Messages are sent, not streamed
 
 - Every bot gets the built-in `chat` MCP server (`codync-host mcp chat`,
-  `host/src/chat/outbox.rs`) with `send_message {text, reply_to?}` and `send_file {path, name?, text?, reply_to?}` (`text`: the message a voice note plays in, [file attachments](file-attachments.md#a-voice-note-inside-its-message); `reply_to`: a message the bubble quotes, [bots quote too](groups-and-replies.md#bots-quote-too)). In the bot's own chat, each call is one chat bubble, added to the turn's lane at once as an `agent` entry with
+  `host/src/chat/outbox.rs`) with `send_message {to:"user", text, quote?}` and `send_file {path, name?, text?, reply_to?}` (`text`: the message a voice note plays in, [file attachments](file-attachments.md#a-voice-note-inside-its-message); `reply_to`: a message the bubble quotes, [bots quote too](groups-and-replies.md#bots-quote-too)). In the bot's own chat, each call is one chat bubble, added to the turn's lane at once as an `agent` entry with
   `final: true`. A turn can send several.
 - The agent's own reply text (`agent_message_chunk`) stays in the trace when the turn sent
   text through `send_message`. A turn that sent nothing (an agent that ignores the tool, or has no MCP) falls back to
@@ -72,7 +95,7 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   reply; a files-only turn uses its filename for the completion summary. See
   [file attachments](file-attachments.md#files-from-a-bot). Artifact cards (`publish_artifact`) are final entries the
   same way; see [artifacts](artifacts.md).
-- Bot requests (`message_bot`) and routines reject `send_message` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
+- Bot requests (`send_message` to `bot:<id>`) and routines reject `send_message` to `user` and `send_file` (`file_shared` with `error: not_here`): their reply is the turn's last text
   (`chat/team.rs`, `routines`). A bot's chat in a group takes `send_message` like its own chat: each message posts in
   the room as the bot, and the room reads the messages sent, or the final reply when none was
   ([groups](groups-and-replies.md)); `send_file` and artifact cards post in the room the same way.
@@ -83,8 +106,8 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   call names no session), so one that lands during a routine turn is refused like that turn's
   and told to send again once it ends.
 - A send either happens or is reported as not done, never both (#1117). The bot's actor may be busy (a host under
-  load), so `send_message`, `react`, `send_file`, `publish_artifact`'s card, `request_decision`, a press on a card
-  and `answer_thread`'s `forUser` wait for it only so long (10 s, a file 1 min): the actor claims the command before
+  load), so `send_message`, `react`, `send_file`, `publish_artifact`'s card, `request_decision` and a press on a card
+  wait for it only so long (10 s, a file 1 min): the actor claims the command before
   acting on it, and a call that stops waiting takes it back, one atomic swap deciding which came first
   (`agent/bot/handover.rs`). Taken back, it never happens, and the agent reads that it is safe to try again; taken
   in time, the call waits for its result. A request that goes away (the agent cancelled it, or its MCP server gave
@@ -104,7 +127,7 @@ mail link labels only; it has no pointer tooltip or link-opening action.
   settings would, and a notice ("Renamed to …", "Instructions updated") shows it in the chat. A name set this
   way ends automatic naming. Its `save_skill` writes a skill for the bot, which the user can turn on for others
   ([skills bots write](marketplace.md)).
-- Each bot request (`message_bot`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
+- Each bot request (`send_message` to `bot:<id>`) leaves one notice in both bots' chats (`data.conversation`); clients draw the ones
   in a row in one conversation as one line, which opens
   [their conversation](bot-collaboration.md#what-the-host-stores).
 - Clients never stream text into a bubble: the chat shows user messages, `final` agent entries,
@@ -135,12 +158,28 @@ A [thread](work.md)'s own transcript never enters the chat. Three things of it d
 - **Its approval cards**: a permission entry in the bot's chat with `data.thread = {id, title}` (the title is its
   task's) and `data.task`, the task's id, shown with the line
   `Work · <title>` and answered like any card (`respondPermission` reaches the thread's actor).
-- **Its report**: a host-started turn (`HostTurn::TaskReport`) whose reply is the bot's ordinary message. The prompt
-  is `from: host`, shows no bubble, and isn't the user's words to memory.
-- **A report the bot didn't answer** (its turn was stopped, failed or never started): an info notice,
-  `"<title>" finished in the background: …` or `"<title>" did not finish: …`.
+- **Its report**: read by the bot's side session in its (bot, thread) conversation; the conclusion comes to the chat
+  as a host-started turn (`HostTurn::Conclusions`) whose reply is the bot's ordinary message, after an info notice
+  `Settled with <title>: …`. The prompt is `from: host`, shows no bubble, and isn't the user's words to memory.
+- **A report with no conversation to take it**: the same notice and turn, the report's words as its conclusion
+  (`"<title>" finished in the background: …` or `"<title>" did not finish: …`).
 
 The capsule above the composer isn't an entry: it is the bot's `work`.
+
+## Turns the agent begins by itself
+
+Claude Code begins a turn with no message from the host when work it left in the background ends, or when another of
+the user's sessions messages it ([its own session messaging](bot-collaboration.md#the-agents-own-session-messaging),
+off by default). In the bot's own chat that turn is one of the chat's (`agent/bot/background_tasks.rs`,
+`HostTurn::Own`): the bot reads as working, its steps are in the trace, its approvals are cards, Stop ends it, and
+its last message is a reply that alerts like any other, unless it is `(pass)`. A message the user sends meanwhile waits
+for it. One that begins before the running turn is over goes on as part of that turn.
+
+- The chat's agent is asked only for these turns (`Background::OwnTurns`, `_meta.codync.ownTurns`), not for the list of
+  its background work: that is a thread's ([work](work.md#background-work-its-agent-reports)), whose task waits on it.
+- When such a turn fails, the chat says why; no fallback agent takes it over, since there is no message to send again.
+- `thread_agent_turn` (`chat: bot`) counts them; `own_turn_unshown` is one no chat showed, because it began in another
+  of the bot's sessions (a routine's run) or while a turn of another session ran.
 
 ## While it works
 
@@ -179,7 +218,12 @@ shown stays where it is. The facts come from Claude's adapter only
 
 An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
 `chat-add_task: add_task`). The host reads all three (and a server an agent knows by another name, `codync-chat`)
-in `agent/bot/tool_label.rs` and writes the call's `tool` on its tool and approval entries: `server` (Codync's
+in `agent/bot/tool_label.rs`, with the names other agents make up for Codync's own tools (`agent/bot/own_tool.rs`,
+each read on its own agent alone: Copilot's `memory-read_memory`, Kilo's `memory_read_memory`, Goose's `memory: read
+memory`, Qwen Code's `read_memory (memory MCP Server): …`, Hermes's `mcp__editor_memory_<hash>__read_memory`,
+Antigravity's `MCP Tool read_memory` with its arguments, Gemini CLI's call id, and a line of code of oh-my-pi's or
+OpenCode's that is that one call). A command keeps its own title, whatever it says. The host writes the call's `tool`
+on its tool and approval entries: `server` (Codync's
 name for it), `name`, `title` and `icon`, plus `site` for an outside service it knows. Clients only map `icon`
 to a symbol; a call without `tool` (a command, a file, an older host) keeps its own `title`.
 
@@ -205,8 +249,11 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 
-Full conversation remains available through a message's Show what it did (its touch-and-hold
-menu on the iPhone and Android, its actions on the desktop). It contains narration, all
+Full conversation opens from the list icon in the chat header on desktop, iPhone and Android.
+On desktop, hovering over a text message or focusing its action row exposes Copy beside the reaction and reply actions.
+More appears for extra actions such as copying an image or its name and deleting a failed message.
+Right-click still copies a selection. The phones keep Copy in the long-press menu.
+Full conversation contains narration, all
 thoughts, tools and previous turns, and follows new steps until the reader scrolls up.
 On the terminal, with thinking details turned on (`^k` › Show thinking details, kept in
 `tui-thinking-details`), `>` or a click on the working line unfolds the steps under it (their last

@@ -37,7 +37,7 @@ fun AppStore.reconnect(): Job = contextScope.launch { connectionJob?.cancelAndJo
 
 /** The computer's current roster, asked for outright (a link to a bot this phone hasn't seen yet). */
 internal suspend fun AppStore.loadRoster() {
-    val bots = HostClient.bots(ready())
+    val bots = readReportedRoster(ready())
     withContext(Dispatchers.IO) { requireNotNull(database).receive(bots) }
     refresh()
 }
@@ -116,18 +116,22 @@ fun AppStore.connect() {
                                 val hello = active.call("hello").jsonObject
                                 // This phone's picks (color, route, push) may have changed during those calls.
                                 changeComputer { current -> if (current.id == fromHost.id) fromHost.keepingDevicePicks(current) else current }
-                                adoptHello(active, hello, requireNotNull(iconEpoch))
+                                val rosterOwed = adoptHello(active, hello, requireNotNull(iconEpoch))
                                 refresh()
                                 backoff = 1_000
                                 reconcileMailbox(active)
                                 acknowledgeVisible()
                                 syncPush()
-                                while (isActive) {
-                                    if (state.value.mismatch != null) { awaitUpdate(active); continue }
-                                    val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
-                                    try {
-                                        consumeEvents(active, cursor)
-                                    } catch (_: Resync) { /* The cursor remains the last committed event. */ }
+                                coroutineScope {
+                                    // A stale roster's long read runs beside the chat catch-up, never ahead of it.
+                                    rosterOwed?.let { versions -> launch { readRoster(active, versions); refresh() } }
+                                    while (isActive) {
+                                        if (state.value.mismatch != null) { awaitUpdate(active); continue }
+                                        val cursor = withContext(Dispatchers.IO) { requireNotNull(database).revision() }
+                                        try {
+                                            consumeEvents(active, cursor)
+                                        } catch (_: Resync) { /* The cursor remains the last committed event. */ }
+                                    }
                                 }
                             }
                         }
@@ -156,8 +160,12 @@ fun AppStore.connect() {
 /** What the conversation held was synced under: the host's store schema, or its version before it sent one. */
 internal fun conversationStamp(hello: JsonObject): String = hello.text("schema")?.let { "schema $it" } ?: hello.text("version").orEmpty()
 
-/** A new link's hello: the mirror lets go of what another host database or store schema left, and holds the current bots. */
-private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObject, iconEpoch: Long) {
+/**
+ * A new link's hello: the mirror lets go of what another host database or store schema left, and holds the current
+ * bots. Returns the versions a roster held from before must still be read again under, for the caller to read beside
+ * the chat catch-up; null when the roster is current.
+ */
+private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObject, iconEpoch: Long): String? {
     val mirror = requireNotNull(database)
     val hostVersion = hello.text("version")
     val versions = BuildConfig.VERSION_NAME + "/" + hostVersion.orEmpty()
@@ -170,14 +178,22 @@ private suspend fun AppStore.adoptHello(active: EncryptedChannel, hello: JsonObj
     // Dropped chats page their earlier messages again; another host's older threads go.
     mutableState.update { it.copy(historyEnd = if (dropped) emptyMap() else it.historyEnd).let { s -> if (otherHost) s.forgettingOlderThreads() else s } }
     noteHello(hello)
-    // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. Load the
-    // current roster without moving the event cursor before consuming that stream. After an app or host update
-    // the bots held are read again; the conversation stays.
-    if (state.value.bots.isEmpty() || withContext(Dispatchers.IO) { mirror.rosterStale(versions) }) {
-        val roster = HostClient.bots(active)
-        if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Roster: ${roster.size} bots")
-        withContext(Dispatchers.IO) { mirror.receiveRoster(roster, versions) }
+    // The event catch-up is ordered by revision; bot revisions can follow hundreds of historical entries. With no bots
+    // held, load the current roster without moving the event cursor before consuming that stream. After an app or host
+    // update the bots held are read again beside the catch-up; the conversation stays.
+    when {
+        state.value.bots.isEmpty() -> readRoster(active, versions)
+        withContext(Dispatchers.IO) { mirror.rosterStale(versions) } -> return versions
+        else -> mutableState.update { it.copy(rosterLoaded = true) }
     }
+    return null
+}
+
+/** The computer's whole roster, read without moving the event cursor (bot writes keep the newer rev), under [versions]. */
+private suspend fun AppStore.readRoster(active: EncryptedChannel, versions: String) {
+    val roster = readReportedRoster(active)
+    if (BuildConfig.DEBUG) android.util.Log.d("CodyncSync", "Roster: ${roster.size} bots")
+    withContext(Dispatchers.IO) { requireNotNull(database).receiveRoster(roster, versions) }
     mutableState.update { it.copy(rosterLoaded = true) }
 }
 
@@ -203,6 +219,7 @@ private suspend fun AppStore.consumeEvents(active: EncryptedChannel, cursor: Lon
             refresh()
             receiveArtifacts(batch)
             receiveNetwork(batch)
+            receiveBotComputers(batch)
             receiveSetups(batch)
             receiveModels(batch)
             receiveThreads(batch)

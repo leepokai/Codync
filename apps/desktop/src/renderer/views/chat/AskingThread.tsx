@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext } from 'react'
 import type { Entry } from '@shared/models'
 import { threadSource } from '@shared/threads'
@@ -21,7 +22,7 @@ export function AskingThread({ from }: { from: NonNullable<Entry['data']['fromTh
   </>
   if (!openThread || !botId || from.titleHidden || !store.bots.has(botId)) return <span className="asking-thread">{line}</span>
   return (
-    <button
+    <Action
       className="press asking-thread"
       title={tr('Open thread')}
       onClick={() => {
@@ -32,6 +33,6 @@ export function AskingThread({ from }: { from: NonNullable<Entry['data']['fromTh
     >
       {line}
       <Icon name="chevron.right" size={9} />
-    </button>
+    </Action>
   )
 }

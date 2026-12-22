@@ -1,10 +1,11 @@
 //! Commands another computer's bot runs here (`bash`): each one a job from the start, in the host's own process tree,
-//! sandboxed where this computer can hold it ([isolation](../../../docs/features/remote-computers.md#the-shell)). A
+//! sandboxed where this computer can hold it unless the user turned the grant's sandbox off
+//! ([commands](../../../docs/features/remote-computers.md#the-remote-tools)). A
 //! command still running when its call stops waiting (its timeout, a lost connection) goes on as a background job
 //! the bot reads with `job`; a cancel stops it. Jobs end with the grant that let them run, after a day nobody read
 //! them, or with the host.
 
-use super::grants::Grant;
+use super::grants::{Grant, Sandbox};
 use super::paths::{self, Private};
 use crate::LockExt;
 use crate::hub::Hub;
@@ -46,6 +47,16 @@ pub struct Ended(pub Option<i32>);
 /// Every job on this computer, by id (the call id that started it).
 static JOBS: LazyLock<Mutex<HashMap<String, Arc<Job>>>> = LazyLock::new(Mutex::default);
 
+/// How a job runs, fixed when it starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Isolation {
+    Sandboxed,
+    /// This computer can't run the sandbox: commands run as they are.
+    Unavailable,
+    /// The user turned its grant's sandbox off: it stops once it is back on.
+    Off,
+}
+
 /// Who a job is for: one bot of one computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Owner {
@@ -61,7 +72,7 @@ pub struct Job {
     /// The folders its sandbox lets it change, fixed at launch: it stops when the grant no longer holds one.
     scope: Vec<PathBuf>,
     pub started: i64,
-    pub sandboxed: bool,
+    pub isolation: Isolation,
     output: Mutex<Output>,
     process: tokio::sync::Mutex<Process>,
     /// `Some(exit code)` once it ended.
@@ -136,7 +147,11 @@ impl Job {
 
     fn listed(&self) -> Value {
         json!({"job": self.id, "command": self.command, "cwd": self.cwd, "started": self.started,
-            "running": self.exit().is_none(), "sandboxed": self.sandboxed})
+            "running": self.exit().is_none(), "sandboxed": self.sandboxed()})
+    }
+
+    fn sandboxed(&self) -> bool {
+        self.isolation == Isolation::Sandboxed
     }
 }
 
@@ -171,7 +186,7 @@ pub async fn bash(
     let job = start(owner, id, command, at.path, grant)?;
     let shown = |mut state: Value| {
         state["cwd"] = json!(job.cwd);
-        state["sandboxed"] = job.sandboxed.into();
+        state["sandboxed"] = job.sandboxed().into();
         state
     };
     if args["background"] == true {
@@ -214,13 +229,14 @@ pub async fn caller_gone(call: &codync_network::IncomingCall) -> bool {
     call.cancel_asked()
 }
 
-/// Starts `command` in `cwd` as job `id`, sandboxed to `grant`'s folders where this computer can hold it.
+/// Starts `command` in `cwd` as job `id`, sandboxed to `grant`'s folders where this computer can hold it and the grant
+/// keeps the sandbox on.
 fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> Result<Arc<Job>> {
     if JOBS.locked().contains_key(id) {
         anyhow::bail!("job {id} already runs");
     }
     let folders: Vec<PathBuf> = grant.folders.iter().map(PathBuf::from).collect();
-    let Launch { line, env, sandboxed } = sandboxed_line(command, &folders)?;
+    let Launch { line, env, isolation } = launch(command, &folders, grant.sandbox)?;
     let mut shell = codync_agent::shell::line(&line);
     shell.env.extend(env);
     let mut cmd = shell.tokio();
@@ -237,7 +253,7 @@ fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> 
         cwd,
         scope: folders,
         started: crate::store::now_ms(),
-        sandboxed,
+        isolation,
         output: Mutex::default(),
         process: tokio::sync::Mutex::new(Process::new(child)?),
         ended,
@@ -262,25 +278,32 @@ fn start(owner: Owner, id: &str, command: &str, cwd: PathBuf, grant: &Grant) -> 
     Ok(job)
 }
 
-/// How a command starts: its shell line, its launch environment, whether the sandbox holds it.
+/// How a command starts: its shell line, its launch environment, how it is isolated.
 struct Launch {
     line: String,
     env: Vec<(String, String)>,
-    sandboxed: bool,
+    isolation: Isolation,
 }
 
-/// The shell line that runs `command` under the remote shell's sandbox ([`crate::sandbox::remote_shell`]), its
-/// launch environment, and whether it is sandboxed: the command as it is where this computer has no sandbox.
-fn sandboxed_line(command: &str, folders: &[PathBuf]) -> Result<Launch> {
-    if !crate::sandbox::support().is_usable() {
-        return Ok(Launch { line: command.to_owned(), env: Vec::new(), sandboxed: false });
+/// How a command of a grant whose sandbox is `sandbox` runs here.
+pub fn isolation(sandbox: Sandbox) -> Isolation {
+    match sandbox {
+        Sandbox::Off => Isolation::Off,
+        Sandbox::On if crate::sandbox::support().is_usable() => Isolation::Sandboxed,
+        Sandbox::On => Isolation::Unavailable,
     }
-    let inner =
-        if cfg!(windows) { command.to_owned() } else { format!("/bin/sh -c {}", codync_agent::shell::quote(command)) };
+}
+
+/// The shell line that runs `command` under the remote shell's sandbox ([`crate::sandbox::remote_shell`]) and its
+/// launch environment: the command as it is where this computer has no sandbox or the grant turned it off.
+fn launch(command: &str, folders: &[PathBuf], sandbox: Sandbox) -> Result<Launch> {
+    let isolation = isolation(sandbox);
+    if isolation != Isolation::Sandboxed {
+        return Ok(Launch { line: command.to_owned(), env: Vec::new(), isolation });
+    }
     let mut env = Vec::new();
-    let exe = std::env::current_exe()?;
-    let line = crate::sandbox::wrap_command(&exe, &inner, &crate::sandbox::remote_shell(folders), &mut env)?;
-    Ok(Launch { line, env, sandboxed: true })
+    let line = crate::sandbox::wrap_shell(command, &crate::sandbox::remote_shell(folders), &mut env)?;
+    Ok(Launch { line, env, isolation })
 }
 
 async fn capture(job: Arc<Job>, mut from: impl AsyncRead + Unpin) {
@@ -360,13 +383,15 @@ pub fn jobs(owner: &Owner) -> Value {
     json!({"jobs": list})
 }
 
-/// Stops `computer_id`'s jobs whose grant no longer lets them run: it went, lost shell, or no longer holds a folder
-/// the job's sandbox was started with (its own folder among them).
+/// Stops `computer_id`'s jobs whose grant no longer lets them run: it went, lost shell, no longer holds a folder
+/// the job's sandbox was started with (its own folder among them), or has its sandbox back on while the job runs
+/// without one by the user's choice.
 pub fn recheck(hub: &Hub, computer_id: &str) {
     let allowed = |j: &Job| {
         super::grant_of(hub, &j.owner).is_some_and(|g| {
             let holds = |p: &std::path::Path| g.folders.iter().any(|f| p.starts_with(f));
-            g.shell && holds(&j.cwd) && j.scope.iter().all(|p| holds(p))
+            let bare_allowed = j.isolation != Isolation::Off || g.sandbox == Sandbox::Off;
+            g.shell && bare_allowed && holds(&j.cwd) && j.scope.iter().all(|p| holds(p))
         })
     };
     let lost: Vec<Arc<Job>> =

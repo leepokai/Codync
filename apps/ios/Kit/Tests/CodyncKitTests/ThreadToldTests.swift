@@ -51,13 +51,4 @@ import Testing
         let answer = try entry(#"{"text":"Use returnTo.","from":"host","\#(from)":true}"#)
         #expect([answer].threadTranscript == ThreadTranscript(told: nil, rest: [answer]))
     }
-
-    @Test func aThreadsQuestionNamesItsAppALoweredAnswerAndWorkStillGoing() throws {
-        func ask(_ more: String) throws -> ThreadAsk {
-            try #require(try entry(#"{"threadAsk":{"taskId":"t1","title":"Fix login"\#(more)}}"#, kind: "notice").data.threadAsk)
-        }
-        #expect(try ask(#","app":{"label":"Cursor"},"held":"ask","status":"working""#).details == ["Cursor", "Answer held to Ask", "Working"])
-        #expect(try ask(#","status":"done""#).details.isEmpty)
-        #expect(try ask(#","status":"failed""#).failed)
-    }
 }

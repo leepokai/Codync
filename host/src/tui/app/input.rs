@@ -53,6 +53,7 @@ impl App {
             Overlay::Help(e) => Some(e),
             Overlay::NewBot(n) => (n.field == NewBotField::Name).then_some(&mut n.name),
             Overlay::Folder(p) => Some(&mut p.query),
+            Overlay::Computer(p) => p.add.as_mut().filter(|a| a.cursor.is_none()).map(|a| &mut a.path),
             Overlay::Group(g) => match g.field {
                 GroupField::Name => Some(&mut g.name),
                 GroupField::About => Some(&mut g.about),
@@ -62,6 +63,7 @@ impl App {
                 Field::Name => Some(&mut f.name),
                 Field::Instructions => Some(&mut f.instructions),
                 Field::Model => Some(&mut f.model),
+                Field::SandboxDomains | Field::SandboxPorts => Some(&mut f.sandbox_item),
                 _ => None,
             },
             Overlay::Market(m) => Some(&mut m.query),
@@ -273,6 +275,12 @@ impl App {
             {
                 self.answer_kind(c);
             }
+            // A grant request's card declines with `d`, as it reads (`a` allows, above).
+            KeyCode::Char('d')
+                if !roster_page && self.pending_of(Kind::Permission).is_some_and(super::Entry::is_grant_request) =>
+            {
+                self.answer_kind('n');
+            }
             // A folder trust card, while it's open: before pin and new bot.
             KeyCode::Char(c @ ('y' | 'n')) if !roster_page && self.open_folder_trust().is_some() => {
                 self.answer_folder_trust(c == 'y');
@@ -406,8 +414,9 @@ impl App {
             KeyCode::Char('D') => self.unqueue_last(),
             KeyCode::Char('Y') => self.recall_last(),
             KeyCode::Char('X') => self.ask_stop_work(),
-            // A conversation of two bots can't be deleted, pinned or made the lead from here.
-            KeyCode::Char('*' | 'x' | 'p') if self.bot().is_some_and(|b| b.conversation) => {}
+            KeyCode::Char('p') if self.bot().is_some_and(|b| b.conversation) => self.leave_to_chat(),
+            // A conversation of two bots can't be deleted or made the lead from here.
+            KeyCode::Char('*' | 'x') if self.bot().is_some_and(|b| b.conversation) => {}
             KeyCode::Char('*') => self.make_lead(),
             KeyCode::Char('x') => {
                 // An older host keeps its lead.

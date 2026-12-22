@@ -28,8 +28,16 @@ pub(super) async fn call(hub: &Arc<Hub>, method: &str, b: Value) -> Result<Contr
         "networkRemove" => network::remove(hub, which, str_arg(&b, "computer")?, b["cascade"] == true)?,
         "networkPromote" => network::promote(hub, which, str_arg(&b, "computer")?)?,
         "networkRecover" => network::recover(hub, which, str_arg(&b, "code")?)?,
-        "setNetworkRules" => network::set_rules(hub, which, &b["rules"], &b["defaultAccess"]).await?,
-        "setAccessRules" => crate::access::api::set(hub, &b["rows"], &b["local"]).await?,
+        "setNetworkRules" => {
+            let set = network::set_rules(hub, which, &b["rules"], &b["defaultAccess"]).await?;
+            crate::chat::team::conversation::relevel(hub);
+            set
+        }
+        "setAccessRules" => {
+            let set = crate::access::api::set(hub, &b["rows"], &b["local"]).await?;
+            crate::chat::team::conversation::relevel(hub);
+            set
+        }
         // What other computers' bots may do here: set by any device that reaches this computer (a paired phone too).
         "remoteGrants" => crate::remote_work::list(hub),
         // Its folders are checked on disk.

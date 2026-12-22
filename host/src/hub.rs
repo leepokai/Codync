@@ -182,6 +182,8 @@ pub struct Hub {
     pub(crate) conversations: Mutex<()>,
     /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
     pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
+    /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
+    pub(crate) handing_home: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
     pub network: crate::network::Network,
     /// Requests this computer's bots sent to bots on the other computers, until they're answered.
@@ -243,11 +245,11 @@ pub struct Hub {
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
 /// threads skips it, and the others keep it out of the chats they list.
-fn entry_event(e: &Entry) -> Value {
+pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
     if crate::store::is_side_id(&e.bot_id) {
         json!({"type": "threadEntry", "rev": e.rev, "thread": e.bot_id, "entry": e})
     } else {
-        json!({"type": "entry", "rev": e.rev, "entry": e})
+        json!({"type": "entry", "rev": e.rev, "entry": crate::chat::team::conclusion::timeline::wire(store,e)})
     }
 }
 
@@ -284,6 +286,7 @@ impl Hub {
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
             unsettled: crate::chat::team::conclusion::Unsettled::default(),
+            handing_home: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
             assistant: crate::chat::team::assistant::Replies::default(),
@@ -338,6 +341,15 @@ impl Hub {
             if row.deleted {
                 self.routines.disable_bot(&self.store, &row.config.id)?;
             } else if !row.config.is_group() {
+                self.spawn_bot(row.config);
+            }
+        }
+        for id in self.adoptions.sides() {
+            if let Some(row) = self.store.bot(&id)?
+                && !row.deleted
+                && row.config.is_group_chat()
+                && !self.has_actor(&id)
+            {
                 self.spawn_bot(row.config);
             }
         }
@@ -405,6 +417,7 @@ impl Hub {
     pub fn end_turn(&self, bot_id: &str) {
         self.team.end_turn(bot_id);
         self.screen.release(bot_id);
+        crate::remote_work::screen::turn_ended(self, bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.
@@ -430,6 +443,12 @@ impl Hub {
         let bots = self.bots.locked();
         let h = bots.get(bot_id).ok_or(ActorGone::Unknown)?;
         Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
+    }
+
+    /// Stops `bot_id`: its turn, what it has queued, and the messages its chat already shows that haven't reached its
+    /// actor yet.
+    pub fn stop_bot(&self, bot_id: &str) -> Result<()> {
+        self.send_cmd(bot_id, Cmd::Stop { seen: self.store.last_seq(bot_id) })
     }
 
     /// An actor for `bot_id` that ended by itself while still listed, as a crashed one is until it is taken out.
@@ -646,7 +665,7 @@ impl Hub {
         let _g = self.emit_lock.locked();
         match self.store.insert_entry(lane, kind, turn, data) {
             Ok(e) => {
-                let _ = self.events.send(entry_event(&e));
+                let _ = self.events.send(entry_event(&self.store, &e));
                 Some(e)
             }
             Err(error) => {
@@ -678,7 +697,7 @@ impl Hub {
             let _guard = self.emit_lock.locked();
             let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
             if added {
-                let _ = self.events.send(entry_event(&entry));
+                let _ = self.events.send(entry_event(&self.store, &entry));
             }
             (entry, added)
         };
@@ -700,7 +719,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let (moved, card) = self.store.move_action(change)?;
             if let Some(card) = &card {
-                let _ = self.events.send(entry_event(card));
+                let _ = self.events.send(entry_event(&self.store, card));
             }
             (moved, card)
         };
@@ -741,7 +760,7 @@ impl Hub {
         match self.store.update_entries_kv(entries, delete, &[], put) {
             Ok(updated) => {
                 for e in &updated {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
             }
             Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
@@ -760,7 +779,7 @@ impl Hub {
         match self.store.update_entry_turn(id, turn, data) {
             Ok(e) => {
                 if let Some(e) = &e {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
                 e
             }
@@ -778,7 +797,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let rewound = self.store.rewind_entries(bot, from_seq, from_turn)?;
             for e in &rewound {
-                let _ = self.events.send(entry_event(e));
+                let _ = self.events.send(entry_event(&self.store, e));
             }
             rewound
         };
@@ -799,7 +818,7 @@ impl Hub {
                 return Ok(e);
             }
             let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
-            let _ = self.events.send(entry_event(&e));
+            let _ = self.events.send(entry_event(&self.store, &e));
             (e, waited)
         };
         if waited != e.waits_on_user() {

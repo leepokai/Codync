@@ -2,7 +2,7 @@ import Foundation
 
 // A bot's fallback agents: when its own agent can't answer (out of usage, rate limited, signed out, won't start),
 // the next one carries the same turn on in the same chat (docs/features/agent-fallback.md). Reasons on the wire:
-// usageLimit, outOfCredits, rateLimited, overloaded, signedOut, notStarting, modelMissing, modeMissing.
+// usageLimit, outOfCredits, rateLimited, overloaded, signedOut, providerAuth, notStarting, modelMissing, modeMissing.
 
 /// One step of a bot's fallback chain: another agent (or the bot's own on another login profile) and the model to use on it.
 public struct BotFallback: Codable, Hashable, Sendable {
@@ -285,6 +285,16 @@ public enum UserSwitchState: String, Codable, Hashable, Sendable {
 }
 
 public struct AgentSwitch: Codable, Hashable, Sendable {
+    public var label: String?
+
+    public var switchNote: String? {
+        guard let label, fromName != nil, toName != nil else { return nil }
+        let reasonLabel = L10n.tr(label)
+        guard back != true, reason == "usageLimit", let resetsAt else { return reasonLabel }
+        let time = RelativeTime.clock(Date(milliseconds: resetsAt))
+        return reasonLabel + " · " + L10n.fill(L10n.tr("Resets {time}"), ["time": time])
+    }
+
     public var from: String?
     public var to: String?
     public var back: Bool?
@@ -312,6 +322,7 @@ public struct AgentSwitch: Codable, Hashable, Sendable {
         manual = try? c.decodeIfPresent(Bool.self, forKey: .manual)
         state = try? c.decodeIfPresent(UserSwitchState.self, forKey: .state)
         resumed = try? c.decodeIfPresent(Bool.self, forKey: .resumed)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
         fromName = try? c.decodeIfPresent(String.self, forKey: .fromName)
         toName = try? c.decodeIfPresent(String.self, forKey: .toName)
     }

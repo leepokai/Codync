@@ -33,7 +33,8 @@ Each item gets a [tier](#tiers) from its diff, so a batch spends the heavy steps
 Codex (or a person) follows the same steps by hand: for an outside pull request steps 1 and 2 and then
 [our own version](#our-own-version), for an issue all five. Each item ends in one outcome, listed below. The workflow posts
 the comment to the author itself and closes what is settled, without asking, and returns the links
-([comments to authors](#comments-to-authors)); it posts nothing on an item whose outcome the maintainer still decides.
+([comments to authors](#comments-to-authors)); on an item whose outcome the maintainer still decides it posts nothing but
+the [test key question](#cloud-computer-providers) to a provider.
 
 Every PR into `dev` needs a Conventional Commit title (`type(scope): subject`, the [commit rules](../../AGENTS.md#issues-commits-and-pull-requests),
 written once in `tools/commit-msg.mjs`; a revert's `Revert "…"` or `Reapply "…"` passes too, other subjects git writes (`Merge …`, `fixup! …`) don't, release PRs into `main` are not checked), since
@@ -44,8 +45,8 @@ Every PR, the maintainer's own included, must fill in the template's *Validation
 the template kept and ticked (an item that doesn't apply is ticked with "N/A: <why>"; *Notes* below it is optional). The *PR validation*
 check (`.github/workflows/pr-validation.yml` → `tools/pr-validation.py`, against the base branch's template) fails
 until it is; only bots' PRs are skipped. The same check fails a PR that adds an image or video outside the folders
-that hold them on purpose (`MEDIA_HOMES` in the script: screenshots go in the PR description, pasted or dragged, never
-committed; README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), that changes a client's UI files (`UI_PATHS`: the iPhone app's views, widgets, share sheet and `CodyncUI`/`CodyncKit/Design`, Android's `app` and `design` modules, the desktop renderer but its host client, `host/src/tui/`, and the site's `web/app/components/`, `web/public/screens/` and `web/public/demo/`; test files never count) and ticks the *UI change* item with no image or video in the description (markdown or HTML image, a `github.com/user-attachments/` or `user-images.githubusercontent.com` link, or an image or video URL, outside comments and code; "N/A: <why>" on that item when nothing visible changes passes), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
+that hold them on purpose (`tools/media-policy.json`: screenshots are uploaded to the PR description, [never
+committed](after-code-change.md#screenshots); README and doc figures go in `docs/images/`, as `docs/screenshots/` and `docs/reviews/` take no new ones), that changes a client's UI files (`UI_PATHS`: the iPhone app's views, widgets, share sheet and `CodyncUI`/`CodyncKit/Design`, Android's `app` and `design` modules, the desktop renderer but its host client, `host/src/tui/`, and the site's `web/app/components/`, `web/public/screens/` and `web/public/demo/`; test files never count) and ticks the *UI change* item with no image or video in the description (markdown or HTML image, a `github.com/user-attachments/` or `user-images.githubusercontent.com` link, or an image or video URL, outside comments and code; "N/A: <why>" on that item passes, when nothing visible changes or the [screenshot can't be uploaded](after-code-change.md#screenshots)), or whose description or added lines carry a secret-shaped string (MCP tokens, API keys, GitHub, Slack and AWS
 tokens, private keys; masked forms and lines marked `secret-scan: allow` pass, and the log names only the file, line and kind; test keys are generated at run time, never committed; a text file GitHub sends no diff for, such as a built bundle, gets a warning to check it by hand). Release PRs into `main` pass the same way (the `release-pr` workflow
 ticks every item with "N/A: release PR"). Items are counted, not matched word for word, so
 rewording one in the template doesn't fail open PRs; adding one does. `python3 tools/pr-validation-test.py` tests the
@@ -123,7 +124,7 @@ Steps 3 to 5 are for issues, and for [a pull request merged itself](#merging-a-p
    ([real agents](test-stack.md#real-agents)).
 4. **Merge.** [`after-code-change`](after-code-change.md) takes the worktree: the reproduction walked again (even where no app test covers
    the diff, such as a TUI-only fix), the pull request into `dev` (an issue's says `Refs #N`), CI and the reviewers' findings settled until the gate
-   passes ([two rounds](after-code-change.md)), the docs, and the merge. A question for the maintainer, or a flow still
+   passes ([round after round](after-code-change.md)), the docs, the final run, and the merge. A question for the maintainer, or a flow still
    failing, means no merge.
 5. **Reply** to the author without asking first, as [comments to authors](#comments-to-authors) says. An issue is closed
    as soon as its fix is on `dev`.
@@ -173,12 +174,15 @@ through the same steps, with these differences:
   are the bug. Its head must be the security-checked commit, and `origin/dev` is merged into it, never rebased.
 - **The shortcut.** It is squash-merged as it is, with no reviewer and no app run, when it is a
   [routine bug fix](#routine-or-excessive) in which neither the security check nor the judge found anything to fix, it
-  is not in the [full tier](#tiers), its Prove check passed (`pr-gate.py --require-proven`) and its **gate** passes on
-  the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](clean-code.md#into-dev-through-a-pull-request)).
+  is not in the [full tier](#tiers), its Prove check passed (`pr-gate.py --require-proven --require-score`) and its **gate** passes on
+  the checked commit (`python3 tools/pr-gate.py <n>`, the [same gate as ours](clean-code.md#into-dev-through-a-pull-request)),
+  with a Greptile score: while [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits) it goes the
+  next way, whose local reviewer reads it.
 - **Otherwise after-code-change finishes it**, with `untrusted: true` until it is approved for this Mac: one local
   reviewer settles what the security check and the judge found, our commits are pushed to the PR's own branch, and it
   answers and resolves the reviewers' threads as on a pull request of ours.
-- **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path),
+- **More than a routine bug fix**: its author finishes it. They bring Greptile to 4/5 or more (5/5 on a sensitive path; none while
+  [it is out of credits](clean-code.md#when-greptile-is-out-of-credits)),
   answer every reviewer finding and validate it end to end themselves; we don't fix its defects for them (outcome
   `changes`).
 
@@ -234,8 +238,8 @@ What happens to every outside pull request once the review has listed it
 ([what we tell contributors](../../CONTRIBUTING.md#pull-requests)):
 
 1. **The maintainer picks.** Show them the list, one line per pull request with its suggestion. Nothing is posted,
-   opened or closed before they have answered; after it, the comments are posted and the pull requests closed without
-   asking again ([comments to authors](#comments-to-authors)).
+   opened or closed before they have answered (but the [test key question](#cloud-computer-providers)); after it, the
+   comments are posted and the pull requests closed without asking again ([comments to authors](#comments-to-authors)).
 2. **The issue comes first.** For each one they picked, reuse the open issue about the same problem, or open ours: the problem and how it
    shows on `dev`, what of the approach is worth using, where it goes, and a link to the pull request.
 3. **Close the pull requests**: the picked ones with the comment that says the problem is on our list, the others with
@@ -359,6 +363,25 @@ What the script does not cover:
 - It does not refuse an @mention; only the instructions of whoever writes the comment keep one out.
 - Replies in reviewers' threads are posted with `gh`, so nothing checks them for a secret or a path of this computer.
 
+### Cloud computer providers
+
+When a provider's own issue or pull request asks to add its service to Codync Cloud and we have no test key for it yet,
+a comment asks them to email kevin@codync.dev about one, with a link to
+[what we ask of providers](../../CONTRIBUTING.md#cloud-computer-providers). The workflow posts it (kind `test-key`)
+right after the judgment, before the maintainer has picked, so it says that nothing is decided yet.
+
+- **Who is asked**: an author who runs the service or works for it. A user asking for someone else's service is not, nor
+  is one fixing a provider we already have.
+- **Once**: not when a comment of ours (`leepokai`'s) already asks there or on another item of that author, whatever was
+  written since; on the other item only our own comments are read. Within one run the script asks an author on their first
+  item only, even when that comment failed to post (the session puts it right there). Across runs it rests on the judge
+  finding our earlier comment, and authors are told apart by GitHub login: two people from one provider can both be asked.
+- **Never** on an item that didn't pass its security check, has a real high scan finding the maintainer hasn't approved,
+  is no longer open work or isn't a real contribution.
+
+A key that arrives is kept where the other provider test keys are, under the [secrets rules](../reference/secrets.md#rules)
+([local files](../reference/secrets.md#local-files)): never in the repository, a log or a comment.
+
 ## Outcomes
 
 | Outcome | When | Then |
@@ -383,7 +406,8 @@ Fork CI runs are approved only for the head that was security-checked, or for a 
 `pr-gate.py --approve-ci <sha>` pins the gate to that commit, approves its waiting runs, and exits 4 for any other
 head (exit codes: 0 ready, 1 settled but not ready, 2 not settled, 3 a GitHub call failed, 5 fork runs await an
 approval this call can't give); `--watch` waits for it ([waiting for CI](clean-code.md#waiting-for-ci)). Greptile reviews each
-push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished.
+push itself; `@greptileai review` is commented once, and only when the head is stable and every check has finished;
+while [it is out of credits](clean-code.md#when-greptile-is-out-of-credits) the gate needs no score.
 
 `node tools/review-issue-pr/plan-test.mjs` checks the tier rules, `node tools/review-issue-pr/workflow-test.mjs` the
 workflow's routing with canned agent results, `python3 tools/post-comment-test.py` the comment script against a fake

@@ -1,3 +1,4 @@
+import { Action, TextInput } from './Primitives'
 import { Dialog as BaseDialog } from '@base-ui/react/dialog'
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode, type RefObject } from 'react'
 import { reduceMotion } from '../lib/theme'
@@ -92,7 +93,7 @@ export interface DialogAction {
 export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCancel, onClose, cardClassName, children }: {
   open: boolean
   title: string
-  message?: string | null
+  message?: ReactNode
   actions: DialogAction[]
   cancel?: string | null
   /** Closed without an action; `onClose` follows, as it does after an action. */
@@ -120,7 +121,7 @@ export function Dialog({ open, title, message, actions, cancel = 'Cancel', onCan
         <SuspendWindowDrag />
         <BaseDialog.Backdrop className="dialog-dim" />
         <BaseDialog.Viewport className="dialog">
-          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
+          <BaseDialog.Popup ref={card} onKeyDown={claimEscape} role="alertdialog" className={`dialog-card ${cardClassName ? ` ${cardClassName}` : ''}`} initialFocus={autofocusTarget(card)}
             aria-labelledby={`${id}-title`} aria-describedby={shownContent.message ? `${id}-message` : undefined}>
             <div className="dialog-text">
               {/* Callers translate the sentence, then insert names. A second pass would also translate a device named "Done". */}
@@ -164,7 +165,7 @@ export function DialogButton({ kind, autofocus, disabled, onClick, children }: {
   onClick: () => void
   children: ReactNode
 }) {
-  return <button className={`dialog-button${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</button>
+  return <Action className={`dialog-button ${kind ? ` ${kind}` : ''}`} data-autofocus={autofocus || undefined} disabled={disabled} onClick={onClick}>{children}</Action>
 }
 
 /** A `Dialog`'s text box, focused as it opens: Return, once the IME has finished composing, runs `onSubmit`. */
@@ -177,7 +178,7 @@ export function DialogField({ value, onChange, onSubmit, placeholder, label, inp
   inputMode?: HTMLAttributes<HTMLInputElement>['inputMode']
 }) {
   return (
-    <input className="dialog-field" data-autofocus value={value} placeholder={placeholder} aria-label={label} inputMode={inputMode} spellCheck={false}
+    <TextInput className="dialog-field" data-autofocus value={value} placeholder={placeholder} aria-label={label} inputMode={inputMode} spellCheck={false}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
         if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -189,7 +190,7 @@ export function DialogField({ value, onChange, onSubmit, placeholder, label, inp
 
 /** A sheet's content: a full-height column on the page color, usually a ModalHeader and a body. */
 export function SheetPage({ className, children }: { className?: string; children: ReactNode }) {
-  return <div className={`sheet-page${className ? ` ${className}` : ''}`}>{children}</div>
+  return <div className={`sheet-page ${className ? ` ${className}` : ''}`}>{children}</div>
 }
 
 /**
@@ -247,7 +248,7 @@ export function IconButtonBase({ title, icon, onClick, selected = false, size = 
   const tr = useTr()
   const label = tr(title)
   return (
-    <button
+    <Action
       ref={buttonRef}
       className={`icon-button ${selected ? 'selected' : ''} ${className ?? ''}`}
       style={{ width: size, height: size, borderRadius: size * 0.28 }}
@@ -260,6 +261,6 @@ export function IconButtonBase({ title, icon, onClick, selected = false, size = 
       tabIndex={tabIndex}
     >
       <Icon name={icon} size={iconSize ?? size / 2} weight="medium" />
-    </button>
+    </Action>
   )
 }

@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test'
+import type { Backend } from '../src/shared/models.ts'
 import { api, d1, hostAuth, sandbox } from './sandbox.ts'
 
 // The app model, reached through React's fiber tree: what a spec reads or changes beyond what the bridge offers.
@@ -81,6 +82,18 @@ export async function withoutDefaultLogins(page: Page) {
     host.lastPlainThread = () => Promise.resolve(null)
     host.changed()
   })
+}
+
+/** Until the window loads again, shows the agent `id` as the host lists it with `fields`: no test takes this computer's Node.js away. */
+export async function showAgentAs(page: Page, id: string, fields: Partial<Backend>) {
+  await exposeApp(page)
+  await page.evaluate(([id, fields]) => {
+    type Host = { hello: { backends: Backend[] } | null; changed(): void }
+    const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined
+    if (!host?.hello?.backends.some((b) => b.id === id)) throw new Error(`No local computer with the agent ${id}.`)
+    host.hello = { ...host.hello, backends: host.hello.backends.map((b) => (b.id === id ? { ...b, ...fields } : b)) }
+    host.changed()
+  }, [id, fields] as const)
 }
 
 /** Adds or removes a stand-in second computer: this one under another id and name (one real computer is all a sandbox has). */

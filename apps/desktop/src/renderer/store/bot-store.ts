@@ -13,6 +13,9 @@ import {
   type LoginProfile,
   type ModelPick,
   type ReplyQuote,
+  type SandboxChange,
+  normalizeScreen,
+  sandboxWhileSaving,
   type ScreenState,
   type SharedFile,
   type Usage,
@@ -35,6 +38,7 @@ import { BotExport } from './bot-import'
 import { FileDownloads } from './file-downloads'
 import { BotSections } from './bot-sections'
 import { DevServerCommands } from './dev-servers'
+import { RemoteComputerCalls } from './bot-computers'
 import { BotSync, sleep } from './bot-sync'
 import { fileSize, filesToResend, type OutgoingFile } from './outgoing-files.ts'
 import { canRecall, canRecallStopped, refusalText, stopNotice, type RecallAnswer } from '@shared/recall'
@@ -71,9 +75,19 @@ const CARD_PAGES = 5
  * `rev`, then live). Port of kit's `BotStore`.
  */
 export class BotStore extends BotSync {
+  conversationJump: { botId: string; entryId: string } | null = null
+
+  jumpToExchange(botId: string, entryId?: string) {
+    this.conversationJump = entryId ? { botId, entryId } : null
+    this.changed()
+  }
+
+
   readonly fileDownloads = new FileDownloads(() => this.changed())
   readonly sections = new BotSections(() => this.bots, () => this.changed(), (op, undo) => this.perform(op, true, undo))
   readonly devServers = new DevServerCommands((op) => this.perform(op), (op) => this.withLink(op))
+  /** A bot's other computers (`botComputers` and the calls that change them). */
+  readonly remoteComputers = new RemoteComputerCalls((op) => this.withLink(op))
   readonly botExport = new BotExport(this)
 
   override retire() { this.fileDownloads.retire(); super.retire() }
@@ -260,14 +274,14 @@ export class BotStore extends BotSync {
 
   screenTakeover(on: boolean) {
     void this.perform(async (c) => {
-      this.screen = await c.call<ScreenState>('screenTakeover', { on })
+      this.screen = normalizeScreen(await c.call<ScreenState>('screenTakeover', { on }))
       this.changed()
     }, true)
   }
 
   /** Only the computer itself may turn remote screen on. */
   async setScreenEnabled(on: boolean) {
-    this.screen = await (await this.ready()).call<ScreenState>('setScreenEnabled', { enabled: on })
+    this.screen = normalizeScreen(await (await this.ready()).call<ScreenState>('setScreenEnabled', { enabled: on }))
     this.changed()
   }
 
@@ -821,6 +835,40 @@ export class BotStore extends BotSync {
     const before = bot.projectSettings
     if (before) show({ ...before, state: on ? 'on' : 'off' })
     void this.perform(op, true, () => show(before))
+  }
+
+  private showSandbox(botId: string, sandbox: Bot['sandbox']) {
+    const current = this.bots.get(botId)
+    if (current) this.bots.set(botId, { ...current, sandbox })
+    this.changed()
+  }
+
+  /** The bots whose Sandbox change the host hasn't answered yet. */
+  readonly sandboxSaving = new Set<string>()
+
+  /** The bot's Sandbox setting, saved at once; the host refuses what can't be held, with the reason. One change at a
+   *  time: each list goes out whole, so a second one made of a list still being saved would undo or repeat the first. */
+  setBotSandbox(bot: Bot, change: SandboxChange, onRefused?: () => void) {
+    if (this.sandboxSaving.has(bot.id)) return
+    this.sandboxSaving.add(bot.id)
+    const before = bot.sandbox
+    if (before) this.showSandbox(bot.id, sandboxWhileSaving(before, change))
+    void this.perform(async (c) => {
+      const res = await c.call<{ bot: Bot }>('setBotSandbox', { botId: bot.id, change })
+      this.putHostBot(normalizeBot(res.bot))
+      this.changed()
+    }, true, () => { this.showSandbox(bot.id, before); onRefused?.() }).finally(() => {
+      this.sandboxSaving.delete(bot.id)
+      this.changed()
+    })
+  }
+
+  /** The bot's sandbox as it is now: the agent's own settings change without the host knowing. */
+  refreshBotSandbox(bot: Bot) {
+    void this.perform(async (c) => {
+      const res = await c.call<{ bot: Bot }>('botSandbox', { botId: bot.id })
+      this.showSandbox(bot.id, normalizeBot(res.bot).sandbox)
+    })
   }
 
   setHidden(bot: Bot, hidden: boolean) {

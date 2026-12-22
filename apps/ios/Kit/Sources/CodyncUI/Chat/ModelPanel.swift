@@ -53,10 +53,10 @@ struct ModelPanel: View {
 
     private var current: AgentLogin { AgentLogin(backend: backend, loginProfile: loginProfile) }
     private var seat: LoginSeat? { seats.first { $0.login == current } }
-    private var choices: [(id: String, name: String)] { AgentModels.choices(models.catalog, selection: model) }
+    private var choices: [AgentModels.Choice] { AgentModels.choices(models.catalog, selection: model) }
     private var value: String { AgentModels.listValue(models.catalog, model: model) }
     private var selected: AgentModels.Model? { AgentModels.selected(models.catalog, model: model) }
-    /// While `locked`, the bot's own agent's model list: Fast mode and the mode are that agent's, not the fallback's.
+    /// While `locked`, the bot's own agent's model list: Fast mode follows the bot's own setting.
     private var ownModels: AgentModels? {
         guard locked != nil, let bot else { return nil }
         return store.models(for: AgentLogin(backend: bot.backend, loginProfile: bot.loginProfile))
@@ -69,16 +69,16 @@ struct ModelPanel: View {
         return AgentModels.showsFast(models.catalog, backend: backend, on: fast.wrappedValue, bot: bot)
     }
     private var typed: String { query.trimmingCharacters(in: .whitespaces) }
-    private var found: [(id: String, name: String)] {
-        typed.isEmpty ? choices : choices.filter { L10n.tr($0.name).localizedCaseInsensitiveContains(typed) }
+    private var found: [AgentModels.Choice] {
+        typed.isEmpty ? choices : choices.filter { $0.matches(typed) }
     }
     /// What's typed, offered as a model ID when nothing listed has it.
     private var custom: String? {
-        typed.isEmpty || choices.contains(where: { $0.id == typed || $0.name == typed }) ? nil : typed
+        typed.isEmpty || choices.contains(where: { $0.id == typed || $0.label == typed }) ? nil : typed
     }
     /// The models under "More models"; none while searching.
-    private var older: [(id: String, name: String)] { typed.isEmpty ? Array(found.dropFirst(Self.newest)) : [] }
-    private var shown: [(id: String, name: String)] {
+    private var older: [AgentModels.Choice] { typed.isEmpty ? Array(found.dropFirst(Self.newest)) : [] }
+    private var shown: [AgentModels.Choice] {
         typed.isEmpty && !showsOlder ? Array(found.prefix(Self.newest)) : found
     }
 
@@ -144,7 +144,9 @@ struct ModelPanel: View {
     private var list: some View {
         ScrollView {
             LazyVStack(spacing: 2) {
-                ForEach(shown, id: \.id) { choice in
+                let headings = AgentModels.headings(shown)
+                ForEach(shown) { choice in
+                    if let heading = headings[choice.id] { ProviderHeading(name: heading).padding(.horizontal, 12) }
                     row(choice) { choose(choice.id) }
                 }
                 if !older.isEmpty {
@@ -197,7 +199,7 @@ struct ModelPanel: View {
         return listed ? L10n.tr("No results") : L10n.tr("This agent doesn't advertise a model list. Leave Default or enter a model ID.")
     }
 
-    private func row(_ choice: (id: String, name: String), pick: @escaping () -> Void) -> some View {
+    private func row(_ choice: AgentModels.Choice, pick: @escaping () -> Void) -> some View {
         let on = choice.id == value
         let about = models.catalog?.models.first { $0.id == choice.id }?.description
         let rest = resting.rest(of: current, model: choice.id)
@@ -259,7 +261,7 @@ struct ModelPanel: View {
                     if let refusal = bot?.fastModeRefusal { Text(refusal).font(.caption).foregroundStyle(Palette.secondary) }
                 }
                 PanelMenus(compaction: compaction, bot: bot, botSettings: botSettings, mode: mode, readOnly: readOnly, catalog: models.modeCatalog,
-                           locked: locked, ownModes: ownModels)
+                           locked: locked)
             }
             .padding(14)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 20))

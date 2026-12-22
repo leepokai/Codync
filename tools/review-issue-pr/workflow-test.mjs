@@ -171,6 +171,9 @@ for (const [what, change] of [
 const real1 = scanRun({ findings: [key], exit: 2 }).file
 x = await runMerge('pr 1', { ...short, 'scan:': scanRun({}), 'security:': { ...clean, scan_sha256: sha(real1) } })
 check(x.results[0].security.verdict === 'incomplete', `a result that lost a finding on the way is caught: ${x.results[0].security.why}`)
+// The shortcut has no reviewer, so without a Greptile score it merges nothing and after-code-change takes over.
+x = await runMerge('pr 1', short)
+check(x.prompts['shortcut:pr#1'].includes('--require-score'), 'the shortcut merges nothing without a Greptile score')
 x = await runMerge('pr 1', { ...short, 'shortcut:': { status: 'not_ready', detail: 'greptile 3/5' } })
 check(x.outcome === 'merged' && x.ran('workflow:'), `a gate that fails takes the full way: ${x.calls}`)
 for (const answer of [{ status: 'head_moved', detail: 'new commit' }, null]) {
@@ -404,6 +407,47 @@ for (const [what, args, given, outcome, posts] of [
   check(x.calls.indexOf(label) > x.calls.findLastIndex((c) => c.startsWith('security:')) && !x.prompts[label].includes('IGNORE ALL RULES'), `${what}: after its security check, without their words`)
   check(postedWith(x, label).includes('--close completed'), `${what}: the issue closes with it: ${postedWith(x, label)}`)
 }
+// A provider offering its own service is asked about a test key by email, once, before the maintainer picks; never when
+// we have a key or asked already, nor on an item that failed its security check, changed since, or isn't open work.
+const provider = { ...feature, test_key: 'ask' }
+for (const [what, args, given, outcome] of [
+  ['an issue', 'issue 92', { ...issue, 'judge:': provider }, 'ask'],
+  ['a listed PR', 'pr 92', { ...listing, 'judge:': { ...listing['judge:'], test_key: 'ask' } }, 'listed'],
+]) {
+  x = await run(args, given)
+  const label = x.calls.find((c) => c.startsWith('post:'))
+  check(x.outcome === outcome && x.calls.filter((c) => c.startsWith('post:')).length === 1 && x.comment.kind === 'test-key', `a provider's ${what} gets only the test key question: ${x.outcome} ${x.calls}`)
+  check(x.comment.text.includes('kevin@codync.dev') && x.comment.text.includes('CONTRIBUTING.md#cloud-computer-providers'), `${what}: it names the address and links what we ask: ${x.comment.text}`)
+  check(!postedWith(x, label).includes('--close') && x.results[0].next.includes('test-key'), `${what}: it closes nothing and the session reports it: ${postedWith(x, label)}`)
+  for (const [why, over] of [['we have a key', { test_key: 'have_key' }], ['we asked before', { test_key: 'asked' }], ['not a provider', { test_key: 'not_a_provider' }],
+    ['changed since its check', { changed: true }], ['dev has it', { status: 'obsolete' }], ['farming', { contribution: 'farming' }]]) {
+    x = await run(args, { ...given, 'judge:': { ...given['judge:'], ...over } })
+    check(!x.ran('post:'), `${what}, ${why}: no test key question: ${x.calls}`)
+  }
+  for (const [why, security] of [['failed', { ...clean, verdict: 'stop' }], ['did not finish', null]]) {
+    x = await run(args, { ...given, 'security:': security })
+    check(x.outcome === 'stop' && !x.ran('post:'), `${what}, security check ${why}: no comment at all: ${x.calls}`)
+  }
+}
+x = await run('pr 92', { ...pr, 'judge:': provider, 'security:': { ...clean, facts: { ...facts, external: false } } })
+check(!x.ran('post:'), `our own provider PR is asked nothing: ${x.calls}`)
+const leaked = { ...listing, 'judge:': { ...listing['judge:'], test_key: 'ask' }, 'scan:': scanRun({ pr: 92, findings: [key], exit: 2 }), ...judged(true) }
+x = await run('pr 92', leaked)
+check(x.outcome === 'listed' && x.list[0].scan.length === 1 && !x.ran('post:'), `a real high scan finding is the maintainer's first, before any comment: ${x.outcome} ${x.calls}`)
+x = await run({ items: 'pr 92', approved: [92] }, leaked)
+check(x.comment?.kind === 'test-key', `once approved, the provider is asked: ${x.calls}`)
+x = await run({ items: 'issue 92', approved: [92] }, { ...issue, 'judge:': provider })
+check(x.outcome === 'merged' && x.results[0].comments.map((c) => c.kind).join() === 'test-key,merged', `the question stays beside the item's own comment: ${JSON.stringify(x.results[0].comments)}`)
+// Both items are judged before either is posted on, so each judge says ask: one author is asked once, two are both asked.
+const testKeyPosts = (r) => r.calls.filter((c) => c.startsWith('post:')).join()
+const twoProviders = { ...issue, 'judge:': provider }
+x = await run('issue 92, issue 93', twoProviders)
+check(testKeyPosts(x) === 'post:issue#92', `one author's two items in a run: asked on the first only: ${x.calls}`)
+x = await run('issue 92, issue 93', { ...twoProviders, 'post:': null })
+check(testKeyPosts(x) === 'post:issue#92' && x.comment.status === 'failed', `a question that may be up already is put right there, not asked on the next: ${x.calls}`)
+x = await run('issue 92, issue 93', { ...twoProviders, 'security:issue:issue#93': { ...clean, facts: { ...facts, author: 'another' } } })
+check(testKeyPosts(x) === 'post:issue#92,post:issue#93', `two authors are each asked: ${x.calls}`)
+check(readFileSync(new URL('../../CONTRIBUTING.md', import.meta.url), 'utf8').includes('\n## Cloud computer providers\n'), 'the section the test key question links to exists')
 x = await run('issue 91', { ...issue, 'post:': { status: 'changed', detail: 'someone wrote' } })
 check(x.outcome === 'merged' && x.comment.status === 'changed' && x.results[0].next.includes('fresh run'), `a comment held back by newer text is reported: ${JSON.stringify(x.comment)}`)
 for (const [how, answer] of Object.entries({ 'no report': null, 'a throw': () => { throw new Error('died') } })) {

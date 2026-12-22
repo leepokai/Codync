@@ -1,25 +1,24 @@
 # Working on other computers, and groups across computers
 
-**Status: being built** (2026-12-19): the owner decided to build both and answered the [decisions](#decisions-for-the-owner).
-Part A's built state is on [remote computers](../features/remote-computers.md) (A1 built); part B is built in its own
+**Status: part A built, part B being built** (2026-12-19): both parts approved, see
+[decisions](#design-decisions). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
+[remote computers](../features/remote-computers.md), which wins where this plan differs. Part B is built in its own
 thread. Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
 computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
-computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
-[Decisions for the owner](#decisions-for-the-owner) lists what has to be settled before building starts.
+computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Approved choices are marked **decided**; the rest is **proposed**, open to change.
+[Design decisions](#design-decisions) records the choices and alternatives.
 
-The owner's words (2026-12-19): 「D：遠端只裝 host」. Relayed from the owner the same day (paraphrased by the chat that
-briefed this plan): remote computer use "when the remote host has granted it"; "do NOT turn off the agent's official
-built-in tools … one bot can work on both computers"; "the whole remote-computer feature is just ONE unified set of
-new Codync MCP tools, added the same way for every agent"; every remote tool takes an explicit computer; the UI is
-bot-centric, in the bot's Computer tab.
+The remote computer only needs the host. It grants access to a common set of Codync MCP tools for all agents.
+Each remote call names the target computer. The agent keeps its built-in tools for local work, so a bot can
+work on both machines. The bot's Computer tab shows its remote access.
 
 Sources of truth this relies on (read them first; this page says only what changes):
 [connections](../architecture/connections.md) (Manage over SSH is app ↔ host; the network is the only host-to-host
 relationship), [overview](../architecture/overview.md#host-owns-the-logic), [permissions](../architecture/permissions.md),
 [codync-network feature](../features/codync-network.md) and [design](../design/codync-network.md),
-[requests from other computers](network-request-trust.md), [conversations](conversations.md) (decided, not built),
+[requests from other computers](network-request-trust.md), [conversations](../features/conversations.md) (built),
 [groups and replies](../features/groups-and-replies.md), [bot collaboration](../features/bot-collaboration.md),
 [computer use](../features/computer-use.md), [computer use split](computer-use-split.md) (spike done, not built),
 [remote screen](../features/remote-screen.md), [Codync sandbox](../features/codync-sandbox.md),
@@ -60,12 +59,12 @@ Rejected, briefly:
 | A. The agent on the home computer runs `ssh host -- cmd` in its own shell | its file tools still read the home disk; every agent edits files with them |
 | B. Move or copy the bot (bot import) | the copy's instructions, memory and skills diverge; this is the pain the feature removes |
 | C. Start the agent on the remote (`ssh … launcher claude`) | the agent has to be installed and signed in on every remote; keys live there |
-| D′. D with the agent's built-in tools turned off | superseded by the owner (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
+| D′. D with the agent's built-in tools turned off | superseded (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
 
 **Decided** (2026-12-19): one bot may be granted several computers, so **every remote tool takes an explicit
 `computer`** naming which one, and `remote_computers` lists the computers it may use.
 
-**Decided** (2026-12-19, the owner, for the prompt cache: the user turns computers on and off mid-session, and the
+**Decided** (2026-12-19, for the prompt cache: the user turns computers on and off mid-session, and the
 tool set is large): **everything about remote computers is append-only for the agent's context.**
 
 - The `remote` server's tools and their descriptions are **fixed**: the same for every bot, no computer's name or
@@ -120,7 +119,7 @@ the design says **"Letters, not calls: the sender goes on at once and the reply 
 screenshot or a file is bigger than a letter.
 
 **Built** (A1, as [remote computers](../features/remote-computers.md#calls) describes; differences below and in the
-[answered decisions](#decisions-for-the-owner)): a second kind of traffic beside letters, **calls**, in the crate:
+[answered decisions](#design-decisions)): a second kind of traffic beside letters, **calls**, in the crate:
 
 - `Request::Call {id, caller: {agent, session}, op, args}` opens its own bidirectional QUIC stream on the connection
   the two computers already keep. The answer is a sequence of frames (`Response::Chunk {seq, data}` … then
@@ -136,8 +135,8 @@ screenshot or a file is bigger than a letter.
 - The ALPN stays `codync-network/0`; an older remote reads a `Call` it doesn't know and closes the stream with no
   answer (checked in phase 0), which the home host shows as "too old" (`CallError::TooOld`).
 
-This reverses a recorded design decision for one purpose (tools, not agents), so it is the owner's
-[decision 1](#decisions-for-the-owner). The crate's version gets a minor bump.
+This reverses a recorded design decision for one purpose (tools, not agents), as recorded in
+[decision 1](#design-decisions). The crate's version gets a minor bump.
 
 On the home host, the `remote` MCP server is a stdio process like the others (`codync-host mcp remote --bot <id>`),
 forwarding to a new local method `remoteCall` (loopback only, `devices::permit`), which checks that the computer is
@@ -296,9 +295,15 @@ use page and a new section on other computers) change with them.
 The home computer's sandbox ([Codync sandbox](../features/codync-sandbox.md)) holds the home agent; it can't reach the
 remote. **Proposed**: on the remote, `remote_bash` and background jobs run wrapped by codync-sandbox on that host
 (`sandbox::wrap_command`, which takes any shell line, `host/src/sandbox/mod.rs:521`): writable = the granted folders
-plus a temp folder, Codync's data folder and credentials hidden, network on. **Decided**: the sandbox is always on where the
-remote's `probe()` can hold it (no per-grant switch), and the Shell toggle's explanation says what it doesn't hold where
-it is `Partial` or `Unsupported` (Windows before 11 24H2). A plan thread (and `/side`) gets only the read tools, and the remote runs them
+plus a temp folder, Codync's data folder and credentials hidden, network on. **Decided** (first answer, 2026-12-19):
+the sandbox always on where the remote's `probe()` can hold it, no per-grant switch. **Changed** (maintainer,
+2026-12-20): on by default, with a per-grant switch (per bot per remote computer, stored with the grant on the remote)
+the user may turn off: a project whose commands need what the sandbox hides (a tool's own credentials, a system-wide
+install) had no way to work there. Off is a security downgrade, so only what may set grants turns it off (the remote's
+own devices, or its Allow card for a request; never a bot's token), the switch says what it stops protecting, the
+change is in the remote's activity list and counted, and turning it back on stops the jobs started without it. Where
+it is `Partial` the switch lists the gaps; where it is `Unsupported` (Windows before 11 24H2) there is no switch and
+the row says commands run as they are. Built: [the grant](../features/remote-computers.md#the-grant). A plan thread (and `/side`) gets only the read tools, and the remote runs them
 as reads. This needs a sandbox profile of its own (`Profile::RemoteShell`), not tied to a `BotConfig`.
 (Decision 4, answered.)
 
@@ -398,7 +403,8 @@ Feature use only, never paths, commands or content ([analytics](../features/anal
 - `remote_call` (home): `op`, `outcome` (`ok`, `failed`, `refused`, `away`, `timeout`, `cancelled`), `failure`
   (`no_grant`, `outside_folder`, `too_old`, `lost`, `sandbox`, `too_large`), duration and size buckets.
 - `remote_call_served` (remote): `op`, `outcome`, `sandboxed`.
-- `remote_grant_changed` (remote): which grants on/off, `sandbox`, folder count.
+- `remote_grant_changed` (remote): which grants on/off, `sandbox`, folder count; `remote_sandbox_changed` (remote): the
+  sandbox turned `off` or back `on`, `allBots`.
 - `bot_computer_changed` (home): `on`, which toggles, `via` (`direct`, `request`); `remote_folder_used` (home):
   `where` (`project`, `thread`).
 - `remote_screen_call` (both): `tool`, `outcome`, lock wait bucket.
@@ -435,7 +441,7 @@ computers in a shared network.
   `<group_chat>` block `member_prompt` builds today, `group.rs:542-649`: up to 24 lines, a bot's clipped to 2,000
   characters; at most 64 KiB, oldest dropped first).
 - **On the remote**, the host turns it into a turn in a side session of its own,
-  `groupchat-<owner>.<group>.<bot>` (the naming of [conversations](conversations.md)), and builds the member's prompt
+  `groupchat-<owner>.<group>.<bot>` (the naming of [conversations](../features/conversations.md)), and builds the member's prompt
   itself (its own chat snapshot, held to the remote's level for the owner), so a remote member's own chat never
   travels. Its reply goes back as a letter (`reply_to` the group letter), and the owner stores it as an entry authored
   `reviewer@desk` with the name it was offered under.
@@ -471,7 +477,7 @@ computers in a shared network.
 ## B.2 Limits, offline, restart
 
 - **Budgets**: the network's guard (`guard.rs:12-15`) allows a burst of 5 letters per pair of agents, then one every 2
-  minutes, and refuses the same words twice in 10 minutes; [conversations](conversations.md) keeps the burst as "a
+  minutes, and refuses the same words twice in 10 minutes; [conversations](../features/conversations.md) keeps the burst as "a
   security boundary between computers". A busy room would hit it within a round or two. **Proposed**: group letters
   of a group the remote's user allowed (B.1) don't count against the pair's burst; they count against the room's own
   limits (`groupRounds`, `groupReplies`) and a per-group cap on the remote (60 per hour). **Decision 8**.
@@ -515,11 +521,12 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1 (and B1 if the guard changes).
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
 
-# Decisions for the owner
+# Design decisions
 
 **Answered** (2026-12-19): 1 yes, a call kind for tools; 2 off by default per bot, any device that reaches the remote
 (a paired phone included) may grant, plus the grant request allowed on the remote; 3 three toggles, files < shell,
-screen separate; 4 the sandbox always on where available (no per-grant switch); 5 `type_login` left out; 6 a remote
+screen separate; 4 the sandbox always on where available (no per-grant switch), changed 2026-12-20 to on by
+default with a per-grant switch the user may turn off (A.6); 5 `type_login` left out; 6 a remote
 folder's `.mcp.json` never run; 7 ports not forwarded; 10 no extra screen, the Allow cards and the activity list are
 enough; the rest as proposed. A1 as built differs from A.2 in two small ways: the answer starts with a `Started`
 frame (it tells a stale connection and an old computer apart from a slow op), and a retry with the same id while the
@@ -529,7 +536,8 @@ first still runs is refused (the remote keeps finished answers, A.9).
 2. **Who grants**: off by default, per bot; set on the remote by a device that reaches it (a paired phone included),
    otherwise a grant request allowed on the remote (A.3)? Or only from the remote's own desktop app and terminal?
 3. **Grant levels**: three toggles, `files` < `shell`, and `screen` separate (A.3)? Or the switch alone, giving all three?
-4. **Sandbox on the remote**: always on where available, or a per-grant switch the user may turn off (A.6)?
+4. **Sandbox on the remote**: always on where available, or a per-grant switch the user may turn off (A.6)? (Answered
+   twice: always on, then on 2026-12-20 a per-grant switch, on by default.)
 5. **`type_login` on a remote screen**: leave it out (passwords stay home), or allow it with the login sent over the
    network's end-to-end connection (A.5)?
 6. **A remote folder's `.mcp.json`**: never run (proposed), or run its servers on the remote (A.7)?
@@ -537,7 +545,7 @@ first still runs is refused (the remote keeps finished answers, A.9).
 8. **Group budgets**: let allowed group letters skip the pair burst in favour of the room's limits and a per-group cap
    (B.2)?
 9. **Build order**: A only, B only, or both (B with one copy needs A1's calls)? And B on today's `group.rs` /
-   `team/remote.rs`, or after [conversations](conversations.md) (decided, not built), which rewrites both? Proposed:
+   `team/remote.rs`, or after [conversations](../features/conversations.md) (built), which rewrites both? Proposed:
    after it, so B's side sessions are its side sessions.
 10. **The remote's own view of its grants**: with the UI bot-centric, the remote's user sees what other computers' bots
    may do there only in the Allow cards and the activity list. Enough, or should the remote's Computer tab (for its

@@ -173,19 +173,30 @@ fn only_a_missing_registry_build_is_not_on_this_computer() {
     assert_eq!(found, [None, None, Some(vec![true, false]), Some(vec![false])]);
 }
 
-/// Whether a uvx package is in uv's cache isn't known, so it isn't said to be here. A build this computer can't run
-/// downloads nothing: its start says what it needs.
+/// A Python build is on this computer once uv installed it into its build folder (before #762's install, uv's cache
+/// couldn't be read, so it never was). A build this computer can't run downloads nothing: its start says what it needs.
 #[test]
-fn a_uvx_build_is_not_known_to_be_on_this_computer() {
+fn a_uvx_build_is_on_this_computer_once_installed() {
     let dir = TempDir::new();
-    write_cli(&dir.0, "uvx");
+    write_cli(&dir.0, "uv");
     let _path = TestSearchPath::set(dir.0.clone());
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+    let id = format!("test-{}", uuid::Uuid::new_v4());
     let here = |distribution: Value| {
-        let build = registry::Candidate::Build(json!({"id": "a", "version": "1", "distribution": distribution}));
+        let build = registry::Candidate::Build(json!({"id": id, "version": "1", "distribution": distribution}));
         runtime.block_on(build.on_computer())
     };
-    assert!(!here(json!({"uvx": {"package": "a==1"}})));
+    let uvx = json!({"uvx": {"package": "a==1"}});
+    let before = here(uvx.clone());
+    let folder = crate::setup::get().data_dir.join("agents").join(&id).join("1");
+    let bin = folder.join("bin");
+    std::fs::create_dir_all(&bin).expect("the build's commands folder");
+    std::fs::write(folder.join(".installed"), "a==1").expect("its mark");
+    let incomplete = here(uvx.clone());
+    std::fs::write(bin.join(format!("a{}", std::env::consts::EXE_SUFFIX)), "").expect("the installed command");
+    let installed = here(uvx);
+    let _ = std::fs::remove_dir_all(folder.parent().expect("the agent's folder"));
+    assert_eq!((before, incomplete, installed), (false, false, true));
     assert!(here(json!({"npx": {"package": "a@1"}})), "no Node.js here");
 }
 
@@ -279,6 +290,30 @@ fn antigravity_listing_and_candidates_agree_on_minimum_cli_version() {
     ));
 
     registry::set_cache(None);
+}
+
+/// #596: an agent whose CLI is installed but whose adapter needs the Node.js this computer lacks is listed as
+/// installed, with what it lacks instead of how to install it.
+#[cfg(unix)]
+#[test]
+fn an_installed_agent_without_the_node_its_adapter_needs_says_so() {
+    let dir = TempDir::new();
+    for cli in ["pi", "codex"] {
+        write_versioned_cli(&dir.0, cli, "1.0.0");
+    }
+    let _path = TestSearchPath::set(dir.0.clone());
+    registry::set_cache(Some(json!({"agents": [{"id": "pi-acp", "distribution": {"npx": {"package": "pi-acp"}}}]})));
+    let listed = list();
+    registry::set_cache(None);
+    let entry = |id: &str| listed.iter().find(|a| a["id"] == id).unwrap();
+    let pi = entry("pi");
+    assert_eq!((&pi["installed"], &pi["available"], &pi["node"]), (&json!(true), &json!(false), &json!("missing")));
+    assert!(pi["installHint"].as_str().unwrap().starts_with("Pi is installed, but it needs Node.js"), "{pi}");
+    // Codex runs on its own CLI through Codync's adapter, with no Node.js.
+    let codex = entry("codex");
+    assert_eq!((&codex["installed"], &codex["available"], &codex["node"]), (&json!(true), &json!(true), &json!(null)));
+    let goose = entry("goose");
+    assert!(goose["installHint"].as_str().unwrap().starts_with("Install"), "one that isn't there: {goose}");
 }
 
 #[cfg(unix)]

@@ -27,7 +27,8 @@ impl std::fmt::Display for Full {
 impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
-/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the sender's `limits.botRounds`.
+/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the recipient's
+/// `limits.conversationRounds` (`limit::rounds`).
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
 
@@ -47,6 +48,9 @@ pub(super) struct RequestState {
 pub(super) struct Open {
     pub id: String,
     pub conversation: String,
+    /// A routine or work thread asks another bot using its owner's public address.
+    /// The reply still follows the original request back to that thread.
+    pub thread_sender: Option<String>,
     /// The bot has taken it up.
     pub started: bool,
 }
@@ -106,6 +110,14 @@ impl Requests {
             .map(|(r, started)| Open {
                 id: r.lifetime.request_id.clone(),
                 conversation: r.conversation.clone(),
+                thread_sender: match &r.lifetime.back {
+                    Back::Local { sender, asker: Some(asker), .. }
+                        if r.lifetime.via == super::Via::MessageBot && asker.app.is_none() =>
+                    {
+                        Some(sender.clone())
+                    }
+                    _ => None,
+                },
                 started: *started,
             })
             .collect()

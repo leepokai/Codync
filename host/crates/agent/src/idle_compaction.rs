@@ -1,41 +1,30 @@
 //! Each agent's own idle compaction: summarizing a session on its own while it waits, before the prompt cache
-//! expires. Which agents have one, whether it runs in the mode an app drives the agent in (ACP, or Claude Code's
-//! stream-json), and what the user set in the agent's own config, which an app leaves as it is. An app that compacts
-//! idle sessions itself does so only where the agent's own doesn't run, so no session is compacted twice.
+//! expires. Which agents have one, what the user set for it in the agent's own config (an app reads it, never changes
+//! it), and keeping it off for a process an app drives: an app that compacts idle sessions itself, through the
+//! agent's own compact command, keeps the agent's self-triggered one off, since it can't take a new prompt or servers
+//! and would compact a session twice.
 //!
-//! - Claude Code: `idleCompaction` (default `true`) in any settings file; it runs in the interactive terminal, VS Code
-//!   and the desktop app only, not in `-p` or the Agent SDK. An app turns it off per process through its session
-//!   settings ([`claude_settings_off`]), which also stops its summary on resume.
+//! - Claude Code: `idleCompaction` (default `true`) in any settings file. Its idle timer and its summary on resume run
+//!   only in an attended session: interactive, or started by one of its own front ends (VS Code, the desktop app).
+//!   `-p` stream-json is `sdk-cli`, where the timer stops as unattended (read from the 2.1.337 binary). Kept off
+//!   through the session settings anyway ([`claude_settings_off`]), for a later release that runs it headless.
 //!   <https://code.claude.com/docs/en/settings-reference#idlecompaction>
 //! - oh-my-pi: `compaction.idleEnabled` (default `true`); its SDK, RPC and ACP sessions never run idle work unless the
 //!   embedder asks (`enableIdleMaintenance`). <https://github.com/can1357/oh-my-pi/blob/main/docs/compaction.md>
 //! - Hermes Agent: its cache-edge compaction runs only where the TUI or a messaging gateway polls it, never in its ACP
 //!   adapter; `compression.idle_compact_after_seconds` (default off) compacts on the next message in ACP, not while
 //!   idle. <https://github.com/NousResearch/hermes-agent/tree/main/agent/prompt_cache_lifecycle>
-//! - OpenCode: the experimental `idle_compaction` flag (default off, `experimental.idle_compaction`), in its core
-//!   session, so in ACP too (unverified by a run).
+//! - OpenCode: the experimental `idle_compaction` flag (default off, `experimental.idle_compaction` or
+//!   `OPENCODE_FLAGS`), armed in its core runner at a turn's end, so in ACP too: kept off per process ([`keep_off`]).
 
 use crate::project_mcp::ClaudeHome;
-use crate::user_config::{json_file, opencode_configs, var, yaml_file};
+use crate::user_config::{json_file, merge_opencode_config, opencode_configs, set, var, yaml_file};
 use serde_json::Value;
 use std::path::Path;
 
-/// Where an agent's own idle compaction runs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Native {
-    /// In the mode an app drives it in: where it's on, the app's own must not run.
-    Runs,
-    /// Only in the agent's own app: an app driving it compacts idle sessions itself.
-    Interactive,
-}
-
-/// Agent `id`'s own idle compaction, where it has one.
-pub fn native(id: &str) -> Option<Native> {
-    match id {
-        "claude" | "omp" | "hermes" => Some(Native::Interactive),
-        "opencode" => Some(Native::Runs),
-        _ => None,
-    }
+/// Whether agent `id` has an idle compaction of its own.
+pub fn has_own(id: &str) -> bool {
+    matches!(id, "claude" | "omp" | "hermes" | "opencode")
 }
 
 /// Blocking: whether the user's own config turns agent `id`'s idle compaction on or off, for a process started with
@@ -54,26 +43,38 @@ pub fn users_own(id: &str, env: &[(String, String)], cwd: &Path, claude: Option<
             files.filter_map(|f| yaml_file(&f)).find_map(|c| c["compaction"]["idleEnabled"].as_bool())
         }
         "opencode" => {
-            if let Some(flags) = var(env, "OPENCODE_FLAGS") {
+            if let Some(flags) = var(env, OPENCODE_FLAGS) {
                 let flags = flags.to_string_lossy().into_owned();
                 if flags.split(',').any(|f| f.trim() == "idle_compaction") {
                     return Some(true);
                 }
             }
-            opencode_configs(env, cwd).find_map(|c| c["experimental"]["idle_compaction"].as_bool())
+            opencode_configs(env, Some(cwd)).find_map(|c| c["experimental"]["idle_compaction"].as_bool())
         }
         _ => None,
     }
 }
 
-/// Whether the agent's own idle compaction does the work for a session whose user wants it `on`, and the app's own
-/// must stay off: only where it runs in the app's mode and the user turned it on in the agent's own config (`own`).
-pub fn agents_own_runs(id: &str, own: Option<bool>) -> bool {
-    native(id) == Some(Native::Runs) && own == Some(true)
+const OPENCODE_FLAGS: &str = "OPENCODE_FLAGS";
+
+/// Keeps agent `id`'s self-triggered idle compaction off for a process started with `env`, where it would run there:
+/// OpenCode's flag, out of `OPENCODE_FLAGS` and off in `OPENCODE_CONFIG_CONTENT` (merged into what the process would
+/// have had). Read [`users_own`] first: this hides the user's value from the process. Claude Code's goes through its
+/// session settings instead ([`claude_settings_off`]).
+pub fn keep_off(id: &str, env: &mut Vec<(String, String)>) {
+    if id != "opencode" {
+        return;
+    }
+    if let Some(flags) = var(env, OPENCODE_FLAGS) {
+        let flags = flags.to_string_lossy().into_owned();
+        let kept: Vec<&str> = flags.split(',').map(str::trim).filter(|f| *f != "idle_compaction").collect();
+        set(env, OPENCODE_FLAGS, kept.join(","));
+    }
+    merge_opencode_config(env, |config| config["experimental"]["idle_compaction"] = false.into());
 }
 
-/// Turns Claude Code's own idle compaction off in a session's `settings` (an app's settings source, above the
-/// user's and the project's): only where the user's own config doesn't set it.
+/// Turns Claude Code's own idle compaction off in a session's `settings` (an app's settings source, above the user's
+/// and the project's), whatever the user's own config sets.
 pub fn claude_settings_off(settings: &mut Value) {
     settings["idleCompaction"] = false.into();
 }
@@ -81,6 +82,7 @@ pub fn claude_settings_off(settings: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::user_config::OPENCODE_CONFIG_CONTENT;
     use serde_json::json;
     use std::path::PathBuf;
 
@@ -91,13 +93,36 @@ mod tests {
     }
 
     #[test]
-    fn only_opencodes_runs_where_an_app_drives_it() {
-        assert_eq!(native("claude"), Some(Native::Interactive));
-        assert_eq!(native("opencode"), Some(Native::Runs));
-        assert_eq!(native("codex"), None);
-        assert!(agents_own_runs("opencode", Some(true)));
-        assert!(!agents_own_runs("opencode", None), "off by default");
-        assert!(!agents_own_runs("claude", Some(true)), "not in stream-json: the app's own does it");
+    fn opencodes_own_is_kept_off_for_the_process_after_the_users_value_is_read() {
+        assert!(has_own("claude") && has_own("opencode") && !has_own("codex"));
+        let dir = scratch();
+        let mut env = vec![
+            ("XDG_CONFIG_HOME".to_owned(), dir.join("none").to_string_lossy().into_owned()),
+            (OPENCODE_FLAGS.to_owned(), "a, idle_compaction".to_owned()),
+            (OPENCODE_CONFIG_CONTENT.to_owned(), r#"{"model":"x","experimental":{"idle_compaction":true}}"#.to_owned()),
+        ];
+        assert_eq!(users_own("opencode", &env, &dir, None), Some(true), "read before it is kept off");
+        keep_off("opencode", &mut env);
+        let value = |key: &str| env.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).expect(key);
+        assert_eq!(value(OPENCODE_FLAGS), "a");
+        let config: Value = serde_json::from_str(&value(OPENCODE_CONFIG_CONTENT)).expect("json");
+        assert_eq!(config, json!({"model": "x", "experimental": {"idle_compaction": false}}));
+        assert_eq!(users_own("opencode", &env, &dir, None), Some(false), "off for the process");
+
+        // Read as JSONC, as OpenCode and `users_own` read it, so a commented config is kept off too.
+        let commented = "{\n  // mine\n  \"experimental\": {\"idle_compaction\": true}\n}";
+        let mut env = vec![
+            ("XDG_CONFIG_HOME".to_owned(), dir.join("none").to_string_lossy().into_owned()),
+            (OPENCODE_CONFIG_CONTENT.to_owned(), commented.to_owned()),
+        ];
+        assert_eq!(users_own("opencode", &env, &dir, None), Some(true));
+        keep_off("opencode", &mut env);
+        assert_eq!(users_own("opencode", &env, &dir, None), Some(false));
+
+        let mut untouched = Vec::new();
+        keep_off("codex", &mut untouched);
+        assert_eq!(untouched, Vec::<(String, String)>::new());
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[test]

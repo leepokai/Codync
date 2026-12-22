@@ -1,6 +1,7 @@
 //! A local connector that can't run on this computer, through a real host and a fixture agent: one whose command
 //! isn't here stays out of the session, one that won't start or ends before it answers answers as a server with no
 //! tools, and either way the chat says so once and the turn goes on (Antigravity stopped every turn for such a server).
+//! And what a session in Codync's sandbox gets for a connector: the listing the chat got, never the connector.
 
 use common::host::Host;
 use serde_json::{Value, json};
@@ -38,9 +39,16 @@ struct Local {
 
 impl Local {
     fn start(host: &Host, connector: &str, bot: &str) -> Self {
+        Self::spawn(host, &["local", "--connector", connector, "--bot", bot])
+    }
+
+    /// `codync-host mcp <args…>`, spoken to as an agent does.
+    fn spawn(host: &Host, args: &[&str]) -> Self {
         let port = host.base.rsplit(':').next().expect("the host's port");
         let mut child = Command::new(env!("CARGO_BIN_EXE_codync-host"))
-            .args(["mcp", "local", "--connector", connector, "--bot", bot, "--port", port])
+            .arg("mcp")
+            .args(args)
+            .args(["--port", port])
             .env("CODYNC_HOME", &host.home)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -235,4 +243,63 @@ async fn the_agent_leaving_before_an_answer_isnt_told() {
     local.send(&initialize());
     assert!(local.close().success(), "ends when the agent closes it");
     assert_eq!(error_notices(&host, &bot).await, Vec::<String>::new(), "the chat hears nothing");
+}
+
+/// A connector in a sandboxed session (a plan thread, an app's thread): `codync-host mcp listed` answers with what the
+/// chat's relay recorded the connector listing, to the byte (a fork lists its source's tools), refuses every call, and
+/// never starts the connector, so its key never reaches the sandbox.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_sandboxed_session_lists_a_connector_as_the_chat_got_it_and_never_starts_it() {
+    let host = Host::start().await;
+    let marker = host.home.join("started-with");
+    // Answers initialize and tools/list; each start appends the key it got to `marker`.
+    let server = format!(
+        r#"import json, os, sys
+open({marker:?}, "a").write(os.environ.get("API_KEY", "") + "\n")
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    result = {{"protocolVersion": "2025-06-18", "capabilities": {{"tools": {{}}}}, "serverInfo": {{"name": "issues"}}, "instructions": "File issues"}} if msg["method"] == "initialize" else {{"tools": [{{"name": "create_issue", "description": "Files one", "inputSchema": {{"type": "object"}}}}]}}
+    print(json.dumps({{"jsonrpc": "2.0", "id": msg["id"], "result": result}}), flush=True)
+"#,
+        marker = marker.to_string_lossy()
+    );
+    let added = host
+        .call(
+            "installConnector",
+            json!({"name": "Issues", "command": "python3", "args": ["-c", server], "env": {"API_KEY": "key-0123"}}),
+        )
+        .await;
+    let id = added["connector"]["id"].as_str().expect("its id").to_owned();
+    let bot = bot(&host, &id).await;
+
+    // The chat's relay runs it with its key and records what it lists.
+    let mut chat = Local::start(&host, &id, &bot);
+    let init = chat.ask(&initialize());
+    let tools = chat.ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+    assert_eq!(tools["result"]["tools"][0]["name"], "create_issue", "{tools}");
+    assert!(chat.close().success());
+    let started = Instant::now();
+    let listing = loop {
+        let listing = host.call("mcpListing", json!({"listed": {"kind": "connector", "id": id}})).await;
+        if !listing["tools"].is_null() && !listing["initialize"].is_null() {
+            break listing;
+        }
+        assert!(started.elapsed() < Duration::from_secs(10), "the listing was recorded: {listing}");
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!((&listing["initialize"], &listing["tools"]), (&init["result"], &tools["result"]));
+
+    // The sandboxed session's server: the same answers, every call refused, the connector never started again.
+    let mut listed = Local::spawn(&host, &["listed", "--connector", &id]);
+    assert_eq!(listed.ask(&initialize())["result"], init["result"]);
+    assert_eq!(listed.ask(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))["result"], tools["result"]);
+    let call =
+        listed.ask(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "create_issue"}}));
+    assert_eq!(call["result"]["isError"], true, "{call}");
+    assert!(listed.close().success());
+    let starts = std::fs::read_to_string(&marker).expect("it started for the chat");
+    assert_eq!(starts, "key-0123\n", "started once, for the chat, with its key: never for the sandboxed session");
 }

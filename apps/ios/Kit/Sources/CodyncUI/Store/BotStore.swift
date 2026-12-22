@@ -71,6 +71,10 @@ public final class BotStore {
     public internal(set) var workflowReload = 0
     /// Bumped when an open run should reload. Run and step events do not reload a graph.
     public internal(set) var workflowRunReload = 0
+    /// Per bot, bumped when its other computers changed (`botComputers` event): its open Computer page asks again.
+    public internal(set) var botComputersReload: [String: Int] = [:]
+    /// The bots whose Sandbox change the host hasn't answered yet.
+    public internal(set) var sandboxSaving: Set<String> = []
     public internal(set) var deletedWorkflows: Set<String> = []
     /// The host's version and `minApp`, kept even when the rest of its `hello` can't be read.
     public internal(set) var hostVersion: HostVersion?
@@ -373,14 +377,12 @@ public final class BotStore {
         hello?.backends.first { $0.id == id }?.registry ?? id
     }
 
-    /// An agent as the Agent pickers list it.
-    func agentLabel(_ backend: Backend) -> String {
-        backend.available ? backend.name : "\(backend.name) (not installed)"
-    }
-
     /// `backends` as the Agent pickers list them, once per login (`Backend.loginSeats`).
     func loginSeats(_ backends: [Backend], on: AgentLogin, logins: (Backend) -> [String?]? = { _ in nil }) -> [LoginSeat] {
-        backends.flatMap { $0.loginSeats(label: agentLabel($0), on: on, logins: logins($0)) }
+        backends.flatMap { backend in
+            let label = backend.available ? backend.name : L10n.tr(backend.pickerName)
+            return backend.loginSeats(label: label, on: on, logins: logins(backend))
+        }
     }
 
     /// The agents a chat's box can switch its bot to, once per login: the installed ones and the one in use.
@@ -417,6 +419,12 @@ public final class BotStore {
 
     /// The model list `login` offers as this computer gave it last.
     func models(for login: AgentLogin) -> AgentModels? { modelLists[Self.listed(login)] }
+
+    /// The model `pick` runs on, as its chip says it.
+    func chipName(_ pick: ThreadPick) -> String {
+        guard let id = pick.model.id else { return L10n.tr("Default") }
+        return models(for: pick.login)?.chipName(id) ?? id
+    }
 
     func keepModels(_ list: AgentModels, for login: AgentLogin) { modelLists[Self.listed(login)] = list }
 

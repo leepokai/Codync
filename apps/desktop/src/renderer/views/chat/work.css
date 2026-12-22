@@ -93,13 +93,14 @@
   max-width: 100%;
   min-width: 0;
 }
-/* The title gives way first when the row is narrow; how it stands beside it keeps up to 60% of the line. */
+/* The title gives way first when the row is narrow; how it stands beside it keeps up to 60% of the line,
+ * and never shrinks with it: a fraction of a pixel less would end it with an ellipsis. */
 .work-row-name {
-  flex: 0 1000 auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 .work-row-title .work-row-line {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   min-width: 0;
   max-width: 60%;
 }

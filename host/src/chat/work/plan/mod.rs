@@ -445,7 +445,7 @@ pub(super) fn summary_line(shown: &[tasks::Shown]) -> Option<String> {
         .collect();
     (!open.is_empty()).then(|| {
         format!(
-            "Plan threads open from the chat (no seat, they never report): {}. tell_thread reaches them; only the \
+            "Plan threads open from the chat (no seat, they never report): {}. send_message to thread:<taskId> reaches them; only the \
              user starts work from a plan.",
             open.join(", ")
         )

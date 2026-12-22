@@ -1,3 +1,4 @@
+import { Action, FieldGroup, TextArea, TextInput } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, CardSection, IconButton, SegmentedChoice, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -14,7 +15,6 @@ import { RoutineWebhookPanel } from './RoutineWebhookPanel'
 import { currentZone } from './time-zones'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
-
 
 const saveShortcut = window.codync.platform === 'darwin' ? '⌘S' : 'Ctrl+S'
 
@@ -162,23 +162,23 @@ export function RoutineEditorView({ botId, routine, saved }: {
       <ModalHeader icon={schedule.kind === 'webhook' ? 'link' : 'clock'} title={tr(routine ? 'Edit routine' : 'Set up a routine')} />
       {/* The card fits the form; it scrolls only when taller than the window allows. */}
       <div className="routine-form-scroll">
-        <fieldset className="routine-form scroll-edges" disabled={busy || !loaded}>
+        <FieldGroup className="routine-form scroll-edges" disabled={busy || !loaded}>
           <VStack gap={24} className="routine-form-body">
             <VStack gap={16}>
               <Field label="Name">
-                <input className="routine-input" value={name} placeholder={tr('e.g. Morning summary')} onChange={(e) => setName(e.target.value)} />
+                <TextInput className="routine-input" value={name} placeholder={tr('e.g. Morning summary')} onChange={(e) => setName(e.target.value)} />
               </Field>
               <Field label={tr('Instruction')}>
-                <textarea className="routine-input" value={instruction} placeholder={tr('Describe what this bot should do each time it runs.')} onChange={(e) => setInstruction(e.target.value)} />
+                <TextArea className="routine-input" value={instruction} placeholder={tr('Describe what this bot should do each time it runs.')} onChange={(e) => setInstruction(e.target.value)} />
               </Field>
               {store.routinesHaveFolders ? (
                 <Field label={tr('Folder')} detail={tr('Each run works here in a thread of its own.')}>
                   <HStack gap={8}>
-                    <button className="press routine-input routine-folder" title={folder ?? undefined} onClick={() => setPickingFolder(true)}>
+                    <Action className="press routine-input routine-folder" title={folder ?? undefined} onClick={() => setPickingFolder(true)}>
                       <Icon name="folder" size={12} color="var(--secondary)" />
                       <Text size="callout" truncate grow>{folder ? lastPathComponent(folder) : tr("Bot's folder")}</Text>
                       <Icon name="chevron.right" size={10} color="var(--tertiary)" />
-                    </button>
+                    </Action>
                     {folder ? <IconButton title="Use the bot's folder" icon="xmark" onClick={() => setFolder(null)} /> : null}
                   </HStack>
                 </Field>
@@ -199,19 +199,19 @@ export function RoutineEditorView({ botId, routine, saved }: {
               )}
             </VStack>
             <VStack gap={10}>
-              <button className="press routine-advanced" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
+              <Action className="press routine-advanced" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
                 {tr('Run settings')}
                 <span className={`routine-chevron ${advanced ? 'open' : ''}`}>
                   <Icon name="chevron.down" size={10} weight="semibold" />
                 </span>
                 <Spacer />
                 {!advanced ? <Text tone="tertiary">{tr('Timeout {time}').replaceAll('{time}', () => durationText(timeout, durationLocale))}</Text> : null}
-              </button>
+              </Action>
               {advanced ? (
                 <div className="routine-fade">
                   <CardSection footer="A run is stopped after this long. 1 second to 24 hours.">
                     <LabeledRow label="Timeout">
-                      <input className="schedule-input routine-timeout" aria-label={tr('Timeout in seconds')} value={timeout} placeholder="3600" onChange={(e) => setTimeoutText(e.target.value)} />
+                      <TextInput className="schedule-input routine-timeout" aria-label={tr('Timeout in seconds')} value={timeout} placeholder="3600" onChange={(e) => setTimeoutText(e.target.value)} />
                       <Text size="callout" tone="secondary">{tr(`seconds`)}</Text>
                     </LabeledRow>
                   </CardSection>
@@ -219,19 +219,19 @@ export function RoutineEditorView({ botId, routine, saved }: {
               ) : null}
             </VStack>
           </VStack>
-        </fieldset>
+        </FieldGroup>
       </div>
 
       <VStack gap={12} className="routine-editor-footer">
         {previewError !== null ? (
-          <button className="press routine-retry" disabled={store.isOffline} onClick={() => void checkSchedule()}>
+          <Action className="press routine-retry" disabled={store.isOffline} onClick={() => void checkSchedule()}>
             {tr('Check schedule again')}
-          </button>
+          </Action>
         ) : null}
         {!loaded && error !== null ? (
-          <button className="press routine-retry" onClick={() => void loadSchedule()}>
+          <Action className="press routine-retry" onClick={() => void loadSchedule()}>
             {tr('Retry loading schedule')}
-          </button>
+          </Action>
         ) : null}
         {schedule.kind !== 'cron' && previewError ? <Text size="caption" tone="danger">{previewError}</Text> : null}
         {error ? (

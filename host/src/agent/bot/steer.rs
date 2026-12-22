@@ -129,8 +129,6 @@ impl Actor {
         let prompt = json!([{"type": "text", "text": text}]);
         // What the agent writes from here may answer it: a reply of its own, after the message in the chat.
         self.close_seg();
-        // A question of its bot's: what the thread writes from here answers it, unless the agent leaves it for later.
-        crate::chat::work::reply::heard(&self.hub, &self.cfg, std::slice::from_ref(&entry_id));
         self.steers_in_flight.insert(entry_id.clone(), InFlight { taken_back: false });
         self.mark_steering(&entry_id, true);
         // A steer the agent hasn't answered ties it to this host: the row goes before the steer does.
@@ -163,9 +161,9 @@ impl Actor {
         self.renumber_waiting();
     }
 
-    /// Puts `item` first in line; a compaction that is due still goes before it.
+    /// Puts `item` first in line; a rebase that is due still goes before it.
     fn put_first(&mut self, item: Queued) {
-        let first = self.queue.iter().position(|q| !matches!(q, Queued::Compact { .. })).unwrap_or(self.queue.len());
+        let first = self.queue.iter().position(|q| !matches!(q, Queued::Rebase(_))).unwrap_or(self.queue.len());
         self.queue.insert(first, item);
     }
 
@@ -224,9 +222,6 @@ impl Actor {
         }
         let how = steer_outcome(outcome);
         analytics::message_steered(&self.hub, &self.cfg.backend, how);
-        if how != Steer::Joined {
-            crate::chat::work::reply::unheard(&self.hub, &self.cfg, entry_id);
-        }
         // A Stop meanwhile dropped it from the queue (and marked it cancelled).
         let Some(at) = self.queued_at(entry_id) else { return };
         if how != Steer::Joined {
@@ -318,7 +313,6 @@ impl Actor {
             e.data["recalled"] = crate::store::now_ms().into();
         }
         self.hub.set_entry(entry_id, &e.data);
-        crate::chat::work::reply::withdrawn(&self.hub, &self.cfg, &e.data);
         // The roster previews the chat's newest message.
         self.hub.emit_bot(&self.cfg.id);
         Some(e.data)

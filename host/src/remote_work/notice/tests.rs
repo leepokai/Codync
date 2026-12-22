@@ -1,4 +1,5 @@
 use super::*;
+use crate::prompt::Tag;
 use serde_json::json;
 
 fn vps(grants: &[&str], online: bool) -> Value {
@@ -22,6 +23,18 @@ fn a_later_note_says_what_changed_and_nothing_when_nothing_did() {
     assert!(patch.0.contains("vps now grants files, shell") && patch.0.contains("vps went away"), "{}", patch.0);
     let revoked = owed(&before, &[vps(&[], true)]).expect("a revoke is news too");
     assert!(revoked.0.contains("vps now grants nothing"));
+}
+
+#[test]
+fn the_sandbox_turned_off_and_back_on_is_told() {
+    let before = [vps(&["files", "shell"], true)];
+    let mut bare = vps(&["files", "shell"], true);
+    bare["sandbox"] = "off".into();
+    let off = owed(&before, std::slice::from_ref(&bare)).expect("owed");
+    assert!(off.0.contains("run without the sandbox (the user turned it off)"), "{}", off.0);
+    assert!(off.0.contains("vps's commands now run without the sandbox"), "{}", off.0);
+    let on = owed(std::slice::from_ref(&bare), &before).expect("owed");
+    assert!(on.0.contains("vps's commands now run in the sandbox again"), "{}", on.0);
 }
 
 #[test]

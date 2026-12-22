@@ -6,6 +6,7 @@ use super::requests::{MAX_AGE, RequestKind, RequestStatus};
 use crate::{
     LockExt,
     agent::{
+        auth::Fetch,
         bot::Cmd,
         login_profiles::{self, Login},
     },
@@ -30,9 +31,16 @@ const HOLDING: &str = "Needs you to sign in. Your message goes out again once yo
 /// A new bot whose agent isn't signed in shows its sign-in card right away, so the user signs in
 /// before writing instead of after the first message fails. The agent's own check runs in the
 /// background.
+///
+/// A bot with its own command runs that, not the agent's CLI or build, which the check would start: it gets its card
+/// when a turn of its own asks to sign in. The check downloads nothing ([`Fetch::OnComputer`]): an agent whose
+/// registry build isn't here yet gets it on the bot's first start, as the user asked, and asks then.
 pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     if backends::harness(&cfg.backend).is_none() {
         return;
+    }
+    if cfg.command.as_deref().is_some_and(|c| !c.trim().is_empty()) {
+        return check_skipped(hub, &cfg.backend, "own_command");
     }
     let login = Login::of(&hub.store, cfg);
     if login.profile.is_none() && backends::signed_in(&cfg.backend) == Some(true) {
@@ -40,11 +48,15 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
     }
     let (hub, bot, backend) = (hub.clone(), cfg.id.clone(), cfg.backend.clone());
     tokio::spawn(async move {
-        let asked = match check(&hub, &backend, login.profile.as_deref()).await {
+        let asked = match check(&hub, &backend, login.profile.as_deref(), Fetch::OnComputer).await {
             Ok(Some(false)) => ask_first(&hub, &bot, &login),
             // Other chats waiting on this login go on.
             Ok(Some(true)) => signed_in(&hub, &backend, login.profile.as_deref()),
             Ok(None) => Ok(()),
+            Err(error) if crate::agent::auth::not_downloaded(&error) => {
+                check_skipped(&hub, &backend, "not_downloaded");
+                Ok(())
+            }
             Err(error) => {
                 tracing::info!(bot, backend, error = format!("{error:#}"), "sign-in check failed");
                 Ok(())
@@ -54,6 +66,12 @@ pub fn ask_before_first_message(hub: &Arc<Hub>, cfg: &BotConfig) {
             tracing::warn!(bot, error = format!("{error:#}"), "couldn't ask to sign in");
         }
     });
+}
+
+/// A new bot's sign-in check didn't run `backend` for `reason` (`sign_in_check_skipped`).
+fn check_skipped(hub: &Hub, backend: &str, reason: &str) {
+    let props = serde_json::Map::from_iter([("agent".into(), json!(backend)), ("reason".into(), json!(reason))]);
+    analytics::capture(hub, Event::SignInCheckSkipped, props);
 }
 
 /// Bot `bot`'s card asking to sign in to `login` before its first message, unless the user moved the bot to another
@@ -130,14 +148,16 @@ fn cancel_others(
 /// What the agent's own check says about the sign-in of `login_profile`, or of the computer's own login (`None`:
 /// can't tell).
 #[cfg(not(test))]
-async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<Option<bool>> {
+async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>, fetch: Fetch) -> Result<Option<bool>> {
     Ok(match login_profile {
         Some(id) => Some(login_profiles::check(&hub.store, id).await?.account.signed_in),
-        None => crate::agent::auth::check(&hub.store, backend).await?["signedIn"].as_bool(),
+        None => crate::agent::auth::check_signed_in(&hub.store, backend, fetch).await?,
     })
 }
 #[cfg(test)]
-use tests::check;
+async fn check(hub: &Hub, backend: &str, login_profile: Option<&str>, _: Fetch) -> Result<Option<bool>> {
+    tests::check(hub, backend, login_profile).await
+}
 
 /// Re-checks every installed agent's sign-in, and who each is signed in as; chats waiting on one that's signed
 /// in now go on.
@@ -247,9 +267,13 @@ pub fn answered(hub: &Hub, cfg: &BotConfig) {
     let backend = cfg.backend.as_str();
     left_behind(hub, cfg);
     if backends::harness(backend).is_none() {
+        // Routines waiting for this agent run again: one Codync can't sign in to waits only for its install.
+        hub.routines.agent_ready(&hub.store, backend, None, crate::routines::setup::Via::Answered);
         return;
     }
     let profile = login_profiles::of_bot(&hub.store, backend, cfg);
+    // Routines waiting for this login run again.
+    hub.routines.agent_ready(&hub.store, backend, profile, crate::routines::setup::Via::Answered);
     let news = if let Some(id) = profile {
         login_profiles::note_signed_in(&hub.store, id, true)
     } else {
@@ -289,7 +313,7 @@ pub fn agent_signed_in(hub: &Hub, backend: &str) -> Result<()> {
 /// The card `bot` got for agent `backend` is answered: whether the login it waits on is signed in now, which
 /// completes that login's cards.
 pub async fn confirm(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<bool> {
-    if check(hub, backend, login_profile).await? != Some(true) {
+    if check(hub, backend, login_profile, Fetch::Allowed).await? != Some(true) {
         return Ok(false);
     }
     signed_in(hub, backend, login_profile)?;
@@ -305,7 +329,9 @@ pub async fn check_login_profile(hub: &Hub, id: &str) -> Result<Value> {
 /// Gives API key login profile `id` its keys (`login_profiles::keys::set`), and answers as
 /// [`check_login_profile`] does.
 pub async fn set_keys(hub: &Hub, id: &str, typed: &serde_json::Map<String, Value>, import: &[String]) -> Result<Value> {
-    settled(hub, &login_profiles::keys::set(&hub.store, id, typed, import).await?)
+    let profile = login_profiles::keys::set(&hub.store, id, typed, import).await?;
+    crate::agent::fallback::given_keys(hub, &profile.account.agent, Some(id));
+    settled(hub, &profile)
 }
 
 /// `profile` as just checked or changed: once it's signed in, the cards that wait on it complete.
@@ -323,6 +349,7 @@ fn settled(hub: &Hub, profile: &login_profiles::Profile) -> Result<Value> {
 /// login complete.
 pub fn signed_in(hub: &Hub, backend: &str, login_profile: Option<&str>) -> Result<()> {
     crate::agent::fallback::signed_in(hub, backend, login_profile);
+    hub.routines.agent_ready(&hub.store, backend, login_profile, crate::routines::setup::Via::SignedIn);
     crate::agent::auth::model_list_signed_in(&hub.store, backend, login_profile);
     crate::agent::mcp_status::signed_in(&hub.store, backend, login_profile);
     if login_profile.is_some() {
@@ -355,6 +382,7 @@ pub async fn sign_in_account(hub: &Hub, id: &str) -> Result<Value> {
     crate::agent::auth::authenticate_account(hub, &backend, id).await?;
     // A finished sign-in counts again, whatever a prompt was refused for before.
     backends::clear_prompt_refused(id);
+    crate::agent::fallback::given_keys(hub, &backend, Some(id));
     check_login_profile(hub, id).await
 }
 
@@ -391,8 +419,9 @@ mod tests {
     /// Sign-in checks the tests answer themselves (no real agent starts): `(backend, signed in)`.
     static CHECKS: std::sync::Mutex<Vec<(&str, bool)>> = std::sync::Mutex::new(Vec::new());
 
-    pub(super) async fn check(_: &Hub, backend: &str, _login_profile: Option<&str>) -> Result<Option<bool>> {
-        Ok(CHECKS.locked().iter().find(|(b, _)| *b == backend).map(|(_, ok)| *ok))
+    pub(super) fn check(_: &Hub, backend: &str, _: Option<&str>) -> std::future::Ready<Result<Option<bool>>> {
+        let signed_in = CHECKS.locked().iter().find(|(b, _)| *b == backend).map(|(_, ok)| *ok);
+        std::future::ready(Ok(signed_in))
     }
 
     /// The computer's own login of agent `backend`.
@@ -404,9 +433,14 @@ mod tests {
         hub.store.pending_sign_ins(backend).unwrap().into_iter().filter(|c| c.bot_id == bot).collect()
     }
 
+    /// A new bot on `backend`'s own CLI or build, which no test starts: the tests answer its sign-in check ([`check`]).
     fn create(hub: &Arc<Hub>, backend: &str) -> String {
+        create_running(hub, backend, None)
+    }
+
+    fn create_running(hub: &Arc<Hub>, backend: &str, command: Option<&str>) -> String {
         let cfg =
-            json!({"id": "", "name": backend, "backend": backend, "cwd": std::env::temp_dir(), "command": "true"});
+            json!({"id": "", "name": backend, "backend": backend, "cwd": std::env::temp_dir(), "command": command});
         let made = hub.create_bot(serde_json::from_value(cfg).unwrap()).unwrap();
         made["id"].as_str().unwrap().to_owned()
     }
@@ -447,7 +481,8 @@ mod tests {
         CHECKS.locked().extend([("kimi", false), ("qoder", false)]);
         backends::set_signed_in("qoder", Some(true));
         let known = create(&hub, "qoder");
-        let unknown = create(&hub, "fixture-unknown");
+        // One Codync doesn't know runs only on a command of its own.
+        let unknown = create_running(&hub, "fixture-unknown", Some("true"));
         let signed_out = create(&hub, "kimi");
         until("the card", || !cards(&hub, "kimi", &signed_out).is_empty()).await;
         let card = &cards(&hub, "kimi", &signed_out)[0];
@@ -455,6 +490,19 @@ mod tests {
         assert_eq!(card.data["connectionRequest"]["title"], "Kimi Code");
         assert!(cards(&hub, "qoder", &known).is_empty(), "a signed-in agent asks nothing");
         assert!(cards(&hub, "fixture-unknown", &unknown).is_empty(), "nor one Codync doesn't know");
+        hub.shutdown().await;
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_new_bot_on_its_own_command_asks_nothing_before_its_first_message() {
+        let (hub, dir) = fixture();
+        // Signed out as the agent's own CLI or build: the bot runs neither, so that check says nothing of it.
+        CHECKS.locked().push(("droid", false));
+        let own = create_running(&hub, "droid", Some("my-droid acp"));
+        let beside = create(&hub, "droid");
+        until("the other bot's card", || !cards(&hub, "droid", &beside).is_empty()).await;
+        assert!(cards(&hub, "droid", &own).is_empty(), "the bot on its own command asks nothing");
         hub.shutdown().await;
         let _ = std::fs::remove_dir_all(dir);
     }

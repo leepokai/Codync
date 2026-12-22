@@ -110,7 +110,7 @@ public struct Location: Codable, Hashable, Sendable {
 public struct PermissionOption: Codable, Hashable, Sendable, Identifiable {
     public var optionId: String
     public var name: String
-    /// allow_once | allow_always | reject_once | reject_always
+    /// allow_once | allow_conversation | allow_always | reject_once | reject_always
     public var kind: String
     public var id: String { optionId }
 }
@@ -321,6 +321,14 @@ public struct Backend: Codable, Hashable, Sendable, Identifiable {
 
     /// It can't run until Node.js is added to the computer.
     public var needsNode: Bool { node == "missing" }
+
+    /// The agent as the Agent pickers name it: one that can't run here says why, as its card under Extensions does.
+    public var pickerName: String {
+        if available { return name }
+        if installed != true, curated == true { return "\(name) (not installed)" }
+        if needsNode { return "\(name) (needs Node.js)" }
+        return installed == true ? "\(name) (can't run yet)" : "\(name) (not installed)"
+    }
 }
 
 /// How an agent can be signed in, from asking the agent itself.
@@ -414,6 +422,8 @@ public struct Hello: Codable, Sendable {
     public var routineFolder: Bool?
     /// A bot has projects (`Bot.projects`) and lives in its own folder. Missing on older hosts: its `cwd` is the project.
     public var projects: Bool?
+    /// What its sandbox can enforce. Missing on older hosts.
+    public var sandbox: HostSandbox?
     /// A new worktree gets the bot's `sharedFolders` linked: the setting shows. Missing on older hosts.
     public var worktreeFill: Bool?
     /// A thread without a bot gets a folder of its own when none is sent.

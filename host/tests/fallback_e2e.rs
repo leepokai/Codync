@@ -95,7 +95,7 @@ async fn the_next_agent_carries_the_turn_on_and_the_bot_goes_back() {
     assert!(last.contains("Files changed, newest first:\n- standin.txt (modified)\n</ledger>"), "{last}");
     assert!(!last.contains("a.txt (created)") && !last.contains("npm test"), "{last}");
     let primary = host.log(&bot, "primary.jsonl");
-    assert!(primary.iter().any(|r| r["method"] == "session/load"), "it resumes the session it had");
+    assert!(primary.iter().any(|r| r["method"] == "session/resume"), "it resumes the session it had");
 
     // Both out of usage: the turn fails, and says how each agent is.
     std::fs::write(folder.join("primary.limit"), "").unwrap();
@@ -616,6 +616,47 @@ async fn a_signed_out_agent_hands_the_turn_over_and_asks_to_sign_in() {
     assert!(last_prompt(&host, &bot, "primary").contains("Thanks"));
 }
 
+/// #840: `OpenCode` answers any provider's 401 as ACP's auth-required error. One provider's key refused rests that
+/// model alone: the login stays signed in for the bots on its other providers.
+#[tokio::test]
+async fn one_providers_refusal_rests_its_model_and_not_the_login() {
+    let host = Host::start().await;
+    let fallbacks = json!([{"backend": "codex", "command": agent("standin")}]);
+    let on = async |model: &str| {
+        let bot = json!({"name": model, "backend": "opencode", "command": agent("primary"), "model": model,
+            "connectors": [], "notify": false, "fallbacks": fallbacks});
+        host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned()
+    };
+    let (refused, other) = (on("gateway/glm").await, on("other/mini").await);
+    let asks = r#"{"code": -32000, "message": "Authentication required: provider authentication required"}"#;
+    std::fs::write(host.workspace(&refused).join("primary.error.json"), asks).unwrap();
+
+    host.reply(&refused, "Hello").await;
+    let line = wait_for(&host, &refused, "switch line", |e| e["data"]["agentSwitch"].is_object()).await;
+    assert_eq!(line["data"]["text"], "OpenCode was refused by its model's provider. Codex carried on.");
+    let resting = bot_value(&host, &refused).await["resting"].clone();
+    assert_eq!(
+        (resting[0]["model"].as_str(), resting[0]["reason"].as_str()),
+        (Some("gateway/glm"), Some("providerAuth"))
+    );
+    assert_eq!(resting.as_array().map(Vec::len), Some(1), "the login itself doesn't rest: {resting}");
+    let history = host.call("history", json!({"botId": refused})).await;
+    let cards = history["entries"].as_array().unwrap().iter().filter(|e| e["data"]["connectionRequest"].is_object());
+    assert_eq!(cards.count(), 0, "signing in to OpenCode doesn't give another provider its key: {history}");
+
+    host.reply(&other, "Hello").await;
+    let reply = wait_for(&host, &other, "reply", |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "primary answered", "a bot on another provider stays on OpenCode");
+    let resting = bot_value(&host, &refused).await["resting"].clone();
+    assert_eq!(resting[0]["reason"], "providerAuth", "OpenCode being signed in says nothing of that provider's key");
+
+    // With no other agent to try, the failure names the provider.
+    host.call("updateBot", json!({"id": refused, "fallbacks": []})).await;
+    host.call("send", json!({"botId": refused, "text": "Again"})).await;
+    let failed = wait_for(&host, &refused, "failure", |e| e["data"]["style"] == "error").await;
+    assert!(failed["data"]["text"].as_str().unwrap().contains("the provider gateway refused"), "{failed}");
+}
+
 /// How `CodeBuddy`'s CLI (`WorkBuddy`'s) says it's signed out: a refusal with the error in its meta.
 const SIGNED_OUT_REFUSAL: &str = r#"{"code":-32000,"message":"Authentication required","data":{"details":"Please use /login command to sign in to your account","category":"auth"}}"#;
 
@@ -720,7 +761,7 @@ async fn a_process_with_a_replaced_sign_in_starts_again_before_asking_to_sign_in
     assert_eq!(prompts(), 3, "the old process's try and the new one's");
     let opened = |method: &str| host.log(&bot, "primary.jsonl").iter().filter(|r| r["method"] == method).count();
     assert_eq!(
-        (opened("session/new"), opened("session/load")),
+        (opened("session/new"), opened("session/resume")),
         (1, 1),
         "the new process goes on in the chat's session"
     );
@@ -754,7 +795,7 @@ async fn a_new_process_that_cant_start_signed_out_keeps_the_chats_session() {
     std::fs::remove_file(folder.join("primary.nostart")).unwrap();
     host.reply(&bot, "Again").await;
     let opened = |method: &str| host.log(&bot, "primary.jsonl").iter().filter(|r| r["method"] == method).count();
-    assert_eq!((opened("session/new"), opened("session/load")), (1, 1));
+    assert_eq!((opened("session/new"), opened("session/resume")), (1, 1));
 }
 
 /// #470: pi's model request fails (a 503 after a provider queue), and pi-acp ends the turn as `end_turn` with no
@@ -786,6 +827,26 @@ async fn a_turn_pi_ended_in_an_error_says_so() {
     host.call("send", json!({"botId": bot, "text": "Fix the login tests", "clientNonce": "n-470"})).await;
     let notice = wait_for(&host, &bot, "error notice", |e| e["data"]["style"] == "error").await;
     assert!(notice["data"]["text"].as_str().unwrap().contains("upstream busy"), "{notice}");
+}
+
+/// #1313: pi runs with none of Codync's tools. The chat says so once, and the extension's words stay out of the reply.
+#[tokio::test]
+async fn a_pi_without_codyncs_tools_says_so_once() {
+    let host = Host::start().await;
+    let bot = json!({"name": "Pi", "backend": "pi", "command": agent("primary"), "connectors": [], "notify": false});
+    let bot = host.call("createBot", bot).await["bot"]["id"].as_str().expect("id is a string").to_owned();
+    std::fs::write(host.workspace(&bot).join("primary.toolless"), "").expect("write the test file");
+
+    host.reply(&bot, "Fix the login tests").await;
+    host.reply(&bot, "And the signup tests").await;
+    let history = host.call("history", json!({"botId": bot})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let texts = |kind: &str| -> Vec<&str> {
+        entries.iter().filter(|e| e["kind"] == kind).filter_map(|e| e["data"]["text"].as_str()).collect()
+    };
+    assert_eq!(texts("agent"), ["primary answered", "primary answered"], "{history}");
+    let told = texts("notice").into_iter().filter(|text| text.contains("without Codync's tools")).count();
+    assert_eq!(told, 1, "{history}");
 }
 
 #[tokio::test]
@@ -927,7 +988,7 @@ mod other_logins {
         host.reply(&bot, "And the signup tests").await;
         let log = host.log(&bot, "primary.jsonl");
         let calls = |method: &str| log.iter().filter(|r| r["method"] == method).count();
-        assert_eq!((calls("session/new"), calls("session/load")), (1, 1), "the new login reopened the session");
+        assert_eq!((calls("session/new"), calls("session/resume")), (1, 1), "the new login reopened the session");
         let prompt = last_prompt(&host, &bot, "primary");
         assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
         let done = wait_for(&host, &bot, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
@@ -1066,7 +1127,7 @@ mod other_logins {
 
         tell(&host, &bot, &task, "And the signup tests").await;
         let (log, prompt) = heard_in(&folder, 2).await;
-        assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login reopened the session");
+        assert!(log.iter().any(|r| r["method"] == "session/resume"), "the new login reopened the session");
         assert!(!prompt.contains("<handoff>") && !prompt.contains("Fix the login tests"), "nothing to tell: {prompt}");
         let done =
             in_thread(&host, &bot, &task, "same-session line", |e| e["id"] == line["id"] && state(e, "switched")).await;
@@ -1082,7 +1143,7 @@ mod other_logins {
 
         tell(&host, &bot, &task, "And the signup tests").await;
         let (log, prompt) = heard_in(&folder, 2).await;
-        assert!(log.iter().any(|r| r["method"] == "session/load"), "the new login tried the session");
+        assert!(log.iter().any(|r| r["method"] == "session/resume"), "the new login tried the session");
         // A new session: the thread picks its work up from what it was (`work::picked_up`), not as the same session.
         assert!(prompt.contains("Fix the login tests") && prompt.contains("primary answered"), "{prompt}");
         let ended = |e: &Value| e["id"] == line["id"] && (state(e, "handedOff") || state(e, "switched"));

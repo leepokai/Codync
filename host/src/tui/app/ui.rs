@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::super::manage::{
-    AgentSetup, AllWork, AnalyticsSheet, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport, Library, Market,
-    MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
+    AgentSetup, AllWork, AnalyticsSheet, ComputerPage, CutIn, DetailsPage, DevServersSheet, Fields, Gear, KeyImport,
+    Library, Market, MemorySheet, NetworkSheet, RoutineForm, SkillSheet, ThreadSheet, WorkflowSheet,
 };
 use super::{Editor, KofiSheet, Mark, ProjectFilesSheet, WhatsNew};
 
@@ -178,6 +178,8 @@ pub enum ConfirmAct {
         bot: String,
         task: String,
     },
+    /// Runs the threads outside apps start on the bot without a sandbox.
+    AppsBare(String),
     DeleteWorkflow(String),
     RejectWorkflowStep(String),
     /// Takes `bot`'s chat back to the user's message `entry` (`rewind`).
@@ -273,6 +275,17 @@ pub enum Field {
     WorktreeMode,
     /// Its project folder or its own (an older host); on a host with projects, its home, read only.
     Folder,
+    /// What holds the bot (`sandbox`); this and the two after it change at once (`setBotSandbox`), not on save.
+    Sandbox,
+    /// The folders it may change, while Codync's sandbox holds it.
+    SandboxFolders,
+    /// Where it may connect to, while Codync's sandbox holds it; the domains it may reach and this computer's ports,
+    /// where that is limited.
+    SandboxNetwork,
+    SandboxDomains,
+    SandboxPorts,
+    /// Threads outside apps start on it stay isolated.
+    AppThreads,
     /// The most threads it runs at once; only on a host that sends `maxThreads`.
     MaxThreads,
     /// A worktree per thread; only for a bot in a git repository, on a host that sends `threadWorktrees`.
@@ -317,7 +330,7 @@ pub enum Scope {
     Threads,
 }
 
-pub const FIELDS: [Field; 49] = [
+pub const FIELDS: [Field; 55] = [
     Field::Name,
     Field::Instructions,
     Field::Agent,
@@ -346,6 +359,12 @@ pub const FIELDS: [Field; 49] = [
     Field::WorktreeMode,
     Field::Folder,
     Field::ThreadWorktrees,
+    Field::Sandbox,
+    Field::SandboxFolders,
+    Field::SandboxNetwork,
+    Field::SandboxDomains,
+    Field::SandboxPorts,
+    Field::AppThreads,
     // Limits: the bot's brakes, together (docs/features/usage-limits.md#usage-brakes): near the usage limit, then on
     // work without the user. A group's are in its own form.
     Field::MaxThreads,
@@ -354,7 +373,7 @@ pub const FIELDS: [Field; 49] = [
     Field::Limit(LimitKey::BackgroundNearLimit),
     Field::Limit(LimitKey::WaitingRequests),
     Field::Limit(LimitKey::WaitingTasks),
-    Field::Limit(LimitKey::ThreadMessages),
+    Field::Limit(LimitKey::ConversationRounds),
     Field::Limit(LimitKey::FollowUpChain),
     Field::Limit(LimitKey::WaitingFollowUps),
     Field::Limit(LimitKey::RoutineQueue),
@@ -439,6 +458,8 @@ pub struct Form {
     pub project: usize,
     /// A shared folder's name being typed.
     pub shared_name: Editor,
+    /// A domain or a port being typed on the sandbox fields.
+    pub sandbox_item: Editor,
     pub notify: bool,
     pub notification_level: Option<crate::store::NotificationLevel>,
     pub computer: bool,
@@ -453,6 +474,8 @@ pub struct Form {
     pub agent_compact_size: Option<u64>,
     /// Compact while idle; `None` where Codync doesn't summarize the bot's chats.
     pub idle_compaction: Option<super::AgentSwitch>,
+    /// What it runs: the agent's own compact command, or `None` for a new session with a summary.
+    pub idle_compaction_via: Option<String>,
     /// Keep the cache warm; `None` for an agent without keep-warm pings.
     pub cache_warming: Option<super::AgentSwitch>,
     pub color: usize,
@@ -576,8 +599,8 @@ pub enum Overlay {
     DevServers(DevServersSheet),
     Details(DetailsPage),
     Routine(Box<RoutineForm>),
-    /// A bot's Computer page, by the bot's id.
-    Computer(String),
+    /// A bot's Computer page.
+    Computer(Box<ComputerPage>),
     Library(Library),
     Gear(Gear),
     Market(Box<Market>),

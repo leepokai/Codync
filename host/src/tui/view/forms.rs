@@ -6,7 +6,8 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::Span;
 
 use super::super::app::{
-    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads, tilde,
+    AgentSwitch, App, Bot, COLORS, Editor, FIELDS, Field, Form, GroupField, GroupForm, SHAPES, Scope, Threads,
+    network_label, tilde,
 };
 use super::super::l10n::{fill, tr};
 use super::super::manage::Page;
@@ -37,7 +38,7 @@ fn worktree_mode_text(mode: WorktreeMode) -> (&'static str, &'static str) {
 }
 
 /// A folder's last name, the whole path when it has none.
-fn folder_name(path: &str) -> String {
+pub(super) fn folder_name(path: &str) -> String {
     std::path::Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
 }
 
@@ -54,6 +55,19 @@ fn agent_switch_value(s: Option<AgentSwitch>) -> String {
             format!("{}  · {}", on.map_or("—", switch), tr("From your agent's settings"))
         }
         s => switch(s.and_then(AgentSwitch::on) == Some(true)).to_owned(),
+    }
+}
+
+/// What Compact while idle runs, under it: the agent's own command ("On · Codync runs Claude Code's own /compact"), a
+/// new session with a summary where it has none, Off, or that the user's agent settings decide it.
+fn idle_detail(s: Option<AgentSwitch>, via: Option<&str>, agent: &str) -> String {
+    match (s, via) {
+        (Some(AgentSwitch::Agent(_)), _) => tr("From your agent's settings").into_owned(),
+        (s, _) if s.and_then(AgentSwitch::on) != Some(true) => tr("Off").into_owned(),
+        (_, None) => tr("On · a new session with a summary").into_owned(),
+        (_, Some(command)) => {
+            fill(&tr("On · Codync runs {agent}'s own {command}"), &[("agent", agent), ("command", command)])
+        }
     }
 }
 
@@ -80,12 +94,9 @@ pub(super) fn limit_text(key: LimitKey) -> (&'static str, &'static str) {
         LimitKey::WaitingTasks => {
             ("Limit waiting tasks", "The bot can't add more tasks to its box while this many wait to start.")
         }
-        LimitKey::BotRounds => {
-            ("Limit bot-to-bot rounds", "How many times bots can pass a request back and forth before it stops.")
-        }
-        LimitKey::ThreadMessages => (
-            "Limit messages between threads",
-            "One task's thread can't send the bot's other threads more than this many messages.",
+        LimitKey::ConversationRounds => (
+            "Limit conversation rounds",
+            "How many times bots and threads, here or on other computers, can pass messages on in a row before one more to this bot stops.",
         ),
         LimitKey::FollowUpChain => (
             "Limit follow-ups in a row",
@@ -163,6 +174,8 @@ fn field_rows(app: &App, f: &Form, field: Field) -> u16 {
             let settings = app.bots.get(&f.bot_id).and_then(|b| b.project_settings.as_ref());
             1 + settings.map_or(0, |s| u(project_settings::detail_lines(app, s).len()))
         }
+        Field::Sandbox => 1 + app.bots.get(&f.bot_id).map_or(0, |b| u(super::sandbox::lines(app, b).len())),
+        Field::SandboxFolders => 2,
         _ => 1,
     }
 }
@@ -211,7 +224,11 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             };
             [about.into_owned(), sizes].join(" ").trim_end().to_owned()
         }
-        Field::IdleCompaction => tr("Recommended. Summarizes a long chat before its cache expires, so the next message costs less.").into_owned(),
+        Field::IdleCompaction => {
+            // What runs is the saved bot's agent's, as `idleCompactionVia` is, not one the form switches to.
+            let saved = app.bots.get(&f.bot_id).map_or_else(|| agent_name.to_owned(), |b| app.agent_name(&b.backend));
+            idle_detail(f.idle_compaction, f.idle_compaction_via.as_deref(), &saved)
+        }
         Field::CacheWarming => {
             tr("Recommended off. The agent sends its own requests to keep the cache from expiring, which uses your plan.").into_owned()
         }
@@ -244,6 +261,18 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
             tr("Enter lists the files"),
         ]
         .join(" · "),
+        Field::Sandbox => {
+            let bot = app.bots.get(&f.bot_id)?;
+            let sandbox = bot.sandbox.as_ref()?;
+            let agent = app.agent_name(&bot.backend);
+            sandbox.fixed(&agent).unwrap_or_else(|| sandbox.about(&agent))
+        }
+        Field::SandboxNetwork => app.bots.get(&f.bot_id)?.sandbox.as_ref()?.network_about(),
+        Field::SandboxDomains => {
+            tr("A domain such as example.com. *.example.com covers its subdomains.").into_owned()
+        }
+        Field::SandboxPorts => tr("A port on this computer the bot may connect to: 11434 for Ollama, 1234 for LM Studio, or your own server's.").into_owned(),
+        Field::AppThreads => app.bots.get(&f.bot_id)?.sandbox.as_ref()?.apps_about(),
         Field::SharedFolders => {
             tr("Linked into each new worktree, so installed packages don't have to be installed again.").into_owned()
         }
@@ -258,6 +287,46 @@ fn field_help(app: &App, f: &Form, agent_name: &str) -> Option<(String, Style)> 
         _ => return None,
     };
     Some((line, t.dim))
+}
+
+/// A list the user types into: its items, the one at `picked` marked (none: the field isn't the focused one), then what
+/// is being typed, or `example` while there is nothing. Where it ends.
+#[expect(clippy::too_many_arguments, reason = "a drawing helper: where, what and how")]
+fn typed_list(
+    buf: &mut Buffer,
+    vx: u16,
+    y: u16,
+    right: u16,
+    items: &[String],
+    (typed, example): (&Editor, &str),
+    picked: Option<usize>,
+    base: Style,
+) -> u16 {
+    let t = theme();
+    let active = picked.is_some();
+    let picked = picked.filter(|_| typed.text.is_empty());
+    let mut x = vx;
+    for (j, item) in items.iter().enumerate() {
+        let s = if picked == Some(j) { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
+        if x + u(w(item)) >= right {
+            put(buf, x, y, 2, "…", t.dim.patch(base));
+            break;
+        }
+        x = put(buf, x, y, u(w(item)), item, s.patch(base)) + 2;
+    }
+    if active || items.is_empty() {
+        let (text, style) = match (typed.text.as_str(), items.is_empty()) {
+            ("", true) => (example, t.dim),
+            ("", false) => ("+ add", t.dim),
+            (typed, _) => (typed, t.bold),
+        };
+        let end = put(buf, x, y, right.saturating_sub(x), text, style.patch(base));
+        if active {
+            let at = if typed.text.is_empty() { x } else { end.min(x + u(w(&typed.text[..typed.cursor]))) };
+            set_cursor(Position::new(at, y));
+        }
+    }
+    x
 }
 
 pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
@@ -316,6 +385,12 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
             Field::WorktreeMode => "Worktree mode",
             Field::Folder if f.projects.is_some() => "Own folder",
             Field::Folder => "Workspace",
+            Field::Sandbox => "Sandbox",
+            Field::SandboxFolders => "Folders it can change",
+            Field::SandboxNetwork => "Sandbox network",
+            Field::SandboxDomains => "Domains",
+            Field::SandboxPorts => "Local ports",
+            Field::AppThreads => "Outside apps' threads",
             Field::MaxThreads => "Threads at once",
             Field::ThreadWorktrees => "Worktree per thread",
             Field::SlowNearLimit => "Slow down near usage limit",
@@ -552,37 +627,86 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
                     }
                 }
             }
+            Field::Sandbox => {
+                if let Some((bot, s)) = app.bots.get(&f.bot_id).and_then(|b| Some((b, b.sandbox.as_ref()?))) {
+                    let label = s.label(&app.agent_name(&bot.backend));
+                    let value = if s.fixed("").is_some() { label } else { format!("‹ {label} ›") };
+                    let x = put(buf, vx, y, vw, &value, t.text.patch(base));
+                    put(buf, x + 2, y, 10, &tr("Beta"), t.dim.patch(base));
+                    for (row, (line, style)) in (y + 1..bottom).zip(super::sandbox::lines(app, bot)) {
+                        put(buf, vx, row, vw, &truncate(&line, usize::from(vw)), style.patch(base));
+                    }
+                }
+            }
+            Field::SandboxFolders => {
+                let list = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync).map(|s| s.folders.as_slice());
+                let list = list.unwrap_or_default();
+                let mut x = vx;
+                for (j, folder) in list.iter().enumerate() {
+                    let item = super::sandbox::folder_label(folder);
+                    let style = if folder.refused.is_some() { t.amber } else { t.text };
+                    let picked = active && j == f.sub;
+                    let style = if picked { style.add_modifier(Modifier::UNDERLINED | Modifier::BOLD) } else { style };
+                    if x + u(w(&item)) >= inner.right() {
+                        put(buf, x, y, 2, "…", t.dim.patch(base));
+                        break;
+                    }
+                    x = put(buf, x, y, u(w(&item)), &item, style.patch(base)) + 2;
+                }
+                // The picked one's full path, and why it stays read only.
+                if let Some(folder) = list.get(f.sub).filter(|_| active && y + 1 < bottom) {
+                    let path = tilde(&folder.path, &app.home);
+                    let line = folder.refused.as_ref().map_or(path.clone(), |why| format!("{path} · {}", tr(why)));
+                    put(buf, vx, y + 1, vw, &truncate(&line, usize::from(vw)), t.dim.patch(base));
+                }
+            }
+            Field::SandboxNetwork => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
+                    let label = tr(network_label(s.network.unwrap_or_default()));
+                    put(buf, vx, y, vw, &format!("‹ {label} ›"), t.text.patch(base));
+                }
+            }
+            Field::SandboxDomains | Field::SandboxPorts => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(Bot::held_by_codync) {
+                    let (items, example) = if *field == Field::SandboxDomains {
+                        (s.domains.clone(), "registry.npmjs.org")
+                    } else {
+                        (s.local_ports.iter().map(u16::to_string).collect(), "11434")
+                    };
+                    typed_list(
+                        buf,
+                        vx,
+                        y,
+                        inner.right(),
+                        &items,
+                        (&f.sandbox_item, example),
+                        active.then_some(f.sub),
+                        base,
+                    );
+                }
+            }
+            Field::AppThreads => {
+                if let Some(s) = app.bots.get(&f.bot_id).and_then(|b| b.sandbox.as_ref()) {
+                    let x = put(buf, vx, y, vw, switch(s.apps_isolated()), t.text.patch(base));
+                    if !s.apps_isolated() {
+                        put(buf, x + 2, y, vw, &tr("Not isolated"), t.amber.patch(base));
+                    }
+                }
+            }
             Field::SharedFolders => {
                 let project = app.shared_project(f).unwrap_or_default();
                 let names =
                     f.shared_folders.as_ref().and_then(|s| s.get(project)).map(Vec::as_slice).unwrap_or_default();
-                let typing = !f.shared_name.text.is_empty();
-                let mut x = vx;
-                for (j, name) in names.iter().enumerate() {
-                    let picked = active && !typing && j == f.sub;
-                    let s = if picked { t.bold.add_modifier(Modifier::UNDERLINED) } else { t.text };
-                    if x + u(w(name)) >= inner.right() {
-                        put(buf, x, y, 2, "…", t.dim.patch(base));
-                        break;
-                    }
-                    x = put(buf, x, y, u(w(name)), name, s.patch(base)) + 2;
-                }
-                if active || names.is_empty() {
-                    let room = inner.right().saturating_sub(x);
-                    let e = &f.shared_name;
-                    let (text, style) = match (e.text.as_str(), names.is_empty()) {
-                        ("", true) => ("node_modules", t.dim),
-                        ("", false) => ("+ add", t.dim),
-                        (typed, _) => (typed, t.bold),
-                    };
-                    let end = put(buf, x, y, room, text, style.patch(base));
-                    if active {
-                        set_cursor(Position::new(
-                            if e.text.is_empty() { x } else { end.min(x + u(w(&e.text[..e.cursor]))) },
-                            y,
-                        ));
-                    }
-                }
+                let x = typed_list(
+                    buf,
+                    vx,
+                    y,
+                    inner.right(),
+                    names,
+                    (&f.shared_name, "node_modules"),
+                    active.then_some(f.sub),
+                    base,
+                );
                 // Whose folders these are.
                 let name = folder_name(project);
                 if usize::from(x.saturating_sub(vx)) + w(&name) + 16 < usize::from(vw) {
@@ -736,7 +860,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         Field::Folder if f.projects.is_some() => "c copy · tab next field",
         Field::Folder => "↵ project folder · backspace own folder · tab next field",
         Field::Projects => "←→ pick · ↵ add · d make default · x remove · tab next",
-        Field::SharedFolders => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
+        Field::SandboxFolders => "←→ pick · ↵ add · x remove · tab next",
+        Field::SharedFolders | Field::SandboxDomains => "type a name ↵ add · ←→ pick · ⌫ remove · tab next",
+        Field::SandboxPorts => "type digits ↵ add · ←→ pick · ⌫ remove · tab next",
         Field::Connectors => "←→ move · space toggle · tab next",
         Field::ModelOptions => "←→ move · space change · tab next",
         Field::SlowNearLimit | Field::PauseNearLimit if f.brake(f.current()).is_some_and(|b| b.on) => {
@@ -771,6 +897,9 @@ pub(super) fn form_view(buf: &mut Buffer, area: Rect, app: &App, f: &Form) {
         | Field::MaxThreads
         | Field::ThreadWorktrees
         | Field::WorktreeMode
+        | Field::Sandbox
+        | Field::SandboxNetwork
+        | Field::AppThreads
         | Field::Color
         | Field::Shape
         | Field::Permissions(_)
@@ -932,6 +1061,18 @@ mod tests {
             format!("{}  · From your agent's settings", switch(false))
         );
         assert_eq!(agent_switch_value(Some(AgentSwitch::Agent(None))), "—  · From your agent's settings");
+    }
+
+    #[test]
+    fn compact_while_idle_says_what_runs() {
+        // English, whatever language other tests switch to: only the names and the command are checked.
+        let on = Some(AgentSwitch::Bot(true));
+        assert!(idle_detail(on, Some("/compress"), "Qwen Code").contains("Qwen Code"));
+        assert!(idle_detail(on, Some("/compress"), "Qwen Code").ends_with("/compress"), "the command the agent lists");
+        assert_eq!(idle_detail(on, None, "Gemini CLI"), tr("On · a new session with a summary"));
+        assert_eq!(idle_detail(Some(AgentSwitch::Bot(false)), Some("/compact"), "Claude Code"), tr("Off"));
+        let agents = Some(AgentSwitch::Agent(Some(true)));
+        assert_eq!(idle_detail(agents, Some("/compact"), "Claude Code"), tr("From your agent's settings"));
     }
 
     #[test]

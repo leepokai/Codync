@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 /// Current schema version (kv `schema`). `hello` carries it: a migration may rewrite or delete rows in place, so
 /// a client whose copy was synced under another schema fetches the conversation again.
-pub const SCHEMA: i64 = 19;
+pub const SCHEMA: i64 = 21;
 
 /// 3: authorized devices (keys, not push tickets) with their push and Live Activity
 /// tickets. The old ticket-only `devices` table is dropped; phones re-register on connect.
@@ -30,6 +30,8 @@ pub const SCHEMA: i64 = 19;
 /// 17: a bot saved without `maxThreads` keeps the 3 it had before no ceiling became the default (see [`pin_threads`]).
 /// 18: no rows change; shared files are read with a `preview` (`chat::files::stamp_previews`), so clients fetch again.
 /// 19: a conversation that holds words with a level of their own keeps it as its floor (see [`floor_conversations`]).
+/// 20: a bot's guessed cache lifetime (`cache.life.<bot>`) goes; each session keeps its own TTL (`cache.<bot>.<session>`).
+/// 21: a mode that is one of pi's thinking levels goes, and so do pi's kept model lists (see [`thinking_levels_out`]).
 fn migrate(c: &Connection) -> Result<()> {
     let version: i64 =
         c.query_row("SELECT CAST(v AS INTEGER) FROM kv WHERE k = 'schema'", [], |r| r.get(0)).optional()?.unwrap_or(0);
@@ -81,6 +83,12 @@ fn migrate(c: &Connection) -> Result<()> {
     }
     if version < 19 {
         floor_conversations(c)?;
+    }
+    if version < 20 {
+        c.execute("DELETE FROM kv WHERE k GLOB 'cache.life.*'", [])?;
+    }
+    if version < 21 {
+        thinking_levels_out(c)?;
     }
     c.execute("INSERT INTO kv(k, v) VALUES('schema', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1", [SCHEMA.to_string()])?;
     Ok(())
@@ -338,6 +346,12 @@ fn approvals_to_modes(c: &Connection) -> Result<()> {
             [codync_agent::modes::APPROVE],
         )?;
     }
+    each_setup(c, approval_to_mode)
+}
+
+/// Runs `change` on each thread's own setup: in its bot's box (`work.<bot>`, at `/setup/approval`), what the last thread
+/// without a bot started on (`plain.lastThread`, at `/approval`) and the archive's, writing back the ones it changed.
+fn each_setup(c: &Connection, change: impl Fn(&mut serde_json::Value, &str) -> bool) -> Result<()> {
     let rows = |sql: &str| -> Result<Vec<(String, String)>> {
         Ok(c.prepare(sql)?.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<rusqlite::Result<_>>()?)
     };
@@ -345,20 +359,20 @@ fn approvals_to_modes(c: &Connection) -> Result<()> {
         // A box that isn't JSON is left as it is: its reader skips it the same way.
         let Ok(serde_json::Value::Array(mut tasks)) = serde_json::from_str(&json) else { continue };
         // Every task's, not only up to the first that changed.
-        let changed: Vec<bool> = tasks.iter_mut().map(|task| approval_to_mode(task, "/setup/approval")).collect();
+        let changed: Vec<bool> = tasks.iter_mut().map(|task| change(task, "/setup/approval")).collect();
         if changed.contains(&true) {
             c.execute("UPDATE kv SET v = ?1 WHERE k = ?2", [serde_json::Value::Array(tasks).to_string(), key])?;
         }
     }
     for (key, json) in rows("SELECT k, v FROM kv WHERE k = 'plain.lastThread'")? {
         let Ok(mut last) = serde_json::from_str(&json) else { continue };
-        if approval_to_mode(&mut last, "/approval") {
+        if change(&mut last, "/approval") {
             c.execute("UPDATE kv SET v = ?1 WHERE k = ?2", [last.to_string(), key])?;
         }
     }
     for (rowid, json) in rows("SELECT CAST(rowid AS TEXT), data FROM thread_archive")? {
         let Ok(mut task) = serde_json::from_str(&json) else { continue };
-        if approval_to_mode(&mut task, "/setup/approval") {
+        if change(&mut task, "/setup/approval") {
             c.execute(
                 "UPDATE thread_archive SET data = ?1 WHERE rowid = CAST(?2 AS INTEGER)",
                 [task.to_string(), rowid],
@@ -377,6 +391,33 @@ fn approval_to_mode(value: &mut serde_json::Value, pointer: &str) -> bool {
         approval.insert("mode".into(), codync_agent::modes::APPROVE.into());
     }
     true
+}
+
+/// pi-acp lists pi's thinking levels as session modes, and Codync offered them under Permissions, so a bot (for itself
+/// or its threads, or a thread's own setup) could save `high` as its mode: no other agent has it nor any to stand in
+/// for it, so every turn on another agent failed (#1312). Such a mode goes, leaving the agent's default, which is
+/// never freer than what the user picked; pi's kept model lists, which still offer them, go too and are read again.
+fn thinking_levels_out(c: &Connection) -> Result<()> {
+    let levels = serde_json::to_string(&codync_agent::pi::THINKING_LEVELS)?;
+    // A bot's own mode, and the one its threads work in with Thread settings on (`BotConfig::thread_mode`).
+    for (table, field) in [("bots", "mode"), ("bots", "threadMode"), ("parked_threads", "mode")] {
+        c.execute(
+            &format!(
+                "UPDATE {table} SET config = json_remove(config, '$.{field}')
+                   WHERE json_valid(config) AND json_extract(config, '$.{field}') IN (SELECT value FROM json_each(?1));"
+            ),
+            [&levels],
+        )?;
+    }
+    c.execute("DELETE FROM kv WHERE k GLOB 'models.pi/*'", [])?;
+    each_setup(c, |value, pointer| {
+        let Some(mode) = value.pointer_mut(&format!("{pointer}/mode")) else { return false };
+        if !mode.as_str().is_some_and(|m| codync_agent::pi::THINKING_LEVELS.contains(&m)) {
+            return false;
+        }
+        *mode = serde_json::Value::Null;
+        true
+    })
 }
 
 fn migrate_10(c: &Connection) -> Result<()> {
@@ -581,6 +622,20 @@ mod tests {
     }
 
     #[test]
+    fn the_guessed_cache_lifetime_goes_and_each_sessions_ttl_stays() {
+        let db = temp_db();
+        {
+            let s = Store::open(&db).unwrap();
+            s.kv_set("cache.life.b", "oneHour").unwrap();
+            s.kv_set("cache.b.s1", "{}").unwrap();
+            s.kv_set("schema", "18").unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        assert_eq!(s.kv_get("cache.life.b"), None);
+        assert_eq!(s.kv_get("cache.b.s1").as_deref(), Some("{}"));
+    }
+
+    #[test]
     fn only_the_old_room_rows_go_at_start() {
         let db = temp_db();
         {
@@ -718,6 +773,42 @@ mod tests {
         let s = Store::open(&db).unwrap();
         assert!(s.bot("on").unwrap().expect("the bot").config.slow_near_limit);
         assert_eq!(s.kv_get("schema"), Some(SCHEMA.to_string()));
+    }
+
+    #[test]
+    fn a_pi_thinking_level_saved_as_a_mode_goes() {
+        let db = temp_db();
+        {
+            let c = Connection::open(&db).unwrap();
+            Store::open(&db).unwrap();
+            c.execute_batch(
+                "UPDATE kv SET v = '20' WHERE k = 'schema';
+                 INSERT INTO bots(id, rev, config) VALUES
+                   ('high', 1, '{\"id\":\"high\",\"name\":\"A\",\"backend\":\"claude\",\"mode\":\"high\"}'),
+                   ('bypass', 2, '{\"id\":\"bypass\",\"name\":\"B\",\"backend\":\"pi\",\"mode\":\"bypassPermissions\"}'),
+                   ('threads', 3, '{\"id\":\"threads\",\"name\":\"C\",\"backend\":\"claude\",\"mode\":\"plan\",\"threadMode\":\"low\"}');
+                 INSERT INTO kv(k, v) VALUES
+                   ('work.high', '[{\"id\":\"t1\",\"setup\":{\"approval\":{\"mode\":\"xhigh\"}}},
+                                  {\"id\":\"t2\",\"setup\":{\"approval\":{\"mode\":\"plan\"}}}]'),
+                   ('models.pi/', '{\"at\":1,\"list\":{\"models\":[]}}'),
+                   ('models.claude/', '{\"at\":1,\"list\":{\"models\":[]}}');
+                 INSERT INTO parked_threads(id, bot, config) VALUES
+                   ('th', 'high', '{\"id\":\"th\",\"name\":\"T\",\"backend\":\"pi\",\"mode\":\"max\"}');",
+            )
+            .unwrap();
+        }
+        let s = Store::open(&db).unwrap();
+        let mode = |id: &str| s.bot(id).unwrap().expect("the bot").config.mode;
+        assert_eq!(mode("high"), None, "another agent runs it in its default, not \"doesn't have high\"");
+        assert_eq!(mode("bypass").as_deref(), Some("bypassPermissions"));
+        let threads = s.bot("threads").unwrap().expect("the bot").config;
+        assert_eq!((threads.mode.as_deref(), threads.thread_mode), (Some("plan"), None), "its threads' mode too");
+        let tasks: serde_json::Value = serde_json::from_str(&s.kv_get("work.high").unwrap()).unwrap();
+        assert_eq!(tasks[0]["setup"]["approval"]["mode"], serde_json::Value::Null);
+        assert_eq!(tasks[1]["setup"]["approval"]["mode"], "plan");
+        assert_eq!((s.kv_get("models.pi/"), s.kv_get("models.claude/").is_some()), (None, true));
+        let parked: String = s.db.locked().query_row("SELECT config FROM parked_threads", [], |r| r.get(0)).unwrap();
+        assert!(!parked.contains("max"), "{parked}");
     }
 
     #[test]

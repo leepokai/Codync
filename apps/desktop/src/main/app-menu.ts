@@ -9,11 +9,13 @@ let shown: TraySummary['language'] | null = null
  * The application menu, a system menu like the tray's, in `language`; rebuilt only when it changes.
  * Each item keeps its role's action and shortcut under a translated label.
  */
-export function applyMenu(language: TraySummary['language'], send: (command: WindowCommand, show?: boolean) => void) {
+export function applyMenu(language: TraySummary['language'], send: (command: WindowCommand, show?: boolean) => void, quit: () => void) {
   if (language === shown) return
   shown = language
   const tr = (text: string) => translate(text, language, 'en')
   const name = app.getName()
+  // Not the `quit` role: Quit asks first and stops the host with the app (`FullQuit`).
+  const quitItem: Electron.MenuItemConstructorOptions = { label: tr('Quit {name}').replaceAll('{name}', name), accelerator: 'CmdOrCtrl+Q', click: quit }
   const template: Electron.MenuItemConstructorOptions[] = [
     ...(isMac ? [{
       label: name,
@@ -26,12 +28,12 @@ export function applyMenu(language: TraySummary['language'], send: (command: Win
         { role: 'hideOthers' as const, label: tr('Hide Others') },
         { role: 'unhide' as const, label: tr('Show All') },
         { type: 'separator' as const },
-        { role: 'quit' as const, label: tr('Quit {name}').replaceAll('{name}', name) },
+        quitItem,
       ],
     }] : []),
     {
       label: tr('File'),
-      submenu: [isMac ? { role: 'close', label: tr('Close') } : { role: 'quit', label: tr('Quit {name}').replaceAll('{name}', name) }],
+      submenu: [isMac ? { role: 'close', label: tr('Close') } : quitItem],
     },
     {
       label: tr('Edit'),

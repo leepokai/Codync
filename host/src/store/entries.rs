@@ -36,7 +36,7 @@ pub(super) const NOT_REMOVED: &str = "json_extract(data, '$.removed') IS NOT 1";
 /// Leaves out a `/side` question (`chat::side`): an aside no bot, session, memory or room reads.
 const NOT_SIDE: &str = "json_extract(data, '$.side') IS NOT 1";
 /// An approval or choice card still waiting: what a thread's cards are to its bot and apps, and what a restart expires.
-const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
+pub(super) const OPEN_CARD: &str = "(kind = 'permission' AND json_extract(data, '$.status') = 'pending')
   OR (kind = 'notice' AND json_extract(data, '$.decision') = 1 AND json_extract(data, '$.status') = 'pending')";
 /// Every card waiting on the user: [`OPEN_CARD`] plus a sign-in, password or connector request, unless a rewind took
 /// it. The one answer to "is something waiting on the user": dots, the icon's count, Needs you and a task's card all
@@ -171,9 +171,21 @@ impl Store {
     ) -> Result<Vec<Entry>> {
         let mut c = self.db.locked();
         let tx = c.transaction()?;
+        let updated = Self::write_entries_kv(&tx, entries, delete, set, put)?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    pub(super) fn write_entries_kv(
+        tx: &rusqlite::Transaction<'_>,
+        entries: &[(String, Value)],
+        delete: &[String],
+        set: &[(String, String)],
+        put: &[super::Put],
+    ) -> Result<Vec<Entry>> {
         let mut updated = Vec::with_capacity(entries.len());
         for (id, data) in entries {
-            let rev = next_rev(&tx)?;
+            let rev = next_rev(tx)?;
             tx.execute(
                 "UPDATE entries SET rev = ?2, data = ?3, updated_at = ?4 WHERE id = ?1",
                 params![id, rev, data.to_string(), now_ms()],
@@ -189,9 +201,8 @@ impl Store {
             tx.execute("INSERT INTO kv(k, v) VALUES(?1, ?2) ON CONFLICT(k) DO UPDATE SET v = ?2", params![k, v])?;
         }
         for row in put {
-            row.apply(&tx)?;
+            row.apply(tx)?;
         }
-        tx.commit()?;
         Ok(updated)
     }
 
@@ -404,15 +415,14 @@ impl Store {
     }
 
     /// The user's own messages in `bot_id`'s chat that still wait for their turn (not what the host wrote there, but
-    /// what a thread's chat passed on to it, `relay`, another thread sent it, `fromThread`, or its conflict notice,
-    /// `overlap`), oldest first.
+    /// what a thread's chat passed on to it, `relay`, or its conflict notice, `overlap`), oldest first.
     pub fn queued_messages(&self, bot_id: &str) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
             "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND kind = 'user'
                AND json_extract(data, '$.status') = 'queued'
                AND (COALESCE(json_extract(data, '$.from'), '') != 'host' OR json_extract(data, '$.relay') = 1
-                    OR json_extract(data, '$.fromThread') IS NOT NULL OR json_extract(data, '$.overlap') = 1)
+                    OR json_extract(data, '$.overlap') = 1)
              ORDER BY seq"
         ))?;
         Ok(st.query_map([bot_id], row_entry)?.collect::<rusqlite::Result<_>>()?)
@@ -533,6 +543,17 @@ impl Store {
         Ok(st.query_map(params![bot_id, after_seq, limit, groups], row_entry)?.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// End an exchange on the last visible message, skipping intervening tool activity.
+    pub fn exchange_anchor(&self, group: &str, through: i64) -> Result<Option<Entry>> {
+        let db = self.db.locked();
+        let sql = format!(
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id=?1 AND seq<=?2 AND {NOT_REMOVED} AND {NOT_SIDE}
+            AND (kind='user' OR (kind='agent' AND json_extract(data,'$.final')=1)
+                OR (kind='notice' AND json_type(data,'$.exchange')='text')) ORDER BY seq DESC LIMIT 1"
+        );
+        Ok(db.query_row(&sql, params![group, through], row_entry).optional()?)
+    }
+
     /// The newest entry of a bot's chat.
     pub fn last_seq(&self, bot_id: &str) -> i64 {
         let c = self.db.locked();
@@ -545,14 +566,19 @@ impl Store {
 
     /// Chat-visible messages (the user's, final replies) in `lane` after `after_seq`, oldest first.
     pub fn messages_after(&self, lane: &Lane, after_seq: i64, limit: i64) -> Result<Vec<Entry>> {
+        self.messages_through(lane, after_seq, i64::MAX, limit)
+    }
+
+    /// Like `messages_after`, bounded at the last entry of a particular round.
+    pub fn messages_through(&self, lane: &Lane, after_seq: i64, through: i64, limit: i64) -> Result<Vec<Entry>> {
         let c = self.db.locked();
         let mut st = c.prepare(&format!(
-            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND {NOT_REMOVED} AND {NOT_SIDE} AND
+            "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND seq <= ?4 AND {NOT_REMOVED} AND {NOT_SIDE} AND
                (kind = 'user' OR (kind = 'agent' AND json_extract(data, '$.final') = 1))
              ORDER BY seq DESC LIMIT ?3"
         ))?;
         let mut rows: Vec<Entry> =
-            st.query_map(params![lane.chat, after_seq, limit], row_entry)?.collect::<rusqlite::Result<_>>()?;
+            st.query_map(params![lane.chat, after_seq, limit, through], row_entry)?.collect::<rusqlite::Result<_>>()?;
         rows.reverse();
         Ok(rows)
     }
@@ -624,8 +650,12 @@ impl Store {
     }
 
     /// The rows of threads' questions to their bot's chat (`chat::work::ask_chat`) the last host left open.
-    pub fn open_thread_asks(&self) -> Result<Vec<Entry>> {
-        self.entries_where("notice", "json_extract(data, '$.threadAsk.status') IN ('queued', 'working')")
+    pub fn open_asks(&self) -> Result<Vec<Entry>> {
+        self.entries_where(
+            "notice",
+            "json_extract(data, '$.conversation.lead') = 'asked' \
+             AND json_extract(data, '$.conversation.status') IN ('queued', 'sent')",
+        )
     }
 
     fn requests_where(&self, condition: &str) -> Result<Vec<Entry>> {
@@ -651,6 +681,21 @@ impl Store {
               ORDER BY seq"
         ))?;
         Ok(st.query_map([], row_entry)?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The user's messages still queued in a bot's chat, up to the entry `seq`.
+    pub fn queued_until(&self, bot_id: &str, seq: i64) -> Vec<Entry> {
+        let c = self.db.locked();
+        let read = || -> rusqlite::Result<Vec<Entry>> {
+            let mut st = c.prepare_cached(&format!(
+                "SELECT {ENTRY_COLS} FROM entries
+                  WHERE bot_id = ?1 AND seq <= ?2 AND kind = 'user' AND json_extract(data, '$.status') = 'queued'
+                    AND {NOT_REMOVED}
+                  ORDER BY seq"
+            ))?;
+            st.query_map(params![bot_id, seq], row_entry)?.collect()
+        };
+        logged("queued messages", read()).unwrap_or_default()
     }
 
     /// [`Self::expire_pending_but`] with no agent kept.

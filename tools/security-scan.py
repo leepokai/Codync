@@ -47,8 +47,16 @@ SEMGREP_EXCLUDED = [
     "javascript.lang.security.audit.unsafe-formatstring.unsafe-formatstring",
     "python.lang.security.audit.dynamic-urllib-use-detected.dynamic-urllib-use-detected",
 ]
-# Where a lockfile may fetch from; anything else is a new source to explain.
-TRUSTED_SOURCES = [r"registry\+https://github\.com/rust-lang/crates\.io-index", r"https://registry\.npmjs\.org/"]
+# Where a lockfile may fetch from; anything else is a new source to explain. Git packages are listed one by one, whole
+# URL, once a person read them, with why they are here.
+TRUSTED_SOURCES = [
+    r"registry\+https://github\.com/rust-lang/crates\.io-index",
+    r"https://registry\.npmjs\.org/",
+    # SwiftTerm 1.99's PortableGraphics trait (Linux, Windows, WASI, Android only: never built for iOS): plain Swift
+    # libraries, no plugins or build scripts.
+    r"https://github\.com/tayloraswift/swift-png$",
+    r"https://github\.com/rarestype/h$",
+]
 # Lines a change marks as made-up secrets: honoured on our own branches, shown to the reviewer of an outside one.
 ALLOW_MARKERS = re.compile(r"gitleaks:allow|secret-scan: allow")
 INSTALL = {"gitleaks": "gitleaks", "actionlint": "actionlint", "zizmor": "zizmor", "semgrep": "semgrep", "osv-scanner": "osv-scanner"}

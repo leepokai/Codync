@@ -5,6 +5,7 @@ import { app } from 'electron'
 import { maySendSetupFailure, trackBody, type AnalyticsEvent } from '../shared/analytics'
 import { pendingFailure, recoveredProperties } from '../shared/host-setup'
 import { identity } from './environment'
+import { hostAttached } from './host-attached'
 import { baseURL, dataDir, prefs, type HostController, type SetupFailure } from './host-controller'
 
 // `host_setup_failed`, `host_setup_recovered` and `host_install_slow`: the events the desktop app sends to PostHog itself,
@@ -109,8 +110,11 @@ function analyticsId() {
   return id
 }
 
-/** Sends an event through the host, best effort: the host may be down or restarting. */
-export function track(host: HostController, event: AnalyticsEvent) {
-  // eslint-disable-next-line no-restricted-syntax -- best effort: a host that is down or restarting drops the event
-  host.call('track', trackBody(event)).catch(() => {})
+/**
+ * Sends an event through the host. One from before the host first answered (SSH computers connect while it starts)
+ * waits for it; after that it's best effort. Resolves once the host has it (or dropped it), for a caller about to stop
+ * the host.
+ */
+export function track(host: HostController, event: AnalyticsEvent): Promise<void> {
+  return hostAttached(host).then(() => host.call('track', trackBody(event))).then(() => {}, () => {})
 }

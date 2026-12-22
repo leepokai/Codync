@@ -15,7 +15,7 @@ use crate::hub::Hub;
 use crate::network::Target;
 use crate::network::sessions::{Mail, Session};
 use crate::store::{BotConfig, EntryKind, Lane, PeerRule};
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
 use codync_network::{Address, Letter, Message, Node, Sent};
@@ -339,18 +339,13 @@ pub(super) async fn message(
     super::check_message(message)?;
     let node = hub.network.slot(Some(&to.network))?.node;
     let from = hub.network.handle_of(&source.id).ok_or_else(|| anyhow!("this bot isn't on the network"))?;
-    // Chains on this computer have no hop limit, but between computers the network keeps one: refused here, before
-    // a request is opened that sending would fail.
-    if super::limit::hops(hub, turn) >= codync_network::guard::MAX_HOPS {
-        bail!(
-            "this chain already had {} handoffs, the most one can have between computers: tell your user where things stand and end your turn",
-            codync_network::guard::MAX_HOPS
-        );
-    }
     let origin = super::conversation::at(hub, turn).map(|c| c.id);
     let hops = super::reserve(hub, source, turn, None)?;
+    // The level this turn is held to travels with the letter: the other computer holds its side session to the stricter
+    // of it and its own rule for this bot (docs/features/conversations.md#sending-on-from-a-held-side-session).
+    let level = hub.ceilings.carried(turn);
     // ponytail: the slot covers sending only; the other computer bounds the work it takes on.
-    let letter = Letter::new(from, to.address.clone(), message).hops(hops);
+    let letter = Letter::new(from, to.address.clone(), message).hops(hops).level(level);
     let asker = crate::chat::work::thread_reply::asking(hub, turn);
     let result = send(hub, &node, source, to, letter, Asking { turn, origin, asker }).await;
     hub.team.release_message(&source.id);
@@ -372,8 +367,8 @@ async fn send(
     let peer = peer_name(hub, &to.network, &letter.to);
     expire(hub);
     let rule = computer_rule(&to.network, &letter.to, None);
-    let asked =
-        Asked { source, id: &id, address: &address, peer: &peer, rule: &rule, body: &letter.body, origin, asker };
+    let (body, floor) = (&letter.body, letter.level);
+    let asked = Asked { source, id: &id, address: &address, peer: &peer, rule: &rule, body, floor, origin, asker };
     let entry = open_request(hub, asked, None, letter.hops)?;
     hub.waiting.wait_until(&id, wait_until(hub, to));
     // Before it goes out: an answer can come before the send returns.
@@ -420,6 +415,8 @@ struct Asked<'a> {
     peer: &'a str,
     rule: &'a PeerRule,
     body: &'a str,
+    /// The level the asking turn was held to, which opens the conversation at that floor (`Conversation::floor`).
+    floor: Access,
     /// The conversation it asked from.
     origin: Option<String>,
     /// The thread that asked, where the answer goes (`work::thread_reply`).
@@ -429,9 +426,9 @@ struct Asked<'a> {
 /// Opens `asked`: its message in the bot's conversation with that agent, and the waiter its answer ends. `session`:
 /// the session here it goes to, and the address the letter is signed with. Returns the message's entry id.
 fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>, hops: u8) -> Result<String> {
-    let Asked { source, id, address, peer, rule, body, origin, asker } = asked;
+    let Asked { source, id, address, peer, rule, body, floor, origin, asker } = asked;
     let other = Side::Peer { id: address, name: peer, rule };
-    let conversation = super::conversation::between(hub, source, other, Access::Allow)?;
+    let conversation = super::conversation::between(hub, source, other, floor)?;
     let new = super::conversation::New {
         id,
         from: Side::Bot(source),
@@ -526,8 +523,8 @@ pub(super) fn to_local_session(
     // A session may never answer, so a thread doesn't wait for it; an answer that comes still goes to it.
     let asker = crate::chat::work::thread_reply::asking(hub, turn);
     let rule = PeerRule::Sender { from: crate::access::Sender::Session(to.address.clone()).word() };
-    let asked =
-        Asked { source, id: &id, address: &to.address, peer: &to.address, rule: &rule, body: message, origin, asker };
+    let (address, floor) = (&to.address, Access::Allow);
+    let asked = Asked { source, id: &id, address, peer: address, rule: &rule, body: message, floor, origin, asker };
     let entry = open_request(hub, asked, session, hops).inspect_err(|_| failed())?;
     if let Err(error) = super::mailbox::post(hub, to, Mail::new(Some(&id), &from, message, None)) {
         failed();
@@ -676,7 +673,8 @@ fn cloud_client(m: &Message) -> Option<&str> {
     m.meta.as_ref().and_then(|meta| meta["cloud"]["client"].as_str())
 }
 
-/// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`.
+/// A bot on another computer (or any agent there) asks one of this computer's bots, at `access`, carrying the level its
+/// turn was held to (`m.level`).
 fn requested(
     hub: &Arc<Hub>,
     network: &str,
@@ -685,13 +683,20 @@ fn requested(
     access: Access,
     back: Return,
 ) -> Result<()> {
+    // The user's brake on rounds, this bot's own: a chain from elsewhere reaching it stops here.
+    if let Err(why) = super::limit::rounds(hub, target, m.hops) {
+        send_back(hub, &back, format!("Couldn't take it: {why}"), RequestStatus::Failed, m.hops);
+        return Ok(());
+    }
     let peer = peer_name(hub, network, &m.from);
     let from = hub.network.address_text(&Target { network: network.to_owned(), address: m.from.clone() });
     let mut lifetime = MessageLifetime::new(hub, &m.id, &m.body, Back::Remote(back), &target.name, m.hops);
     let cloud = (m.from.agent == super::assistant::HANDLE).then(|| cloud_client(m).unwrap_or_default().to_owned());
     let rule = computer_rule(network, &m.from, cloud);
     let other = Side::Peer { id: &from, name: &peer, rule: &rule };
-    let conversation = super::conversation::between(hub, target, other, Access::Allow)?;
+    // The level the sender's turn was held to is the conversation's floor: every turn of the side session here is
+    // held to the stricter of it and the rule as it is now.
+    let conversation = super::conversation::between(hub, target, other, m.level)?;
     let new = super::conversation::New {
         id: &m.id,
         from: other,
@@ -819,6 +824,7 @@ fn replied(
         hold: super::Hold::message(access),
         entry: Some(entry.clone()),
         elsewhere: true,
+        via: super::Via::MessageBot,
     };
     let asker = super::conversation::asker(hub, &entry);
     super::send_reply(hub, &sender, origin.as_deref(), asker.as_ref(), reply);
@@ -842,6 +848,7 @@ mod waiting_tests {
             peer: "Rev",
             rule: &rule,
             body: "look",
+            floor: Access::Allow,
             origin: None,
             asker: None,
         };

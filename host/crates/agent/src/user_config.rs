@@ -13,12 +13,36 @@ pub(crate) fn var(env: &[(String, String)], name: &str) -> Option<PathBuf> {
         .filter(|p| !p.as_os_str().is_empty())
 }
 
-/// A JSON (or JSONC) settings file; none when it's missing or unreadable, which leaves the agent's default.
-pub(crate) fn json_file(path: &Path) -> Option<Value> {
-    json_text(&std::fs::read_to_string(path).ok()?)
+/// Sets variable `name` in `env`, in place of any value it had there.
+pub(crate) fn set(env: &mut Vec<(String, String)>, name: &str, value: String) {
+    env.retain(|(k, _)| k != name);
+    env.push((name.to_owned(), value));
 }
 
-fn json_text(text: &str) -> Option<Value> {
+/// Changes OpenCode's inline config for a process started with `env` by `change`, starting from what the process
+/// would have had (from `env`, else this one's, JSONC as OpenCode reads it), or an empty object. An inline config
+/// that isn't a JSON object is left as it is: OpenCode would reject it anyway.
+pub(crate) fn merge_opencode_config(env: &mut Vec<(String, String)>, change: impl FnOnce(&mut Value)) {
+    let theirs = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
+    let theirs = theirs.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).filter(|c| !c.trim().is_empty());
+    let mut config = match theirs {
+        None => Value::Object(serde_json::Map::new()),
+        Some(c) => match parse_json(&c) {
+            Some(config @ Value::Object(_)) => config,
+            _ => return,
+        },
+    };
+    change(&mut config);
+    set(env, OPENCODE_CONFIG_CONTENT, config.to_string());
+}
+
+/// A JSON (or JSONC) settings file; none when it's missing or unreadable, which leaves the agent's default.
+pub(crate) fn json_file(path: &Path) -> Option<Value> {
+    parse_json(&std::fs::read_to_string(path).ok()?)
+}
+
+/// JSON, or JSONC.
+pub(crate) fn parse_json(text: &str) -> Option<Value> {
     serde_json::from_str(text).ok().or_else(|| serde_json::from_str(&strip_comments(text)).ok())
 }
 
@@ -27,15 +51,15 @@ pub(crate) const OPENCODE_CONFIG_CONTENT: &str = "OPENCODE_CONFIG_CONTENT";
 
 /// OpenCode's configs for a process started with `env` in `cwd`, the one that wins first: the inline
 /// `OPENCODE_CONFIG_CONTENT`, the project's `.opencode` folder, its `opencode.json(c)`, the `OPENCODE_CONFIG` file,
-/// then the user's. <https://opencode.ai/docs/config/#precedence-order>
-pub(crate) fn opencode_configs(env: &[(String, String)], cwd: &Path) -> impl Iterator<Item = Value> {
+/// then the user's (no `cwd`: none of a project's). <https://opencode.ai/docs/config/#precedence-order>
+pub(crate) fn opencode_configs(env: &[(String, String)], cwd: Option<&Path>) -> impl Iterator<Item = Value> {
     let inline = env.iter().find(|(k, _)| k == OPENCODE_CONFIG_CONTENT).map(|(_, v)| v.clone());
-    let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| json_text(&c));
+    let inline = inline.or_else(|| std::env::var(OPENCODE_CONFIG_CONTENT).ok()).and_then(|c| parse_json(&c));
     let project = [".opencode/opencode.jsonc", ".opencode/opencode.json", "opencode.jsonc", "opencode.json"];
     let user = var(env, "XDG_CONFIG_HOME").or_else(|| Some(dirs::home_dir()?.join(".config")));
-    let files: Vec<PathBuf> = project
-        .map(|f| cwd.join(f))
+    let files: Vec<PathBuf> = cwd
         .into_iter()
+        .flat_map(|cwd| project.map(|f| cwd.join(f)))
         .chain(var(env, "OPENCODE_CONFIG"))
         .chain(user.into_iter().flat_map(|d| [d.join("opencode/opencode.jsonc"), d.join("opencode/opencode.json")]))
         .collect();
@@ -93,7 +117,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("work/.opencode")).expect("dir");
         let work = dir.join("work");
         let user = ("XDG_CONFIG_HOME".to_owned(), dir.join("user").to_string_lossy().into_owned());
-        let first = |env: &[(String, String)]| opencode_configs(env, &work).next().map(|c| c["at"].clone());
+        let first = |env: &[(String, String)]| opencode_configs(env, Some(&work)).next().map(|c| c["at"].clone());
         std::fs::write(dir.join("user/opencode/opencode.json"), r#"{"at": "user"}"#).expect("write");
         assert_eq!(first(std::slice::from_ref(&user)), Some("user".into()));
         std::fs::write(work.join("opencode.json"), r#"{"at": "project"}"#).expect("write");

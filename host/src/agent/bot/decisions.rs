@@ -29,19 +29,6 @@ pub(super) enum Picked<'a> {
     User,
     /// An outside app (its choice is marked as its own, never the user's words).
     App(&'a StartedBy),
-    /// The bot's chat, on the user's word in their message `message` (`answer_thread`'s `forUser`): an option, its
-    /// number or own words, as the user's typed answer would be.
-    ForUser { message: &'a str },
-}
-
-impl<'a> Picked<'a> {
-    /// The user's message an answer for them came from.
-    fn for_user(self) -> Option<&'a str> {
-        match self {
-            Picked::ForUser { message } => Some(message),
-            Picked::User | Picked::App(_) => None,
-        }
-    }
 }
 
 /// `request_decision`'s card, open until the user answers it.
@@ -228,7 +215,12 @@ impl Actor {
     }
 
     fn continue_after_decision(&self) {
-        if self.asked.is_empty() && self.perms.is_empty() && self.turn.is_some() && !self.stop_requested {
+        if self.asked.is_empty()
+            && self.perms.is_empty()
+            && self.network_cards.is_empty()
+            && self.turn.is_some()
+            && !self.stop_requested
+        {
             self.hub.set_runtime(&self.cfg.id, |r| {
                 if r.status == BotStatus::NeedsYou {
                     r.status = BotStatus::Working;
@@ -298,7 +290,7 @@ impl Actor {
             _ => choice.clone(),
         };
         self.record_joined_input(&user.id, &input);
-        decision::mark_answered(&mut card.data, &choice, None);
+        decision::mark_answered(&mut card.data, &choice);
         let saved = self.hub.set_entry(id, &card.data);
         self.continue_after_decision();
         ensure!(saved.is_some(), "the choice was delivered but the card could not be saved; do not repeat the action");
@@ -372,15 +364,12 @@ impl Actor {
         }
     }
 
-    /// A press on the open card (or its answer for the user, `picked`): answered, and the choice goes to the asker as
-    /// the user's next message, quoting it: in the chat, a turn of its own; to a thread, a message in its thread,
-    /// recorded in its bot's chat too.
+    /// A press on the open card (by `picked`): answered, and the choice goes to the asker as the user's next message,
+    /// quoting it: in the chat, a turn of its own; to a thread, a message in its thread, recorded in its bot's chat too.
     pub(super) fn answer_open_card(&mut self, id: &str, wanted: &str, picked: Picked) -> Result<Value> {
         let card = decision::pending_card(&self.hub.store, id)?;
-        let for_user = picked.for_user();
-        let (choice, via) = decision::answer_card(&card, wanted, for_user.is_some())
-            .ok_or_else(|| anyhow!("no such option on that card"))?;
-        let via = if for_user.is_some() { Via::ForUser } else { via };
+        let (choice, via) =
+            decision::answer_card(&card, wanted, false).ok_or_else(|| anyhow!("no such option on that card"))?;
         self.take_open_card();
         let mut data = json!({"text": choice, "from": "decision", "decisionId": id, "decisionChoice": choice,
             "replyTo": self.quote_card(&card)});
@@ -394,36 +383,16 @@ impl Actor {
                 Expiry::TaskEnded.capture(&self.hub);
                 return Err(error);
             }
-            self.answered_open(card.clone(), &choice, via, for_user)?;
-            // What the user chose shows under the card in the chat; an answer for them shows on the card alone, below
-            // the message of theirs it came from.
-            if for_user.is_none() {
-                data["status"] = "sent".into();
-                self.hub.add_entry(&Lane { chat: card.bot_id.clone() }, EntryKind::User, card.turn, &data);
-            }
+            self.answered_open(card.clone(), &choice, via)?;
+            // What the user chose shows under the card in the chat.
+            data["status"] = "sent".into();
+            self.hub.add_entry(&Lane { chat: card.bot_id.clone() }, EntryKind::User, card.turn, &data);
         } else {
-            self.answered_open(card, &choice, via, for_user)?;
+            self.answered_open(card, &choice, via)?;
             crate::chat::messages::post(&self.hub, &self.cfg, data)?;
         }
         self.continue_after_decision();
         Ok(json!({"choice": choice}))
-    }
-
-    /// `answer_thread`'s `forUser`: the bot's chat answers this thread's open `request_decision` card, on the user's
-    /// word in `message`. Only that card: an approval, a sign-in or the agent's own question waits for the user's press.
-    pub(super) fn answer_for_user(&mut self, wanted: &str, message: &str) -> Result<Value> {
-        let Some(id) = self.open_card.as_ref().map(|card| card.id.clone()).filter(|_| self.cfg.cards_in_chat()) else {
-            let (category, why) = if self.asked.is_empty() && self.perms.is_empty() {
-                ("no_card", decision::NO_CARD)
-            } else {
-                (
-                    "approval",
-                    "that thread waits for an approval or its agent's own question: only the user answers it, on its card",
-                )
-            };
-            return Err(analytics::Refused::error(category, why));
-        };
-        self.answer_open_card(&id, wanted, Picked::ForUser { message })
     }
 
     /// The user's message while the open card waits closes it. When it's their answer (`message_answer`) the card is
@@ -445,7 +414,7 @@ impl Actor {
             data["replyTo"] = self.quote_card(&card);
         }
         let entry = self.hub.set_entry(&entry.id, &data)?;
-        if let Err(error) = self.answered_open(card.clone(), &choice, via, None) {
+        if let Err(error) = self.answered_open(card.clone(), &choice, via) {
             tracing::warn!(error = format!("{error:#}"), "typed choice was not saved on its card");
         }
         let mut prompt = crate::chat::prompt::of_entry(&self.hub, &self.cfg, &entry);
@@ -464,8 +433,8 @@ impl Actor {
         replies::quote_of(&card.id, &self.cfg.id, card.data["question"].as_str().unwrap_or_default())
     }
 
-    fn answered_open(&self, mut card: Entry, choice: &str, via: Via, for_user: Option<&str>) -> Result<()> {
-        decision::mark_answered(&mut card.data, choice, for_user);
+    fn answered_open(&self, mut card: Entry, choice: &str, via: Via) -> Result<()> {
+        decision::mark_answered(&mut card.data, choice);
         ensure!(self.hub.set_entry(&card.id, &card.data).is_some(), "couldn't save the card");
         via.capture(&self.hub, self.cfg.chat_kind());
         Ok(())

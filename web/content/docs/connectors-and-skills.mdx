@@ -93,7 +93,7 @@ A connector or skill you add is turned on for every bot, and new bots start with
 - **iPhone and Android:** tap the bot's name at the top of the chat, then **Settings**.
 - **Terminal UI:** press `e` on the bot. The settings form has the same switches.
 
-The bot picks up the change on its next turn, in the same conversation.
+The bot picks up the change on its next turn, in the same conversation. A connector you turn off is gone from that turn on. One you turn on reaches Claude Code bots on their next turn too. Other agents, while their conversation is still cached, are told on their next turn that it's on and get its tools after Codync next summarizes the conversation (with **Compact while idle** on, before the cache expires), so the cached conversation isn't paid for again. With **Compact while idle** off, or for an agent whose cache Codync can't time, it reaches them on their next turn as well. A connector the bot asked you to set up comes at once.
 
 On a Codex bot, a connector named like an MCP server in your own Codex config (for example `notion`, after `codex mcp add notion`) reaches the bot as `codync-notion`, so the bot gets both: Codex keeps its own entry and skips any other server with that name.
 

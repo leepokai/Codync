@@ -1,3 +1,4 @@
+import { Option, Options } from '../../components/Choices'
 import { useState, type CSSProperties, type PointerEvent } from 'react'
 import type { ModelOption } from '@shared/agent-models'
 
@@ -23,10 +24,11 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
     onPick(step.id)
   }
   return (
-    <div
+    <Options
       className="model-effort"
-      role="radiogroup"
-      aria-label={option.name}
+      value={chosen ?? ''}
+      onValueChange={onPick}
+      label={option.name}
       style={{ '--at': at / (steps.length - 1), '--inset': `${INSET}px` } as CSSProperties}
       onPointerDown={(e) => {
         if (e.button !== 0) return
@@ -42,10 +44,10 @@ export function EffortTrack({ option, chosen, onPick }: { option: ModelOption; c
       <span className="model-effort-knob" />
       {steps.map((v) => (
         // The pointer picks on the track; a click here is the keyboard's (Space or Enter).
-        <button key={v.id} role="radio" aria-checked={v.id === chosen} title={v.name} className="model-effort-step" onClick={(e) => (e.detail === 0 ? onPick(v.id) : undefined)}>
+        <Option key={v.id} value={v.id} title={v.name} className="model-effort-step">
           <span className="model-effort-dot" />
-        </button>
+        </Option>
       ))}
-    </div>
+    </Options>
   )
 }

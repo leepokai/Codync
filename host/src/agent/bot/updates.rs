@@ -1,14 +1,20 @@
 //! Agent → client: `session/update`s, permission requests and streamed text mapped onto entries.
 
 use super::fast_mode::Listing;
-use super::tool_entry::{HubNames, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content};
+use super::own_tool::Spelling;
+use super::tool_entry::{
+    HubNames, Titles, activity, mark_bookkeeping, merge_label, merge_subagent, merge_tool_content,
+};
 use super::{Actor, Adapter, Reacted, Seg, SegKind};
 use crate::agent::elicitation::Declined;
+use crate::analytics::{Citations, CitedVia};
 use crate::hub::BotStatus;
 use crate::remote::push::{self, AlertKind, AlertSource};
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
 use codync_agent::acp::{ELICITATION, Incoming, Permission, Request};
-use codync_agent::events::{Event, Update};
+use codync_agent::events::{Event, ToolCall, Update};
+use codync_agent::native::codex::citations;
+use codync_agent::pi::ToolsMissing;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -91,8 +97,35 @@ impl Actor {
         }
     }
 
+    /// Pi runs without Codync's tools: said in the chat once per reason, not at every start of its process.
+    fn tell_tools_missing(&mut self, why: ToolsMissing) {
+        if self.tools_missing.replace(why) == Some(why) {
+            return;
+        }
+        crate::analytics::agent_tools_missing(&self.hub, &self.cfg.backend, why);
+        let (cause, fix) = match why {
+            ToolsMissing::Off => (
+                "its built-in MCP support is turned off, or another Pi extension replaced it",
+                "turn on mcp under Built-in in pi config, or remove the extension that adds its own /mcp, \
+                 then start a new session",
+            ),
+            ToolsMissing::Unsupported => {
+                ("this version of Pi can't be given MCP servers", "update Pi, then start a new session")
+            }
+            ToolsMissing::Unconnected => ("it couldn't connect to Codync's MCP servers", "start a new session"),
+        };
+        let text = format!(
+            "Pi is running without Codync's tools (memory, routines, files, connectors): {cause}. To fix it, {fix}."
+        );
+        self.notice(&text, super::NoticeStyle::Info);
+    }
+
     pub(super) fn on_update(&mut self, event: Event) {
         self.heard = Instant::now();
+        // A reply means Codex has saved the prompt. Don't wait for a long-running tool or the end of the turn.
+        if matches!(event, Event::Text { .. } | Event::Thought { .. } | Event::ToolStarted(_)) {
+            self.file_codex_session();
+        }
         let turn = self.turn.unwrap_or(0);
         match event {
             Event::Text { text, notice } => {
@@ -100,6 +133,12 @@ impl Actor {
                     codync_agent::pi::turn_error_text(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
                 {
                     self.agent_error = Some(error.to_owned());
+                    return;
+                }
+                if let Some(why) =
+                    codync_agent::pi::tools_missing(crate::agent::APP, &self.cfg.backend, notice.as_deref(), &text)
+                {
+                    self.tell_tools_missing(why);
                     return;
                 }
                 if let Some(limit) =
@@ -124,6 +163,7 @@ impl Actor {
                 self.append(SegKind::Thought, &text);
                 self.set_activity("Thinking…");
             }
+            Event::ToolStarted(call) if self.tool_running(&call.id) => self.change_tool(*call),
             Event::ToolStarted(call) => {
                 let call = *call;
                 self.flush_pending_limit_notice();
@@ -146,36 +186,19 @@ impl Actor {
                 mark_bookkeeping(&self.cfg, &mut data);
                 crate::chat::memory::turns::touched(&self.hub, &self.cfg, &data);
                 let working = activity(&data).to_owned();
-                if let Some(e) = self.add_said(EntryKind::Tool, turn, data) {
-                    self.tools.insert(tool_id, e.id);
+                if let Some(e) = self.add_said(EntryKind::Tool, turn, data)
+                    && self.tools.insert(tool_id, e.id).is_some()
+                {
+                    let properties = json!({"agent": self.cfg.backend});
+                    crate::analytics::capture(
+                        &self.hub,
+                        crate::analytics::Event::ToolCardRepeated,
+                        properties.as_object().cloned().unwrap_or_default(),
+                    );
                 }
                 self.set_activity(&working);
             }
-            Event::ToolUpdated(call) => {
-                let call = *call;
-                self.flush_pending_limit_notice();
-                self.last_chunk_unrecognized_limit = false;
-                let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
-                let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
-                for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
-                    if let Some(v) = value {
-                        e.data[key] = v.into();
-                    }
-                }
-                if let Some(locations) = call.locations {
-                    e.data["locations"] = locations;
-                }
-                merge_tool_content(&mut e.data, call.content.as_deref());
-                merge_subagent(&mut e.data, call.parent, call.subagent);
-                self.label_tool(&mut e.data, call.input.as_ref(), true);
-                mark_bookkeeping(&self.cfg, &mut e.data);
-                crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
-                let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
-                self.hub.set_entry(&entry_id, &e.data);
-                if let Some(working) = working {
-                    self.set_activity(&working);
-                }
-            }
+            Event::ToolUpdated(call) => self.change_tool(*call),
             Event::Compaction(compaction) => {
                 if let Some(conn) = self.conn.as_mut() {
                     conn.reports_compaction = true;
@@ -189,6 +212,7 @@ impl Actor {
                 if let Some(info) = &usage.claude_rate_limit {
                     let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
                     crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
+                    self.note_overage(info);
                 }
                 if let Some(used) = usage.used {
                     self.track_usage(used, usage.size.unwrap_or(0));
@@ -208,6 +232,42 @@ impl Actor {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Whether the turn has a call `id` on screen that hasn't ended: a `tool_call` of that id is the same call sent
+    /// again (`WorkBuddy` sends one as its arguments start to stream and one once they are whole), not another.
+    fn tool_running(&self, id: &str) -> bool {
+        let entry = self.tools.get(id).and_then(|entry| self.hub.store.entry(entry));
+        entry.is_some_and(|e| matches!(e.data["status"].as_str(), Some("pending" | "in_progress")))
+    }
+
+    /// Writes what an update changed about a tool call on the call's entry.
+    fn change_tool(&mut self, call: ToolCall) {
+        self.flush_pending_limit_notice();
+        self.last_chunk_unrecognized_limit = false;
+        if let Some(conn) = self.conn.as_mut() {
+            conn.sources.extend(call.sources);
+        }
+        let Some(entry_id) = self.tools.get(&call.id).cloned() else { return };
+        let Some(mut e) = self.hub.store.entry(&entry_id) else { return };
+        for (value, key) in [(call.title, "title"), (call.kind, "toolKind"), (call.status, "status")] {
+            if let Some(v) = value {
+                e.data[key] = v.into();
+            }
+        }
+        if let Some(locations) = call.locations {
+            e.data["locations"] = locations;
+        }
+        merge_tool_content(&mut e.data, call.content.as_deref());
+        merge_subagent(&mut e.data, call.parent, call.subagent);
+        self.label_tool(&mut e.data, call.input.as_ref(), true);
+        mark_bookkeeping(&self.cfg, &mut e.data);
+        crate::chat::memory::turns::touched(&self.hub, &self.cfg, &e.data);
+        let working = (e.data["status"] == "in_progress").then(|| activity(&e.data).to_owned());
+        self.hub.set_entry(&entry_id, &e.data);
+        if let Some(working) = working {
+            self.set_activity(&working);
         }
     }
 
@@ -328,8 +388,13 @@ impl Actor {
     }
 
     /// Back to work once no card of this turn waits.
-    fn continue_when_answered(&self) {
-        if self.perms.is_empty() && self.asked.is_empty() && self.action_cards.is_empty() && self.turn.is_some() {
+    pub(super) fn continue_when_answered(&self) {
+        if self.perms.is_empty()
+            && self.asked.is_empty()
+            && self.action_cards.is_empty()
+            && self.network_cards.is_empty()
+            && self.turn.is_some()
+        {
             self.hub.set_runtime(&self.cfg.id, |r| {
                 r.status = BotStatus::Working;
                 r.activity = "Continuing…".into();
@@ -362,8 +427,8 @@ impl Actor {
     /// own name.
     fn label_tool(&self, data: &mut Value, input: Option<&Value>, report: bool) {
         let names = HubNames { hub: &self.hub, bot: self.cfg.owner() };
-        let codex = self.adapter() == Adapter::Codex;
-        let fallback = merge_label(data, input, codex, self.renamed(), &names);
+        let titles = Titles { dotted: self.adapter() == Adapter::Codex, spelling: Spelling::of(&self.cfg.backend) };
+        let fallback = merge_label(data, input, titles, self.renamed(), &names);
         let Some((why, server, tool)) = fallback.filter(|_| report) else { return };
         let properties = json!({"reason": why.as_str(), "server": server, "tool": tool});
         crate::analytics::capture(
@@ -374,7 +439,7 @@ impl Actor {
     }
 
     /// Posts an approval card where the user is and tells them it needs them. Its id.
-    fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
+    pub(super) fn show_card(&mut self, title: &str, data: Value) -> Option<String> {
         self.close_seg();
         let card = self.add_for_user(EntryKind::Permission, data);
         let chat = card.as_ref().map_or_else(|| self.cfg.clone(), |card| self.chat_of(card));
@@ -400,6 +465,9 @@ impl Actor {
 
     /// The agent's permission request on card `entry_id` gets the user's press (none: cancelled).
     pub(super) async fn answer_permission(&mut self, entry_id: &str, option_id: Option<String>) {
+        if self.answer_network(entry_id, option_id.as_deref()).await {
+            return;
+        }
         let Some(request) = self.perms.remove(entry_id) else {
             // Its request, sent again after a host restart, takes it as it comes back (`kept_cards`).
             self.hold_kept_permission(entry_id, option_id);
@@ -425,6 +493,7 @@ impl Actor {
     /// group's (where the room reads it as the bot's message); a routine reads the turn's reply.
     /// `quote`: the message it answers.
     pub(super) fn send_to_user(&mut self, text: String, quote: Option<Value>) -> anyhow::Result<()> {
+        let text = self.cited(text);
         let data = crate::chat::replies::with_quote(json!({"text": text, "final": true}), quote);
         let Some(turn) = self.turn else { return self.send_between_turns(&text, data) };
         // A background result can't be told from this turn's own send (no session in the call): it may try again later.
@@ -433,9 +502,34 @@ impl Actor {
         }
         self.close_seg();
         let saved = self.add(EntryKind::Agent, turn, data);
-        self.record_sent(saved, text)?;
+        if self.cfg.in_box() && !crate::chat::work::direct(&self.hub, &self.cfg) {
+            // A local bubble cannot replace a separate report owed to the coordinator.
+            saved.ok_or_else(|| anyhow::anyhow!("couldn't save the message"))?;
+            self.last_text = None;
+        } else {
+            self.record_sent(saved, text)?;
+        }
         self.set_activity("Working…");
         Ok(())
+    }
+
+    /// `text` the agent sent through a tool of Codync's, with the web citations in it as links: it comes straight from
+    /// the model, past the adapter that does this for what the agent writes.
+    pub(super) fn cited(&self, text: String) -> String {
+        if !citations::raw(&text) {
+            return text;
+        }
+        let unknown = citations::Sources::default();
+        let cited = self.conn.as_ref().map_or(&unknown, |conn| &conn.sources).cite(&text);
+        let outcome = if citations::raw(&cited.text) {
+            Citations::Raw
+        } else if cited.dropped > 0 {
+            Citations::Dropped
+        } else {
+            Citations::Linked
+        };
+        crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Sent, outcome);
+        cited.text
     }
 
     /// Saves a message the agent sent the user this turn (`send_message`, a voice note) and counts it as the turn's
@@ -464,12 +558,12 @@ impl Actor {
             anyhow::bail!("no turn is running");
         }
         let target = match (&self.active_group, self.turn_entries.last()) {
-            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.cfg.owner(), to, g.shown)?,
+            (Some(g), _) => crate::chat::reactions::in_room(&self.hub, &g.lane, self.side(), to, g.shown)?,
             (None, Some(id)) => id.clone(),
             (None, None) => anyhow::bail!("react works only on a message you're answering in a chat or a group chat"),
         };
         let in_chat = self.active_group.is_none();
-        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.cfg.owner(), &target)? {
+        if crate::chat::reactions::reacted_lately(&self.hub, &self.lane, self.side(), &target)? {
             if in_chat {
                 self.reacted = Reacted::Refused;
                 self.last_text = None;
@@ -554,25 +648,14 @@ impl Actor {
     }
 
     pub(super) fn close_seg(&mut self) {
-        self.end_seg(true);
-    }
-
-    /// Closes the open segment. `mid_turn`: more of the turn may follow, so a message that answers the bot's question
-    /// isn't the turn's report; at the turn's end (`close_attempt`) it stands as that too, the turn's last text.
-    pub(super) fn end_seg(&mut self, mid_turn: bool) {
         self.flush(true);
-        let text = match std::mem::replace(&mut self.seg, Seg::None) {
-            Seg::Open { kind: SegKind::Text, entry_id, buf, .. } if !buf.trim().is_empty() => Some((entry_id, buf)),
-            _ => None,
-        };
-        // A thread's message that answers its bot's question (`tell_thread`'s `reply`) goes to the bot, not into its report.
-        if let Some((entry_id, text)) = text
-            && crate::chat::work::reply::answered(&self.hub, &self.cfg, &text)
-            && mid_turn
-            && self.last_text.as_deref() == Some(entry_id.as_str())
+        if let Seg::Open { kind: SegKind::Text, buf, .. } = &self.seg
+            && citations::raw(buf)
         {
-            self.last_text = None;
+            tracing::warn!(bot = %self.id(), agent = %self.cfg.backend, "a reply holds the agent's own citation markers");
+            crate::analytics::message_citations(&self.hub, &self.cfg.backend, CitedVia::Written, Citations::Raw);
         }
+        self.seg = Seg::None;
     }
 }
 
@@ -630,5 +713,33 @@ mod tests {
             card["options"].as_array().unwrap().iter().map(|o| o["kind"].as_str().unwrap()).collect();
         assert_eq!(kinds, ["allow_once", "reject_once"]);
         assert_eq!(card["ceiling"], "ask");
+    }
+
+    /// What an agent sends through `send_message` comes as its model wrote it: a citation links the page a search of
+    /// the session found, or goes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_sent_messages_citations_are_links_to_the_pages_its_searches_found() {
+        use crate::agent::bot::test_support::{turbo_cfg, turbo_test_actor};
+        use crate::chat::calls::context::tests::hub;
+        use codync_agent::events::Event;
+        use codync_network::Access;
+
+        crate::agent::init_runtime();
+        let dir = std::env::temp_dir().join(format!("codync-cited-{}", uuid::Uuid::new_v4()));
+        let cfg = turbo_cfg("cited", &dir, None, false);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(false)).await;
+        let actor = &mut fixture.actor;
+        actor.turn = Some(1);
+        let marked = "One.\u{e200}cite\u{e202}turn0search0\u{e201} Two.";
+        let search = json!({"sessionUpdate": "tool_call_update", "toolCallId": "s", "status": "completed",
+            "_meta": {"codync": {"sources": {"turn0search0": "https://example.com/a"}}}});
+
+        actor.send_to_user(marked.into(), None).expect("sent");
+        actor.on_update(Event::parse(&search));
+        actor.send_to_user(marked.into(), None).expect("sent");
+        let shown = ["One. Two.", "One. ([example.com](https://example.com/a)) Two."];
+        assert_eq!(actor.sent, shown);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

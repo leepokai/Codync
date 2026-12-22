@@ -18,7 +18,7 @@ pub fn call(hub: &Arc<Hub>, bot: &str, caller: &str, name: &str, args: &Value) -
             let id = required(args, "id")?;
             if !hub.routines.owns(bot, id) {
                 bail!(
-                    "routine not found among yours: for another bot's routine, ask that bot with message_bot to run \
+                    "routine not found among yours: for another bot's routine, ask that bot with send_message to bot:<id> to run \
                      it with its own run_routine"
                 );
             }
@@ -44,7 +44,7 @@ list_routines first to avoid duplicates, and keep unrelated triggers, enabled st
 that the tools, connector sign-ins and files a routine needs are there, and say what setup is missing rather than \
 promising it will work. Report what save_routine returned (id, triggers, timezone, nextRunAt, enabled or paused), \
 never success when a tool failed. Keep secrets out of routine instructions and summaries. You run only your own \
-routines: for another bot's, ask that bot with message_bot. Coming back once later is follow_up, not a routine.";
+routines: for another bot's, ask that bot with send_message to bot:<id>. Coming back once later is follow_up, not a routine.";
 
 /// The part of a bot's own instructions about coming back later, the one place its rules are written beside the
 /// `follow_up` tool's description; a session whose instructions predate it hears it once (`context::Missing`). An

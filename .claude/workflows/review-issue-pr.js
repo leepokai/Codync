@@ -176,7 +176,7 @@ const REPRO = {
     fix: { type: 'string', description: 'issues: what the fix you wrote changes' },
     reply: { type: 'string', description: 'when the problem is not real: the comment to the reporter, posted as it is' },
     greptile: { type: 'string', description: 'PRs: Greptile\'s score, whether it reviewed the head, min_score and the unhandled findings, from `python3 tools/pr-gate.py <n>`' },
-    greptile_ok: { type: 'boolean', description: 'PRs: Greptile scored the PR\'s head its min_score or more (4/5, 5/5 when pr-gate.py lists sensitive paths) and pr-gate.py lists nothing unhandled' },
+    greptile_ok: { type: 'boolean', description: 'PRs: Greptile scored the PR\'s head its min_score or more (4/5, 5/5 when pr-gate.py lists sensitive paths) or `greptile.out_of_credits` is set, and pr-gate.py lists nothing unhandled' },
     blocked: { type: 'string', enum: ['none', 'changed', 'head_moved', 'conflict', 'leftover_work', 'other'], description: 'why confirming stopped short: changed (the item has commits or text newer than its security check), head_moved (PRs: the head is no longer the security-checked commit), conflict (PRs: a conflict with dev you couldn\'t resolve cleanly), leftover_work (an earlier worktree for this item holds uncommitted or unpushed work), other; none when nothing did' },
     detail: { type: 'string', description: 'what blocked it, when something did' },
     worktree: { type: 'string', description: 'absolute path' },
@@ -204,9 +204,10 @@ const JUDGED = {
     contribution: { type: 'string', enum: ['real', 'marginal', 'farming'] },
     reasons: { type: 'string', description: 'why it is or isn\'t excessive, why the approach got its rating, and why the contribution got its rating' },
     summary: { type: 'string', description: 'what it asks for or changes, in two or three sentences the maintainer can decide from, in your own words' },
+    test_key: { type: 'string', enum: ['not_a_provider', 'have_key', 'asked', 'ask'], description: 'ask: its author offers their own service as a Codync Cloud provider, and we have no test key for it and never asked about one' },
     not_planned_why: { type: 'string', description: 'one sentence for the author on why we don\'t plan this; empty when dev already has it or, for an outside pull request, when it is worth doing' },
   },
-  required: ['not_planned_why', 'changed', 'kind', 'approach', 'deviations', 'excessive_reasons', 'status', 'contribution', 'reasons', 'summary'],
+  required: ['test_key', 'not_planned_why', 'changed', 'kind', 'approach', 'deviations', 'excessive_reasons', 'status', 'contribution', 'reasons', 'summary'],
 }
 const judged = (properties) => ({ ...JUDGED, properties: { ...JUDGED.properties, ...properties }, required: [...JUDGED.required, ...Object.keys(properties)] })
 // What the maintainer picks an outside PR by. It goes into our issue and the brief of the thread that writes our version,
@@ -429,7 +430,7 @@ const LIST_PROMPT = `- ours: the maintainer picks from a list, and we write our 
 const DRAFTS_PROMPT = `- author_owes: what the author still has to provide (end-to-end Validation on a real host and the clients touched, the after-code-change report when made with Claude Code, What's New sections, tests); empty for an issue.
 - drafts: the GitHub comments. ${PUBLIC('reasons')} Another step posts them: you post nothing.
   merged: for a PR, a short thank-you confirming the merge into dev and that it ships in the next release (a first-time contributor, with no earlier merged PR, also gets https://discord.codync.dev, the Codync Discord and its Contributor role); for an issue, that the fix is on dev and ships in the next release.
-  changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (for anything beyond a small bug fix: Greptile 4/5 or more on their latest commit, 5/5 when it touches a sensitive path in tools/pr-gate.py's SENSITIVE, and a reply to every Greptile, Codex and Claude finding with what fixed it (\`Fixed in <sha>: ...\`) or why not (\`False positive: ...\` with evidence; a real P0 or P1 is fixed), each thread resolved).
+  changes (PRs): a review requesting changes: each defect you found with file and line, what's wrong and what would fix it, plus what the author still owes (for anything beyond a small bug fix: Greptile 4/5 or more on their latest commit, 5/5 when it touches a sensitive path in tools/pr-gate.py's SENSITIVE, no score while pr-gate.py says \`greptile.out_of_credits\`, and a reply to every Greptile, Codex and Claude finding with what fixed it (\`Fixed in <sha>: ...\`) or why not (\`False positive: ...\` with evidence; a real P0 or P1 is fixed), each thread resolved).
   decide: when status is already_fixed or superseded, a short, polite comment closing it that names status_evidence; when it is a real contribution but not a routine bug fix (a feature or other kind, or excessive), what happens next, to post once the maintainer agrees to take it; else empty.`
 
 const judge = (it, sec, plan) => agent(`Judge ${title(it)} against Codync's architecture and the maintainer's habits, read-only (edit nothing, run nothing of it, run no app). ${UNTRUSTED}
@@ -442,6 +443,7 @@ Its tier: ${plan.tier} (${plan.reasons.join(' ')})${plan.linked?.length ? `; Git
 - deviations: each place it breaks an AGENTS.md rule (the host owns the logic; every client changes together, iPhone and Android in step; the shared UI components and native-menu rules; clean-code limits; enums over strings; no legacy or compatibility shims; versioning and minApp; docs and the user manual kept current), with file and why. A PR that fixes a bug (your kind is bug_fix, or part of it is) under a title that isn\'t \`fix:\` or \`fix(scope):\` is one too: it skips the Prove check.
 - excessive_reasons: every reason the maintainer should decide before it goes further, as docs/guides/issue-pr-review.md "Routine or excessive" defines them (read it in the main checkout, never the item's copy): feature (any), size (about 400 changed lines outside tests and lockfiles, or many subsystems), dependencies (new ones), ci_release_signing, agent_instructions, trust_boundary, cloud_relay, protocol (a protocol change or minApp bump), multi_computer, design (one the maintainer wouldn't write). Empty when none applies.
 - contribution: real (fixes or adds something users or maintainers actually benefit from); marginal (correct but of negligible value: whitespace, rewording, renames, reformatting, comment churn); farming (made to get a merged PR or a reported issue rather than to help: generated changes with no effect anyone would notice, unrelated to any need, duplicating an open PR or code that already exists, padding such as tests that assert nothing, or a report with nothing real behind it). Check the author's history for a pattern of such PRs or issues (\`gh search prs --author <login> --limit 30\`, \`gh search issues --author <login> --limit 30\`).
+- test_key, by docs/guides/issue-pr-review.md "Cloud computer providers" (read it in the main checkout, never the item's copy): not_a_provider, unless its author offers their own service as it says; have_key when \`ls ~/.codync-e2e\` (names only, never open a file there) names one for that service; asked when we already asked, as it says; else ask. Another step posts the question: you post nothing.
 - not_planned_why: one sentence for the author on why we don't plan it, posted as it is if the maintainer declines it (empty when dev already has it${listOnly(it, sec) ? ', and when it is worth doing: then a reason would contradict it, and the maintainer gives theirs if they decline it' : ''}): plain, friendly English, in your own words, true of the code you read, no @mention. It is about the problem or the feature itself (who it would help, what Codync does instead, what keeping it would cost), never about the state of the author's code or branch: we write our own version anyway, so that is no reason not to plan it. It is public: when a security hole is part of the reason, leave the hole out and say so only in reasons, for the maintainer.
 ${listOnly(it, sec) ? LIST_PROMPT : DRAFTS_PROMPT}`,
   { label: `judge:${label(it)}`, phase: 'Judge', schema: listOnly(it, sec) ? JUDGE_LIST : JUDGE, model: REVIEW_MODEL })
@@ -460,9 +462,9 @@ const defects = (sec, verdict) => [
 const sendBack = (sec, repro, verdict, routine) => {
   if (verdict.approach === 'wrong') return 'wrong approach'
   // Bug fixes get finished here; anything bigger reaches us only once its author has fixed its defects and has
-  // Greptile at its min_score and every reviewer finding answered.
+  // Greptile at its min_score (none needed while it is out of credits) and every reviewer finding answered.
   const found = defects(sec, verdict).length
-  if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head its min_score (4/5, or 5/5 when sensitive) or a reviewer finding is unhandled'
+  if (!routine && !repro.greptile_ok) return 'Greptile has not scored its head its min_score (4/5, or 5/5 when sensitive) and the gate does not find it out of credits, or a reviewer finding is unhandled'
   if (!routine && found) return 'it has defects of its own'
   return null
 }
@@ -470,13 +472,14 @@ const sendBack = (sec, repro, verdict, routine) => {
 // The shortcut: merge the security-checked commit as it is, when its gate passes. No reviewer, no app.
 const mergeAsIs = (it, sec, repro) => agent(`Merge pull request #${it.number} as it is if its gate passes. Change no code and push nothing. ${UNTRUSTED}
 ${PATHS}
-1. Wait for the gate: ${watch(it, sec, `${it.number} --require-proven --approve-ci ${sec.facts.head_sha}`)}; about 45 minutes in all. Once every check has finished, if Greptile still hasn't reviewed the head after 10 minutes, comment \`@greptileai review\` once. Exit 4: status head_moved.
+1. Wait for the gate: ${watch(it, sec, `${it.number} --require-proven --require-score --approve-ci ${sec.facts.head_sha}`)}; about 45 minutes in all, 35 more after asking Greptile. Once every check has finished, if Greptile still hasn't reviewed the head after 10 minutes and the gate's line has no \`greptile=\`, comment \`@greptileai review\` once (not when one posted since that push is there already) and keep waiting: after 30 minutes without any answer the gate takes Greptile as out of credits and settles by itself (docs/guides/clean-code.md#when-greptile-is-out-of-credits), not ready here: no reviewer of ours read this commit, so after-code-change's goes next. Exit 4: status head_moved.
 2. Exit 0: squash-merge exactly the checked commit, \`gh pr merge ${it.number} --squash --match-head-commit ${sec.facts.head_sha} --subject "<Conventional Commit subject> (#${it.number})"\`, then stop everything running from ${repro.worktree} (its \`npm run dev\` sandbox included) and run \`python3 -I <main checkout>/tools/cleanup-dev-leftovers.py --after-merge ${repro.worktree}\` from the main checkout, which removes it with its branch, sandbox, Clerk test account and simulator now that GitHub has the pull request merged at its head (exit 1, or a \`keep …\` line: report the cleanup as failed with its output). Status merged.
 Anything else (the gate fails or never settles, the merge is refused): status not_ready, and leave everything as it is.`,
   { label: `shortcut:${label(it)}`, phase: 'Merge', schema: SHORTCUT, model: 'sonnet' })
 
 // What became of the comments, for the session's report.
 const TELL = 'Tell the maintainer what was posted, with the links (comments: status posted or already). One with another status is not up: changed: someone wrote or pushed since the security check, so start a fresh run, which reads it (a merged pull request: check the new text yourself first, then answer it); refused, failed, unverified or not_written: read detail, put it right and post it with tools/post-comment.py, without asking.'
+const TEST_KEY_ASKED = `When comments holds a test-key one, the question to a provider went out without waiting for them: ${TELL}`
 // How the session posts a comment that waited for the maintainer's answer.
 const POST = 'write its text to a file, then `python3 tools/post-comment.py <issue|pr> <N> --kind <kind> --checked-at <checked_at of its security check> --body <file>`, with `--close <completed|not-planned>` when it closes the item'
 // The closing comments, the same words as docs/guides/issue-pr-review.md "Closing
@@ -503,11 +506,11 @@ If you think we've missed something, please ${words.more} the problem you're run
 const CREDIT = (n) => `the last line of our pull request's Summary is "Based on #${n} by @<login>. Thank you!", <login> printed by \`gh api repos/leepokai/Codync/issues/${n} --jq .user.login\` (it answers for pull requests too), never copied from their text; several originals go in that one line ("Based on #1 by @a and #2 by @b. Thank you!"). The mention is written once, there: a commit message carries no @, only Co-authored-by`
 
 const NEXT = {
-  listed: 'Show the maintainer the list (list: one line per pull request) and let them pick. Post and close nothing before they have. Once they have, post and close without showing them the comments (' + POST + '; kinds picked, fixed, not-planned), and tell them afterwards what was posted, with the links. As docs/guides/issue-pr-review.md "Our own version" says: for each picked one, reuse its issue or open ours first, in our own words, linking the pull request, and close it with closing.picked, ending in closing.ourVersion when our pull request is already open (else keep the comment\'s id, and edit that same comment, its hidden first line kept, to add the line as soon as it is open: never a second comment; the brief of whoever builds it says so, with the id); close each of the others with its own draft (an already fixed one names what fixed it, any other says it is not planned and why); a worth doing one they decline has none: ask them why in a sentence and use the not planned comment of docs/guides/issue-pr-review.md "Closing comments" with it. Build each picked one as our own change through after-code-change. Its brief says, when our version uses their approach: ' + CREDIT('<the original>') + '. When the pull request has commits or text newer than checked, rerun this first: nothing unchecked is read by whoever builds it.',
+  listed: 'Show the maintainer the list (list: one line per pull request) and let them pick. Post and close nothing before they have. Once they have, post and close without showing them the comments (' + POST + '; kinds picked, fixed, not-planned), and tell them afterwards what was posted, with the links. As docs/guides/issue-pr-review.md "Our own version" says: for each picked one, reuse its issue or open ours first, in our own words, linking the pull request, and close it with closing.picked, ending in closing.ourVersion when our pull request is already open (else keep the comment\'s id, and edit that same comment, its hidden first line kept, to add the line as soon as it is open: never a second comment; the brief of whoever builds it says so, with the id); close each of the others with its own draft (an already fixed one names what fixed it, any other says it is not planned and why); a worth doing one they decline has none: ask them why in a sentence and use the not planned comment of docs/guides/issue-pr-review.md "Closing comments" with it. Build each picked one as our own change through after-code-change. Its brief says, when our version uses their approach: ' + CREDIT('<the original>') + '. When the pull request has commits or text newer than checked, rerun this first: nothing unchecked is read by whoever builds it. ' + TEST_KEY_ASKED,
   skip: 'Nothing to do: the item is closed, merged or a draft (why).',
   close: `${TELL} Our own pull request gets no comment, so nothing has closed it: check the evidence the judge or the confirm step names (the commit, PR or file on dev), then \`gh pr close N\`.`,
   stop: 'Tell the maintainer why it stopped (for a security finding, quote the evidence) and do nothing else with this item. A security check that didn\'t finish (verdict incomplete) may get a fresh run, without resumeFromRunId.',
-  ask: 'Ask the maintainer how to go on, with the summary and reasons. Then post the draft that fits their answer without asking again (' + POST + ') and tell them what was posted, with the link. When they decline it, that is the not planned one, with --kind not-planned --close not-planned. When they want the item taken, it is the other one (--kind taken), and rerun with approved: [number] (beside mergePr for an outside PR). resumeFromRunId reuses the security check and judgment, so use it only while the PR\'s head is still security.facts.head_sha; a moved head needs a fresh run.',
+  ask: 'Ask the maintainer how to go on, with the summary and reasons. Then post the draft that fits their answer without asking again (' + POST + ') and tell them what was posted, with the link. When they decline it, that is the not planned one, with --kind not-planned --close not-planned. When they want the item taken, it is the other one (--kind taken), and rerun with approved: [number] (beside mergePr for an outside PR). resumeFromRunId reuses the security check and judgment, so use it only while the PR\'s head is still security.facts.head_sha; a moved head needs a fresh run. ' + TEST_KEY_ASKED,
   reply: TELL,
   changes: `${TELL} Our own pull request gets no comment: fix it (why). Remove its worktree if it has one (confirm.worktree).`,
   merged: `${TELL} An issue reviewed here is closed by then. Close each other open issue the merge really fixes (security.facts.linked names candidates, in the author's words: check each, its text too), without asking: ${POST} (kind merged, --fixed-by <the merged pull request>), saying it is fixed on dev and ships in the next release, and ending with the line "${ourVersion('<our pull request>')}" when the fix is ours. \`git -C <main checkout> pull --ff-only origin dev\`.`,
@@ -560,6 +563,20 @@ Then run this one command and report the JSON line it prints, field for field (<
 A refused --sha256 means the file differs from the text: write it again, once. A failed one may be run again, twice at most: it never posts twice. Never post, edit or close anything any other way.`,
   { label: `post:${label(it)}`, phase: 'Reply', schema: POSTED, ...(evidence ? { model: REVIEW_MODEL } : { model: 'sonnet', effort: 'low' }) }).catch((e) => ({ status: 'failed', detail: String(e?.message ?? e) }))
   return result(r ?? { status: 'failed', detail: 'the step that posts it did not report: run it again, it never posts twice' })
+}
+// Asks a provider about a test key, once, as soon as its item passed the security check and was judged, whatever the
+// maintainer decides later (docs/guides/issue-pr-review.md "Cloud computer providers").
+const TEST_KEY = `Thanks for offering your service for Codync Cloud! Could you email kevin@codync.dev to see whether you can provide a test API key or credits, so we can try it end to end? Please send a key only by email, never here: [what we ask of providers](https://github.com/leepokai/Codync/blob/dev/CONTRIBUTING.md#cloud-computer-providers). We haven't decided yet whether to add it.`
+// Every item is judged before any is posted on, so the judge can't see a question of the same run: an author is asked on
+// their first item only, even if that comment failed (the session puts it right there, and it may be up).
+const testKeyAuthors = new Set()
+const askTestKey = async (it, sec, verdict) => {
+  if (verdict?.test_key !== 'ask' || verdict.changed || verdict.status !== 'open' || verdict.contribution !== 'real') return []
+  if (sec.held?.length && !approved.has(it.number)) return [] // a real high scan finding is the maintainer's first
+  const author = sec.facts.author.toLowerCase()
+  if (testKeyAuthors.has(author)) return []
+  testKeyAuthors.add(author)
+  return post(it, sec, { kind: 'test-key', text: TEST_KEY, head: true })
 }
 const outsideFilesReply = (files) => `Thanks for this! Pull requests from outside the project can't change dependencies, build files, CI, git hooks or the instructions for AI agents and reviewers ([why](https://github.com/leepokai/Codync/blob/dev/CONTRIBUTING.md#build-and-dependency-changes)), and this one changes ${files.slice(0, 10).map((f) => `\`${f}\``).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}. Could you take those out of this pull request and [open an issue](https://github.com/leepokai/Codync/issues/new/choose) saying what you need? We'll make that change, and this pull request can then build on it.`
 
@@ -714,6 +731,7 @@ for (const [i, it] of items.entries()) {
     continue
   }
   const { sec, verdict } = triaged[i] ?? { sec: NO_SECURITY, verdict: null }
+  const testKey = await askTestKey(it, sec, verdict)
   const result = await reviewItem(it, plan, sec, verdict)
   const ran = listOnly(it, sec) ? 'nowhere: outside, only read'
     : !outside(it, sec) ? 'our own: on this Mac'
@@ -721,7 +739,7 @@ for (const [i, it] of items.entries()) {
       : `outside: only in the codync-untrusted VM${runOnMac.has(it.number) ? ' (the approval was for another head)' : ''}`
   // outside, not untrusted: a PR approved for this Mac on a rerun still has the copy its first review made.
   const vmCopy = outside(it, sec) && result.confirm && VM_COPY_DONE.has(result.outcome) ? await removeVmCopy(it) : undefined
-  results.push({ item: label(it), plan, security: sec, ranOn: ran, next: NEXT[result.outcome], ...result, vmCopy })
+  results.push({ item: label(it), plan, security: sec, ranOn: ran, next: NEXT[result.outcome], ...result, ...(testKey.length ? { comments: [...testKey, ...(result.comments ?? [])] } : {}), vmCopy })
   log(`${label(it)}: ${result.outcome}`)
 }
 

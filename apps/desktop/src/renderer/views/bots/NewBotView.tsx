@@ -1,3 +1,4 @@
+import { TextInput, ToggleAction } from '../../components/Primitives'
 import { useState, type ReactNode } from 'react'
 import { isGroup, type Bot } from '@shared/models'
 import { BotAvatar, CharacterAvatar, GroupAvatar } from '../../components/Avatar'
@@ -78,12 +79,12 @@ export function NewGroupView({ computer }: { computer: ComputerChoice | null }) 
           {bots.map((bot) => {
             const on = members.includes(bot.id)
             return (
-              <button key={bot.id} className="press create-member" aria-pressed={on} onClick={() => toggle(bot.id)}>
+              <ToggleAction key={bot.id} className="press create-member" pressed={on} onClick={() => toggle(bot.id)}>
                 <span className={`swatch ${on ? 'on' : ''}`}>
                   <BotAvatar bot={bot} size={44} animated={false} />
                 </span>
                 <Text size="caption" tone={on ? 'text' : 'secondary'} truncate className="create-member-name">{bot.name}</Text>
-              </button>
+              </ToggleAction>
             )
           })}
         </HStack>
@@ -129,7 +130,7 @@ function CreateLayout({ title, preview, name, placeholder, onName, canCreate, co
       <ModalHeader title={tr(title)} />
       <VStack align="center" gap={20} className="create-body scroll-edges">
         {preview}
-        <input
+        <TextInput
           className="field-box create-name"
           autoFocus
           value={name}

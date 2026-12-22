@@ -83,6 +83,9 @@ data class Bot(
      *  own agent settings decide it ([CacheSetting]). */
     val idleCompaction: Boolean? = null,
     val idleCompactionFrom: String? = null,
+    /** What Compact while idle runs: the agent's own compact command (`/compact`), or null where it has none and Codync
+     *  starts a new session with a summary. */
+    val idleCompactionVia: String? = null,
     /** Keep the cache warm: the agent's own keep-warm pings, only for an agent that sends them; null while
      *  [cacheWarmingFrom] is `agent` when unknown. */
     val cacheWarming: Boolean? = null,
@@ -129,6 +132,7 @@ data class Bot(
     val threadMode: String? = null,
     val threadFastMode: Boolean? = null,
     val threadCompaction: Compaction? = null,
+    val runningMode: String? = null,
     /** The fallback it runs on right now; null on its own agent. */
     val agentStep: AgentStep? = null,
     /** Agents of its chain resting now. */
@@ -190,6 +194,9 @@ data class Bot(
     val customIcon: CustomIcon? = null,
     /** Its default project's agent settings and whether its chat uses them; null without any, and from an older host. */
     val projectSettings: ProjectSettings? = null,
+    /** What its Sandbox section shows; null for a group, and from an older host. */
+    @Serializable(with = BotSandboxSerializer::class)
+    val sandbox: BotSandbox? = null,
 ) {
     /** Whether its saved project [path] is in a git repository; false for one it hasn't saved yet. */
     fun isGitProject(path: String): Boolean = projects.zip(projectGitRepos).any { (project, git) -> project == path && git }
@@ -251,7 +258,7 @@ object HostClient {
     suspend fun bots(channel: EncryptedChannel): List<Bot> {
         // The host exposes its roster through revision-ordered events, like iOS.
         // This finite read never advances the caller's durable mirror cursor.
-        return deadline(20_000, "The computer didn't send its bots in time.") { botSnapshot(channel.events(0)) }
+        return rosterSnapshot(channel.events(0))
     }
 
     fun decodeBot(event: JsonObject): Bot? {

@@ -24,6 +24,8 @@ pub fn timeout(name: &str, args: &Value) -> Duration {
     match name {
         tools::BASH => Duration::from_secs(args["timeout"].as_u64().unwrap_or(120).min(600)) + BASH_MARGIN,
         tools::COPY => copy::TIMEOUT,
+        // It may wait its turn for the screen there.
+        tools::SCREEN => crate::screen::WAIT + CALL_FOR,
         _ => CALL_FOR,
     }
 }
@@ -57,13 +59,31 @@ fn error(text: impl Into<String>) -> Value {
 /// `remoteCall {botId, name, arguments, callId, session?}`: one `remote` tool call of `bot`'s, as its MCP result.
 pub async fn tool_call(hub: &Hub, bot: &str, name: &str, args: &Value, session: &str, id: &str) -> Value {
     let read_only = hub.store.bot(bot).ok().flatten().is_some_and(|row| row.config.plan);
-    if read_only && !tools::READS.contains(&name) {
+    // A plan thread may look at another computer's screen, never act on it (that computer refuses what would change).
+    if read_only && !tools::READS.contains(&name) && name != tools::SCREEN {
         return error(format!("{name} changes another computer; a plan thread only reads there"));
     }
     let owner = computers::owner(hub, bot);
     match name {
         tools::COMPUTERS => computers_now(hub, &owner).await,
         tools::COPY => copy::run(hub, &owner, session, args).await,
+        tools::SCREEN_TOOLS | tools::SCREEN => {
+            let mut args = args.clone();
+            if read_only {
+                args["looksOnly"] = true.into();
+            }
+            // That computer's screen is held per chat here, so two threads wait for each other there too.
+            args["chat"] = bot.into();
+            if name == tools::SCREEN {
+                // A release its last turn's end sent goes first, so it never gives back the hold this call takes.
+                super::screen::released(bot).await;
+                // Before the call: one that fails there may still have taken the screen, which this turn's end gives back.
+                if let Some(computer) = args["computer"].as_str().map(str::trim).filter(|c| !c.is_empty()) {
+                    super::screen::used(bot, computer);
+                }
+            }
+            on_computer(hub, &owner, session, id, name, &args).await
+        }
         _ => on_computer(hub, &owner, session, id, name, args).await,
     }
 }
@@ -90,6 +110,8 @@ fn op_of(name: &str, args: &Value) -> Option<(Op, Value)> {
         tools::GREP => Op::Grep,
         tools::BASH => Op::Bash,
         tools::JOB => Op::Job,
+        tools::SCREEN_TOOLS => Op::ScreenTools,
+        tools::SCREEN => Op::Screen,
         _ => return None,
     };
     Some((op, args))
@@ -204,6 +226,16 @@ fn shown(computer: &str, op: Op, args: &Value, result: &Value, data: &[u8]) -> V
                 let _ = write!(out, "\n[{computer} runs commands without a sandbox]");
             }
             text(out)
+        }
+        Op::ScreenTools => text(format!("{computer}'s screen tools, for remote_screen: {}", result["tools"])),
+        Op::Screen => {
+            let mut result = result.clone();
+            super::screen::put_images(&mut result, data);
+            let said = format!("on {computer}'s screen: {}", args["tool"].as_str().unwrap_or_default());
+            if let Some(content) = result["content"].as_array_mut() {
+                content.insert(0, json!({"type": "text", "text": said}));
+            }
+            result
         }
         Op::Glob => {
             let found: Vec<String> =

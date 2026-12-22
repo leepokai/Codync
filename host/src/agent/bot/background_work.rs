@@ -75,7 +75,10 @@ pub(super) async fn background_work(acp: &Acp) -> bool {
 pub(super) async fn what_holds(acp: &Acp) -> IdleHold {
     let (Some(leader), Some(host)) = (acp.pid(), host_program()) else { return IdleHold::Unsure };
     let Ok(processes) = process::list_processes().await else { return IdleHold::Unsure };
-    let Some(sessions) = detached_sessions(&processes, leader, &host, running_session) else { return IdleHold::Unsure };
+    let servers = mcp_servers(&processes, leader, &host).await;
+    let Some(sessions) = detached_sessions(&processes, leader, &host, &servers, running_session) else {
+        return IdleHold::Unsure;
+    };
     let tree = process::descendants(&processes, leader);
     let in_held = |p: &&JobProcess| running_session(p.pid).is_some_and(|sid| sessions.contains(&sid));
     hold_of(&tree.iter().filter(in_held).map(|p| process::program_name(&p.name)).collect::<Vec<_>>())
@@ -85,7 +88,9 @@ pub(super) async fn what_holds(acp: &Acp) -> IdleHold {
 pub(super) async fn what_holds(acp: &Acp) -> IdleHold {
     let Some(own) = host_program() else { return IdleHold::Unsure };
     let Ok(processes) = acp.job_processes().await else { return IdleHold::Unsure };
-    hold_of(&something_else(&processes, &own).iter().map(|p| process::program_name(&p.name)).collect::<Vec<_>>())
+    hold_of(
+        &something_else(&processes, &own, acp.pid()).iter().map(|p| process::program_name(&p.name)).collect::<Vec<_>>(),
+    )
 }
 
 /// What the programs `held` are, by name: git first (what kept Claude bots before 2.62.1), then an interpreter.
@@ -120,7 +125,49 @@ async fn detached_sessions_of(leader: Option<u32>) -> Option<Vec<i32>> {
     let (leader, host) = (leader?, host_program()?);
     let listed = process::list_processes().await;
     let processes = listed.inspect_err(|e| tracing::warn!(error = format!("{e:#}"), "couldn't list processes")).ok()?;
-    detached_sessions(&processes, leader, &host, running_session)
+    let servers = mcp_servers(&processes, leader, &host).await;
+    detached_sessions(&processes, leader, &host, &servers, running_session)
+}
+
+/// The processes under `leader` that are Codync's MCP servers (`codync-host mcp`), told from a command of Codync's CLI
+/// (`codync-host send --wait`) by their arguments, which the process listing leaves out. None when they can't be read,
+/// so nothing is taken for a server's helper.
+#[cfg(unix)]
+async fn mcp_servers(processes: &[JobProcess], leader: u32, host: &str) -> Vec<u32> {
+    let pids: Vec<String> = process::descendants(processes, leader)
+        .iter()
+        .filter(|p| process::program_name(&p.name).eq_ignore_ascii_case(host))
+        .map(|p| p.pid.to_string())
+        .collect();
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    // Fails when one of them ended since, and still lists the others.
+    let mut ps = tokio::process::Command::new("ps");
+    match ps.args(["-ww", "-o", "pid=,command=", "-p", &pids.join(",")]).output().await {
+        Ok(output) => {
+            let listed = String::from_utf8_lossy(&output.stdout);
+            listed.lines().filter_map(|row| mcp_server(row, host)).collect()
+        }
+        Err(error) => {
+            tracing::warn!(error = format!("{error:#}"), "couldn't read the arguments of Codync's processes");
+            Vec::new()
+        }
+    }
+}
+
+/// The pid of a `ps -o pid=,command=` row when it runs `host mcp …`. `host`'s folder may hold spaces, or its name.
+#[cfg(any(unix, test))]
+fn mcp_server(row: &str, host: &str) -> Option<u32> {
+    let (pid, command) = row.trim_start().split_once(' ')?;
+    let args = command
+        .match_indices(host)
+        .map(|(at, _)| &command[at + host.len()..])
+        .find(|rest| rest.is_empty() || rest.starts_with(' '))?;
+    if args.split_whitespace().next() != Some("mcp") {
+        return None;
+    }
+    pid.parse().ok()
 }
 
 /// `pid`'s session while it runs. A zombie is work that ended and its parent hasn't reaped yet: macOS gives no session
@@ -245,7 +292,8 @@ impl Actor {
         let since = self.hub.runtime(&self.cfg.id).background.iter().find(|t| t.id == DETACHED).map(|t| t.started_at);
         let Some(since) = since.filter(|_| self.detached_checked.elapsed() >= DETACHED_EVERY) else { return };
         self.detached_checked = Instant::now();
-        if now_ms() - since >= DETACHED_MAX {
+        let gave_up = now_ms() - since >= DETACHED_MAX;
+        if gave_up {
             // A watcher (`tsc --watch`) never ends by itself: what runs now is no longer what the task waits on, so the
             // report the thread is asked for ends it.
             if let Some(conn) = &self.conn {
@@ -255,7 +303,7 @@ impl Actor {
             return;
         }
         self.hub.set_runtime(&self.cfg.id, |r| r.background.retain(|t| t.id != DETACHED));
-        self.capture(BackgroundKind::Other, "completed");
+        self.capture(BackgroundKind::Other, if gave_up { "gave_up" } else { "completed" });
         if !self.held() && !self.awaits_background().await {
             work::settle(&self.hub, &self.cfg, SettleWhy::DetachedEnded);
         }
@@ -283,7 +331,7 @@ pub(super) enum Left {
 pub(super) async fn background_work(acp: &Acp) -> bool {
     let Some(own) = host_program() else { return true };
     match acp.job_processes().await {
-        Ok(processes) => runs_something_else(&processes, &own),
+        Ok(processes) => runs_something_else(&processes, &own, acp.pid()),
         Err(error) => {
             tracing::warn!(error = format!("{error:#}"), "couldn't list the agent's processes");
             true
@@ -292,30 +340,46 @@ pub(super) async fn background_work(acp: &Acp) -> bool {
 }
 
 /// Whether an agent's job holds a process that isn't the agent or Codync's MCP servers (`own`: the host's own
-/// program name, and whatever those servers start). The agent is what leads to them, so anything else that starts
-/// nothing further counts: a dev server from its shell tool, but also an MCP server from the user's own config, a
-/// shell the agent keeps open, and the agent's own last process once its servers have all gone.
-// ponytail: those last three keep their agent as before; tell them from a dev server by the agent's config, or by
-// remembering which process started the servers, if it matters.
+/// program name, and whatever those servers start; `leader`: the process Codync started, [`started_it`]). Anything
+/// else that starts nothing further counts: a dev server from its shell tool, but also an MCP server from the user's
+/// own config, a shell the agent keeps open, and an agent behind a launcher (an npm shim) once its servers have gone.
+// ponytail: those last three keep their agent as before; tell them from a dev server by the agent's config if it
+// matters.
 #[cfg(any(windows, test))]
-fn runs_something_else(processes: &[JobProcess], own: &str) -> bool {
-    !something_else(processes, own).is_empty()
+fn runs_something_else(processes: &[JobProcess], own: &str, leader: Option<u32>) -> bool {
+    !something_else(processes, own, leader).is_empty()
 }
 
 /// The processes [`runs_something_else`] counts.
 #[cfg(any(windows, test))]
-fn something_else<'a>(processes: &'a [JobProcess], own: &str) -> Vec<&'a JobProcess> {
+fn something_else<'a>(processes: &'a [JobProcess], own: &str, leader: Option<u32>) -> Vec<&'a JobProcess> {
     let ours = process::under_program(processes, own);
-    processes.iter().filter(|p| !process::is_console(p) && !ours(p) && process::starts_nothing(processes, p)).collect()
+    let started = started_it(processes, leader);
+    processes
+        .iter()
+        .filter(|p| !process::is_console(p) && !ours(p) && !started(p) && process::starts_nothing(processes, p))
+        .collect()
+}
+
+/// Whether a process is one Codync started (`leader`): that one, and when it is the shell Codync runs the command
+/// line in (`cmd.exe`), the agent it runs. Neither is ever a dev server: what the agent starts runs under it, or with
+/// its parent gone, so an agent whose servers have all gone stops (and rebases) like one that still runs them.
+#[cfg(any(windows, test))]
+fn started_it(processes: &[JobProcess], leader: Option<u32>) -> impl Fn(&JobProcess) -> bool {
+    let launcher = leader.filter(|&leader| {
+        processes.iter().any(|p| p.pid == leader && process::program_name(&p.name).eq_ignore_ascii_case("cmd.exe"))
+    });
+    move |p| Some(p.pid) == leader || (Some(p.parent) == launcher && p.pid != p.parent)
 }
 
 /// The sessions what the agent led by `leader` runs detached in, each once; None when the agent's own can't be looked
 /// up. `processes`: what's on the computer; `session` finds a live process's session. One that exited since the listing
 /// holds nothing. In a session of its own, these are still the agent's: what runs the agent's own program and what it
-/// starts in that session, Codync's MCP servers and what they start (`host`: the host's program name), and a process
+/// starts in that session, Codync's MCP servers and what they start (`host`: the host's program name, `servers`: the servers' pids), and a process
 /// the agent's program starts to lead a session of its own, without what that one starts. OpenCode 2.x starts its
 /// engine (`opencode serve --stdio`), each MCP server and its terminal daemon (`opencode-pty daemon`) that way (#515),
-/// and a dev server from its shell tool runs under that daemon, so it still counts.
+/// and a dev server from its shell tool runs under that daemon, so it still counts. A helper an agent starts Codync's
+/// servers behind is the agent's too ([`wraps_codyncs_server`], #1288).
 // ponytail: matched by program name, so an agent behind a launcher of another name (an npm shim) still keeps its
 // engine, a generic runtime (node, python) never exempts its own name, and what an MCP server from the user's own agent
 // config starts still holds the agent; match the launched program or the agent's config if one such shows up.
@@ -324,6 +388,7 @@ fn detached_sessions(
     processes: &[JobProcess],
     leader: u32,
     host: &str,
+    servers: &[u32],
     session: impl Fn(u32) -> Option<i32>,
 ) -> Option<Vec<i32>> {
     let own = session(leader)?;
@@ -368,8 +433,29 @@ fn detached_sessions(
         .collect();
     sessions.sort_unstable();
     sessions.dedup();
-    sessions.retain(|&sid| !watches_git(&descendants, sid, &session));
+    sessions.retain(|&sid| {
+        !watches_git(&descendants, sid, &session)
+            && !wraps_codyncs_server(&descendants, sid, servers, &codync, &session)
+    });
     Some(sessions)
+}
+
+/// Whether session `sid` is there only to run Codync's MCP servers: everything in it is one of them, what they start, or
+/// a helper that started them (Freehand runs each MCP server under a Python process leading a session of its own, #1288).
+/// A shell is no helper: the agent's shell tool runs commands under one. Nor is a script around a command of Codync's
+/// CLI. `servers`: the MCP servers' pids; `codync`: whether a process runs Codync's program or under it.
+#[cfg(any(unix, test))]
+fn wraps_codyncs_server(
+    tree: &[JobProcess],
+    sid: i32,
+    servers: &[u32],
+    codync: impl Fn(&JobProcess) -> bool,
+    session: impl Fn(u32) -> Option<i32>,
+) -> bool {
+    let starts_server = |p: &JobProcess| process::descendants(tree, p.pid).iter().any(|p| servers.contains(&p.pid));
+    tree.iter()
+        .filter(|p| session(p.pid) == Some(sid) && !codync(p))
+        .all(|p| !is_shell(process::program_name(&p.name)) && starts_server(p))
 }
 
 /// Whether session `sid` holds git's file watcher and nothing else: Claude Code keeps `git fsmonitor--daemon run`,
@@ -406,7 +492,9 @@ mod tests {
         host: &str,
         session: impl Fn(u32) -> Option<i32>,
     ) -> bool {
-        detached_sessions(processes, leader, host, session).is_none_or(|sessions| !sessions.is_empty())
+        let servers: Vec<u32> =
+            processes.iter().filter(|p| process::program_name(&p.name) == host).map(|p| p.pid).collect();
+        detached_sessions(processes, leader, host, &servers, session).is_none_or(|sessions| !sessions.is_empty())
     }
 
     fn process(pid: u32, parent: u32, name: &str) -> JobProcess {
@@ -537,6 +625,48 @@ mod tests {
         assert!(detached_descendant(&agent, 10, HOST, session));
     }
 
+    /// #1288: Freehand (`freehand acp`, a Python program) starts each MCP server behind a helper that leads a session of
+    /// its own (`python … freehand.acp_mcp`), the first time a turn uses it.
+    #[test]
+    fn a_helper_around_codyncs_server_isnt_background_work() {
+        let python = "/opt/homebrew/bin/python3.13";
+        let host = "/Applications/Codync.app/Contents/Resources/codync-host";
+        // 10 `freehand acp` -> 11 the helper leading session 11 -> 12 `codync-host mcp remote` -> 13 a connector.
+        let sessions: HashMap<u32, i32> =
+            [(10, 10), (11, 11), (12, 11), (13, 11), (14, 11), (20, 20), (21, 20), (30, 30), (31, 30)].into();
+        let session = |pid| sessions.get(&pid).copied();
+        let idle =
+            vec![process(10, 1, python), process(11, 10, python), process(12, 11, host), process(13, 12, "node")];
+        assert!(!detached_descendant(&idle, 10, HOST, session), "the session only wraps Codync's own server");
+        // Anything else in that session is work, and so is a program in a session without Codync's server.
+        let mut beside = idle.clone();
+        beside.push(process(14, 11, "node"));
+        assert!(detached_descendant(&beside, 10, HOST, session), "the helper runs more than the server");
+        let mut busy = idle.clone();
+        busy.push(process(20, 10, python));
+        assert_eq!(detached_sessions(&busy, 10, HOST, &[12], session), Some(vec![20]), "a dev server in Python");
+        // A shell is the agent's shell tool, whatever it runs: a command of Codync's CLI left running is still work.
+        let mut shell = idle.clone();
+        shell.extend([process(30, 10, "/bin/zsh"), process(31, 30, host)]);
+        assert_eq!(
+            detached_sessions(&shell, 10, HOST, &[12, 31], session),
+            Some(vec![30]),
+            "a shell that runs Codync's program"
+        );
+        // A script around a command of Codync's CLI (`codync-host send --wait`) is work too.
+        assert_eq!(detached_sessions(&idle, 10, HOST, &[], session), Some(vec![11]), "a script that waits for a reply");
+    }
+
+    #[test]
+    fn background_work_tells_codyncs_mcp_servers_from_its_cli() {
+        let app = "/Applications/Codync Dev.app/Contents/Resources/codync-host";
+        assert_eq!(mcp_server(&format!("  412 {app} mcp chat --bot b --port 19222"), HOST), Some(412));
+        assert_eq!(mcp_server("7 /opt/codync-host/bin/codync-host mcp remote", HOST), Some(7));
+        assert_eq!(mcp_server(&format!("413 {app} send --wait codync-host mcp"), HOST), None);
+        assert_eq!(mcp_server(&format!("414 {app}"), HOST), None);
+        assert_eq!(mcp_server("415 (codync-host)", HOST), None, "a zombie has no arguments");
+    }
+
     /// #508: OpenCode 2.x evicts a directory's services after `experimental.location_idle_timeout` and takes the MCP
     /// servers a session was opened with along; the engine and the user's own servers come back without them.
     #[test]
@@ -565,29 +695,61 @@ mod tests {
             process(5, 4, "CODYNC-HOST.EXE"),
             process(6, 4, "codync-host.exe"),
         ];
-        assert!(!runs_something_else(&agent, own));
-        assert!(!runs_something_else(&[], own), "nothing left in the job");
+        let leader = Some(1);
+        assert!(!runs_something_else(&agent, own, leader));
+        assert!(!runs_something_else(&[], own, leader), "nothing left in the job");
 
         // A dev server from the shell tool, alive or with the shell that started it gone.
         let mut server = agent.clone();
         server.extend([process(7, 4, "powershell.exe"), process(8, 7, "node.exe")]);
-        assert!(runs_something_else(&server, own));
+        assert!(runs_something_else(&server, own, leader));
         let mut orphan = agent.clone();
         orphan.push(process(8, 777, "node.exe"));
-        assert!(runs_something_else(&orphan, own));
+        assert!(runs_something_else(&orphan, own, leader));
         // A console window of its own doesn't hide it.
         let mut windowed = agent.clone();
         windowed.extend([process(8, 4, "node.exe"), process(9, 8, "conhost.exe")]);
-        assert!(runs_something_else(&windowed, own));
+        assert!(runs_something_else(&windowed, own, leader));
 
         // What Codync's own servers start is theirs, like a connector they launch.
         let mut connector = agent.clone();
         connector.extend([process(10, 5, "cmd.exe"), process(11, 10, "node.exe")]);
-        assert!(!runs_something_else(&connector, own));
+        assert!(!runs_something_else(&connector, own, leader));
 
-        // Pid links that loop (a reused pid) end the walk, and an agent with no server left is unsure.
-        assert!(runs_something_else(&[process(1, 2, "a.exe"), process(2, 1, "b.exe"), process(3, 1, "c.exe")], own));
-        assert!(runs_something_else(&[process(1, 900, "cmd.exe"), process(3, 1, "node.exe")], own));
+        // Pid links that loop (a reused pid) end the walk.
+        let looped = [process(1, 2, "a.exe"), process(2, 1, "b.exe"), process(3, 1, "c.exe")];
+        assert!(runs_something_else(&looped, own, None));
+    }
+
+    /// #1343: what Codync started is the agent, never a dev server, so an agent whose servers have all gone (or that
+    /// starts none) doesn't hold its stop or its rebase by itself; anything beside it still does.
+    #[test]
+    fn on_windows_the_agent_codync_started_never_counts_as_a_dev_server() {
+        let own = "codync-host.exe";
+        let leader = Some(1);
+        // cmd -> the agent, no server of Codync's left.
+        let alone = vec![process(1, 900, "cmd.exe"), process(2, 1, "conhost.exe"), process(3, 1, "python.exe")];
+        assert!(!runs_something_else(&alone, own, leader));
+        assert!(!runs_something_else(&[process(1, 900, "claude.exe")], own, leader), "an agent started directly");
+        // Beside it, a dev server from its shell tool, alive, orphaned, or beside Codync's servers.
+        let mut server = alone.clone();
+        server.extend([process(4, 3, "powershell.exe"), process(5, 4, "node.exe")]);
+        assert!(runs_something_else(&server, own, leader));
+        let mut orphan = alone.clone();
+        orphan.push(process(5, 777, "node.exe"));
+        assert!(runs_something_else(&orphan, own, leader));
+        let mut beside = server.clone();
+        beside.push(process(6, 3, "codync-host.exe"));
+        assert!(runs_something_else(&beside, own, leader));
+        // Only the shell Codync runs the command line in passes on what it runs: an agent started directly doesn't.
+        assert!(runs_something_else(&[process(1, 900, "claude.exe"), process(5, 1, "node.exe")], own, leader));
+        // An agent behind a launcher, its servers gone, and an unknown leader are still unsure.
+        assert!(runs_something_else(
+            &[process(1, 900, "cmd.exe"), process(3, 1, "node.exe"), process(4, 3, "codex.exe")],
+            own,
+            leader
+        ));
+        assert!(runs_something_else(&alone, own, None));
     }
 
     #[cfg(unix)]

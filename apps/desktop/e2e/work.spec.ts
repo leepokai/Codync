@@ -763,6 +763,37 @@ test("a thread's choice card and the file it shares say they come from the bot's
   }
 })
 
+test("a rewind that takes a thread's waiting card out of the chat leaves no Needs you behind", async () => {
+  const { browser, page } = await attach()
+  const name = `Work rewind e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    botId = await openBot(page, name)
+    await addWork(page, botId, 'Ask then rest', 'ASK')
+    const card = page.locator('.decision-card', { hasText: 'Which?' })
+    await expect(card).toContainText('Work · Ask then rest')
+    const dot = page.locator('.roster-row', { hasText: name }).locator('[data-dot]')
+    await expect(dot).toHaveAttribute('data-dot', 'needsYou')
+    await expect(capsule(page)).toContainText(/Work ·\s*Needs you/)
+    const details = await openDetailsFromCapsule(page)
+    const asking = row(details, 'Threads', 'Ask then rest')
+    await expect(asking).toHaveAttribute('data-work-status', 'needsYou')
+
+    // Rewound to the message that added the task: the card goes, and with it what needed the user (#847).
+    const { entries } = await api<{ entries: { id: string; kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+    const added = entries.find((e) => e.kind === 'user' && e.data.text?.startsWith('ADD Ask then rest'))
+    expect(added, 'the message that added the task').toBeTruthy()
+    await api(page, 'rewind', { botId, entryId: added!.id })
+    await expect(card).toHaveCount(0)
+    await expect(asking).toHaveAttribute('data-work-status', 'working')
+    await expect(capsule(page)).not.toContainText('Needs you')
+    await expect(dot).not.toHaveAttribute('data-dot', 'needsYou')
+  } finally {
+    await cleanUp(page, botId)
+    await browser.close()
+  }
+})
+
 test('a working row stops once asked, and a stopped task tries again', async () => {
   const { browser, page } = await attach()
   const name = `Work stop e2e ${Date.now()}`

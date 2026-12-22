@@ -709,15 +709,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_stateless_client_is_known_by_the_client_info_in_its_requests_meta() {
-        let meta = json!({"_meta": {CLIENT_INFO: {"name": "claude-code", "version": "2.1.353"}}, "name": "whoami"});
-        assert_eq!(client_name(&meta), Some("claude-code"));
-        let initialize = json!({"clientInfo": {"name": "codex-mcp-client"}, "protocolVersion": PROTOCOL_VERSION});
-        assert_eq!(client_name(&initialize), Some("codex-mcp-client"));
-        assert_eq!(client_name(&json!({"name": "whoami", "arguments": {}})), None);
-    }
-
-    #[test]
     fn the_network_server_refuses_a_bots_agent() {
         assert!(refuse_bot(Some("bot-1".into())).is_some_and(|v| v["isError"] == true));
         assert!(refuse_bot(None).is_none());

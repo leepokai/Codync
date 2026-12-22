@@ -122,7 +122,7 @@ private val inlineParser = Parser.builder().extensions(listOf(StrikethroughExten
 @Composable private fun markdownLinks(): LinkInteractionListener {
     val uriHandler = LocalUriHandler.current
     return remember(uriHandler) {
-        LinkInteractionListener { runCatching { uriHandler.open((it as LinkAnnotation.Url).url, OutboundLink.Markdown) } }
+        LinkInteractionListener { val _ = runCatching { uriHandler.open((it as LinkAnnotation.Url).url, OutboundLink.Markdown) } }
     }
 }
 

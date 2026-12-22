@@ -8,7 +8,7 @@ motion and the Liquid Glass look), built from the iOS sources in
 
 ## Build
 
-Use JDK 21, Android SDK 37 and Build Tools 37.0.0. Set `JAVA_HOME` and
+Use JDK 21, Android SDK 37.2 (`platforms;android-37.2`) and Build Tools 37.0.0. Set `JAVA_HOME` and
 `ANDROID_HOME`, or set `sdk.dir` in ignored `local.properties`.
 
 ```sh

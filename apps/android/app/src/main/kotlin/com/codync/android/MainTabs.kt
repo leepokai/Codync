@@ -56,6 +56,15 @@ internal enum class AppTab { Bots, Threads, Workflows, Settings }
     // A thread chat open over the Threads tab.
     var thread by remember { mutableStateOf<ThreadsRoute?>(null) }
     val covering = open != null || workflowDetail || (tab == AppTab.Threads && thread != null)
+    // The conversation opened from a thread on the Threads tab: closing it, whichever way, returns to that thread, still
+    // open there.
+    var fromThread by remember { mutableStateOf<String?>(null) }
+    val shownId = open?.selectedBot
+    if (tab == AppTab.Threads && thread != null && open?.bots?.any { it.id == shownId && it.conversation != null } == true) fromThread = shownId
+    else if (fromThread != null && shownId != fromThread) {
+        fromThread = null
+        if (shownId == null) onTab(AppTab.Threads)
+    }
     // Opening a bot (notification, widget, link) always lands on the Bots tab.
     if (open != null && tab != AppTab.Bots) onTab(AppTab.Bots)
     LaunchedEffect(tab) {

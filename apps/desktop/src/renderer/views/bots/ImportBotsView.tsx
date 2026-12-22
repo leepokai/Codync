@@ -7,6 +7,7 @@ import { Button, CardForm, CardSection, RowLabel, Spinner, Switch } from '../../
 import { ModalHeader, Sheet, useDismiss } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import './bots.css'
 
 /** The import as a sheet. `store` is this computer's host: the export file is on this computer, so its bots go there. */
@@ -36,12 +37,12 @@ function ImportBotsView({ model }: { model: BotImport }) {
   return (
     <VStack className="import-sheet">
       <ModalHeader icon="square.and.arrow.down" title="Import bots" subtitle="Bring your agents over from Grok Bot" />
-      <VStack gap={16} className="import-body scroll-edges">
+      <ScrollPage gap={16} className="import-body">
         {step.kind === 'start' ? <Start model={model} /> : null}
         {step.kind === 'review' ? <Review model={model} plan={step.plan} skipped={step.skipped} /> : null}
         {step.kind === 'done' ? <Done result={step.result} /> : null}
         {model.error ? <Text size="footnote" tone="danger" className="fade-in">{model.error}</Text> : null}
-      </VStack>
+      </ScrollPage>
       <Footer model={model} />
     </VStack>
   )

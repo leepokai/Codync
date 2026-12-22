@@ -185,7 +185,7 @@ mod tests {
             command,
             format!(
                 "agent --disable-builtin-mcps --disable-mcp-server=computer-use --disable-mcp-server=db \
-                 --disable-mcp-server=tracker --disable-mcp-server={quoted}"
+                 --disable-mcp-server={quoted} --disable-mcp-server=tracker"
             )
         );
     }

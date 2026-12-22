@@ -71,13 +71,14 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
     await page.locator('.title-pill').click()
     const panel = sidePanel(page)
     const strip = panel.locator('.panel-tabs-row')
-    const shows = async (tab: string) => {
-      const picked = strip.getByRole('tab', { name: tab, exact: true })
+    const tab = (title: string) => strip.getByRole('tab', { name: title, exact: true })
+    const shows = async (title: string) => {
+      const picked = tab(title)
       await expect(picked).toHaveAttribute('aria-selected', 'true')
       await expect(picked).toBeFocused()
       await expect(picked).toBeInViewport({ ratio: 0.9 })
     }
-    await strip.getByRole('tab', { name: 'Details', exact: true }).click()
+    await tab('Details').click()
     await shows('Details')
     await page.keyboard.press('ArrowRight')
     await shows('Computer')
@@ -97,10 +98,10 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
     await shows('Settings')
 
     // Neither pressing a tab to drag it nor tabbing onto one shows it: only a click or the arrows do.
-    await strip.getByRole('tab', { name: 'Memory', exact: true }).hover()
+    await tab('Memory').hover()
     await page.mouse.down()
-    await expect(strip.getByRole('tab', { name: 'Memory', exact: true })).toBeFocused()
-    await expect(strip.getByRole('tab', { name: 'Settings', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(tab('Memory')).toBeFocused()
+    await expect(tab('Settings')).toHaveAttribute('aria-selected', 'true')
     await page.mouse.up()
     await shows('Memory')
     // The memory card's own pages follow the arrows too.
@@ -118,7 +119,7 @@ test('the arrow keys show the tab beside the one in focus, and keep going', asyn
     await expect(panel.locator('.panel-chooser')).toBeVisible()
 
     // A click on a terminal's tab still puts the caret in it.
-    await strip.getByRole('tab', { name: 'Terminal', exact: true }).click()
+    await tab('Terminal').click()
     await expect(panel.locator('.terminal-tab textarea')).toBeFocused()
   } finally {
     await restore()

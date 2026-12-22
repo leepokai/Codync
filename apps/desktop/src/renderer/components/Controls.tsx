@@ -143,7 +143,8 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. Base UI `Tabs` (← and → move between
- * them, Enter or Space picks: a value on the way would be saved, and could clear what the last one held); its indicator is the capsule, following the chosen label since the labels are not the same width. */
+ * them, Enter or Space picks: a value on the way would be saved, and could clear what the last one held); its
+ * indicator is the capsule, following the chosen label since the labels are not the same width. */
 export function SegmentedChoice<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (

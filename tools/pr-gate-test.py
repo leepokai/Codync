@@ -176,16 +176,17 @@ for body, by in ((GREPTILE_P1, "greptile-apps"), (CODEX_P1, "chatgpt-codex-conne
     assert why(thread(body, (ME, "Fixed in 1a2b3c4: guard"), by=by)) == []
     assert why(thread(body, (ME, "False positive: a.py:3 checks it"), by=by)) == []
 assert why(thread(GREPTILE_P1, (ME, "Fixed in the next push")))[0].startswith("no reply starting")
-# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong, a
-# pre-existing bug (not the change's) needs a reply and the resolve. Its nits are no thread but lines of the review
-# that marks the commit, which the gate never reads, so they hold no merge.
+# The Claude review's threads, exactly as tools/claude-review.py writes them: a P1 ends fixed or shown wrong; a P2 and
+# a pre-existing bug (not the change's) hold the merge until each has a reply, the fix or why not, and is resolved. Its
+# nits are no thread but lines of the review that marks the commit, which the gate never reads, so they hold no merge.
 spec = importlib.util.spec_from_file_location("review", pathlib.Path(__file__).with_name("claude-review.py"))
 review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
 claude = lambda severity: review.text({"severity": severity, "trigger": "t", "body": "b"})
 assert why(thread(claude("P1"), (ME, "won't fix, rare"), by="github-actions"))[0].startswith("no reply starting")
 assert why(thread(claude("pre_existing"), (ME, "filed #1"), by="github-actions")) == []
-assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P1")], [])] == ["P1", "P2"]
+assert why(thread(claude("P2"), (ME, "stays: the host answers within a second, a.rs:9"), by="github-actions")) == []
+assert [f["severity"] for f in gate.unhandled([thread(claude(s), by="github-actions") for s in ("pre_existing", "P2", "P1")], [])] == ["P1", "P2", "P2"]
 nits = review.summary([{"severity": "nit", "path": "a.rs", "line": 9, "trigger": "t", "body": "b"}], "a" * 40, "x", 1, True)
 assert "1 nit(s) below" in nits and gate.unhandled([], [{"user": {"login": "github-actions[bot]"}, "body": nits,
                                                          "html_url": "https://x/pull/1#pullrequestreview-1"}]) == []

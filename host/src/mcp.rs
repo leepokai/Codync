@@ -157,7 +157,7 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
             ("codync", crate::chat::team::assistant::INSTRUCTIONS.to_owned(), crate::chat::team::assistant::tools())
         }
     };
-    // The client's name from `initialize` (`clientInfo.name`): which agent the network server serves.
+    // The client's name (`client_name`): which agent the network server serves.
     let client: Arc<OnceLock<String>> = Arc::default();
     // Requests still running, by id: a cancelled one stops, and its host call with it (a team change's card expires).
     let mut running = std::collections::HashMap::<String, tokio::task::AbortHandle>::new();
@@ -178,13 +178,15 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         let (instructions, client) = (instructions.clone(), client.clone());
         let request = tokio::spawn(async move {
             let params = &msg["params"];
+            if let Some(agent) = client_name(params)
+                && client.set(agent.to_owned()).is_ok()
+                && matches!(server, Server::Network)
+                && push::wanted(agent, |k| std::env::var_os(k))
+            {
+                tokio::spawn(push::run(port));
+            }
             let reply = match msg["method"].as_str().unwrap_or_default() {
                 "initialize" => {
-                    let agent = params["clientInfo"]["name"].as_str().unwrap_or_default().to_owned();
-                    let first = client.set(agent.clone()).is_ok();
-                    if first && matches!(server, Server::Network) && push::wanted(&agent, |k| std::env::var_os(k)) {
-                        tokio::spawn(push::run(port));
-                    }
                     let info = json!({
                         "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL_VERSION),
                         "capabilities": capabilities(server),
@@ -235,6 +237,15 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
     // The agent is gone: replies still pending have no one to read them.
     Ok(())
 }
+
+/// The client's name: `initialize`'s `clientInfo`, or the one a stateless client (2026-07-28) sends in every
+/// request's `_meta` instead, as it never sends `initialize`.
+fn client_name(params: &Value) -> Option<&str> {
+    params["clientInfo"]["name"].as_str().or_else(|| params["_meta"][CLIENT_INFO]["name"].as_str())
+}
+
+/// Where a stateless client's request carries its `clientInfo`.
+const CLIENT_INFO: &str = "io.modelcontextprotocol/clientInfo";
 
 /// What `server` offers: its tools, and for the `codync` server the Tasks extension.
 fn capabilities(server: Server) -> Value {
@@ -695,6 +706,15 @@ pub(crate) mod tests {
         assert_eq!(read_cursor(&written).as_deref(), Some("c1"));
         let none = json!({"content": [{"type": "text", "text": "No letters."}]});
         assert_eq!(read_cursor(&none), None);
+    }
+
+    #[test]
+    fn a_stateless_client_is_known_by_the_client_info_in_its_requests_meta() {
+        let meta = json!({"_meta": {CLIENT_INFO: {"name": "claude-code", "version": "2.1.353"}}, "name": "whoami"});
+        assert_eq!(client_name(&meta), Some("claude-code"));
+        let initialize = json!({"clientInfo": {"name": "codex-mcp-client"}, "protocolVersion": PROTOCOL_VERSION});
+        assert_eq!(client_name(&initialize), Some("codex-mcp-client"));
+        assert_eq!(client_name(&json!({"name": "whoami", "arguments": {}})), None);
     }
 
     #[test]

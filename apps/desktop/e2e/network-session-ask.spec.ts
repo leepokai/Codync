@@ -68,7 +68,7 @@ test('a bot messages a coding agent session here by its address and gets its ans
     expect(inbox.letters).toContain('is the API done?')
 
     // The session answers it: the bot's chat shows the answer as a reply turn, and the request's row reads done.
-    const answered = await call<{ status: string }>('message_bot', { botId, message: 'yes, merged', replyTo: request })
+    const answered = await call<{ status: string }>('send_message', { to: `bot:${botId}`, text: 'yes, merged', replyTo: request })
     expect(answered.status).toBe('delivered')
     await page.locator('.roster-row', { hasText: name }).click()
     await expect(page.locator('.message.agent', { hasText: 'Relayed:' }).filter({ hasText: 'yes, merged' })).toBeVisible({ timeout: 20_000 })

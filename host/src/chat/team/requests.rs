@@ -112,7 +112,7 @@ impl Requests {
                 conversation: r.conversation.clone(),
                 thread_sender: match &r.lifetime.back {
                     Back::Local { sender, asker: Some(asker), .. }
-                        if r.lifetime.via == super::Via::MessageBot && asker.app.is_none() =>
+                        if r.lifetime.via == super::Via::ToBot && asker.app.is_none() =>
                     {
                         Some(sender.clone())
                     }
@@ -206,7 +206,7 @@ impl Requests {
 impl RequestState {
     fn next_hop(&self, from: &str) -> Result<u8> {
         match self.active.get(from) {
-            None => bail!("message_bot works only while your turn runs"),
+            None => bail!("send_message to a bot works only while your turn runs"),
             Some(hops) => Ok(hops.saturating_add(1)),
         }
     }

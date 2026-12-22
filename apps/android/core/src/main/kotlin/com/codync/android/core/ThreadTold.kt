@@ -52,19 +52,3 @@ private fun heldLevel(data: JsonObject): String? = when (data.text("held")) {
     "auto" -> "Auto"
     else -> null
 }
-
-/** notice in a bot's chat (`data.threadAsk`): a thread the user or an outside app ([app]) started asked the chat something;
- *  it opens that thread. [held]: the level the chat's turn was lowered to for it. */
-data class ThreadAsk(val taskId: String, val title: String, val status: String, val app: String?, val held: String?) {
-    val failed: Boolean get() = status == "failed"
-
-    /** What the line says after the thread's title: its app, the level the answer was lowered to, and that it is still at work. */
-    fun details(tr: (String) -> String): List<String> = listOfNotNull(app, held?.let { fill(tr("Answer held to {level}"), "level" to tr(it)) },
-        tr("Working").takeIf { status == "queued" || status == "working" })
-}
-
-val Entry.threadAsk: ThreadAsk? get() {
-    val ask = (data["threadAsk"] as? JsonObject)?.takeIf { kind == "notice" } ?: return null
-    return ThreadAsk(ask.text("taskId") ?: return null, ask.text("title").orEmpty(), ask.text("status").orEmpty(),
-        (ask["app"] as? JsonObject)?.text("label"), heldLevel(ask))
-}

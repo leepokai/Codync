@@ -171,7 +171,7 @@ impl App {
 
     /// What `thread`'s page picks with `tab`, oldest first: what it put in `bot`'s chat, and its requests to other bots.
     pub fn pickable(&self, bot: &str, thread: &str) -> Vec<&Entry> {
-        let asked = self.thread_entries.of(thread).filter(|e| e.conversation_link().is_some());
+        let asked = self.thread_entries.of(thread).filter(|e| e.capsule());
         let mut lines: Vec<&Entry> = self.shared(bot, thread).into_iter().chain(asked).collect();
         lines.sort_by_key(|e| e.created_at);
         lines
@@ -512,9 +512,8 @@ impl App {
             }
             KeyCode::Enter if s.pick.is_some() => {
                 let Some(entry) = s.pick.clone() else { return Some(Overlay::Thread(s)) };
-                let asked =
-                    self.thread_entries.of(&s.thread).find(|e| e.id == entry).and_then(Entry::conversation_link);
-                if let Some((conversation, ..)) = asked {
+                let asked = self.thread_entries.of(&s.thread).find(|e| e.id == entry).and_then(Entry::conversation);
+                if let Some(conversation) = asked {
                     let conversation = conversation.to_owned();
                     self.leave_thread(&s);
                     self.overlays.clear();

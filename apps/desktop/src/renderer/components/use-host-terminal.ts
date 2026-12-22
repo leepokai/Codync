@@ -4,6 +4,9 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { fromBase64, HostError, toBase64, type HostClient } from '../client/host-client'
+import type { SetupTerminalFailure } from '@shared/analytics'
+import { arrowsOnTab } from '../lib/arrows-on-tab'
+import { followTerminal, startFailure, terminalStream } from '../lib/terminal-follow'
 import { useDark } from '../lib/theme'
 import { useStore } from '../store/context'
 
@@ -27,6 +30,8 @@ export interface HostTerminalOptions {
   onExit?: () => void
   /** Takes the keys as it opens (default); an install's log, shown folded, doesn't. */
   autoFocus?: boolean
+  /** It gave up: it didn't start, or couldn't reattach (a setup step reports it, `setup_terminal_failed`). */
+  onFailure?: (reason: SetupTerminalFailure) => void
 }
 
 /** The last line with something on it the terminal shows, besides the `$ command` it started with. */
@@ -59,7 +64,7 @@ function allText(term: Terminal): string {
  * long as `key` stays the same: what it printed so far, then live; a dropped connection reattaches. Answers how it
  * ended (its exit code) or why it couldn't start.
  */
-export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: string, { open, closeOnLeave, onExit, autoFocus = true }: HostTerminalOptions) {
+export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: string, { open, closeOnLeave, onExit, autoFocus = true, onFailure }: HostTerminalOptions) {
   const store = useStore()
   const dark = useDark()
   const drawn = useRef<Terminal | null>(null)
@@ -93,7 +98,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     drawn.current = term
     fit.fit()
     if (autoFocus) {
-      term.focus()
+      if (!arrowsOnTab()) term.focus()
       // A sheet opened again while it still fades out keeps this terminal, so only the sheet moves the focus in.
       term.textarea?.setAttribute('data-autofocus', '')
     }
@@ -103,7 +108,7 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     let termId: string | null = null
     let size = { cols: term.cols, rows: term.rows }
     let sent = { cols: 0, rows: 0 }
-    let stopStream: (() => void) | null = null
+    let follow: ReturnType<typeof followTerminal> | null = null
     // One sender, so keystrokes can't overtake each other.
     let typing = Promise.resolve()
     const encoder = new TextEncoder()
@@ -132,47 +137,12 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
     const observer = new ResizeObserver(() => fit.fit())
     observer.observe(el)
 
-    let attempt = 0
-    /** Attaches to the output until it ends: `retry` after a dropped connection, `done` otherwise. */
-    const attach = (client: HostClient, id: string) =>
-      new Promise<'retry' | 'done'>((resolve) => {
-        term.reset()
-        stopStream = client.transport.stream(
-          `/term/${encodeURIComponent(id)}`,
-          (line) => {
-            attempt = 0
-            let raw: { type: string; data?: string; code?: number }
-            try {
-              raw = JSON.parse(line)
-            } catch {
-              return
-            }
-            if (raw.type === 'output' && raw.data) term.write(fromBase64(raw.data), () => setLatest(lastLine(term)))
-            else if (raw.type === 'exit') {
-              exited = raw.code ?? -1
-              setExitCode(exited)
-            }
-          },
-          (e) => {
-            stopStream = null
-            if (e?.status === 404) {
-              setError(e.message)
-              resolve('done')
-            } else if (e) {
-              attempt += 1
-              if (attempt > 5) {
-                setError(e.message)
-                resolve('done')
-              } else resolve('retry')
-            } else resolve('retry')
-          },
-        )
-      })
-
     void (async () => {
+      let client: HostClient
+      let id: string
       try {
-        const client = await store.ready()
-        const id = await open(client, size.cols, size.rows)
+        client = await store.ready()
+        id = await open(client, size.cols, size.rows)
         if (cancelled) {
           // eslint-disable-next-line no-restricted-syntax -- the host closes a terminal nobody reads
           if (closeOnLeave) void client.call('termClose', { term: id }).catch(() => {})
@@ -182,23 +152,42 @@ export function useHostTerminal(surface: RefObject<HTMLDivElement | null>, key: 
         setTermId(id)
         sent = size
         syncSize()
-        // Reattach after a dropped connection; the host replays the whole scrollback.
-        while (exited === null && !cancelled) {
-          if ((await attach(client, id)) === 'done') break
-          if (exited === null && !cancelled) await new Promise((r) => setTimeout(r, 1000))
-        }
       } catch (e) {
-        if (!cancelled) setError(e instanceof HostError || e instanceof Error ? e.message : String(e))
+        if (cancelled) return
+        setError(e instanceof HostError || e instanceof Error ? e.message : String(e))
+        onFailure?.(startFailure(e))
         return
       }
-      if (!cancelled) onExit?.()
+      // Reattach after a dropped connection; the host replays the whole scrollback.
+      follow = followTerminal({
+        stream: terminalStream(() => store.client, id, () => HostError.unreachable()),
+        reachable: () => store.connection.kind === 'online',
+        onAttach: () => {
+          term.reset()
+          // A size that didn't reach the computer while it was away goes now (a failed resize already marked it sent).
+          sent = { cols: 0, rows: 0 }
+          syncSize()
+        },
+        onOutput: (data) => term.write(fromBase64(data), () => setLatest(lastLine(term))),
+        onExit: (code) => {
+          exited = code
+          setExitCode(code)
+        },
+      })
+      const end = await follow.done
+      if (cancelled || end.kind === 'cancelled') return
+      if (end.kind === 'exited') onExit?.()
+      else {
+        setError(end.message)
+        onFailure?.(end.kind === 'gone' ? 'gone' : 'reconnect')
+      }
     })()
 
     return () => {
       cancelled = true
       observer.disconnect()
       subs.forEach((s) => s.dispose())
-      stopStream?.()
+      follow?.stop()
       const client = store.client
       // eslint-disable-next-line no-restricted-syntax -- the host closes a terminal nobody reads
       if (closeOnLeave && exited === null && client && termId) void client.call('termClose', { term: termId }).catch(() => {})

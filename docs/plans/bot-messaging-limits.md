@@ -2,6 +2,12 @@
 
 > Superseded in part (2.61.0): another bot's `message_bot` request is no longer a task or an exchange notice; it is
 > answered in [the two bots' conversation](../features/bot-collaboration.md#how-a-message-runs).
+>
+> Superseded in part (2.65.0): the opt-in rounds brake is now **Limit conversation rounds** (`conversationRounds`, was
+> `botRounds`): one brake on the bot a chain reaches, across every conversation (other computers', threads' too), which
+> replaces the network's 8 handoffs (`guard::MAX_HOPS`, deleted) and `threadMessages` (deleted); how often agents talk
+> is otherwise prompt guidance ([round limits](../features/conversations.md#round-limits),
+> [usage brakes](../features/usage-limits.md#usage-brakes)).
 
 **Status: proposed** (2026-12-04). Stage 1 is **built**; later stages wait for the owner. Decisions waiting for
 the owner are listed under [open questions](#open-questions).
@@ -14,9 +20,7 @@ bots fill it. The numbers in this page are the defaults the user turns on; the r
 
 A user runs a "lead" bot that hands work to other bots on the same computer with `message_bot`. Each request held
 one of the lead's 16 slots until its recipient finished the whole job. Long jobs pinned those slots, and the lead was
-refused while nothing was actually waiting. The user asked for a higher limit, and the owner asked for a full design:
-"所以原本佔格子的這個我覺得可以幫我處理一下我覺得要完整 design 一下現在的 message 功能 畢竟還有 hop 限制這些畢竟 user
-的用量可能很大幫我思考一下".
+refused while nothing was actually waiting. The design addresses both slot occupancy and the cost of long message chains.
 
 Sources of truth this builds on. Read them first; this page says only what changes:
 [bot collaboration](../features/bot-collaboration.md) (§ How a message runs, § Limits),
@@ -133,9 +137,9 @@ question, and leads that work overnight (each report leading to the next task) s
   ping-pong between a lead and a bot it asks on one runs until someone stops it, bounded only by the bot's **Limit waiting requests to bots** when the user turns it on (the host-wide 64 is gone). No loop
   detection: only reply turns hand on (a bot answering a request messages no one, so two coordinators messaging each
   other are two such chains, not a new path), and a lead's round is the work the user asked for.
-- **Another computer** keeps the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`, a published crate);
-  a chain to one checks only the sender's usage, and one already 8 handoffs in is refused before sending
-  (`remote::message`: no request opened, the bot told to ask its user), so it has no Continue.
+- **Another computer** kept the network's own 8 handoffs (`codync-network`'s `guard::MAX_HOPS`) until 2.65.0; that
+  cap is gone, and the receiving bot's **Limit conversation rounds** (off by default) is the one brake on a chain
+  there, checked on its own computer.
 
 ### 4. Not a user setting now
 

@@ -1,6 +1,7 @@
 //! What computers say to each other: one JSON request and one JSON answer per QUIC stream.
 
 use crate::roster::Roster;
+use crate::rules::Access;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -19,7 +20,12 @@ const MAX_META: usize = 16 * 1024;
 pub const MAX_ADDRESS: usize = 256;
 /// The longest letter id (`random_hex(12)` makes 24).
 pub(crate) const MAX_ID: usize = 64;
-const MAX_FRAME: usize = 1024 * 1024;
+pub(crate) const MAX_FRAME: usize = 1024 * 1024;
+/// The most bytes of a call's answer one [`Response::Chunk`] carries: base64 keeps it well inside [`MAX_FRAME`].
+pub const MAX_CHUNK: usize = 512 * 1024;
+/// The longest a call's `op`, and its arguments as JSON.
+const MAX_OP: usize = 64;
+pub const MAX_ARGS: usize = 256 * 1024;
 const TICKET_PREFIX: &str = "codync-network:";
 
 /// An agent a computer offers to the network.
@@ -119,10 +125,31 @@ pub struct Envelope {
     #[serde(default)]
     pub meta: Option<Value>,
     pub sent_at: u64,
+    /// The level the sending agent's turn was held to ([`Letter::level`](crate::Letter::level)); left out at `allow`.
+    #[serde(default, skip_serializing_if = "Access::is_allow")]
+    pub level: Access,
 }
 
 fn yes() -> bool {
     true
+}
+
+/// The agents a computer offers, as it says so in a hello.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Offer {
+    pub agents: Vec<Agent>,
+    /// Which of that computer's offers this is: two hellos at once can arrive the other way round, and the older one
+    /// must not undo the newer. None from a computer whose version doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edition: Option<Edition>,
+}
+
+/// The `count`th offer a node made since it started; `run` names that start, as a restarted node counts from the
+/// beginning again.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edition {
+    pub run: String,
+    pub count: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -137,11 +164,47 @@ pub enum Request {
     /// Swap copies of the roster and the agents on offer.
     Hello {
         roster: Roster,
-        agents: Vec<Agent>,
+        #[serde(flatten)]
+        offer: Offer,
     },
     Deliver {
         envelope: Envelope,
     },
+    /// A letter that carries a level (`Envelope::level` `auto` or `ask`). A request of its own so that a computer from
+    /// before levels travelled, which can't read it, never takes such a letter as if it were free: it answers nothing,
+    /// so the letter waits for it like for a computer that is away, until it updates (or a day passes).
+    DeliverHeld {
+        envelope: Envelope,
+    },
+    /// A call: the stream stays open and the answer comes as frames (`Started`, then `Chunk`s, then `Done` or
+    /// `Failed`). A computer from before calls can't read it and closes the stream with no answer.
+    Call {
+        id: String,
+        caller: Caller,
+        op: String,
+        args: Value,
+    },
+    /// Stops a call this computer made.
+    Cancel {
+        id: String,
+    },
+}
+
+impl Request {
+    /// How `envelope` goes: held when it carries a level.
+    pub fn deliver(envelope: Envelope) -> Self {
+        if envelope.level.is_ceiling() { Self::DeliverHeld { envelope } } else { Self::Deliver { envelope } }
+    }
+}
+
+/// Who on the calling computer makes a call: what that computer says, which the called one can't check.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Caller {
+    /// The agent (a bot's address name) the call is made for.
+    pub agent: String,
+    /// Its session there (a turn, a thread), so the called computer can tell two of them apart.
+    #[serde(default)]
+    pub session: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -152,7 +215,8 @@ pub enum Response {
     },
     Hello {
         roster: Roster,
-        agents: Vec<Agent>,
+        #[serde(flatten)]
+        offer: Offer,
     },
     Stored,
     Refused {
@@ -161,6 +225,22 @@ pub enum Response {
     /// Not yet: the receiving computer hasn't offered its agents since it started. The sender
     /// keeps the letter and tries again (an older sender, which can't read this, does the same).
     Later {
+        reason: String,
+    },
+    /// A call was taken: its answer follows.
+    Started,
+    /// The next bytes of a call's answer, base64.
+    Chunk {
+        seq: u64,
+        data: String,
+    },
+    /// A call ended: its result, and the SHA-256 of every chunk's bytes in order.
+    Done {
+        result: Value,
+        sha256: String,
+    },
+    /// A call ended without a result.
+    Failed {
         reason: String,
     },
 }
@@ -219,6 +299,57 @@ pub async fn answer(send: &mut iroh::endpoint::SendStream, response: &Response) 
     Ok(())
 }
 
+/// Writes one frame of a call's answer: its length (4 bytes, big-endian), then its JSON.
+pub(crate) async fn write_frame(send: &mut iroh::endpoint::SendStream, response: &Response) -> Result<()> {
+    let json = serde_json::to_vec(response)?;
+    let len = u32::try_from(json.len()).ok().filter(|&n| n as usize <= MAX_FRAME).context("a frame too large")?;
+    send.write_all(&len.to_be_bytes()).await?;
+    send.write_all(&json).await?;
+    Ok(())
+}
+
+/// Reads the next frame of a call's answer; `None` when the stream ended before one began.
+pub(crate) async fn read_frame(recv: &mut iroh::endpoint::RecvStream) -> Result<Option<Response>> {
+    let mut len = [0u8; 4];
+    match recv.read_exact(&mut len).await {
+        Ok(()) => {}
+        Err(iroh::endpoint::ReadExactError::FinishedEarly(0)) => return Ok(None),
+        Err(e) => return Err(e.into()),
+    }
+    let len = u32::from_be_bytes(len) as usize;
+    if len > MAX_FRAME {
+        bail!("a frame too large");
+    }
+    let mut json = vec![0u8; len];
+    recv.read_exact(&mut json).await?;
+    serde_json::from_slice(&json).map(Some).context("unreadable frame")
+}
+
+pub(crate) fn encode_chunk(data: &[u8]) -> String {
+    base64::engine::general_purpose::STANDARD.encode(data)
+}
+
+pub(crate) fn decode_chunk(data: &str) -> Result<Vec<u8>> {
+    base64::engine::general_purpose::STANDARD.decode(data).context("a chunk that isn't base64")
+}
+
+/// A call's id, op and arguments within bounds.
+pub(crate) fn check_call(id: &str, caller: &Caller, op: &str, args: &Value) -> Result<()> {
+    if id.is_empty() || id.len() > MAX_ID {
+        bail!("a call's id is 1–{MAX_ID} bytes");
+    }
+    if op.is_empty() || op.len() > MAX_OP {
+        bail!("a call's op is 1–{MAX_OP} bytes");
+    }
+    if caller.agent.len() > MAX_ADDRESS || caller.session.len() > MAX_ADDRESS {
+        bail!("a caller's agent and session are at most {MAX_ADDRESS} bytes");
+    }
+    if args.to_string().len() > MAX_ARGS {
+        bail!("a call's arguments are at most {MAX_ARGS} bytes");
+    }
+    Ok(())
+}
+
 pub fn random_hex(bytes: usize) -> String {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).expect("the OS random source is always there");
@@ -262,6 +393,30 @@ pub fn check(envelope: &Envelope) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// A letter that carries a level goes as a request of its own, which a computer from before levels travelled can't
+    /// read (so it never takes the letter unheld); a free one goes as before, without the field.
+    #[test]
+    fn a_held_letter_is_a_request_older_computers_cant_read() {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "camelCase")]
+        #[expect(dead_code, reason = "only whether it reads matters")]
+        enum Older {
+            Deliver { envelope: Value },
+        }
+        let letter =
+            |level| crate::Letter::new("lead", "reviewer@desk".parse().expect("an address"), "hi").level(level).seal(0);
+        let free = serde_json::to_value(Request::deliver(letter(Access::Allow))).expect("serializes");
+        assert_eq!(free["type"], "deliver");
+        assert!(free["envelope"].get("level").is_none(), "{free}");
+        assert!(serde_json::from_value::<Older>(free).is_ok());
+        let held = serde_json::to_value(Request::deliver(letter(Access::Ask))).expect("serializes");
+        assert_eq!(
+            (&held["type"], &held["envelope"]["level"]),
+            (&serde_json::json!("deliverHeld"), &serde_json::json!("ask"))
+        );
+        assert!(serde_json::from_value::<Older>(held).is_err(), "an older computer can't read it");
+    }
+
     #[test]
     fn a_letters_id_and_addresses_have_bounds() {
         let letter = |id: &str, from: String| Envelope {
@@ -274,6 +429,7 @@ mod tests {
             hops: 0,
             meta: None,
             sent_at: 0,
+            level: Access::Allow,
         };
         assert!(check(&letter(&random_hex(12), "agent-lead".into())).is_ok());
         assert!(check(&letter(&random_hex(12), "x".repeat(1 << 20))).is_err());

@@ -1,5 +1,5 @@
 import type { Dot } from '@shared/dot'
-import type { Bot, EntryData, Usage } from '@shared/models'
+import type { Bot, Conclusion, ConversationLink, EntryData, Usage } from '@shared/models'
 import type { WorkStatus } from '@shared/work'
 
 // The website demo's story, on two computers. The MacBook Pro: four bots on a small `pace` project (an
@@ -10,10 +10,12 @@ import type { WorkStatus } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'idleCompaction' | 'idleCompactionVia' | 'cacheWarming'>>
 
 const bots: SeedBot[] = [
-  { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1 },
+  { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1,
+    // Summarize long chats: Auto, with Compact while idle on through Claude Code's own /compact.
+    compaction: 'off', idleCompaction: true, idleCompactionVia: '/compact' },
   { id: 'scout', name: 'Scout', description: 'Finds things in the repo and builds them', avatarColor: 'green', avatarShape: 'cloud', backend: 'codex', model: null, unread: 1 },
   {
     id: 'reviewer', name: 'Reviewer', description: 'Reviews every change before it ships', avatarColor: 'violet', avatarShape: 'blob', backend: 'claude', model: 'sonnet', unread: 1,
@@ -27,10 +29,13 @@ const bots: SeedBot[] = [
       ],
     },
   },
-  { id: 'relay', name: 'Relay', description: 'Writes the release notes', avatarColor: 'blue', avatarShape: 'tablet', backend: 'codex', model: null, unread: 1 },
+  // Keep the cache warm alone, off, as a bot on an agent that sends its own pings (pi) has it.
+  { id: 'relay', name: 'Relay', description: 'Writes the release notes', avatarColor: 'blue', avatarShape: 'tablet', backend: 'codex', model: null, unread: 1, cacheWarming: false },
   { id: 'ship', kind: 'group', members: ['pacer', 'scout', 'reviewer'], name: 'Ship room', description: 'Getting weeklyTotals out', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
-  // Scout's question to Pacer: their conversation, reached from the row in Scout's chat.
-  { id: 'scout-pacer', kind: 'group', members: ['scout', 'pacer'], conversation: { peer: null }, name: 'Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  // Conversations, reached from their capsules: two bots, a bot and the thread it handed work to, and two threads.
+  { id: 'scout-pacer', kind: 'group', members: ['scout', 'pacer'], conversation: { peer: null, level: 'allow', threads: [] }, name: 'Scout ⇄ Pacer', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'relay-notes', kind: 'group', members: ['relay', 'thread-notes'], conversation: { topic: 'Release 1.4', peer: null, level: 'allow', threads: [{ id: 'thread-notes', taskId: 'task-thread-notes', title: 'Draft the 1.4 release notes', botId: 'relay' }] }, name: 'Relay ⇄ Draft the 1.4 release notes', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
+  { id: 'chart-sync', kind: 'group', members: ['thread-chart', 'thread-plan-sync'], conversation: { topic: 'Sync and chart units', peer: null, level: 'allow', threads: [{ id: 'thread-chart', taskId: 'task-thread-chart', title: 'Add a weekly pace chart', botId: 'scout' }, { id: 'thread-plan-sync', taskId: 'task-thread-plan-sync', title: 'Offline sync', botId: 'scout' }] }, name: 'Add a weekly pace chart ⇄ Offline sync', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
 ]
 
 export const cwd = CWD
@@ -49,7 +54,15 @@ const user = (id: string, botId: string, at: number, text: string, quoting?: See
   id, botId, kind: 'user', at,
   data: { text, status: 'sent', ...(quoting ? { replyTo: { id: quoting.id, author: quoting.data.author ?? botId, text: quoting.data.text ?? '' } } : {}) },
 })
-const reply = (id: string, botId: string, author: string, at: number, text: string): SeedEntry => ({ id, botId, kind: 'agent', at, data: { text, final: true, author } })
+const reply = (id: string, botId: string, author: string, at: number, text: string, reports?: EntryData['reports']): SeedEntry => ({
+  id, botId, kind: 'agent', at, data: {
+    text, final: true, author, reports,
+    fromThread: bots.find(bot => bot.id === botId)?.conversation?.threads.find(thread => thread.id === author),
+  },
+})
+/** A message of a conversation as a chat that is a side of it shows it, and what the conversation settled on. */
+const linked = (id: string, botId: string, at: number, conversation: ConversationLink): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conversation } })
+const settled = (id: string, botId: string, at: number, conclusion: Conclusion): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conclusion } })
 const thought = (id: string, botId: string, at: number, text: string): SeedEntry => ({ id, botId, kind: 'thought', at, data: { text, author: botId } })
 const tool = (id: string, botId: string, at: number, title: string, toolKind: string, output = ''): SeedEntry => ({ id, botId, kind: 'tool', at, data: { title, toolKind, status: 'completed', output, author: botId } })
 const run = (id: string, botId: string, at: number, command: string, output: string): SeedEntry => ({ id, botId, kind: 'tool', at, data: { title: command, toolKind: 'execute', command, status: 'completed', output, author: botId } })
@@ -99,9 +112,13 @@ const entries: SeedEntry[] = [
   { id: 's4', botId: 'scout', kind: 'tool', at: 57, data: { title: 'Edit src/pace.js', toolKind: 'edit', status: 'completed', author: 'scout', diffs: [{ path: 'src/pace.js', added: 10, removed: 0, isNew: false, startLine: 18, patch: weeklyPatch }] } },
   run('s5', 'scout', 56, 'npm test', '✓ isoWeek: mid year\n✓ isoWeek: first week\n✓ weeklyTotals: sums one week\n✓ weeklyTotals: week that crosses into 2027\n\n4 passing (12ms)'),
   { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__team__message_bot', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'team', name: 'message_bot', title: 'Ask Pacer for help', icon: 'bot' }, input: { botId: 'pacer', message: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
-  { id: 's5c', botId: 'scout', kind: 'notice', at: 56, data: { style: 'info', text: 'Check the pace math in weeklyTotals', conversation: { id: 'scout-pacer', name: 'Pacer', status: 'completed' } } },
+  linked('s5c', 'scout', 56, { id: 'scout-pacer', name: 'Pacer', status: 'completed' }),
+  settled('s5d', 'scout', 55, { conversation: 'scout-pacer', from: 'Pacer', text: 'The pace math matches, and the New Year fix covers weeklyTotals too.', level: 'allow' }),
   reply('c1', 'scout-pacer', 'scout', 56, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),
-  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.'),
+  reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.', [
+    { home: 'scout', through: 2, to: 'Scout', level: 'allow', text: 'The pace calculation is ready to ship.' },
+    { home: 'pacer', through: 2, to: 'Pacer', level: 'allow', text: 'Keep the year boundary covered in the weekly totals tests.' },
+  ]),
   reply('s6', 'scout', 'scout', 55, 'I added `weeklyTotals(runs)` to `src/pace.js`. It takes runs shaped like `{ date, distance, time }`, groups them by ISO week in UTC (keys like `"2026-W53"`) and sums distance and time. The new test covers the week that crosses into 2027. All 4 tests pass and nothing is committed yet.'),
 
   // Reviewer looks it over.
@@ -115,6 +132,23 @@ const entries: SeedEntry[] = [
   relaySummary,
   user('l3', 'relay', 38, 'Make it one line for the changelog.', relaySummary),
   reply('l4', 'relay', 'relay', 38, 'Pace now shows your weekly distance and time totals.'),
+
+  // Relay hands the release notes to a thread.
+  user('l5', 'relay', 34, 'Draft the release notes for 1.4 too.'),
+  linked('l6', 'relay', 34, { id: 'relay-notes', name: 'Draft the 1.4 release notes', status: 'completed', lead: 'handedOut' }),
+  settled('l7', 'relay', 31, { conversation: 'relay-notes', from: 'Draft the 1.4 release notes', text: 'The draft is in docs/release-1.4.md: weekly totals first, the New Year week fix second.', level: 'allow' }),
+  reply('n1', 'relay-notes', 'relay', 34, 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.'),
+  reply('n2', 'relay-notes', 'thread-notes', 31, 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.', [
+    { home: 'relay', to: 'Relay', level: 'allow', through: 2, delivery: 'home', text: 'The 1.4 draft is ready for review.' },
+  ]),
+  reply('l8', 'relay', 'relay', 31, 'The 1.4 notes are drafted in `docs/release-1.4.md`: weekly totals first, then the New Year week fix.'),
+
+  // Two of Scout's threads settle who changes what.
+  reply('k1', 'chart-sync', 'thread-chart', 37, 'I renamed `weeklyTotals().time` to `seconds` for the chart. Does the sync read it?'),
+  reply('k2', 'chart-sync', 'thread-plan-sync', 36, 'No, sync only sends raw runs. Go ahead.', [
+    { home: 'thread-chart', to: 'Add a weekly pace chart', level: 'allow', through: 2, delivery: 'home', text: 'Use seconds in the chart. No sync changes needed.' },
+    { home: 'thread-plan-sync', to: 'Offline sync', level: 'allow', through: 2, delivery: 'home', text: 'Sync still sends raw runs.' },
+  ]),
 
   // Ship room.
   user('g1', 'ship', 22, 'Is weeklyTotals ready to ship? One short sentence each.'),
@@ -180,7 +214,7 @@ export interface SeedThread {
   /** The routine whose run it is. */
   routine?: string
   result?: string
-  said: { kind: 'user' | 'agent'; text: string }[]
+  said: ({ kind: 'user' | 'agent'; text: string } | { kind: 'notice'; conversation: ConversationLink })[]
   /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
   plan?: { title: string; text: string }
 }
@@ -190,6 +224,7 @@ const threads: SeedThread[] = [
     id: 'thread-chart', botId: 'scout', title: 'Add a weekly pace chart', status: 'done', at: 40, ran: 6, origin: 'user', dot: 'unread',
     said: [
       { kind: 'user', text: 'Add a small chart of the weekly pace under the totals.' },
+      { kind: 'notice', conversation: { id: 'chart-sync', name: 'Offline sync', status: 'completed' } },
       { kind: 'agent', text: 'Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.' },
     ],
   },
@@ -207,6 +242,13 @@ const threads: SeedThread[] = [
       title: 'Offline sync',
       text: '# Offline sync\n\n## Goal\nRuns recorded offline upload once the phone is back online, in order, without duplicates.\n\n## Steps\n1. Keep unsent runs in `sync/queue.js` with a stable id.\n2. Retry with backoff when the network returns.\n3. Skip a run the server already has (match on id).\n\n## Tests\n- `sync › uploads a run recorded offline` passes reliably.\n- A run queued twice uploads once.\n\n## Out of scope\nConflicts between devices (waiting on your answer).',
     },
+  },
+  {
+    id: 'thread-notes', botId: 'relay', title: 'Draft the 1.4 release notes', status: 'done', at: 34, ran: 3, origin: 'bot',
+    said: [
+      { kind: 'user', text: 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.' },
+      { kind: 'agent', text: 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.' },
+    ],
   },
   {
     id: 'thread-readme', botId: 'relay', title: 'Update the README for weekly totals', status: 'done', at: 120, ran: 3, origin: 'user',
@@ -241,6 +283,8 @@ export const macMini: DemoComputer = {
   device: 'macmini',
   bots: [
     { id: 'tester', name: 'Tester', description: 'Runs the full e2e suite', avatarColor: 'cyan', avatarShape: 'hex', backend: 'claude', model: 'sonnet', unread: 1 },
+    // Asked from the MacBook Pro, which this computer lets in at Auto.
+    { id: 'tester-scout', kind: 'group', members: ['tester'], conversation: { peer: { id: 'scout@macbook-pro', name: 'Scout on macbook-pro', label: 'Scout', place: 'macbook-pro' }, level: 'auto', threads: [] }, name: 'Tester ⇄ Scout on macbook-pro', description: '', avatarColor: 'gray', avatarShape: 'blob', backend: '', model: null },
     { id: 'harbor', name: 'Harbor', description: 'Deploys pace to staging', avatarColor: 'magenta', avatarShape: 'pebble', backend: 'codex', model: null, unread: 1 },
   ],
   entries: [
@@ -248,6 +292,10 @@ export const macMini: DemoComputer = {
     run('t2', 'tester', 94, 'npm run e2e', e2eRun),
     run('t3', 'tester', 87, 'npm run e2e -- --grep "recorded offline"', '1 passing (21s)'),
     reply('t4', 'tester', 'tester', 86, '212 of 213 pass. `sync › uploads a run recorded offline` timed out after 30 s, then passed when I ran it alone, so it looks flaky rather than broken. Nothing else failed.'),
+    linked('t5', 'tester', 52, { id: 'tester-scout', name: 'Scout on macbook-pro', status: 'completed', incoming: true }),
+    settled('t6', 'tester', 50, { conversation: 'tester-scout', from: 'Scout on macbook-pro', text: 'The e2e suite passes with weeklyTotals in.', level: 'auto' }),
+    reply('x1', 'tester-scout', 'scout@macbook-pro', 52, 'Can you run the e2e suite with my weeklyTotals change?'),
+    reply('x2', 'tester-scout', 'tester', 50, 'All 213 pass with it in.'),
     user('h1', 'harbor', 30, 'Deploy to staging once the isoWeek fix is on main.'),
     reply('h2', 'harbor', 'harbor', 29, 'Will do. I\'m watching main: when the fix lands I\'ll build, deploy to staging and check `/health` before I tell you.'),
   ],
@@ -339,6 +387,7 @@ export function agentMcp(backend: string, now: number) {
 /** Codync Screen set up, every permission granted: Settings → Computer access shows it ready. */
 export const screenStatus = {
   permissionApp: 'Codync Screen', enabled: true, connected: true, platform: 'macos', capture: true, input: true, userControl: true, agentBot: null, computerUse: true, viewers: 0,
+  capabilities: [{ feature: 'computerUse', level: 'full', backend: 'driver' }, { feature: 'remoteScreen', level: 'full' }],
   displays: [{ id: 1, name: 'Built-in Retina Display', width: 3024, height: 1964, main: true }],
 }
 

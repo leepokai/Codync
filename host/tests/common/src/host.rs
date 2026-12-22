@@ -21,13 +21,47 @@ pub struct Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        // A host whose agents run under shims leaves them running as it stops; killed, it leaves none behind.
-        if self.env.iter().any(|(k, v)| k == "CODYNC_AGENT_SHIMS" && v == "on") {
+        // A host whose agents run under shims leaves them running however it stops: killed, then its shims told to stop
+        // theirs, it leaves none behind.
+        if self.shims() {
             self.crash();
+            stop_shims(&self.home);
         } else {
             super::stop(&mut self.child);
         }
         let _ = std::fs::remove_dir_all(&self.home);
+    }
+}
+
+/// Where a host on `home` keeps its shims' sockets: as the host works it out (`agent::shim::sockets_dir`).
+pub fn shims_dir(home: &std::path::Path) -> PathBuf {
+    use sha2::Digest as _;
+    let own = home.join("shims");
+    if own.as_os_str().len() + 1 + 16 + ".sock".len() <= 100 {
+        return own;
+    }
+    let digest = sha2::Sha256::digest(home.as_os_str().as_encoded_bytes());
+    let name = digest.iter().take(6).fold(String::new(), |name, b| name + &format!("{b:02x}"));
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map_or_else(std::env::temp_dir, PathBuf::from)
+        .join(format!("codync-shims-{name}"))
+}
+
+/// Tells every shim of a host on `home` to stop its agent, and waits until each is gone. Windows has no shims.
+#[cfg(not(unix))]
+pub fn stop_shims(_home: &std::path::Path) {}
+
+/// Tells every shim of a host on `home` to stop its agent, and waits until each is gone.
+#[cfg(unix)]
+pub fn stop_shims(home: &std::path::Path) {
+    use std::io::{BufRead, Write};
+    let Ok(entries) = std::fs::read_dir(shims_dir(home)) else { return };
+    for socket in entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "sock")) {
+        let Ok(mut stream) = std::os::unix::net::UnixStream::connect(&socket) else { continue };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+        let _ = stream.write_all(b"{\"t\":\"kill\"}\n");
+        // The shim closes the connection once its agent is gone.
+        for _ in std::io::BufReader::new(stream).lines() {}
     }
 }
 
@@ -38,7 +72,12 @@ impl Host {
 
     /// [`Self::start`] with `env` on top of the test host's own.
     pub async fn start_with(env: &[(&str, &OsStr)]) -> Self {
-        let home = std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4()));
+        Self::start_in(std::env::temp_dir().join(format!("codync-memory-e2e-{}", uuid::Uuid::new_v4())), env).await
+    }
+
+    /// [`Self::start_with`] on data folder `home`, made and removed with the host: outside the temporary folders for a
+    /// bot whose own folder the OS sandbox must hold.
+    pub async fn start_in(home: PathBuf, env: &[(&str, &OsStr)]) -> Self {
         let (child, base) = super::serve_with(&home, env).await;
         let token = std::fs::read_to_string(home.join("token"))
             .expect("a host that answers has written its token")
@@ -46,6 +85,16 @@ impl Host {
             .to_owned();
         let env = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
         Self { child, home, base, token, env }
+    }
+
+    /// Whether its bots' agents run under shims.
+    pub fn shims(&self) -> bool {
+        self.env.iter().any(|(k, v)| k == "CODYNC_AGENT_SHIMS" && v == "on")
+    }
+
+    /// The host's process id.
+    pub fn pid(&self) -> u32 {
+        self.child.id()
     }
 
     /// How the host process ended, if it has.
@@ -61,10 +110,21 @@ impl Host {
 
     /// Stops the host, lets `between` change its files, and starts it again on the same data and env.
     pub async fn restart(&mut self, between: impl FnOnce(&std::path::Path)) {
+        self.restart_on(between, None).await;
+    }
+
+    /// [`Self::restart`] on the same port, as an installed host comes back: what a kept agent's Codync servers
+    /// (`codync-host mcp … --port`) call still reaches it. Only where that matters: another test may take the port.
+    pub async fn restart_on_same_port(&mut self, between: impl FnOnce(&std::path::Path)) {
+        let port = self.base.rsplit(':').next().and_then(|port| port.parse().ok());
+        self.restart_on(between, port).await;
+    }
+
+    async fn restart_on(&mut self, between: impl FnOnce(&std::path::Path), port: Option<u16>) {
         super::stop(&mut self.child);
         between(&self.home);
         let env: Vec<(&str, &OsStr)> = self.env.iter().map(|(k, v)| (k.as_str(), v.as_os_str())).collect();
-        let (child, base) = super::serve_with(&self.home, &env).await;
+        let (child, base) = super::serve_on(&self.home, &env, port).await;
         self.child = child;
         self.base = base;
     }

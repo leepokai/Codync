@@ -43,12 +43,14 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SignInStarted(val provider: SignInProvider) : AnalyticsEvent("sign_in_started") {
         override val properties get() = mapOf("provider" to provider.json)
     }
-    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure) : AnalyticsEvent("sign_in_failed") {
-        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json)
+    /** [cause] only with [SignInFailure.Error]. */
+    data class SignInFailed(val provider: SignInProvider, val reason: SignInFailure, val cause: SignInCause? = null) : AnalyticsEvent("sign_in_failed") {
+        override val properties get() = mapOf("provider" to provider.json, "reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
     }
     data class SignedIn(val provider: SignInProvider) : AnalyticsEvent("signed_in") {
         override val properties get() = mapOf("provider" to provider.json)
     }
+    data object SwitchNoticeTruncated : AnalyticsEvent("switch_notice_truncated")
     data object SignedOut : AnalyticsEvent("signed_out")
     /** The app's Conscrypt didn't load at launch ([error]: the exception's type), so its TLS isn't post-quantum. */
     data class PostQuantumTlsUnavailable(val error: String) : AnalyticsEvent("pq_tls_unavailable") {
@@ -60,6 +62,22 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("chats" to JsonPrimitive(chats), "paged" to JsonPrimitive(paged))
     }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
+    /**
+     * A roster read the fixed 20 s limit before 2.65.0 failed (#967): one that [RosterReadOutcome.Finished] after
+     * [seconds] anyway, or one the computer [RosterReadOutcome.Stalled] on.
+     */
+    data class RosterReadSlow(val outcome: RosterReadOutcome, val seconds: Long) : AnalyticsEvent("roster_read_slow") {
+        override val properties get() = mapOf("outcome" to outcome.json, "seconds" to JsonPrimitive(seconds))
+
+        companion object {
+            /** The event for a roster read that took [elapsedMs] and ended in [error] (null: it finished), if it's one. */
+            fun of(error: Throwable?, elapsedMs: Long): RosterReadSlow? = when {
+                error is IOException && error.cause is TimeoutCancellationException -> RosterReadSlow(RosterReadOutcome.Stalled, elapsedMs / 1_000)
+                error == null && elapsedMs >= 20_000 -> RosterReadSlow(RosterReadOutcome.Finished, elapsedMs / 1_000)
+                else -> null
+            }
+        }
+    }
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
         override val properties get() = mapOf("needs" to needs.json)
@@ -119,8 +137,16 @@ internal sealed class AnalyticsEvent(val name: String) {
     data class SetupTerminalFailed(val reason: com.codync.android.core.SetupTerminalFailure) : AnalyticsEvent("setup_terminal_failed") {
         override val properties get() = mapOf("reason" to JsonPrimitive(reason.wire))
     }
-    data class PairingFailed(val reason: PairingFailure) : AnalyticsEvent("pairing_failed") {
-        override val properties get() = mapOf("reason" to reason.json)
+    /** [cause] only with [PairingFailure.Other]. */
+    data class PairingFailed(val reason: PairingFailure, val cause: PairingCause? = null) : AnalyticsEvent("pairing_failed") {
+        override val properties get() = mapOf("reason" to reason.json) + listOfNotNull(cause?.let { "cause" to it.json })
+
+        companion object {
+            fun of(error: Throwable): PairingFailed {
+                val reason = PairingFailure.of(error)
+                return PairingFailed(reason, if (reason == PairingFailure.Other) PairingCause.of(error) else null)
+            }
+        }
     }
     /** Sends the computer's analytics key (`Analytics.computerTag`), never its id. */
     data class ComputerPaired(val via: PairedVia, val computerId: String) : AnalyticsEvent("computer_paired") {
@@ -424,6 +450,9 @@ internal enum class SignInProvider(override val wire: String) : CatalogValue { A
 /** Which side a version refusal asks to update (`channel_version_refused`'s `needs`). */
 internal enum class UpdateSide(override val wire: String) : CatalogValue { Host("host"), App("app") }
 
+/** How a slow roster read ended (`roster_read_slow`'s `outcome`): it finished, or the computer stopped sending. */
+internal enum class RosterReadOutcome(override val wire: String) : CatalogValue { Finished("finished"), Stalled("stalled") }
+
 internal enum class MovedKeys(override val wire: String) : CatalogValue { Moved("moved"), Rescan("rescan") }
 
 /** Why Google Play's in-app review failed, from its `ReviewErrorCode`. */
@@ -442,6 +471,24 @@ internal enum class ReviewFailure(override val wire: String) : CatalogValue {
 
 internal enum class SignInFailure(override val wire: String) : CatalogValue {
     Cancelled("cancelled"), Timeout("timeout"), Verification("verification"), Error("error")
+}
+
+/** What a sign-in that ended in [SignInFailure.Error] ran into, the same on every client (iOS `SignInCause`). */
+internal enum class SignInCause(override val wire: String) : CatalogValue {
+    NotConfigured("not_configured"), NotReady("not_ready"), Network("network"), Refused("refused"), Provider("provider"), Other("other");
+
+    companion object {
+        /**
+         * A Clerk failure: [provider] when the provider's page sent a refusal back on the redirect, [answered] when Clerk
+         * itself replied with an error; a network failure anywhere in [cause]'s chain otherwise.
+         */
+        fun of(cause: Throwable?, provider: Boolean, answered: Boolean): SignInCause = when {
+            provider -> Provider
+            cause != null && generateSequence(cause) { it.cause }.any { it is IOException } -> Network
+            answered -> Refused
+            else -> Other
+        }
+    }
 }
 
 /** [Saved]; [Refused]: the cloud or the provider turned the key down (what to fix was shown); [Failed]: anything else. */
@@ -516,6 +563,7 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
 
     companion object {
         fun of(error: Throwable): PairingFailure = when {
+            error is PairingStop -> Other
             error is PairingProblem -> when (error.kind) {
                 PairingProblem.Kind.NotPairingLink -> NotPairingLink
                 PairingProblem.Kind.OutdatedHost -> OutdatedHost
@@ -539,6 +587,25 @@ internal enum class PairingFailure(override val wire: String) : CatalogValue {
         }
     }
 }
+
+/** What a pairing that failed as [PairingFailure.Other] ran into, the same on both phones (iOS `PairingCause`). */
+internal enum class PairingCause(override val wire: String) : CatalogValue {
+    NoCertificate("no_certificate"), NoDirectAddress("no_direct_address"), ShortCodeNeedsAccount("short_code_needs_account"),
+    Cloud("cloud"), Host("host"), Decode("decode"), Other("other");
+
+    companion object {
+        fun of(error: Throwable): PairingCause = when (error) {
+            is PairingStop -> error.why
+            is CloudError -> Cloud
+            is HostError -> Host
+            is kotlinx.serialization.SerializationException -> Decode
+            else -> Other
+        }
+    }
+}
+
+/** A pairing this phone stops before it reaches the computer, and why. */
+internal class PairingStop(val why: PairingCause, message: String) : IOException(message)
 
 /** A deadline or a socket timeout anywhere in the chain. */
 internal val Throwable.isTimeout: Boolean

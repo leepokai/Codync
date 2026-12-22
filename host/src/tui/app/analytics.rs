@@ -119,7 +119,7 @@ mod tests {
         app.overlays.push(Overlay::Analytics(crate::tui::manage::AnalyticsSheet::default()));
         app.report_screen();
         assert_eq!(app.seen.screen, Some(Screen::Usage), "a sheet over it isn't a screen");
-        app.overlays.push(Overlay::Computer("b".into()));
+        app.overlays.push(Overlay::Computer(Box::new(crate::tui::manage::ComputerPage::new("b".into()))));
         app.report_screen();
         assert_eq!(app.seen.screen, Some(Screen::BotComputer));
         app.overlays.pop();

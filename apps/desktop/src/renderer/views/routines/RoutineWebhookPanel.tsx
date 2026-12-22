@@ -9,7 +9,6 @@ import { LabeledRow } from './RoutineScheduleFields'
 import './routines.css'
 import { useTr } from '../../lib/use-language'
 
-
 /** A saved webhook routine's address and key: copy either, reveal or replace the key. */
 export function RoutineWebhookPanel({ botId, routineId }: { botId: string; routineId: string }) {
   const tr = useTr()

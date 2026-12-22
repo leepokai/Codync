@@ -184,7 +184,7 @@ class ImageViewerTest {
             node.config.getOrElse(SemanticsActions.CustomActions) { emptyList() }.any { it.label == "Download" } })
         card.performTouchInput { longClick() }
         compose.onNodeWithText("Copy image").assertIsDisplayed()
-        compose.onNodeWithText("Show what it did").assertIsDisplayed()
+        compose.onNodeWithText("Show what it did").assertDoesNotExist()
         compose.onNodeWithText("Copy").assertDoesNotExist()
         compose.onNodeWithText("Copy name").performClick()
         compose.runOnIdle { assertEquals(sharedName, clipboard.primaryClip?.getItemAt(0)?.text?.toString()) }

@@ -25,9 +25,14 @@ final class TermSession {
     @ObservationIgnored private let keyStream: AsyncStream<Data>
     @ObservationIgnored private var typing: Task<Void, Never>?
     @ObservationIgnored private var stopRequested = false
+    @ObservationIgnored private let retryDelay: Duration
+    /// When reattaching gives up; each run starts it fresh.
+    @ObservationIgnored private let budget: ReconnectBudget
 
-    init() {
+    init(retryDelay: Duration = .seconds(1), budget: ReconnectBudget = ReconnectBudget()) {
         (keyStream, keys) = AsyncStream.makeStream()
+        self.retryDelay = retryDelay
+        self.budget = budget
     }
 
     /// `attach`: a run the computer already has (an install, ended or not), shown instead of starting one.
@@ -45,7 +50,7 @@ final class TermSession {
             }
         } catch {
             self.error = error.localizedDescription
-            Analytics.shared.capture(.setupTerminalFailed(.start))
+            Analytics.shared.capture(.setupTerminalFailed(.start(after: error)))
             return
         }
         self.term = term
@@ -64,16 +69,18 @@ final class TermSession {
             }
         }
         // Reattach after a dropped connection; the host replays the whole scrollback.
-        var failures = 0
+        var budget = budget
+        let clock = ContinuousClock()
         while exitCode == nil, !Task.isCancelled {
             guard let client = await liveClient() else { return }
+            let attempt = clock.now
             do {
-                view?.getTerminal().resetToInitialState()
+                view?.resetToInitialState()
                 recent = ""
                 // A size that didn't reach the computer while it was away goes now.
                 syncSize()
                 for try await event in client.termOutput(term) {
-                    failures = 0
+                    budget.reset()
                     switch event {
                     case .output(let data):
                         view?.feed(byteArray: ArraySlice(data))
@@ -86,15 +93,15 @@ final class TermSession {
                 Analytics.shared.capture(.setupTerminalFailed(.gone))
                 return
             } catch {
-                // Only a failure while the computer is reachable counts: one cut by the app leaving waits for its return.
-                if store.connection == .online { failures += 1 }
-                if failures > 5 {
+                // Only time failing while the computer is reachable counts: one cut by the app leaving waits for its return,
+                // and the store's own state can lag a dropped route for a few seconds.
+                if budget.failed(after: clock.now - attempt + retryDelay, reachable: store.connection == .online) {
                     self.error = error.localizedDescription
                     Analytics.shared.capture(.setupTerminalFailed(.reconnect))
                     return
                 }
             }
-            if exitCode == nil { try? await Task.sleep(for: .seconds(1)) }
+            if exitCode == nil { try? await Task.sleep(for: retryDelay) }
         }
     }
 
@@ -171,9 +178,23 @@ final class TermSession {
     }
 }
 
+extension AnalyticsEvent.SetupTerminalFailure {
+    /// Why a setup terminal didn't start: the computer refused it, its Codync is too old for it (an unknown method or
+    /// step), or it never answered (Android `SetupTerminalFailure.ofStart`).
+    static func start(after error: any Error) -> Self {
+        switch error {
+        case HostError.http(404, _), HostError.versionRefused(.updateHost): .outdatedHost
+        case let HostError.http(_, message) where message.hasPrefix("`step` is"): .outdatedHost
+        // Any other refusal, an app too old for this computer included, is the computer answering (Android `Refused`).
+        case HostError.http, HostError.versionRefused, HostError.upgradeRequired: .refused
+        default: .start
+        }
+    }
+}
+
 // MARK: - SwiftTerm bridge
 
-final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
+final class TerminalBridge: NSObject, TerminalViewDelegate {
     let session: TermSession
     let background: SwiftUI.Color
     let open: (URL) -> Void
@@ -184,7 +205,7 @@ final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
         self.open = open
     }
 
-    @MainActor func make() -> TerminalView {
+    func make() -> TerminalView {
         let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
         view.terminalDelegate = self
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -195,15 +216,15 @@ final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
         return view
     }
 
-    @MainActor func focus(_ view: TerminalView) {
+    func focus(_ view: TerminalView) {
         _ = view.becomeFirstResponder()
     }
 
-    @MainActor func send(source: TerminalView, data: ArraySlice<UInt8>) { session.type(data) }
-    @MainActor func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { session.type(data) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         session.resized(cols: newCols, rows: newRows)
     }
-    @MainActor func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
         if let url = URL(string: link), url.scheme?.hasPrefix("http") == true { open(url) }
     }
     func setTerminalTitle(source: TerminalView, title: String) {}

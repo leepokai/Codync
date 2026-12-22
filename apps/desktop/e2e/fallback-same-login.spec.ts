@@ -68,6 +68,9 @@ test('a model limit moves to the next model on the same login, In use and named 
     await expect.poll(async () => (await current()).agentStep?.step ?? null, { timeout: 30_000 }).toBe(1)
 
     await page.locator('.roster-row', { hasText: name }).click()
+    const divider = page.getByRole('log', { name: 'Messages' }).locator('.switch-divider')
+    await expect(divider).toContainText(/Factory Droid · big.*Factory Droid · small.*Usage limit · Resets/)
+    await expect(divider.locator('.switch-side')).toHaveCount(2)
     const panel = await openDetails(page, 'Settings')
     await expect(panel.getByText(/^Using Factory Droid · small: Factory Droid · big reached its usage limit/)).toBeVisible()
     const rows = panel.locator('.fallback-number').locator('..')

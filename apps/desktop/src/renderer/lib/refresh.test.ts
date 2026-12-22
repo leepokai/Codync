@@ -26,7 +26,8 @@ Object.assign(globalThis, {
 })
 const { AppModel } = await import('../store/app-model.ts')
 const { BotSync } = await import('../store/bot-sync.ts')
-const { HostError } = await import('../client/host-client.ts')
+const { HostError, LoopbackTransport } = await import('../client/host-client.ts')
+const { errorReport } = await import('../../shared/error-report.ts')
 const { MIN_HOST } = await import('../../shared/compat.ts')
 
 function deferred() {
@@ -350,4 +351,16 @@ test('a pairing answer the host never got brings the question back', async () =>
   assert.equal(app.lastError, 'Offline')
   assert.equal(app.pairingAsks.length, 1, 'the question comes back')
   app.stores.clear()
+})
+
+test('a refused host call reports as HostError with its method and status, never its message', async () => {
+  const codync = (globalThis as unknown as { window: { codync: Record<string, unknown> } }).window.codync
+  codync.host = { call: async () => { throw { status: 403, message: 'no access to /Users/kevin/secret' } } }
+  const error = await new LoopbackTransport('http://127.0.0.1:1', 'token').call('sendMessage', {}, 1000).catch((e: unknown) => e)
+  delete codync.host
+  const report = errorReport(error, 'desktop-renderer', 'unhandledrejection')
+  assert.equal(report.type, 'HostError')
+  assert.equal(report.value, 'sendMessage · status 403')
+  assert.ok(!JSON.stringify(report).includes('secret'))
+  assert.equal(errorReport(new HostError(0, 'offline'), 'desktop-renderer', 'unhandledrejection').value, 'status 0')
 })

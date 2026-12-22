@@ -301,6 +301,7 @@ mod tests {
             hops: 0,
             meta: None,
             access: crate::Access::Allow,
+            level: crate::Access::Allow,
         }
     }
 

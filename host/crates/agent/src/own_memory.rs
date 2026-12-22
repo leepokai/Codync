@@ -75,7 +75,7 @@ pub fn set_in_folder(id: &str, folder: &Path, on: bool) -> Result<()> {
 }
 
 /// Changes the JSON file at `path` (none yet: `{}`), keeping the rest of it, and writes it only if it changed.
-fn edit(path: &Path, change: impl FnOnce(&mut Value)) -> Result<()> {
+pub(crate) fn edit(path: &Path, change: impl FnOnce(&mut Value)) -> Result<()> {
     let mut current = match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).with_context(|| format!("reading {}", path.display()))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),

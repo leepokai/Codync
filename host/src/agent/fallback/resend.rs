@@ -4,12 +4,15 @@
 //! one per chat or thread: a later one takes in the messages of the one before it, and every notice of them follows
 //! it. A notice's `resend` ([`Notice`]) says how it stands.
 //!
-//! The write that keeps a waiting turn also unmarks it as running (`over`, its `turn.inflight` row): a host that dies
+//! The write that keeps a waiting turn also unmarks it as running (`over`, its `Inflight` row): a host that dies
 //! before the turn's end is through would otherwise both resume the turn and send its messages again.
 //!
 //! A turn that failed while the computer was offline waits the same way, for the network instead of a time
 //! (`for_network`): it goes out again once the computer is back online (`network::back_online`), from the top of the
 //! chain, and the rests the outage left on agents end with it. Its notice says so in its text, with no `resend`.
+//!
+//! A turn a thread's agent began by itself, about the work it ran in the background, has no message to send again: the
+//! host's request to go on with it waits instead (`Turn::own_turn`), posted in the thread once it's due.
 //!
 //! A sign-in to an agent of the chain sends a waiting turn at once (`signed_in`): that agent can answer it now.
 
@@ -18,6 +21,7 @@ use crate::hub::Hub;
 use crate::store::{Lane, Store, now_ms};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -56,13 +60,29 @@ enum Until {
     Time { at: i64 },
 }
 
+/// What goes out again of a turn.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Turn {
+    /// Its messages, as they go out again.
+    pub entries: Vec<String>,
+    /// For a turn a thread's agent began by itself: the host's request to go on with it (`work::go_on_request`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_turn: Option<Value>,
+}
+
+impl Turn {
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.own_turn.is_none()
+    }
+}
+
 /// A turn waiting to go out again.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 struct Pending {
     #[serde(flatten)]
     until: Until,
-    /// Its messages, as they go out again.
-    entries: Vec<String>,
+    #[serde(flatten)]
+    turn: Turn,
     /// The notices of a wait for a time that say so, whose `resend` follows it.
     notices: Vec<String>,
 }
@@ -84,10 +104,10 @@ fn saved(store: &Store, bot: &str) -> Option<Pending> {
     store.kv_get_json(&key(bot))
 }
 
-/// Keeps `bot`'s turn of `entries`, which goes out again at `at`, before its notice says so; [`told`] does the rest
-/// once the notice is there. A turn still waiting there goes with it, its messages first.
-pub fn hold(hub: &Hub, bot: &str, at: i64, entries: Vec<String>, over: (String, String)) -> Result<()> {
-    keep(hub, bot, Until::Time { at }, entries, over).map(drop)
+/// Keeps `bot`'s `turn`, which goes out again at `at`, before its notice says so; [`told`] does the rest once the
+/// notice is there. A turn still waiting there goes with it, its messages first.
+pub fn hold(hub: &Hub, bot: &str, at: i64, turn: Turn, over: crate::store::Put) -> Result<()> {
+    keep(hub, bot, Until::Time { at }, turn, over).map(drop)
 }
 
 /// `notice` tells of `bot`'s turn kept by [`hold`], which goes out at `at`. One a sign-in sent since stays sent: its
@@ -103,7 +123,7 @@ pub fn told(hub: &Arc<Hub>, bot: &str, at: i64, notice: Option<String>) -> Resul
             return Ok(());
         }
     }
-    let gone = Pending { until: Until::Time { at }, entries: Vec::new(), notices: notice.into_iter().collect() };
+    let gone = Pending { until: Until::Time { at }, turn: Turn::default(), notices: notice.into_iter().collect() };
     mark(hub, &gone, State::Sent);
     Ok(())
 }
@@ -114,27 +134,29 @@ pub fn told_since(store: &Store, bot: &str, started: i64) -> bool {
     notices.iter().filter_map(|id| store.entry(id)).any(|notice| notice.created_at >= started)
 }
 
-/// `bot`'s turn of `entries`, which failed offline, goes out again once the computer is back online. A turn waiting
+/// `bot`'s `turn`, which failed offline, goes out again once the computer is back online. A turn waiting
 /// for a time goes with it.
-pub fn for_network(hub: &Arc<Hub>, bot: &str, entries: Vec<String>, over: (String, String)) -> Result<()> {
-    let pending = keep(hub, bot, Until::Network { since: now_ms() }, entries, over)?;
+pub fn for_network(hub: &Arc<Hub>, bot: &str, turn: Turn, over: crate::store::Put) -> Result<()> {
+    let pending = keep(hub, bot, Until::Network { since: now_ms() }, turn, over)?;
     arm(hub, bot.to_owned(), pending);
     Ok(())
 }
 
-/// Saves `bot`'s waiting turn with `entries` added, waiting `until`, and the row `over` in the same write.
-fn keep(hub: &Hub, bot: &str, until: Until, entries: Vec<String>, over: (String, String)) -> Result<Pending> {
-    let mut pending = saved(&hub.store, bot).unwrap_or(Pending { until, entries: Vec::new(), notices: Vec::new() });
+/// Saves `bot`'s waiting turn with `turn` added, waiting `until`, and the row `over` in the same write.
+fn keep(hub: &Hub, bot: &str, until: Until, turn: Turn, over: crate::store::Put) -> Result<Pending> {
+    let mut pending = saved(&hub.store, bot).unwrap_or(Pending { until, turn: Turn::default(), notices: Vec::new() });
     // Still waiting for the network: the outage began when it was first found.
     if !matches!((pending.until, until), (Until::Network { .. }, Until::Network { .. })) {
         pending.until = until;
     }
-    for entry in entries {
-        if !pending.entries.contains(&entry) {
-            pending.entries.push(entry);
+    for entry in turn.entries {
+        if !pending.turn.entries.contains(&entry) {
+            pending.turn.entries.push(entry);
         }
     }
-    hub.store.update_entries_kv(&[], &[], &[(key(bot), serde_json::to_string(&pending)?), over])?;
+    // One request is enough: it names no work.
+    pending.turn.own_turn = pending.turn.own_turn.or(turn.own_turn);
+    hub.store.update_entries_kv(&[], &[], &[(key(bot), serde_json::to_string(&pending)?)], &[over])?;
     Ok(pending)
 }
 
@@ -209,7 +231,10 @@ fn fire(hub: &Hub, bot: &str, pending: &Pending) -> Result<()> {
         return Ok(());
     }
     mark(hub, pending, State::Sent);
-    for mut entry in pending.entries.iter().filter_map(|id| hub.store.entry(id)) {
+    let request = pending.turn.own_turn.clone();
+    let request = request.map(|data| crate::chat::messages::save(hub, &row.config, data)).transpose()?;
+    let messages = pending.turn.entries.iter().filter_map(|id| hub.store.entry(id));
+    for mut entry in request.into_iter().chain(messages) {
         let prompt = crate::chat::prompt::of_entry(hub, &row.config, &entry);
         entry.data["status"] = "queued".into();
         hub.set_entry(&entry.id, &entry.data);
@@ -238,7 +263,7 @@ pub fn cancel(hub: &Hub, bot: &str, task: Option<&str>) -> Result<()> {
         return Ok(());
     }
     if hub.store.bot(&target)?.is_some_and(|row| row.config.is_thread()) && hub.has_actor(&target) {
-        hub.send_cmd(&target, Cmd::Stop)?;
+        hub.stop_bot(&target)?;
     }
     Ok(())
 }
@@ -256,19 +281,21 @@ pub fn let_go(hub: &Hub, bot: &str) -> Result<bool> {
 }
 
 /// The user rewound bot (or thread) `bot`'s chat and took back `gone`: those messages of its waiting turn never go
-/// out again; a turn left with none of its messages, or (waiting for a time) none of its notices, doesn't wait any more.
+/// out again, nor does the host's request to go on with a turn the agent began by itself, which came after them; a turn
+/// left with nothing to send, or (waiting for a time) none of its notices, doesn't wait any more.
 pub fn withdraw(hub: &Arc<Hub>, bot: &str, gone: &HashSet<&str>) -> Result<()> {
     let Some(mut pending) = saved(&hub.store, bot) else { return Ok(()) };
-    let before = pending.entries.len();
-    pending.entries.retain(|e| !gone.contains(e.as_str()));
-    if pending.entries.len() == before {
+    let before = pending.turn.entries.len();
+    pending.turn.entries.retain(|e| !gone.contains(e.as_str()));
+    let own = pending.turn.own_turn.take().is_some();
+    if pending.turn.entries.len() == before && !own {
         return Ok(());
     }
     pending.notices.retain(|n| !gone.contains(n.as_str()));
     // With no message left, or no notice left to tell of a wait for a time (and offer Cancel), nothing waits any
     // more. A wait for the network has no notice of its own.
     let untold = matches!(pending.until, Until::Time { .. }) && pending.notices.is_empty();
-    if pending.entries.is_empty() || untold {
+    if pending.turn.is_empty() || untold {
         return let_go(hub, bot).map(drop);
     }
     hub.store.kv_set_json(&key(bot), &pending)?;
@@ -297,7 +324,8 @@ mod tests {
     fn a_waiting_turn_is_kept_until_it_goes_out_or_is_cancelled() {
         let store = Store::open(std::path::Path::new(":memory:")).expect("a store");
         assert_eq!(pending(&store, "b"), None);
-        let p = Pending { until: Until::Time { at: 42 }, entries: vec!["e1".into()], notices: vec!["n".into()] };
+        let turn = Turn { entries: vec!["e1".into()], own_turn: None };
+        let p = Pending { until: Until::Time { at: 42 }, turn, notices: vec!["n".into()] };
         store.kv_set_json(&key("b"), &p).expect("saved");
         assert_eq!(pending(&store, "b"), Some(42));
         assert_eq!(saved(&store, "b").as_ref(), Some(&p));

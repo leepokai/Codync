@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { useId, useMemo, useRef, useState } from 'react'
 import { Button, IconButton, Spinner } from '../../components/Controls'
 import { CustomIcon } from '../../components/CustomIcon'
@@ -37,7 +38,7 @@ export function CustomIconEditor({ target }: { target: string }) {
       {icon && <Button disabled={disabled} onClick={() => void editor.save({ remove: true })}>Use default</Button>}
       {editor.busy && <Spinner />}
     </HStack>
-    <input ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp,image/svg+xml"
+    <TextInput ref={input} type="file" hidden accept="image/png,image/jpeg,image/webp,image/svg+xml"
       onChange={(event) => {
         const file = event.currentTarget.files?.[0]
         event.currentTarget.value = ''
@@ -47,7 +48,7 @@ export function CustomIconEditor({ target }: { target: string }) {
       onKeyDown={(event) => { if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.nativeEvent.isComposing) { event.preventDefault(); if (!disabled && url.trim()) void editor.save({ url: url.trim() }) } }}>
       <label htmlFor={urlId}>{tr('Image URL')}</label>
       <HStack gap={8}>
-        <input id={urlId} className="field-box" type="url" placeholder="https://…" value={url} disabled={disabled}
+        <TextInput id={urlId} className="field-box" type="url" placeholder="https://…" value={url} disabled={disabled}
           autoFocus onChange={(event) => setURL(event.target.value)} />
         <IconButton title="Use URL" icon="arrow.up" size={36} disabled={disabled || !url.trim()}
           onClick={() => void editor.save({ url: url.trim() })} />

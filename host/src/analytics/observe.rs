@@ -299,8 +299,10 @@ fn call_event(method: &str, b: &Value, p: &mut Map<String, Value>) -> Option<Eve
         "chatCall" if b["name"] == "send_file" && b["arguments"]["text"].is_string() => Event::VoiceNoteSent,
         // A bot's message quoting another (`reply_to`; a quoted voice note counts as the voice note); never the id.
         "chatCall"
-            if matches!(b["name"].as_str(), Some("send_message" | "send_file"))
-                && crate::chat::outbox::reply_to(&b["arguments"]).is_some() =>
+            if (b["name"] == "send_file" && crate::chat::outbox::reply_to(&b["arguments"]).is_some())
+                || (b["name"] == "send_message"
+                    && b["arguments"]["to"] == "user"
+                    && b["arguments"]["quote"].is_string()) =>
         {
             p.insert("tool".into(), (if b["name"] == "send_file" { "file" } else { "message" }).into());
             Event::BotQuoted
@@ -453,7 +455,15 @@ pub fn observe_call(hub: &Hub, caller: &Caller, method: &str, b: &Value) -> Opti
                     p.insert("dreamModels".into(), agents.into());
                 }
                 // A usage brake turned on or off, or its percent moved (Usage limits).
-                for (key, was) in [("slowNearLimit", c.slow_near_limit), ("pauseNearLimit", c.pause_near_limit)] {
+                for (key, was) in [
+                    ("slowNearLimit", c.slow_near_limit),
+                    ("pauseNearLimit", c.pause_near_limit),
+                    // The agent's own session messaging allowed or closed again (Limits).
+                    ("agentMessaging", c.agent_messaging),
+                    // *Compact while idle* and *Keep the cache warm*, beside Summarize long chats.
+                    ("idleCompaction", c.idle_compaction),
+                    ("cacheWarming", c.cache_warming),
+                ] {
                     if let Some(on) = b[key].as_bool().filter(|on| *on != was) {
                         p.insert(key.into(), on.into());
                     }
@@ -689,6 +699,7 @@ fn choice(card: Option<&Value>, option: &Value) -> &'static str {
         .and_then(|o| o["kind"].as_str());
     match kind {
         Some("allow_once") => "allow_once",
+        Some("allow_conversation") => "allow_conversation",
         Some("allow_always") => "allow_always",
         Some("reject_once") => "reject_once",
         Some("reject_always") => "reject_always",

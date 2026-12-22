@@ -70,7 +70,7 @@ import java.io.IOException
         if (!started && sent == next) sent = null
     }
     val step = bot.agentStep
-    ModelChipLabel(agentRegistry(state, running.login.backend), running.model.id, enabled = online, fallback = step != null,
+    ModelChipLabel(agentRegistry(state, running.login.backend), modelChipName(state, store, running.login, running.model.id), enabled = online, fallback = step != null,
         back = step?.headBack == true) { open = true }
     CodyncSheet(open, { open = false }) {
         val notes = buildList {
@@ -84,17 +84,26 @@ import java.io.IOException
                 options = pick.model.options, choose = { model, options -> pick = pick.copy(model = ThreadSetup.Model.of(model, options)); failed = null },
                 fast = draft.fastMode ?: false, setFast = { on -> draft = draft.copy(fastMode = on) }, bot = bot,
                 seats = readySeats(state, pick.login), pickSeat = { pick = pick.picked(it); failed = null }, notes = notes,
-                mode = draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
-                compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { draft = draft.copy(compaction = it) } },
+                mode = if (draft.mode == bot.mode) bot.runningMode ?: draft.mode else draft.mode, setMode = { mode -> draft = draft.copy(mode = mode) },
+                compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it },
                 status = { ChatFallbackStatus(bot, state, store) { open = false } }, seatNote = seatNotes(bot),
                 locked = if (step == null) null else LOCKED_SETTINGS, botId = bot.id)
         } else ModelPanel(state, store, backend = draft.backend, loginProfile = draft.loginProfile, model = draft.model, options = draft.modelOptions,
             choose = { model, options -> draft = draft.copy(model = model, modelOptions = options) }, fast = draft.fastMode ?: false,
             setFast = { draft = draft.copy(fastMode = it) }, bot = bot, seats = readySeats(state, draft.login), pickSeat = { draft = draft.withAgent(it) },
             notes = notes, mode = draft.mode, setMode = { draft = draft.copy(mode = it) },
-            compaction = draft.compaction?.let { c -> CompactionControl(c, bot) { draft = draft.copy(compaction = it) } }, seatNote = seatNotes(bot),
+            compaction = compactionControl(draft, bot, backendName(state, bot.backend)) { draft = it }, seatNote = seatNotes(bot),
             botId = bot.id)
     }
+}
+
+/**
+ * The model [id] of [login], as its chip says it (null: the agent's default). It has the computer give that login's model
+ * list, without waiting for a model panel to open; until it comes the chip shows the id.
+ */
+@Composable internal fun modelChipName(state: AppState, store: AppStore, login: Login, id: String?): String? {
+    if (id == null) return null
+    return rememberModelCatalog(state, store::agentModels, login.backend, login.loginProfile).catalog?.chipName(id) ?: id
 }
 
 /**

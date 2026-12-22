@@ -1,9 +1,8 @@
 import { test, expect } from '@playwright/test'
-import { resolve } from 'node:path'
-import { attach } from './sandbox.ts'
+import { attach, e2eModule } from './sandbox.ts'
 
 // The window loads it from the dev server, which serves files under apps/ by path.
-const fixture = `/@fs${resolve(__dirname, 'island-message-fixture.tsx')}`
+const fixture = e2eModule('island-message-fixture.tsx')
 
 // Korean 2-Set typing 한글: each key press updates the syllable being composed (#761).
 const steps = ['ㅎ', '하', '한', '한ㄱ', '한그', '한글']

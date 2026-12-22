@@ -10,7 +10,7 @@ async fn under_ask_a_start_needs_a_turn_to_ask_in() {
     let arguments = json!({"command": sleeper(300)});
     let refused =
         host.refused("chatCall", json!({"botId": bot, "name": "start_dev_server", "arguments": arguments})).await;
-    assert!(refused.contains("didn't allow"), "{refused}");
+    assert!(refused.contains("no turn is running"), "{refused}");
     assert_eq!(servers(&host, &bot).await, Vec::<Value>::new());
 }
 

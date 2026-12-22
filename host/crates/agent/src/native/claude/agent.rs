@@ -2,13 +2,12 @@
 //! ([`Session`]), and this answers the client's ACP requests by session id.
 
 use super::launch::Start;
-use super::session::Session;
+use super::session::{Session, Tasks};
 use crate::native::serve::{self, Agent, Client, INVALID_PARAMS, RpcError};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -23,12 +22,12 @@ pub struct ClaudeAgent {
     bin: PathBuf,
     sessions: Mutex<HashMap<String, Arc<Session>>>,
     /// The client asked for background work as tasks (`async_task_*`) in `initialize`.
-    tasks: AtomicBool,
+    tasks: Mutex<Tasks>,
 }
 
 impl ClaudeAgent {
     pub fn new(bin: PathBuf) -> Arc<Self> {
-        Arc::new(Self { bin, sessions: Mutex::default(), tasks: AtomicBool::new(false) })
+        Arc::new(Self { bin, sessions: Mutex::default(), tasks: Mutex::default() })
     }
 
     /// Ends every session's process, once the client has gone away: all at once, so the last still ends before
@@ -60,7 +59,7 @@ impl ClaudeAgent {
         if let Some(old) = self.sessions.lock().await.remove(id) {
             old.stop().await;
         }
-        let tasks = self.tasks.load(Ordering::Acquire);
+        let tasks = *self.tasks.lock().await;
         let session = Session::start(client, &self.bin, id, start, params, tasks).await?;
         // Another open of the same id that finished first loses its process.
         if let Some(raced) = self.sessions.lock().await.insert(id.to_owned(), session.clone()) {
@@ -72,8 +71,8 @@ impl ClaudeAgent {
     async fn answer(&self, client: Arc<Client>, method: &str, params: Value) -> Result<Value, RpcError> {
         match method {
             "initialize" => {
-                let tasks = asks_for_tasks(&params);
-                self.tasks.store(tasks, Ordering::Release);
+                let tasks = asked_tasks(&params);
+                *self.tasks.lock().await = tasks;
                 tokio::spawn(report_login(client, self.bin.clone()));
                 Ok(initialize(tasks))
             }
@@ -155,11 +154,18 @@ impl Agent for ClaudeAgent {
     }
 }
 
-/// Whether the client's `initialize` asks for background work as tasks, as `JetBrains` AIR's extension names it.
-fn asks_for_tasks(params: &Value) -> bool {
-    params["clientCapabilities"]["_meta"]["jetbrains"]["air"]["capabilities"]
-        .as_array()
-        .is_some_and(|c| c.iter().any(|c| c == "asyncTasks"))
+/// What the client's `initialize` asks to hear of what Claude Code does between prompts: its background work as tasks
+/// (as `JetBrains` AIR's extension names it), or only the turns it begins by itself (`acp::claude::own_turns_meta`).
+fn asked_tasks(params: &Value) -> Tasks {
+    let meta = &params["clientCapabilities"]["_meta"];
+    let air = meta["jetbrains"]["air"]["capabilities"].as_array();
+    if air.is_some_and(|c| c.iter().any(|c| c == "asyncTasks")) {
+        Tasks::All
+    } else if meta["codync"]["ownTurns"] == true {
+        Tasks::OwnTurns
+    } else {
+        Tasks::None
+    }
 }
 
 fn session_id(params: &Value) -> Result<&str, RpcError> {
@@ -169,7 +175,7 @@ fn session_id(params: &Value) -> Result<&str, RpcError> {
 /// What the adapter offers: sessions that load (with their history), resume, fork and close; images; `_session/steering`;
 /// Claude's own `_meta` (`systemPrompt`, `claudeCode.options`); the background work it reports (`async_task_*`, under
 /// `JetBrains` AIR's extension), when the client asked for it (`tasks`); and its login, on `_auth/status_update`.
-fn initialize(tasks: bool) -> Value {
+fn initialize(tasks: Tasks) -> Value {
     let mut answer = json!({
         "protocolVersion": 1,
         "agentCapabilities": {
@@ -183,7 +189,7 @@ fn initialize(tasks: bool) -> Value {
         "authMethods": [],
         "_meta": {"steering": {"supported": true}},
     });
-    if tasks {
+    if tasks == Tasks::All {
         answer["_meta"]["jetbrains"] = json!({"air": {"version": 1, "capabilities": ["asyncTasks"]}});
     }
     answer
@@ -214,8 +220,10 @@ mod tests {
     #[test]
     fn tasks_are_reported_only_to_a_client_that_asks() {
         let asks = json!({"clientCapabilities": {"_meta": {"jetbrains": {"air": {"capabilities": ["asyncTasks"]}}}}});
-        assert!(asks_for_tasks(&asks));
-        assert!(!asks_for_tasks(&json!({"clientCapabilities": {}})));
+        assert_eq!(asked_tasks(&asks), Tasks::All);
+        let own = json!({"clientCapabilities": {"_meta": crate::acp::claude::own_turns_meta()}});
+        assert_eq!(asked_tasks(&own), Tasks::OwnTurns);
+        assert_eq!(asked_tasks(&json!({"clientCapabilities": {}})), Tasks::None);
     }
 
     #[test]
@@ -228,9 +236,9 @@ mod tests {
 
     #[test]
     fn codync_reads_it_as_claude_with_steering_tasks_and_reloads() {
-        let caps = crate::acp::Capabilities::from_initialize(&initialize(true));
+        let caps = crate::acp::Capabilities::from_initialize(&initialize(Tasks::All));
         assert_eq!(caps.adapter, crate::acp::Adapter::Claude);
         assert!(caps.steering && caps.tasks && caps.load && caps.resume && caps.close && caps.fork);
-        assert!(!crate::acp::Capabilities::from_initialize(&initialize(false)).tasks);
+        assert!(!crate::acp::Capabilities::from_initialize(&initialize(Tasks::OwnTurns)).tasks);
     }
 }

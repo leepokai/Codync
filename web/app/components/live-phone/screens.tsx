@@ -10,6 +10,7 @@ import {
   Desktop,
   FunnelSimple,
   GearSix,
+  ListBullets,
   ListChecks,
   MagnifyingGlass,
   Plus,
@@ -250,7 +251,7 @@ function PermissionCard({ p, respond }: { p: Permission; respond: (outcome: stri
         {p.title}
       </span>
       <span className="flex items-center gap-[6px] text-[12px]" style={{ color: palette.tertiary }}>
-        <Desktop size={14} weight="fill" /> Runs on MacBook-Pro-3 · trailmix
+        <Desktop size={14} weight="fill" /> Runs on MacBook Pro · trailmix
       </span>
       <button
         type="button"
@@ -366,7 +367,7 @@ function Row({ entry, prev, chats, respond }: { entry: Entry; prev?: Entry; chat
               {author.name}
             </span>
           )}
-          <p className="rounded-[22px] px-[16px] py-[10px] text-[17px] leading-[22px]" style={{ background: palette.bubbleAgent, color: palette.text }}>
+          <p className="py-[10px] text-[17px] leading-[22px]" style={{ color: palette.text }}>
             <Inline text={entry.text} />
           </p>
         </div>
@@ -493,7 +494,9 @@ export function Thread({
             <WifiHigh size={12} weight="bold" /> Connected
           </span>
         </div>
-        <div aria-hidden className={`flex size-[44px] items-center justify-center rounded-full ${glass}`}>
+        <div aria-hidden className={`flex h-[44px] items-center gap-3 rounded-full px-3 ${glass}`}>
+          <ListBullets size={21} color={palette.text} />
+          <MagnifyingGlass size={20} color={palette.text} />
           <Desktop size={24} weight="fill" color={palette.text} />
         </div>
       </div>

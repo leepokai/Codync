@@ -78,7 +78,8 @@ async fn relayed(host: &Host, bot: &str, words: &str) -> String {
     wait(&format!("the report that says {words}"), async || {
         let history = host.call("history", json!({"botId": bot})).await;
         let texts = history["entries"].as_array()?.iter().filter_map(|e| e["data"]["text"].as_str());
-        texts.filter(|t| t.starts_with("Relayed:") && t.contains(words)).map(str::to_owned).next_back()
+        // A conclusion carries all the side said since it last concluded: an answer to a question before the report.
+        texts.filter(|t| t.contains("Relayed:") && t.contains(words)).map(str::to_owned).next_back()
     })
     .await
 }
@@ -101,16 +102,17 @@ async fn at_allow_messages_between_this_computers_bots_and_threads_run_as_before
         host.reply(&mika, &format!("ADD {waits}|HOLD:{round}")).await;
         task(&host, &mika, &waits, "working", |_| true).await;
         host.reply(&mika, &format!("ADD Peer {round}|PEERQ:{waits};")).await;
-        task(&host, &mika, &format!("Peer {round}"), "working", |t| t["awaiting"] == "thread").await;
+        task(&host, &mika, &format!("Peer {round}"), "done", says("Heard thread:")).await;
         release(&host, &mika, round);
-        task(&host, &mika, &format!("Peer {round}"), "done", says("only new files")).await;
-        task(&host, &mika, &waits, "done", |_| true).await;
+        task(&host, &mika, &waits, "done", says("Heard thread:")).await;
     }
     for bot in [&mika, &bo] {
         let lowered: Vec<_> = host.log(bot, "modes.jsonl").into_iter().filter(|m| m["mode"] != BYPASS).collect();
         assert!(lowered.is_empty(), "no turn was lowered: {lowered:?}");
         let heard = host.log(bot, "prompts.jsonl");
-        let held = |p: &&Value| p["text"].as_str().is_some_and(|t| t.contains("lower level") || t.contains("level=\""));
+        // A conclusion names the level it came at: only one below Allow would say a turn was held.
+        let below = ["lower level", "level=\"ask\"", "level=\"auto\""];
+        let held = |p: &&Value| p["text"].as_str().is_some_and(|t| below.iter().any(|b| t.contains(b)));
         assert!(heard.iter().find(held).is_none(), "no prompt says a level");
     }
 }
@@ -137,21 +139,26 @@ async fn at_ask_only_the_turn_that_handles_the_message_is_held() {
     assert!(asked.contains("a bot or thread here whose messages the user limits"), "{asked}");
     assert!(!asked.contains("trusts less"), "{asked}");
 
-    // A question to its chat: that turn is held, the report after it runs free again.
+    // A question to its chat: the bot's side session's turn on it is held; the chat never is.
     host.reply(&mika, "ADD Question|CHATQ:which cache?;").await;
     task(&host, &mika, "Question", "done", says("which cache?")).await;
     relayed(&host, &mika, "which cache?").await;
-    assert_eq!(modes(&host, &mika, "hello"), [BYPASS, "default", BYPASS]);
+    assert!(modes(&host, &mika, "<thread_question").contains(&"default".to_owned()), "the side's turn on it");
+    assert_eq!(modes(&host, &mika, "hello"), [BYPASS]);
+    let thread = thread_modes(&host, &mika, "CHATQ:which cache");
+    assert!(thread.iter().all(|m| m == BYPASS), "its answer isn't held to the row: {thread:?}");
 
-    // One thread to another, and back.
+    // One thread to another: the side session that answers it is held, and nothing else; the teller reads the
+    // answer under the row, and the thread told reads the conclusion free.
     host.reply(&mika, "ADD Refactor|HOLD:refactor").await;
     task(&host, &mika, "Refactor", "working", |_| true).await;
     host.reply(&mika, "ADD OAuth|PEERQ:Refactor;").await;
-    task(&host, &mika, "OAuth", "working", |t| t["awaiting"] == "thread").await;
+    task(&host, &mika, "OAuth", "done", says("Heard thread:")).await;
     release(&host, &mika, "refactor");
-    task(&host, &mika, "OAuth", "done", says("only new files")).await;
-    assert_eq!(thread_modes(&host, &mika, "HOLD:refactor"), [BYPASS, "default"]);
-    assert_eq!(thread_modes(&host, &mika, "PEERQ:Refactor"), [BYPASS, "default"]);
+    task(&host, &mika, "Refactor", "done", says("Heard thread:")).await;
+    assert_eq!(modes(&host, &mika, "<thread_message"), ["default"], "the side session's turn, never free");
+    assert_eq!(thread_modes(&host, &mika, "HOLD:refactor"), [BYPASS], "the thread told isn't held");
+    assert_eq!(thread_modes(&host, &mika, "PEERQ:Refactor"), [BYPASS, "default"], "its answer is read held");
 }
 
 /// Closed, such a message is refused as it is sent, and the work itself never strands: what the user writes, tasks, words
@@ -185,7 +192,11 @@ async fn at_read_and_deny_messages_are_refused_and_handed_out_work_goes_on() {
     assert!(host.log(&mika, "modes.jsonl").iter().all(|m| m["mode"] == BYPASS), "and nothing was lowered");
 }
 
-/// With the row at `level`, one of Mika's threads is in the middle of a turn on another's `HOLD:cut`: Mika's id.
+/// What the teller's turn on its sibling's answer heard, in [`cut_in_a_held_turn`].
+const CUT: &str = "answered your message (\"AWAIT:cut\")";
+
+/// With the row at `level`, one of Mika's threads is in the middle of a turn on another thread's answer, held by the
+/// row (`AWAIT:cut`): Mika's id.
 async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
     let mika = bot(host, "Mika").await;
     set(host, level).await;
@@ -193,13 +204,13 @@ async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
     let asker = task(host, &mika, "Asker", "working", |_| true).await;
     host.reply(&mika, "ADD Target|HOLD:target").await;
     let target = task(host, &mika, "Target", "working", |t| t["thread"].is_string()).await;
-    let tell = json!({"botId": asker["thread"], "name": "tell_thread",
-        "arguments": {"thread": target["id"], "text": "HOLD:cut"}});
+    let tell = json!({"botId": asker["thread"], "name": "send_message",
+        "arguments": {"to": format!("thread:{}", target["id"].as_str().expect("target task id")), "text": "AWAIT:cut"}});
     host.call("chatCall", tell).await;
-    release(host, &mika, "target");
+    release(host, &mika, "asker");
     wait("the held turn", async || {
         let heard = host.log(&mika, "prompts.jsonl");
-        heard.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains("HOLD:cut"))).then_some(())
+        heard.iter().any(|p| p["text"].as_str().is_some_and(|t| t.contains(CUT))).then_some(())
     })
     .await;
     mika
@@ -208,49 +219,143 @@ async fn cut_in_a_held_turn(host: &Host, level: &str) -> String {
 /// The cut-off turn of [`cut_in_a_held_turn`] ends: the modes it was put in since the `before` first ones.
 async fn finish_cut_turn(host: &Host, mika: &str, before: usize) -> Vec<String> {
     release(host, mika, "cut");
-    release(host, mika, "asker");
-    task(host, mika, "Target", "done", |_| true).await;
-    modes(host, mika, "HOLD:cut")[before..].to_vec()
+    release(host, mika, "target");
+    task(host, mika, "Asker", "done", |_| true).await;
+    modes(host, mika, CUT)[before..].to_vec()
 }
 
-/// A host restart in the middle of a held turn: it goes on held, and the row itself is still set.
+/// A host restart or crash in the middle of a held turn: it goes on held, resumed or taken over in its shim, and the
+/// row itself is still set.
 #[tokio::test]
-async fn a_held_turn_goes_on_held_after_a_host_restart() {
-    let mut host = Host::start().await;
-    let mika = cut_in_a_held_turn(&host, "ask").await;
-    let before = modes(&host, &mika, "HOLD:cut");
-    assert_eq!(before.last().unwrap(), "default");
-    host.restart(|_| {}).await;
-    let after = finish_cut_turn(&host, &mika, before.len()).await;
-    assert!(!after.iter().any(|m| m == BYPASS), "never freer than it was: {after:?}");
-    let view = host.call("networkStatus", json!({})).await;
-    assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask", "kept");
+async fn a_held_turn_goes_on_held_after_a_host_restart_or_crash() {
+    // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
+    let cases: &[(&str, bool)] =
+        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
+    for &(shims, crash) in cases {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+        let mika = cut_in_a_held_turn(&host, "ask").await;
+        let before = modes(&host, &mika, CUT);
+        assert_eq!(before.last().unwrap(), "default");
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        let after = finish_cut_turn(&host, &mika, before.len()).await;
+        assert!(!after.iter().any(|m| m == BYPASS), "shims {shims}, crash {crash}: never freer than it was: {after:?}");
+        let view = host.call("networkStatus", json!({})).await;
+        assert_eq!(view["accessRules"].as_array().unwrap().last().unwrap()["access"], "ask", "kept");
+    }
 }
 
-/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts: the turn goes on under the
+/// The user lowers the row while a turn on such a message runs at Allow, then the host restarts or crashes: the turn goes on under the
 /// row as it is now, also where its agent worked on in its shim.
 #[tokio::test]
-async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart() {
+async fn a_turn_goes_on_under_the_row_as_it_is_after_a_host_restart_or_crash() {
     // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
-    let shims: &[&str] = if cfg!(windows) { &["off"] } else { &["off", "on"] };
-    for &shims in shims {
+    let cases: &[(&str, bool)] =
+        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
+    for &(shims, crash) in cases {
         let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
         let mika = cut_in_a_held_turn(&host, "allow").await;
-        let before = modes(&host, &mika, "HOLD:cut");
+        let before = modes(&host, &mika, CUT);
         assert_eq!(before.last().unwrap(), BYPASS);
         set(&host, "ask").await;
+        if crash {
+            host.crash();
+        }
         // Two hours in: a turn its agent still worked on goes on however old it is.
         host.restart(|home| {
             if shims == "on" {
                 let db = rusqlite::Connection::open(home.join("codync.db")).unwrap();
                 let hours_ago = chrono::Utc::now().timestamp_millis() - 2 * 60 * 60 * 1000;
-                let aged =
-                    "UPDATE kv SET v = ?1 || substr(v, instr(v, ' ')) WHERE k LIKE 'turn.inflight.%' AND v LIKE '% %'";
-                assert_eq!(db.execute(aged, [hours_ago.to_string()]).unwrap(), 1);
+                let aged = "UPDATE durable SET value = json_set(value, '$.started', ?1)
+                    WHERE kind = 'turn' AND (json_extract(value, '$.own_row') OR json_extract(value, '$.hold') IS NOT NULL)";
+                assert_eq!(db.execute(aged, [hours_ago]).unwrap(), 1);
             }
         })
         .await;
         let after = finish_cut_turn(&host, &mika, before.len()).await;
-        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}: {after:?}");
+        assert_eq!(after.first().map(String::as_str), Some("default"), "shims {shims}, crash {crash}: {after:?}");
     }
+}
+
+#[cfg(unix)]
+fn side_row(host: &Host, kind: &str) -> Option<Value> {
+    use rusqlite::OptionalExtension;
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the test host database");
+    let sql = "SELECT json_extract(value, '$.side') FROM durable WHERE kind='actor'
+               AND json_extract(value, '$.side.delivery.' || ?1) IS NOT NULL";
+    let side: String = db.query_row(sql, [kind], |r| r.get(0)).optional().expect("read the side row")?;
+    Some(serde_json::from_str(&side).expect("a side row is JSON"))
+}
+
+#[cfg(unix)]
+async fn held_request() -> (Host, String, String, Value) {
+    let host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new("on"))]).await;
+    let (a, b) = (bot(&host, "Mika").await, bot(&host, "Bo").await);
+    set(&host, "ask").await;
+    host.reply(&a, &format!("MESSAGE {b}|HOLD:question AWAIT:sideanswer")).await;
+    let side = wait("the request in its shim", async || side_row(&host, "Request")).await;
+    assert_eq!(side["row"], "ask");
+    (host, a, b, side)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_crash_on_each_side_of_a_message_prompts_each_side_once() {
+    let (mut host, a, b, side) = held_request().await;
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &b, "question");
+    let answer = wait("the reply in its shim", async || side_row(&host, "Reply")).await;
+    assert_eq!(answer["group"], side["group"]);
+    assert_eq!(answer["row"], "ask");
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &a, "sideanswer");
+    wait("the sender finished reading the reply", async || {
+        let history = host.call("history", json!({"botId": side["group"]})).await;
+        history["entries"]
+            .as_array()?
+            .iter()
+            .any(|e| e["data"]["text"].as_str().is_some_and(|s| s.contains("Heard bot:")))
+            .then_some(())
+    })
+    .await;
+    for (bot, tag) in [(&a, "<bot_reply"), (&b, "<bot_request")] {
+        let prompts = host.log(bot, "prompts.jsonl");
+        assert_eq!(prompts.iter().filter(|p| p["text"].as_str().unwrap().contains(tag)).count(), 1);
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_freer_rule_never_adopts_the_held_request() {
+    let (mut host, _, b, side) = held_request().await;
+    set(&host, "allow").await;
+    host.crash();
+    host.restart(|_| {}).await;
+    wait("the request failed closed", async || {
+        let history = host.call("history", json!({"botId": side["group"]})).await;
+        history["entries"].as_array()?.iter().any(|e| e["data"]["request"]["status"] == "failed").then_some(())
+    })
+    .await;
+    assert!(side_row(&host, "Request").is_none());
+    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stop_after_takeover_still_reaches_the_side_and_survives_another_crash() {
+    let (mut host, _, b, side) = held_request().await;
+    host.crash();
+    host.restart(|_| {}).await;
+    host.call("stop", json!({"botId": side["group"]})).await;
+    wait("stop removed the actor row", async || side_row(&host, "Request").is_none().then_some(())).await;
+    host.crash();
+    host.restart(|_| {}).await;
+    release(&host, &b, "question");
+    let history = host.call("history", json!({"botId": side["group"]})).await;
+    assert!(history["entries"].as_array().unwrap().iter().any(|e| e["data"]["request"]["status"] == "cancelled"));
+    assert_eq!(host.log(&b, "prompts.jsonl").len(), 1);
 }

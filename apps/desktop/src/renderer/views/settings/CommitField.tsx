@@ -1,3 +1,4 @@
+import { TextInput } from '../../components/Primitives'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 
@@ -10,7 +11,7 @@ export function CommitField(props: { label: string; placeholder: string; default
   return (
     <div className="settings-row settings-appear">
       <Text tone="text">{tr(props.label)}</Text>
-      <input
+      <TextInput
         className="settings-field"
         aria-label={tr(props.label)}
         type={props.password ? 'password' : undefined}

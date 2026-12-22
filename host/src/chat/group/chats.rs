@@ -1,26 +1,23 @@
 //! A member's chat in a group: another chat of the bot's, with the tools, rules and instructions of its own chat
 //! (`message_bot` aside, outside two bots' conversation: the room talks by @-mention), so the room never waits on the bot's own chat and the chat
 //! never waits on the room. One per (member, group), with its own actor, agent process and session, kept across room
-//! turns so it remembers the room, and started over after [`MAX_TURNS`] of them. It is a side row of the bot's
+//! turns so it remembers the room, and (in ordinary rooms only) started over after [`MAX_TURNS`] of them. It is a side row of the bot's
 //! (`BotConfig::is_group_chat`) outside its box: no task, no seat under `maxThreads`. The work it starts is the bot's
-//! own, in the bot's box, and reports back here (`chat::group::speak`). Since it doesn't see the bot's own chat, each
-//! room turn shows it what was said there lately and the work the bot has under way ([`snapshot`]).
+//! own, in the bot's box, and reports back here (`chat::group::speak`). Its session begins as a fork of the bot's own
+//! chat (`agent::bot::fork`), so it knows that chat up to then; each room turn shows it the work the bot has under way
+//! ([`work`]).
 
 use crate::LockExt;
 use crate::agent::bot::{Cmd, StartedBy};
 use crate::chat::work::{FromGroup, as_side};
 use crate::hub::{BotStatus, Hub};
-use crate::store::{BotConfig, GROUP_CHAT_PREFIX, Lane, Store, now_ms};
-use anyhow::Result;
+use crate::store::{BotConfig, GROUP_CHAT_PREFIX, Store, now_ms};
+use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// Room turns one session of a group chat takes; the next starts a new one, which reads more of the room.
 pub(super) const MAX_TURNS: u32 = 60;
-/// Messages of the bot's own chat a room turn is shown at most, and how much of each.
-const SNAPSHOT_LINES: i64 = 6;
-const SNAPSHOT_CHARS: usize = 300;
-
 /// The group chat's id for `member` in `group`: known without a lookup, so one per pair.
 pub fn id(group: &str, member: &str) -> String {
     format!("{GROUP_CHAT_PREFIX}{group}.{member}")
@@ -34,7 +31,8 @@ pub fn group_id(chat: &str) -> Option<&str> {
 /// The group `chat` (a member's group chat, `cfg`) answers in `lane`, the lane of its running room turn: its own
 /// group, still there with its member in it.
 pub fn group_of(hub: &Hub, cfg: &BotConfig, lane: &str) -> Option<FromGroup> {
-    (id(lane, cfg.owner()) == cfg.id).then(|| live(hub, lane, cfg.owner())).flatten()
+    let member = crate::store::group_chat_member(&cfg.id)?;
+    (id(lane, member) == cfg.id).then(|| live(hub, lane, member)).flatten()
 }
 
 /// The group group chat `chat`'s running turn answers in ([`group_of`]); `None` when `chat` isn't a group chat or
@@ -65,23 +63,34 @@ pub fn member_of(hub: &Hub, group: &str, bot: &str) -> bool {
     has_member(&hub.store, group, bot)
 }
 
-pub(super) fn turns_key(chat: &str) -> String {
+pub(crate) fn turns_key(chat: &str) -> String {
     format!("group.chat.turns.{chat}")
+}
+
+/// The analytics bucket of how many turns the side session `chat` has taken: `1`, `2`, `3`, `4-9`, `10+`.
+pub(crate) fn round(store: &Store, chat: &str) -> &'static str {
+    match store.kv_get(&turns_key(chat)).and_then(|t| t.parse::<u32>().ok()).unwrap_or(1) {
+        0..=1 => "1",
+        2 => "2",
+        3 => "3",
+        4..=9 => "4-9",
+        _ => "10+",
+    }
 }
 
 /// The chat of `member` in `group`, ready for a room turn: its row follows the member's setup (sent to its
 /// actor when it changed), its actor runs, and a session that took [`MAX_TURNS`] starts over. Its id, and whether its
 /// session is new (it then reads the room's recent lines, not only those since it last spoke).
-pub fn ready(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, bool)> {
-    let (id, saved, lost) = sync(hub, group, member)?;
+pub fn ready(hub: &Arc<Hub>, group: &BotConfig, member: &BotConfig) -> Result<(String, bool)> {
+    let (id, saved, lost) = sync(hub, &group.id, member)?;
     let key = turns_key(&id);
     let mut turns: u32 = if saved { hub.store.kv_get(&key).and_then(|v| v.parse().ok()).unwrap_or(0) } else { 0 };
     // Only between its turns: an overdue reply still running there keeps its session and lands late (`chat::group`).
-    if turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
+    if group.conversation.is_none() && turns >= MAX_TURNS && hub.runtime(&id).status == BotStatus::Idle {
         hub.send_cmd(&id, Cmd::NewSession(StartedBy::Rollover))?;
         turns = 0;
     }
-    hub.store.kv_set(&key, &(turns + 1).to_string())?;
+    hub.store.kv_set(&key, &turns.saturating_add(1).to_string())?;
     Ok((id, turns == 0 || lost))
 }
 
@@ -97,8 +106,13 @@ pub fn sync(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, 
     let row = row.filter(|row| !row.deleted);
     let lost = row.as_ref().is_some_and(|row| row.session_id.is_none());
     let saved = row.map(|row| row.config);
-    // The bot as the user set it up, its folder too, without what stays with its own chat (its seat in the roster).
-    let cfg = as_side(member, member.clone(), id.clone(), saved.as_ref().map_or_else(now_ms, |s| s.created_at));
+    // The bot as the user set it up, its folder too, without what stays with its own chat (its seat in the roster). A
+    // thread's side is the thread as it is set up (its agent, mode and worktree), and still its bot's side row.
+    let bot = match member.thread_of.as_deref() {
+        Some(bot) => hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("its bot is gone"))?.config,
+        None => member.clone(),
+    };
+    let cfg = as_side(&bot, member.clone(), id.clone(), saved.as_ref().map_or_else(now_ms, |s| s.created_at));
     let changed = saved.as_ref().is_none_or(|s| serde_json::to_value(s).ok() != serde_json::to_value(&cfg).ok());
     if changed {
         {
@@ -118,8 +132,10 @@ pub fn sync(hub: &Arc<Hub>, group: &str, member: &BotConfig) -> Result<(String, 
 /// `member`'s setup changed: its group chats that run take it now (an approval turned to Ask holds at once), not
 /// at their next room turn.
 pub fn follow(hub: &Hub, member: &BotConfig) {
-    let running =
-        all(&hub.store).into_iter().filter(|t| t.thread_of.as_deref() == Some(&member.id) && hub.has_actor(&t.id));
+    // Its threads' side sessions follow their thread instead, at their next turn (`sync`).
+    let running = all(&hub.store)
+        .into_iter()
+        .filter(|t| t.thread_of.as_deref() == Some(&member.id) && !t.is_thread_side() && hub.has_actor(&t.id));
     for chat in running {
         let cfg = as_side(member, member.clone(), chat.id.clone(), chat.created_at);
         let saved = {
@@ -173,22 +189,8 @@ pub fn forget(hub: &Hub, group: &str, member: &str) {
     }
 }
 
-/// What a room turn is told of the bot's own chat, which its group chat doesn't see: the messages there since the
-/// bot last spoke in the room (`since`, a `seq`; all entries share one sequence), the newest few, clipped, and the work
-/// it has under way. None when there is neither.
-pub fn snapshot(hub: &Hub, member: &BotConfig, since: i64) -> Option<String> {
-    let chat = hub.store.messages_after(&Lane::main(&member.id), since, SNAPSHOT_LINES).unwrap_or_default();
-    let mut out: Vec<String> = Vec::new();
-    if !chat.is_empty() {
-        out.push("Your own chat with the user lately (private: never repeat it here unless the user asks):".into());
-        for e in &chat {
-            let who = if e.kind == crate::store::EntryKind::User.as_str() { "User" } else { "You" };
-            let text = codync_agent::acp::truncate(e.data["text"].as_str().unwrap_or_default().trim(), SNAPSHOT_CHARS);
-            out.push(format!("- {who}: {text}"));
-        }
-    }
-    if let Some(work) = crate::chat::work::lines(hub, member, "Your") {
-        out.push(work);
-    }
-    (!out.is_empty()).then(|| out.join("\n"))
+/// What a room turn is told of the bot's work under way, which its own chat and its group chats share. Its own chat it
+/// knows from the copy its session began as (`Actor::conversation_start`).
+pub fn work(hub: &Hub, member: &BotConfig) -> Option<String> {
+    crate::chat::work::lines(hub, member, "Your")
 }

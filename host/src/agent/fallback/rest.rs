@@ -11,7 +11,7 @@ mod flap;
 mod model;
 
 pub use flap::{note_return, returning};
-pub use model::{clear_model, model_key, model_resting, model_rests, record_model};
+pub use model::{clear_model, clear_refused, model_key, model_resting, model_rests, record_model};
 
 use super::{Reason, login};
 use crate::store::Store;
@@ -30,8 +30,8 @@ const OUT_OF_CREDITS: i64 = 6 * 60 * MINUTE;
 /// Signed out of an agent Codync signs in to: signing in ends it sooner (`fallback::signed_in`), so look again only
 /// now and then (a sign-in outside Codync).
 const SIGNED_OUT: i64 = 60 * MINUTE;
-/// Signed out of one it can't sign in to (not in `backends::HARNESSES`): only a sign-in outside Codync helps, so look
-/// again soon.
+/// Signed out of one it can't sign in to (not in `backends::HARNESSES`), or the key of one of its providers refused:
+/// only the user outside Codync helps, so look again soon.
 const SIGNED_OUT_ELSEWHERE: i64 = 10 * MINUTE;
 const NOT_STARTING: i64 = 5 * MINUTE;
 /// How long before an outage was found its failures count as its own: the agents retry for minutes first.
@@ -96,7 +96,7 @@ fn wait(before: Option<Rest>, login: &str, reason: Reason, now: i64, resets_at: 
         Reason::UsageLimit => resets_at.filter(|t| *t > now).map_or(UNKNOWN_RESET, |t| t - now),
         Reason::OutOfCredits => OUT_OF_CREDITS,
         Reason::SignedOut if codync_agent::backends::harness(login::backend_of(login)).is_some() => SIGNED_OUT,
-        Reason::SignedOut => SIGNED_OUT_ELSEWHERE,
+        Reason::SignedOut | Reason::ProviderAuth => SIGNED_OUT_ELSEWHERE,
         Reason::NotStarting => NOT_STARTING,
         Reason::RateLimited | Reason::Overloaded => BACKOFF[(failures as usize - 1).min(BACKOFF.len() - 1)],
     };
@@ -310,6 +310,10 @@ mod tests {
             "a model's rest isn't a sign-out"
         );
         assert!(signed_out(&store, "claude", None).is_empty(), "nor another login's");
+        record_model(&store, &profile, "gateway/glm", Reason::ProviderAuth, 0, None);
+        assert_eq!(clear_refused(&store, |l| l == "claude"), Vec::<String>::new(), "another login signed in");
+        assert_eq!(clear_refused(&store, |l| l == profile), std::slice::from_ref(&profile));
+        assert!(model_resting(&store, &profile, "gateway/glm", 1).is_none(), "its provider may have its key now");
         assert!(clear(&store, &profile));
         assert!(model_resting(&store, &profile, "opus", 1).is_some(), "answering on another model keeps it");
 

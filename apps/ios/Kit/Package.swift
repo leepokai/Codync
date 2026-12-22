@@ -10,10 +10,12 @@ let package = Package(
     ],
     dependencies: [
         // libwebrtc for the remote screen viewer (hardware H.264 over WebRTC) and realtime voice calls.
-        .package(url: "https://github.com/stasel/WebRTC.git", exact: "153.0.0"),
-        // Terminal emulator for agent install and sign-in. 1.19+ adds a build-tool
-        // plugin every Xcode build would have to trust.
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.18.0"),
+        .package(url: "https://github.com/stasel/WebRTC.git", exact: "159.0.0"),
+        // Terminal emulator for agent install and sign-in. Its build-tool plugin
+        // (SwiftTermBuildInfoPlugin: reads its own checkout's git state and terminfo
+        // file, writes two Swift files, no network) is trusted by the command-line
+        // builds and Xcode Cloud: docs/guides/dependency-updates.md#package-plugins.
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.6"),
     ],
     targets: [
         .target(name: "CodyncKit", resources: [

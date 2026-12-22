@@ -203,6 +203,13 @@ mod tests {
         for alert in &sent {
             assert_eq!((&alert["alert"]["botId"], &alert["alert"]["threadId"]), (&json!("b"), &json!("thread-1")));
         }
+        // A thread's finished reply sounds only at All; what failed or needs the user sounds at every level.
+        assert_eq!(sent[0]["alert"]["rings"], json!(["all"]), "{sent:?}");
+        assert_eq!(sent[1]["alert"]["rings"], json!(["all", "important", "needed"]), "{sent:?}");
+        // The bot's answer in its own chat still sounds at Important.
+        let chat = config(&json!({"id": "b-chat-reply", "name": "Builder", "backend": "fixture", "cwd": "/tmp"}));
+        push::notify(&hub, &chat, None, "Builder", "Done.", AlertKind::Done, AlertSource::Reply, None);
+        assert_eq!(alerts(&mut rx)[0]["alert"]["rings"], json!(["all", "important"]));
         // Seen on any device: the host clears it for all. Seen again changes nothing.
         let mut rx = hub.events.subscribe();
         mark_seen(&hub, "thread-1").unwrap();

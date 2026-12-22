@@ -240,6 +240,10 @@
 .choice-row-label {
   flex: 1;
 }
+/* Its name fades; the line that says why stays readable. */
+.choice-row[data-disabled] .choice-row-label > :first-child {
+  opacity: 0.4;
+}
 /* The checkmark beside a choice: its space is kept when it's off. */
 .check-slot {
   display: flex;
@@ -429,6 +433,25 @@
 .value-row-value {
   color: var(--secondary);
 }
+/* A value cut with an ellipsis gives way before the label does; a control beside it keeps its size. */
+.value-row.truncated > :first-child {
+  flex: none;
+  max-width: 60%;
+}
+.value-row-text ~ * {
+  flex: none;
+}
+/* Beside a note, the note wraps before a short value's words break. */
+.value-row:has(.detail-note) > .value-row-text:not(.truncate) {
+  flex: none;
+  max-width: 60%;
+}
+/* A path or a host name has nowhere to break: without this it runs over what is beside it. */
+.value-row-text,
+.detail-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* A stepper's number, as wide as two digits so the buttons hold still. */
 .stepper-value {
   min-width: 2ch;
@@ -488,6 +511,8 @@
   color: var(--tertiary);
 }
 
+.tab-strip { display: contents; }
+.disclosure { display: flex; flex-direction: column; gap: 8px; }
 .disclosure-label {
   display: flex;
   align-items: center;
@@ -541,8 +566,7 @@
 .progress-fill {
   height: 100%;
   background: var(--accent-fill);
-  transform-origin: left;
-  transition: transform var(--layout);
+  transition: width var(--layout);
 }
 
 /* A feature still in beta: a quiet tag beside its title. */

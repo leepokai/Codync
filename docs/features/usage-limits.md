@@ -84,7 +84,10 @@ desktop `views/bots/Limits.tsx`; the terminal UI's bot form has the fields after
 turning one on or off and ←→ moving its number). It has two groups: **Near usage limit** (the usage brakes) and
 **Work without you** (the runaway brakes). Each brake is a switch with its line, and while it's on a stepper (Starts
 at, At most, Every) unfolds under it. A host without a brake sends no field for it, and the card shows only the
-brakes the host has. The group editor has the same card with the group's two limits; the Network page (phones: the
+brakes the host has. Last in Work without you, **Allow the agent's own session messaging** (`agentMessaging`, a flat
+field, off by default) is a switch with no number, shown only for an agent that has its own messaging between
+sessions Codync can close (`null` otherwise): [bot
+collaboration](bot-collaboration.md#the-agents-own-session-messaging). The group editor has the same card with the group's two limits; the Network page (phones: the
 Network sheet) has one with the session wake-up limit.
 
 Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `store::BRAKE_PERCENTS`, `BRAKE_STEP`):
@@ -92,7 +95,7 @@ Usage brakes (flat fields on the bot's row; percents 50 to 95 in steps of 5, `st
 | Brake | Wire | Default | What it does |
 | --- | --- | --- | --- |
 | **Slow down near usage limit** | `slowNearLimit`, `slowNearLimitPercent` | off, 75% | Past the percent of the agent a new thread starts on, the bot runs one thread at a time ([the usage guard](work.md#the-usage-guard)). Event `usage_guard`. |
-| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `tell_thread`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
+| **Pause bot-to-bot work near usage limit** | `pauseNearLimit`, `pauseNearLimitPercent` | off, 90% | Past the percent of an agent of a bot that has it on, work bots hand each other without the user (a reply turn messaging a bot, a report's `add_task`, `send_message` to `thread:<taskId>`) pauses with a Continue notice ([bot collaboration](bot-collaboration.md#limits)). Event `chain_paused`. |
 
 Every other brake is one entry of the row's `limits` map, `{<key>: {on, at}}` (`host/src/store/limits.rs`:
 `LimitKey`, its `Scale`, `Limits`). A row carries every key the host has, off at its default until set; a key from a
@@ -102,10 +105,9 @@ only what changed; `hub::validate` refuses a number off its scale (min to max in
 | Brake (key) | Lives on | Default, range | What it prevents | Code | Event when it acts |
 | --- | --- | --- | --- | --- | --- |
 | **Hold background work near usage limit** (`backgroundNearLimit`) | bot | off, 75%; 50–95% by 5 | Dreaming, the lead's scheduled check-ins and the watchdog's wake-ups spending the last of the plan: past the percent they wait for a later turn | `usage::background_waits`: `memory::dream`, `lead::check_in_waits`, `work::watch` (`Skip::NearLimit`) | `background_waited` (`work`: `dream`, `check_in`); `watchdog_flagged` `reason: near_limit` |
-| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `message_bot` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
-| **Limit bot-to-bot rounds** (`botRounds`) | bot | off, 8; 2–50 by 2 | Two bots answering each other without end: `message_bot` is refused once its chain has gone this many rounds without the user | `team::reserve` | `bot_rounds_limited` (`limit`) |
+| **Limit waiting requests to bots** (`waitingRequests`) | bot | off, 16; 4–100 by 4 | A bot queuing requests to other bots without end: `send_message` to `bot:<id>` is refused while this many of its requests wait to start (a running one no longer counts) | `team::requests::reserve_message_in` (`Full`) | `bot_message_queue_full` |
+| **Limit conversation rounds** (`conversationRounds`) | bot | off, 8; 2–50 by 2 | A chain of messages going on without end, in any conversation: bot ⇄ bot here and with other computers, bot ⇄ thread (`add_task`, an ended thread told to go on) and thread ⇄ thread. A message that would reach the bot (or one of its threads) past this many handoffs without the user is refused; the setting of the bot a chain reaches holds, on its own computer (a letter from elsewhere is refused there, and its sender hears why) | `team::limit::rounds`: `team::reserve`, `team::tell_thread`, `work::next_hop`, `team::remote::requested` | `conversation_rounds_limited` (`limit`) |
 | **Limit waiting tasks** (`waitingTasks`) | bot | off, 20; 5–100 by 5 | A box filling without end: `add_task` is refused while this many tasks wait (routine runs are always added) | `work::tools::place_task` | `work_added` `outcome: full` |
-| **Limit messages between threads** (`threadMessages`) | bot | off, 20; 5–100 by 5 | Two threads writing back and forth without end: a task's `tell_thread` to [another thread](work.md#threads-talking-to-each-other) is refused once it sent this many | `work::peer` | `thread_messaged` `error: limit` |
 | **Limit follow-ups in a row** (`followUpChain`) | bot | off, 24; 4–100 by 4 | A watch that never ends: the next follow-up set from a follow-up's turn, past this many in a row with no word from the user, is refused and the bot asks the user | `routines::follow_up` | `follow_up_set` `outcome: chain` |
 | **Limit waiting follow-ups** (`waitingFollowUps`) | bot | off, 10; 2–50 by 2 | `follow_up` is refused while this many of the bot's wait | `routines::follow_up` | `follow_up_set` `outcome: limit` |
 | **Limit queued routine runs** (`routineQueue`) | bot | off, 16; 4–100 by 4 | A routine piling up runs: a delivery or retry is refused (`409`, the cloud queue retries) while this many of its runs wait to start | `routines::queue_cap`, `busy` | `routine_webhook_refused` `reason: busy` |
@@ -135,11 +137,18 @@ These protect the computer or a protocol, not the user's usage, so they stay con
 | --- | --- | --- |
 | Runs queued per routine, 1000 | `routines::HARD_QUEUED` | Anyone with a routine's public webhook URL can deliver: with **Limit queued routine runs** off, this keeps a flood from filling the disk. No app shows it; normal use never reaches it. |
 | Letters kept per session, 100 | `network::sessions::MAIL_MAX` | Mail from other computers is outside input; the oldest is dropped. |
-| Handoffs across computers, 8 | `codync-network` `guard::MAX_HOPS` | Every peer enforces it, so a setting on one computer can't lift it. |
 | Cloud assistant requests and threads, 16 and 8 | `team::assistant::MAX_RUNNING`, `control::threads::MAX_LIVE` | Server-side resources. |
 
+How many times agents talk is otherwise prompt guidance, not a limit: a side session's prompt asks it to ask only what
+it can't go on without, answer in one message, send no thanks, acknowledgements or progress notes, and stop once it
+has what it needs (`chat::group` `GUIDANCE`; [round limits](conversations.md#round-limits)). The network's 8
+handoffs between computers (`guard::MAX_HOPS`) and the cap on a thread's messages to its siblings (`threadMessages`)
+are gone: **Limit conversation rounds** covers both, opt-in. A computer from before 2.65.0 still refuses a letter past
+8 handoffs until it updates.
+
 Other input from outside this computer doesn't reach the brakes' queues: a bot working on another computer's text is
-under its network rule's ceiling (`team::ceilings`), which refuses `message_bot`, `add_task` and `follow_up`. The
+under its network rule's ceiling (`team::ceilings`), which refuses `add_task` and `follow_up`; its `send_message` to `bot:<id>`
+carries the level on ([ceilings](codync-network.md#ceilings-auto-and-ask)). The
 host-wide cap of 64 waiting bot requests is gone: only this computer's own bots fill that queue, and each one's
 **Limit waiting requests to bots** covers it. A thread's header ring still turns amber past 75% (`usage::ring`'s
 `NEAR_PERCENT`): a look, not a brake.
@@ -150,11 +159,11 @@ host-wide cap of 64 waiting bot requests is gone: only this computer's own bots 
 |---|---|---|
 | Claude | `claude -p /usage`, the status line, ACP rate-limit events | a real login |
 | Codex | the CLI's `account/rateLimits/read` ([Codex usage](marketplace.md#codex-usage)) | a real login |
-| Google Antigravity | `agy usage --json` (agy 1.5.22 or later) for a login `agy` signed in: a CLI token file, or the default login's OS keychain; the registry build's (`antigravity-acp`) `/usage` for a login only that build signed in, once it is downloaded (`agy acp` has none); else, for the default login, the running app's language server. Login profiles read the same way from their own folder, never from the app | a real login (default login: `agy usage` and ACP) |
+| Google Antigravity | `agy usage --json` (agy 1.5.22 or later) for a login `agy` signed in: a CLI token file, or the default login's OS keychain; the registry build's (`antigravity-acp`) `/usage` for a login only that build signed in, once it is downloaded (not asked of the installed `agy acp`, which has one again only since 1.5.31); else, for the default login, the running app's language server. Login profiles read the same way from their own folder, never from the app | a real login (default login: `agy usage` and ACP) |
 | Cursor | the saved login, then its dashboard service ([Cursor usage](marketplace.md#cursor-usage)) | a real login |
 | GitHub Copilot | `account.getQuota` on `copilot --headless --stdio` | a real login |
 | Hermes Agent | `hermes usage --json` | source only: this provider had no account reading |
-| Grok Build | the `x.ai/billing` ACP extension | the 1.0.75 binary's strings; no login |
+| Grok Build | the `x.ai/billing` ACP extension (`_x.ai/billing` on 1.0.117) | the 1.0.75 binary's strings; 1.0.117's sign-in refusal on an API key in the [upstream check](../guides/test-stack.md#upstream-agents); no login |
 | Auggie | `auggie account status --json` | the 0.36.0 source; no login |
 | Kilo | `kilo profile --json`, the dollar balance as a note | the 7.8.18 source; no login |
 | Amp, Junie, Kimi Code, Kiro CLI, Mistral Vibe, oh-my-pi, OpenCode | their own commands, logs or files (each reader's header) | as each says |
@@ -171,7 +180,7 @@ On a computer where Claude runs on a `claude setup-token` token (`CLAUDE_CODE_OA
 
 ### An agent's own slash command
 
-`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login. With `agy` 1.5.22 or later installed, a login `agy` signed in reads `agy usage --json` instead (`agy acp` has no `/usage`), and a login only the registry build signed in (`acp_token.json`) keeps that build's report, so installing `agy` doesn't take its reading away. The default login with no token file is in the OS keychain: `agy usage` runs with the real home (not on Windows, and not when a `GEMINI_HOME` is set for the agent). A login profile keeps its tokens in files in its own folder, but `agy usage` has no `--gemini-dir` and with `GEMINI_HOME` alone answers for the keychain's default login ([upstream bug](../upstream-agents/antigravity.md)). So the host copies only that profile's CLI token files into a private folder under its data folder (`agy-usage/`, owner-only) and runs `agy usage` with `HOME` there and file token storage forced; the folder is deleted when the reading ends, and the first reading after a start sweeps any a killed host left. The token is copied, never read, logged or sent anywhere by the host: `agy` asks Google with it. Each profile reads under its own guard and failure key (`<agent>:<profile>`, `usage::profile_key`) and keeps its own `/usage` session (`usage.session.<backend>.<profile>`), so one busy or failing profile doesn't hold up or misreport another.
+`host/crates/agent/src/usage/acp_read.rs` runs an ACP slash command that the adapter answers itself. Antigravity's `/usage` is one: its ACP server handles it with no LLM and asks Google with its own login, so the host never touches that login. With `agy` 1.5.22 or later installed, a login `agy` signed in reads `agy usage --json` instead (`agy acp` got its `/usage` back only in 1.5.31, and the host doesn't ask the installed one for it), and a login only the registry build signed in (`acp_token.json`) keeps that build's report, so installing `agy` doesn't take its reading away. The default login with no token file is in the OS keychain: `agy usage` runs with the real home, on Windows too (not when a `GEMINI_HOME` is set for the agent); signed out, it says so and exits without opening a browser. A login profile keeps its tokens in files in its own folder, but `agy usage` has no `--gemini-dir` and with `GEMINI_HOME` alone answers for the keychain's default login ([upstream bug](../upstream-agents/antigravity.md)). So the host copies only that profile's CLI token files into a private folder under its data folder (`agy-usage/`, owner-only) and runs `agy usage` with `HOME` there and file token storage forced; the folder is deleted when the reading ends, and the first reading after a start sweeps any a killed host left. The token is copied, never read, logged or sent anywhere by the host: `agy` asks Google with it. Each profile reads under its own guard and failure key (`<agent>:<profile>`, `usage::profile_key`) and keeps its own `/usage` session (`usage.session.<backend>.<profile>`), so one busy or failing profile doesn't hold up or misreport another.
 
 - **Only when advertised.** The command is sent only after the session lists it in `available_commands_update`. Sent to an agent that doesn't know it, it would reach the model and spend the plan it was meant to read.
 - **One session per agent,** resumed for every reading (`usage.session.<id>` in the host's kv): each new Antigravity session leaves a conversation database behind, about 400 KB.
@@ -183,7 +192,7 @@ The report is Markdown meant for people, so an update can change it; `parse` is 
 
 ### Failures
 
-`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
+`usage_read_failed` reports once per failing run, with the stage, for the readers that start the agent's server (Antigravity's `/usage`, Grok Build, Copilot) or read a CLI's JSON report (Antigravity's `agy usage --json`, Hermes, Auggie, Kilo), and for each Antigravity login profile on its own (`ProfileApp` reports under the profile's key, as the same `agent`): a format change shows up as `parse`, which is the only way to learn of one in a reader never run against a login. Nothing printed, or a CLI's words for being signed out, isn't a failure. Nor is a reading that stops where it was expected to: a session that doesn't offer the usage command (`no_command`), or an agent that refuses with its sign-in error, signed out or on an API key with no plan (`signed_out`: Antigravity's session, Grok Build's billing request, Copilot's quota). Those go out as `usage_read_skipped`, once per run and reason. `agy usage --json` gets 45 s, as it asks Google twice. A document that says there's nothing to read is an empty reading, which removes the row, as Kilo's balance of 0 does: the CLI prints that when its own balance request fails, so it's neither a claim that the account is empty nor a reason to keep an old balance.
 
 ### Copilot's log files
 

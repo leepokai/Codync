@@ -17,9 +17,9 @@ onFlowComplete:
 - runFlow: subflows/bot-list.yaml
 - tapOn: "${output.bot.name}.*"
 - extendedWaitUntil:
-    visible: ".*Message from.*${output.asker}.*"
+    visible: ".*From.*${output.title}.*"
     timeout: 30000
-- tapOn: ".*Message from.*${output.asker}.*"
+- tapOn: ".*From.*${output.title}.*"
 - extendedWaitUntil:
     visible: ".*From thread ${output.title}.*"
     timeout: 20000

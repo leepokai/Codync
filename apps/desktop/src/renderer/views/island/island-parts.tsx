@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import type { IslandBot } from '@shared/island'
 import { CharacterAvatar, type Mood } from '../../components/Avatar'
@@ -58,9 +59,9 @@ export function BigCharacter({ bot, size, mood, badge, onOpen }: {
   )
   const style = { width: size, height: size }
   return onOpen ? (
-    <button className="island-big" style={style} onClick={onOpen} title={tr('Open conversation')} aria-label={tr('Open conversation')}>
+    <Action className="island-big" style={style} onClick={onOpen} title={tr('Open conversation')} aria-label={tr('Open conversation')}>
       {inner}
-    </button>
+    </Action>
   ) : (
     <span className="island-big" style={style}>
       {inner}
@@ -116,10 +117,10 @@ export function MiniColumn({ bots, onOpen }: { bots: IslandBot[]; onOpen: (ref: 
   return (
     <div ref={column} className="island-minis">
       {bots.map((b) => (
-        <button key={b.ref} data-flip={b.ref} className={`island-mini ${arrivals.has(b.ref) ? 'island-swap' : ''}`} title={b.name} aria-label={fill(tr('Open {name}'), { name: b.name })} onClick={() => onOpen(b.ref)}>
+        <Action key={b.ref} data-flip={b.ref} className={`island-mini ${arrivals.has(b.ref) ? 'island-swap' : ''}`} title={b.name} aria-label={fill(tr('Open {name}'), { name: b.name })} onClick={() => onOpen(b.ref)}>
           <CharacterAvatar customIcon={b.customIcon} shape={b.shape} color={b.color} size={18} mood={moodOf(b)} dark />
           <StatusDot bot={b} />
-        </button>
+        </Action>
       ))}
     </div>
   )

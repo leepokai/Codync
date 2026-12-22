@@ -267,7 +267,7 @@ fn hold_to_phase(
                 memory.reporting.remove(thread);
                 drop(memory);
                 if let Err(error) = hub.send_cmd(thread, Cmd::StopHung { step }) {
-                    host_error!(hub, "couldn't stop a hung thread", thread, error = format!("{error:#}"));
+                    host_error!(hub, "couldn't stop a hung thread", error: &error, thread);
                 }
                 return false;
             }
@@ -720,7 +720,7 @@ mod tests {
         let (prompt, hops) = stuck.turn(&hub.store, "b1").expect("still working");
         assert_eq!(hops, 3, "a task it adds carries the chain on");
         let said = "Task \"Work\" (i1) looks stuck: it has called \"x\" 6 times in a row. Look at it \
-             (work_status, recall_task) and do one thing: tell_thread its thread what to change, steer_task it (stop, \
+             (work_status, recall_task) and do one thing: send_message to thread:<taskId> with what to change, steer_task it (stop, \
              or replace it with a better brief), or, if it is fine, reply exactly (pass). This is Codync checking on \
              your work, not the user speaking: if you act, tell the user in a sentence what you did.";
         let watchdog = crate::prompt::Element::new(crate::prompt::Tag::Watchdog).attr("task", "i1").data(said);

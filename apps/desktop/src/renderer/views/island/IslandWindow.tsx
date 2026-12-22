@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import { contentTop, isOpenMode, type IslandMode, type IslandTab } from '@shared/island'
 import { Icon } from '../../components/Icon'
@@ -34,10 +35,8 @@ export function IslandWindow({ model }: { model: IslandModel }) {
       className={`island ${model.growing ? 'growing' : 'shrinking'} ${model.screen.notch ? '' : 'edge'}`}
       data-mode={mode}
       style={{ width: frame.width, height: frame.height }}
-      role={closed ? 'button' : undefined}
-      aria-label={closed ? tr('Show bots') : undefined}
-      onClick={closed ? () => model.openNow() : undefined}
     >
+      {closed ? <Action className="island-open" aria-label={tr('Show bots')} onClick={() => model.openNow()} /> : null}
       <span className="island-ear left" />
       <span className="island-ear right" />
       <div className="island-body" style={{ borderBottomLeftRadius: frame.radius, borderBottomRightRadius: frame.radius }}>
@@ -113,20 +112,20 @@ function Header({ model, mode }: { model: IslandModel; mode: IslandMode }) {
     <div className="island-header">
       <div className="island-tabs">
         {TABS.map((t) => (
-          <button key={t.tab} className={`island-tab ${selected === t.tab ? 'selected' : ''}`} title={t.label} aria-label={t.label} onClick={() => model.setTab(t.tab)}>
+          <Action key={t.tab} className={`island-tab ${selected === t.tab ? 'selected' : ''}`} title={t.label} aria-label={t.label} onClick={() => model.setTab(t.tab)}>
             <Icon name={t.icon} size={13} scaled={false} />
-          </button>
+          </Action>
         ))}
-        <button className="island-tab" title={tr('New bot')} aria-label={tr('New bot')} onClick={() => model.newBot()}>
+        <Action className="island-tab" title={tr('New bot')} aria-label={tr('New bot')} onClick={() => model.newBot()}>
           <Icon name="plus" size={13} weight="semibold" scaled={false} />
-        </button>
+        </Action>
       </div>
       <div className="island-tabs">
         {count ? <span className="island-count">{tr('{count} working').replaceAll('{count}', () => String(count))}</span> : null}
         <UsageMeter model={model} />
-        <button className="island-tab" title={tr('Open Codync')} aria-label={tr('Open Codync')} onClick={() => model.openApp()}>
+        <Action className="island-tab" title={tr('Open Codync')} aria-label={tr('Open Codync')} onClick={() => model.openApp()}>
           <Icon name="arrow.up.right.square" size={13} scaled={false} />
-        </button>
+        </Action>
       </div>
     </div>
   )

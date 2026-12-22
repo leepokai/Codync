@@ -72,8 +72,8 @@ pub(super) fn point(
 ) -> store::Result<(Vec<String>, Vec<String>)> {
     let bot = snapshot.layer_bot(layer.shared);
     let passes = |lines: &[String]| {
-        files::check_change(bot, files::MAIN, layer.content.as_deref(), &super::edits::joined(lines), false, true)
-            .is_ok()
+        let after = super::edits::joined(lines);
+        super::edits::held(files::check_change(bot, files::MAIN, layer.content.as_deref(), &after, true)).is_ok()
     };
     let forgotten = |text: &str| store::forgotten(conn, bot, text);
     let (mut removed, mut added) = (Vec::new(), Vec::new());
@@ -277,7 +277,7 @@ pub(super) fn edits(conn: &Connection, snapshot: &Snapshot, plan: &Plan, message
             after.push_str(&line);
             after.push('\n');
         }
-        match files::check_change(bot.as_deref(), &name, before.as_deref(), &after, false, true) {
+        match super::edits::held(files::check_change(bot.as_deref(), &name, before.as_deref(), &after, true)) {
             Ok(()) => {
                 let into = |m: &MoveOut| snapshot.layer_bot(m.shared) == bot.as_deref() && m.file == name;
                 out.moved.extend(taken.iter().filter(|m| into(m)).map(|&m| m.clone()));

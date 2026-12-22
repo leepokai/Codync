@@ -10,9 +10,16 @@ const api = (method, body) => {
   if (res.status !== 200) throw new Error(`${method}: ${res.status} ${res.body}`)
   return json(res.body)
 }
+// A login for `backend` (an API key on a made-up variable), so the agent lists have it on a computer without that agent.
+const keyed = (backend) => {
+  const { id } = api('addLoginProfile', { backend, kind: 'apiKey' }).loginProfile
+  api('setLoginProfileKeys', { loginProfile: id, vars: { MAESTRO_MADE_UP: 'made-up-maestro-value' } })
+  return id
+}
 
 if (typeof CLEANUP !== 'undefined') {
   if (output.bot) api('deleteBot', { botId: output.bot.id })
+  for (const id of output.logins || []) try { api('removeLoginProfile', { loginProfile: id }) } catch (e) {}
 } else if (typeof STEP !== 'undefined') {
   const expected = STEP === 'added'
     ? new RegExp(`^codex:,gemini:,grok:,droid:,${output.add.id}:$`)
@@ -29,6 +36,7 @@ if (typeof CLEANUP !== 'undefined') {
   const used = ['kimi', 'codex', 'gemini', 'grok', 'droid']
   const add = api('hello', {}).backends.find((b) => b.available && b.id !== 'custom' && used.indexOf(b.id) === -1)
   if (!add) throw new Error('no available agent outside the chain for + to offer')
+  output.logins = [keyed(add.id)]
   const name = `Fallback edit ${Math.random().toString(36).slice(2, 6)}`
   const step = (backend, model = null) => ({ backend, model, modelOptions: {} })
   const bot = api('createBot', {

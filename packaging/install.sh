@@ -63,13 +63,30 @@ place() {
   cp "$1" "$2.new" && chmod 755 "$2.new" && mv -f "$2.new" "$2"
 }
 
+# Says what this system lacks for Remote screen, which is optional.
+screen_note() {
+  code=0
+  # A helper from before --check starts for good instead of answering: nothing is known then (124).
+  missing=$(timeout 10 "$1" --check 2>"$TMP/screen-check") || code=$?
+  case $code in 0 | 124) return 0 ;; esac
+  if grep -q 'version `GLIBC_' "$TMP/screen-check"; then
+    say "Remote screen won't run here: it needs Ubuntu 22.04, Debian 12 or newer (glibc 2.34). Everything else works."
+  else
+    say "Optional: to see this computer's screen from your phone, install ${missing:-GStreamer 1.20 or newer}."
+  fi
+}
+
 install_host() {
   name=codync-host-$OS-$ARCH
   fetch "$name.tar.gz"
   tar xzf "$TMP/$name.tar.gz" -C "$TMP"
   place "$TMP/$name/codync-host" "$BIN_DIR/codync-host"
-  # Linux: the Remote screen helper, which the host starts from beside itself.
-  if [ -f "$TMP/$name/codync-screen" ]; then place "$TMP/$name/codync-screen" "$BIN_DIR/codync-screen"; fi
+  # Linux: the Remote screen helper, which the host starts from beside itself. It may not run here: the host does
+  # without it, and asks it why to tell the apps, so it is installed either way.
+  if [ -f "$TMP/$name/codync-screen" ]; then
+    place "$TMP/$name/codync-screen" "$BIN_DIR/codync-screen"
+    screen_note "$BIN_DIR/codync-screen"
+  fi
   # Linux: the computer-use driver bots act through, also started from beside the host.
   if [ -f "$TMP/$name/cua-driver" ]; then place "$TMP/$name/cua-driver" "$BIN_DIR/cua-driver"; fi
   say "Installed $("$BIN_DIR/codync-host" --version) to $BIN_DIR"
@@ -110,12 +127,22 @@ install_linux_app() {
   place "$TMP/$name.AppImage" "$BIN_DIR/codync"
   data=${XDG_DATA_HOME:-$HOME/.local/share}
   [ "$(id -u)" = 0 ] && data=/usr/local/share
+  # The icon the entry names, from the AppImage itself (its runtime extracts without FUSE). Without it the
+  # launcher shows a generic one, so a failure here doesn't stop the install.
+  if (cd "$TMP" && "$BIN_DIR/codync" --appimage-extract 'usr/share/icons/*' >/dev/null 2>&1) &&
+    [ -d "$TMP/squashfs-root/usr/share/icons/hicolor" ]; then
+    mkdir -p "$data/icons" && cp -R "$TMP/squashfs-root/usr/share/icons/hicolor" "$data/icons/"
+  fi
+  # GNOME ties a window to the entry named after its Wayland app ID, which Electron takes from the app's name
+  # (package.json has no desktopName): codync. An entry under another name shows as a second app in the Dock.
   mkdir -p "$data/applications"
-  cat > "$data/applications/com.pokai.Codync.desktop" <<EOF
+  rm -f "$data/applications/com.pokai.Codync.desktop"
+  cat > "$data/applications/codync.desktop" <<EOF
 [Desktop Entry]
 Name=Codync
 Comment=Your coding agents as teammates
 Exec=$BIN_DIR/codync %U
+Icon=codync
 Terminal=false
 Type=Application
 Categories=Development;

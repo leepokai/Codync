@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { api, attach, openDetails, showView } from './sandbox.ts'
+import { api, attach, dropLoginProfile, openDetails, showView, twoMoreAgents } from './sandbox.ts'
 
 type Fallback = { backend: string; model?: string | null }
 type Bot = { backend: string; fallbacks: Fallback[]; threadAgent: Fallback | null; threadFallbacks: Fallback[] | null }
@@ -9,7 +9,9 @@ test("Thread settings sets the threads' own agent and fallbacks, keeps them, and
   const { browser, page } = await attach()
   const name = `Thread settings e2e ${Date.now()}`
   let botId: string | undefined
+  const logins: string[] = []
   try {
+    await twoMoreAgents(page, ['kimi', 'codex'], logins)
     const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
       name, backend: 'kimi', connectors: [], skills: [], notify: false,
       fallbacks: [{ backend: 'codex', model: null, modelOptions: {} }],
@@ -63,6 +65,7 @@ test("Thread settings sets the threads' own agent and fallbacks, keeps them, and
     expect((await saved()).threadFallbacks).toEqual([])
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    for (const id of logins) await dropLoginProfile(page, id).catch(() => {})
     await browser.close()
   }
 })

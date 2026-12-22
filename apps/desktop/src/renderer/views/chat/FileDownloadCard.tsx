@@ -1,3 +1,5 @@
+import { SeekBar } from '../../components/Choices'
+import { Action, CardAction } from '../../components/Primitives'
 import { useState } from 'react'
 import { showsAsImage, type Entry, type SharedFile } from '@shared/models'
 import { useStore } from '../../store/context'
@@ -35,13 +37,13 @@ export function VoiceNotePlayer({ entry, file, menu }: { entry: Entry; file: Sha
   const { snapshot, toggle, seek } = useSharedAudio(file, entry.id)
   const stop = useFileStop(entry, file, menu, snapshot, toggle, seek)
   return <>
-    <div className="voice-note" {...stop.props} aria-label={`${tr('Voice note')}, ${stop.detail}`}>
+    <CardAction className="voice-note" {...stop.props} aria-label={`${tr('Voice note')}, ${stop.detail}`}>
       <HStack gap={10} aria-hidden>
         <AudioIcon snapshot={snapshot} toggle={toggle} />
         <AudioProgress snapshot={snapshot} seek={seek} />
         <Text as="div" size="caption2" tone={stop.failed ? 'danger' : 'secondary'} className="file-card-detail">{stop.detail}</Text>
       </HStack>
-    </div>
+    </CardAction>
     {stop.overlays}
   </>
 }
@@ -57,12 +59,12 @@ function FileCard({ entry, file, menu, audio, toggle, seek, icon }: {
 }) {
   const stop = useFileStop(entry, file, menu, audio, toggle, seek)
   return <>
-    <div className="file-card" {...stop.props} aria-label={`${file.name}, ${stop.detail}`}>
+    <CardAction className="file-card" {...stop.props} aria-label={`${file.name}, ${stop.detail}`}>
       <VStack gap={12} aria-hidden>
         {showsAsImage(file) ? <ImageContextMenu source={stop.image} menu={menu} className="file-card-image-menu">
-          <button className="file-card-image" tabIndex={-1} onClick={stop.view}>
+          <Action className="file-card-image" tabIndex={-1} onClick={stop.view}>
             <AttachmentImage source={stop.image} fit="thumbnail" />
-          </button>
+          </Action>
         </ImageContextMenu> : null}
         <HStack gap={12}>
           {icon ?? <Icon name={attachmentSymbol(file.name)} size={24} color="var(--secondary)" />}
@@ -74,7 +76,7 @@ function FileCard({ entry, file, menu, audio, toggle, seek, icon }: {
           <IconButtonBase title={downloadAction(stop.state)} icon={stop.busy ? 'xmark' : 'arrow.down.to.line'} size={36} tabIndex={-1} onClick={stop.download} />
         </HStack>
       </VStack>
-    </div>
+    </CardAction>
     {stop.overlays}
   </>
 }
@@ -93,13 +95,12 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
   const preview = file.preview ? () => setPreviewing(true) : undefined
   const download = () => store.fileDownloads.toggle(store.client, entry.id, file)
   const actions = () => cardActions({ state, audio, toggle, view: showsAsImage(file) ? view : undefined, preview, download })
-  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.target !== e.currentTarget) return
     const action = cardKeyAction(e, menu.open, seek ? audio : undefined)
     if (!action) return
     e.preventDefault()
     if (action.kind === 'seek') seek?.(action.seconds)
-    else if (action.kind === 'first') actions()[0].action?.()
     else {
       const { left, bottom } = e.currentTarget.getBoundingClientRect()
       menu.openAt({ x: left, y: bottom })
@@ -114,9 +115,7 @@ function useFileStop(entry: Entry, file: SharedFile, message: MessageMenu, audio
     view,
     download,
     props: {
-      role: 'button',
-      tabIndex: 0,
-      onClick: (e: React.MouseEvent) => clickRunsFirstAction(e.target as Element) && actions()[0].action?.(),
+      onClick: (e: React.MouseEvent) => !menu.open && clickRunsFirstAction(e.target as Element) && actions()[0].action?.(),
       onKeyDown,
       onContextMenu: menu.onContextMenu,
     },
@@ -164,8 +163,7 @@ function AudioIcon({ snapshot, toggle }: { snapshot: AudioSnapshot; toggle: () =
 
 /** The bar beside or under the caption: how much of a loaded voice note has played; click or drag it to move there. */
 function AudioProgress({ snapshot, seek }: { snapshot: AudioSnapshot; seek: (seconds: number) => void }) {
+  const tr = useTr()
   if (snapshot.duration <= 0) return null
-  return <input type="range" className="file-card-progress" tabIndex={-1} min={0} max={snapshot.duration} step="any"
-    value={snapshot.elapsed} style={{ '--played': snapshot.elapsed / snapshot.duration } as React.CSSProperties}
-    onChange={(e) => seek(Number(e.target.value))} />
+  return <SeekBar value={snapshot.elapsed} max={snapshot.duration} label={tr('Voice note')} onChange={seek} />
 }

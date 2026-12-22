@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -5,6 +6,7 @@ import { SheetPage } from '../../components/Overlay'
 import { HStack, Spacer, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { ThinkingOrb } from '../../components/ThinkingOrb'
+import { trackSetupTerminalFailure } from '../../store/analytics'
 import { useHostTerminal } from '../../components/use-host-terminal'
 import { useStore } from '../../store/context'
 import { useCopied } from '../../lib/use-copied'
@@ -55,6 +57,7 @@ export function InstallSheet({ backend, step, back }: {
     closeOnLeave: !runsOn,
     autoFocus: false,
     onExit: () => void store.refreshBackends(),
+    onFailure: trackSetupTerminalFailure,
   })
   const setup = store.agentSetups.find((s) => s.term === terminal.termId) ?? null
   // npm prints nothing readable until it ends: a few seconds in, it is installing all the same.
@@ -122,10 +125,10 @@ export function InstallSheet({ backend, step, back }: {
           {command ? <Text size="caption" mono tone="secondary" className="install-command selectable">{command}</Text> : null}
         </VStack>
         <HStack gap={4} className="install-details-bar">
-          <button className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
+          <Action className="press install-details-toggle" aria-expanded={details} onClick={toggleDetails}>
             <Text size="caption" weight="medium" tone="secondary">{tr('Details')}</Text>
             <Icon name="chevron.right" size={9} weight="semibold" color="var(--secondary)" className={`install-chevron${details ? ' open' : ''}`} />
-          </button>
+          </Action>
           <Spacer />
           {details ? <IconButton title={copied ? 'Copied' : 'Copy log'} icon={copied ? 'checkmark' : 'doc.on.doc'} size={24} onClick={() => copy(terminal.text())} /> : null}
         </HStack>

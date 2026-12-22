@@ -1,6 +1,5 @@
 //! Admission and capacity for bot messages, and the hops each one's chain has taken.
 
-use super::Hold;
 use super::{Back, BotRequest, Starting};
 use crate::LockExt;
 use crate::analytics::{self, Event};
@@ -28,7 +27,8 @@ impl std::fmt::Display for Full {
 impl std::error::Error for Full {}
 
 /// Nothing waits on a message, so there is no wait graph: capacity bounds what bots can start, and a chain without the
-/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the sender's `limits.botRounds`.
+/// user pauses near the usage limit (`limit`). Hops are counted, capped only by the recipient's
+/// `limits.conversationRounds` (`limit::rounds`).
 #[derive(Default)]
 pub struct Requests(pub(super) Mutex<RequestState>);
 
@@ -48,6 +48,9 @@ pub(super) struct RequestState {
 pub(super) struct Open {
     pub id: String,
     pub conversation: String,
+    /// A routine or work thread asks another bot using its owner's public address.
+    /// The reply still follows the original request back to that thread.
+    pub thread_sender: Option<String>,
     /// The bot has taken it up.
     pub started: bool,
 }
@@ -107,26 +110,29 @@ impl Requests {
             .map(|(r, started)| Open {
                 id: r.lifetime.request_id.clone(),
                 conversation: r.conversation.clone(),
+                thread_sender: match &r.lifetime.back {
+                    Back::Local { sender, asker: Some(asker), .. }
+                        if r.lifetime.via == super::Via::MessageBot && asker.app.is_none() =>
+                    {
+                        Some(sender.clone())
+                    }
+                    _ => None,
+                },
                 started: *started,
             })
             .collect()
     }
 
-    /// Request `id`'s turn is about to run: what it is asked, what holds it and the chain's hops. None once it
+    /// Request `id`'s turn is about to run: what it is asked and the chain's hops. None once it
     /// ended, also when the user stopped it while it started: its turn mustn't run.
-    pub fn begin(&self, id: &str) -> Option<(String, Hold, u8)> {
+    pub fn begin(&self, id: &str) -> Option<(String, u8)> {
         let (starting, asked) = self.mark_started(id)?;
         self.taken_up(id, starting, asked)
     }
 
     /// Tells the others request `id` was taken up (`starting`), then hands back what it asks, unless a Stop ended it
     /// since it was marked.
-    pub(super) fn taken_up(
-        &self,
-        id: &str,
-        starting: Starting,
-        asked: (String, Hold, u8),
-    ) -> Option<(String, Hold, u8)> {
+    pub(super) fn taken_up(&self, id: &str, starting: Starting, asked: (String, u8)) -> Option<(String, u8)> {
         let hub = starting.hub.clone();
         starting.apply();
         if self.is_open(id) {
@@ -138,11 +144,11 @@ impl Requests {
 
     /// Marks request `id` taken up. It stays among the open requests meanwhile, so a Stop finds and cancels it; what
     /// starting tells the others runs after this lock is let go (`Starting::apply`).
-    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, Hold, u8))> {
+    pub(super) fn mark_started(&self, id: &str) -> Option<(Starting, (String, u8))> {
         let mut state = self.0.locked();
         let (request, started) = state.open.iter_mut().find(|(r, _)| r.lifetime.request_id == id)?;
         *started = true;
-        let asked = (request.lead.clone(), request.hold, request.lifetime.hops);
+        let asked = (request.lead.clone(), request.lifetime.hops);
         Some((request.lifetime.mark_started(), asked))
     }
 

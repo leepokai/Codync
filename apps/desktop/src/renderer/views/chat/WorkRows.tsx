@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useContext, useRef, useState, type ReactNode } from 'react'
 import type { Bot } from '@shared/models'
 import { isOpenPlan } from '@shared/plans'
@@ -184,11 +185,11 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
   }
   return (
     <HStack gap={4} className="work-row" data-work-status={chat.status}>
-      <button className="work-row-open" onClick={open}>
+      <Action className="work-row-open" onClick={open}>
         <WorkDot mark={chat.status === 'needsYou' ? 'attention' : 'live'} />
         <HStack as="span" gap={8} grow shrink className="work-row-title">
           <HStack as="span" gap={5} className="work-row-name">
-            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr('Group chat')} className="work-row-source" />
+            <Icon name="bubble.left.and.bubble.right" size={11} color="var(--secondary)" title={tr(group?.conversation ? 'Conversation' : 'Group chat')} className="work-row-source" />
             <Text tone="text" truncate>{group?.name ?? tr('Group chat')}</Text>
           </HStack>
           <Text size="caption" tone={chat.status === 'needsYou' ? 'attention' : 'secondary'} truncate className="work-row-line">
@@ -196,7 +197,7 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
           </Text>
         </HStack>
         {chat.startedAt !== null ? <Timer since={chat.startedAt} /> : null}
-      </button>
+      </Action>
       <OutsideInfo />
     </HStack>
   )

@@ -255,6 +255,7 @@ async fn a_models_own_limit_hands_the_turn_to_the_next_model_on_the_same_login()
 
     host.reply(&bot, "Fix the build").await;
     let line = wait_for(&host, &bot, "the model line", |e| e["data"]["modelFallback"].is_object()).await;
+    assert_eq!(line["data"]["agentSwitch"]["label"], "Weekly limit");
     let change = &line["data"]["modelFallback"];
     assert_eq!((change["from"].as_str(), change["to"].as_str()), (Some("Fable"), Some("Opus")), "{line}");
     assert!(line["data"]["text"].as_str().unwrap().starts_with("Fable reached its weekly limit; Opus carries on"));
@@ -291,17 +292,21 @@ async fn a_chain_from_one_model_to_another_on_a_login_keeps_its_session_and_pass
     // The big model's limit, which the agent doesn't say is the model's or the login's: the small one on the same login
     // carries on, in the same session.
     host.reply(&bot, "Fix the build").await;
-    // Not a weekly limit: the line goes as text alone, which the apps show as it is.
+    // A general usage limit keeps both models in the switch divider.
     let line = wait_for(&host, &bot, "the model line", |e| {
         e["data"]["text"].as_str().is_some_and(|t| t.starts_with("big ") && t.contains("; small carries on"))
     })
     .await;
+    let change = &line["data"]["agentSwitch"];
+    assert_eq!(change["label"], "Usage limit");
+    assert!(change["fromName"].as_str().unwrap().ends_with(" · big"));
+    assert!(change["toName"].as_str().unwrap().ends_with(" · small"));
     assert!(line["data"]["modelFallback"].is_null(), "{line}");
     wait_for(&host, &bot, "the reply", |e| e["kind"] == "agent" && e["data"]["text"] == "primary answered").await;
     assert!(prompts(&host, &bot, "standin").is_empty(), "the next login isn't asked");
     let opened = requests(&host, &bot, "primary", "session/new").len();
     assert_eq!(opened, 1, "the session stays");
-    let loaded = requests(&host, &bot, "primary", "session/load");
+    let loaded = requests(&host, &bot, "primary", "session/resume");
     assert_eq!(loaded.last().unwrap()["params"]["sessionId"], "primary-s1", "{loaded:?}");
     let on = bot_of(&host, &bot).await;
     assert_eq!((on["agentStep"]["step"].as_i64(), on["agentStep"]["model"].as_str()), (Some(1), Some("small")), "{on}");

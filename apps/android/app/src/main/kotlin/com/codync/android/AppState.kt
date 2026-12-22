@@ -119,6 +119,7 @@ data class AppState(
     /** A bot whose details open over its chat once it shows, and on which page: a heading or a row of the view of all bots' work. */
     val detailsRequest: Pair<String, DetailsTab>? = null,
     /** A bot and the task of its whose card its chat brings into view once it holds it (a needs-you row of the view of all bots' work). */
+    val conversationJump: Pair<String, String>? = null,
     val cardRequest: Pair<String, WorkTask>? = null,
     /** Workflows open between the roster and a chat: the list, or one workflow and an optional run. */
     val workflow: WorkflowRoute? = null,
@@ -160,6 +161,8 @@ data class AppState(
     val screen: ScreenState? = null,
     /** The computer's network as phones see it (`null`: the host predates it). */
     val network: NetworkView? = null,
+    /** How many `botComputers` events each bot had: an open Computer tab reads its other computers again when it moves. */
+    val botComputersHeard: Map<String, Int> = emptyMap(),
     /** The apps given MCP access here, as last read (`null`: not read yet). */
     val mcpApps: List<McpApp>? = null,
     /** The computer's installs, running on their own or just ended (`agentSetups`). */

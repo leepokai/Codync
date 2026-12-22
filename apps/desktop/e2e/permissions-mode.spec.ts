@@ -95,3 +95,75 @@ test('the agent\'s mode alone approves: a dev server starts with no card in a mo
     await browser.close()
   }
 })
+
+/** Presses `choice` on the next "Start a dev server" card in the same moment the app draws it, before the host may have
+ * linked the card to what it starts. */
+const pressAsItShows = (page: Page, choice: 'Allow once' | 'Deny') => page.evaluate((choice) => {
+  const press = () => {
+    for (const card of document.querySelectorAll('.permission-card')) {
+      const button = [...card.querySelectorAll('button')].find((b) => b.querySelector('.decision-option-label')?.textContent === choice)
+      if (!button || !card.textContent?.includes('Start a dev server')) continue
+      observer.disconnect()
+      button.click()
+      return
+    }
+  }
+  const observer = new MutationObserver(press)
+  observer.observe(document.body, { childList: true, subtree: true })
+}, choice)
+
+test('an approval card pressed the moment it shows counts: Allow starts the server, Deny does not', async () => {
+  test.setTimeout(120_000)
+  const { browser, page } = await attach()
+  const name = `Quick press e2e ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+      name, backend: 'custom', command: fixtureCommand(teamAgent), connectors: [], skills: [], notify: false,
+    })
+    botId = bot.id
+    await api(page, 'updateBot', { id: botId, mode: 'ask' })
+    const row = page.locator('.roster-row', { hasText: name })
+    await row.click()
+
+    for (const [choice, outcome] of [['Allow once', /^Done: /], ['Deny', /^Refused: .*didn't allow/]] as const) {
+      const port = freePort()
+      await pressAsItShows(page, choice)
+      await typeMessage(page, ask(port))
+      await expect.poll(async () => (await replies(page, botId!)).at(-1) ?? '', { timeout: 40_000 }).toMatch(outcome)
+      expect((await cards(page, botId)).at(-1)?.data.status).toBe('answered')
+      await expect(row.locator('[data-dot="needsYou"]')).toHaveCount(0)
+      const { servers } = await api<{ servers: { command: string; status: string }[] }>(page, 'chatCall', { botId, name: 'list_dev_servers', arguments: {} })
+      expect(servers.filter((s) => s.command === server(port)).map((s) => s.status)).toEqual(choice === 'Allow once' ? ['running'] : [])
+    }
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
+    await browser.close()
+  }
+})
+
+test('the chat shows the session stand-in without overwriting a more permissive saved mode', async () => {
+  const { browser, page } = await attach()
+  const name = `Permission stand-in e2e ${Date.now()}`
+  const { bot } = await api<{ bot: { id: string; cwd: string } }>(page, 'createBot', {
+    name, backend: 'custom', command: fixtureCommand(teamAgent), mode: 'bypassPermissions', connectors: [], skills: [], notify: false,
+  })
+  try {
+    // This session only offers Read-only and Default. A stale id must never be taken as evidence of Full access.
+    const availableModes = [{ id: 'read-only', name: 'Read-only' }, { id: 'workspace', name: 'Default' }]
+    writeFileSync(join(bot.cwd, 'modes.json'), JSON.stringify({ modes: { currentModeId: 'read-only', availableModes } }))
+    await api(page, 'send', { botId: bot.id, text: 'Hello' })
+    const current = async () => (await api<{ bot: { mode: string; runningMode?: string } }>(page, 'updateBot', { id: bot.id })).bot
+    await expect.poll(async () => (await current()).runningMode, { timeout: 40_000 }).toBe('workspace')
+    expect((await current()).mode).toBe('bypassPermissions')
+    await page.locator('.roster-row', { hasText: name }).click()
+    await page.locator('.composer-dock .thread-option[title="Model"]').click()
+    // Custom commands have no shared catalog. The host's confirmed id is shown as-is.
+    await expect(page.locator('.model-picker .model-picker-permissions')).toContainText('workspace')
+    await page.screenshot({ path: 'test-results/permission-stand-in.png' })
+  } finally {
+    await page.keyboard.press('Escape').catch(() => {})
+    await api(page, 'deleteBot', { botId: bot.id }).catch(() => {})
+    await browser.close()
+  }
+})

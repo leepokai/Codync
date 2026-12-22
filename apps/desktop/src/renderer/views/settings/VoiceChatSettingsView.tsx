@@ -1,3 +1,4 @@
+import { Action, TextInput } from '../../components/Primitives'
 import { onDeviceUnavailableReason, voiceSettingsClosed } from '../call/voice'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LoopbackTransport, type HostClient } from '../../client/host-client'
@@ -15,7 +16,6 @@ import * as voice from './voice-settings'
 import type { VoiceModels, VoiceProvider } from './voice-settings'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
-
 
 /**
  * Voice chat settings: which voice carries calls (on-device speech, or OpenAI / Gemini on the
@@ -104,7 +104,7 @@ function PauseRow() {
 /** The server the engine's Speech mode goes to: typed on the computer itself (`save`), read anywhere else. */
 function ServerRow({ server, disabled, save }: { server: string; disabled: boolean; save?: (typed: string) => Promise<boolean> }) {
   const tr = useTr()
-  if (!save) return <ValueRow label="Server">{voice.serverLabel(server)}</ValueRow>
+  if (!save) return <ValueRow label="Server" value={voice.serverLabel(server)} />
   return (
     <VStack gap={4}>
       <SavedField label="Server" placeholder={voice.serverLabel('')} saved={server} disabled={disabled} save={save} />
@@ -307,7 +307,7 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
         // Paste a key; the computer checks it with the provider before keeping it.
         <VStack gap={10}>
           <HStack gap={8} className="settings-row">
-            <input
+            <TextInput
               type="password"
               aria-label={tr('API key')}
               placeholder={info.keyPrompt}
@@ -327,14 +327,14 @@ function ProviderVoiceSettings({ provider, dictationOnly = false }: { provider: 
             )}
           </HStack>
           <Text as="div" size="footnote" className="settings-row">
-            <button className="settings-link" onClick={() => window.codync.app.openExternal(info.keyPage)}>
+            <Action className="settings-link" onClick={() => window.codync.app.openExternal(info.keyPage)}>
               {tr('Get a key from {name}').replaceAll('{name}', () => info.name)}
-            </button>
+            </Action>
             <Spacer />
             {replacing ? (
-              <button className="settings-quiet-button" onClick={() => { setReplacing(false); setKey(''); setResult(null) }}>
+              <Action className="settings-quiet-button" onClick={() => { setReplacing(false); setKey(''); setResult(null) }}>
                 {tr('Cancel')}
-              </button>
+              </Action>
             ) : null}
           </Text>
         </VStack>

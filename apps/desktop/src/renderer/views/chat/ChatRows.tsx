@@ -1,3 +1,5 @@
+import { Action } from '../../components/Primitives'
+import { RoundReports } from './ConversationCapsule'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
@@ -25,16 +27,16 @@ import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
 import { SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
-import { ThreadAskRow } from './ThreadAskRow'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
 import { answerLine, offerOf } from '../bots/project-settings'
 import { PermissionCard, ThreadLine } from './PermissionCard'
 import { ConnectionRequestCard } from '../marketplace/ConnectionRequestCard'
-import { AgentSwitchNotice, HandoffNotice, UserSwitchNotice } from './HandoffNotice'
+import { AgentSwitchNotice, HandoffNotice, SwitchDivider } from './HandoffNotice'
 import { ModelFallbackNotice, ResendNotice } from './FallbackNotices'
 import { PlanThreadNotice } from './PlanNotice'
 import { GroupTaskMessage } from './GroupTaskMessage'
+import { MessageFold, type Fold } from './MessageFold'
 import { groupTaskOf } from '@shared/group-task'
 
 export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
@@ -42,62 +44,69 @@ export function reactionPick(store: BotStore, entry: Entry): ReactionPick {
 }
 
 /** One chat-visible entry, with what can be done to it. */
-export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, openTrace, onReply, onRewind, openAgent, openArtifact }: {
+export const ChatRow = memo(function ChatRow({ entry, groupStart, chat, onReply, onRewind, openAgent, openArtifact }: {
   entry: Entry
   groupStart: boolean
   chat: Bot | null
-  /** Opens what the bot did for a message; absent where a card is shown outside the chat. */
-  openTrace?: () => void
   /** Quotes this message in the composer, or the part of it that is selected; absent where the computer can't take replies. */
   onReply?: (quote: ReplyQuote) => void
   /** Asks to rewind the chat to one of the user's messages; absent where the chat can't be rewound (a group, an older computer). */
   onRewind?: (entry: Entry) => void
-  /** Opens a bot's Agent settings (a failure notice's "Add a fallback"). */
+  /** Opens a bot's Agent settings (a failure notice's "Add a fallback" or "Open Sandbox settings"). */
   openAgent?: (botId: string) => void
   /** Opens an artifact card's artifact over the chat. */
   openArtifact?: (artifactId: string) => void
 }) {
   const store = useStore()
   const selected = useSelectedPart()
+  const [expanded, setExpanded] = useState(false)
+  const foldable = !!chat?.conversation && entry.data.foldable
   const reply = onReply && isReplyable(entry) ? () => onReply(quoteOf(entry, store.hostSupported ? selected.part() : '')) : undefined
   switch (entry.kind) {
     case 'user':
       return (
         <VStack align="flex-end" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
+          {chat?.conversation ? <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text> : null}
           <UserBubble entry={entry} reply={reply} rewind={onRewind && rewindable(entry) ? () => onRewind(entry) : undefined} />
           <ReactionsRow entry={entry} />
+          <RoundReports entry={entry} />
         </VStack>
       )
     case 'agent':
       return (
         <VStack align="flex-start" gap={4} className={groupStart ? 'chat-row group-start' : 'chat-row'} onPointerDownCapture={selected.keep} onFocus={selected.keepFocused}>
-          {chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
-          <AgentBubble entry={entry} openTrace={openTrace} reply={reply} openArtifact={openArtifact} />
+          {chat?.conversation && groupStart ? (
+            <HStack gap={8} className="conversation-speaker">
+              <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} name={chat.conversation.peer?.id === entry.data.author ? chat.conversation.peer?.name : undefined} />
+              <Text size="caption" tone="secondary">{relativeTime.time(entry.createdAt)}</Text>
+            </HStack>
+          ) : chat && isGroup(chat) && groupStart ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
+          <AgentBubble entry={entry} reply={reply} openArtifact={openArtifact} fold={foldable ? { expanded, toggle: () => setExpanded(!expanded) } : undefined} />
           <VStack gap={4} className={chat && isGroup(chat) ? 'chat-row-indent' : undefined}>
             <ReactionsRow entry={entry} />
           </VStack>
+          <RoundReports entry={entry} />
         </VStack>
       )
     case 'permission':
       return (
         <VStack gap={4} className="chat-row group-start">
-          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} /> : null}
+          {chat && isGroup(chat) ? <AuthorLabel botId={entry.data.author} from={entry.data.fromThread} /> : null}
           <LivePermission entry={entry} />
         </VStack>
       )
     default:
       if (entry.kind === 'notice' && entry.data.decision) return <div className="chat-row group-start"><LiveDecision entry={entry} /></div>
       if (entry.data.connectionRequest) return <div className="chat-row group-start"><ConnectionRequestCard entry={entry} /></div>
-      if (entry.kind === 'notice' && entry.data.threadAsk) return <div className="chat-row notice"><ThreadAskRow entry={entry} /></div>
       if (entry.data.newSession) return <div className="chat-row notice"><SessionDivider text={entry.data.text ?? 'New session'} /></div>
       if (entry.data.handoff) return <div className="chat-row notice"><HandoffNotice entry={entry} card={entry.data.handoff} /></div>
       if (entry.data.agentSwitch) {
         const change = entry.data.agentSwitch
-        return <div className="chat-row notice">{change.manual ? <UserSwitchNotice change={change} /> : <AgentSwitchNotice entry={entry} carried={change.carried} />}</div>
+        return <div className="chat-row notice">{change.manual || (change.label && change.fromName && change.toName) ? <SwitchDivider change={change} /> : <AgentSwitchNotice entry={entry} carried={change.carried} />}</div>
       }
       if (entry.data.resend) return <div className="chat-row notice"><ResendNotice entry={entry} resend={entry.data.resend} /></div>
       if (entry.data.modelFallback) return <div className="chat-row notice"><ModelFallbackNotice change={entry.data.modelFallback} /></div>
-      return <div className="chat-row notice"><NoticeRow entry={entry} addFallback={entry.data.addFallback && openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
+      return <div className="chat-row notice"><NoticeRow entry={entry} openSettings={openAgent ? () => openAgent(entry.data.author ?? entry.botId) : undefined} /></div>
   }
 })
 
@@ -123,14 +132,14 @@ function LiveDecision({ entry }: { entry: Entry }) {
 }
 
 /** Who wrote a message: their avatar and name in their color, or `name` for a bot on another computer; then, in a
- * conversation between bots, the thread of theirs that asked (`from`). */
+ * conversation, the thread of theirs that wrote it (`from`), which isn't a bot of its own. */
 export function AuthorLabel({ botId, name, from }: { botId?: string | null; name?: string; from?: Entry['data']['fromThread'] }) {
   const store = useStore()
-  const bot = botId ? store.bots.get(botId) : undefined
+  const bot = store.bots.get(botId ?? '') ?? store.bots.get(from?.botId ?? '')
   return (
     <HStack gap={8} className="author-label">
       {bot ? <BotAvatar bot={bot} size={26} animated={false} /> : null}
-      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(botId, name)}</Text>
+      <Text size="subheadline" weight="medium" tone="secondary" truncate style={bot ? { color: avatarColor(bot.avatarColor) } : undefined}>{store.authorName(bot?.id ?? botId, name)}</Text>
       {from ? <AskingThread from={from} /> : null}
     </HStack>
   )
@@ -143,25 +152,16 @@ export function AuthorLabel({ botId, name, from }: { botId?: string | null; name
 export function QuoteRow({ quote, className, jumps = false }: { quote: ReplyQuote; className?: string; jumps?: boolean }) {
   const tr = useTr()
   const jump = (from: HTMLElement) => analytics.track({ event: 'quote_opened', found: showMessage(from, quote.id) })
-  const press = jumps
-    ? {
-        role: 'button',
-        tabIndex: 0,
-        title: tr('Show the quoted message'),
-        onClick: (e: React.MouseEvent<HTMLDivElement>) => jump(e.currentTarget),
-        onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return
-          e.preventDefault()
-          jump(e.currentTarget)
-        },
-      }
-    : {}
-  return (
-    <HStack gap={6} className={className ?? 'bubble-quote'} {...press}>
+  const style = className ?? 'bubble-quote'
+  const content = (
+    <>
       <Icon name="text.bubble" size={12} color="var(--secondary)" />
       <Text size="footnote" tone="secondary" truncate grow>{`“${messagePreview(quote.text)}”`}</Text>
-    </HStack>
+    </>
   )
+  return jumps
+    ? <Action className={style} title={tr('Show the quoted message')} onClick={(e) => jump(e.currentTarget)}>{content}</Action>
+    : <HStack gap={6} className={style}>{content}</HStack>
 }
 
 /**
@@ -266,21 +266,41 @@ function UserStatus({ entry, hovering }: { entry: Entry; hovering: boolean }) {
 }
 
 /** `plain` is a message read outside its chat (a reply in a thread): only Copy and a file's own actions, no
- * reactions, Reply or what it did. */
-export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = false }: { entry: Entry; openTrace?: () => void; reply?: () => void; openArtifact?: (artifactId: string) => void; plain?: boolean }) {
+ * reactions or Reply. */
+export function AgentBubble({ entry, reply, openArtifact, plain = false, fold }: {
+  entry: Entry
+  reply?: () => void
+  openArtifact?: (artifactId: string) => void
+  plain?: boolean
+  /** A long message in a conversation between bots: folded to its first lines inside the bubble. */
+  fold?: Fold
+}) {
   const store = useStore()
   const [hovering, setHovering] = useState(false)
   const voiceNote = voiceNoteOf(entry.data)
   const reactions = plain ? undefined : reactionPick(store, entry)
   const rest = (): MenuItem[] => [
     ...(reply ? [{ title: 'Reply', icon: 'arrowshape.turn.up.left', action: reply }] : []),
-    ...(openTrace ? [{ title: 'Show what it did', icon: 'list.bullet', action: openTrace }] : []),
   ]
-  // A shared picture has the same menu as the bubble: reactions, Reply and what it did, its own items in place of Copy.
+  // A shared picture has the same menu as the bubble: reactions and Reply, its own items in place of Copy.
   // A voice note's player keeps the message's Copy (its text), as on the phones.
   const menu: MessageMenu = { items: rest, reactions }
   const download = (file: SharedFile) => downloadItem(store.fileDownloads.states.get(file.id), () => store.fileDownloads.toggle(store.client, entry.id, file))
   const groupTask = groupTaskOf(entry.data.groupTask)
+  const content = entry.data.artifact ? (
+    <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
+  ) : voiceNote ? (
+    <>
+      <VoiceNotePlayer entry={entry} file={voiceNote} menu={{ ...menu, items: () => [...messageCopyItems(store, entry), ...rest()] }} />
+      <MarkdownText text={entry.data.text ?? ''} findable />
+    </>
+  ) : entry.data.files?.length ? (
+    <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
+  ) : groupTask ? (
+    <GroupTaskMessage task={groupTask} />
+  ) : (
+    <MarkdownText text={entry.data.text ?? ''} findable />
+  )
   return (
     <div className="message agent" title={fullDate.format(entry.createdAt)} onMouseEnter={() => setHovering(true)} onMouseLeave={() => setHovering(false)}>
       {/* The message the bot answers (`reply_to`), above its bubble. */}
@@ -291,29 +311,16 @@ export function AgentBubble({ entry, openTrace, reply, openArtifact, plain = fal
           reactions={reactions}
           items={(selection) => [...messageCopyItems(store, entry, selection), ...(voiceNote ? [download(voiceNote)] : []), ...rest()]}
         >
-          {entry.data.artifact ? (
-            <ArtifactCard botId={entry.botId} card={entry.data.artifact} open={() => openArtifact?.(entry.data.artifact!.id)} />
-          ) : voiceNote ? (
-            <>
-              <VoiceNotePlayer entry={entry} file={voiceNote} menu={{ ...menu, items: () => [...messageCopyItems(store, entry), ...rest()] }} />
-              <MarkdownText text={entry.data.text ?? ''} findable />
-            </>
-          ) : entry.data.files?.length ? (
-            <div className="file-message-cards">{entry.data.files.map((file) => <FileDownloadCard key={file.id} entry={entry} file={file} menu={menu} />)}</div>
-          ) : groupTask ? (
-            <GroupTaskMessage task={groupTask} />
-          ) : (
-            <MarkdownText text={entry.data.text ?? ''} findable />
-          )}
+          {fold ? <MessageFold fold={fold}>{content}</MessageFold> : content}
         </Bubble>
-        {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} trace={openTrace} copy={messageCopyItems(store, entry)} /> : null}
+        {reactions ? <MessageActions className="trailing" visible={hovering} reactions={reactions} reply={reply} copy={messageCopyItems(store, entry)} /> : null}
       </div>
       <ThreadLine entry={entry} />
     </div>
   )
 }
 
-export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: () => void }) {
+export function NoticeRow({ entry, openSettings }: { entry: Entry; openSettings?: () => void }) {
   const tr = useTr()
   const text = tr(entry.data.text ?? '')
   if (entry.data.callSeconds !== undefined) {
@@ -332,7 +339,8 @@ export function NoticeRow({ entry, addFallback }: { entry: Entry; addFallback?: 
           <VStack gap={10} align="flex-start">
             <Text size="footnote" tone="text" className="selectable">{text}</Text>
             <ThreadLine entry={entry} />
-            {addFallback ? <Button kind="secondary" onClick={addFallback}>{tr('Add a fallback')}</Button> : null}
+            {openSettings && entry.data.addFallback ? <Button kind="secondary" onClick={openSettings}>{tr('Add a fallback')}</Button> : null}
+            {openSettings && entry.data.sandboxSettings ? <Button kind="secondary" onClick={openSettings}>{tr('Open Sandbox settings')}</Button> : null}
           </VStack>
         </HStack>
       )
@@ -390,9 +398,9 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   return (
     <HStack align="stretch" gap={4}>
       {mine.map((emoji) => (
-        <button key={emoji} className="press reaction-chip" title={fill(tr('Remove {emoji}'), { emoji })} aria-label={fill(tr('Remove reaction {emoji}'), { emoji })} onClick={() => store.react(entry, emoji)}>
+        <Action key={emoji} className="press reaction-chip" title={fill(tr('Remove {emoji}'), { emoji })} aria-label={fill(tr('Remove reaction {emoji}'), { emoji })} onClick={() => store.react(entry, emoji)}>
           <Text size="body">{emoji}</Text>
-        </button>
+        </Action>
       ))}
       {theirs.map(({ emoji, bots }) => {
         const label = `${bots.map((b) => b.name).join(', ')} reacted ${emoji}`
@@ -413,14 +421,13 @@ export function ReactionsRow({ entry }: { entry: Entry }) {
   )
 }
 
-/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), and more (copy, what it did). */
-function MessageActions({ visible, className, reactions, reply, rewind, trace, copy, last = [] }: {
+/** Compact actions beside the bubble: a reaction strip, reply, rewind (the user's own), Copy and any extra actions. */
+function MessageActions({ visible, className, reactions, reply, rewind, copy, last = [] }: {
   visible: boolean
   className: string
   reactions: ReactionPick
   reply?: () => void
   rewind?: () => void
-  trace?: () => void
   /** What its Copy is (`copyItems`). */
   copy: MenuItem[]
   /** Last in its More menu (a failed message's Delete), so the keyboard reaches what the right-click menu has. */
@@ -430,23 +437,31 @@ function MessageActions({ visible, className, reactions, reply, rewind, trace, c
   const [menu, setMenu] = useState<'reactions' | 'more' | null>(null)
   const smile = useRef<HTMLButtonElement>(null)
   const more = useRef<HTMLButtonElement>(null)
-  const shown = visible || menu !== null
+  const direct = copy.length === 1 ? copy[0] : undefined
+  const extra = direct ? last : [...copy, ...last]
+  const [focused, setFocused] = useState(false)
+  const shown = visible || focused || menu !== null
   return (
-    <div className={`message-actions ${className} ${shown ? 'shown' : ''}`} aria-hidden={!shown}>
-      <button ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
+    <div
+      className={`message-actions ${className} ${shown ? 'shown' : ''}`}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false) }}
+    >
+      <Action ref={smile} className="message-action" title={tr('Add reaction')} aria-label={tr('Add reaction')} onClick={() => setMenu('reactions')}>
         <Icon name="face.smiling" size={14} />
-      </button>
+      </Action>
       {reply ? <IconButton title="Reply" icon="arrowshape.turn.up.left" size={26} onClick={reply} /> : null}
       {rewind ? <IconButton {...REWIND_ACTION} size={26} onClick={rewind} /> : null}
-      <button ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
+      {direct ? <IconButton title={direct.title} icon="square.on.square" size={26} onClick={direct.action} /> : null}
+      {extra.length ? <Action ref={more} className="message-action" title={tr('More message actions')} aria-label={tr('More message actions')} onClick={() => setMenu('more')}>
         <Icon name="ellipsis" size={14} />
-      </button>
+      </Action> : null}
       <AnchoredMenu open={menu === 'reactions'} onClose={() => setMenu(null)} anchor={smile} items={() => []} reactions={reactions} />
       <AnchoredMenu
         open={menu === 'more'}
         onClose={() => setMenu(null)}
         anchor={more}
-        items={() => [...copy, ...(trace ? [{ title: 'Show what it did', icon: 'list.bullet', action: trace }] : []), ...last]}
+        items={() => extra}
       />
     </div>
   )

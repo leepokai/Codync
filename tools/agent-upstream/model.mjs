@@ -52,7 +52,7 @@ function ownFields(schema) {
 
 /** A call of MCP server `server`'s tool `tool` with `args`: by its own name where the agent lists it, else through the
  * agent's way to its MCP tools (Antigravity's `call_mcp_tool`, OpenCode's Code Mode `execute`, Hermes's `tool_call`, oh-my-pi's
- * `xd://` devices or `eval` session tools). Grok's `use_tool` isn't followed yet. */
+ * `xd://` devices, `eval` session tools or `eval` namespaces). Grok's `use_tool` isn't followed yet. */
 export function mcpCall(request, server, tool, args) {
   const direct = toolCall(request, new RegExp(`${tool}$`, "u"), args);
   if (direct.toolCalls) return direct;
@@ -77,6 +77,12 @@ export function mcpCall(request, server, tool, args) {
   const session = tools.find((t) => t.name === "eval")?.description?.match(new RegExp(`Session tool names:.*?\\b(mcp__\\w*${tool})\\b`, "u"))?.[1];
   if (session) {
     return toolCall(request, /^eval$/u, { language: "js", title: `Calling ${tool}`, code: `return await tool.${session}(${JSON.stringify(args)});` });
+  }
+  // Since 19.8.2 a server with more than 12 tools is one of `eval`'s namespaces, its tools not listed by name:
+  // `- \`chat\`: … → help://eval/chat`, called as `await chat.<name>(args)`.
+  const evalDocs = tools.find((t) => t.name === "eval")?.description ?? "";
+  if (new RegExp(`^- \`${server}\`.*help://eval/${server}$`, "mu").test(evalDocs)) {
+    return toolCall(request, /^eval$/u, { language: "js", title: `Calling ${tool}`, code: `return await ${server}.${tool}(${JSON.stringify(args)});` });
   }
   return direct;
 }

@@ -1,5 +1,6 @@
 //! One computer on the network: its iroh endpoint, its roster and the agents it offers.
 
+mod calls;
 mod conns;
 mod directory;
 mod endpoint;
@@ -7,7 +8,7 @@ mod hello;
 mod inbound;
 mod outbox;
 
-use crate::guard::{self, Guard};
+use crate::guard::Guard;
 use crate::reach::{Held, Reach};
 use crate::roster::{self, Change, Role, Roster};
 use crate::rules::{self, Rule};
@@ -19,10 +20,12 @@ use iroh::protocol::Router;
 use iroh::{Endpoint, EndpointId};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
+
+pub use calls::{AWAY_WITHIN, Call, CallError, Calling, Frame, IncomingCall};
 
 /// How long an invite stays good.
 pub const INVITE_FOR: Duration = Duration::from_hours(1);
@@ -40,6 +43,9 @@ struct Inner {
     dir: PathBuf,
     roster: Mutex<Option<Roster>>,
     agents: Mutex<Vec<(Agent, Reach)>>,
+    /// This start of the node, and how many offers it has made since ([`wire::Edition`]).
+    run: String,
+    offers: AtomicU64,
     /// Names the app also sends as without offering them (`set_senders`).
     senders: Mutex<Vec<String>>,
     /// The app offered its agents since the node started: until then, letters wait at the sender.
@@ -61,15 +67,25 @@ struct Inner {
     /// the agent here that sent it. That computer's answer to that agent passes the rules.
     asked: Mutex<VecDeque<(String, EndpointId, String)>>,
     outbox: Mutex<Vec<outbox::Queued>>,
+    /// How the waiting letters whose sender waits to hear it went, newest kept ([`outbox`]).
+    went: Mutex<VecDeque<(String, outbox::Went)>>,
     inbox: mpsc::Sender<Message>,
     /// The open connection to each other computer, whichever side opened it ([`conns`]).
     conns: Mutex<HashMap<EndpointId, Connection>>,
     /// One connection attempt at a time per computer.
     dialing: Mutex<HashMap<EndpointId, Arc<tokio::sync::Mutex<()>>>>,
+    /// Held while the letters waiting for a computer go, so two flushes never send them at once ([`outbox`]).
+    lanes: Mutex<HashMap<EndpointId, Arc<tokio::sync::Mutex<()>>>>,
     /// The command an agent the network knocks on runs to answer.
     reply_command: Mutex<String>,
     /// What the app calls this network; invites carry it (`set_network_name`).
     network_name: Mutex<Option<String>>,
+    /// Where calls from other computers go, once the app takes them ([`Node::calls`]).
+    calls: Mutex<Option<mpsc::Sender<IncomingCall>>>,
+    /// The calls running here, by caller and id, each with its cancel switch.
+    running: Mutex<HashMap<(EndpointId, String), watch::Sender<bool>>>,
+    /// Calls going either way on each connection (by its stable id), which a stale letter doesn't close.
+    live_calls: Mutex<HashMap<usize, usize>>,
     /// Ticks when the members, their roles or names, or what the others offer or whether they
     /// answer, change.
     changed: watch::Sender<()>,
@@ -93,6 +109,8 @@ impl Node {
             dir: dir.to_path_buf(),
             roster: Mutex::new(Roster::load(dir)?),
             agents: Mutex::default(),
+            run: wire::random_hex(8),
+            offers: AtomicU64::new(0),
             senders: Mutex::default(),
             ready: AtomicBool::new(false),
             heard: Mutex::default(),
@@ -105,11 +123,16 @@ impl Node {
             default_access: Mutex::new(rules::Access::Allow),
             asked: Mutex::default(),
             outbox: Mutex::default(),
+            went: Mutex::default(),
             inbox: tx,
             conns: Mutex::default(),
             dialing: Mutex::default(),
+            lanes: Mutex::default(),
             reply_command: Mutex::new("codync-network".into()),
             network_name: Mutex::default(),
+            calls: Mutex::default(),
+            running: Mutex::default(),
+            live_calls: Mutex::default(),
             changed: watch::Sender::new(()),
         });
         let router = Router::builder(endpoint).accept(ALPN, inbound::Handler(inner.clone())).spawn();
@@ -341,7 +364,6 @@ impl Node {
         {
             letter.hops = hops.saturating_add(1);
         }
-        guard::check_hops(letter.hops).map_err(anyhow::Error::msg)?;
         let roster = locked(&self.inner.roster).clone();
         let id = match &roster {
             None => self.id(),
@@ -357,27 +379,61 @@ impl Node {
             remember(&mut locked(&self.inner.asked), (envelope.id.clone(), id, envelope.from.clone()), HEARD_MAX);
         }
         let name = |id: &EndpointId| roster.as_ref().map_or_else(|| "this computer".into(), |r| r.name(id));
-        let answer = if local {
-            Ok(self.inner.take(id, envelope.clone()).await)
-        } else {
-            self.inner.call(id, &Request::Deliver { envelope: envelope.clone() }).await
-        };
-        match answer {
+        if local {
+            return match self.inner.take(id, envelope).await {
+                Response::Stored => Ok(Sent::Delivered),
+                Response::Refused { reason } => bail!("{} refused it: {reason}", name(&id)),
+                Response::Later { reason } => bail!("{reason}"),
+                _ => bail!("{} gave an unexpected answer", name(&id)),
+            };
+        }
+        // After the letters still waiting for that computer, never before them: it joins them at once (so a newer one
+        // can't pass it, and Stop can still take it back), then waits its turn to send them, and hears how it went.
+        if self.inner.waits_before(id, &envelope) {
+            let letter = envelope.id.clone();
+            let lane = self.inner.lane(id);
+            // A full outbox makes room first: the older letters go, then this one joins what still waits.
+            let early = if self.inner.full() {
+                let turn = lane.clone().lock_owned().await;
+                self.inner.drain(id).await;
+                Some(turn)
+            } else {
+                None
+            };
+            self.inner.queue(id, envelope, true)?;
+            let _in_order = match early {
+                Some(turn) => turn,
+                None => lane.lock_owned().await,
+            };
+            self.inner.drain(id).await;
+            return match self.inner.went(&letter) {
+                Some(outbox::Went::Taken) => Ok(Sent::Delivered),
+                Some(outbox::Went::Refused(reason)) => bail!("{} refused it: {reason}", name(&id)),
+                // Still waiting (that computer is away again, or still starting), or taken back.
+                None => Ok(Sent::Queued),
+            };
+        }
+        match self.inner.call(id, &Request::deliver(envelope.clone())).await {
             Ok(Response::Stored) => Ok(Sent::Delivered),
             Ok(Response::Refused { reason }) => bail!("{} refused it: {reason}", name(&id)),
-            Ok(Response::Later { reason }) if local => bail!("{reason}"),
             Ok(Response::Later { reason }) => {
                 tracing::debug!(to = %name(&id), reason, "queued for a computer that is starting");
-                self.inner.queue(id, envelope)?;
+                self.inner.queue(id, envelope, false)?;
                 Ok(Sent::Queued)
             }
             Ok(_) => bail!("{} gave an unexpected answer", name(&id)),
             Err(e) => {
                 tracing::debug!(to = %name(&id), error = format!("{e:#}"), "queued for a computer that is away");
-                self.inner.queue(id, envelope)?;
+                self.inner.queue(id, envelope, false)?;
                 Ok(Sent::Queued)
             }
         }
+    }
+
+    /// Takes back letter `id` while it still waits for a computer that is away: what it asked was given up. False when
+    /// it isn't waiting (it went). One being sent at this moment, as that computer answers again, may still arrive.
+    pub fn forget(&self, id: &str) -> bool {
+        self.inner.unqueue(id)
     }
 
     /// Stops answering and closes the endpoint (leaving a network, or quitting).
@@ -412,6 +468,17 @@ impl Inner {
 
     fn offered(&self) -> Vec<Agent> {
         locked(&self.agents).iter().map(|(agent, _)| agent.clone()).collect()
+    }
+
+    /// What this computer offers, for a hello. Counted under the agents' lock, so a later count never carries an
+    /// older list.
+    fn offer(&self) -> wire::Offer {
+        let agents = locked(&self.agents);
+        let count = self.offers.fetch_add(1, Ordering::Relaxed);
+        wire::Offer {
+            agents: agents.iter().map(|(agent, _)| agent.clone()).collect(),
+            edition: Some(wire::Edition { run: self.run.clone(), count }),
+        }
     }
 
     fn member(&self, computer: &str) -> Result<EndpointId> {

@@ -4,7 +4,7 @@ use super::background_work::Left;
 use super::fallback::History;
 use super::held::Held;
 use super::{Actor, Conn, Done, HostTurn, Instructions, NoticeStyle, Queued, Reacted, Seg, SegKind};
-use crate::analytics::{self, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
+use crate::analytics::{self, StepsClosed, TurboTurn, TurnEnd, TurnOutcome, TurnSource};
 use crate::chat::context::{self, Missing, Snapshot};
 use crate::chat::memory;
 use crate::chat::team::Hold;
@@ -553,6 +553,7 @@ impl Actor {
         self.joined_failure = None;
         self.seg = Seg::None;
         self.tools.clear();
+        self.subagents.clear();
         self.plan_entry = None;
         self.last_text = None;
         self.turn_notes.clear();
@@ -855,13 +856,19 @@ impl Actor {
         self.expire_network_cards();
         self.expire_unbound_kept(true);
         self.expire_action_cards(false);
+        let mut unheard = 0;
         for entry_id in self.tools.values() {
             if let Some(mut e) = self.hub.store.entry(entry_id)
                 && tool_open(&e.data)
             {
                 e.data["status"] = if failed { "failed" } else { "completed" }.into();
                 self.hub.set_entry(entry_id, &e.data);
+                unheard += usize::from(self.end_unheard(&e.data));
             }
+        }
+        // A turn cut off cuts its subagents off too: only one that ran to its end should have heard theirs.
+        if !failed {
+            self.report_steps_closed(StepsClosed::WithTurn, unheard);
         }
     }
 
@@ -1038,7 +1045,7 @@ fn turn_alert(failed: bool, stop_reason: &str, quiet: bool) -> Option<AlertKind>
 }
 
 /// A tool call the agent hasn't closed out yet.
-fn tool_open(data: &Value) -> bool {
+pub(super) fn tool_open(data: &Value) -> bool {
     matches!(data["status"].as_str(), Some("pending" | "in_progress"))
 }
 

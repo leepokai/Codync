@@ -169,9 +169,6 @@ internal val Entry.takesOwnWords: Boolean
 internal val JsonObject.networkRequest: Pair<String, String>?
     get() = (this["network"] as? JsonObject)?.let { n -> n.text("host")?.let { it to n.text("bot").orEmpty() } }
 
-/** How a network card reads in a line; null for any other request. */
-@Composable internal fun networkTitle(d: JsonObject): String? = d.networkRequest?.let { (host, _) -> fill(tr("Connect to {host}"), mapOf("host" to host)) }
-
 /** The agent's own name for an option, trimmed; empty when it sent none. */
 private fun nativeName(option: JsonObject?): String = option?.text("name").orEmpty().trim()
 

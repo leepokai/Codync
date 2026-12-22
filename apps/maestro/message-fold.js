@@ -1,8 +1,7 @@
-// Makes the two bots `message-fold.yaml` opens (the receiver on LONG_AGENT, long_reply_agent.py), as bot-conversation.js does,
-// passed with `-e`), both on host/tests/fixtures/team_agent.py (TEAM_AGENT, its full path): the sender asks the receiver
-// with message_bot (`DELEGATE <id> ANSWER <words>`), and the receiver answers with message_bot(replyTo), which comes
-// back to the sender's chat as "Relayed: <words>". `CLEANUP`, when the flow completes, deletes the bots and their
-// conversation.
+// Makes the two bots `message-fold.yaml` opens, on the host the phone is paired with (HOST_PORT and HOST_TOKEN, passed
+// with `-e`): the sender on host/tests/fixtures/team_agent.py (TEAM_AGENT) asks the receiver on long_reply_agent.py
+// (LONG_AGENT) with message_bot (`DELEGATE <id> ANSWER <words>`), and the receiver's twelve-paragraph answer folds.
+// `CLEANUP`, when the flow completes, deletes the bots and their conversation.
 const api = (method, body) => {
   const res = http.post(`http://127.0.0.1:${HOST_PORT}/api/${method}`, {
     headers: { Authorization: `Bearer ${HOST_TOKEN}`, 'Content-Type': 'application/json' },
@@ -23,11 +22,11 @@ if (typeof CLEANUP !== 'undefined') {
 } else {
   // Each phone's shard makes its own pair on the one host.
   const run = Math.random().toString(36).slice(2, 6)
-  const make = (name) => api('createBot', {
-    name, backend: 'custom', command: `python3 -X utf8 -u '${name.startsWith('Long') ? LONG_AGENT : TEAM_AGENT}' --report`, connectors: [], skills: [], notify: false,
+  const make = (name, agent) => api('createBot', {
+    name, backend: 'custom', command: `python3 -X utf8 -u '${agent}' --report`, connectors: [], skills: [], notify: false,
   }).bot
-  const sender = make(`Asker ${run}`)
-  const receiver = make(`Long ${run}`)
+  const sender = make(`Asker ${run}`, TEAM_AGENT)
+  const receiver = make(`Long ${run}`, LONG_AGENT)
   output.made = [sender.id, receiver.id]
   output.sender = sender.name
   output.bot = sender // subflows/bot-list.yaml waits for it

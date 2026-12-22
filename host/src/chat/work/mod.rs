@@ -1198,9 +1198,7 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
 /// A deleted bot's box goes with it, and the apps its threads still owed an answer (`Task::asked`) hear so.
 pub fn forget(hub: &Hub, bot: &str) {
     let tasks = tasks::forget(hub, bot);
-    for task in &tasks {
-        exchange::deleted(hub, task);
-    }
+    exchange::deleted(hub, &tasks);
     worktree::leave(None, &tasks);
     plain::forget_folders(&tasks);
     plan::forget(&tasks);

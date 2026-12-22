@@ -118,10 +118,13 @@ pub(super) fn app_answered(hub: &Hub, bot: &str, task: &Task, asked: &[Asked]) {
     }
 }
 
-/// `task` went with its deleted bot: whatever the app that wrote into its thread still waited for (`asked`) ends here.
-pub(super) fn deleted(hub: &Hub, task: &Task) {
+/// `tasks` went with their deleted bot: whatever the apps that wrote into their threads still waited for (`asked`) ends
+/// here.
+pub(super) fn deleted(hub: &Hub, tasks: &[Task]) {
     let words = "The thread was deleted with its bot before it answered. Partial work may have happened.";
-    crate::chat::team::assistant::thread_answered(hub, &task.asked, &task.id, RequestStatus::Cancelled, words);
+    for task in tasks {
+        crate::chat::team::assistant::thread_answered(hub, &task.asked, &task.id, RequestStatus::Cancelled, words);
+    }
 }
 
 #[cfg(test)]

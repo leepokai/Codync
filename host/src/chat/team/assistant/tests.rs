@@ -2,11 +2,13 @@ use super::super::STOPPED;
 use super::super::tests::Fixture;
 use super::*;
 use crate::LockExt;
+use crate::agent::bot::Cmd;
 use crate::chat::team::control::tasks::Shape;
 use crate::remote::cloud::Owner;
 use crate::store::now_ms;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use tokio::sync::mpsc::UnboundedReceiver;
 
 const GPT: &str = "https://chatgpt.com/c.json";
 
@@ -873,9 +875,9 @@ async fn a_caller_from_before_the_rename_still_gets_its_message_through() {
     f.shutdown().await;
 }
 
-/// Claude Code's session `s1` here, with two threads of bot `a` that work: `mine`, which it started, and `theirs`,
-/// which another session did.
-async fn with_threads(hub: &Arc<Hub>) -> Caller {
+/// Claude Code's session `s1` here, with two threads of bot `a` that work while their stand-in actors are held: `mine`,
+/// which it started, and `theirs`, which another session did.
+async fn with_threads(hub: &Arc<Hub>) -> (Caller, [UnboundedReceiver<Cmd>; 2]) {
     allow(hub, "session:*").await;
     let claude = session(AgentKind::ClaudeCode, "s1");
     let me = local_call(hub, &claude, None, "whoami", &json!({}), Shape::Result).await.unwrap();
@@ -890,7 +892,7 @@ async fn with_threads(hub: &Arc<Hub>) -> Caller {
     };
     let tasks = [task("mine", &mine), task("theirs", "session:other")];
     hub.store.kv_set("work.a", &json!(tasks).to_string()).unwrap();
-    claude
+    (claude, ["thread-mine", "thread-theirs"].map(|thread| hub.attach_bot_for_test(thread)))
 }
 
 /// `caller` writes `text` to the thread of `task`.
@@ -904,8 +906,7 @@ async fn to_thread(hub: &Arc<Hub>, caller: &Caller, task: &str, text: &str, shap
 async fn a_threads_answers_come_back_as_a_bots_do() {
     let f = Fixture::new();
     let hub = &f.hub;
-    let claude = with_threads(hub).await;
-    let _busy = (hub.attach_bot_for_test("thread-mine"), hub.attach_bot_for_test("thread-theirs"));
+    let (claude, _busy) = with_threads(hub).await;
 
     let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
     let second = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
@@ -943,8 +944,7 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
 async fn deleting_the_bot_answers_what_its_threads_still_owed() {
     let f = Fixture::new();
     let hub = &f.hub;
-    let claude = with_threads(hub).await;
-    let _busy = (hub.attach_bot_for_test("thread-mine"), hub.attach_bot_for_test("thread-theirs"));
+    let (claude, _busy) = with_threads(hub).await;
     let mine = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
     let theirs = to_thread(hub, &claude, "theirs", "BLOCK look", Shape::Result).await;
     let key = claude.key();

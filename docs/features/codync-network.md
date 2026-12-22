@@ -397,10 +397,10 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   allowed, no row (its mailbox is read from the cloud).
 - **A row stays with whom it was made for.** An address in one stands for the session or bot it was given to: the table
   is read with the address they go by now (`access::follow`), after a session's `set_name`, its return once it was
-  forgotten, or a bot's rename, and the apps show that one. A row for an earlier address stays behind once one of its
-  kind (in its network) names the address of now: the later one is the user's word. `network::publish` gives each
-  network's node those rules before it offers the new address. `set_name` never gives a session an address a row names
-  already: it is numbered, as on a clash.
+  forgotten, or a bot's rename, and the apps show that one. A row for an earlier address stays behind only when one
+  made for the address of now can match the same request (`Row::meets`): the later one is the user's word.
+  `network::publish` gives each network's node those rules before it offers the new address. `set_name` never gives a
+  session an address a row names already: it is numbered, as on a clash.
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
   `send_message` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is

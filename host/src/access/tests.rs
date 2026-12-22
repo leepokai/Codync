@@ -638,6 +638,27 @@ fn a_rule_for_the_address_of_now_wins_over_one_for_an_earlier_address() {
     assert_eq!(level(&load(&s), &Sender::Session("api-claude-2".into()), &["b1"]), Level::Deny);
 }
 
+/// A rule for the address of now that is about someone else says nothing about whom an earlier one was made for.
+#[test]
+fn a_rule_about_another_sender_leaves_one_for_an_earlier_address_in_force() {
+    let s = store();
+    addresses(&s);
+    let theirs = |from: &str, to: &str, access| Row { network: Some("n".into()), ..Row::new(from, to, access) };
+    let rows = [
+        theirs("*@laptop", "reviewer", Level::Deny),
+        theirs("lead@phone", "coder", Level::Allow),
+        Row::new("session:api-claude", "b1", Level::Deny),
+        Row::new("session:api-claude-2", "b2", Level::Allow),
+    ];
+    s.kv_set(KV, &serde_json::to_string(&rows).unwrap()).unwrap();
+    let access = |computer: &str| {
+        codync_network::rules::access(&network_rules(&s, "n"), Access::Auto, computer, "lead", "coder")
+    };
+    assert_eq!((access("laptop"), access("phone")), (Access::Deny, Access::Allow));
+    let session = Sender::Session("api-claude-2".into());
+    assert_eq!((level(&load(&s), &session, &["b1"]), level(&load(&s), &session, &["b2"])), (Level::Deny, Level::Allow));
+}
+
 /// The address book can't be read, so whom a rule names can't be told: everyone is refused, as with the table itself.
 #[test]
 fn rows_whose_agents_cant_be_told_refuse_everyone() {

@@ -98,7 +98,7 @@ impl Idle {
         self.compaction.size().is_some()
     }
 
-    /// When a conversation past [`Self::size`] is compacted: at the user's time, else the recommended one.
+    /// When a conversation past its size is compacted: at the user's time, else the recommended one.
     pub fn when(&self) -> When {
         self.compaction.after().map_or_else(|| When::recommended(self.ttl), When::Idle)
     }

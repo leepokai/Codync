@@ -7,7 +7,7 @@ them to compact. A prompt containing COMPACT_NOW, or one that is a `/compact` co
 `USAGE <n>` (optionally `SIZE <m>`) reports that much context in use; one containing HOLD ends only once a `release`
 file appears in the working directory (and takes it), or exits with its parent (a background job that quotes the chat
 never gets one). A `compact` file there has it compact its last session by itself, whatever runs (and takes it).
-Every request is appended to `requests.jsonl` in the working directory, with the process it reached.
+Every request is appended to `requests.jsonl` in the working directory.
 """
 import json
 import os
@@ -63,7 +63,7 @@ for line in sys.stdin:
     params = request.get("params", {})
     latest = params.get("sessionId", latest)
     with open("requests.jsonl", "a", encoding="utf-8") as log:
-        log.write(json.dumps({"method": method, "params": params, "pid": os.getpid()}) + "\n")
+        log.write(json.dumps({"method": method, "params": params}) + "\n")
     if method == "initialize":
         capabilities = {"loadSession": mode in ("claude", "flaky", "resuming"), "sessionCapabilities": {}}
         if mode == "standard":

@@ -51,7 +51,7 @@ impl RebaseCause {
     }
 }
 
-/// Whose time and size `idle` compacts `c` by; none for a time that never comes.
+/// Whose time and size `idle` compacts by; none for a time that never comes.
 fn idle_by(idle: &Idle) -> Option<IdleBy> {
     let (When::Idle(ms) | When::Return(ms)) = idle.when() else { return None };
     Some(IdleBy { own_time: idle.own_time(), minutes: ms / 60_000, own_size: idle.own_size() })

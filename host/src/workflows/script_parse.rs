@@ -627,8 +627,10 @@ fn meta_of(module: &boa_ast::Module, interner: &Interner) -> Result<Meta> {
     let mut found = None;
     for item in module.items().items() {
         let ModuleItem::ExportDeclaration(export) = item else { continue };
-        let ExportDeclaration::Declaration(decl) = export.as_ref() else { continue };
-        let Declaration::Lexical(LexicalDeclaration::Const(list)) = decl.as_ref() else { continue };
+        let ExportDeclaration::Declaration(Declaration::Lexical(LexicalDeclaration::Const(list))) = export.as_ref()
+        else {
+            continue;
+        };
         for var in list.as_ref() {
             let Binding::Identifier(id) = var.binding() else { continue };
             if interner.resolve_expect(id.sym()).utf8() != Some("meta") {

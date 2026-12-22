@@ -355,6 +355,11 @@ pub enum Reported {
     /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
     /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
     MarkdownMarkerShown,
+    /// A desktop settled approval line's content ran past the line (once per app session): an outcome (a long path)
+    /// that didn't give way with an ellipsis, fixed in 2.65.0; it stays at 0. Never the request or outcome text.
+    ApprovalOutcomeOverflow {
+        row: ApprovalRow,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -889,6 +894,18 @@ pub enum ThreadSource {
     Other,
 }
 
+/// Which settled approval line ran over (`approval_outcome_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalRow {
+    /// One settled request's own line.
+    Single,
+    /// The folded line of several requests in a row that ended alike.
+    Grouped,
+    #[serde(other)]
+    Other,
+}
+
 /// The desktop list whose layout changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1293,6 +1310,10 @@ mod tests {
         assert_eq!(p, json!({"app": "desktop", "link": "discord"}));
         let (_, p) = read_json(&json!({"event": "signed_out", "email": "me@example.com"})).unwrap();
         assert_eq!(p, json!({"app": "desktop"}));
+        let overflow =
+            json!({"event": "approval_outcome_overflow", "row": "single", "outcome": "Yes, trust ~/src/app"});
+        let (_, p) = read_json(&overflow).unwrap();
+        assert_eq!(p, json!({"app": "desktop", "row": "single"}));
     }
 
     #[test]
@@ -1470,6 +1491,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
+            (
+                json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),
+                Event::ApprovalOutcomeOverflow,
+            ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

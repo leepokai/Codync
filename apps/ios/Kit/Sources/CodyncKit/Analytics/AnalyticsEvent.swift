@@ -20,6 +20,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case computerFoundOnNetwork
     /// A computer refused this app's channel handshake (`reject unsupportedVersion`, close 4400): which side must update.
     case channelVersionRefused(needs: UpdateSide)
+    /// The phone's copy of a computer started over (`cause`) on connecting or in the middle of the event stream
+    /// (`during`). Until 2.65.0 one in the stream left the bot list empty until the app reconnected (#1391).
+    case mirrorStartedOver(cause: MirrorReset, during: MirrorResetMoment)
     /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802): the app
     /// stopped showing it as updating. Once per wait.
     case cloudUpdateStalled
@@ -195,6 +198,12 @@ public enum AnalyticsEvent: Equatable, Sendable {
     public enum MovedKeys: String, Sendable { case moved, rescan }
     public enum PairVia: String, Sendable { case qr, link, account }
     public enum AccessFailure: String, Sendable { case denied, expired, cancelled }
+    /// Why the phone's copy of a computer started over: another host database, or its revision went back.
+    public enum MirrorReset: String, Sendable {
+        case otherHost = "other_host", hostRewound = "host_rewound"
+    }
+    /// When it did: on a link's hello before the stream (Android), or in the event stream.
+    public enum MirrorResetMoment: String, Sendable { case connect, stream }
     public enum UpdateSide: String, Sendable {
         case host, app
 
@@ -465,6 +474,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .continuedWithoutAccount: "continued_without_account"
         case .computerFoundOnNetwork: "computer_found_on_network"
         case .channelVersionRefused: "channel_version_refused"
+        case .mirrorStartedOver: "mirror_started_over"
         case .cloudUpdateStalled: "cloud_update_stalled"
         case .addToAccountAsked: "add_to_account_asked"
         case .addToAccountCompleted: "add_to_account_completed"
@@ -601,6 +611,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             p["cause"] = cause.map { .string($0.rawValue) }
             return p
         case let .channelVersionRefused(needs): return ["needs": .string(needs.rawValue)]
+        case let .mirrorStartedOver(cause, during): return ["cause": .string(cause.rawValue), "during": .string(during.rawValue)]
         case .cloudUpdateStalled: return [:]
         case let .computerPaired(via, computer):
             return ["via": .string(via.rawValue), "computer": .string(Analytics.computerTag(computer))]

@@ -117,6 +117,18 @@ def prompt(request):
         update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Noted"}})
         send({"id": request["id"], "result": {"stopReason": "end_turn"}})
         return
+    from_app = first(request["params"]["prompt"][0]["text"], "outside_app")
+    if from_app and has(text, "group_chat"):
+        # A thread's side session answering an app that wrote to it.
+        words = from_app.lines()[-1]
+        while "BLOCK" in words and not pathlib.Path("release").exists() and not cancel.wait(0.01):
+            pass
+        if cancel.is_set():
+            send({"id": request["id"], "result": {"stopReason": "cancelled"}})
+            return
+        update({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "reply: " + words}})
+        send({"id": request["id"], "result": {"stopReason": "end_turn"}})
+        return
     # The commands below read a request's own words, as sent.
     found = REQUEST.search(text)
     answering = found.group(1) if found else None

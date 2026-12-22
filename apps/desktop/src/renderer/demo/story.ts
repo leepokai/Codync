@@ -112,7 +112,7 @@ const entries: SeedEntry[] = [
   tool('s3', 'scout', 57, 'Read src/pace.js', 'read'),
   { id: 's4', botId: 'scout', kind: 'tool', at: 57, data: { title: 'Edit src/pace.js', toolKind: 'edit', status: 'completed', author: 'scout', diffs: [{ path: 'src/pace.js', added: 10, removed: 0, isNew: false, startLine: 18, patch: weeklyPatch }] } },
   run('s5', 'scout', 56, 'npm test', '✓ isoWeek: mid year\n✓ isoWeek: first week\n✓ weeklyTotals: sums one week\n✓ weeklyTotals: week that crosses into 2027\n\n4 passing (12ms)'),
-  { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__team__message_bot', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'team', name: 'message_bot', title: 'Ask Pacer for help', icon: 'bot' }, input: { botId: 'pacer', message: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
+  { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__chat__send_message', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'chat', name: 'send_message', title: 'Ask Pacer for help', icon: 'bot' }, input: { to: 'bot:pacer', text: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
   linked('s5c', 'scout', 56, { id: 'scout-pacer', name: 'Pacer', status: 'completed' }),
   settled('s5d', 'scout', 55, 'c2', { conversation: 'scout-pacer', from: 'Pacer', to: 'Scout', topic: 'Pace math in weeklyTotals', text: 'The pace math matches, and the New Year fix covers weeklyTotals too.', level: 'allow' }),
   reply('c1', 'scout-pacer', 'scout', 56, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),

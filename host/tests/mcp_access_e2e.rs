@@ -51,6 +51,26 @@ fn with(thread: &Value, more: Value) -> Value {
     args
 }
 
+/// `text` to `thread`, with `more` options.
+fn to(thread: &Value, text: &str, more: Value) -> Value {
+    let id = thread["taskId"].as_str().expect("a task id");
+    with(&json!({"to": format!("thread:{id}"), "text": text}), more)
+}
+
+/// The reply to `request` in the inbox of the session `token`'s calls come from: `{bot, status, reply|detail}`.
+async fn reply(host: &Host, token: &str, request: &Value) -> Value {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let read = host.call("agentCall", call(token, "read_replies", json!({"requestId": request}))).await;
+        let ended = |r: &&Value| r["requestId"] == *request && !matches!(r["status"].as_str(), Some("queued" | "sent"));
+        if let Some(reply) = read["replies"].as_array().expect("replies is a list").iter().find(ended) {
+            return reply.clone();
+        }
+        assert!(Instant::now() < deadline, "no reply to {request}: {read}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
 #[tokio::test]
 async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_than_ask() {
     let host = Host::start().await;
@@ -83,15 +103,24 @@ async fn an_app_at_ask_starts_follows_and_writes_to_a_thread_that_runs_no_freer_
 
     // A message to it is the app's, framed as such for the agent; the same request id sends nothing more (the
     // launch's id is another tool's: it sends).
-    let send = with(&thread, json!({"message": "and the docs", "clientRequestId": "r1"}));
-    let first = tool("thread_send", send.clone()).await;
-    let second = tool("thread_send", send).await;
+    // A thread that ended works again only when asked to.
+    let more = json!({"clientRequestId": "r1"});
+    let ended = refused("send_message", to(&thread, "and the docs", more)).await;
+    assert!(ended.contains("intent \"resume\""), "{ended}");
+    let first =
+        tool("send_message", to(&thread, "and the docs", json!({"intent": "resume", "clientRequestId": "r1"}))).await;
+    // The retry comes from a session that still has the tool list from before the rename.
+    let second = tool("thread_send", with(&thread, json!({"message": "and the docs", "clientRequestId": "r1"}))).await;
     assert!(first["replayed"] == false && first["entryId"].is_string(), "{first}");
     assert_eq!((&second["replayed"], &second["entryId"]), (&json!(true), &first["entryId"]), "{second}");
     let again =
         task(&host, &bot, &id, |t| t["status"] == "done" && t["result"].as_str().unwrap().contains("the docs")).await;
     let result = again["result"].as_str().unwrap();
     assert!(result.contains("A message from Editor, an outside app"), "{result}");
+    // What the thread came to is its answer, as a bot's reply is.
+    let answer = reply(&host, &token, &first["requestId"]).await;
+    assert_eq!((&answer["status"], &answer["bot"]), (&json!("completed"), &json!(format!("thread:{id}"))), "{answer}");
+    assert!(answer["reply"].as_str().is_some_and(|b| b.contains("and the docs")), "{answer}");
     let steps = tool("thread_read", with(&thread, json!({"view": "steps", "limit": 100}))).await;
     let written = steps.to_string().matches("and the docs").count();
     assert!(written >= 1, "{steps}");
@@ -153,7 +182,7 @@ async fn an_apps_answer_to_a_choice_is_marked_as_the_apps_never_the_users_words(
     }
     let card = tool("thread_pending", thread.clone()).await["pending"][0].clone();
     // What the app writes in the thread is no answer of the user's, even when it names an option: the card stays open.
-    tool("thread_send", with(&thread, json!({"message": "Left", "clientRequestId": "not-an-answer"}))).await;
+    tool("send_message", to(&thread, "Left", json!({"clientRequestId": "not-an-answer"}))).await;
     let still = tool("thread_pending", thread.clone()).await["pending"][0].clone();
     assert_eq!(still["requestId"], card["requestId"], "{still}");
     let answer = with(&thread, json!({"action": "answer", "requestId": card["requestId"], "option": "Right"}));
@@ -245,6 +274,41 @@ async fn an_app_shown_without_its_own_row_shows_what_it_inherits_and_saving_it_b
     assert_eq!(app["access"], "deny", "{app}");
 }
 
+/// An app writes into its own Bypass thread and holds that one message to Ask: the message says its turn was lowered, as
+/// the clients show it, and the next one, not held, doesn't.
+#[tokio::test]
+async fn a_message_an_app_holds_lower_in_its_own_thread_says_its_turn_was_lowered() {
+    let host = Host::start().await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    let (token, _) = app(&host, "AppX", "allow").await;
+    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
+    let launch = json!({"message": "Fix", "botId": bot, "mode": "bypassPermissions", "approval": "allow"});
+    let thread = tool("thread_launch", launch).await["thread"].clone();
+    let id = thread["taskId"].as_str().expect("a task id").to_owned();
+    for (words, more) in [("one", json!({"accessLimit": "ask"})), ("two", json!({}))] {
+        task(&host, &bot, &id, |t| t["status"] == "done").await;
+        tool("send_message", to(&thread, words, with(&json!({"intent": "resume"}), more))).await;
+    }
+    let done = |t: &Value| t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("two"));
+    let ended = task(&host, &bot, &id, done).await;
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": ended["thread"], "limit": 50})).await;
+    let entries = entries["entries"].as_array().expect("entries");
+    let held = |words: &str| {
+        entries.iter().find(|e| e["data"]["text"] == words).expect("the app's message")["data"]["held"].clone()
+    };
+    assert_eq!((held("one"), held("two")), (json!("ask"), Value::Null));
+
+    // The capsule names the app once, and in their conversation what the thread came to is the thread's.
+    let link = entries.iter().find(|e| e["data"]["conversation"].is_object()).expect("a capsule");
+    let link = &link["data"]["conversation"];
+    assert_eq!((&link["name"], &link["app"]), (&json!("AppX"), &Value::Null), "{link}");
+    let talk = host.call("history", json!({"botId": link["id"]})).await;
+    let reports = talk["entries"].as_array().expect("entries").iter().filter(|e| e["data"]["exchange"] == "report");
+    let from: Vec<_> =
+        reports.map(|e| (&e["data"]["fromThread"]["taskId"], &e["data"]["fromThread"]["botId"])).collect();
+    assert_eq!(from, vec![(&json!(id), &json!(bot)); 3], "{talk}");
+}
+
 /// Gives an app access with `allThreads` so it can see and message other threads on the bot.
 async fn app_all_threads(host: &Host, label: &str, access: &str) -> (String, Value) {
     let body = json!({"label": label, "access": access, "scopes": ["threads", "allThreads"]});
@@ -253,91 +317,64 @@ async fn app_all_threads(host: &Host, label: &str, access: &str) -> (String, Val
     (token, made["client"].clone())
 }
 
+/// An app at Ask writes to the user's thread on a Bypass bot: its side session answers, held to Ask, while the thread's
+/// own turn goes on free; the app can neither steer nor restart it.
 #[tokio::test]
-async fn an_app_at_ask_messages_a_bypass_thread_under_min_and_later_turns_run_free() {
+async fn the_side_session_of_a_thread_an_app_didnt_start_answers_it() {
     let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "mode_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "mode": "agent-full-access"})).await;
+    let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
+    host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
     let (token, client) = app_all_threads(&host, "AppX", "ask").await;
-    let client_id = client["id"].as_str().unwrap().to_owned();
-    let tool = async |name: &str, arguments: Value| host.call("agentCall", call(&token, name, arguments)).await;
-
-    // User opens a thread on the Bypass bot: its turn runs in Full access.
-    let started = host.call("startThread", json!({"botId": bot, "text": "initial work"})).await;
-    let id = started["taskId"].as_str().unwrap().to_owned();
-    let row = task(&host, &bot, &id, |t| t["status"] == "done").await;
-    let result = row["result"].as_str().unwrap();
-    assert!(result.starts_with("mode agent-full-access"), "user's turn runs free: {result}");
-
-    // App X at Ask sends a message into the Bypass thread: delivered under `min`, held to Ask (read-only).
+    let (reader, _) = app_all_threads(&host, "Reader", "read").await;
+    let (narrow, _) = app(&host, "Own threads only", "allow").await;
+    let started = host.call("startThread", json!({"botId": bot, "text": "Local HOLD:local"})).await;
+    let id = started["taskId"].as_str().expect("a task id").to_owned();
     let thread = json!({"botId": bot, "taskId": id});
-    let sent = tool("thread_send", with(&thread, json!({"message": "check staging"}))).await;
-    let entry_id = sent["entryId"].as_str().unwrap().to_owned();
-    let held_row = task(&host, &bot, &id, |t| {
-        t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("check staging"))
-    })
-    .await;
-    let held_result = held_row["result"].as_str().unwrap();
-    assert!(held_result.starts_with("mode read-only"), "held to Ask: {held_result}");
-    assert!(held_result.contains("A message from AppX, an outside app"), "framed as outside words: {held_result}");
+    task(&host, &bot, &id, |t| t["status"] == "working").await;
+    let refused = async |token: &str, args: Value| host.refused("agentCall", call(token, "send_message", args)).await;
 
-    // The message entry carries App X's identity and Ask level for clients and restarts.
-    let thread_id = held_row["thread"].as_str().unwrap().to_owned();
-    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread_id, "limit": 50})).await;
-    let entry = entries["entries"].as_array().unwrap().iter().find(|e| e["id"] == entry_id).expect("saved entry");
-    assert_eq!(entry["data"]["level"], "ask", "{entry}");
-    assert_eq!(entry["data"]["held"], "ask", "the turn was lowered for it: {entry}");
-    assert_eq!(entry["data"]["mcp"]["label"], "AppX", "{entry}");
-    assert_eq!(entry["data"]["mcp"]["from"], format!("app:{client_id}"), "{entry}");
+    assert!(refused(&reader, to(&thread, "hi", json!({}))).await.contains("capability_denied"));
+    assert!(refused(&narrow, to(&thread, "hi", json!({}))).await.contains("not_found"), "it doesn't see it");
+    for more in [json!({"now": true}), json!({"intent": "resume"})] {
+        let why = refused(&token, to(&thread, "hi", more)).await;
+        assert!(why.contains("only steer or restart a thread you started"), "{why}");
+    }
+    let sent = host
+        .call(
+            "agentCall",
+            call(&token, "send_message", to(&thread, "what will you change?", json!({"clientRequestId": "q"}))),
+        )
+        .await;
+    assert_eq!((&sent["status"], &sent["entryId"]), (&json!("queued"), &Value::Null), "{sent}");
+    let again = host
+        .call(
+            "agentCall",
+            call(&token, "send_message", to(&thread, "what will you change?", json!({"clientRequestId": "q"}))),
+        )
+        .await;
+    assert_eq!((&again["requestId"], &again["replayed"]), (&sent["requestId"], &json!(true)));
+    let answer = reply(&host, &token, &sent["requestId"]).await;
+    assert_eq!(answer["status"], "completed", "{answer}");
+    assert!(answer["reply"].as_str().is_some_and(|b| b.contains("what will you change?")), "{answer}");
+    let side = session_modes(&host, &bot, "<outside_app");
+    assert_eq!(side.last().map(String::as_str), Some("default"), "its side session was held to Ask: {side:?}");
+    let working = task(&host, &bot, &id, |t| t["status"] == "working").await;
 
-    // Next user turn on the same thread is back in Full access ("only that turn is held").
-    host.call("send", json!({"botId": bot, "taskId": id, "text": "back to bypass"})).await;
-    let free_row = task(&host, &bot, &id, |t| {
-        t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("back to bypass"))
-    })
-    .await;
-    let free_result = free_row["result"].as_str().unwrap();
-    assert!(free_result.starts_with("mode agent-full-access"), "mode restored after held turn: {free_result}");
-}
+    // The thread shows a capsule that leads to their conversation, and none of its words as a message of its own.
+    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": working["thread"], "limit": 50})).await;
+    let entries = entries["entries"].as_array().expect("entries");
+    let capsule = entries.iter().find(|e| e["data"]["conversation"]["name"] == "AppX").expect("a capsule");
+    assert_eq!(capsule["data"]["conversation"]["incoming"], true, "{capsule}");
+    assert!(!entries.iter().any(|e| e["kind"] == "user" && e["data"]["mcp"]["client"] == client["id"]));
 
-#[tokio::test]
-async fn two_apps_on_a_real_host_message_each_other_under_min_and_read_is_refused() {
-    let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "mode_agent.py", "").await;
-    host.call("updateBot", json!({"id": bot, "mode": "agent-full-access"})).await;
-    let (token_x, _) = app_all_threads(&host, "AppX", "ask").await;
-    let (token_y, _) = app_all_threads(&host, "AppY", "allow").await;
-    let (token_r, _) = app_all_threads(&host, "Reader", "read").await;
-    let call_as = async |tok: &str, name: &str, args: Value| host.call("agentCall", call(tok, name, args)).await;
-
-    // App Y launches a thread at Allow in Full access.
-    let launch_y = json!({"message": "start y", "botId": bot, "approval": "allow", "mode": "agent-full-access"});
-    let launched = call_as(&token_y, "thread_launch", launch_y).await;
-    let y_thread = launched["thread"].clone();
-    let y_id = y_thread["taskId"].as_str().unwrap().to_owned();
-    let row = task(&host, &bot, &y_id, |t| t["status"] == "done").await;
-    assert!(row["result"].as_str().unwrap().starts_with("mode agent-full-access"), "{row}");
-
-    // App X (Ask) sends into App Y's thread: delivered under `min`, held to Ask (read-only).
-    call_as(&token_x, "thread_send", with(&y_thread, json!({"message": "from x at ask"}))).await;
-    let held = task(&host, &bot, &y_id, |t| {
-        t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("from x at ask"))
-    })
-    .await;
-    assert!(held["result"].as_str().unwrap().starts_with("mode read-only"), "{held}");
-
-    // App Y writes to its own thread again: back in Full access.
-    call_as(&token_y, "thread_send", with(&y_thread, json!({"message": "y resumes"}))).await;
-    let free = task(&host, &bot, &y_id, |t| {
-        t["status"] == "done" && t["result"].as_str().is_some_and(|r| r.contains("y resumes"))
-    })
-    .await;
-    assert!(free["result"].as_str().unwrap().starts_with("mode agent-full-access"), "{free}");
-
-    // Read-only app is refused.
-    let refused =
-        host.refused("agentCall", call(&token_r, "thread_send", with(&y_thread, json!({"message": "nope"})))).await;
-    assert!(refused.contains("capability_denied"), "{refused}");
+    // Once it ended it answers no more, and its own turn ran free to the end.
+    std::fs::write(host.workspace(&bot).join("release-local"), "").expect("released");
+    task(&host, &bot, &id, |t| t["status"] == "done").await;
+    let own = session_modes(&host, &bot, "Local HOLD:local");
+    assert_eq!(own.last().map(String::as_str), Some("bypassPermissions"), "{own:?}");
+    assert!(refused(&token, to(&thread, "and now?", json!({}))).await.contains("has ended"));
+    let old = host.refused("agentCall", call(&token, "thread_send", with(&thread, json!({"message": "again"})))).await;
+    assert!(old.contains("only steer or restart a thread you started"), "nor under the old name: {old}");
 }
 
 #[tokio::test]
@@ -345,10 +382,11 @@ async fn a_stricter_steer_waits_for_its_own_held_turn_whose_card_offers_no_alway
     let host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes steer").await;
     host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
-    let (token_x, _) = app_all_threads(&host, "AppX", "ask").await;
+    let (token_x, _) = app_all_threads(&host, "AppX", "allow").await;
 
-    // User opens a thread in Bypass that holds mid-turn.
-    let started = host.call("startThread", json!({"botId": bot, "text": "HOLD:free"})).await;
+    // App X opens a thread in Bypass that holds mid-turn.
+    let launch = json!({"botId": bot, "message": "HOLD:free", "approval": "allow", "mode": "bypassPermissions"});
+    let started = host.call("agentCall", call(&token_x, "thread_launch", launch)).await["thread"].clone();
     let id = started["taskId"].as_str().unwrap().to_owned();
     let working = task(&host, &bot, &id, |t| t["status"] == "working").await;
     let thread_id = working["thread"].as_str().unwrap().to_owned();
@@ -360,9 +398,9 @@ async fn a_stricter_steer_waits_for_its_own_held_turn_whose_card_offers_no_alway
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    // App X at Ask tries to steer into the running Bypass turn: must wait, neither joining nor interrupting.
-    let args = json!({"botId": bot, "taskId": id, "message": "PERMISSION PERM_ALWAYS", "mode": "steer"});
-    host.call("agentCall", call(&token_x, "thread_send", args)).await;
+    // A call X itself holds to Ask, for the running Bypass turn: must wait, neither joining nor interrupting.
+    let args = to(&started, "PERMISSION PERM_ALWAYS", json!({"now": true, "accessLimit": "ask"}));
+    host.call("agentCall", call(&token_x, "send_message", args)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let still_working = task(&host, &bot, &id, |t| t["status"] == "working").await;
     assert_eq!(still_working["status"], "working");
@@ -416,8 +454,8 @@ async fn an_agent_without_careful_modes_refuses_a_held_message_without_ending_th
     }
 
     // Session opened with no modes: App X's Ask message is refused pre-delivery (`cant_hold`), task keeps running.
-    let args = json!({"botId": bot, "taskId": id, "message": "cannot hold"});
-    let refused = host.refused("agentCall", call(&token_x, "thread_send", args)).await;
+    let args = to(&started, "cannot hold", json!({}));
+    let refused = host.refused("agentCall", call(&token_x, "send_message", args)).await;
     assert!(refused.contains("cant_hold"), "{refused}");
     std::fs::write(host.workspace(&bot).join("release-nomode"), "").expect("release");
     let done = task(&host, &bot, &id, |t| t["status"] == "done").await;
@@ -429,16 +467,17 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
     let mut host = Host::start().await;
     let bot = host.fixture_bot("Mika", "work_agent.py", "modes").await;
     host.call("updateBot", json!({"id": bot, "mode": "bypassPermissions"})).await;
-    let (token_x, _) = app_all_threads(&host, "AppX", "ask").await;
+    let (token_x, _) = app_all_threads(&host, "AppX", "allow").await;
 
-    // User opens a thread on the Bypass bot and lets its first turn finish in Bypass.
-    let started = host.call("startThread", json!({"botId": bot, "text": "initial"})).await;
+    // App X opens a thread in Bypass and lets its first turn finish.
+    let launch = json!({"botId": bot, "message": "initial", "approval": "allow", "mode": "bypassPermissions"});
+    let started = host.call("agentCall", call(&token_x, "thread_launch", launch)).await["thread"].clone();
     let id = started["taskId"].as_str().unwrap().to_owned();
     task(&host, &bot, &id, |t| t["status"] == "done").await;
 
-    // App X at Ask sends a message that holds mid-turn.
-    let args = json!({"botId": bot, "taskId": id, "message": "HOLD:cut"});
-    host.call("agentCall", call(&token_x, "thread_send", args)).await;
+    // A message X itself holds to Ask, which holds mid-turn.
+    let args = to(&started, "HOLD:cut", json!({"intent": "resume", "accessLimit": "ask"}));
+    let sent = host.call("agentCall", call(&token_x, "send_message", args)).await;
     let deadline = Instant::now() + Duration::from_secs(20);
     let prompts_path = host.workspace(&bot).join("prompts.jsonl");
     while !std::fs::read_to_string(&prompts_path).unwrap_or_default().contains("HOLD:cut") {
@@ -457,6 +496,8 @@ async fn a_host_restart_mid_held_turn_resumes_held_and_the_next_turn_runs_free()
     })
     .await;
     assert_eq!(resumed["status"], "done", "{resumed}");
+    // The answer outlives the restart: the thread kept whom to answer.
+    assert_eq!(reply(&host, &token_x, &sent["requestId"]).await["status"], "completed");
     let after_restart: Vec<Value> = std::fs::read_to_string(&modes_path)
         .unwrap_or_default()
         .lines()
@@ -603,8 +644,9 @@ async fn an_apps_thread_asks_another_bot_as_the_app_under_its_rule_for_that_bot(
     let link = &answer["conversation"];
     assert_eq!((&link["id"], &link["name"]), (&conversation["id"], &json!("Bo")), "{answer}");
     let snapshot = host.snapshot().await;
-    let between = snapshot["bots"].as_array().expect("a list").iter().filter(|b| b["conversation"].is_object()).count();
-    assert_eq!(between, 1, "nothing in a conversation of the two bots");
+    let between = snapshot["bots"].as_array().expect("a list").iter();
+    let between = between.filter(|b| b["conversation"].is_object() && b["conversation"]["peer"].is_null()).count();
+    assert_eq!(between, 0, "nothing in a conversation of the two bots");
     let said = host.call("history", json!({"botId": conversation["id"]})).await;
     let asked = said["entries"].as_array().expect("a list").iter().find(|e| e["data"]["fromThread"].is_object());
     let from = &asked.expect("the request")["data"]["fromThread"];
@@ -707,7 +749,7 @@ async fn an_apps_thread_tells_a_bypass_thread_whose_side_session_alone_is_held()
 }
 
 /// Two apps' threads on one bot, and the user's rows between them: none lets messages through at the stricter level;
-/// one that is closed stops that direction, its answers and the app's own `thread_send` too.
+/// one that is closed stops that direction, its answers and the app's own `send_message` too.
 #[tokio::test]
 async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
     let host = Host::start().await;
@@ -753,13 +795,15 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
     // Y's way to X is closed: X can still tell Y's thread something.
     let theirs = launch(&token_y, "HOLD:second").await;
     task(&host, &bot, &id(&theirs), |t| t["status"] == "working").await;
-    host.call("agentCall", call(&token_x, "thread_send", with(&theirs, json!({"message": "open this way"})))).await;
+    let open = host.call("agentCall", call(&token_x, "send_message", to(&theirs, "open this way", json!({})))).await;
+    let answer = reply(&host, &token_x, &open["requestId"]).await;
+    assert!(answer["reply"].as_str().is_some_and(|b| b.contains("open this way")), "{answer}");
 
     // X's way to Y is closed: neither its thread nor the app itself writes there, or stops it.
     rule(&x, &y, "read").await;
     let refused = result(&launch(&token_x, "PEERQ:AppY;").await, "Refused:").await;
     assert!(refused.contains("closed messages from your app"), "{refused}");
-    let send = call(&token_x, "thread_send", with(&theirs, json!({"message": "not this way"})));
+    let send = call(&token_x, "send_message", to(&theirs, "not this way", json!({})));
     let refused = host.refused("agentCall", send).await;
     assert!(refused.contains("capability_denied"), "{refused}");
     let stop = host.refused("agentCall", call(&token_x, "thread_interrupt", theirs.clone())).await;
@@ -783,14 +827,15 @@ async fn a_rule_between_two_apps_closes_one_direction_and_its_answers() {
     let refused = host.refused("agentCall", call(&token_x, "thread_pending", with(&theirs, answer))).await;
     assert!(refused.contains("mode_escalation_denied"), "{refused}");
 
-    // Y at Allow, held to Ask by its row with X: its message in X's thread goes at Ask.
+    // Y at Allow, held to Ask by its row with X: the side session of X's thread answers it at Ask.
     rule(&y, &x, "ask").await;
-    let args = with(&asks, json!({"message": "under the row"}));
-    let entry = host.call("agentCall", call(&token_y, "thread_send", args)).await["entryId"].clone();
-    let thread = task(&host, &bot, &id(&asks), |_| true).await["thread"].clone();
-    let entries = host.call("threadEntries", json!({"botId": bot, "threadId": thread, "limit": 50})).await;
-    let sent = entries["entries"].as_array().expect("entries").iter().find(|e| e["id"] == entry).expect("sent");
-    assert_eq!(sent["data"]["level"], "ask", "{sent}");
+    let ours = launch(&token_x, "HOLD:third").await;
+    task(&host, &bot, &id(&ours), |t| t["status"] == "working").await;
+    let sent = host.call("agentCall", call(&token_y, "send_message", to(&ours, "under the row", json!({})))).await;
+    reply(&host, &token_y, &sent["requestId"]).await;
+    let side = session_modes(&host, &bot, "under the row");
+    assert_eq!(side.last().map(String::as_str), Some("default"), "{side:?}");
+    std::fs::write(host.workspace(&bot).join("release-third"), "").expect("released");
 
     // A disconnected app takes its rows along, both ways.
     host.call("mcpClientRevoke", json!({"id": y.trim_start_matches("app:")})).await;

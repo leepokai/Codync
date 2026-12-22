@@ -110,7 +110,7 @@ Source review, a passing build, local integration tests and production acceptanc
 - [Unified conversations](plans/unified-conversations.md) (groups, bots and threads talk through one mechanism, in five rules: forks talk, one open round per page, `send_message` wakes whom it names, results go back to where they were started, one record per round; approved, not built)
 - [Plan threads](plans/plan-threads.md) (a read-only thread that plans with the user and keeps the plan, turned into a working thread when the user agrees; built)
 - [Thread lifecycle and mailbox](plans/thread-lifecycle-and-mailbox.md) (a thread's phases from queued to archive, and a durable inbox/outbox between a thread and its chat; proposed)
-- [Bot messaging limits](plans/bot-messaging-limits.md) (what the `message_bot` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
+- [Bot messaging limits](plans/bot-messaging-limits.md) (what the `send_message` slots, hops and usage guard each protect against; slots bound only requests waiting to start, built; the rest proposed)
 - [Roster sections](plans/roster-sections.md) (user-made sections in the bot roster)
 - [Cloud assistants on the Network](plans/cloud-assistant-addresses.md) (addresses and mailboxes; A to C built, D waits) and [requests from other computers: what's left](plans/network-request-trust.md)
 - [Working on other computers, and groups across computers](plans/remote-computers-and-groups.md) (a bot works in folders, a shell and on the screen of the user's other computers through one `remote` MCP server over codync-network, granted per bot on the remote; groups whose members are on several computers; proposed)

@@ -3294,7 +3294,34 @@
      "method": "workflows",
      "body": {},
      "result": {
-      "workflows": []
+      "workflows": [
+       {
+        "id": "flow-release",
+        "title": "Weekly release",
+        "revision": 4,
+        "enabled": true,
+        "createdAt": 1779889260000,
+        "updatedAt": 1781665260000,
+        "editMode": "outline",
+        "running": "approval",
+        "lastRun": {
+         "number": 11,
+         "status": "done",
+         "endedAt": 1781089260000
+        }
+       },
+       {
+        "id": "flow-triage",
+        "title": "Triage new issues",
+        "revision": 1,
+        "enabled": false,
+        "createdAt": 1779889260000,
+        "updatedAt": 1781665260000,
+        "editMode": "outline",
+        "running": null,
+        "lastRun": null
+       }
+      ]
      }
     },
     {
@@ -4124,7 +4151,32 @@
       "botId": "scout"
      },
      "result": {
-      "items": []
+      "items": [
+       {
+        "kind": "artifact",
+        "at": 1781687460000,
+        "artifact": {
+         "id": "pace-report",
+         "botId": "scout",
+         "title": "Weekly pace report",
+         "size": 18420,
+         "sha256": "",
+         "createdAt": 1781687460000,
+         "updatedAt": 1781687460000
+        }
+       },
+       {
+        "kind": "file",
+        "at": 1781599260000,
+        "entryId": "s6",
+        "file": {
+         "id": "file-csv",
+         "name": "weekly-totals.csv",
+         "size": 2304,
+         "sha256": ""
+        }
+       }
+      ]
      }
     },
     {
@@ -4182,8 +4234,75 @@
       "botId": "scout"
      },
      "result": {
-      "routines": [],
-      "runs": []
+      "routines": [
+       {
+        "enabled": true,
+        "createdAt": 1780489260000,
+        "updatedAt": 1781149260000,
+        "id": "nightly",
+        "botId": "scout",
+        "name": "Nightly test run",
+        "instruction": "Run the full e2e suite on main and tell me what fails.",
+        "triggers": [
+         {
+          "type": "cron",
+          "expression": "0 4 * * *",
+          "timeZone": "UTC"
+         }
+        ],
+        "triggerDescriptions": [
+         "Every day at 4:00 AM"
+        ],
+        "nextRunAt": 1781754060000
+       },
+       {
+        "enabled": false,
+        "createdAt": 1780489260000,
+        "updatedAt": 1781149260000,
+        "id": "release-check",
+        "botId": "scout",
+        "name": "Release check",
+        "instruction": "When a release is tagged, check the build and the notes.",
+        "triggers": [
+         {
+          "type": "webhook",
+          "source": "github",
+          "event": "release"
+         }
+        ],
+        "triggerDescriptions": [
+         "When a GitHub release is published"
+        ]
+       }
+      ],
+      "runs": [
+       {
+        "id": "run-1",
+        "routineId": "nightly",
+        "botId": "scout",
+        "status": "failed",
+        "createdAt": 1781671260000,
+        "finishedAt": 1781671680000,
+        "detail": "1 test failed: sync › uploads a run recorded offline"
+       },
+       {
+        "id": "run-2",
+        "routineId": "nightly",
+        "botId": "scout",
+        "status": "completed",
+        "createdAt": 1781584860000,
+        "finishedAt": 1781585280000
+       }
+      ],
+      "followUps": [
+       {
+        "id": "follow-1",
+        "botId": "scout",
+        "at": 1781691960000,
+        "note": "Check that the chart shipped.",
+        "createdAt": 1781688360000
+       }
+      ]
      }
     },
     {
@@ -5157,6 +5276,232 @@
      },
      "result": {
       "markdown": "# webapp-testing\n\nThe instructions a bot follows when this skill fits the task. Install Codync to read and use the real skill."
+     }
+    },
+    {
+     "method": "workflow",
+     "body": {
+      "id": "flow-release"
+     },
+     "result": {
+      "workflow": {
+       "id": "flow-release",
+       "title": "Weekly release",
+       "revision": 4,
+       "enabled": true,
+       "createdAt": 1779889260000,
+       "updatedAt": 1781665260000,
+       "editMode": "outline",
+       "webhooks": [],
+       "phases": [],
+       "running": "approval",
+       "lastRun": {
+        "number": 11,
+        "status": "done",
+        "endedAt": 1781089260000
+       },
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       }
+      }
+     }
+    },
+    {
+     "method": "workflowRuns",
+     "body": {
+      "id": "flow-release"
+     },
+     "result": {
+      "runs": [
+       {
+        "id": "flow-run-12",
+        "number": 12,
+        "source": "schedule",
+        "status": "approval",
+        "startedAt": 1781686800000
+       },
+       {
+        "id": "flow-run-11",
+        "number": 11,
+        "source": "manual",
+        "status": "done",
+        "startedAt": 1781089020000,
+        "endedAt": 1781089260000
+       }
+      ],
+      "hasMore": false
+     }
+    },
+    {
+     "method": "workflow",
+     "body": {
+      "id": "flow-triage"
+     },
+     "result": {
+      "workflow": {
+       "id": "flow-triage",
+       "title": "Triage new issues",
+       "revision": 1,
+       "enabled": false,
+       "createdAt": 1779889260000,
+       "updatedAt": 1781665260000,
+       "editMode": "outline",
+       "webhooks": [],
+       "phases": [],
+       "running": null,
+       "lastRun": null,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         }
+        ],
+        "strokes": []
+       }
+      }
+     }
+    },
+    {
+     "method": "workflowRuns",
+     "body": {
+      "id": "flow-triage"
+     },
+     "result": {
+      "runs": [],
+      "hasMore": false
      }
     }
    ]

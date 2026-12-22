@@ -74,7 +74,8 @@ const library = (now: number): LibraryItem[] => [
 
 /** `computer`'s answer to a method the website's demo leaves empty; null where the demo's own stands. */
 export function answer(computer: DemoComputer, method: string, body: Record<string, unknown>, now = Date.now()): object | null {
-  if (computer !== macBook) return null
+  // By id: `ui-story.mjs` loads story.ts a second time, so its MacBook is another object.
+  if (computer.id !== macBook.id) return null
   switch (method) {
     case 'routines':
       return body.botId === 'scout' || !body.botId ? routines(now) : null

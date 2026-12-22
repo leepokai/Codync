@@ -720,6 +720,8 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
         result = &mut server => result??,
         () = shutdown_signal() => {},
     }
+    // No new connections while agents stop (the spawned server would keep accepting).
+    server.abort();
     hub.shutdown().await;
     background::stop_agent_checks(agent_checks).await;
     codync_agent::acp::stop_all().await;

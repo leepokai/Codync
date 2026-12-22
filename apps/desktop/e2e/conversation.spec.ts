@@ -164,6 +164,113 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
   }
 })
 
+test('held to Ask, a settled conversation says so on its capsule, its page and both sides of its one card; in a narrow window what it was about gives way first, then the name', async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [sender, receiver] = [`Held sender with a name too long for the line a narrow window has ${stamp}`, `Held receiver ${stamp}`]
+  const cdp = await page.context().newCDPSession(page)
+  const between = async () =>
+    (await api<{ accessRules?: { kind: string; access?: string }[] }>(page, 'networkView', {})).accessRules?.find((g) => g.kind === 'local')?.access
+  const before = await between()
+  const bots: string[] = []
+  let conversation: string | undefined
+  try {
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    for (const name of [sender, receiver]) {
+      // With modes, so the host can hold its turns to Ask.
+      const { bot } = await api<{ bot: { id: string } }>(page, 'createBot', {
+        name, backend: 'custom', command: `${fixtureCommand(agent)} modes`, connectors: [], skills: [], notify: false,
+      })
+      bots.push(bot.id)
+    }
+    await api(page, 'setAccessRules', { local: 'ask' })
+    await page.locator('.roster-row', { hasText: receiver }).click()
+    await api(page, 'send', { botId: bots[0], text: `MESSAGE ${bots[1]}|is the release ready?` })
+    const link = page.locator('.transcript .conversation-capsule')
+    await expect(link).toHaveText(`${sender}· Review· SettledAsk`, { timeout: 30_000 })
+    conversation = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[1], limit: 50 })).entries.find((e) => e.data.conversation)?.data.conversation?.id
+
+    // At the least width a window has: how it ended, the level and the chevron are whole and inside the capsule.
+    await setViewport(cdp, 720, 640)
+    const line = await link.evaluate((el) => ({
+      cut: [...el.children].filter((part) => part.scrollWidth > part.clientWidth + 1).map((part) => part.textContent),
+      topic: el.querySelector('.conversation-topic')!.clientWidth,
+      outside: [...el.children].filter((part) => part.getBoundingClientRect().right > el.getBoundingClientRect().right).length,
+    }))
+    expect(line).toEqual({ cut: [sender, '· Review'], topic: 0, outside: 0 })
+    await page.screenshot({ path: test.info().outputPath('held-narrow.png'), animations: 'disabled' })
+
+    await setViewport(cdp, 1100, 700)
+    await link.click()
+    const panel = page.locator('.details-panel .side-chat')
+    const header = panel.locator('.conversation-header')
+    await expect(header).toHaveText(`${sender} ⇄ ${receiver}Ask`)
+    // Both sides settled on one exchange: what it was about once, then each side's conclusion and whose words it was held for.
+    const card = panel.locator('.round-report')
+    await expect(card).toHaveCount(1)
+    await expect(card.locator('.round-report-title')).toHaveText('Review')
+    await expect(card.locator('.round-report-line')).toContainText([`Conclusion → ${sender}`, `Conclusion → ${receiver}`])
+    await expect(card.locator('.round-report-line')).toContainText([`From ${receiver}, at Ask`, `From ${sender}, at Ask`])
+    await page.screenshot({ path: test.info().outputPath('held-page.png'), animations: 'disabled' })
+    // Allow, the normal level, is never written out.
+    await api(page, 'setAccessRules', { local: 'allow' })
+    await expect(header).toHaveText(`${sender} ⇄ ${receiver}`)
+  } finally {
+    await api(page, 'setAccessRules', { local: before ?? 'allow' }).catch(() => {})
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => {})
+    for (const botId of [...(conversation ? [conversation] : []), ...bots]) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})
+
+test("handed-out work is one line by its task alone, Done or a red Failed; its page has the failure on a red card, and a finished thread's own conclusion as History only", async () => {
+  test.setTimeout(90_000)
+  const { browser, page } = await attach()
+  const name = `Hands out ${Date.now()}`
+  let botId: string | undefined
+  try {
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    botId = (await workBot(page, name)).id
+    await page.locator('.roster-row', { hasText: name }).click()
+    const capsule = (text: string) => page.locator('.transcript .conversation-capsule', { hasText: text })
+    const cards = page.locator('.details-panel .side-chat .round-report')
+
+    await api(page, 'send', { botId, text: 'ADD Quiet|SILENT MUTE' })
+    await expect(capsule('Quiet')).toHaveText('Quiet· Failed', { timeout: 30_000 })
+    await expect(capsule('Quiet')).toHaveClass(/failed/)
+    await capsule('Quiet').click()
+    await expect(cards).toHaveCount(1)
+    await expect(cards.locator('.round-report-line')).toContainText(`FailedConclusion → ${name}`)
+    await page.screenshot({ path: test.info().outputPath('failed.png'), animations: 'disabled' })
+
+    await api(page, 'send', { botId, text: 'ADD Ship it|wait for CI' })
+    await expect(capsule('Ship it')).toHaveText('Ship it· Done', { timeout: 30_000 })
+    // Asked again once it is done, the thread concludes for its own history only; the bot's side for its chat.
+    await api(page, 'send', { botId, text: 'TELL Ship it|status please' })
+    await expect(capsule('Settled')).toHaveText('Ship it· Review· Settled', { timeout: 30_000 })
+    await capsule('Settled').click()
+    await expect(cards.filter({ hasText: 'Ship it · History only' })).toContainText('Query history B')
+    await expect(cards.last()).toContainText(`Conclusion → ${name}`)
+    await page.screenshot({ path: test.info().outputPath('history-only.png'), animations: 'disabled' })
+  } finally {
+    if (botId) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})
+
 test("while a bot answers in a conversation, its Details list the conversation under Threads, called one, and the row opens it", async () => {
   const { browser, page } = await attach()
   const stamp = Date.now()

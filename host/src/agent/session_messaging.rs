@@ -1,5 +1,5 @@
 //! The agent's own messaging between separate sessions of this computer, closed for every bot, thread and group chat
-//! unless the user allows it in the bot's Limits: they talk through Codync (`message_bot`, `tell_thread`,
+//! unless the user allows it in the bot's Limits: they talk through Codync (`send_message`,
 //! conversations), which the user sees and which follows access levels, never behind its back
 //! ([bot collaboration](../../../docs/features/bot-collaboration.md#the-agents-own-session-messaging)). One switch
 //! for all of a bot's sessions (threads and group chats follow the bot): Claude Code's prompt cache needs the same

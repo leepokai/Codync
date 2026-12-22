@@ -46,6 +46,19 @@ installs exactly that version before the app talks to it ("Your cloud computer i
 also holds emergency floors that answer `426 appUpdateRequired` or `426 hostUpdateRequired`
 ([Codync Cloud plan](../plans/codync-cloud.md#cloud-hard-update-雲端強更新-emergencies-only)).
 
+A cloud update that hasn't landed after `HOST_UPDATE_WAIT` (10 minutes) stops reading as under way (#802): every app's
+card drops its spinner for "Your cloud computer didn't update", pointing to Report an issue, the status goes from
+*Updating…* to *Needs update*, and the app reports `cloud_update_stalled` once per wait
+([analytics events](analytics-events.md#onboarding-and-conversion)). The card goes when the computer answers on a new
+enough host. `watchCloudUpdate` on iOS and Android and `CloudUpdateWait` on the desktop keep the state
+(`cloudUpdateStalled`), and each app's `cloudUpdateWaitRuns` says when the 10 minutes run:
+
+- They start over once the link has been connecting again, or the computer offline or asleep, for over 5 s (as while it
+  restarts to update). On iOS they also start over when the app goes to the background, and on the desktop when nobody
+  looks at the window (hidden, or the computer idle), which lets go of a cloud computer's link.
+- Time with the link failed (no network, say) counts, and on Android time in the background. A stall shown or reported
+  after that can be an update that landed meanwhile; the next `hello` clears the card.
+
 The iPhone and desktop apps also treat **undecodable data from a newer host** as *Update this app*: an event
 that stays undecodable after the one rewind, or a `hello` whose other fields can't be decoded
 (its `version` and `minApp` are still read). From an older or equal host it's only logged.
@@ -96,6 +109,26 @@ the recalled entry is an `unqueue`'s tombstone (`removed`) with one more field, 
 
 `recallStopped` (2.63.0) is a new method: the desktop and terminal call it on ↑ after a Stop only on a host at 2.63.0
 or newer (older: ↑ keeps its old meaning). The entries it takes back are a rewind's. It raises no floor.
+
+### Outside agents' tools
+
+Agents that aren't Codync bots message with `send_message` (`to`: `bot:<id>` or `thread:<taskId>`, `text`), as bots do. It
+was two tools before 2.65.0: `message_bot` (`botId`, `message`, `replyTo`) and `thread_send` (`botId`, `taskId`,
+`message`, `mode`). No app calls it, so no floor covers it, and three sides change at different times: the cloud, each
+computer, and the tool list an assistant or an open session saved. A call under the other side's name does nothing there
+(`unknown tool`), so it is never half sent, and each side takes the other's:
+
+| Who is behind | What happens |
+|---|---|
+| The computer (before 2.65.0) | It refuses the Cloudflare Worker's `send_message` as an unknown tool, and the Worker asks once more (`cloud/src/routes/assistant-renamed.ts`): to a bot as `message_bot`, refusing what only a thread takes (`accessLimit`, `now`, `intent`, `clientRequestId`), which the old tool would drop without a word; to a thread as `thread_send`, after finding the thread's bot in that computer's `thread_list`. That computer's own rules hold: its thread takes the words itself, whoever started it |
+| The assistant's saved tool list | The Worker takes `message_bot` as `send_message` and passes `thread_send` on as it is (same file) |
+| A coding agent's session open since before the update, or the cloud | The host takes both as `send_message` (`host/src/chat/team/assistant/renamed.rs`). `mode: "steer"` is `now`. `thread_send` restarted an ended thread unasked, so there it stands for `intent: "resume"` |
+
+The host holds an old name to the new rules: `thread_send` into a thread the caller didn't start is answered by its side
+session, and refused where it would steer or restart it. A `clientRequestId` keeps answering across the update.
+
+The old names are listed nowhere. The host's side goes once `assistant_tool` with `tool: message_bot` or `thread_send`
+stops coming from 2.65.0 and newer, the Worker's once no computer before 2.65.0 has cloud assistants on.
 
 ## Changing what crosses the wire
 

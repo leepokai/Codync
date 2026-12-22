@@ -324,14 +324,14 @@ pub enum Event {
     ChainPaused,
     /// The user continued a paused chain (`continueChain`).
     ChainContinued,
-    /// `message_bot` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
+    /// `send_message` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
     /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
     BotRequestEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
-    /// A message (`message_bot`, `tell_thread` between threads, `add_task`, a letter from another computer) was refused
-    /// because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
+    /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was
+    /// refused because its chain already went as far as the receiving bot's `limits.conversationRounds` (`limit`).
     ConversationRoundsLimited,
     /// The user wrote in two bots' conversation.
     ConversationMessaged,
@@ -361,7 +361,7 @@ pub enum Event {
     MainChatHeld,
     /// A side session's turn began (`kind`, `level`, `round`: 1, 2, 3, `4-9`, `10+`; `by`: `message`, `user`, `self`).
     ConversationTurn,
-    /// `message_bot` was refused because too many requests already waited to start (`queue`:
+    /// `send_message` to a bot was refused because too many requests already waited to start (`queue`:
     /// `chat::team::requests::Full`, `agent`).
     BotMessageQueueFull,
     /// A bot's `save_progress` ended (`outcome`).
@@ -468,6 +468,9 @@ pub enum Event {
     /// X-Wing handshake; `app`, this app is below the computer's `minApp`). Reported by the desktop through `track`,
     /// and by iOS and Android themselves.
     ChannelVersionRefused,
+    /// A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (10 minutes while
+    /// connected, #802): the app stopped showing it as updating. Desktop through `track`, iOS and Android themselves.
+    CloudUpdateStalled,
     /// The desktop window took in a change over 5 s after it came (`seconds`).
     WindowFellBehind,
     /// A thread's pull request was looked up and came out otherwise than its last look (`outcome`: `found`, `none`,
@@ -498,7 +501,8 @@ pub enum Event {
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
     /// A message crossed trust domains (`from`, `to`: `local` | `app` | `session` | `cloud`; `via`: `tell` |
-    /// `ask_chat` | `request` | `answer` | `thread_send`; `level`; `outcome`: `sent` | `refused` | `cant_hold`).
+    /// `ask_chat` | `message_bot` | `answer` | `thread_send` (an outside party's `send_message` to a thread); `level`;
+    /// `outcome`: `sent` | `refused` | `cant_hold`).
     CrossDomainMessage,
     /// A thread was told its changes would conflict with another thread's (`files`).
     ThreadOverlapNoticed,
@@ -509,7 +513,7 @@ pub enum Event {
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
     /// came (its task ended, or the side session's turn failed or said nothing).
     ChatAnswered,
-    /// Another bot answered a routine run's `message_bot` request (`outcome`): it went to the run, reopened it, or, as
+    /// Another bot answered a routine run's `send_message` request (`outcome`): it went to the run, reopened it, or, as
     /// the run couldn't take it, to the bot's chat.
     RunReplied,
     /// Filling a new worktree failed at one file or folder (`stage`: `include`, `link`); the thread starts anyway.
@@ -558,7 +562,7 @@ pub enum Event {
     /// A turn in a room was shown that messages held further than it are there, not their words (`count`)
     /// (`group::member_prompt`).
     RoomWordsWithheld,
-    /// A bot called `message_bot` in a group chat, which refused it (it @-mentions there instead).
+    /// A bot called `send_message` to a bot in a group chat, which refused it (it @-mentions there instead).
     GroupMessageBotRefused,
     /// A bot's dreaming or the lead's scheduled check-in waited: its plan was past its `limits.backgroundNearLimit`
     /// (`work`: `dream`, `check_in`; the watchdog's wait is `watchdog_flagged` with `reason: near_limit`).
@@ -996,6 +1000,7 @@ impl Event {
             Self::ChannelHandshakeFailed => "channel_handshake_failed",
             Self::PushTrimmed => "push_trimmed",
             Self::ChannelVersionRefused => "channel_version_refused",
+            Self::CloudUpdateStalled => "cloud_update_stalled",
             Self::WindowFellBehind => "window_fell_behind",
             Self::ThreadPrChecked => "thread_pr_checked",
             Self::ThreadBackground => "thread_background",

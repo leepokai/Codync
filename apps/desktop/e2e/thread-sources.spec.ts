@@ -16,6 +16,15 @@ const call = (mcpToken: string, name: string, args: unknown) => ({
   mcpToken, name, arguments: args,
 })
 
+/** `app` hands `botId` a thread titled `title` in Bypass, opened in the app: only its own app writes into it. */
+async function launchThread(page: Page, mcpToken: string, botId: string, title: string) {
+  const launch = { botId, message: title, mode: 'bypassPermissions', approval: 'allow' }
+  const { thread } = await api<{ thread: { taskId: string } }>(page, 'agentCall', call(mcpToken, 'thread_launch', launch))
+  await openPage(page, 'Threads')
+  await page.locator(`[data-thread-row="${title}"]`).click()
+  return `thread:${thread.taskId}`
+}
+
 async function app(page: Page, label: string, access: string) {
   return api<{ token: string; client: { id: string } }>(page, 'mcpClientCreate', { label, access, scopes: ['threads', 'allThreads'] })
 }
@@ -42,13 +51,16 @@ test("an outside app's message is a quote that names the app, and says when its 
   const made: string[] = []
   let botId: string | undefined
   try {
-    const [cursor, zed] = [await app(page, `Cursor ${stamp}`, 'ask'), await app(page, `Zed ${stamp}`, 'allow')]
-    made.push(cursor.client.id, zed.client.id)
+    const cursor = await app(page, `Cursor ${stamp}`, 'allow')
+    made.push(cursor.client.id)
     botId = await bypassBot(page, `Sources e2e ${stamp}`)
-    const taskId = await openThread(page, botId, `Fix login ${stamp}`)
+    const to = await launchThread(page, cursor.token, botId, `Fix login ${stamp}`)
+    await expect(page.locator('.transcript')).toContainText('same session')
     const quote = (text: string) => page.locator('.chat-row', { has: page.locator('.work-thread-quote', { hasText: text }) })
 
-    await api(page, 'agentCall', call(cursor.token, 'thread_send', { botId, taskId, message: 'PERMISSION PERM_ALWAYS renamed' }))
+    await api(page, 'agentCall', call(cursor.token, 'send_message', {
+      to, text: 'PERMISSION PERM_ALWAYS renamed', intent: 'resume', accessLimit: 'ask',
+    }))
     const held = quote('PERM_ALWAYS renamed')
     await expect(held).toContainText(`From Cursor ${stamp}`)
     await expect(held).toContainText('Held to Ask for this turn')
@@ -59,8 +71,9 @@ test("an outside app's message is a quote that names the app, and says when its 
     await page.screenshot({ path: test.info().outputPath('held.png') })
     await card.getByRole('button', { name: 'Allow', exact: true }).click()
 
-    await api(page, 'agentCall', call(zed.token, 'thread_send', { botId, taskId, message: 'the changelog is out' }))
-    await expect(quote('the changelog is out')).toContainText(`From Zed ${stamp}`)
+    await expect(page.locator('.transcript')).toContainText('approved')
+    await api(page, 'agentCall', call(cursor.token, 'send_message', { to, text: 'the changelog is out', intent: 'resume' }))
+    await expect(quote('the changelog is out')).toContainText(`From Cursor ${stamp}`)
     await expect(quote('the changelog is out')).not.toContainText('Held to')
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})

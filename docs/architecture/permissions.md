@@ -67,9 +67,11 @@ computer over [codync-network](../features/codync-network.md). Each call acts at
   (`Principal::level_anywhere`). `Caller::ceiling_in` (`control/mod.rs`) takes the lower of that and the level the
   call was admitted at.
 - `accessLimit` (`control/mod.rs`, `level_arg(args, "accessLimit")`) can only narrow a call, never widen it.
-- An action on an existing thread other than `thread_send` passes `access::within(thread level, caller level)`
-  (`threads::resolve_to_act`): a thread above the caller is refused `mode_escalation_denied`. `thread_send` delivers
-  under `min(caller level, recipient mode)` instead, stamping the caller's identity and level on the message.
+- An action on an existing thread other than `send_message` passes `access::within(thread level, caller level)`
+  (`threads::resolve_to_act`): a thread above the caller is refused `mode_escalation_denied`. `send_message` to
+  `thread:<taskId>` goes under `min(caller level, recipient mode)` instead: into a thread the caller started, stamped with
+  its identity and level; any other answers from a side session held to it, and its own turns are untouched
+  ([who answers](../features/conversations.md#an-outside-party-and-a-thread)).
 
 ## A thread's level
 
@@ -100,7 +102,7 @@ message from an outside app or a held thread into it holds only the turn that ha
 
 ## Message levels
 
-Every cross-domain message (`send_message` to `thread:<taskId>`, `thread_send`) and every report or answer leaving a held turn stamps its
+Every cross-domain message (`send_message` to `thread:<taskId>`, an outside app's included) and every report or answer leaving a held turn stamps its
 sender's level on the message (`data.level`, `work::level::stamp`). When the recipient's actor starts a turn:
 
 - `Actor::hold_turn` (`agent/bot/turn.rs`) is the one place that works out what holds it: what it was queued with
@@ -177,7 +179,7 @@ rather than being blocked by `Ceilings::check_tool`.
 ## Who talks to whom
 
 Under [trust domains](../plans/trust-domains.md) a message carries its source's level, and the turn that handles it is
-held to `min(source level, recipient mode)`. Message levels (`send_message` to `thread:<taskId>`, `thread_send`), and `send_message` to `coordinator` and
+held to `min(source level, recipient mode)`. Message levels (`send_message` to `thread:<taskId>`, an outside app's included), and `send_message` to `coordinator` and
 `send_message` to `bot:<id>` from threads are built, and so are the rows between two outside apps.
 
 Between threads of one bot (`work::peer`, [details](../features/work.md#who-talks-to-whom)):
@@ -189,7 +191,7 @@ Between threads of one bot (`work::peer`, [details](../features/work.md#who-talk
   words of its own.
 - Between two outside apps' threads the user may add an [access rule](../features/codync-network.md#access-rules)
   `app:X → app:Y`: it joins the `min`, and at Read or Deny closes that direction, answers included (`app_rule`). It
-  holds the app's own `thread_send` there too. A pair without one goes by the Any app → Any app row, Allow unless
+  holds the app's own `send_message` there too. A pair without one goes by the Any app → Any app row, Allow unless
   changed: the message goes through, and no card asks about it.
 - An outside app's thread only lists other threads in `work_status` when its app has the `allThreads` scope, and sees
   other apps' threads by id and app label only (never their titles).
@@ -239,7 +241,7 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
 | The one asking | What it asks for | Runs at | Example |
 |---|---|---|---|
 | An app at Ask | `thread_launch` on a bot in Bypass permissions | Ask | the thread's every request is a card, though the bot's chat asks nothing |
-| An app at Ask | `thread_send` to the bot's own thread | Ask for that turn (`min`); next turn runs free | held to Ask, framed as outside app, cards offer no Always allow |
+| An app at Ask | `send_message` to `thread:<taskId>`, the bot's own thread | Ask, in the thread's side session; the thread's own turns run free | framed as outside app, cards offer no Always allow |
 | An app at Allow | `thread_launch` with no mode | Allow, the bot's thread mode | a Bypass bot's thread asks nothing |
 | An app at Allow, `accessLimit: ask` | `thread_launch` | Ask | the limit narrows the call |
 | An app at Auto | `thread_launch` | Auto inside the OS sandbox; Ask where it can't run; Auto outside it on a bot whose user turned isolation off | its agent changes only its folder |
@@ -255,8 +257,8 @@ Bots and other bots (`send_message` to `bot:<id>`, [bot collaboration](../featur
 | A bot's chat on this computer | `send_message` to `bot:<id>` to another bot | the recipient's own mode | a Bypass recipient asks nothing |
 | A thread the user opened | `send_message` to `bot:<id>` to another bot | the recipient's own mode | the answer comes back to that thread, not its bot's chat |
 | An app's thread (Allow on its own bot) | `send_message` to `bot:<id>` to a bot the app has at Ask | Ask | the app's rule for the bot asked decides; the answer comes back at Ask |
-| A session at Auto | `message_bot` to a bot | Auto | the recipient's requests are cards |
-| Another computer under an `ask` rule | a request to a bot | Ask | it can't call `message_bot` from there |
+| A session at Auto | `send_message` to a bot | Auto | the recipient's requests are cards |
+| Another computer under an `ask` rule | a request to a bot | Ask | it can't call `send_message` from there |
 
 ## Recipient checks
 

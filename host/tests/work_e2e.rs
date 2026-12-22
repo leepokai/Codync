@@ -3236,7 +3236,7 @@ async fn threads_ask_another_bot_and_each_gets_its_own_answer() {
         assert_eq!(link["data"]["conversation"]["status"], "completed", "{link}");
     }
     let bots = host.snapshot().await["bots"].as_array().unwrap().clone();
-    // Each thread is a side of its own conversation with Bo (docs/features/conversations.md: a thread's message_bot).
+    // Each thread is a side of its own conversation with Bo (docs/features/conversations.md: a thread's send_message).
     let between: Vec<&Value> = bots.iter().filter(|b| b["conversation"].is_object()).collect();
     assert_eq!(between.len(), 2, "one conversation for each thread");
     let mut from: Vec<String> = Vec::new();

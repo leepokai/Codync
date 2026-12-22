@@ -10,7 +10,8 @@ use serde::{Deserialize, Serialize};
 const MINUTE_MS: i64 = 60_000;
 const HOUR_MS: i64 = 60 * MINUTE_MS;
 
-/// Where a session's TTL comes from, best first.
+/// Where a session's TTL comes from, the most exact first: a source is asked only where none before it says one
+/// ([`CacheTtl::or_better`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Source {
@@ -20,10 +21,10 @@ pub enum Source {
     Limits,
     /// What the agent was started with (its environment or config).
     Setting,
-    /// What the provider documents for the agent's sign-in and model ([`crate::prompt_caches`]).
-    Default,
     /// Learned from turns after a pause.
     Observed,
+    /// What was found of the provider's cache for the agent's sign-in and model ([`crate::prompt_caches`]).
+    Default,
     /// Nothing known: a lower bound of five minutes, no upper bound.
     Unknown,
 }
@@ -39,6 +40,15 @@ impl Source {
             Self::Unknown => "unknown",
         }
     }
+}
+
+/// What a turn after a pause showed of the cache its session had before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seen {
+    /// Most of the context was still there to read.
+    Kept,
+    /// Nothing of it was, and nothing but the pause explains that.
+    Gone,
 }
 
 /// One session's cache TTL.
@@ -92,24 +102,24 @@ impl CacheTtl {
         self.cold_after.is_some_and(|cold| away_ms >= cold)
     }
 
-    /// What a turn that came `gap_ms` after the last call shows: most of its input (`input`) read from the cache
-    /// (`cached_read`) means the cache lasted that long; little of a large input read means it was gone, when nothing
-    /// in between changed what it was sent (`same_prefix`: a changed prefix is written in full whatever the TTL). An
-    /// exact TTL stays as it is: the usage said it.
-    #[must_use]
-    pub fn learn(self, gap_ms: i64, cached_read: u64, input: u64, same_prefix: bool) -> Self {
-        if input == 0 || gap_ms <= 0 || self.source <= Source::Limits {
-            return self;
+    /// What a turn that came `gap_ms` after the last call tells (`seen`) of a cache so far taken to last this: one
+    /// still there lasts at least that long, one gone at most. None where it tells nothing new, or a better source
+    /// already said it.
+    pub fn observed(self, gap_ms: i64, seen: Seen) -> Option<Self> {
+        if gap_ms <= 0 || self.source < Source::Observed {
+            return None;
         }
-        if cached_read * 2 >= input {
-            let warm_for = self.warm_for.max(gap_ms);
-            return Self { warm_for, cold_after: self.cold_after.map(|c| c.max(warm_for)), source: Source::Observed };
+        match seen {
+            Seen::Kept => {
+                let warm_for = self.warm_for.max(gap_ms);
+                let cold_after = self.cold_after.map(|c| c.max(warm_for));
+                Some(Self { warm_for, cold_after, source: Source::Observed })
+            }
+            Seen::Gone => (gap_ms > self.warm_for).then(|| {
+                let cold_after = self.cold_after.map_or(gap_ms, |c| c.min(gap_ms));
+                Self { cold_after: Some(cold_after), source: Source::Observed, ..self }
+            }),
         }
-        if same_prefix && cached_read == 0 && gap_ms > self.warm_for {
-            let cold_after = self.cold_after.map_or(gap_ms, |c| c.min(gap_ms));
-            return Self { warm_for: self.warm_for, cold_after: Some(cold_after), source: Source::Observed };
-        }
-        self
     }
 
     /// What a turn's usage says it wrote, by TTL (Claude Code's `ephemeral_5m_input_tokens` and
@@ -143,7 +153,9 @@ mod tests {
         assert_eq!(CacheTtl::written(0, 0), None, "nothing written says nothing");
         let exact = CacheTtl::exact(HOUR_MS, Source::Usage);
         assert!(exact.known() && exact.warm(59 * MIN) && exact.cold(HOUR_MS));
-        assert_eq!(exact.learn(30 * MIN, 0, 50_000, true), exact, "usage isn't second-guessed");
+        assert_eq!(exact.observed(30 * MIN, Seen::Gone), None, "usage isn't second-guessed");
+        let set = CacheTtl::exact(HOUR_MS, Source::Setting);
+        assert_eq!(set.observed(3 * HOUR_MS, Seen::Kept), None, "nor what the agent was started with");
     }
 
     #[test]
@@ -152,30 +164,34 @@ mod tests {
         assert!(!codex.known(), "a provider's minimum is not what an agent waits on");
         assert!(codex.warm(29 * MIN) && !codex.warm(31 * MIN));
         assert!(!codex.cold(23 * HOUR_MS) && codex.cold(CacheTtl::ONE_DAY));
-        let read = codex.learn(107 * MIN, 40_000, 41_000, true);
-        assert_eq!((read.warm_for, read.source), (107 * MIN, Source::Observed), "a read after a gap raises it");
+        let read = codex.observed(107 * MIN, Seen::Kept).expect("a read after a gap");
+        assert_eq!((read.warm_for, read.source), (107 * MIN, Source::Observed), "raises it");
         assert!(read.known());
         let unknown = CacheTtl::unknown();
         assert!(!unknown.cold(30 * CacheTtl::ONE_DAY), "unknown stays unknown");
     }
 
     #[test]
-    fn a_cold_read_bounds_it_only_when_the_prefix_was_the_same() {
+    fn a_cold_read_bounds_it_past_the_time_it_surely_lasts() {
         let deepseek = CacheTtl::unknown();
-        assert_eq!(deepseek.learn(3 * HOUR_MS, 0, 80_000, false), deepseek, "a changed prefix proves nothing");
-        let cold = deepseek.learn(3 * HOUR_MS, 0, 80_000, true);
+        assert_eq!(deepseek.observed(4 * MIN, Seen::Gone), None, "too soon to be the time's doing");
+        let cold = deepseek.observed(3 * HOUR_MS, Seen::Gone).expect("a cold read");
         assert_eq!(cold.cold_after, Some(3 * HOUR_MS));
         assert!(cold.cold(3 * HOUR_MS));
-        assert_eq!(cold.learn(4 * HOUR_MS, 0, 80_000, true).cold_after, Some(3 * HOUR_MS), "the least gap stays");
+        let later = cold.observed(4 * HOUR_MS, Seen::Gone).expect("another");
+        assert_eq!(later.cold_after, Some(3 * HOUR_MS), "the least gap stays");
     }
 
     #[test]
     fn the_better_source_wins_and_the_same_one_updates() {
-        let usage = CacheTtl::exact(HOUR_MS, Source::Usage);
-        let observed = CacheTtl::between(20 * MIN, None, Source::Observed);
-        assert_eq!(usage.or_better(observed), usage);
-        assert_eq!(observed.or_better(usage), usage);
+        let of = |source| CacheTtl::exact(HOUR_MS, source);
+        let best_first =
+            [Source::Usage, Source::Limits, Source::Setting, Source::Observed, Source::Default, Source::Unknown];
+        for (better, worse) in best_first.iter().zip(&best_first[1..]) {
+            assert_eq!(of(*better).or_better(of(*worse)), of(*better));
+            assert_eq!(of(*worse).or_better(of(*better)), of(*better));
+        }
         let five = CacheTtl::exact(5 * MIN, Source::Usage);
-        assert_eq!(usage.or_better(five), five, "the newer usage");
+        assert_eq!(of(Source::Usage).or_better(five), five, "the newer usage");
     }
 }

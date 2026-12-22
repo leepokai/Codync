@@ -14,7 +14,7 @@ export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 
 
 // What the host says of Compact while idle's time and size for a bot on a Claude plan.
 const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
-  time: { text: '55 minutes', reason: 'Claude keeps its cache for 1 hour.', past: [{ minutes: 60, note: 'The cache is gone by then, so the summary costs more.' }] },
+  time: { text: '55 minutes', reason: "Claude Code reports that this chat's cache lasts 1 hour.", past: [{ minutes: 60, note: 'The cache is gone by then, so the summary costs more.' }] },
   size: {
     tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.',
     under: 'Below 100K, a summary costs more than it saves.',

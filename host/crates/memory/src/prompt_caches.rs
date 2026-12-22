@@ -7,6 +7,7 @@
 use crate::cache_ttl::{CacheTtl, Source};
 use crate::compaction::LARGE;
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use std::sync::LazyLock;
 
 const SCANNED: &str = include_str!("prompt_caches.json");
@@ -35,12 +36,27 @@ pub enum Access {
 #[serde(rename_all = "camelCase")]
 pub struct PromptCache {
     pub id: String,
-    /// Its models, by the name people know them by ("Claude").
-    pub name: String,
-    /// Kept at least this long after its last use, and at most this long; null where the provider doesn't say.
+    /// Who serves the model and keeps the cache ("Anthropic", "Amazon Bedrock"): its pages say how long.
+    pub provider: String,
+    /// Kept at least this long after its last use, and at most this long; null where nothing says it.
     at_least_minutes: Option<u32>,
     at_most_minutes: Option<u32>,
     price: Option<Price>,
+    pub evidence: Evidence,
+    /// The day it was last checked (`2026-12-22`).
+    pub checked: String,
+}
+
+/// What stands behind a cache's bounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Evidence {
+    /// The provider's own pages say so.
+    Documented,
+    /// Read off real sessions, where the provider doesn't say.
+    Measured,
+    /// Its pages were read, and say neither bound.
+    Unstated,
 }
 
 /// What a token costs, as a multiple of an uncached input token's price.
@@ -75,6 +91,8 @@ struct Agent {
     /// changes nothing of its cache.
     #[serde(default)]
     sign_ins: Vec<SignIn>,
+    /// Which field of what it sends says how long a cache lasts, for whoever reads that ([`reporting`]).
+    reports: Option<IgnoredAny>,
 }
 
 /// A variable that, set as an agent starts, has it reach its model through `access`.
@@ -109,6 +127,12 @@ pub fn find(agent: &str, access: Option<Access>, model: Option<&str>) -> Option<
 /// The agents the file has a route for, for some model at least.
 pub fn agents() -> impl Iterator<Item = &'static str> {
     SCAN.agents.iter().map(|a| a.id.as_str())
+}
+
+/// The agents that say themselves how long a cache lasts, which goes before anything found of it: whoever runs one reads
+/// the field the file names.
+pub fn reporting() -> impl Iterator<Item = &'static str> {
+    SCAN.agents.iter().filter(|a| a.reports.is_some()).map(|a| a.id.as_str())
 }
 
 fn sign_ins(agent: &str) -> &'static [SignIn] {
@@ -192,7 +216,6 @@ mod tests {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Entry {
         id: String,
-        name: String,
         provider: String,
         reached: Vec<Reached>,
         #[serde(deserialize_with = "Option::deserialize")]
@@ -206,10 +229,22 @@ mod tests {
         #[serde(deserialize_with = "Option::deserialize")]
         price: Option<EntryPrice>,
         evidence: Evidence,
+        /// The field of its API's answers that says it; none where its reference names no such field.
+        #[serde(deserialize_with = "Option::deserialize")]
+        reports: Option<Reported>,
         sources: Vec<FactSource>,
         checked: String,
         #[serde(default)]
         note: String,
+    }
+
+    /// A field that says how long the cache a request wrote or read lasts, where it is described, and the words.
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Reported {
+        field: String,
+        url: String,
+        quote: String,
     }
 
     /// How a cache is reached: an [`Access`], or a service between the agent and the provider.
@@ -239,17 +274,6 @@ mod tests {
         documented_write: bool,
     }
 
-    #[derive(Debug, PartialEq, Eq, Deserialize)]
-    #[serde(rename_all = "lowercase")]
-    enum Evidence {
-        /// The provider says so.
-        Documented,
-        /// Read off real sessions, where the provider doesn't say.
-        Measured,
-        /// Its pages were read, and say neither bound.
-        Unstated,
-    }
-
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     struct FactSource {
@@ -277,8 +301,13 @@ mod tests {
         asks: String,
         #[serde(default)]
         sign_ins: Vec<EntrySignIn>,
+        /// The field of what it sends a client that says it; none where it keeps what it knows, or knows nothing.
+        #[serde(deserialize_with = "Option::deserialize")]
+        reports: Option<Reported>,
         sources: Vec<FactSource>,
         checked: String,
+        #[serde(default)]
+        note: String,
     }
 
     #[derive(Deserialize)]
@@ -326,12 +355,19 @@ mod tests {
         (shaped && (1..=12).contains(&read.1) && (1..=31).contains(&read.2)).then_some(read)
     }
 
-    fn assert_sourced(id: &str, sources: &[FactSource], checked: &str) {
+    fn assert_sourced(id: &str, sources: &[FactSource], reports: Option<&Reported>, checked: &str) {
         assert!(date(checked).is_some_and(|d| d >= (2026, 12, 1)), "{id}: checked on {checked}");
         assert!(!sources.is_empty(), "{id}: no source");
+        let page = |url: &str| assert!(url.starts_with("https://") && !url.contains(' '), "{id}: {url}");
+        let words = |quote: &str| assert!(quote.trim() == quote && !quote.contains('\n'), "{id}: {quote}");
         for source in sources {
-            assert!(source.url.starts_with("https://") && !source.url.contains(' '), "{id}: {}", source.url);
-            assert!(source.quote.trim() == source.quote && !source.quote.contains('\n'), "{id}: {}", source.quote);
+            page(&source.url);
+            words(&source.quote);
+        }
+        if let Some(Reported { field, url, quote }) = reports {
+            page(url);
+            words(quote);
+            assert!(!field.trim().is_empty() && !quote.is_empty(), "{id}: which field says it, in the page's words");
         }
     }
 
@@ -343,15 +379,15 @@ mod tests {
         let routed: HashSet<&str> = routes.iter().flat_map(|r| &r.agents).map(String::as_str).collect();
         assert_eq!(asked, routed, "each agent with a route says what it asks for");
         for agent in &agents {
-            assert!(!agent.asks.trim().is_empty(), "{}", agent.id);
-            assert_sourced(&agent.id, &agent.sources, &agent.checked);
+            assert!(!agent.asks.trim().is_empty() && agent.note.trim() == agent.note, "{}", agent.id);
+            assert_sourced(&agent.id, &agent.sources, agent.reports.as_ref(), &agent.checked);
         }
         let mut ids = HashSet::new();
         for c in caches {
             let id = c.id.as_str();
             assert!(ids.insert(c.id.clone()), "{id}: twice");
-            assert!(!c.name.trim().is_empty() && !c.provider.trim().is_empty() && !c.reached.is_empty(), "{id}");
-            assert_sourced(id, &c.sources, &c.checked);
+            assert!(!c.provider.trim().is_empty() && !c.reached.is_empty(), "{id}");
+            assert_sourced(id, &c.sources, c.reports.as_ref(), &c.checked);
             let bounds = (c.at_least_minutes, c.at_most_minutes);
             match c.evidence {
                 Evidence::Unstated => assert_eq!(bounds, (None, None), "{id}: a bound nobody states"),

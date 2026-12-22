@@ -12,15 +12,23 @@ nothing is measured for money.
 
 ## What decides a chat's values
 
-The first of these that says something wins:
+The time and size the user chose for the bot (`idleCompactionAfter`, `idleCompactionSize`) always win. Else the size
+comes from this file's prices, and the time from how long the chat's cache lasts, by the first of these that says it:
 
-| What | Where |
-|---|---|
-| The time and size the user chose for the bot | The bot's settings (`idleCompactionAfter`, `idleCompactionSize`) |
-| What the chat's own turns, or its account's state, said of its cache | `cache.<bot>.<session>` in `kv` ([live TTL](../plans/cold-rebase.md#live-ttl)) |
-| The agent's own setting of the time | Claude Code's environment variables (`host/src/agent/bot/cache_ttl.rs`) |
-| This file | By the agent, how it signs in, and its model |
-| Nothing | The recommended time is unknown: the chat isn't compacted for its size until its turns tell |
+| Who says how long the cache lasts | Read in | The reason the apps show |
+|---|---|---|
+| The provider's API, as the agent passes it on with each turn (Claude Code) or model call (GitHub Copilot), or the state of its account | `cache_ttl/reported.rs` | "Claude Code reports that this chat's cache lasts 1 hour." |
+| What the agent was started with: Claude Code's environment variables | `cache_ttl/setting.rs` | "The cache lasts 5 minutes, as set for Claude Code." |
+| The chat's own turns: one after a pause surely still read the chat from the cache, or surely read none of it ([how](../plans/cold-rebase.md#live-ttl)) | `cache_ttl/observed.rs` | "The cache has lasted at least 2 hours in this chat." |
+| This file, by the agent, how it signs in, and its model | `prompt_caches.rs` | "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026-12-23." |
+| Nobody yet: the chat isn't compacted for its size until its turns tell, or the user picks a time | | "How long the cache lasts isn't known yet, so an idle chat isn't compacted unless you pick a time." |
+
+Each is a module of its own (the first three in `host/src/agent/bot/cache_ttl/`), and all answer with the same type:
+`codync_mem::cache_ttl::CacheTtl`, at least how long, at most how long, and who says so (`Source`). Whatever goes by it
+(the recommended time, when a chat is compacted, the idle stop) reads that one answer and never asks where it came
+from; only the reason in the apps names it. So a chat starts on this file's time and moves to the reported one with
+its first turn, and its recommended time and its compaction move with it. What a chat's turns said is kept in `kv` as
+`cache.<bot>.<session>` ([live TTL](../plans/cold-rebase.md#live-ttl)).
 
 *Summarize long chats* is not among them: its size is for a chat in use, which is cheap to carry on with at any length
 while its cache lasts.
@@ -70,14 +78,15 @@ matters (Claude on a plan and Claude with a key are two).
 
 | Field | What it holds |
 |---|---|
-| `id`, `name`, `provider` | Its key, the models' name the apps show ("Claude keeps its cache for 1 hour."), and whose it is |
+| `id`, `provider` | Its key, and who serves the model and keeps the cache (Amazon Bedrock, for Claude there): the reason in the apps names it |
 | `reached` | How: `subscription`, `credits`, `api`, `bedrock`, `vertex`, `foundry`, `azure`, `gateway` |
 | `atLeastMinutes`, `atMostMinutes` | Kept at least, and at most, this long after its last use. Equal where the provider says when it expires |
 | `readExtends` | Whether a read starts the time again |
 | `minTokens` | The shortest prompt it keeps |
 | `price` | A token's price as a multiple of an uncached input token's: `read`, `write`, `output`. `model` is its id on [models.dev](https://models.dev), where the script reads them; `documentedWrite` marks a write price from the provider's own page, as models.dev lists only the default time's |
 | `evidence` | `documented`; `unstated`: its pages were read and say neither bound; `measured`: read off an agent's own local session logs, with how in `note` |
-| `sources`, `checked` | The pages, each with the words quoted from it, and the day they were last read |
+| `reports` | The field of its API's answers that says how long what a request wrote is kept, with the page and its words; `null` where the reference names none |
+| `sources`, `checked` | The pages, each with the words quoted from it (none where it says nothing), and the day they were last read |
 | `note` | What a reader has to know: which models, what can be asked for, what changes when |
 
 `routes`: which of them an agent's requests get, by its sign-in (`access`) and its model ids (`models`, `*` for any
@@ -93,11 +102,14 @@ lead where they do. `signIns` is there where the sign-in decides the cache: the 
 agent sign in other than on its provider's own plan, in the order it goes by, each with the `access` it leads to.
 Codync looks only at whether one is set, never at a key, so one set to turn a cloud off (`CLAUDE_CODE_USE_BEDROCK=0`)
 counts as that cloud until the chat's own turns say otherwise. An agent that gets the same cache either way (Codex) has
-none.
+none. `reports` is, as for a cache, the field that says how long one lasts, here of what the agent sends a client:
+`null` for one that knows nothing of it, or keeps it to itself (`note` says what it keeps). An agent that has one is
+read in `cache_ttl/reported.rs`, and a test fails until it is.
 
 The tests in `prompt_caches.rs` hold the file to this: every field spelled right, every entry with a source and a
-date, `null` where nothing is stated, a time and a size worked out for every cache, no route that hides another, none
-for a sign-in no variable leads to, and a recommended size that is the one that saved most where that was measured.
+date, `null` where nothing is stated, the words behind every reported field, a time and a size worked out for every
+cache, no route that hides another, none for a sign-in no variable leads to, and a recommended size that is the one that
+saved most where that was measured.
 
 ## Checking the facts again
 
@@ -111,6 +123,8 @@ cache at least five minutes after each read.
    - new prices: step 3 saves them;
    - a model that left models.dev: name another of the same maker;
    - entries whose pages stated no time, and the measured one: read them, as only that shows whether they do by now;
+   - pages that named no field for the time, of a provider's API or an agent: read them for one. An agent that has one
+     by now is also read by the host from then on (`cache_ttl/reported.rs`);
    - what was measured in use, with its days: measure it again once Claude Code or its prices change.
 2. Correct `prompt_caches.json` by hand: the value, the quote and `checked`. For a new agent, provider or way to sign
    in, add a cache and its route, and the agent or its variable under `agents`.

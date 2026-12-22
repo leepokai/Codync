@@ -245,10 +245,21 @@ A provider keeps a chat it has just read in a cache, where reading it again cost
 
 | Row | What it sets | Recommended |
 | --- | --- | --- |
-| **Idle time** | How long the chat is idle first. | Five minutes before the cache expires: **55 minutes** for Claude Code on a Claude plan, **25 minutes** for Codex. **When you come back**, where the cache lasts less than half an hour (Claude Code with an API key) or the provider only says how long it lasts at most (Gemini). **Not known yet**, where the provider says nothing: Codync learns it from the chat as you use it, and doesn't summarize it for its size until then. |
+| **Idle time** | How long the chat is idle first. | Five minutes before the cache expires: **55 minutes** for Claude Code on a Claude plan, **25 minutes** for Codex. **When you come back**, where the cache lasts less than half an hour (Claude Code with an API key) or the provider only says how long it lasts at most (Gemini). **Not known yet**, where nobody says: Codync doesn't summarize an idle chat for its size then, until a reply after a pause shows how long the cache lasts (some agents give no figures for that) or you pick a time. |
 | **Chat size** | How long the chat has to be, in tokens. | Where a summary starts to cost less than reading the chat again: **100K** for most models, a little more for some. |
 
-Open a row to see why its recommended value is what it is, pick another from the list, or type your own: **Custom time…** takes 5 minutes to 24 hours, **Custom size…** the sizes above. The menu tells you when a choice costs more: a time by which the cache is gone, or a size too small to pay off. The recommended values come from what each provider says about its cache and its prices, checked again with new versions of Codync. OpenAI doesn't say how long the cache lasts for Codex with a ChatGPT sign-in, so that time comes from how long it was seen to last.
+Open a row to see why its recommended value is what it is, pick another from the list, or type your own: **Custom time…** takes 5 minutes to 24 hours, **Custom size…** the sizes above. The menu tells you when a choice costs more: a time by which the cache is gone, or a size too small to pay off.
+
+The reason for the recommended time names who says how long the cache lasts. The first of these that is known counts:
+
+1. **What the agent reports.** Claude Code tells with every reply how long its cache lasts: an hour on a Claude plan, five minutes on usage credits or with an API key. GitHub Copilot tells it when its model's provider does. The recommended time changes with it.
+2. **A time you set for Claude Code** in its environment, such as `CLAUDE_CODE_PROMPT_CACHE_TTL`.
+3. **What the chat showed.** A reply after a long pause can tell whether the cache was still there.
+4. **What the provider's docs say**, with the day they were last checked; new versions of Codync check them again. OpenAI doesn't say how long the cache lasts for Codex with a ChatGPT sign-in, so Codync measured that one.
+
+The recommended size comes from the provider's prices.
+
+What else to know:
 
 - **Summarize long chats doesn't change it.** That size is for a chat you're using, which the cache keeps cheap however long it gets. With it at 400K, a chat of 180K you leave is still summarized while you're away: otherwise your next message would pay for all 180K again.
 - **Your own time** works also where the recommended one isn't known yet. The chat isn't started over as a fresh conversation before it.

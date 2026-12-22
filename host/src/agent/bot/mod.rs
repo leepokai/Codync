@@ -194,6 +194,7 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         prompt_call: None,
         seg: Seg::None,
         tools: HashMap::new(),
+        first_call: None,
         subagents: HashMap::new(),
         detached_before: None,
         agent_turn: None,
@@ -598,6 +599,9 @@ struct Actor {
     seg: Seg,
     #[handoff(durable)]
     tools: HashMap<String, String>,
+    /// The running turn's first model call, from an agent that tells each.
+    #[handoff(derived = "not handed over: without it, a turn taken over shows nothing of its cache")]
+    first_call: Option<codync_agent::events::ModelCall>,
     /// The subagents whose start or end the agent said this turn, by their own id (`subagents`).
     #[handoff(
         derived = "not handed over: a call's entry names its subagent, so an end heard after the restart ends it"
@@ -1250,6 +1254,7 @@ for line in sys.stdin:
             prompt_call: None,
             seg: Seg::None,
             tools: std::collections::HashMap::new(),
+            first_call: None,
             subagents: std::collections::HashMap::new(),
             detached_before: None,
             agent_turn: None,

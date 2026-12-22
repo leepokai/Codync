@@ -10,7 +10,7 @@ const sizes = { min: 50_000, max: 960_000, step: 10_000, presets: [50_000, 100_0
 
 /** Codex's: sure for half an hour, surely gone after a day. */
 const advice: IdleAdvice = {
-  time: { text: '25 minutes', reason: 'GPT keeps its cache for at least 30 minutes.', past: [{ minutes: 31, note: MAYBE }, { minutes: 1440, note: GONE }] },
+  time: { text: '25 minutes', reason: "OpenAI's docs say the cache lasts at least 30 minutes, checked on 2026-12-22.", past: [{ minutes: 31, note: MAYBE }, { minutes: 1440, note: GONE }] },
   size: { tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.', under: SMALL },
   minutes: { min: 5, max: 1440, presets: [30, 60, 120] },
 }

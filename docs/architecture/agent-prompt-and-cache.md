@@ -279,24 +279,38 @@ moment costs).
 ## 9. Live TTL
 
 The condition needs to know when a session's cache expires, per session (a thread, a group chat and the chat each
-have their own prefix). No provider has an API to ask; Codync learns it from what each turn reports and keeps two
-bounds:
+have their own prefix). No provider has an API to ask, but some say with each answer how long they keep what it wrote.
+Codync goes by whoever says it best, and keeps two bounds:
 
 - `warm_for`: the cache is certainly still there until the last model call + `warm_for`;
 - `cold_after`: it is certainly gone after the last model call + `cold_after`.
 
-Per agent:
+**Each source is a module of its own, and all answer with the same type**: `CacheTtl`, the two bounds and who says so.
+The condition, the recommended time, the idle stop and the apps read that one answer, never which agent it is or where
+it came from. The first source that says something counts
+([who says what](../reference/prompt-caches.md#what-decides-a-chats-values)):
 
-- **Claude Code, exact**: each turn's usage splits what it wrote into five-minute and one-hour buckets
-  (`cache_creation.ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`), and the rate-limit event's
-  `isUsingOverage` marks the five-minute TTL of usage credits. `warm_for` = `cold_after`.
-- **Codex, an estimate**: OpenAI documents at least 30 minutes on GPT-5.6+ with a key, and nothing for a ChatGPT
-  sign-in, whose Codex logs show the same (505 of 507 requests within an hour read the cache, one computer, October to
-  December 2026). Codex sends no TTL. `warm_for` is 30 minutes and rises with observed reads; `cold_after` is the
-  24-hour bound.
-- **Others**: what turns show (`observed`), else what the provider states for the agent, its sign-in and its model
-  ([prompt caches](../reference/prompt-caches.md)), else unknown, which is never treated as cold. An agent whose own
-  keep-warm pings are on has no `cold_after`: its cache outlives what the provider states.
+1. **Reported**: the provider's API says it and the agent passes it on, so both bounds are the same. Claude Code does,
+   with each turn (`cache_creation.ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`), and its rate-limit event
+   marks the five minutes of usage credits (`isUsingOverage`). GitHub Copilot does with each model call, to a client
+   that asks for its events (`assistant.usage`).
+2. **Set**: a time the agent was started with (Claude Code's environment variables).
+3. **Observed**: a turn after a pause surely still read the chat from the cache, which raises `warm_for`, or surely
+   read none of it on the same prefix, which lowers `cold_after`. Agents count a turn's tokens in different ways, so
+   only what holds in each of them counts ([the rule](../plans/cold-rebase.md#live-ttl)).
+4. **Stated**: what the provider's own pages say, for the agent, its sign-in and its model, from one file with its
+   sources and dates. For Codex that is at least 30 minutes, with 24 hours as the bound: OpenAI documents it for
+   GPT-5.6+ with a key and nothing for a ChatGPT sign-in, whose Codex logs show the same (505 of 507 requests within an
+   hour read the cache, one computer, October to December 2026).
+5. **Unknown**, which is never treated as cold.
+
+An agent whose own keep-warm pings are on has no `cold_after` until its turns show one: its cache outlives what the
+provider states.
+
+*Why this order:* a number the API gives for this very chat needs no guess, while a documented one can miss what the
+account or the model gets. *Example:* a new chat on Claude Code starts on the documented hour, and is due for its
+compaction after 55 minutes. Its first turn reports a five-minute write, as the account ran on usage credits. From then
+on the recommended time is "when you come back", and the settings row says that Claude Code reported it.
 
 **Considered and not chosen: pinning the TTL** (asking every Claude request for a one-hour cache). An hour's write
 costs 2× instead of 1.25×, on every turn, to save a write only after idle gaps that the rebase already handles.

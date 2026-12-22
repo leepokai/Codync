@@ -301,8 +301,10 @@ test('under Compact while idle its time and size are the recommended ones with t
     await panel.click()
     await menu.click()
 
-    // The recommended ones say their numbers in the menu, and why inside.
+    // The recommended ones say their numbers in the menu, and why inside: no turn has reported a time yet, so it is the
+    // provider's docs, with the day they were read (an hour on a plan, five minutes with a key).
     const advice = (await kept()).idleCompactionAdvice!
+    expect(advice.time.reason).toMatch(/^Anthropic's docs say the cache lasts .+, checked on \d{4}-\d{2}-\d{2}\.$/)
     expect(await own()).toEqual([null, null])
     await expect(time).toContainText(`Recommended · ${advice.time.text}`)
     await expect(size).toContainText('Recommended · 100K')
@@ -360,6 +362,17 @@ test('under Compact while idle its time and size are the recommended ones with t
     await size.click()
     await recommended.click()
     await expect.poll(own).toEqual([null, null])
+
+    // A turn that reports what its cache writes were for is believed over the docs: the time and its reason follow it.
+    const reported = "Claude Code reports that this chat's cache lasts 5 minutes."
+    await panel.click()
+    await typeMessage(page, 'WROTE 5m')
+    await expect.poll(async () => (await kept()).idleCompactionAdvice!.time).toMatchObject({ text: 'When you come back', reason: reported })
+    await panel.click()
+    await menu.click()
+    await expect(time).toContainText('Recommended · When you come back')
+    await time.click()
+    await expect(recommended).toContainText(reported)
   } finally {
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

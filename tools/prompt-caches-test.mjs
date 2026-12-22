@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addresses, layout, priceOf, review, updated, words } from './prompt-caches.mjs'
+import { addresses, layout, priceOf, review, silent, updated, words } from './prompt-caches.mjs'
 
 const documented = {
   id: 'maker-5m', evidence: 'documented', checked: '2026-12-01',
@@ -72,6 +72,22 @@ test('what an agent asks for holds while its source says it, and needs reading w
   const held = one(agent, page('The default time is 5 minutes, "reset" on each hit.'))
   assert.deepEqual(updated([held], '2026-12-31')[0], { ...agent, checked: '2026-12-31' })
   assert.equal(one({ ...agent, sources: [{ url: 'https://maker.example/docs' }] }, page(null)).holds, false)
+})
+
+test('the words that name a reported time are checked as any other', () => {
+  const says = 'The default time is 5 minutes, "reset" on each hit.'
+  const reporting = (quote) => ({ ...documented, reports: { field: 'usage.kept', url: documented.sources[0].url, quote } })
+  assert.ok(one(reporting('The default time is 5 minutes'), page(says)).holds)
+  const renamed = one(reporting('usage.kept is in seconds'), page(says))
+  assert.deepEqual([renamed.holds, renamed.gone.map((s) => s.quote)], [false, ['usage.kept is in seconds']])
+})
+
+test('a page that named no such field is listed once, with whom it is about', () => {
+  const api = { url: 'https://maker.example/api' }
+  const quiet = (id, sources) => ({ id, reports: null, sources: [...documented.sources, ...sources] })
+  const reports = { field: 'usage.kept', url: api.url, quote: 'kept' }
+  const listed = silent([quiet('maker-5m', [api]), quiet('maker-1h', [api, { url: 'https://maker.example/acp' }]), { ...quiet('other', [api]), reports }])
+  assert.deepEqual(listed, ['https://maker.example/api (maker-5m, maker-1h)', 'https://maker.example/acp (maker-1h)'])
 })
 
 test('the file keeps what fits on a line on one, and reads back the same', () => {

@@ -57,11 +57,25 @@ export function priceOf(models, { model, write, documentedWrite }) {
  *  or a log what it said, only reading it does. */
 const settled = ({ evidence = 'documented', sources }) => evidence === 'documented' && sources.some((s) => s.quote)
 
+/** Every page an entry quotes: for its facts, and for the field that reports its time. */
+const quotes = ({ sources, reports }) => [...sources, reports].filter((source) => source?.quote)
+
+/** The pages read for a field that says how long a cache lasts, each with the entries it names none for: only reading
+ *  them again shows one added since. */
+export function silent(entries) {
+  const pages = new Map()
+  for (const { id, reports, sources } of entries) {
+    if (reports) continue
+    for (const { url, quote } of sources) if (!quote) pages.set(url, [...(pages.get(url) ?? []), id])
+  }
+  return [...pages].map(([url, ids]) => `${url} (${[...new Set(ids)].join(', ')})`)
+}
+
 /** What became of each entry, a cache or an agent. `pages`: every source's texts by its address (empty: it couldn't
  *  be read). */
 export function review(entries, { pages, models }) {
   return entries.map((entry) => {
-    const quoted = entry.sources.filter((s) => s.quote)
+    const quoted = quotes(entry)
     const says = ({ url, quote }) => pages.get(url).some((text) => words(text).includes(words(quote)))
     const unread = quoted.filter((s) => pages.get(s.url).length === 0)
     const gone = quoted.filter((s) => !unread.includes(s) && !says(s))
@@ -108,6 +122,7 @@ function report(results, measured) {
     ...list('New prices (read / write / output):', only((r) => r.repriced, (c, r) => `${c.id}: ${price(c.price)} -> ${price(r.price)}`)),
     ...list('Not on models.dev any more (pick another model of the maker):', only((r) => r.unpriced, (c) => `${c.id}: ${c.price.model}`)),
     ...list('Read these for a time they may state by now:', only((r) => !settled(r.entry), (c) => `${c.id} (${c.checked}): ${c.sources.map((s) => s.url).join(' ')}`)),
+    ...list('Read these for a field that says by now how long a cache lasts:', silent(results.map((r) => r.entry))),
     ...list('Measured, not on any page (measure again once its agent or its prices change):', measured.map((m) => `${m.cache} (${m.from} to ${m.to})`)),
   ].join('\n')
 }
@@ -122,7 +137,7 @@ async function read(url) {
 async function main(write) {
   const file = JSON.parse(readFileSync(FILE, 'utf8'))
   const entries = [...file.caches, ...file.agents]
-  const urls = [...new Set(entries.flatMap((e) => e.sources.filter((s) => s.quote).map((s) => s.url)))]
+  const urls = [...new Set(entries.flatMap(quotes).map((s) => s.url))]
   const texts = async (url) => {
     const tried = await Promise.allSettled(addresses(url).map(read))
     return [url, tried.filter((t) => t.status === 'fulfilled').map((t) => t.value)]

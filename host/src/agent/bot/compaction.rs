@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use super::cache_ttl::Turn;
 use super::fallback::context_window;
 use super::rebase::Rebase;
 use super::{Actor, Adapter, Conn, Done, Queued};
@@ -210,6 +211,11 @@ impl Actor {
         self.conn.as_ref().and_then(|c| c.own_compaction).is_some_and(|since| since.elapsed() < AGENT_COMPACTS)
     }
 
+    /// The context use and the window the agent last reported of its session `sid`.
+    fn reported_usage(&self, sid: &str) -> Option<(u64, u64)> {
+        self.conn.as_ref()?.usage.get(sid).copied()
+    }
+
     /// The agent reported the context use of its session `sid`.
     pub(super) fn track_usage(&mut self, sid: &str, used: u64, size: u64) {
         // A thread's header shows how full its conversation is.
@@ -315,8 +321,16 @@ impl Actor {
                 let (sid, c) = (sid.clone(), self.conversation(sid));
                 // The pause before this turn: from the last one's end to this one's start (none on a session's first).
                 let started = self.hub.runtime(&self.id()).started_at;
-                let pause = started.filter(|_| c.last_turn != 0).map(|at| at - c.last_turn);
-                Some(self.learn_ttl(&sid, answer, pause, c.compactions))
+                let turn = Turn {
+                    usage: &answer["usage"],
+                    first_call: self.first_call,
+                    pause_ms: started.filter(|_| c.last_turn != 0).map(|at| at - c.last_turn),
+                    before: c.used,
+                    after: self.reported_usage(&sid).map_or(c.used, |(used, _)| used),
+                    tools: !self.tools.is_empty(),
+                    compactions: c.compactions,
+                };
+                Some(self.learn_ttl(&sid, &turn))
             }
             _ => None,
         };
@@ -342,7 +356,7 @@ impl Actor {
         let Some(sid) = self.turn_session.clone() else { return };
         let now = now_ms();
         let mut c = self.conversation(&sid);
-        if let Some(&(used, size)) = self.conn.as_ref().and_then(|conn| conn.usage.get(&sid)) {
+        if let Some((used, size)) = self.reported_usage(&sid) {
             c.usage(used, size);
             // The apps offer the setting once the bot's own agent tells its window, with sizes up to what it holds.
             if self.note_agent_window(size) && login::of(&self.cfg) == login::of(&self.base) {

@@ -1,23 +1,41 @@
-//! The live cache TTL of the bot's sessions (`codync_mem::cache_ttl`): what each one starts with (its agent's own
-//! setting, else what its provider documents, `codync_mem::prompt_caches`), what its turns and its account's state say,
-//! kept per session in `kv` as `cache.<bot>.<session>`
-//! ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)). The rebase condition and the idle stop
-//! read its lower bound, the rollover for a cold cache and a cold rebase its upper one; the rebase forgets it.
+//! The live cache TTL of the bot's sessions (`codync_mem::cache_ttl`), kept per session in `kv` as
+//! `cache.<bot>.<session>` ([cold rebase, live TTL](../../../../docs/plans/cold-rebase.md#live-ttl)).
+//!
+//! Each source of it is a module of its own that answers with the same `Option<CacheTtl>`, and the most exact one that
+//! says something counts (`Source`'s order):
+//!
+//! 1. [`reported`]: the provider's API or the account says it, and the agent passes it on;
+//! 2. [`setting`]: what the agent was started with;
+//! 3. [`observed`]: what a turn after a pause surely showed;
+//! 4. `codync_mem::prompt_caches`: what was found of the provider's cache, for the agent, its sign-in and its model.
+//!
+//! Who goes by it reads the answer alone ([`known_cache`], `Actor::prompt_cache`), never where it came from; only the
+//! apps' words name that (`crate::agent::idle_compaction`). The rebase condition and the idle stop read its lower
+//! bound, the rollover for a cold cache and a cold rebase its upper one; the rebase forgets it.
 
 use super::{Actor, Adapter};
 use crate::store::{BotConfig, Store};
+use codync_agent::events::ModelCall;
 use codync_mem::cache_ttl::{CacheTtl, Source};
 use codync_mem::compaction::LARGE;
 use codync_mem::prompt_caches::{self, PromptCache};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod observed;
+mod reported;
+mod setting;
+
+pub(super) use observed::Turn;
+
 /// What is known of the prompt cache behind a bot's chat.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct KnownCache {
     pub(crate) ttl: CacheTtl,
-    /// What its provider says of it; none where nothing tells whose it is.
+    /// What was found of it; none where nothing tells whose it is.
     pub(crate) provider: Option<&'static PromptCache>,
+    /// The agent whose session it is, as people know it.
+    pub(crate) agent: &'static str,
 }
 
 impl KnownCache {
@@ -33,62 +51,54 @@ impl KnownCache {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Record {
+    /// Counts where the session said it ([`CacheTtl::learned`]): what it started with is read anew each time, as the
+    /// facts and the user's settings may have changed since.
     ttl: CacheTtl,
     prefix: String,
     /// The model that turn ran on, as its agent lists it: whose cache it is, for a bot on its agent's default model
     /// (one the user picks starts a new session).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
+    /// The agent it ran on: which one a command of the user's starts shows only once it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
+    /// Whether its turns told what the cache gave or took: what they showed of its TTL counts for nothing without.
+    #[serde(default)]
+    counted: bool,
 }
 
-/// Claude Code's TTL from its settings, in the order it applies them (code.claude.com/docs/en/prompt-caching#choose-the-ttl-yourself):
-/// `FORCE_PROMPT_CACHING_5M`, then `CLAUDE_CODE_PROMPT_CACHE_TTL`, then `ENABLE_PROMPT_CACHING_1H`. `value` reads one
-/// variable of its process. The `promptCacheTtl` of a settings file is read from its usage instead, a turn later.
-fn claude_setting(value: impl Fn(&str) -> Option<String>) -> Option<CacheTtl> {
-    let set = |name: &str| value(name).is_some_and(|v| !v.is_empty() && v != "0");
-    if set("FORCE_PROMPT_CACHING_5M") {
-        return Some(CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Setting));
+impl Record {
+    fn new() -> Self {
+        Self { ttl: CacheTtl::unknown(), prefix: String::new(), model: None, agent: None, counted: false }
     }
-    match value("CLAUDE_CODE_PROMPT_CACHE_TTL").as_deref() {
-        Some("5m") => return Some(CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Setting)),
-        Some("1h") => return Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting)),
-        _ => {}
+
+    /// What the session said of its TTL, if anything.
+    fn said(&self) -> Option<CacheTtl> {
+        Some(self.ttl).filter(|ttl| ttl.learned() && (self.counted || ttl.source != Source::Observed))
     }
-    set("ENABLE_PROMPT_CACHING_1H").then(|| CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting))
 }
 
-/// What a turn's `usage` says of the TTL the session had (`before`), `pause_ms` after its last call (none on the
-/// session's first turn): what it wrote by TTL where the usage says (Claude), else what its cache reads show after
-/// that pause, where it reports them at all (no figure is no cold read, no pause no reading).
-fn learned(before: CacheTtl, usage: &Value, pause_ms: Option<i64>, same_prefix: bool) -> CacheTtl {
-    let writes = &usage["_meta"]["cacheWrites"];
-    if let Some(written) = CacheTtl::written(writes["5m"].as_u64().unwrap_or(0), writes["1h"].as_u64().unwrap_or(0)) {
-        return written;
-    }
-    let (Some(read), Some(pause_ms)) = (usage["cachedReadTokens"].as_u64(), pause_ms) else { return before };
-    let input = read + usage["cachedWriteTokens"].as_u64().unwrap_or(0) + usage["inputTokens"].as_u64().unwrap_or(0);
-    before.learn(pause_ms, read, input, same_prefix)
-}
-
-/// Claude Code's own settings of its cache's TTL ([`claude_setting`]).
-const CLAUDE_SETTINGS: [&str; 3] =
-    ["FORCE_PROMPT_CACHING_5M", "CLAUDE_CODE_PROMPT_CACHE_TTL", "ENABLE_PROMPT_CACHING_1H"];
-
-/// What is known of a session on `model` before its turns say: Claude Code's own setting, else what the provider
-/// documents for the agent (`adapter`'s, or `cfg`'s own), its sign-in and its model.
-fn starting(store: &Store, cfg: &BotConfig, adapter: Adapter, model: Option<&str>) -> KnownCache {
-    let agent = match adapter {
+/// The agent whose cache it is: the one the adapter is made for, else the one the session was last seen to run on,
+/// else the bot's own.
+fn agent_of<'a>(cfg: &'a BotConfig, adapter: Adapter, record: Option<&'a Record>) -> &'a str {
+    match adapter {
         Adapter::Claude => "claude",
         Adapter::Codex => "codex",
-        Adapter::Other => codync_agent::backends::agent_id(&cfg.backend),
-    };
+        Adapter::Other => {
+            let seen = record.and_then(|r| r.agent.as_deref());
+            seen.unwrap_or_else(|| codync_agent::backends::agent_id(&cfg.backend))
+        }
+    }
+}
+
+/// What is known of a session of `agent`'s on `model` before the session says it: what the agent was started with,
+/// else what was found for the agent, its sign-in and its model.
+fn starting(store: &Store, cfg: &BotConfig, agent: &str, model: Option<&str>) -> KnownCache {
     // The variables its process starts with (saved for the agent, or its login profile's), or the host's own it
     // inherits: on the default login only, a login profile's process starts without those.
     let backend = cfg.backend.as_str();
-    let mut names: Vec<&str> = prompt_caches::sign_in_variables(agent).collect();
-    if adapter == Adapter::Claude {
-        names.extend(CLAUDE_SETTINGS);
-    }
+    let names: Vec<&str> =
+        prompt_caches::sign_in_variables(agent).chain(setting::variables(agent).iter().copied()).collect();
     // Read from the saved names first: a value is read only for a name the user saved, and never a key's. Nothing is
     // read for an agent whose model alone says whose cache it is.
     let (profile, saved) = if names.is_empty() {
@@ -103,27 +113,24 @@ fn starting(store: &Store, cfg: &BotConfig, adapter: Adapter, model: Option<&str
         own.and_then(|v| v.ok().flatten()).or_else(|| profile.is_none().then(|| std::env::var(name).ok()).flatten())
     };
     let provider = prompt_caches::find(agent, prompt_caches::access(agent, sets), model);
-    let set = (adapter == Adapter::Claude).then(|| claude_setting(value)).flatten();
-    let mut ttl = set.or_else(|| provider.map(PromptCache::ttl)).unwrap_or_else(CacheTtl::unknown);
+    let said = setting::ttl(agent, value).or_else(|| provider.map(PromptCache::ttl));
+    let mut ttl = said.unwrap_or_else(CacheTtl::unknown);
     if crate::agent::warming::pings(store, cfg) {
         // Its own requests keep the cache past the provider's time: only its turns tell how long.
         ttl.cold_after = None;
     }
-    KnownCache { ttl, provider }
+    let agent = codync_agent::backends::harness(agent).map_or("The agent", |h| h.name);
+    KnownCache { ttl, provider, agent }
 }
 
 /// What is known of the cache of one session, by its chat and its id (none: before the bot has one), of `cfg`'s agent
-/// running `adapter`: what its turns or the account's state said of it, else what it starts with, else nothing.
+/// running `adapter`: the best of what the session said of it and what it starts with.
 fn known(store: &Store, cfg: &BotConfig, adapter: Adapter, session: Option<(&str, &str)>) -> KnownCache {
     let record = session.and_then(|(chat, sid)| record(store, chat, sid));
     let model = cfg.model.as_deref().or_else(|| record.as_ref()?.model.as_deref());
-    let start = starting(store, cfg, adapter, model);
-    match record {
-        // What it starts with is read anew each time, as the facts and the user's settings may have changed since; one
-        // recorded stands only where nothing says it now (a command of the user's that runs Claude Code's adapter).
-        Some(r) if r.ttl.learned() || start.ttl.source == Source::Unknown => KnownCache { ttl: r.ttl, ..start },
-        _ => start,
-    }
+    let start = starting(store, cfg, agent_of(cfg, adapter, record.as_ref()), model);
+    let said = record.as_ref().and_then(Record::said);
+    KnownCache { ttl: said.map_or(start.ttl, |ttl| ttl.or_better(start.ttl)), ..start }
 }
 
 /// What is known of the cache of the bot's own chat, in session `session` (none: not started, or not on its own
@@ -208,30 +215,51 @@ impl Actor {
         CacheTtl { warm_for: ttl.warm_for.min(CacheTtl::ONE_HOUR), ..ttl }
     }
 
-    /// The account went onto usage credits (Claude Code's `isUsingOverage`), where the main conversation's TTL is five
-    /// minutes: the session's TTL says so at once, before its turn's usage confirms it.
-    pub(super) fn note_overage(&self, info: &Value) {
-        let Some(sid) = self.session_id.clone() else { return };
-        if info["isUsingOverage"] != true
-            || known(&self.hub.store, &self.cfg, self.adapter(), None).ttl.source == Source::Setting
-        {
-            return;
+    /// The account's state came (`limits`, as the agent reports it): where it says the TTL, the session's says so at
+    /// once, before its turn's usage confirms it. A time the agent was started with holds whatever the account's state.
+    pub(super) fn note_account(&self, limits: &Value) {
+        let (Some(sid), Some(ttl)) = (self.session_id.clone(), reported::by_account(limits)) else { return };
+        if known(&self.hub.store, &self.cfg, self.adapter(), None).ttl.source != Source::Setting {
+            self.note_ttl(&sid, ttl);
         }
-        // On credits now: what any earlier turn wrote no longer holds for the next one.
-        let (prefix, model) = self.ttl_record(&sid).map(|r| (r.prefix, r.model)).unwrap_or_default();
-        self.save_ttl(&sid, &Record { ttl: CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Limits), prefix, model });
     }
 
-    /// After a turn of `session` that started `pause_ms` after its last one ended (none on its first turn): its
-    /// usage's TTL where it says one, else what its cache reads show. `compactions`: the session's count now. Returns
-    /// the TTL it keeps.
-    pub(super) fn learn_ttl(&self, session: &str, answer: &Value, pause_ms: Option<i64>, compactions: u32) -> CacheTtl {
-        let prefix = self.prefix(session, compactions);
-        let model = self.session_model().map(str::to_owned);
+    /// The agent told of a model call of its session `sid`: how long the call's cache lasts, where it said so, is the
+    /// session's from now on. What a turn's first call read of it counts as the turn ends (`learn_ttl`).
+    pub(super) fn note_call(&mut self, sid: &str, call: ModelCall) {
+        if self.session_id.as_deref() != Some(sid) {
+            return;
+        }
+        if let Some(ttl) = reported::by_call(call) {
+            self.note_ttl(sid, ttl);
+        }
+        // Of a turn this host took over (`prompt_sent`), it doesn't know which call was the first.
+        if self.prompt_sent.is_some() {
+            self.first_call.get_or_insert(call);
+        }
+    }
+
+    /// The session's TTL is `ttl`, whatever an earlier turn's was, said before the turn's end tells the rest of it.
+    fn note_ttl(&self, session: &str, ttl: CacheTtl) {
+        let was = self.ttl_record(session).unwrap_or_else(Record::new);
+        if was.ttl != ttl {
+            self.save_ttl(session, Record { ttl, ..was });
+        }
+    }
+
+    /// After a turn of `session`: the TTL its usage reports, else what its cache reads show. Returns the TTL it keeps.
+    pub(super) fn learn_ttl(&self, session: &str, turn: &Turn) -> CacheTtl {
+        let (was, prefix) = (self.ttl_record(session), self.prefix(session, turn.compactions));
         let before = self.cache_in(&self.cfg.id, session).ttl;
-        let same_prefix = self.ttl_record(session).is_some_and(|r| r.prefix == prefix);
-        let ttl = learned(before, &answer["usage"], pause_ms, same_prefix);
-        self.save_ttl(session, &Record { ttl, prefix, model });
+        let counts = observed::Counts::of(turn);
+        let counted = was.as_ref().is_some_and(|r| r.counted) || counts.is_some_and(observed::Counts::cached);
+        let said = reported::by_usage(turn.usage).or_else(|| {
+            let same_prefix = was.is_some_and(|r| r.prefix == prefix);
+            before.observed(turn.pause_ms?, counts?.show(turn, same_prefix, counted)?)
+        });
+        let ttl = said.unwrap_or(before);
+        let model = self.session_model().map(str::to_owned);
+        self.save_ttl(session, Record { ttl, prefix, model, agent: None, counted });
         ttl
     }
 
@@ -241,19 +269,22 @@ impl Actor {
         let Some(was) = self.ttl_record(session) else { return };
         if let Err(error) = self.hub.store.kv_delete(&self.ttl_key(session)) {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't forget a session's cache TTL");
-        } else if was.ttl.learned() {
+        } else if was.said().is_some() {
             self.ttl_changed();
         }
     }
 
-    fn save_ttl(&self, session: &str, record: &Record) {
+    /// Saves `record` of `session`, on the agent it runs.
+    fn save_ttl(&self, session: &str, record: Record) {
         let was = self.ttl_record(session);
-        let saved = serde_json::to_string(record)
+        let agent = Some(agent_of(&self.cfg, self.adapter(), was.as_ref()).to_owned());
+        let changed = was.is_none_or(|was| was.said() != record.said() || was.model != record.model);
+        let saved = serde_json::to_string(&Record { agent, ..record })
             .map_err(anyhow::Error::from)
             .and_then(|v| self.hub.store.kv_set(&self.ttl_key(session), &v));
         if let Err(error) = saved {
             tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "couldn't record the cache's TTL");
-        } else if was.is_none_or(|was| was.ttl != record.ttl || was.model != record.model) {
+        } else if changed {
             self.ttl_changed();
         }
     }
@@ -271,47 +302,6 @@ impl Actor {
 mod tests {
     use super::*;
 
-    fn vars(set: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
-        let set: Vec<(String, String)> = set.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect();
-        move |name| set.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
-    }
-
-    #[test]
-    fn claude_codes_own_setting_in_its_order() {
-        assert_eq!(claude_setting(vars(&[])), None);
-        let hour = Some(CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting));
-        let five = Some(CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Setting));
-        assert_eq!(claude_setting(vars(&[("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")])), hour);
-        assert_eq!(claude_setting(vars(&[("ENABLE_PROMPT_CACHING_1H", "1")])), hour);
-        let both = [("FORCE_PROMPT_CACHING_5M", "1"), ("CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")];
-        assert_eq!(claude_setting(vars(&both)), five, "forcing five minutes comes first");
-        assert_eq!(claude_setting(vars(&[("CLAUDE_CODE_PROMPT_CACHE_TTL", "2h")])), None, "ignored");
-    }
-
-    #[test]
-    fn a_turn_without_cache_figures_says_nothing_and_usage_says_it_exactly() {
-        let unknown = CacheTtl::unknown();
-        let hours = 3 * CacheTtl::ONE_HOUR;
-        let silent = serde_json::json!({"inputTokens": 80_000});
-        assert_eq!(learned(unknown, &silent, Some(hours), true), unknown, "no figure is no cold read");
-        let cold = serde_json::json!({"inputTokens": 2, "cachedReadTokens": 0, "cachedWriteTokens": 80_000});
-        assert_eq!(learned(unknown, &cold, Some(hours), true).cold_after, Some(hours));
-        assert_eq!(learned(unknown, &cold, Some(hours), false), unknown, "another prefix proves nothing");
-        let claude = serde_json::json!({"cachedReadTokens": 0, "_meta": {"cacheWrites": {"5m": 0, "1h": 900}}});
-        assert_eq!(learned(unknown, &claude, None, false), CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage));
-    }
-
-    #[test]
-    fn a_sessions_first_turn_learns_only_what_its_usage_says() {
-        let codex = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
-        let warm = serde_json::json!({"inputTokens": 1_000, "cachedReadTokens": 79_000, "cachedWriteTokens": 0});
-        assert_eq!(learned(codex, &warm, None, false), codex, "no pause before it to learn from");
-        let cold = serde_json::json!({"inputTokens": 2, "cachedReadTokens": 0, "cachedWriteTokens": 80_000});
-        assert_eq!(learned(codex, &cold, None, true), codex);
-        let pause = 2 * CacheTtl::ONE_HOUR;
-        assert_eq!(learned(codex, &warm, Some(pause), false).warm_for, pause, "a read after a pause raises it");
-    }
-
     fn store() -> Store {
         Store::open(&std::env::temp_dir().join(format!("codync-cache-ttl-{}.db", uuid::Uuid::new_v4()))).expect("store")
     }
@@ -321,9 +311,13 @@ mod tests {
             .expect("a bot")
     }
 
-    fn save(store: &Store, ttl: CacheTtl, model: Option<&str>) {
-        let record = Record { ttl, prefix: String::new(), model: model.map(str::to_owned) };
-        store.kv_set(&ttl_key("b", "s1"), &serde_json::to_string(&record).expect("json")).expect("kv");
+    /// Session `s1` last ran on `agent`, which counts its cache, and its record says `ttl`.
+    fn save(store: &Store, ttl: CacheTtl, agent: Option<&str>) {
+        save_record(store, &Record { ttl, agent: agent.map(str::to_owned), counted: true, ..Record::new() });
+    }
+
+    fn save_record(store: &Store, record: &Record) {
+        store.kv_set(&ttl_key("b", "s1"), &serde_json::to_string(record).expect("json")).expect("kv");
     }
 
     #[test]
@@ -364,23 +358,51 @@ mod tests {
     }
 
     #[test]
-    fn what_turns_said_goes_before_the_scanned_facts_and_those_before_nothing() {
+    fn what_a_session_said_goes_before_the_scanned_facts_and_those_before_nothing() {
         crate::agent::init_runtime();
         let (store, codex) = (store(), bot("codex", None));
         let ttl = |cfg: &BotConfig| known_cache(&store, cfg, Some("s1")).ttl;
-        let documented = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
-        assert_eq!(ttl(&codex), documented, "no turn yet");
+        let found = CacheTtl::between(30 * 60_000, Some(CacheTtl::ONE_DAY), Source::Default);
+        assert_eq!(ttl(&codex), found, "no turn yet");
         // A record that learned nothing keeps what the session started with then: the facts may be newer.
-        save(&store, CacheTtl::between(1, Some(2), Source::Default), None);
-        assert_eq!(ttl(&codex), documented);
+        save(&store, CacheTtl::between(1, Some(2), Source::Default), Some("codex"));
+        assert_eq!(ttl(&codex), found);
         let seen = CacheTtl::between(2 * CacheTtl::ONE_HOUR, Some(CacheTtl::ONE_DAY), Source::Observed);
+        save_record(&store, &Record { ttl: seen, ..Record::new() });
+        assert_eq!(ttl(&codex), found, "shown by turns that told nothing of the cache");
         save(&store, seen, None);
         assert_eq!(ttl(&codex), seen);
-        let nobodys = bot("custom", None);
-        assert_eq!(ttl(&nobodys), seen, "learned with no facts to start from");
-        save(&store, CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Setting), None);
-        assert_eq!(ttl(&nobodys).source, Source::Setting, "a custom command on Claude Code's adapter");
-        assert_eq!(known_cache(&store, &nobodys, None).ttl, CacheTtl::unknown());
-        assert!(known_cache(&store, &nobodys, None).provider.is_none());
+        assert_eq!(ttl(&bot("custom", None)), seen, "learned with no facts to start from");
+    }
+
+    #[test]
+    fn what_claude_code_reports_goes_before_its_setting_and_that_before_what_turns_showed() {
+        crate::agent::init_runtime();
+        let (hub, claude) = (crate::chat::calls::context::tests::hub(), bot("claude", None));
+        let store = &hub.store;
+        let ttl = || known_cache(store, &claude, Some("s1")).ttl;
+        let hours = |n: i64, source| CacheTtl::between(n * CacheTtl::ONE_HOUR, None, source);
+        save(store, hours(3, Source::Observed), None);
+        assert_eq!(ttl(), hours(3, Source::Observed));
+        let set = [("FORCE_PROMPT_CACHING_5M".to_owned(), Some("1".to_owned()))];
+        crate::agent::auth::save_env(store, "agent-env:claude", &set).expect("saved for the agent");
+        let forced = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Setting);
+        assert_eq!(ttl(), forced);
+        for reported in [Source::Limits, Source::Usage] {
+            save(store, hours(1, reported), None);
+            assert_eq!(ttl(), hours(1, reported));
+        }
+        assert_eq!(known_cache(store, &claude, None).ttl, forced, "before the chat has a session");
+    }
+
+    #[test]
+    fn a_command_of_the_users_goes_by_the_agent_it_turned_out_to_run() {
+        crate::agent::init_runtime();
+        let (store, own) = (store(), bot("custom", None));
+        let known = || known_cache(&store, &own, Some("s1"));
+        assert_eq!((known().ttl, known().provider.is_none()), (CacheTtl::unknown(), true), "not run yet");
+        save(&store, CacheTtl::unknown(), Some("codex"));
+        assert_eq!(known().ttl, known_cache(&store, &bot("codex", None), None).ttl);
+        assert_eq!((known().agent, known().provider.map(|p| p.provider.as_str())), ("Codex", Some("OpenAI")));
     }
 }

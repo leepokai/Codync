@@ -979,13 +979,14 @@ impl Actor {
 #[cfg(all(test, unix))]
 mod turbo_tests {
     use super::*;
+    use crate::agent::bot::cache_ttl::Turn;
     use crate::agent::bot::test_support::{SID, TurboFixture, turbo_cfg, turbo_test_actor};
     use crate::chat::calls::context::tests::hub;
     use crate::chat::group::{Asked, GroupTurn, TurnKind};
     use crate::chat::team::control::Level;
     use codync_agent::acp::Incoming;
     use codync_agent::modes::BYPASS as TURBO;
-    use codync_mem::cache_ttl::CacheTtl;
+    use codync_mem::cache_ttl::{CacheTtl, Source};
     use codync_mem::compaction as rules;
     use codync_network::Access;
     use serde_json::{Value, json};
@@ -1587,7 +1588,7 @@ mod turbo_tests {
 
     /// The bot's session keeps its cache exactly `ms`.
     fn caches_for(actor: &Actor, ms: i64) {
-        let record = json!({"ttl": CacheTtl::exact(ms, codync_mem::cache_ttl::Source::Setting), "prefix": ""});
+        let record = json!({"ttl": CacheTtl::exact(ms, Source::Usage), "prefix": ""});
         actor.hub.store.kv_set(&format!("cache.{}.{SID}", actor.cfg.id), &record.to_string()).expect("a TTL");
     }
 
@@ -1815,6 +1816,102 @@ mod turbo_tests {
         assert_eq!(actor.queue.len(), 1, "the follow-up waits");
         finish(&mut fixture, &done_tx, &mut done_rx).await;
         assert_eq!(fixture.actor.conversation(SID).compactions, 1);
+    }
+
+    #[tokio::test]
+    async fn a_chat_goes_by_the_stated_time_until_its_turns_report_one_and_then_by_that() {
+        crate::agent::init_runtime();
+        let dir = fixture_dir("idle-reported");
+        let mut cfg = turbo_cfg("idle-reported", &dir, None, false);
+        (cfg.backend, cfg.compaction, cfg.idle_compaction) = ("claude".into(), rules::Threshold::Off, true);
+        let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, None).await;
+        let actor = &mut fixture.actor;
+        // Claude Code with a key: five minutes, says the provider.
+        let key = [("ANTHROPIC_API_KEY".to_owned(), Some("test".to_owned()))];
+        crate::agent::auth::save_env(&actor.hub.store, "agent-env:claude", &key).expect("a key");
+        let advised = |actor: &Actor| {
+            let shown = crate::agent::idle_compaction::wire(&actor.hub.store, &actor.cfg, Some(SID));
+            let (_, advice) = shown.into_iter().find(|(key, _)| *key == "idleCompactionAdvice").expect("advice");
+            let time = &advice["time"];
+            (time["text"].as_str().expect("text").to_owned(), time["reason"].as_str().expect("why").to_owned())
+        };
+        let reports = |actor: &Actor, five: u64, hour: u64| {
+            let usage = json!({"cachedReadTokens": 0, "_meta": {"cacheWrites": {"5m": five, "1h": hour}}});
+            actor.learn_ttl(SID, &first_turn(&usage));
+        };
+        left(actor, 150_000, 56);
+        let (time, why) = advised(actor);
+        assert_eq!(time, "When you come back");
+        assert!(why.starts_with("Anthropic's docs say the cache lasts 5 minutes, checked on "), "{why}");
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "nobody is there");
+        assert!(actor.check_rebase(RebaseCause::Message).await, "as they come back");
+        actor.queue.clear();
+        actor.rebase_input();
+
+        reports(actor, 300, 149_000);
+        let hour = "Claude Code reports that this chat's cache lasts 1 hour.";
+        assert_eq!(advised(actor), ("55 minutes".to_owned(), hour.to_owned()));
+        left(actor, 150_000, 54);
+        assert!(!actor.check_rebase(RebaseCause::Message).await, "still cached, as its turn reported");
+        left(actor, 150_000, 56);
+        assert!(actor.check_rebase(RebaseCause::IdleTick).await, "at the new time, nobody there");
+        actor.queue.clear();
+        actor.rebase_input();
+
+        reports(actor, 149_000, 0);
+        let five = "Claude Code reports that this chat's cache lasts 5 minutes.";
+        assert_eq!(advised(actor), ("When you come back".to_owned(), five.to_owned()));
+        left(actor, 150_000, 56);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "each turn's own report counts");
+    }
+
+    /// GitHub Copilot's own event of a model call that sent the whole of a 150K chat.
+    fn model_call(read: u64, written: u64, seconds: Option<u64>) -> Incoming {
+        let event = json!({"sessionId": SID, "type": "assistant.usage", "data": {"interactionType": "conversation-agent",
+            "inputTokens": 150_000, "cacheReadTokens": read, "cacheWriteTokens": written,
+            "cachePolicyTtlSeconds": seconds}});
+        let call = codync_agent::acp::copilot::model_call("github.com/copilot/sessionEvent", &event);
+        Incoming::Update(call.expect("a call of the conversation's"))
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_tells_its_model_calls_is_heard_at_once_and_judged_by_a_turns_first() {
+        let mut fixture = Box::pin(rested("model-calls")).await;
+        let (done_tx, mut done_rx) = mpsc::unbounded_channel();
+        let mut calls = async |fixture: &mut TurboFixture, minutes: i64, calls: Vec<Incoming>| {
+            left(&mut fixture.actor, 150_000, minutes);
+            let lane = fixture.actor.lane.clone();
+            fixture.actor.start_turn(lane, &[], "go on", false, &done_tx).await.expect("the turn starts");
+            for call in calls {
+                fixture.actor.on_incoming(Some(call)).await;
+            }
+            let during = fixture.actor.cache_ttl();
+            finish(fixture, &done_tx, &mut done_rx).await;
+            (during, fixture.actor.cache_ttl())
+        };
+        let unknown = CacheTtl::unknown();
+        assert_eq!(fixture.actor.cache_ttl(), unknown, "nobody says how long this agent's cache lasts");
+
+        // Its first call sent the whole chat again, and the next read that: nothing of the chat was left.
+        let cold = vec![model_call(9_000, 140_000, None), model_call(149_000, 900, None)];
+        assert_eq!(calls(&mut fixture, 240, cold).await, (unknown, unknown));
+        let warm = vec![model_call(149_000, 900, None), model_call(149_000, 0, None)];
+        let two_hours = calls(&mut fixture, 120, warm).await.1;
+        assert_eq!((two_hours.warm_for / 60_000, two_hours.source), (120, Source::Observed));
+
+        let hour = CacheTtl::exact(CacheTtl::ONE_HOUR, Source::Usage);
+        let told = vec![model_call(149_000, 900, Some(3_600)), model_call(149_000, 0, None)];
+        assert_eq!(calls(&mut fixture, 180, told).await, (hour, hour), "a call that only reads says nothing new");
+        // Another chat's isn't this one's.
+        let Incoming::Update(mut step) = model_call(0, 150_000, Some(300)) else { unreachable!() };
+        step.session = Some("step".into());
+        fixture.actor.on_incoming(Some(Incoming::Update(step))).await;
+        assert_eq!(fixture.actor.cache_ttl(), hour);
+    }
+
+    /// A session's first turn, whose answer said `usage`.
+    fn first_turn(usage: &Value) -> Turn<'_> {
+        Turn { usage, first_call: None, pause_ms: None, before: 0, after: 0, tools: false, compactions: 0 }
     }
 
     /// A bot at rest after its first turn.

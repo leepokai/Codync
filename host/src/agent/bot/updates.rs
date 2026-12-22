@@ -210,7 +210,7 @@ impl Actor {
                 self.set_activity(&working);
             }
             Event::ToolUpdated(call) => self.change_tool(*call),
-            event @ (Event::Compaction(_) | Event::Usage(_)) => {
+            event @ (Event::Compaction(_) | Event::Usage(_) | Event::ModelCall(_)) => {
                 if let Some(sid) = self.turn_session.clone() {
                     self.on_context(&sid, event);
                 }
@@ -232,7 +232,8 @@ impl Actor {
         }
     }
 
-    /// What the agent reports of the context of its session `sid`: that it compacts it, or how full it is.
+    /// What the agent reports of the context of its session `sid`: that it compacts it, how full it is, or what of it a
+    /// model call found in the cache.
     fn on_context(&mut self, sid: &str, event: Event) {
         match event {
             Event::Compaction(compaction) => {
@@ -256,12 +257,13 @@ impl Actor {
                 if let Some(info) = &usage.claude_rate_limit {
                     let profile = crate::agent::login_profiles::of_bot(&self.hub.store, &self.cfg.backend, &self.cfg);
                     crate::usage::ingest_claude_rate_limit(&self.hub, profile, info);
-                    self.note_overage(info);
+                    self.note_account(info);
                 }
                 if let Some(used) = usage.used {
                     self.track_usage(sid, used, usage.size.unwrap_or(0));
                 }
             }
+            Event::ModelCall(call) => self.note_call(sid, call),
             _ => {}
         }
     }

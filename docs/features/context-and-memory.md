@@ -402,19 +402,27 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   from `usage_update` (a zero is skipped), compactions, and when turns end. How long the provider keeps the session's
   prompt cached is its live TTL (`cache.<bot>.<session>`, `codync_mem::cache_ttl`, [live TTL](../plans/cold-rebase.md#live-ttl)):
   two bounds, certainly warm until `warmFor` past the last turn and certainly cold after `coldAfter` (none: unknown,
-  never cold). Best source first: the turn's own usage (Claude's `cache_creation` by TTL, passed on by Codync's
-  adapter as `usage._meta.cacheWrites`: an hour when anything went to the hour bucket), the account's state (Claude's
-  `isUsingOverage`: five minutes on credits, at once), what turns after a pause showed (a read raises `warmFor` to the
-  gap; a cold read with the same prefix lowers `coldAfter` to it; the prefix is a fingerprint of the session's
-  instructions, model and options, tool settings and compactions, and a turn with no cache figures teaches nothing),
-  Claude Code's own setting (`FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`),
-  and what the provider states for the agent, its sign-in and its model
-  ([prompt caches](../reference/prompt-caches.md); looked up each time, so a new release's facts hold at once). The
-  idle stop and the rebase condition read at most an hour of `warmFor`; the rebase forgets the record. A time the user
-  set in another agent's own config (pi's
-  `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention`, OpenCode's `cache.ttl`) isn't read: a turn after a pause corrects
-  the stated one. An agent whose keep-warm pings are on has no `coldAfter` until its turns show one. Each turn's cached
-  read and write tokens are logged (`turn usage`; Codex's writes too, `cacheWriteInputTokens`).
+  never cold). Each source is a module of its own under `host/src/agent/bot/cache_ttl/`, and the first of these that
+  says something counts; the rules read the answer alone, whatever it came from:
+  - what the provider's API or the account reports (`reported.rs`): the turn's own usage (Claude's `cache_creation` by
+    TTL, passed on by Codync's adapter as `usage._meta.cacheWrites`: an hour when anything went to the hour bucket),
+    one of its model calls (Copilot's `assistant.usage` event, `Event::ModelCall`: as soon as the call ends), and the
+    account's state (Claude's `isUsingOverage`: five minutes on credits, at once);
+  - what the agent was started with (`setting.rs`): Claude Code's `FORCE_PROMPT_CACHING_5M`,
+    `CLAUDE_CODE_PROMPT_CACHE_TTL` and `ENABLE_PROMPT_CACHING_1H`;
+  - what turns after a pause surely showed (`observed.rs`): the context still cached raises `warmFor` to the gap;
+    nothing read, with the same prefix, lowers `coldAfter` to it. The prefix is a fingerprint of the session's
+    instructions, model and options, tool settings and compactions. Only a turn's first model call shows either, and
+    agents count a turn's tokens in different ways, so a turn that could be read both ways, or has no cache figures,
+    teaches nothing;
+  - what the provider states for the agent, its sign-in and its model
+    ([prompt caches](../reference/prompt-caches.md)), looked up each time, so a new release's facts hold at once.
+
+  The idle stop and the rebase condition read at most an hour of `warmFor`; the rebase forgets the record. A time the
+  user set in another agent's own config (pi's `PI_CACHE_RETENTION`, Qwen Code's `cacheRetention`, OpenCode's
+  `cache.ttl`) isn't read: a turn after a pause corrects the stated one. An agent whose keep-warm pings are on has no
+  `coldAfter` until its turns show one. Each turn's cached read and write tokens are logged (`turn usage`; Codex's
+  writes too, `cacheWriteInputTokens`).
 - **Every compaction Codync starts is the rebase** (`agent/bot/rebase.rs`, [warm patch and rebase](../plans/cold-rebase.md#the-rebase)),
   in the bot's own chat only (never threads, rooms, routines or bot requests): the user's own `/compact` (typed or
   picked; a bare one takes the keep-list), the threshold's at the end of a turn (past three quarters of the window or

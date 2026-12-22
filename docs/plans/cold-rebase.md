@@ -282,7 +282,7 @@ summary). *Servers* is whether a reopen in a new process takes Codync's `mcpServ
 | Claude Code | `/compact` (native adapter); then Claude Code switches to the current system prompt | yes (`--mcp-config` each launch; servers added later come as deferred tools) | **exact**: `result.usage.cache_creation.ephemeral_5m/1h_input_tokens` (main loop only; subagents in `modelUsage`); `isUsingOverage` in the rate-limit event | [CLI reference](https://code.claude.com/docs/en/cli-reference), [prompt caching](https://code.claude.com/docs/en/prompt-caching), [cost tracking](https://code.claude.com/docs/en/agent-sdk/cost-tracking); `native/claude/launch.rs`, `session.rs` |
 | Codex | `thread/compact/start` (native adapter) | yes (`config` `mcp_servers.*`) | no TTL field; server default (≥30 min on GPT-5.6+, Codex sends no `prompt_cache_ttl`); usage has `cachedInputTokens` and `cacheWriteInputTokens` (Codync drops the write) | openai/codex `ThreadResumeParams.ts`, `core/src/session/mod.rs`, `client.rs`, `spec_plan.rs` |
 | Cursor | fresh | sent; honoured on load unverified | unknown, and no usage events at all: bound | [cursor](../upstream-agents/cursor.md); forum.cursor.com |
-| GitHub Copilot | `/compact` | yes ("provide MCP servers when starting or loading sessions") | ACP usage cached read/write; SDK's `assistant.usage.cacheExpiresAt` (not on ACP); it picks Claude's time per call: observed (Gemini: bound, 24 h) | github/copilot-cli `changelog.md`; github/copilot-sdk docs |
+| GitHub Copilot | `/compact` | yes ("provide MCP servers when starting or loading sessions") | **exact** after a write whose provider names the time: its `assistant.usage` event, sent over ACP to a client that asks (`cachePolicyTtlSeconds`, `cacheExpiresAt`); it picks Claude's time per call; its answer's cached read/write count the session so far. Else observed from the event's first call (Gemini: bound, 24 h) | github/copilot-cli `changelog.md`; github/copilot-sdk docs |
 | Gemini CLI | fresh | yes, merged over settings | Gemini implicit, best effort up to 24 h: bound | gemini-cli `acpSessionManager.ts`, `core/src/core/client.ts`; [caching](https://ai.google.dev/gemini-api/docs/caching) |
 | Google Antigravity | `/compact` where it lists it, else fresh | unverified | no page states one, and it offers Claude too: observed | [antigravity](../upstream-agents/antigravity.md); antigravity.google CLI docs |
 | Qwen Code | `/compress` | yes (new process) | with a key `cache_control` 5 min, 1 h with `cacheRetention` for Claude and `qwen4*`; none on its subscription; read tokens only | qwen-code `acpAgent.ts`, `core/client.ts`, `dashscope.ts` |
@@ -290,10 +290,10 @@ summary). *Servers* is whether a reopen in a new process takes Codync's `mcpServ
 | Kilo | `/compact` (unlisted) | in a new process (adds only inside one) | ephemeral 5 min; read and write reported | Kilo-Org/kilocode `acp/service.ts`, `session/prompt.ts`, `instruction.ts`, `transform.ts` |
 | Cline | fresh | **no**: ACP `mcpServers` are ignored altogether, a gap today too ([cline](../upstream-agents/cline.md)) | 5 min on Anthropic routes; no usage over ACP: bound | cline `apps/cli/src/acp/acpAgent.ts`, `session-updates.ts` |
 | OpenCode | `/compact` | in a new process (adds or replaces inside one) | 5 min unless the model sets `cache.ttl`; read and write reported | anomalyco/opencode `cli/src/acp/service.ts`, `sessions.ts`, `session/projector.ts`, `cache-policy.ts` |
-| Pi | `/compact` | only at start (`CODYNC_PI_MCP_SERVERS`): restart | 5 min, 1 h with `PI_CACHE_RETENTION=long`; no cache fields over ACP: default | pi-acp `src/acp/agent.ts`; earendil-works/pi `agent-session.ts`, `docs/settings.md` |
+| Pi | `/compact` | only at start (`CODYNC_PI_MCP_SERVERS`): restart | 5 min, 1 h with `PI_CACHE_RETENTION=long`; its own output counts what it wrote for an hour (`cacheWrite1h`), pi-acp drops that; no cache fields over ACP: default | pi-acp `src/acp/agent.ts`; earendil-works/pi `agent-session.ts`, `docs/settings.md` |
 | oh-my-pi | `/compact` (its own head re-bases too) | yes, replaces the whole set | short, 1 h on Anthropic OAuth; read and write reported | can1357/oh-my-pi `acp-agent.ts`, `agent-session.ts`, `cache-warmer.ts` |
 | Grok Build | `/compact` where it lists it, else fresh | yes (`UpdateMcpServers`) | xAI undocumented; cached read in `_meta`: bound | xai-org/grok-build (1.0.45 source; Codync checks 1.0.117: unverified) |
-| Hermes Agent | `/compress` | yes, rebinds | `auto`: 5 min, then 1 h; read only | NousResearch/hermes-agent `gateway_server.py`, `agent/system_prompt.py`, `prompt_cache_lifecycle/` |
+| Hermes Agent | `/compress` | yes, rebinds | `auto`: 5 min, then 1 h; its gateway says until when (`prompt_cache_warm_until`), its ACP adapter drops that; read only, counted over the session so far, so its turns show nothing | NousResearch/hermes-agent `gateway_server.py`, `agent/system_prompt.py`, `prompt_cache_lifecycle/` |
 | goose | `/compact` where it lists it, else fresh | adds or replaces; dropping unverified | 5 min, 1 h with `GOOSE_CACHE_TTL=1h`; cache tokens only in `_goose` `message_usage` | aaif-goose/goose `crates/goose/src/acp/server.rs`, `custom_requests.rs` |
 | Factory Droid | `/compress` (moves to a new session with a summary) | unverified | `anthropicConversationCacheMode` 5m/1h/keepalive, default undocumented: observed | [docs.factory.com](https://docs.factory.com/sdk/typescript-migration-0-12.md); droid 1.37.0 binary strings |
 | Amp | fresh | yes (new process) | undocumented; its stream splits writes by TTL, amp-acp drops the split: observed | tao12345666333/amp-acp `server.ts`, `turn-usage.ts`; ampcode.com docs |
@@ -330,58 +330,76 @@ The rule, the idle stop, idle compaction and rollover all key off one per-sessio
   warm_for`, and certainly gone after `last_call + cold_after`. An exact signal makes them equal (Claude's usage: 5
   minutes or an hour). A provider default is a lower bound only (OpenAI GPT-5.6+: at least 30 minutes, and the idle
   plan measured Codex reading the cache after 107 and 345 minutes), so it sets `warm_for` and leaves `cold_after` at
-  the provider's longest (24 hours). Turns tighten both: a turn that read the cache after a gap raises `warm_for` to
-  that gap. One that wrote its context in full lowers `cold_after` to it only when its prefix was the one the last
-  turn sent (no rebase, tool, server, model or compaction change in between, by the session's prefix fingerprint):
-  a changed prefix writes in full whatever the TTL;
-- `source` (**built**, `codync_mem::cache_ttl::Source`): `usage` (the turn's own usage says what it wrote), `limits`
-  (the account's state says), `setting` (Claude Code's `FORCE_PROMPT_CACHING_5M`, `CLAUDE_CODE_PROMPT_CACHE_TTL`,
-  `ENABLE_PROMPT_CACHING_1H`; pi's `PI_CACHE_RETENTION`, Qwen's `cacheRetention` and OpenCode's `cache.ttl` depend on
-  the model the user picked, and Codex's `prompt_cache_ttl` is internal, set by nothing, so those are learned from
-  turns instead), `default` (what the provider states for the agent, its sign-in and its model, its longest as
-  `cold_after`: [prompt caches](../reference/prompt-caches.md); looked up anew each time, never kept), `observed`
-  (learned from turns), or `unknown`;
+  the provider's longest (24 hours). Turns tighten both, where they surely show it (signal 4): one that found its
+  context still cached after a gap raises `warm_for` to that gap, and one that found none of it lowers `cold_after` to
+  it, if its prefix was the one the last turn sent (no rebase, tool, server, model or compaction change in between, by
+  the session's prefix fingerprint): a changed prefix writes in full whatever the TTL;
+- `source` (**built**, `codync_mem::cache_ttl::Source`): who says so, the most exact first. `usage` (the turn's own
+  usage, or one of its model calls, says what it wrote), `limits` (the account's state says), `setting` (Claude Code's `FORCE_PROMPT_CACHING_5M`,
+  `CLAUDE_CODE_PROMPT_CACHE_TTL`, `ENABLE_PROMPT_CACHING_1H`; pi's `PI_CACHE_RETENTION`, Qwen's `cacheRetention` and
+  OpenCode's `cache.ttl` depend on the model the user picked, and Codex's `prompt_cache_ttl` is internal, set by
+  nothing, so those are learned from turns instead), `observed` (learned from turns), `default` (what the provider
+  states for the agent, its sign-in and its model, its longest as `cold_after`:
+  [prompt caches](../reference/prompt-caches.md); looked up anew each time, never kept), or `unknown`. Each is a module
+  of its own in `host/src/agent/bot/cache_ttl/`, and what reads the record reads the bounds, never the source;
 - `last_call`: the end of the session's last model call (its last turn's end), which a hit or write refreshes.
 
 The expiry the [words](#words) name is `last_call + cold_after`: past it, the cache is gone. Per session, not per bot, since a thread, a group chat and the chat each have their own
 prefix. Each signal, best first:
 
-1. **The turn's own usage.** Claude Code's `result.usage.cache_creation` splits what a turn wrote by TTL
+1. **What the provider said of a write**, as the agent passes it on. Claude Code's `result.usage.cache_creation` splits what a turn wrote by TTL
    (`ephemeral_5m_input_tokens`, `ephemeral_1h_input_tokens`): seen in Codync's own fixture
    (`host/crates/agent/src/native/fixtures/claude-2.1.337-tool-permission.jsonl`), and also per model in
-   `modelUsage` (`cacheCreationEphemeral5mInputTokens`, `…1hInputTokens`). Codync's adapter drops them today
-   (`native/claude/session.rs` `usage`). It will pass them on as ACP `usage._meta.cacheWrites`
-   (`{"5m": n, "1h": n}`). The host reads `OneHour` when the hour bucket is above zero, else `FiveMinutes` when the
-   five-minute bucket is. Subagents, compaction and titles write five-minute entries, so the hour bucket decides
-   (unverified: whether `result.usage` sums subagent calls; `modelUsage` per model settles it either way).
-   Other agents: per [every agent](#every-agent).
+   `modelUsage` (`cacheCreationEphemeral5mInputTokens`, `…1hInputTokens`). Codync's adapter passes them on as ACP
+   `usage._meta.cacheWrites` (`{"5m": n, "1h": n}`, `native/claude/session.rs` `usage`). The host reads an hour when the
+   hour bucket is above zero, else five minutes when the five-minute bucket is. Subagents, compaction, titles and the
+   results of Anthropic's own tools write five-minute entries, so the hour bucket decides (unverified: whether
+   `result.usage` sums subagent calls; `modelUsage` per model settles it either way).
+   GitHub Copilot tells of each model call as it ends, to a client that asks for its raw events
+   (`clientCapabilities._meta`, `github.com/copilot`: `events`): `assistant.usage` has `cachePolicyTtlSeconds` after a
+   write whose time the provider named, and `cacheExpiresAt`, until when the cache lasts, which its docs name and no
+   run has shown. Codync asks every agent for them (another ignores the key) and reads only the conversation's own
+   calls, not a subagent's (`host/crates/agent/src/acp/copilot.rs`). The upstream check's `cache-time` scenario runs
+   both agents on a scripted provider that says an hour.
 2. **The account's state.** Claude Code's rate-limit event (`_claude/rateLimit`, already read by
    `host/crates/agent/src/usage/claude.rs`) carries `isUsingOverage`. True means the turn ran on usage credits,
    where the main conversation's TTL is five minutes
-   ([Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching)). It moves `life` to `FiveMinutes`
-   as soon as it arrives, before the turn's usage confirms it (unverified: that `isUsingOverage` lines up exactly
-   with the five-minute TTL). No other agent's account state was found to say this.
+   ([Claude Code prompt caching](https://code.claude.com/docs/en/prompt-caching)). It moves the session to five
+   minutes as soon as it arrives, before the turn's usage confirms it (unverified: that `isUsingOverage` lines up
+   exactly with the five-minute TTL). No other agent's account state was found to say this.
 3. **The agent's setting**, read from what Codync starts it with (its environment), where the agent lets the TTL be
    set and it doesn't depend on the model (Claude Code's, above). Codync sets none of them ([idle and prompt cache, open question 7](idle-and-prompt-cache.md#open-questions)).
-4. **What the provider states** for the agent, its sign-in and its model, from one file of facts with their sources
+4. **Observed**: for agents that report cache reads, where nothing above applies (Amp, Droid, Mistral Vibe, Qoder,
+   MiniMax, Cortex, Poolside, Devin). The gap is the pause before the turn (the last turn's end to this one's start);
+   a session's first turn has none and teaches only what its usage says. Only a turn's first model call shows whether
+   the context was still cached, as each later one reads what the one before it wrote, and a turn's `usage` doesn't
+   tell them apart. Nor do agents count alike: all the turn's calls (Claude Code, Codex, OpenCode, oh-my-pi, Amp,
+   Gemini CLI, Mistral Vibe), its last call alone (Kilo), or the session so far (Copilot, Hermes), with the cached
+   tokens beside the input or within it. So a turn counts only for what holds whichever way its agent counts:
+   - its context was **still cached** when all it sent uncached is at most half of what was there before the turn, and
+     no more than it read;
+   - it was **gone** when the turn read nothing, on the prefix the last turn sent, from an agent that has counted the
+     cache before (some say zero without knowing);
+   - a turn that used a tool shows either only when its tokens are more than one call's, so that they surely take in
+     the first one;
+   - where the agent tells its calls apart (Copilot), the first call alone is read.
+
+   Checked against every Codex turn after a pause in one computer's logs (56 of them, 2026-12-23), whose files have
+   each call: all 52 caches still there were seen, and nothing was claimed wrongly.
+5. **What the provider states** for the agent, its sign-in and its model, from one file of facts with their sources
    and dates ([prompt caches](../reference/prompt-caches.md)). An agent and model have a route there only where the
    agent's own docs or source make the provider certain (an `anthropic/claude-…` id on OpenCode, Kilo or Pi, Claude on
    CodeBuddy, a Kimi model with a key); any other session learns it from its turns.
-5. **Observed** (today's rule, from turns 6–55 minutes apart): for agents that report cache reads, where nothing
-   above applies (Copilot, Amp, Droid, Mistral Vibe, Qoder, MiniMax, Cortex, Poolside, Devin). The gap is the pause
-   before the turn (the last turn's end to this one's start); a session's first turn has none and teaches only what
-   its usage says. Limit: a turn's usage sums its model calls, so a turn whose first call found the cache gone and
-   whose later calls read what it rewrote can still count as mostly read, raising `warm_for` to that pause; only
-   per-call usage would settle it, and no agent reports that over ACP.
 6. **Bound**, where the provider documents a longest life (24 hours: OpenAI's extended retention, Gemini's implicit
    cache). Otherwise `cold_after` stays unknown: Cursor (which states 30 minutes at least for one model), Auggie, Kiro,
    Doubao and Grok report no cache figures and document no longest life, and DeepSeek's disk cache can last days. An unknown `cold_after` is never a guess: the rebase
    waits for evidence that the cache is gone (a turn that read nothing from it after a gap, which sets `cold_after` to
    that gap), so it never throws a warm cache away. Until then only a known `warm_for` brings the rebase. Their idle stop keeps today's fixed 30 minutes.
 
-No agent reports the TTL of what it wrote over ACP, and the ACP `Usage` type has no field for it. Copilot's SDK
-(`assistant.usage.cacheExpiresAt`), oh-my-pi and OpenCode know it but keep it to themselves. Claude Code's guess from
-the sign-in goes: its usage says.
+ACP's own `usage` has no field for how long a write is kept. The other agents that know it keep it to themselves:
+OpenCode, oh-my-pi, Pi and Amp (their own output has it, their ACP side drops it), Hermes (its gateway tells its ACP
+adapter until when a chat's cache is warm) and goose (only the time it asks for). Claude Code's guess from the sign-in
+goes: its usage says.
 
 Consumers:
 
@@ -443,9 +461,9 @@ Consumers:
   - `rebase`: the same, then the rebase. The model is asked for the summary (the agent's compact command) or sees a
     new session seeded with one, and the next turn carries the new description (in Claude's system text, else in the
     fresh `<bot_profile>`) and the new server set's tools, and no `warm_patch`.
-  - The scripted model can't show a cache TTL (aimock has no cache), so the TTL signals are checked on recorded
-    streams: Claude's `result.usage.cache_creation` in an adapter fixture, and the real-model job where a pinned model
-    runs (`real: true`).
+  - `cache-time`: the scripted model says it wrote for an hour, and the agents that pass that on (Claude Code,
+    Copilot) have the chat go by it. It keeps no cache of its own (aimock), so what a turn reads after a pause is
+    checked on recorded usage in the host's tests.
   - An agent that fails gets a `known` entry naming its upstream row and stays on warm patches until the row is gone.
 - Measurement after release: `rebase` by `cache`, `cause` and `outcome`, and `turn_finished` `cache` per agent.
 - e2e: the desktop Playwright and iOS Maestro flows that change a profile, memory and a connector, walked against

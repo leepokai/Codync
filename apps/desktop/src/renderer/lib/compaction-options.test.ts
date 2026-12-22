@@ -113,7 +113,7 @@ test('compact while idle says what runs: the agent\'s own command, a new session
 })
 
 const advice: IdleAdvice = {
-  time: { text: '55 minutes', reason: 'Claude keeps its cache for 1 hour.', past: [{ minutes: 61, note: 'The cache is gone by then, so the summary costs more.' }] },
+  time: { text: '55 minutes', reason: "Claude Code reports that this chat's cache lasts 1 hour.", past: [{ minutes: 61, note: 'The cache is gone by then, so the summary costs more.' }] },
   size: { tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.', under: 'Below 100K, a summary costs more than it saves.' },
   minutes: { min: 5, max: 1440, presets: [30, 60, 120] },
 }

@@ -105,7 +105,7 @@ onFlowComplete:
 - runFlow: subflows/menu-end.yaml
 - takeScreenshot: compaction-switches
 - tapOn: "Idle time.*"
-- assertVisible: ".*The cache is kept for 1 hour\\..*"
+- assertVisible: ".*Anthropic's docs say the cache lasts 1 hour, checked on .*"
 - assertVisible: ".*The cache is gone by then, so the summary costs more\\..*"
 - takeScreenshot: compaction-idle-time
 - tapOn: "2 hours"

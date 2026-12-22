@@ -490,6 +490,39 @@ async fn an_idle_chat_is_compacted_once_at_the_users_own_time_and_size() {
     assert_eq!(compactions(&host, &bot), 1, "{:?}", host.prompts(&bot));
 }
 
+/// The recommended time follows the most exact source there is: what the provider's pages say until a turn of the chat
+/// reports what its cache writes were for, then that, both in the apps' words and in when the chat is compacted.
+#[tokio::test]
+async fn the_recommended_time_follows_what_the_chats_turns_report() {
+    let host = Host::start().await;
+    let command = common::fixture_command("instructions_agent.py", "claude");
+    let claude = json!({"name": "Reports", "backend": "claude", "command": command, "connectors": [], "notify": false});
+    let created = host.call("createBot", claude).await;
+    let bot = created["bot"]["id"].as_str().expect("the new bot").to_owned();
+    let shown = async || common::bot(&host.snapshot().await, &bot)["idleCompactionAdvice"]["time"].clone();
+    // An hour on a plan, five minutes with a key: which one this computer has isn't the test's.
+    let stated = shown().await["reason"].as_str().expect("a reason").to_owned();
+    assert!(stated.starts_with("Anthropic's docs say the cache lasts "), "{stated}");
+
+    let reports = async |time: &str, recommended: &str, reason: &str| {
+        host.reply(&bot, &format!("WROTE {time}")).await;
+        common::eventually("the apps say what the turn reported", Duration::from_secs(10), async || {
+            let time = shown().await;
+            time["text"] == recommended && time["reason"] == reason
+        })
+        .await;
+    };
+    reports("1h", "55 minutes", "Claude Code reports that this chat's cache lasts 1 hour.").await;
+    left_alone(&host, &bot, 150_000, 10).await;
+    reaches_agent(&host, &bot, "back").await;
+    assert_eq!(compactions(&host, &bot), 0, "still cached: {:?}", host.prompts(&bot));
+
+    reports("5m", "When you come back", "Claude Code reports that this chat's cache lasts 5 minutes.").await;
+    left_alone(&host, &bot, 150_000, 10).await;
+    reaches_agent(&host, &bot, "back again").await;
+    assert_eq!(compactions(&host, &bot), 1, "gone by then: {:?}", host.prompts(&bot));
+}
+
 /// An agent that compacts the chat by itself while no turn runs is heard: the chat says so, and Codync doesn't compact
 /// it a second time for the size it had before.
 #[tokio::test]

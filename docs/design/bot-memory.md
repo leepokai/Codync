@@ -35,9 +35,10 @@ Built differently from the plan below, for now:
 - A memory notice is one line naming the files that changed, never their content: the bot reads them when they
   matter, and after a compaction it names them again (`memory::compacted`).
 - The cache's lifetime is two bounds per session ([live TTL](../plans/cold-rebase.md#live-ttl),
-  `codync_mem::cache_ttl`): exact from Claude's usage (what it wrote, by TTL) or its overage state, else Claude Code's
-  own TTL setting or its sign-in, the provider's documented range (Codex: 30 minutes to a day), or learned from
-  turns after a pause; unknown otherwise, which never counts as cold.
+  `codync_mem::cache_ttl`): exact from what Claude Code and GitHub Copilot report of a write (its tokens by TTL, or the
+  TTL itself) or Claude's overage state, else Claude Code's own TTL setting, else learned from turns after a pause, else
+  what the provider states for the agent and its sign-in (Codex: 30 minutes to a day); unknown otherwise, which never
+  counts as cold.
 - The host compacts ahead of time any harness that reports its context use (ACP `usage_update`): Claude and Codex
   with `/compact`, another agent with the compaction command it lists (`codync_agent::compaction`), and one that
   lists none by rolling over into a fresh conversation instead. An agent that never reports its use keeps its own

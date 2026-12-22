@@ -32,7 +32,7 @@ ChatGPT / Claude ──MCP over HTTPS──▶ mcp.codync.dev (cloud/ Cloudflare
   `check_inbox` ([mailboxes](#mailboxes)), since nothing can wake a hosted assistant. `set_name` changes its address,
   only when the user asks (the same rename as the apps').
 - **Worker tools**: the thread, routine and workflow tools of [MCP access](mcp-access.md) (`thread_launch`,
-  `thread_wait`, …), as the app's row in the computer's [access rules](codync-network.md#access-rules) (`cloud:<clientId>`, else
+  `thread_wait`, `send_message` to `thread:<taskId>`, …), as the app's row in the computer's [access rules](codync-network.md#access-rules) (`cloud:<clientId>`, else
   `cloud:*`; Auto once cloud assistants are on), only on bots that row opens. `assistant.call` carries the OAuth `client` id, kept in the host's audit log. `thread_wait` waits
   at most 8 s here. A host that doesn't know a tool answers `unknown tool`, which the Cloudflare Worker turns into "update
   Codync on <computer>". The listing tools (`worker_capabilities`, `thread_list`, `routine_list`, `workflow_list`)

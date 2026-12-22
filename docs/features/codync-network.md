@@ -144,7 +144,7 @@ that was off learns of a removal.
   in the background; the first listing waits up to 5 s for it. Each hello numbers its
   offer (`edition`: the node's start and a count), so of two that cross on the way the older one never undoes the
   newer; one without a number (an older version) is taken as it comes.
-- `send_message` takes `to: "bot:<id>"`: a bot id, an address name, or `name@computer` (an outside agent's reaches nothing else: not the user, a coordinator or a thread; `message_bot` until 2.65.0, [the rename](../reference/compatibility.md#outside-agents-tools)). A request to another computer is a letter; the
+- `send_message` takes `to: "bot:<id>"`: a bot id, an address name, or `name@computer` (an outside agent's reaches a thread as well, `thread:<taskId>`: [outside parties and threads](conversations.md#an-outside-party-and-a-thread); never the user or a coordinator; `message_bot` until 2.65.0, [the rename](../reference/compatibility.md#outside-agents-tools)). A request to another computer is a letter; the
   recipient computer turns it into a bot request in that bot's conversation with the sender
   ([two bots' conversations](groups-and-replies.md#two-bots-conversations)), and its outcome goes back as a letter that
   names the request (`reply_to`, `meta.codync` = `completed`, `failed` or `cancelled`). The request ends there and the
@@ -385,7 +385,7 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   changed, and one app's own threads are never a pair. At `allow` they go through: the turn that handles one runs at
   the lower of X's level and Y's thread's own ([message levels](../architecture/permissions.md#message-levels)). A row
   only makes that stricter, and `read` or `deny` closes the direction: X's threads' `send_message` to siblings (analytics
-  `thread_messaged` `app_rule`), their answers to Y's, and X's own `thread_send`, `thread_steer`, `thread_interrupt`
+  `thread_messaged` `app_rule`), their answers to Y's, and X's own `send_message` to them, `thread_steer`, `thread_interrupt`
   and answers to cards there. Each side
   names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
 - `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always

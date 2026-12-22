@@ -170,7 +170,7 @@ Proposed throughout, unless marked decided.
   hands it into that turn, where it is worked on at Ask too.
 - **Never stopping a turn for it.** A message below the running turn's ceiling waits and runs as a turn of its own
   once that turn ends, as a message from another thread already never stops a turn (`work::never_interrupts`). An
-  app's `thread_send` with `mode: "steer"` follows both rules.
+  app's `send_message` with `now` into its own thread follows both rules.
 - **Several messages waiting**: in the order they came. Consecutive ones with the same level are one turn, as today's user
   messages are; a different level starts a new turn, as another computer's replies already do (`Queued::BotReply`
   batches only replies at one level). So your waiting message and X's never open one turn together.

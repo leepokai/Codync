@@ -26,6 +26,12 @@ function report(kind: SecretKind, reason: SecretNotKept) {
   notKept(kind, reason)
 }
 
+/**
+ * Whether Linux sealed this with the key every install shares (Chromium's `v10`, what it falls back to without a secret
+ * service): as good as in the clear, though Electron counts it as encryption. Elsewhere `v10` is the Keychain's key.
+ */
+const sharedKey = (sealed: Buffer) => process.platform === 'linux' && sealed.subarray(0, 3).toString('latin1') === 'v10'
+
 /** Reports a secret that can't be kept and deletes its file (logged when it can't be). */
 async function discard(path: string, kind: SecretKind, reason: SecretNotKept) {
   report(kind, reason)
@@ -45,7 +51,7 @@ export async function readSealed(path: string, kind: SecretKind): Promise<string
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error(`could not read ${described[kind]}`, error)
     return null
   }
-  if (!(await safeStorage.isAsyncEncryptionAvailable())) {
+  if (!(await safeStorage.isAsyncEncryptionAvailable()) || sharedKey(sealed)) {
     await discard(path, kind, 'no_encryption')
     return null
   }
@@ -69,6 +75,7 @@ export async function writeSealed(path: string, text: string, kind: SecretKind) 
     return discard(path, kind, 'no_encryption')
   }
   const data = await safeStorage.encryptStringAsync(text)
+  if (sharedKey(data)) return discard(path, kind, 'no_encryption')
   await fs.mkdir(dirname(path), { recursive: true })
   await fs.writeFile(path, data, { mode: 0o600 })
 }

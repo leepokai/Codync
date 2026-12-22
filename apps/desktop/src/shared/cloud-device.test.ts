@@ -21,7 +21,7 @@ const safeStorage = {
   encryptStringAsync: async (text: string) => seal(text),
   decryptStringAsync: async (data: Buffer) => ({ result: data.toString('utf8').replace(/^sealed:/, ''), shouldReEncrypt: false }),
 }
-const sealedFile = loadMainModule<typeof import('../main/sealed-file.ts')>('sealed-file', { 'node:fs': { promises: fs }, 'node:path': path, electron: { safeStorage } }, { Buffer })
+const sealedFile = loadMainModule<typeof import('../main/sealed-file.ts')>('sealed-file', { 'node:fs': { promises: fs }, 'node:path': path, electron: { safeStorage } }, { Buffer, process: { platform: 'darwin' } })
 const { revokeThisDevice, dropDeviceKey } = loadMainModule<typeof import('../main/cloud.ts')>('cloud', {
   'node:crypto': crypto, 'node:fs': { promises: fs }, 'node:path': path,
   electron: { app: { getPath: () => '/data', getVersion: () => '2.0.0' }, ipcMain: {} },

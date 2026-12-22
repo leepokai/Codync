@@ -431,7 +431,9 @@ async function main() {
     if (values['android-sandboxes'] !== undefined) return await runPair(values, flows)
     const box = sandbox(values.name)
     // By default the phone this computer covers; CI covers the other (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os).
-    await runFlows(values, flows, box, values.devices ? list(values.devices) : devices(box.name, list(values.phones ?? coveredPhone)))
+    const ids = values.devices ? list(values.devices) : devices(box.name, list(values.phones ?? coveredPhone))
+    if (!ids.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
+    await runFlows(values, flows, box, ids)
   } finally {
     release()
   }

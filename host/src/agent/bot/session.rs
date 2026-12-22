@@ -85,20 +85,38 @@ impl Actor {
         slots
     }
 
-    /// What every session request carries: the folder and MCP servers, and the memory folders for an agent that
-    /// takes folders besides its own.
+    /// What every session request carries: the folder and MCP servers, and for an agent that takes folders besides
+    /// its own, the memory folders and the bot's projects (an agent that holds to its workspace, like Antigravity,
+    /// refuses to read a project's files otherwise, though the bot is told to read them by path).
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
-        if !self.cfg.plain
-            && memory::on(&self.base)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories)
-        {
-            params["additionalDirectories"] = json!(memory::files::folders(&self.cfg.as_owner()));
+        if !self.cfg.plain && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
+            let mut folders =
+                if memory::on(&self.base) { memory::files::folders(&self.cfg.as_owner()) } else { Vec::new() };
+            folders.extend(self.project_folders());
+            if !folders.is_empty() {
+                params["additionalDirectories"] = json!(folders);
+            }
         }
         params
+    }
+
+    /// The bot's projects (a thread's: its bot's) that are folders on this computer, but the session's own folder.
+    fn project_folders(&self) -> Vec<std::path::PathBuf> {
+        let projects = if self.cfg.thread_of.is_some() {
+            self.hub.store.bot(self.cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default()
+        } else {
+            self.cfg.projects.clone()
+        };
+        projects
+            .into_iter()
+            .filter(|p| *p != self.cfg.cwd)
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_dir())
+            .collect()
     }
 
     /// What the turn's session calls Codync's MCP servers that it knows by another name.

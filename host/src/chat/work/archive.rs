@@ -207,7 +207,7 @@ fn delete_old(hub: &Arc<Hub>) -> bool {
     let old = match hub.store.drop_archived_before(before) {
         Ok(old) => old,
         Err(error) => {
-            host_error!(hub, "couldn't delete old threads", error = format!("{error:#}"));
+            host_error!(hub, "couldn't delete old threads", error: &error);
             return false;
         }
     };
@@ -311,7 +311,7 @@ pub fn older_page(hub: &Hub, only: Option<&str>, before: i64) -> Result<(Vec<Val
         .into_iter()
         .map(|(bot, task)| {
             let thread = task.thread.as_deref().and_then(|id| thread(&hub.store, &bot, id));
-            let on = thread.as_ref().map(|c| tasks::runs(&hub.store, c));
+            let on = thread.as_ref().map(|c| tasks::runs(hub, c));
             let context = task.thread.as_deref().and_then(|id| super::context_use::wire(&hub.store, id));
             let status = task.status;
             let own_approval = tasks::keeps_own(&task, &own);
@@ -530,6 +530,21 @@ mod tests {
         assert_eq!(approvals(json!({})).as_deref(), Some("bypassPermissions"), "a change while parked");
         let own = json!({"approval": {"mode": "plan"}});
         assert_eq!(approvals(own).as_deref(), Some("plan"), "the user's own approvals stay");
+    }
+
+    #[test]
+    fn a_thread_back_from_the_archive_falls_back_as_its_bot_does_now() {
+        let hub = ended_thread(10);
+        super::super::age(&hub, "b1");
+        let codex = crate::store::Fallback { backend: "codex".into(), ..Default::default() };
+        let moved = BotConfig { login_profile: Some("p1".into()), fallbacks: vec![codex], ..bot("b1", "Mika", "/tmp") };
+        hub.store.save_bot(&moved).expect("saved");
+        super::super::bot_changed(&hub, &moved);
+        bring_back(&hub, "b1", "t1").expect("back");
+        let row = hub.store.bot(THREAD).expect("read").expect("its thread bot").config;
+        assert_eq!(row.login_profile, None, "its own login stays");
+        let behind: Vec<_> = row.fallbacks.iter().map(|f| (f.backend.as_str(), f.login_profile.as_deref())).collect();
+        assert_eq!(behind, [("claude", Some("p1")), ("codex", None)], "a change while parked");
     }
 
     #[tokio::test]

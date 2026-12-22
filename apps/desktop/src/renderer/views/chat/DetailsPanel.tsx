@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { closeView, conversationTab, isConversationTab, isPlanTab, isThreadTab, multiView, PANEL_VIEWS, panelLayout, planTab, showChooser, showView, threadTab, toggleSplit, type ConversationTab, type PanelView, type ThreadTab } from '@shared/panel-layout'
 import { isGroup, isWorking, type Bot } from '@shared/models'
 import type { WorkTask } from '@shared/work'
@@ -103,12 +104,15 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
   const threads = panelThreads(bot, thread?.id)
   // A plan thread's plan opens as a tab too, named by its task with the plan's symbol.
   const plans = threads.filter((t) => t.planDoc)
-  const conversations = bot && !group ? store.conversations.filter((c) => c.members.includes(bot.id)) : []
+  // Its threads' conversations too, which a thread's own page opens in this panel: the one shown as well, which the
+  // bot's work no longer carries once it ended over a day ago.
+  const sides = new Set([bot?.id, thread?.thread, ...panelThreads(bot).map((t) => t.thread)])
+  const conversations = bot && !group ? store.conversations.filter((c) => c.members.some((id) => sides.has(id))) : []
   const fixed: PaneView[] = [
     ...own, ...(sideChat ? [SIDE_CHAT] : []), ...(plan ? [PLAN_VIEW] : []),
     ...threads.map((t) => ({ id: threadTab(t.id), label: t.title, icon: 'arrow.triangle.branch', verbatim: true })),
     ...plans.map((t) => ({ id: planTab(t.id), label: t.title, icon: PLAN_VIEW.icon, verbatim: true })),
-    ...conversations.map((c) => ({ id: conversationTab(c.id), label: c.name, icon: 'bubble.left.and.bubble.right', verbatim: true })),
+    ...conversations.map((c) => ({ id: conversationTab(c.id), label: c.conversation?.topic ?? c.name, icon: 'bubble.left.and.bubble.right', verbatim: true })),
   ]
   const [stored, setStored] = usePref(prefs.panelLayout)
   const layout = panelLayout(stored, (tab) => fixed.some((v) => v.id === tab))
@@ -164,6 +168,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                 <PanelPane
                   key={at}
                   pane={pane}
+                  reorder={(next) => setStored(layout.map((p, i) => i === at ? next : p))}
                   views={views}
                   first={at === 0}
                   actions={at > 0 || docked ? undefined : <>
@@ -181,7 +186,7 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
                 >
                   {multi ? <MultiTab bot={bot} thread={thread?.thread} tab={pane.shown!} />
                     : pane.shown === SIDE_CHAT.id ? sideChat
-                    : talk ? <SideChat key={talk.id} botId={talk.id} />
+                    : talk ? <SideChat key={talk.id} botId={talk.id} home={thread ? undefined : () => setStored(closeView(layout, at, conversationTab(talk.id)))} />
                     : pane.shown === PLAN_VIEW.id ? <div key={PLAN_VIEW.id} className="fade-in">{plan}</div>
                     : planOf ? <div key={planTab(planOf.id)} className="fade-in"><PlanPanel botId={bot.id} task={planOf} version={planVersions[planOf.id] ?? null} pick={(v) => pickPlanVersion(planOf.id, v)} /></div>
                     : task ? /* No window's bar here: the thread's status shows in the tab. */ <WindowBarSlots.Provider key={task.id} value={NO_BAR_SLOTS}><OpenPanelPlan.Provider value={openPlan}><ThreadChat bot={bot} task={task} openChat={() => openCard(task.id)} /></OpenPanelPlan.Provider></WindowBarSlots.Provider>
@@ -228,23 +233,23 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
     <div className="details-members">
       {store.members(group).map((bot) => (
         <div key={bot.id} className="member-row removable">
-          <button className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
+          <Action className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
             <VStack as="span" gap={1} grow>
               <span className="member-name">{bot.name}</span>
               {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>
-          </button>
+          </Action>
           {group.members.length > 1 && !group.conversation ? <IconButton title={tr('Remove {name} from the group').replaceAll('{name}', () => bot.name)} icon="xmark" onClick={() => store.removeMember(group, bot.id)} /> : null}
         </div>
       ))}
       {group.conversation ? null : (
-        <button className="member-row press" onClick={editGroup}>
+        <Action className="member-row press" onClick={editGroup}>
           <span className="member-add-icon">
             <Icon name="plus" size={16} color="var(--secondary)" />
           </span>
           <Text tone="secondary" className="member-name">{tr(`Add Member`)}</Text>
-        </button>
+        </Action>
       )}
     </div>
   )

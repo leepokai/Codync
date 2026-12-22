@@ -4,7 +4,6 @@
 use super::dispatch::{Capacity, Standing, Wait};
 use super::tasks::{self, Kind, Status, Task, find};
 use super::{dispatch, ended, sources, task_over};
-use crate::agent::bot::Cmd;
 use crate::hub::Hub;
 use crate::store::{BotConfig, now_ms};
 use anyhow::{Result, anyhow, bail};
@@ -59,7 +58,7 @@ fn waiting<'a>(tasks: &'a mut [Task], id: &str) -> Result<&'a mut Task> {
 fn settle(hub: &Arc<Hub>, bot: &str, released: Option<String>) {
     if let Some(thread) = released {
         // Its turn's end clears it away; with no turn running, the dispatcher does at once.
-        let _ = hub.send_cmd(&thread, Cmd::Stop);
+        let _ = hub.stop_bot(&thread);
     }
     dispatch(hub, bot);
 }
@@ -81,7 +80,7 @@ fn release(hub: &Hub, task: &mut Task, front: i64) -> Option<String> {
     let thread = task.thread.clone();
     if let Some(thread) = &thread {
         super::thread::carry(&hub.store, task, thread);
-        task_over(hub, thread);
+        task_over(hub, thread, None);
     }
     task.set_aside(front);
     thread
@@ -349,7 +348,7 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
                 // Under the box's lock, so it comes before any message the user writes to its thread from here,
                 // which reopens it: its Stop drops only what waited in the thread until now.
                 if let Some(thread) = thread {
-                    let _ = hub.send_cmd(&thread, Cmd::Stop);
+                    let _ = hub.stop_bot(&thread);
                 }
                 (task.clone(), was_open)
             })
@@ -369,7 +368,7 @@ pub fn stop_by(hub: &Arc<Hub>, bot: &str, id: Option<&str>, by: Stopper) -> Resu
         }
         if was_open {
             if let Some(thread) = &task.thread {
-                task_over(hub, thread);
+                task_over(hub, thread, task.ended_at);
             }
         } else {
             // A routine's run is cancelled; the bot that asked hears its request was stopped.

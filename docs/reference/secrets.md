@@ -32,7 +32,7 @@ Bindings and plain vars: [cloud/README.md](../../cloud/README.md#deploy).
 
 | Secret | Environments | What it does | Lost or leaked |
 |---|---|---|---|
-| `CLERK_SECRET_KEY` | dev, main | Verifies session tokens (Clerk's JWKS) | Roll it in Clerk, put the new one |
+| `CLERK_SECRET_KEY` | dev, main | Verifies session tokens (Clerk's JWKS); on dev also lists and deletes [idle dev accounts](../guides/dev-app.md#idle-dev-accounts) (only an `sk_test_` key is accepted for that) | Roll it in Clerk, put the new one |
 | `CLERK_WEBHOOK_SECRET` | dev, main | Verifies Clerk's `user.deleted` webhook | Roll it on the Clerk webhook endpoint |
 | `DEVICE_CERT_KEY` | dev, main | Signs device certificates; hosts compile in its public half (`host/src/environment.rs`) | *No reissue*: a new key needs a host release with the new public half. Copy: `CODYNC_DEVICE_CERT_KEY` |
 | `CLOUD_SECRET_KEYS` | dev, main (since 2026-11-09) | Seals the provider keys (Boat, InstaBox, E2B) users give Codync Cloud and each cloud computer's keeper vault key (`src/secrets.ts`, `src/cloud-machines.ts`); the first entry seals, any entry opens | *No reissue*: without it every saved provider key is unreadable (users paste theirs again) and every existing cloud computer's vault is locked (delete and recreate those machines, then enter their secrets again). Rotate by putting a new entry first; keep an old one until every machine created under it is deleted and every provider key sealed with it has been saved again. Copy: `CODYNC_CLOUD_SECRET_KEYS` |
@@ -97,6 +97,17 @@ Environment secrets, read only by the `deploy` job of `cloudflare-deploy.yml` ([
 
 The R2, rate limit and Durable Object bindings of the Workers need no extra permission: `wrangler deploy` uploads the Worker with them declared and doesn't call their own APIs. The `cloud/` Worker's own secrets (above) stay in Cloudflare and are not touched by a deploy.
 
+## GitHub environment `agent-upstream`
+
+Read only by the last step of the `cursor` job of `agent-upstream.yml`, Cursor's one real turn in the upstream agent
+check ([real agents](../guides/test-stack.md#real-agents)); no other job has the environment, so none of the other
+agents' CLIs runs beside the key. A fork's pull request gets no secrets and skips the job. Set with
+`gh secret set CURSOR_API_KEY --env agent-upstream`. Not in `.env.<env>`: CI is its only user.
+
+| Secret | Environments | What it does | Lost or leaked |
+|---|---|---|---|
+| `CURSOR_API_KEY` | agent-upstream | A Grok Build API key (`codync-ci-agent-upstream`; Cursor's CLI keys moved to Grok Build) that the Cursor CLI runs one short turn on, pinned to the cheapest model in `tools/agent-upstream/accepted.json`; it expires, and a missing or refused key fails the job with its `renew` message | Delete it at grok.com/dashboard, make a new one, set it again |
+
 ## Sign-in providers (in Clerk)
 
 Clerk holds these as an SSO connection's custom credentials ([accounts and SSH](../guides/accounts-and-ssh.md)).
@@ -111,7 +122,7 @@ Clerk holds these as an SSO connection's custom credentials ([accounts and SSH](
 
 | Where | What | Template |
 |---|---|---|
-| `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, and `--prune` lists and deletes those `sandbox-*+clerk_test` accounts with it: without the key a prune fails, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes)); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
+| `.env.development` (main checkout's root, git-ignored; every worktree reads it) | `CODYNC_CLERK_SECRET_KEY` (signs worktree sandboxes into their test accounts, and `--prune` lists and deletes those `sandbox-*+clerk_test` accounts with it: without the key a prune fails, [Worktree sandboxes](../guides/dev-app.md#worktree-sandboxes); `npm run idle-accounts` in `cloud/` lists [idle dev accounts](../guides/dev-app.md#idle-dev-accounts) with it); the dev copies of `CODYNC_DEVICE_CERT_KEY` and `CODYNC_CLOUD_SECRET_KEYS` | `.env.development.example` |
 | `.env.production` (same place) | The production copies of `CODYNC_DEVICE_CERT_KEY`, `CODYNC_CLOUD_SECRET_KEYS` and `CODYNC_HOST_UPDATE_SIGNING_KEY` | `.env.production.example` |
 | `~/.codync-e2e/` | The provider keys cloud computer tests use: a Boat key limited to its `codync` environment and 7 days, an InstaBox key, and an E2B key (`e2b-key`, mode 600, made in the owner's E2B dashboard for these tests; `E2B_API_KEY_FILE` for `cloud:stack`) ([cloud computer testing](../guides/cloud-computer-testing.md)) | none |
 

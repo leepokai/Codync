@@ -46,12 +46,12 @@ test('a bot never shows as more careful than it is', () => {
   assert.deepEqual(labels(null, codex), ['Auto review', 'Read-only', 'Full access', 'Ask me'])
   // Auto on an agent whose list lacks it, from an older host with no modes listed.
   assert.deepEqual(labels('auto', { modes: [] }), ['Ask me'])
-  // A mode the list lacks shows as its id, untranslated, and picking it changes nothing.
+  // An unsupported id neither adds a row nor marks a preset selected.
   const other = modeChoices('bypassPermissions', codex)
-  assert.deepEqual([other.selected.label, other.selected.listed, other.selected.codync], ['bypassPermissions', false, false])
+  assert.deepEqual([other.selected.label, other.selected.listed, other.selected.codync], ['Not available', false, true])
   const own = modeChoices('approveAll', codex)
   assert.deepEqual([own.selected.label, own.selected.listed, own.selected.codync], ['Approve automatically', false, true])
-  assert.equal(other.choices.at(-1), other.selected)
+  assert.deepEqual(other.choices.map((c) => c.id), codex.modes.map((m) => m.id))
 })
 
 test('while the list loads only the current mode shows', () => {

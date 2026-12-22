@@ -1,8 +1,6 @@
 # Plan threads
 
-**Status: built** (2026-12-05): host, iPhone, Android, desktop and terminal. The owner asked for a place to plan work
-before doing it, away from the chat and from other threads, that keeps the plan and the thinking, and turns into
-work when the plan is ready ("plan thread 會開啟一個真實的 thread ui", "唯讀的指令可以放行", "唯一只能寫計劃").
+**Status: built** (2026-12-05): host, iPhone, Android, desktop and terminal. A plan thread keeps planning and discussion separate from the main chat until the user starts work.
 
 Code: `host/src/chat/work/plan/` (`mod.rs` opening, availability and rows, `tools.rs`, `start.rs`, `copy.rs`,
 `prompts.rs`), `host/src/store/plans.rs`, `host/src/sandbox/` (the OS sandbox and where plan mode is unavailable);
@@ -17,10 +15,10 @@ Sources of truth this builds on (read them first; this page only says what chang
 [ceilings](../features/codync-network.md#ceilings-auto-and-ask), [upstream agents](../upstream-agents/README.md),
 [analytics](../features/analytics.md#adding-a-feature), [compatibility](../reference/compatibility.md).
 
-## Decided by the owner
+## Decisions
 
 1. Codync's own plan mode: not Claude Code's or Codex's plan mode as the feature. Every agent can plan
-   (「agent 全部都支援」) where the OS sandbox holds it; since 2026-12-14 nowhere else: no gate, no fallback, and
+   where the OS sandbox holds it; since 2026-12-14 nowhere else: no gate, no fallback, and
    plan mode is shown unavailable with why ([read-only enforcement](#read-only-enforcement)).
 2. `/side` stays as it is (one answer, a notice in the chat). A plan thread is a real thread with the thread page.
 3. Read only by the OS sandbox, which fails closed. (At first in layers: the agent's own read-only mode and config,
@@ -39,7 +37,7 @@ Sources of truth this builds on (read them first; this page only says what chang
 9. Plan threads take no seat, list in a section of their own, and can be gone back to at any time. They are kept like
    threads (30 days after they last ended), and kept while a working thread started from them still exists.
 10. A command outside the read-only list is denied with no card. Web fetches are allowed. Memory is read only.
-11. Browsing works (2026-12-07, 「plan thread 好像開啟不了 ego browser 這些 browser use tools」): ego-browser's guide and
+11. Browsing works (2026-12-07): ego-browser's guide and
     its browser scripts run once [the script check](#browser-scripts) passes them, and the `computer` server is given
     (when the bot's `computer` is on) with only the tools that look.
 
@@ -147,8 +145,8 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
   starts over is told it again.
 - **Copy**: `copy_of` holds the user's folder when the agent works on a copy (`setup.cwd` is the copy).
 - **Start card**: `start_card` holds the last start card's entry id. Whether it is still open is read from the card
-  itself (`plan::open_start_card`): a host restart expires the card without the plan hearing of it
-  (`plan_work_answered` `restart`), and the plan then reads open, not Needs you, and may propose again.
+  itself (`plan::open_start_card`). A host restart leaves it open (the host answers it alone, `plan::start::answer`);
+  before 2.65.0 it expired the card without the plan hearing of it (`plan_work_answered` `restart`).
 
 ### Seats, dispatch and status
 
@@ -170,8 +168,9 @@ the card's press (`respondDecision`, or the option typed) and `/start`, both the
 
 ### Tools
 
-On the `chat` server, by `ChatOf::Plan` (`codync-host mcp chat --plan`): a plan thread's server lists `IN_PLAN` and
-refuses the rest, so anything added later is refused until listed.
+On the `chat` server, by `ChatOf::Plan` (`work::thread_may`): a plan thread calls `IN_PLAN` and is refused the rest,
+so anything added later is refused until listed. Since 2026-12-19 its server lists every chat's tools, as its chat's
+does, since a plan thread is a fork of the chat ([append-only](../architecture/prompt-format.md#append-only)).
 
 | Tool | Plan thread | Elsewhere |
 | --- | --- | --- |
@@ -194,7 +193,7 @@ thread is told the plan alone, so it must stand on its own.
 
 ### Read-only enforcement
 
-**The OS sandbox alone holds a plan thread** (the owner's call, 2026-12-14: plan mode only where a working sandbox
+**The OS sandbox alone holds a plan thread** (2026-12-14: plan mode only where a working sandbox
 exists, no fallback; and Codync never answers an agent's requests for it). Its agent runs under `PlanReadOnly`
 ([Codync sandbox](../features/codync-sandbox.md)): macOS Seatbelt; Windows MXC, with the host in the signed-in session; Linux bubblewrap, else Landlock from ABI 3 (Linux 6.2, which
 stops read-only files being truncated; stock Ubuntu 24.04 refuses bubblewrap, so Landlock is its sandbox). The kernel
@@ -259,7 +258,7 @@ or, where plan mode is unavailable, the plan refused with the folder untouched (
 
 ### The bot's chat and its plan threads
 
-Added 2026-12-07, at the owner's word: 「plan thread 也是我的一個 thread 啊你為什麼沒有辦法溝通這也是在這個 chat 開啟的啊」.
+Added 2026-12-07.
 A plan thread opens from the bot's chat (`/plan`, or the bot's `open_plan`), so it is that chat's thread as well as
 the user's: `Task::seen_by_bot` lets the bot's work tools reach it, where every other thread the user started stays
 theirs (`users`).
@@ -268,12 +267,11 @@ theirs (`users`).
   (`plan::is_open`: its turn ended, no work started from it) reads `status: "open"`, not done. `recall_task` finds
   it. The box summary in the bot's instructions counts only seated work and names the open plan threads on a line of
   their own (`plan::summary_line`).
-- `tell_thread` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
+- `send_message` to `thread:<taskId>` passes words on to it as to any thread: a message in its transcript marked `from: host`, `relay`
   (every client quotes it as what the thread was told). The plan thread hears them with its own line
   (`prompts::relayed(text, Kind::Plan)`): take them into account, go on planning, save again if the plan changes; never
-  "your report". With `reply`, it answers in one short message that goes back to the chat; since a plan thread's
-  turn ends with no report, a question to one whose turn ended reopens it and is asked as to a working thread
-  (`Told::Reopened { kind: Kind::Plan }`; the call's note says it plans on and never reports), never only kept for a report that doesn't come; a question to one that hasn't started is refused (`not_started`). A text that starts with
+  "your report". An explicit `intent:"resume"` reopens an ended plan to plan on with them (`Told::Reopened { kind: Kind::Plan }`;
+  the call's note says it plans on and never reports). A text that starts with
   `/<skill>` reaches its agent as a message the host wrote does (`market::Words::Written`): the skill is picked.
 - `steer_task` may only `stop` it (no seat to move to, no brief to replace); anything else is refused with that
   reason. Stop, the bot's or the user's `stopWork` naming it, ends an open plan too, though it reads done between

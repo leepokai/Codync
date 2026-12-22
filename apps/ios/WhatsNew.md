@@ -8,15 +8,77 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 
 ## 2.65.0
 ### zh-Hant
+- 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
+- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱，結論卡會標出僅保留紀錄的回覆。
+- 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
+- 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
+- 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
+- 聊天裡的備援切換會顯示雙方圖示、名稱和原因。用量達上限時也會顯示重置時間。切換提示太長時會自動換行。
+- Bot 設定新增「沙盒」（Beta，預設關閉）：打開「Codync 沙盒」後，Bot 只能改自己的資料夾、專案和你加的資料夾，憑證和 Codync 的資料都看不到，完整存取的 Bot 也一樣；還能限制網路，選「允許清單」後，Bot 要連清單外的網域時會跳出卡片問你。起不來時會停下並說明原因。外部 App 在 Bot 上開的 thread 仍預設在沙盒裡執行，現在可以在同一頁關掉。
+- Bot 可以在你的其他電腦上工作：在 Bot 詳細資料的「電腦」頁，「其他電腦」列出同一網路裡的每台電腦，打開開關並選好資料夾，再決定要給「檔案」、「Shell」或「使用電腦」。要求的權限要先在那台電腦上按「允許」才生效，等待時會顯示「等待 vps 上的允許」；Bot 正在那台電腦上執行的指令也會列出，可以直接停止。
+- 給了「Shell」的電腦下方多了「沙盒」開關，預設開啟：Bot 在那台電腦上的指令只能改你選的資料夾，憑證和 Codync 的資料都看不到。關掉要先在那台電腦上按「允許」，而且關掉後它的指令碰得到那台電腦上的一切；重新打開會立即生效，並停掉沒有沙盒的指令。
+- 其他電腦的 Bot 要求使用這台電腦時，這台電腦主助理的聊天裡會出現卡片，說明它要做什麼，按「允許」前會再確認一次，也可以「拒絕」。
+- 開新 thread 時，資料夾選擇器上方多了電腦列：可以選 Bot 能使用的其他電腦，挑那台電腦上的資料夾讓 thread 在那裡工作；thread 會以「電腦:路徑」標示所在位置。
+- 在另一台電腦上執行的工具會在名稱旁標出電腦名稱；另一台電腦的 Bot 正在使用這台電腦的螢幕時，畫面上會寫出是誰，例如「lead on laptop」。
+- 推播的預設等級改成「Important」：Bot 在聊天和群組裡回你、替你做完的工作回報，以及需要你處理的事會響；thread 的回覆改成安靜送達。原本是「All」的電腦也會變成「Important」，想要每則都響，請在「管理電腦」重新選「All」。
+- Cursor 在還沒信任過的資料夾裡不肯啟動時，聊天裡會跳出卡片問你要不要讓 Cursor 信任這個資料夾；按「信任」才會用 Cursor 官方的 --trust 重新啟動並重送訊息，之後同一個資料夾不會再問。按「暫時不要」則 Bot 停下並說明原因，下一則訊息會再問一次。
 - 「網路」頁的「誰能在這裡做什麼」現在也列出預設規則，例如任何 App、任何電腦，以及你自己的 thread 和 Bot 之間；改過的會寫出原本的預設。在電腦上更改。
 - 訊息框的「+」選單新增「相機」：直接在訊息框打開相機拍照，照片會像從相簿選的一樣附加到訊息裡；「…」可以切換前後鏡頭和閃光燈。
 - 模型面板頂端的「切換回去」列和下方選中的模型之間留出間距，寬度也對齊了。
 - 沒送出的訊息下方改成「傳送失敗 · 再試一次」，點「再試一次」就重送；要刪除時長按那則訊息，選「刪除」。
+- 兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- Bot 之間、Bot 和 thread、thread 之間的往來，聊天裡都統一成一顆膠囊：寫明對方是誰、目前進度、對方在這裡的權限（Allow、Auto 或 Ask），談完後直接顯示結論；點了就打開對話。
+- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
+- 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
+- Bot 的記憶不再誤擋提到密碼或 API key 的一般句子，只擋真正的密鑰、token 和密碼值；記憶或筆記超過建議大小時照樣存下，只提醒你整理。筆記沒有描述時也會提醒。
+- 在中文、日文或表情符號後面輸入「/」或按 Return，訊息框不會再閃退。
+- 在手機上安裝或登入 agent 時，終端機連線斷了不會再幾秒就放棄，會一直重新連上，直到電腦連得上卻持續失敗約 30 秒。
+- 在很長的聊天裡打開或收起鍵盤時，App 不會再閃退或卡住。
+- App 在背景儲存聊天時不會再被系統關掉；在另一台裝置改了備用 agent 後，刪除或拖曳排序不會再閃退。
+- 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
+- 「限制」裡的「限制 bot 之間的來回次數」改成「限制對話來回次數」（預設關閉），涵蓋 bot 之間、bot 和 thread、thread 之間，以及和其他電腦的對話；「限制 thread 之間的訊息」已移除。
+- 「管理電腦」現在分開列出「使用電腦」和「遠端螢幕」，各自寫明就緒、部分可用或無法使用，以及原因，例如缺哪個套件、系統太舊，或每次重開後要再核准。
+- Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
+- Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
+- 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
+- 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
+- Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 ### en-US
+- Only alerts that match your notification level reach your phone. Other updates stay in the app.
+- Conversations show assignments, follow-ups and original reports in order. Open them by thread name and see which conclusions stay in history.
+- Open Full conversation from the top of a chat to see the steps. Touch and hold a message to copy or reply.
+- After a switch or fallback, the permissions menu shows the active agent’s mode.
+- Open a conversation to see who said what and when, followed by each side’s conclusion and who it was for.
+- Chat shows both agents’ icons and names, why the bot switched and when usage resets. Long switch notices wrap to fit the screen.
+- A bot's settings have a Sandbox (Beta, off by default): with Codync sandbox on, the bot can change only its own folder, its projects and the folders you add, and can't see your credentials or Codync's data, even with full access. You can limit its network too: on Allowlist, a card asks you when the bot wants a domain that isn't listed. If it can't start, the bot stops and says why. Threads outside apps start on a bot still run in a sandbox by default; you can now turn that off there.
+- Bots can work on your other computers: in a bot's details, the Computer page lists Other computers in the same network. Turn one on, pick its folders, then choose Files, Shell or Use the computer. What a bot asks for takes effect once someone taps Allow on that computer, and until then the row reads "Waiting for Allow on vps"; the commands the bot runs there are listed, each with Stop.
+- Under Shell, a Sandbox switch, on by default: the bot's commands on that computer can change only the folders you picked, and can't see your credentials or Codync's data. Turning it off waits for Allow on that computer and lets its commands reach everything there; turning it back on applies at once and stops the commands running without it.
+- When another computer's bot asks to use this one, a card in this computer's lead bot chat says what it asks for; Allow asks you to confirm first, or tap Decline.
+- Starting a thread, the folder picker has a row of computers above the folders: pick another computer the bot may use and one of its folders, and the thread works there; the thread shows where it works as computer:path.
+- A tool that ran on another computer shows that computer beside its name, and when another computer's bot is using this computer's screen, the screen says who, such as "lead on laptop".
+- Push notifications now default to Important: a bot's replies to you in its chat or a group, its report of work done for you and anything that needs you make a sound, and thread replies arrive silently. Computers set to All move to Important too; to hear everything, pick All again in Manage computers.
+- When Cursor won't start in a folder it hasn't trusted, the chat asks whether Cursor may trust it. Trust starts Cursor again with its own --trust option and resends your message, and that folder isn't asked about again; Not now leaves the bot stopped and says why, and your next message asks again.
 - Network's "Who may do what here" now lists the defaults too, such as any app, any computer and between your own threads and bots, and says what a changed one came as. Change them on the computer.
 - Camera in the message box's + menu: take a photo right in the box and it's attached like one from Photos; "…" switches between the front and back camera and sets the flash.
 - In the model panel, the Switch back row now sits apart from the model in use, at the same width as the list.
 - A message that didn't send now reads "Failed to send · Try again": tap Try again to send it again, or touch and hold the message to delete it.
+- A conversation between two bots names the thread that asked and opens it.
+- Bots talking to each other, to their threads, and threads to each other now show as one capsule in the chat: who it is with, how it stands, what they may do here (Allow, Auto or Ask) and, once done, what they settled on. Tap it to open the conversation.
+- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
+- Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
+- Bot memory no longer turns away ordinary sentences that mention a password or an API key, only real keys, tokens and passwords. Memory or a note past its recommended size is still saved, with a reminder to tidy it, as is a note without a description.
+- Typing / or pressing Return after Chinese, Japanese or emoji no longer crashes the message box.
+- Installing or signing in to an agent from the phone no longer gives up a few seconds after its terminal drops: it reconnects until the computer has been reachable yet failing for about 30 seconds.
+- Opening or closing the keyboard in a long chat no longer crashes or freezes the app.
+- The app is no longer closed by the system while it saves your chats in the background, and removing or reordering fallbacks right after another device changed them no longer crashes.
+- Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
+- Limits' "Limit bot-to-bot rounds" is now "Limit conversation rounds" (off by default): it covers bots, their threads and your other computers. "Limit messages between threads" is gone.
+- Manage computers now lists Computer use and Remote screen separately, each Ready, Partial or Not available, with the reason: a missing package, a system that's too old, or a desktop that asks for approval again after each restart.
+- On Linux with GNOME or KDE, turning Remote screen off no longer stops bots. If it was off when you updated, Codync turned Use the computer off for those bots and said so in their chats; turn it on again for the ones that should work.
+- On Linux with GNOME, taps land in the right place on a scaled display, and after Codync restarts the screen is shared again by itself where the desktop remembers your approval.
+- Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.
+- Two switches in the Summarize long chats menu: Compact while idle (on, recommended) summarizes a long chat with the agent's own command (such as Claude Code's /compact) before its cache expires while you're away, so your next message costs less, and the menu says which command runs; Keep the cache warm (off, recommended off) shows only for agents that send their own requests to keep the cache (pi, oh-my-pi, OpenCode, Droid, Hermes, Devin). A value you set in the agent's own settings is kept and shown as From your agent's settings.
+- A routine whose agent isn't signed in or installed no longer retries and notifies you on every run: it pauses, tells you once, shows "Waiting for Claude Code sign-in" in the list, and runs again by itself once the agent works.
 
 ## 2.64.3
 ### zh-Hant
@@ -24,23 +86,19 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 同一個登入可以再加一次，搭配還沒用過的模型；清單裡已用掉的模型會標示為無法選擇。
 - thread 收到別的 thread 或外部 App 傳來的訊息時，會以引用顯示並寫明是誰傳的；那一輪因為對方權限較低而改用較嚴格的模式時也會寫出來。
 - 你或外部 App 開的 thread 問了 Bot 的聊天，聊天裡會留一列「訊息來自」，點了就打開那個 thread。
-- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread；兩個 Bot 的對話會標明是哪個 thread 問的，點了就打開。
+- 除了計畫 thread，任何 thread 都能詢問這台電腦上你的其他 Bot，回覆會回到發問的那個 thread。
 - Bot 換到另一個 agent 或登入後，舊的登入卡片和「需要你」標記會自動消失。
 - 同一個 routine 連續的執行，不論相隔多久（例如一天兩次），都會合併成一行並顯示次數，例如「Routine · Check in (13)」，上方時間是最近一次執行的時間。
 - 很多 Bot 同時處理很長的聊天時，電腦也會繼續回應訊息。
-- 模型非常多的 agent（例如 Devin）現在也能載入模型清單，不會再等到逾時；來不及讀到設定的模型仍然可以選。
-- 用 Gemini 做語音輸入或朗讀時，回答較慢不會再於 15 秒就失敗；OpenAI 或 Gemini 忙線時會自動再試。
 ### en-US
 - Add as many fallbacks as you like, for a bot and for its threads; the limit of 3 is gone.
 - Add the same login again with a model it doesn't use yet; models already in the list can't be picked twice.
 - A message from another thread or an outside app shows in a thread as a quote that says who sent it, and whether its turn ran in a stricter mode for it.
 - When a thread you or an outside app started asks the bot's chat, the chat keeps a "Message from" line that opens the thread.
-- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread, and the bots' conversation names it and opens it.
+- Any thread but a plan thread can ask your other bots on this computer; the answer comes back to that thread.
 - When a bot moves to another agent or login, its old sign-in card and "Needs you" badge go away.
 - A routine's runs in a row now share one counted line however far apart they are (twice a day, say), such as "Routine · Check in (13)", under the time of its latest run.
 - The computer keeps answering when many bots work on long chats at once.
-- Agents with a very long model list, such as Devin, now load it instead of timing out; a model whose settings couldn't be read in time can still be picked.
-- Dictation and speech with Gemini no longer fail when an answer takes longer than 15 seconds, and a busy OpenAI or Gemini is asked again.
 
 ## 2.64.0
 ### zh-Hant

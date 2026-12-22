@@ -126,6 +126,8 @@ fn saved_note(warnings: &Value) -> &'static str {
         "Saved. This note is over 2,000 tokens."
     } else if has("too_long") {
         "Saved. This line is long for MEMORY.md."
+    } else if has("no_description") {
+        "Saved. This note has no description: add one saying when to read it."
     } else {
         "Saved"
     }
@@ -456,6 +458,10 @@ mod tests {
         assert_eq!(note_name(" health/allergies "), "health/allergies.md");
         assert_eq!(note_name("people.md"), "people.md");
         assert_eq!(saved_note(&json!(["file_too_long"])), "Saved. This note is over 2,000 tokens.");
+        assert_eq!(
+            saved_note(&json!(["no_description"])),
+            "Saved. This note has no description: add one saying when to read it."
+        );
         assert_eq!(saved_note(&json!([])), "Saved");
     }
 }

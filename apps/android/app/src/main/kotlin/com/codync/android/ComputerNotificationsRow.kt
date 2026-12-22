@@ -25,7 +25,7 @@ import com.codync.android.core.NotificationLevel
 import com.codync.android.design.*
 
 /** System permission gates the computer preference without changing its saved value. */
-@Composable internal fun ComputerNotificationsRow(level: NotificationLevel, levels: Boolean, onChange: (NotificationLevel) -> Unit) {
+@Composable internal fun ComputerNotificationsRow(level: NotificationLevel, levels: Boolean?, onChange: (NotificationLevel) -> Unit) {
     val context = LocalContext.current
     var permissionResult by remember { mutableStateOf<Boolean?>(null) }
     val allowedOnResume = rememberOnResume {
@@ -48,11 +48,11 @@ import com.codync.android.design.*
 
 /**
  * [levels]: the computer filters by level, so the menu; an older one only takes on or off. A level the switch can't say
- * keeps its menu while the computer is away and hasn't said it has levels.
+ * keeps its menu while the computer hasn't said whether it has levels (null); one that said it has none gets the switch.
  */
 @Composable internal fun ComputerNotificationsControl(
     level: NotificationLevel,
-    levels: Boolean,
+    levels: Boolean?,
     allowed: Boolean,
     onChange: (NotificationLevel) -> Unit,
     openPermission: () -> Unit,
@@ -62,7 +62,7 @@ import com.codync.android.design.*
             RowLabel("Push notifications", "bell", chevron = true)
             Text(tr("Turn on notifications in Settings"), style = Type.footnote, color = Palette.secondary)
         }
-        levels || !level.fitsSwitch -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        levels == true || (levels == null && !level.fitsSwitch) -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             // A long level name doesn't fit beside the title: the menu moves under it rather than breaking the word.
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
@@ -74,7 +74,7 @@ import com.codync.android.design.*
                     }
                 }
             }
-            Text(tr(level.summary), style = Type.footnote, color = Palette.secondary)
+            Text(tr(level.detail), style = Type.footnote, color = Palette.secondary)
         }
         else -> CodyncSwitch(level != NotificationLevel.Off, { onChange(if (it) NotificationLevel.All else NotificationLevel.Off) },
             Modifier.fillMaxWidth()) {

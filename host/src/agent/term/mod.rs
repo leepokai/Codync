@@ -246,6 +246,9 @@ impl Terms {
             Step::Node => {
                 format!("{} node", codync_agent::shell::quote(&crate::service::current_exe()?.to_string_lossy()))
             }
+            Step::Install if codync_agent::real_agents::refused() => {
+                return Err(codync_agent::real_agents::refuse(backend, "install").await);
+            }
             Step::Install => {
                 let h = h.ok_or_else(|| anyhow!("Codync downloads {name} by itself"))?;
                 h.install.and_then(backends::Install::command).ok_or_else(|| anyhow!("{}", h.setup))?

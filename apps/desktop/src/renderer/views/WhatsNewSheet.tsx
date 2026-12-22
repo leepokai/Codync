@@ -1,3 +1,4 @@
+import { Action } from '../components/Primitives'
 import { BetaTag, CardForm } from '../components/Controls'
 import { Icon } from '../components/Icon'
 import { ModalHeader, SheetPage } from '../components/Overlay'
@@ -54,9 +55,9 @@ function FeatureStory({ feature }: { feature: Feature }) {
           {/* A new element when Reduce Motion changes: `autoPlay` alone doesn't stop a clip that's playing. */}
           <video key={still ? 'still' : 'play'} src={clip} autoPlay={!still} muted loop playsInline aria-hidden onError={clipFailed} />
           {film ? (
-            <button className="whats-new-film" title={tr('Watch the full video')} aria-label={tr('Watch the full video')} onClick={() => openLink(film, 'whats_new_film')}>
+            <Action className="whats-new-film" title={tr('Watch the full video')} aria-label={tr('Watch the full video')} onClick={() => openLink(film, 'whats_new_film')}>
               <Icon name="play.fill" size={11} />
-            </button>
+            </Action>
           ) : null}
         </div>
       ) : null}

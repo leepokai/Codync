@@ -281,13 +281,13 @@ fn connectors_skills_and_agents() {
     let quoting =
         |name: &str, arguments: Value| props("chatCall", &json!({"botId": "b", "name": name, "arguments": arguments}));
     assert_eq!(
-        quoting("send_message", json!({"text": "secret", "reply_to": "e1"})),
+        quoting("send_message", json!({"to":"user","text":"secret","quote":"e1"})),
         Some((Event::BotQuoted, json!({"tool": "message", "client": "local"})))
     );
     let file = quoting("send_file", json!({"path": "/secret/report.pdf", "reply_to": "e1"}));
     assert_eq!(file.map(|(_, p)| p["tool"].clone()), Some(json!("file")));
     let (event, p) =
-        observe(&Caller::Local, "chatCall", &json!({"name": "send_message", "arguments": {"reply_to": "e1"}}))
+        observe(&Caller::Local, "chatCall", &json!({"name": "send_message", "arguments": {"to":"user","quote": "e1"}}))
             .expect("a quote is tracked");
     let outcome = |answer: Value| answered(event, p.clone(), &answer).map(|p| p["outcome"].clone());
     assert_eq!(outcome(json!({"sent": true})), Some(json!("quoted")));
@@ -395,7 +395,7 @@ fn a_bot_edit_names_the_settings_it_changes() {
     let stored: BotConfig =
         serde_json::from_value(json!({"id": "b1", "name": "Ada", "backend": "codex", "cwd": "/tmp", "model": "gpt-5"}))
             .unwrap();
-    let patch = json!({"id": "b1", "name": "Ada", "model": "gpt-6", "pinned": true, "harnessMemory": null,
+    let patch = json!({"id": "b1", "name": "Ada", "model": "gpt-6", "pinned": true, "harnessMemory": null, "agentMessaging": null,
         "sharedMemory": true, "secret": "x", "createdAt": 5});
     assert_eq!(changed_fields(&stored, &patch), ["model", "pinned", "sharedMemory"]);
     assert_eq!(changed_fields(&stored, &json!({"id": "b1", "name": "Ada"})), Vec::<String>::new());
@@ -564,6 +564,11 @@ async fn store_lookups_add_fields_choice_and_platform() {
     assert_eq!(p.get("dreamAgent"), Some(&json!("codex")));
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "dreamAgent": null})).unwrap();
     assert!(p.get("dreamAgent").is_none(), "following the bot already");
+    // *Compact while idle* turned off (on by default), *Keep the cache warm* already off.
+    let cache = json!({"id": "b1", "idleCompaction": false, "cacheWarming": false});
+    let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &cache).unwrap();
+    assert_eq!(p["idleCompaction"], json!(false));
+    assert!(p.get("cacheWarming").is_none(), "off already");
     // Slow down near usage limit turned on; the apps' whole form with it unchanged says nothing of it.
     let (_, p) = observe_call(&hub, &Caller::Local, "updateBot", &json!({"id": "b1", "slowNearLimit": true})).unwrap();
     assert_eq!(p["slowNearLimit"], json!(true));

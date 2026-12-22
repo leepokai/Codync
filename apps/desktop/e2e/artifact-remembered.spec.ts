@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
-import { animationsDone, api, attach, openDetails, openPage, rosterRow, setViewport, sidePanel, withPrefs } from './sandbox.ts'
+import { animationsDone, api, attach, openDetails, openPage, rosterRow, setViewport, sidePanel, taskRow, withPrefs } from './sandbox.ts'
 
 // Each conversation keeps the artifact open over it, as it was left, while the app runs (`store/side-panels.ts`).
 
@@ -183,7 +183,7 @@ test("each thread keeps its artifact apart from its bot's chat, and a thread sho
     await expect(shown(page).locator('.artifact-card').last()).toBeVisible()
     await expect(layer(page)).toHaveCount(0)
     await openDetails(page, 'Details')
-    await sidePanel(page).locator('.work-row', { hasText: one }).first().click()
+    await taskRow(sidePanel(page), one).click()
     await expect(sidePanel(page).locator('.thread-chat .artifact-card').last()).toBeVisible()
     await expect(layer(page)).toHaveCount(0)
   })

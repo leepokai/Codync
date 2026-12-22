@@ -42,12 +42,18 @@ fn joins_runs<'a>(out: &mut [Item<'a>], e: &'a Entry) -> bool {
     true
 }
 
-/// Adds `e` to the line of its conversation at the end of `out`, or starts one; false when `e` is no request between
-/// bots.
+/// Adds `e` to its conversation's capsule at the end of `out`, or starts one; false when `e` leads to no conversation.
+/// What a conversation settled on ends its capsule: a later message there starts another.
 fn joins_conversation<'a>(out: &mut Vec<Item<'a>>, e: &'a Entry) -> bool {
-    let Some((id, ..)) = e.conversation_link() else { return false };
+    if !e.capsule() {
+        return false;
+    }
     match out.last_mut() {
-        Some(Item::Conversation(run)) if run[0].conversation_link().is_some_and(|(first, ..)| first == id) => {
+        Some(Item::Conversation(run))
+            if e.conversation().is_some()
+                && run[0].conversation() == e.conversation()
+                && !run[run.len() - 1].data["conclusion"].is_object() =>
+        {
             run.push(e);
         }
         _ => out.push(Item::Conversation(vec![e])),
@@ -148,7 +154,12 @@ mod tests {
             data: json!({"text": "Review it", "conversation": {"id": conversation, "name": "Dex", "status": "sent"}}),
             created_at: 0,
         };
-        let entries = [asked("dex"), asked("dex"), asked("owen"), asked("dex")];
+        let mut relay = asked("dex");
+        relay.kind = Kind::User;
+        assert!(relay.conversation().is_none());
+        relay.data["from"] = "host".into();
+        assert_eq!(relay.conversation(), Some("dex"));
+        let entries = [asked("dex"), relay, asked("owen"), asked("dex")];
         let refs: Vec<&Entry> = entries.iter().collect();
         let runs: Vec<usize> = group(&refs, true)
             .iter()
@@ -158,5 +169,13 @@ mod tests {
             })
             .collect();
         assert_eq!(runs, [2, 1, 1]);
+
+        // What it settled on is the capsule's last line.
+        let mut settled = asked("dex");
+        settled.data =
+            json!({"text": "Settled", "conclusion": {"conversation": "dex", "from": "Dex", "text": "Fine."}});
+        let entries = [asked("dex"), settled, asked("dex")];
+        let refs: Vec<&Entry> = entries.iter().collect();
+        assert_eq!(group(&refs, true).len(), 2);
     }
 }

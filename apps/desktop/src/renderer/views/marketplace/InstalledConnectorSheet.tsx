@@ -99,8 +99,8 @@ function SetupSection({ details }: { details: ConnectorDetails }) {
       <ValueRow label="Installed from" detail={details.registryName ?? null}>
         <Text tone="secondary">{tr(sourceLabel(details.source))}</Text>
       </ValueRow>
-      {details.url ? <ValueRow label="Address"><Text tone="secondary" truncate title={details.url}>{details.url}</Text></ValueRow> : null}
-      {details.command ? <ValueRow label="Command"><Text tone="secondary" truncate title={details.command}>{details.command}</Text></ValueRow> : null}
+      {details.url ? <ValueRow label="Address" value={details.url} truncate /> : null}
+      {details.command ? <ValueRow label="Command" value={details.command} truncate /> : null}
       <ValueRow label="Sign-in" detail={signIn || null}>
         <Text tone="secondary">{tr(signInLabel(details.signIn))}</Text>
       </ValueRow>

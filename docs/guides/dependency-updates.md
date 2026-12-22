@@ -8,10 +8,10 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 
 | Ecosystem | Folders | Commit and title prefix |
 |---|---|---|
-| npm | `/apps/desktop`, `/web`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
+| npm | `/apps/desktop`, `/web`, `/web/lint`, `/cloud`, `/relay`, `/private-relay`, `/discord`, `/tools/agent-upstream` | `build(deps)`, `build(deps-dev)` |
 | bun | `/marketing/app-store-screenshots` | `build(deps)`, `build(deps-dev)` |
 | cargo | `/host` (the whole workspace), `/apps/screen-linux` | `build(deps)` |
-| gradle | `/apps/android` (`gradle/libs.versions.toml` and the build scripts) | `build(deps)` |
+| gradle | `/apps/android` (`gradle/libs.versions.toml`, the build scripts and the Gradle wrapper) | `build(deps)` |
 | swift | `/apps/ios/Kit` | `build(deps)` |
 | github-actions | `/` (`.github/workflows/`) | `ci(deps)` |
 
@@ -19,7 +19,11 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 - **Into `dev`** (`target-branch: dev`), never `main`; a security update opens on `main` and is
   [moved to `dev`](#security-updates) at once.
 - **Grouped**: one pull request per folder for all its minor and patch updates (the `minor` group); each major update
-  is a pull request of its own, so its migration has room. At most 5 open pull requests per folder.
+  is a pull request of its own, so its migration has room. At most 5 open pull requests per folder. The Gradle wrapper
+  (`gradle-wrapper.properties` with its checksum, the wrapper jar and scripts) has a group of its own, `gradle-wrapper`,
+  so a new Gradle (majors included) arrives alone instead of waiting behind the Android libraries; CI's
+  `gradle/actions/setup-gradle` checks the wrapper jar against Gradle's published checksums, and
+  `distributionSha256Sum` pins the distribution.
 - **Cooldown**: Dependabot offers a release only once it is 7 days old. A freshly published version is the one most
   likely to be a hijacked or broken release (a stolen maintainer token, a malicious version, one yanked hours later),
   and those are usually caught and pulled within days, before Dependabot would ever offer it to us. Seven days is
@@ -28,6 +32,9 @@ bot of ours finishes each one like [a change of our own](after-code-change.md) a
 - **Not covered**: the Swift packages pinned in `apps/project.yml` (Clerk, WebRTC; Dependabot can't read XcodeGen
   specs, so [a script of ours checks them](#swift-packages-in-appsprojectyml)), the Rust toolchain files, Node and Java versions in CI, and `host/vendor/`
   (a patched copy, not a dependency). `cloud/machines` and `apps/desktop/src` have no dependencies.
+- **`/apps/screen-linux`** builds on `host/crates/computer` and `host/crates/screen-protocol`, which Dependabot reads
+  without the host's workspace above them: both write their lints and dependencies out instead of inheriting them
+  (`screen-linux-crates-stand-alone` in `tools/repo-lint.mjs`).
 - **When it starts**: Dependabot reads `.github/dependabot.yml` only from the default branch, `main`, so a change to it
   takes effect with the next release. Its first run after that opens pull requests for every folder at once, not at
   the weekly time. The outside-files exception below waits for the same release: `pull_request_target` runs
@@ -116,13 +123,14 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
    with `"atLeast": "standard"` when it reaches shipped code, so the walk runs on the affected client. It walks it,
    waits for CI, Greptile and Codex, settles their findings and merges with a merge commit once
    [the gate](clean-code.md#into-dev-through-a-pull-request) passes (5/5 when it touches `.github/` or another
-   sensitive path). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
+   sensitive path; no score while
+   [Greptile is out of credits](clean-code.md#when-greptile-is-out-of-credits), when the local reviewer is what reads it). A title over 72 characters is retitled by the gate step (`gh pr edit --title`).
 7. **Leave the rest to Dependabot.** After a merge it rebases its other open pull requests itself. One we pushed to it
    no longer touches: never comment `@dependabot recreate` or `rebase` on it (that drops our commits); merge
    `origin/dev` into it instead.
 
-A pull request that can't be made to pass in two rounds stays open with a comment saying why, and is reported to the
-maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
+A pull request whose findings need a decision, or that can't be made to pass, stays open with a comment saying why, and
+is reported to the maintainer. To skip a version for good, comment `@dependabot ignore this major version` (or `minor`/`dependency`) and
 say why in the report.
 
 ## Swift packages in apps/project.yml
@@ -154,9 +162,14 @@ a change of our own from a worktree of `origin/dev`: the version in every place 
 ## Peer ranges held open
 
 - **`web/` on ESLint 10.** `eslint-config-next` bundles `eslint-plugin-react` 7.37, `eslint-plugin-import` 2.32 and
-  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/package.json`'s `overrides` point those
+  `eslint-plugin-jsx-a11y` 6.10, whose `eslint` peer range stops at 9. `web/lint/package.json`'s `overrides` point those
   three plugins' `eslint` at ours (`$eslint`), so `npm ci` resolves. Every rule the site's config turns on runs on 10;
   a few it leaves off (`react/jsx-equals-spacing`, `react/jsx-tag-spacing`, `react/jsx-curly-spacing`,
   `react/jsx-one-expression-per-line`, `import/order`) call APIs ESLint 10 removed and crash, so they stay off
-  (`web/eslint.config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
+  (`web/lint/config.mjs`). When a bump brings versions of those plugins whose peer range includes ESLint 10, delete
   the overrides and that comment in the same pull request.
+- **TypeScript 7 in `web/`.** Next builds with the TypeScript 7 CLI. Its ESLint config still
+  loads the TypeScript 6 compiler API through typescript-eslint. `npm run lint` installs
+  the locked tools in `web/lint` so they resolve that API. When eslint-config-next,
+  typescript-eslint and ts-api-utils support the new API, move lint back into the website
+  package and remove its separate Dependabot directory.

@@ -7,6 +7,8 @@ name: Android e2e
 # side is ios-e2e.yml. A schedule only runs once this file is on `main`.
 on:
   pull_request:
+    # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - ".github/workflows/android-e2e.yml"
       - ".github/gradle/**"
@@ -39,9 +41,10 @@ on:
     - cron: "0 21 * * *" # 05:00 in Taiwan, after the desktop suite has had its macOS runners
   workflow_dispatch:
 
-# A newer push to the same pull request supersedes the run in progress; runs on dev each finish.
+# A newer push to the same pull request supersedes the run in progress; runs on dev each finish. Another label's run
+# (which runs nothing) has a group of its own, so it never cancels one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -56,9 +59,19 @@ env:
   FFMPEG_SHA256: 3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da
 
 jobs:
+  # The pull request's final run decides whether the jobs run now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
+
   # The app and its instrumented tests are built once for every emulator job: a plugin repository that doesn't answer
   # failed one shard in three when each built its own, and the build's daemons took memory the emulator needed.
   android-build:
+    needs: final
+    if: needs.final.outputs.run == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:

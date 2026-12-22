@@ -96,6 +96,7 @@ html[data-window='island'] #root {
 }
 
 /* Bare buttons; :where keeps this below each element's own padding. */
+.island-open { position: absolute; inset: 0; z-index: 10; }
 :where(.island button) {
   border: 0;
   padding: 0;

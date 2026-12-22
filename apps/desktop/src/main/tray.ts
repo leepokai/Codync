@@ -19,6 +19,8 @@ interface Deps {
   host: HostController
   updates: Updates
   island: Island
+  /** The full Quit (`FullQuit`). */
+  quit: () => void
 }
 
 const resources = () => (app.isPackaged ? process.resourcesPath : join(__dirname, '../../resources'))
@@ -58,7 +60,7 @@ export class Tray {
   }
 
   /** Menu-bar labels are a system menu, so they translate here. Slots are filled after lookup. */
-  private tr(text: string) {
+  tr(text: string) {
     const preference = this.summary?.language ?? resolvedLanguage('system', app.getLocale())
     return translate(text, preference, 'en')
   }
@@ -148,7 +150,7 @@ export class Tray {
     items.push({ type: 'separator' })
     // Settings and Quit close the menu as a pair; the version lives in Settings → Updates.
     items.push({ label: this.tr('Settings'), icon: this.symbol('gearshape'), submenu: this.settingsMenu() })
-    items.push({ label: this.tr('Quit {name}').replaceAll('{name}', app.getName()), icon: this.symbol('power'), accelerator: 'CmdOrCtrl+Q', click: () => app.quit() })
+    items.push({ label: this.tr('Quit {name}').replaceAll('{name}', app.getName()), icon: this.symbol('power'), accelerator: 'CmdOrCtrl+Q', click: () => this.deps.quit() })
     this.tray.setContextMenu(Menu.buildFromTemplate(items))
   }
 
@@ -240,6 +242,7 @@ export class Tray {
         checked: this.launchAtLogin,
         click: () => {
           this.launchAtLogin = setLaunchAtLogin(!this.launchAtLogin)
+          void this.deps.host.syncLoginStart()
           this.rebuild()
         },
       },

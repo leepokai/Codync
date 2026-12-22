@@ -328,12 +328,15 @@
 }
 /* The message a reply quotes, at the top of its bubble: one line, no wider than a short message. */
 .bubble-quote {
-  max-width: 320px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(100%, 320px);
   margin-bottom: 4px;
   user-select: none;
 }
 /* A quote in a bubble brings the quoted message into view. */
-.bubble-quote[role='button']:focus-visible {
+button.bubble-quote:focus-visible {
   outline: 2px solid var(--secondary);
   border-radius: 4px;
 }
@@ -503,7 +506,6 @@
   opacity: 0.7;
 }
 
-/* Requests between bots in a bot's chat, as one centered line: opens their conversation. */
 .author-label {
   max-width: 100%;
 }
@@ -516,16 +518,88 @@
   min-width: 0;
   color: var(--tertiary);
 }
-.conversation-link {
+/* A conversation in one of its sides' chats: one centered capsule, what it settled on under it. */
+.conversation-settled {
+  max-width: 100%;
+  margin: 0 auto;
+  padding: 6px 0;
+}
+.conversation-capsule {
   display: flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  margin: 0 auto;
-  padding: 10px 0;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  background: var(--field);
   color: var(--secondary);
   white-space: nowrap;
 }
-.conversation-link.failed {
+.conversation-capsule:hover:enabled {
+  background: rgba(var(--text-rgb), 0.08);
+}
+.conversation-capsule.failed {
   color: var(--danger);
+}
+.conversation-level,
+.conversation-pair {
+  flex: none;
+}
+.conversation-pair > * + * {
+  margin-left: -6px;
+}
+.conversation-header {
+  min-width: 0;
+}
+.conversation-conclusion {
+  max-width: 520px;
+  text-align: center;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.conversation-title {
+  position: relative;
+  z-index: 4;
+  background: var(--background);
+  align-items: center;
+  gap: 8px;
+  display: flex;
+  justify-content: center;
+  padding: 8px 14px;
+}
+.conversation-held {
+  padding: 4px 0 6px;
+}
+.conversation-orb {
+  display: flex;
+  flex: none;
+}
+
+.conversation-preview {
+  width: 100%;
+  max-height: 144px;
+  overflow: hidden;
+}
+.conversation-expanded { display: contents; }
+.conversation-expand { color: var(--accent); }
+.conversation-speaker {
+  max-width: 100%;
+}
+.conversation-speaker > .author-label {
+  min-width: 0;
+}
+.conversation-speaker > :last-child {
+  flex: none;
+}
+.round-report {
+  width: 100%;
+  padding: 14px 16px;
+  margin-block: 8px;
+  border-radius: var(--radius-l);
+  background: var(--field);
+  overflow-wrap: anywhere;
+}
+.report-text {
+  white-space: pre-wrap;
 }

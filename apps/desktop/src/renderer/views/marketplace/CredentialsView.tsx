@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { Button, CardForm, CardSection, IconButton, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -58,10 +59,10 @@ export function CredentialsView({ onBack }: { onBack: () => void }) {
         </CardSection>
         <CardSection title="Saved connections">
           {plugins.installedConnectors.filter((c) => c.keys.length > 0).map((c) => (
-            <button key={c.id} className="plain-row-button" onClick={() => setSelected(c)}>
+            <Action key={c.id} className="plain-row-button" onClick={() => setSelected(c)}>
               <span className="credential-row-title">{c.name}</span>
               <Icon name="chevron.right" size={10} />
-            </button>
+            </Action>
           ))}
           {!plugins.installedConnectors.some((c) => c.keys.length > 0) ? <Text size="caption" tone="secondary">{tr(`No saved connection credentials yet.`)}</Text> : null}
           <Text size="caption" tone="secondary">{tr(`Values stay hidden. Select a connection to replace its credentials.`)}</Text>

@@ -2,7 +2,9 @@
 //! (`<data>/bots/<id>/project-links.json`), so they are the only ones it ever removes. A file of the bot's own at a
 //! link's place is never touched: it stays, and the project's goes where the agent reads it under the bot's
 //! (`Item::layer`) or isn't linked. A link the user made is theirs, even one to the same project file: it counts as
-//! linked, but Codync never records or removes it.
+//! linked, but Codync never records or removes it. On Windows without the right to make symlinks (Developer Mode), a
+//! folder is linked by a junction and a file by a copy ([`How::Copy`]), brought up to date on every sync so the next
+//! session still reads the project's file as it is.
 
 use anyhow::{Context as _, Result};
 use codync_agent::project_config::{self, Found, Kind};
@@ -35,12 +37,75 @@ pub(super) struct Link {
     /// Relative to the bot's own folder.
     pub path: String,
     pub target: PathBuf,
+    #[serde(default, skip_serializing_if = "How::is_link")]
+    pub how: How,
+    /// For a [`How::Copy`]: the SHA-256 of what Codync last put there, so a file the user edited since is theirs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sum: Option<String>,
+}
+
+/// How a link was made.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum How {
+    /// A symlink, or a junction for a folder on Windows: live.
+    #[default]
+    Link,
+    /// A copy of a file, where Windows refused a symlink: refreshed on every sync. Never a hard link: an in-place edit
+    /// of the project's file would change it too, and once that file is replaced it would read as the user's.
+    Copy,
+}
+
+impl How {
+    #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if passes a reference")]
+    fn is_link(&self) -> bool {
+        *self == Self::Link
+    }
+}
+
+/// What is at a recorded link's place.
+enum At {
+    /// Still Codync's, and up to date; for a copy, the sum of what it holds now.
+    Current(Option<String>),
+    /// A copy of Codync's whose project file changed since: made again.
+    Stale,
+}
+
+impl Link {
+    fn new(path: String, target: PathBuf) -> Self {
+        Self { path, target, how: How::Link, sum: None }
+    }
+
+    /// The same place and target, however it was made.
+    fn is(&self, other: &Self) -> bool {
+        self.path == other.path && self.target == other.target
+    }
+
+    /// What is at its place in `own`: none once it is gone or the user's.
+    fn found(&self, own: &Path) -> Option<At> {
+        let at = own.join(&self.path);
+        match self.how {
+            How::Link => is_link_to(&at, &self.target).then_some(At::Current(None)),
+            How::Copy => {
+                if !std::fs::symlink_metadata(&at).is_ok_and(|m| m.is_file()) {
+                    return None;
+                }
+                let now = std::fs::read(&at).ok()?;
+                let sum = crate::update::release::sha256(&now);
+                if std::fs::read(&self.target).is_ok_and(|source| source == now) {
+                    Some(At::Current(Some(sum)))
+                } else {
+                    (self.sum.as_deref() == Some(sum.as_str())).then_some(At::Stale)
+                }
+            }
+        }
+    }
 }
 
 impl Record {
     /// Whether the link at `place` is still the one Codync made there.
     fn owns(&self, own: &Path, place: &str) -> bool {
-        self.links.iter().any(|l| l.path == place && is_link_to(&own.join(place), &l.target))
+        self.links.iter().any(|l| l.path == place && l.found(own).is_some())
     }
 
     pub(super) fn has(&self, place: &str) -> bool {
@@ -48,10 +113,18 @@ impl Record {
     }
 }
 
-/// Whether `at` is a symlink to `target`.
+/// Whether `at` is a symlink (on Windows, or a junction) to `target`.
 fn is_link_to(at: &Path, target: &Path) -> bool {
     std::fs::symlink_metadata(at).is_ok_and(|m| m.file_type().is_symlink())
-        && std::fs::read_link(at).is_ok_and(|t| t == target)
+        && std::fs::read_link(at).is_ok_and(|t| {
+            // A junction may read back in another spelling of the same folder (`\\?\C:\…`).
+            t == target
+                || (cfg!(windows)
+                    && std::fs::canonicalize(at)
+                        .ok()
+                        .zip(std::fs::canonicalize(target).ok())
+                        .is_some_and(|(a, b)| a == b))
+        })
 }
 
 fn record_file(id: &str) -> PathBuf {
@@ -197,31 +270,34 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
         .iter()
         .flat_map(|p| {
             let target = p.found.source(project.expect("a plan has a project"));
-            [&p.link, &p.stand_in]
-                .into_iter()
-                .flatten()
-                .map(move |path| Link { path: path.clone(), target: target.clone() })
+            [&p.link, &p.stand_in].into_iter().flatten().map(move |path| Link::new(path.clone(), target.clone()))
         })
         .collect();
-    for old in std::mem::take(&mut record.links) {
+    for mut old in std::mem::take(&mut record.links) {
         let at = own.join(&old.path);
-        if !is_link_to(&at, &old.target) {
+        let Some(found) = old.found(own) else {
             continue; // gone, or the user's now
-        }
-        if wanted.contains(&old) {
-            record.links.push(old);
-        } else {
-            remove_link(&at).with_context(|| format!("removing the link {}", old.path))?;
+        };
+        match found {
+            At::Current(sum) if wanted.iter().any(|w| w.is(&old)) => {
+                old.sum = sum;
+                record.links.push(old);
+            }
+            // Not wanted anymore, or a copy behind its project file: removed, and made again below if wanted.
+            _ => remove_link(&at).with_context(|| format!("removing the link {}", old.path))?,
         }
     }
     record.failed.clear();
     let mut failed = Vec::new();
-    for link in wanted {
-        if record.links.contains(&link) {
+    for mut link in wanted {
+        if record.links.iter().any(|l| l.is(&link)) {
             continue;
         }
-        match make_link(&link.target, &own.join(&link.path)) {
-            Ok(()) => record.links.push(link),
+        match put(&link.target, &own.join(&link.path)) {
+            Ok((how, sum)) => {
+                (link.how, link.sum) = (how, sum);
+                record.links.push(link);
+            }
             Err(error) => {
                 failed.push(error.context(format!("linking {}", link.path)));
                 record.failed.push(link.path);
@@ -233,6 +309,56 @@ pub(super) fn apply(own: &Path, project: Option<&Path>, record: &mut Record) -> 
     exclude(own, &paths)?;
     let linked = planned.into_iter().filter(|p| p.link.as_ref().is_none_or(|l| record.has(l))).collect();
     Ok(Applied { linked, failed })
+}
+
+/// Puts the project's `source` at `at`: a symlink, or where Windows refuses one ([`put_with`]) a junction or a copy.
+fn put(source: &Path, at: &Path) -> Result<(How, Option<String>)> {
+    put_with(source, at, make_link)
+}
+
+/// As [`put`], making the symlink with `link`. Without the right to make one (Windows' error 1314, no Developer
+/// Mode), a folder gets a junction, which needs none and is as live, and a file a copy, which comes back with the sum
+/// of what was put there.
+fn put_with(source: &Path, at: &Path, link: impl FnOnce(&Path, &Path) -> Result<()>) -> Result<(How, Option<String>)> {
+    let Err(error) = link(source, at) else {
+        return Ok((How::Link, None));
+    };
+    if !crate::analytics::LinkFailure::privilege_not_held(&error) {
+        return Err(error);
+    }
+    if source.is_dir() {
+        junction(source, at)?;
+        return Ok((How::Link, None));
+    }
+    let bytes = std::fs::read(source).context("reading the project's file")?;
+    write_whole(at, &bytes).context("copying the file")?;
+    Ok((How::Copy, Some(crate::update::release::sha256(&bytes))))
+}
+
+/// Writes `bytes` to `at` whole or not at all: a half-written file left there (a full disk) would read as the bot's
+/// own, never made again. The partial file gets a name of its own, made new, so no file already there is overwritten
+/// or removed.
+fn write_whole(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let mut partial = at.as_os_str().to_owned();
+    partial.push(format!(".codync-partial-{}", uuid::Uuid::new_v4()));
+    let partial = PathBuf::from(partial);
+    let written = std::fs::OpenOptions::new().write(true).create_new(true).open(&partial)?.write_all(bytes);
+    // The file is closed by now: Windows renames no open file.
+    written.and_then(|()| std::fs::rename(&partial, at)).inspect_err(|_| {
+        // Best effort: the error that matters is the write's or the rename's.
+        let _ = std::fs::remove_file(&partial);
+    })
+}
+
+#[cfg(windows)]
+fn junction(source: &Path, at: &Path) -> Result<()> {
+    junction::create(source, at).context("making a junction")
+}
+
+#[cfg(not(windows))]
+fn junction(_source: &Path, _at: &Path) -> Result<()> {
+    anyhow::bail!("junctions are Windows'")
 }
 
 fn make_link(source: &Path, at: &Path) -> Result<()> {
@@ -303,10 +429,14 @@ fn without_block(text: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "links_copy_tests.rs"]
+mod copy_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    fn temp() -> PathBuf {
+    pub(super) fn temp() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("codync-project-links-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(dir.join("project/.claude/skills/review")).unwrap();
         std::fs::create_dir_all(dir.join("own/.git/info")).unwrap();

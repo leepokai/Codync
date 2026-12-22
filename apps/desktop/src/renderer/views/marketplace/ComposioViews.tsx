@@ -13,7 +13,6 @@ import { AppLogo, ErrorText, Field, filled } from './pieces'
 import { useTr } from '../../lib/use-language'
 import { fill } from '@shared/fill'
 
-
 /**
  * Connects one app: Composio's sign-in page (opened here, finished anywhere),
  * or a form for apps that use a key.

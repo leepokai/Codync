@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useMemo, useState } from 'react'
 import type { BotDraft } from '@shared/models'
 import { Icon } from '../../components/Icon'
@@ -42,10 +43,10 @@ export function BotTemplateView({ draft }: { draft: BotDraft }) {
         </div>
         <HStack gap={8}>
           <Text size="caption" tone="secondary" grow>{tr(`Includes workspace preferences and agent configuration.`)}</Text>
-          <button className="press bot-template-copy" onClick={copy}>
+          <Action className="press bot-template-copy" onClick={copy}>
             <Icon key={copied ? 'checkmark' : 'square.on.square'} name={copied ? 'checkmark' : 'square.on.square'} size={13} weight="semibold" className="fade-in" />
             {tr(copied ? 'Copied' : 'Copy template')}
-          </button>
+          </Action>
         </HStack>
       </VStack>
     </VStack>

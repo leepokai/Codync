@@ -14,6 +14,7 @@ import com.codync.android.core.Bot
 import com.codync.android.core.Fallback
 import com.codync.android.core.Login
 import com.codync.android.core.WireJson
+import com.codync.android.core.stepLoginIds
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -73,9 +74,9 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     row {
         SettingRow("Agent") {
             ChoicePicker(fixed != null, listOf(false to tr("Same as this bot"), true to tr("Pick one")), { pick ->
-                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here.
+                // The bot's own agent and login, else (a custom command, which the app can't pick) the first one here with a login.
                 val start = backends.firstOrNull { it.id == bot.backend }?.let { Login(it.id, bot.loginProfile) }
-                    ?: backends.firstOrNull { it.available }?.let { Login(it.id) }
+                    ?: backends.firstOrNull { it.available && it.stepLoginIds.isNotEmpty() }?.let { Login(it.id, it.stepLoginIds.first()) }
                 fix(if (pick) start?.let(picked) else null)
             })
         }
@@ -116,7 +117,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
 /** The Cheapest choice for agent [backend]: the model it runs on, by its name where the agent's list has it. */
 @Composable private fun cheapestLabel(backend: AgentBackend?, catalog: AgentModels?): String {
     val id = backend?.cheapest ?: return tr("Cheapest · uses the bot's model")
-    return tr("Cheapest · {name}").replace("{name}", catalog?.models?.firstOrNull { it.id == id }?.name ?: id)
+    return tr("Cheapest · {name}").replace("{name}", catalog?.models?.firstOrNull { it.id == id }?.label ?: id)
 }
 
 /** Per agent: the model dreaming runs on while the bot is on [backend], Cheapest (none named) first. */
@@ -124,7 +125,7 @@ internal fun CardRows.dreamSettings(bot: Bot, state: AppState, store: AppStore) 
     val catalog = rememberModelCatalog(state, store::agentModels, backend.id, null).catalog
     val listed = catalog?.models.orEmpty().filter { it.id != catalog?.agentDefault?.id }
     val chosen = bot.dreamModels?.get(backend.id)
-    val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.name } +
+    val options = listOf("" to cheapestLabel(backend, catalog)) + listed.map { it.id to it.label } +
         listOfNotNull(chosen?.takeIf { c -> listed.none { it.id == c } }?.let { it to it })
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         AgentIcon(agentRegistry(state, backend.id), 18.dp)

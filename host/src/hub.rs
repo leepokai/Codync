@@ -68,9 +68,17 @@ pub struct Runtime {
     /// What a thread's agent runs apart from its turn, oldest first (`agent::bot::background_tasks`): its task waits
     /// on it.
     pub background: Vec<BackgroundTask>,
+    /// When the turn that ended last began ([`Hub::mark_turn_ended`]).
+    pub(crate) ended: Option<i64>,
 }
 
 impl Runtime {
+    /// Whether the turn the status still shows has ended: what it came to goes out before the status changes, so who
+    /// reads it may look meanwhile.
+    pub fn turn_ended(&self) -> bool {
+        self.ended.is_some() && self.ended == self.started_at
+    }
+
     /// Whether a turn runs: working, or waiting on the user within it. A chat whose turn ended with its card open
     /// needs the user too, with no turn running (`started_at` cleared).
     pub fn turn_runs(&self) -> bool {
@@ -134,6 +142,26 @@ impl AgentStep {
     }
 }
 
+/// A bot's actor that doesn't run, so a command couldn't reach it ([`Hub::send_cmd`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorGone {
+    /// None was started for it (or it was stopped and taken out).
+    Unknown,
+    /// Its actor ended by itself while still listed.
+    Stopped,
+}
+
+impl std::fmt::Display for ActorGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unknown => "unknown bot",
+            Self::Stopped => "bot stopped",
+        })
+    }
+}
+
+impl std::error::Error for ActorGone {}
+
 pub struct Hub {
     pub analytics: crate::analytics::Analytics,
     pub routines: crate::routines::Routines,
@@ -142,6 +170,8 @@ pub struct Hub {
     pub ceilings: crate::chat::team::Ceilings,
     /// Side questions' approval cards (`chat::side::cards`).
     pub side_cards: crate::chat::side::cards::Cards,
+    /// Wakes the calls waiting on Codync's own actions (`crate::actions`).
+    pub actions: crate::actions::Actions,
     /// The team lock: changes to the team through `manage`, one at a time.
     pub team_writes: crate::chat::manage::Writes,
     /// What outside apps' MCP calls keep while the host runs (`chat::team::control`).
@@ -150,6 +180,10 @@ pub struct Hub {
     pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
+    /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
+    pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
+    /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
+    pub(crate) handing_home: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
     pub network: crate::network::Network,
     /// Requests this computer's bots sent to bots on the other computers, until they're answered.
@@ -211,11 +245,11 @@ pub struct Hub {
 
 /// What tells clients of a saved entry. A thread bot's transcript goes out under a type of its own: an app from before
 /// threads skips it, and the others keep it out of the chats they list.
-fn entry_event(e: &Entry) -> Value {
+pub(crate) fn entry_event(store: &Store, e: &Entry) -> Value {
     if crate::store::is_side_id(&e.bot_id) {
         json!({"type": "threadEntry", "rev": e.rev, "thread": e.bot_id, "entry": e})
     } else {
-        json!({"type": "entry", "rev": e.rev, "entry": e})
+        json!({"type": "entry", "rev": e.rev, "entry": crate::chat::team::conclusion::timeline::wire(store,e)})
     }
 }
 
@@ -245,11 +279,14 @@ impl Hub {
             team: crate::chat::team::Requests::default(),
             ceilings: crate::chat::team::Ceilings::default(),
             side_cards: crate::chat::side::cards::Cards::default(),
+            actions: crate::actions::Actions::default(),
             team_writes: crate::chat::manage::Writes::default(),
             control: crate::chat::team::control::Control::default(),
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
+            unsettled: crate::chat::team::conclusion::Unsettled::default(),
+            handing_home: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
             assistant: crate::chat::team::assistant::Replies::default(),
@@ -285,14 +322,13 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
-        // Approval and choice cards from a previous run can't be honored anymore; queued messages go on below.
-        let expired = self.store.expire_pending()?;
+        // Cards from a previous run nobody can answer any more close (`Store::expire_pending_but`); queued messages go on
+        // below. A kept agent's cards stay open for its requests to come back to.
+        let expired = self.store.expire_pending_but(&self.adoptions.cards())?;
+        let resume = crate::actions::restore(self);
         let left_queued = crate::chat::messages::left_queued(self);
         for _ in 0..expired.decisions {
             crate::chat::decision::Expiry::Restart.capture(self);
-        }
-        for _ in 0..expired.plan_starts {
-            crate::chat::work::plan::start::expired_by_restart(self);
         }
         crate::chat::memory::import_old_memory(self);
         // Before the routines and the bots' actors read what it changes.
@@ -308,6 +344,15 @@ impl Hub {
                 self.spawn_bot(row.config);
             }
         }
+        for id in self.adoptions.sides() {
+            if let Some(row) = self.store.bot(&id)?
+                && !row.deleted
+                && row.config.is_group_chat()
+                && !self.has_actor(&id)
+            {
+                self.spawn_bot(row.config);
+            }
+        }
         crate::chat::work::ask_chat::expire(self);
         crate::chat::work::restore(self);
         crate::chat::messages::hand_on_queued(self, left_queued);
@@ -315,9 +360,12 @@ impl Hub {
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
         crate::chat::team::restart::restore(self);
+        crate::chat::team::conclusion::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);
         crate::workflows::start(self);
+        // Once the bots' actors and the workflows are up: an approved action that runs now needs them.
+        resume.run(self);
         crate::analytics::start(self);
         crate::agent::term::setups::start(self);
         Ok(())
@@ -369,6 +417,7 @@ impl Hub {
     pub fn end_turn(&self, bot_id: &str) {
         self.team.end_turn(bot_id);
         self.screen.release(bot_id);
+        crate::remote_work::screen::turn_ended(self, bot_id);
     }
 
     /// Whether `bot_id`'s actor runs.
@@ -389,10 +438,25 @@ impl Hub {
         self.update_keep_awake();
     }
 
+    /// Hands `cmd` to `bot_id`'s actor; fails with [`ActorGone`] when it doesn't run (never started, or ended).
     pub fn send_cmd(&self, bot_id: &str, cmd: Cmd) -> Result<()> {
         let bots = self.bots.locked();
-        let h = bots.get(bot_id).ok_or_else(|| anyhow!("unknown bot"))?;
-        h.tx.send(cmd).map_err(|_| anyhow!("bot stopped"))
+        let h = bots.get(bot_id).ok_or(ActorGone::Unknown)?;
+        Ok(h.tx.send(cmd).map_err(|_| ActorGone::Stopped)?)
+    }
+
+    /// Stops `bot_id`: its turn, what it has queued, and the messages its chat already shows that haven't reached its
+    /// actor yet.
+    pub fn stop_bot(&self, bot_id: &str) -> Result<()> {
+        self.send_cmd(bot_id, Cmd::Stop { seen: self.store.last_seq(bot_id) })
+    }
+
+    /// An actor for `bot_id` that ended by itself while still listed, as a crashed one is until it is taken out.
+    #[cfg(test)]
+    pub(crate) fn list_ended_actor(&self, bot_id: &str) {
+        let (tx, _) = tokio::sync::mpsc::unbounded_channel();
+        let task = tokio::spawn(async {});
+        self.bots.locked().insert(bot_id.to_owned(), BotHandle { tx, task });
     }
 
     /// [`Self::send_cmd`], giving `cmd` back when `bot_id`'s actor doesn't run.
@@ -448,6 +512,11 @@ impl Hub {
 
     pub(crate) fn bot_value(&self, id: &str) -> Option<Value> {
         self.store.bot(id).ok().flatten().map(|r| self.bot_json(&r))
+    }
+
+    /// Tells open clients something with no rev (they read it again when they want it): kept in no catch-up.
+    pub fn send_event(&self, event: Value) {
+        let _ = self.events.send(event);
     }
 
     /// Saves a change that stamps its own rev and broadcasts the event `save` returns, in rev order.
@@ -533,6 +602,14 @@ impl Hub {
         self.runtime.locked().get(id).cloned().unwrap_or_default()
     }
 
+    /// `id`'s running turn ended, though its status shows it until its end is written down. Marked before anything it
+    /// came to goes out ([`Runtime::turn_ended`]).
+    pub fn mark_turn_ended(&self, id: &str) {
+        if let Some(runtime) = self.runtime.locked().get_mut(id) {
+            runtime.ended = runtime.started_at;
+        }
+    }
+
     /// The runtimes of the bots whose id `keep` picks, with their ids.
     pub fn runtimes(&self, keep: impl Fn(&str) -> bool) -> Vec<(String, Runtime)> {
         let map = self.runtime.locked();
@@ -588,7 +665,7 @@ impl Hub {
         let _g = self.emit_lock.locked();
         match self.store.insert_entry(lane, kind, turn, data) {
             Ok(e) => {
-                let _ = self.events.send(entry_event(&e));
+                let _ = self.events.send(entry_event(&self.store, &e));
                 Some(e)
             }
             Err(error) => {
@@ -620,7 +697,7 @@ impl Hub {
             let _guard = self.emit_lock.locked();
             let (entry, added) = self.store.insert_entry_once(id, lane, kind, turn, data)?;
             if added {
-                let _ = self.events.send(entry_event(&entry));
+                let _ = self.events.send(entry_event(&self.store, &entry));
             }
             (entry, added)
         };
@@ -633,6 +710,26 @@ impl Hub {
     /// Updates and broadcasts an entry; failures are logged here, like [`Self::add_entry`].
     pub fn set_entry(&self, id: &str, data: &Value) -> Option<Entry> {
         self.set_entry_turn(id, None, data)
+    }
+
+    /// Moves one of Codync's own actions (`Store::move_action`), its card with it, broadcasts the card and wakes the
+    /// calls waiting on it. Whether it moved: not when its state was no longer `from`.
+    pub fn move_action(&self, change: &crate::store::Move<'_>) -> Result<bool> {
+        let (moved, card) = {
+            let _g = self.emit_lock.locked();
+            let (moved, card) = self.store.move_action(change)?;
+            if let Some(card) = &card {
+                let _ = self.events.send(entry_event(&self.store, card));
+            }
+            (moved, card)
+        };
+        if let Some(card) = card {
+            self.cards_changed(&card.bot_id);
+        }
+        if moved {
+            self.actions.changed();
+        }
+        Ok(moved)
     }
 
     /// [`Self::set_entry`] that also moves the entry into `turn` when given.
@@ -651,14 +748,19 @@ impl Hub {
         Some(e)
     }
 
-    /// Updates entries and kv rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries; a failure
-    /// (nothing written) is logged here, like [`Self::set_entry`].
-    pub fn set_entries_with_kv(&self, entries: &[(String, Value)], delete: &[String], set: &[(String, String)]) {
+    /// Updates entries, kv rows and durable rows in one write ([`Store::update_entries_kv`]) and broadcasts the entries;
+    /// a failure (nothing written) is logged here, like [`Self::set_entry`].
+    pub(crate) fn set_entries_with_kv(
+        &self,
+        entries: &[(String, Value)],
+        delete: &[String],
+        put: &[crate::store::Put],
+    ) {
         let _g = self.emit_lock.locked();
-        match self.store.update_entries_kv(entries, delete, set) {
+        match self.store.update_entries_kv(entries, delete, &[], put) {
             Ok(updated) => {
                 for e in &updated {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
             }
             Err(error) => tracing::error!(error = format!("{error:#}"), "couldn't update transcript entries"),
@@ -677,7 +779,7 @@ impl Hub {
         match self.store.update_entry_turn(id, turn, data) {
             Ok(e) => {
                 if let Some(e) = &e {
-                    let _ = self.events.send(entry_event(e));
+                    let _ = self.events.send(entry_event(&self.store, e));
                 }
                 e
             }
@@ -695,7 +797,7 @@ impl Hub {
             let _g = self.emit_lock.locked();
             let rewound = self.store.rewind_entries(bot, from_seq, from_turn)?;
             for e in &rewound {
-                let _ = self.events.send(entry_event(e));
+                let _ = self.events.send(entry_event(&self.store, e));
             }
             rewound
         };
@@ -716,7 +818,7 @@ impl Hub {
                 return Ok(e);
             }
             let e = self.store.update_entry(id, &e.data)?.ok_or_else(|| anyhow!("unknown message"))?;
-            let _ = self.events.send(entry_event(&e));
+            let _ = self.events.send(entry_event(&self.store, &e));
             (e, waited)
         };
         if waited != e.waits_on_user() {

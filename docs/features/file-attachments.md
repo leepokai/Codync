@@ -53,7 +53,7 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
   On every client a Copy image or Copy name started while an earlier Copy image is still fetching or converting takes its place:
   the earlier one leaves the clipboard alone and shows and reports nothing (`CopyRequests`). On desktop a Copy name
   also waits for a picture the clipboard is still writing, so the picture can't land after the name.
-  Right-click on a picture, in the chat or the viewer, opens its message's own menu (reactions, Reply, what it did) with Copy turned into Copy image and Copy name. iPhone and
+  Right-click on a picture, in the chat or the viewer, opens its message's own menu (reactions and Reply) with Copy turned into Copy image and Copy name. iPhone and
   Android open a picture in a sheet that zooms the same way (pinch, drag once zoomed in, double-tap
   to 2.5x and back; at fit size a swipe down still closes it), with Copy image (the picture
   itself; iPhone puts the file's own bytes on the pasteboard, plus a PNG copy when it is not PNG,

@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { Fragment, useEffect, useState } from 'react'
 import type { Screen } from '@shared/analytics'
 import { APPEARANCES, type Appearance } from '@shared/appearance'
@@ -64,12 +65,12 @@ export function SettingsView({ page, setPage }: { page: SettingsPage; setPage: (
             <Fragment key={group}>
               <div className="settings-group">{tr(group)}</div>
               {listed.filter((p) => p.group === group).map((item) => (
-                <button key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
+                <Action key={item.id} className={`settings-item ${item.id === page ? 'selected' : ''}`} aria-current={item.id === page ? 'page' : undefined} onClick={() => setPage(item.id)}>
                   <IconSlot width={18} tone="secondary">
                     <Icon name={item.icon} size={13} />
                   </IconSlot>
                   <Text truncate grow>{tr(item.title)}</Text>
-                </button>
+                </Action>
               ))}
             </Fragment>
           ))}
@@ -141,6 +142,15 @@ function GeneralSettings() {
   useEffect(() => void window.codync.app.launchAtLogin().then(setLaunchAtLogin), [])
   const [level, setLevel] = useState<DeviceLevel>('off')
   useEffect(() => void window.codync.notifications.level().then(setLevel), [])
+  const [notificationsBlocked, setNotificationsBlocked] = useState(false)
+  useEffect(() => {
+    // Read again on coming back from Windows Settings, as the phones do with their permission.
+    const read = () => void window.codync.notifications.blocked().then(setNotificationsBlocked)
+    read()
+    window.addEventListener('focus', read)
+    return () => window.removeEventListener('focus', read)
+  }, [])
+  const showBlocked = notificationsBlocked && level !== 'off'
   const [island, setIsland] = useState(false)
   useEffect(() => void window.codync.island.enabled().then(setIsland), [])
   const [voiceShortcut, setVoiceShortcut] = useState<VoiceShortcut>('off')
@@ -234,7 +244,11 @@ function GeneralSettings() {
       <CardSection title="System">
         {window.codync.platform === 'darwin' ? <Switch on={showInDock} onChange={(on) => void window.codync.app.setShowInDock(on).then(setShowInDock)}>Show in Dock</Switch> : null}
         {window.codync.notifications.supported ? (
-          <ValueRow label="Notifications" detail="A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.">
+          <ValueRow
+            label="Notifications"
+            detail={showBlocked ? 'Windows notifications are off for Codync, so none pop up. Turn them on in Windows Settings.' : 'A phone with Codync gets the same alerts, so this starts off. Nothing pops up while the chat is open.'}
+          >
+            {showBlocked ? <IconButton title="Open Windows Settings" icon="gearshape" onClick={() => void window.codync.notifications.openSettings()} /> : null}
             <ChoicePicker
               selection={level}
               options={DEVICE_LEVELS}
@@ -279,10 +293,10 @@ function GeneralSettings() {
           ['Report an issue', 'https://github.com/leepokai/codync/issues', 'issues'],
           ['Get Codync for mobile', 'https://apps.apple.com/app/id6760984418', 'app_store'],
         ] as const).map(([label, url, kind]) => (
-          <button key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
+          <Action key={kind} className="link-row press" onClick={() => openLink(url, kind)}>
             <Text grow>{tr(label)}</Text>
             <Icon name="arrow.up.right.square" size={12} color="var(--tertiary)" />
-          </button>
+          </Action>
         ))}
       </CardSection>
     </CardForm>

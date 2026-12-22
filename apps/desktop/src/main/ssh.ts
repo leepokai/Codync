@@ -13,7 +13,7 @@ import { KEYGEN, KEYSCAN, SSH, killOrphanTunnels, lastLine, missingTools, resolv
 import { validate } from './ssh-profile'
 import { RemoteShells } from './ssh-shells'
 import { attemptStatus } from './ssh-attempt'
-import type { AnalyticsEvent, SSHProblem } from '../shared/analytics'
+import type { AnalyticsEvent, SSHKexGap, SSHProblem } from '../shared/analytics'
 
 // SSH computers: profiles, host key checks and one
 // OpenSSH tunnel per connected profile. Arguments are always an argv array, never a shell string.
@@ -70,9 +70,11 @@ class SSHComputers {
   private needsLinger = new Set<string>()
   /** The last `ssh_connect_problem` sent per profile, so a computer that stays away is counted once. */
   private problems = new Map<string, SSHProblem>()
+  /** Each `ssh_kex_gap` reason sent: once per run. */
+  private kexGaps = new Set<SSHKexGap>()
   private shells = new RemoteShells((p, kex) => run(SSH, probeArguments(p, home, kex, dataDir)))
 
-  /** `track`: `ssh_step_after_disconnect` when a cancelled attempt reached a status it no longer owns, and `ssh_connect_problem`. */
+  /** `track`: `ssh_step_after_disconnect` when a cancelled attempt reached a status it no longer owns, `ssh_connect_problem` and `ssh_kex_gap`. */
   constructor(private file: string, private emit: (s: SSHState) => void, private track: (event: AnalyticsEvent) => void) {
     try {
       this.profiles = JSON.parse(readFileSync(file, 'utf8')) as SSHProfile[]
@@ -186,7 +188,7 @@ class SSHComputers {
     this.needsLinger.delete(id)
     // Leaves `notInstalled` before the first await, so a second install can't pass the guard above.
     this.setStatus(id, { kind: 'installing', step: installSteps[0].title })
-    const kex = await signInKex(await resolveConfig(profile))
+    const kex = await signInKex(await resolveConfig(profile), this.kexGap)
     if (token.cancelled) return
     for (const step of installSteps) {
       this.setStatus(id, { kind: 'installing', step: step.title })
@@ -239,6 +241,12 @@ class SSHComputers {
     this.track({ event: 'ssh_connect_problem', problem })
   }
 
+  private kexGap = (reason: SSHKexGap) => {
+    if (this.kexGaps.has(reason)) return
+    this.kexGaps.add(reason)
+    this.track({ event: 'ssh_kex_gap', reason })
+  }
+
   private async attach(profile: SSHProfile, token: Token): Promise<Outcome> {
     const id = profile.id
     const stop = (status: SSHStatus): Outcome => ({ kind: 'stop', status })
@@ -253,7 +261,7 @@ class SSHComputers {
     const resolved = config.status === 0 ? parseConfig(config.stdout) : null
     if (!resolved) return stop({ kind: 'failed', message: sshMessage("SSH couldn't read the settings for {name}.", { name: profile.host }, lastLine(config.stderr)) })
     const name = knownHostsName(resolved)
-    const kex = await signInKex(resolved)
+    const kex = await signInKex(resolved, this.kexGap)
 
     // Host key (never by reading ssh's error text).
     const recorded = await this.recordedKeys(name)

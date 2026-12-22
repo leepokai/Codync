@@ -15,7 +15,7 @@ export function copiedPicture(entry: Entry): ImageSource | null {
   return null
 }
 
-/** A message's menu inside the open viewer: what its items do leaves the viewer first (Reply, what it did); reactions stay. */
+/** A message's menu inside the open viewer: what its items do leaves the viewer first (Reply); reactions stay. */
 export function leavingViewer(menu: MessageMenu, close: () => void): MessageMenu {
   const leave = (item: MenuItem): MenuItem => {
     if (item.submenu) return { ...item, submenu: item.submenu.map(leave) }

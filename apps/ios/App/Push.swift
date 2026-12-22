@@ -121,7 +121,7 @@ final class PushRegistrar {
         let id = store.computer.id
         stores[id] = WeakStore(store: store)
         LiveActivities.shared.resume(with: store)
-        let level = store.computer.notificationLevel ?? .all
+        let level = store.computer.notificationLevel ?? .important
         guard level != .off else {
             registrations[id]?.cancel()
             registrations[id] = Task { [weak store] in

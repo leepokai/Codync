@@ -9,8 +9,8 @@ const askAgent = `import json,subprocess,sys
 servers=[]
 def send(m): sys.stdout.write(json.dumps(m)+"\\n"); sys.stdout.flush()
 def say(t): send({"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"s1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":t}}}})
-def team(calls):
-    s=next(s for s in servers if s["name"]=="team")
+def tools(server,calls):
+    s=next(s for s in servers if s["name"]==server)
     with subprocess.Popen([s["command"],*s["args"]],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding="utf-8") as p:
         def rpc(i,m,a):
             p.stdin.write(json.dumps({"jsonrpc":"2.0","id":i,"method":m,"params":a})+"\\n"); p.stdin.flush()
@@ -29,7 +29,8 @@ for line in sys.stdin:
         if '<codync_note kind="bot_replies">' in text: say("Relayed: "+text)
         elif last.startswith("ASK "):
             _,to,msg=last.split(" ",2)
-            listed,sent=team([("list_bots",{"kind":"codex","query":to}),("message_bot",{"botId":to,"message":msg})])
+            listed,=tools("team",[("list_bots",{"kind":"codex","query":to})])
+            sent,=tools("chat",[("send_message",{"to":"bot:"+to,"text":msg})])
             say("Listed: "+listed+"\\nSent: "+sent)
         else: say("ok")
         send({"jsonrpc":"2.0","id":m["id"],"result":{"stopReason":"end_turn"}})

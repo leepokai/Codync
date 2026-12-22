@@ -4,6 +4,7 @@ use super::dispatch::{self, Standing, Wait};
 use super::worktree::{Left, Place, PlaceChoice, Worktree};
 use super::{Failure, Report, phase};
 use crate::LockExt;
+use crate::chat::team::RequestStatus;
 use crate::hub::{BotStatus, Hub};
 use crate::store::{BotConfig, Store, now_ms};
 use anyhow::{Result, anyhow, ensure};
@@ -212,6 +213,10 @@ pub struct Setup {
     /// `place`); none: the bot's worktree mode decides (`worktree::wanted`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<PlaceChoice>,
+    /// A folder on another computer it works in with the remote tools (`crate::remote_work::folder`); its thread
+    /// still runs here, in `cwd` or the bot's folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<crate::remote_work::folder::RemoteFolder>,
 }
 
 /// A model with its own settings (`BotConfig::model`, `model_options`): they go together, as in a bot's setup.
@@ -360,6 +365,15 @@ pub(super) fn keeps_own(task: &Task, own: &HashSet<String>) -> bool {
     task.thread.as_ref().map_or(task.setup.has_own(), |thread| own.contains(thread))
 }
 
+/// Who expects this round's result. A direct follow-up changes neither the task's owner nor its seat.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum ReplyTo {
+    #[default]
+    Source,
+    Thread,
+}
+
 /// One piece of work in a bot's box.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -428,6 +442,8 @@ pub(super) struct Task {
     /// the chat; the asking bot has its reply): a host restart before that sends it again.
     #[serde(default)]
     pub report: Option<Report>,
+    #[serde(default)]
+    pub reply_to: ReplyTo,
     /// What kept it from finishing, with its report.
     #[serde(default)]
     pub failure: Option<Failure>,
@@ -487,14 +503,9 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
-    /// Messages its thread sent to other threads (`peer`), which the user's limit counts.
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub messaged: u32,
-}
-
-#[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's skip_serializing_if takes a reference")]
-fn is_zero(n: &u32) -> bool {
-    *n == 0
+    /// Its capsule in the bot's chat (`dispatch::begin`), which follows its status ([`change`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub capsule: Option<String>,
 }
 
 /// Where a task's thread works, as `work_added` says it (`folder`), never the path: the bot's own folder, one of
@@ -581,6 +592,7 @@ impl Task {
             ended_at: None,
             result: None,
             report: None,
+            reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
             began: false,
@@ -598,7 +610,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
-            messaged: 0,
+            capsule: None,
         }
     }
 
@@ -693,9 +705,33 @@ fn decode(json: &str) -> Vec<Task> {
 // ponytail: one lock for every bot's box; a lock per bot if boxes ever change often enough to wait on each other.
 pub(super) fn change<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let _g = hub.work.boxes.locked();
+    change_held(hub, bot, change)
+}
+
+/// [`change`] for a caller that holds the box's lock.
+pub(super) fn change_held<T>(hub: &Hub, bot: &str, change: impl FnOnce(&mut Vec<Task>) -> Result<T>) -> Result<T> {
     let mut tasks = load(&hub.store, bot);
+    let before: HashMap<String, Status> = tasks.iter().map(|t| (t.id.clone(), t.status)).collect();
     let out = change(&mut tasks)?;
+    let mut moved = Vec::new();
+    for task in tasks.iter_mut().filter(|t| before.get(&t.id).is_some_and(|was| *was != t.status)) {
+        let Some(capsule) = task.capsule.clone() else { continue };
+        // Set aside, it starts again in another thread, in another conversation, with a capsule of its own.
+        if task.status == Status::Waiting {
+            task.capsule = None;
+        }
+        moved.push((capsule, task.status));
+    }
     hub.store.kv_set(&key(bot), &serde_json::to_string(&tasks)?)?;
+    for (capsule, status) in moved {
+        let status = match status {
+            Status::Working | Status::NeedsYou => RequestStatus::Sent,
+            Status::Done => RequestStatus::Completed,
+            Status::Failed => RequestStatus::Failed,
+            Status::Waiting | Status::Stopped => RequestStatus::Cancelled,
+        };
+        crate::chat::team::conversation::mark(hub, &capsule, status, |_| false);
+    }
     Ok(out)
 }
 
@@ -780,6 +816,13 @@ pub(super) fn of_thread<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task>
     tasks.iter().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
 }
 
+/// A conversation keeps its participants after work ends. Never use this for routing work.
+pub(super) fn display_task<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task> {
+    of_thread(tasks, thread).or_else(|| {
+        tasks.iter().filter(|t| t.thread.as_deref() == Some(thread)).max_by_key(|t| (t.ended_at, t.created_at))
+    })
+}
+
 /// The task `thread` works on, to change.
 pub(super) fn of_thread_mut<'a>(tasks: &'a mut [Task], thread: &str) -> Option<&'a mut Task> {
     tasks.iter_mut().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
@@ -805,14 +848,7 @@ pub(super) fn shown(hub: &Hub, cfg: &BotConfig) -> Vec<Shown> {
     let tasks = load(&hub.store, &cfg.id);
     let mut waits: HashMap<String, Wait> = HashMap::new();
     if tasks.iter().any(|i| i.status == Status::Waiting) {
-        let capacity = dispatch::capacity(hub, cfg, &tasks, None);
-        let standings = dispatch::standings(
-            &tasks,
-            &capacity,
-            |thread| dispatch::thread_state(hub, thread, None),
-            |task| dispatch::held(hub, task),
-        );
-        waits.extend(standings.into_iter().map(|(id, standing)| {
+        waits.extend(dispatch::standings_now(hub, cfg, &tasks).into_iter().map(|(id, standing)| {
             let wait = match standing {
                 Standing::Wait(wait) => wait,
                 // About to start, or to be taken.
@@ -911,12 +947,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
             let planned;
             let on = if let Some(thread) = thread {
-                runs(&hub.store, thread)
+                runs(hub, thread)
             } else {
                 // A task waiting for its thread already knows the agent and model that thread will start on.
                 planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
-                let mode = mode_in_effect(&hub.store, &planned);
+                let mode = crate::agent::bot::configured_mode(&hub.store, &planned);
                 Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan, fallback: None, mode }
             };
             keys.push((task_id.clone(), on.plan.clone()));
@@ -974,7 +1010,7 @@ pub(super) struct Runs<'a> {
     pub plan: super::plan_ring::Key,
     /// While it runs on a fallback step: that step and the head it fell back from (`fallback` on its row).
     pub fallback: Option<Value>,
-    /// The permission mode it works in on the agent it runs on ([`mode_in_effect`]); none: that agent's default.
+    /// The permission mode it works in on the agent it runs on ([`crate::agent::bot::running_mode`]); none: that agent's default.
     pub mode: Option<String>,
 }
 
@@ -1002,22 +1038,14 @@ impl Runs<'_> {
 }
 
 /// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
-pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
+pub(super) fn runs<'a>(hub: &Hub, thread: &'a BotConfig) -> Runs<'a> {
+    let store = &hub.store;
     let step = crate::agent::bot::kept_step(store, thread);
     let on =
         if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
     let fallback = (step > 0).then(|| on_fallback(store, thread, &on, step));
-    let mode = mode_in_effect(store, &on);
+    let mode = crate::agent::bot::running_mode(hub, &on);
     Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback, mode }
-}
-
-/// The mode `on` (a thread as the agent it runs on runs it) works in: its own (`BotConfig::mode`), or on an agent that
-/// lacks it, the agent's stand-in as its last read model list names it (`codync_agent::modes::in_effect`).
-fn mode_in_effect(store: &Store, on: &BotConfig) -> Option<String> {
-    // The agent's default needs no list.
-    let wanted = on.mode.as_deref()?;
-    let list = crate::agent::auth::kept_models(store, &on.backend, on.login_profile.as_deref()).unwrap_or_default();
-    codync_agent::modes::in_effect(&list["modes"], &on.backend, Some(wanted))
 }
 
 /// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
@@ -1060,6 +1088,10 @@ pub(super) fn row(
         "seat": seat,
         "origin": task.source.origin(),
     });
+    // A folder on another computer it works in with the remote tools (`remote_work::folder`).
+    if let Some(remote) = &task.setup.remote {
+        row["remote"] = json!(remote);
+    }
     if let Some(folder) = folder {
         row["folder"] = folder.clone().into();
         // The folder Codync made for a thread without a bot: clients name it "Own folder" and list such threads together.
@@ -1187,6 +1219,25 @@ pub fn outside(hub: &Hub, cfg: &BotConfig, chat: &crate::hub::Runtime) -> (BotSt
 /// Whether thread `thread` (of bot `bot`) works on a task now.
 pub fn thread_works(store: &Store, bot: &str, thread: &str) -> bool {
     of_thread(&load(store, bot), thread).is_some()
+}
+
+/// Whether any of bot `bot`'s threads works on a task now.
+pub fn threads_working(store: &Store, bot: &str) -> bool {
+    working(&load(store, bot)) > 0
+}
+
+/// How the last task thread `thread` (of bot `bot`) worked on ended, for analytics: `done`, `stopped`, or `failed`
+/// with what kept it from finishing (`failed_restart`). None while it still works on one, or never did.
+pub fn thread_ended_by(store: &Store, bot: &str, thread: &str) -> Option<String> {
+    let tasks = load(store, bot);
+    let last = tasks.iter().filter(|t| t.thread.as_deref() == Some(thread)).max_by_key(|t| t.ended_at.unwrap_or(0))?;
+    match (last.status, last.failure) {
+        (Status::Done, _) => Some("done".into()),
+        (Status::Stopped, _) => Some("stopped".into()),
+        (Status::Failed, Some(failure)) => Some(format!("failed_{}", serde_json::to_value(failure).ok()?.as_str()?)),
+        (Status::Failed, None) => Some("failed".into()),
+        (Status::Waiting | Status::Working | Status::NeedsYou, _) => None,
+    }
 }
 
 /// The thread bots that work on a task now, on the whole computer.
@@ -1658,7 +1709,26 @@ mod tests {
         let list = json!({"models": [], "modes": [{"id": "read-only", "name": "Read-only"},
             {"id": "auto", "name": "Auto review"}, {"id": "agent-full-access", "name": "Full access"}]});
         hub.store.kv_set("models.codex/", &json!({"at": 1, "list": list}).to_string()).expect("saved");
-        assert_eq!(mode(), "agent-full-access");
+        assert_eq!(mode(), "bypassPermissions", "the cached catalog alone cannot confirm Full access");
+        // A resumed session can disagree with a previously cached catalog.
+        let on = crate::agent::fallback::effective(&thread, 1);
+        let session = json!({"modes": {"currentModeId": "workspace", "availableModes": [
+            {"id": "workspace", "name": "Default"}, {"id": "agent-full-access", "name": "Full access"}
+        ]}});
+        hub.ceilings.note_modes(&on, codync_agent::modes::Modes::from_session(&session, "codex"));
+        assert_eq!(mode(), "workspace", "the session wins over a cached stand-in");
+        assert_eq!(hub.store.bot(&thread.id).unwrap().unwrap().config.mode, thread.mode);
+        let mut changed = on.clone();
+        changed.login_profile = Some("another".into());
+        assert_eq!(hub.ceilings.current_mode(&changed), None);
+        changed = on.clone();
+        changed.mode = Some("read-only".into());
+        assert_eq!(hub.ceilings.current_mode(&changed), None);
+        // A host override still answers requests even when the session has its own mode.
+        changed.mode = Some(codync_agent::modes::APPROVE.into());
+        hub.ceilings.note_modes(&changed, codync_agent::modes::Modes::from_session(&session, "codex"));
+        assert_eq!(crate::agent::bot::running_mode(&hub, &changed), changed.mode);
+        hub.ceilings.forget(&thread.id);
         thread.mode = None;
         hub.store.save_bot(&thread).expect("saved");
         assert_eq!(mode(), Value::Null, "the agent's default");

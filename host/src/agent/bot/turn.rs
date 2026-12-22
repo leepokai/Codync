@@ -325,6 +325,7 @@ impl Actor {
             // A new session must never silently repeat an interrupted turn, and has nothing to compact.
             self.rebase_dropped();
             self.raw_prompt = false;
+            self.complete_group(Err(anyhow!(crate::store::INTERRUPTED)), false);
             self.turn_over(Outcome::Failed(Failure::Restart, work::CUT_OFF.into()));
             self.turn = None;
             self.end_host_turn(false);
@@ -418,6 +419,7 @@ impl Actor {
         let answer = acp.session(&sid).prompt(prompt).await?;
         self.prompt_id = Some(answer.id());
         self.prompt_sent = Some(sent);
+        self.page_turn_began();
         self.keep_row().await;
         if std::mem::take(&mut self.relay.handing_off) {
             self.handed_off(true);
@@ -687,9 +689,9 @@ impl Actor {
             }
         }
         if stopped || failed || stop_reason != "end_turn" {
-            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")));
+            self.complete_group(Err(anyhow!("turn did not complete ({stop_reason})")), false);
         } else {
-            self.complete_group(Ok(final_text.clone()));
+            self.complete_group(Ok(final_text.clone()), left.is_some());
         }
         let goes_on = self.end_task(|| {
             if stopped {
@@ -931,24 +933,29 @@ impl Actor {
         analytics::turn_finished(&self.hub, &self.cfg, end);
     }
 
-    /// A room turn that expected to go on in its session got a new one (a reload that failed, a new agent): its prompt
-    /// is built again to read the room's recent lines, not only those since the member last spoke.
+    /// A turn in a room or on a page that expected to go on in its session got a new one (a reload that failed, a new
+    /// agent): its prompt is built again, to say what the session that is gone had read. One a restart cut off isn't
+    /// said to another session.
     fn room_prompt_for_new_session(&mut self) -> Option<String> {
         if !self.session_fresh {
             return None;
         }
-        let owner = self.cfg.owner().to_owned();
+        let side = self.side().to_owned();
         let turn = self.active_group.as_mut().filter(|g| !g.fresh)?;
-        turn.fresh = true;
-        // The turn still answers the message it began on: its call and memory were taken from it.
-        let answers = turn.answers.clone();
-        match crate::chat::group::refresh(&self.hub, turn, &owner) {
-            Ok(()) => {
-                turn.answers = answers;
-                Some(turn.prompt.clone())
+        let rebuilt = match &turn.page {
+            Some(page) if page.is_cut_off() => return None,
+            Some(_) => rounds::lost_session(&self.hub, turn, &side),
+            None => {
+                turn.fresh = true;
+                // The turn still answers the message it began on: its call and memory were taken from it.
+                let answers = turn.answers.clone();
+                crate::chat::group::refresh(&self.hub, turn, &side).map(|()| turn.answers = answers)
             }
+        };
+        match rebuilt {
+            Ok(()) => Some(turn.prompt.clone()),
             Err(error) => {
-                tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a room prompt");
+                tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "couldn't rebuild a group prompt");
                 None
             }
         }
@@ -984,7 +991,7 @@ impl Actor {
             match group.asked.kind {
                 crate::chat::group::TurnKind::Room | crate::chat::group::TurnKind::Mentioned => TurnSource::Group,
                 // As the same turns in the bot's own chat.
-                crate::chat::group::TurnKind::Report | crate::chat::group::TurnKind::Question => TurnSource::Host,
+                crate::chat::group::TurnKind::Report => TurnSource::Host,
                 crate::chat::group::TurnKind::Request | crate::chat::group::TurnKind::Reply => TurnSource::Bot,
                 crate::chat::group::TurnKind::FollowUp => TurnSource::FollowUp,
             }

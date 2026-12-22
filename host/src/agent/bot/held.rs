@@ -71,6 +71,6 @@ impl Actor {
         if self.open_question().is_some() {
             return Some(Held::Choice);
         }
-        crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id).then_some(Held::Question)
+        crate::chat::rounds::waits(&self.hub, &self.cfg.id).then_some(Held::Question)
     }
 }

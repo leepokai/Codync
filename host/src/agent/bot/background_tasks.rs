@@ -3,7 +3,8 @@
 //! what its agent reports running apart from its turn ([`Event::Task`], `Background::Reported`): a command
 //! or a workflow it started in the background, a monitor. Its task waits on that work between turns, the list shows
 //! in the thread, and the turn the agent begins by itself once such work ends is a turn of the thread's, whose last
-//! message is the task's report when nothing else still runs.
+//! message is the task's report when nothing else still runs. A side's fork on a page is a thread in this: its question
+//! waits on that work, and its agent's own turn is one of its round's (`chat::rounds`).
 
 use super::cmd::HostTurn;
 use super::{Actor, Done, inflight};
@@ -175,6 +176,15 @@ impl Actor {
         if self.turn.is_some() {
             self.agent_turn = Some(AgentTurn::Joined(id));
             return;
+        }
+        // On a page it is a turn of the round, for what it left running there.
+        if let Some((page, side)) = crate::chat::group::chats::place(&self.cfg.id)
+            && let Some(turn) = crate::chat::rounds::own_turn(&self.hub, page, side)
+        {
+            self.lane = turn.lane.clone();
+            self.hub.team.start_turn(&self.cfg.id, turn.asked.hops);
+            self.hub.work.answering(&self.cfg.id, turn.asked.hops);
+            self.active_group = Some(turn);
         }
         // It goes on with what the turns before it read and left running, so it is held as they were, and to the rules
         // as they are now.

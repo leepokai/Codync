@@ -3,8 +3,9 @@
 //! outside. Whatever is said there opens its round or joins the one that is open: the user's words ([`user_says`]),
 //! something one side asks the other ([`ask`]), a report on work handed out there ([`report`]), a follow-up set there
 //! ([`follow_up`]). Each gives one side a turn in its fork, its chat for that page (`group::chats`), one side at a time:
-//! the user's newest words first, everyone else in order. A round is over when nobody has a turn left to take, there or
-//! for something asked from it ([`settle`]); work under way holds none. What a side handed on goes to its home then, and
+//! the user's newest words first, everyone else in order. What a fork's own agent leaves running in the background is
+//! part of its turn: the agent says what came of it, or is asked ([`rested`]). A round is over when nobody has a turn
+//! left to take, there or for something asked from it ([`settle`]); work under way holds none. What a side handed on goes to its home then, and
 //! its fork ends; the next round starts from the user's rules and from fresh forks.
 //!
 //! The store keeps all of it (`store::rounds`), changed with what is due under one lock, so a host that stops anywhere
@@ -21,15 +22,15 @@ mod tests;
 
 #[cfg(test)]
 pub use ask::count_waiting;
-#[cfg(test)]
-pub use tests::put_waiting;
 pub(crate) use ask::{Answering, answer, answering, end_after, refused, took, wait_over};
 pub use ask::{Ask, End, asked_of, end, gone, heard, task_over, waited, waits, work_over};
 pub use opening::PAGE;
 pub(crate) use restart::{CLOSED, RECIPIENT_GONE};
 pub use restart::{restore, sweep, waited_for};
-pub use settle::{stop, submit};
-pub use turn::{Ready, ended, lost_session, ready, started, summarized, taken_over};
+pub use settle::{forget, stop, submit};
+#[cfg(test)]
+pub use tests::{put_asked, put_waiting};
+pub use turn::{Ready, ended, lost_session, own_turn, ready, rested, started, summarized, taken_over};
 
 use crate::LockExt;
 use crate::access::Level;
@@ -78,10 +79,21 @@ struct Page {
     due: VecDeque<Due>,
     /// The turns under way: one, and any that ran past the wait.
     speaking: Vec<Speaking>,
+    /// The sides whose agent still runs something in the background, past the turn that left it.
+    busy: HashMap<String, Busy>,
     /// [`run`] goes through what is due.
     running: bool,
     /// The last answer to the user's words, for the push once everyone they asked had their turn.
     reply: Option<(String, String)>,
+}
+
+/// What a side's agent left running, and says more of once it ends.
+#[derive(Debug, Default)]
+struct Busy {
+    /// The question the turn that left it was part of answering.
+    question: Option<String>,
+    /// How far into its chain that turn was.
+    hops: u8,
 }
 
 /// A turn a side of a page has coming.
@@ -108,6 +120,8 @@ enum Why {
     Reports(Vec<String>),
     /// The follow-up of this id, set there, came due.
     FollowUp(String),
+    /// What its agent left running there ended.
+    Background,
 }
 
 /// How a turn the last host left goes on.
@@ -134,6 +148,7 @@ impl Why {
             Self::Answers => Cause::Answers,
             Self::Reports(_) => Cause::Report,
             Self::FollowUp(_) => Cause::FollowUp,
+            Self::Background => Cause::Background,
         }
     }
 }
@@ -173,18 +188,30 @@ impl Turn {
     pub const fn is_cut_off(&self) -> bool {
         self.cut_off
     }
+
+    /// The number of the round it is in, once [`ready`].
+    pub const fn round(&self) -> i64 {
+        self.round
+    }
+
+    /// Whether its agent has its prompt ([`started`]).
+    pub const fn has_begun(&self) -> bool {
+        self.begun
+    }
 }
 
 impl Page {
-    /// Whether a turn is due or under way as part of answering `question`.
+    /// Whether a turn is due or under way as part of answering `question`, or what one left running still runs.
     fn answers(&self, question: &str) -> bool {
         let of = |q: Option<&String>| q.is_some_and(|q| q == question);
-        self.due.iter().any(|due| of(due.question.as_ref())) || self.speaking.iter().any(|s| of(s.question.as_ref()))
+        self.due.iter().any(|due| of(due.question.as_ref()))
+            || self.speaking.iter().any(|s| of(s.question.as_ref()))
+            || self.busy.values().any(|busy| of(busy.question.as_ref()))
     }
 
     /// Nobody has a turn there.
     fn quiet(&self) -> bool {
-        !self.running && self.due.is_empty() && self.speaking.is_empty()
+        !self.running && self.due.is_empty() && self.speaking.is_empty() && self.busy.is_empty()
     }
 
     /// Adds `due`, unless a turn that waits already covers it: the user's words a side hasn't read yet, answers to
@@ -248,8 +275,7 @@ impl Rounds {
     /// The question the running turn of `chat`, a side's chat for a page, is part of answering: what the turn starts
     /// (work, a follow-up, another question) is for it.
     pub fn question_of(&self, chat: &str) -> Option<String> {
-        let page = chats::group_id(chat)?;
-        let side = crate::store::group_chat_member(chat)?;
+        let (page, side) = chats::place(chat)?;
         self.locked().all.get(page)?.speaking.iter().find(|s| s.side == side)?.question.clone()
     }
 
@@ -291,11 +317,8 @@ fn go(hub: &Hub, pages: &mut Pages, page: &str) {
     if pages.held {
         return;
     }
-    let state = pages.page(page);
-    if state.running || state.due.is_empty() {
-        return;
-    }
-    let Some(hub) = hub.me() else { return };
+    let state = pages.all.get_mut(page).filter(|state| !state.running && !state.due.is_empty());
+    let Some((state, hub)) = state.zip(hub.me()) else { return };
     state.running = true;
     let page = page.to_owned();
     tokio::spawn(async move { run(&hub, &page).await });

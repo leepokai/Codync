@@ -6,8 +6,8 @@
 //! An agent whose keeper grants are gone (a cloud computer's keeper started again) starts again too, and so does one
 //! whose sign-in was replaced or whose connector was edited ([`Actor::restart_stale`]).
 
-use super::Actor;
 use super::background_work::{background_work, what_holds};
+use super::{Actor, Conn};
 use crate::analytics::{IdleStop, IdleTimer, RebaseCause, Retired};
 use codync_mem::cache_ttl::CacheTtl;
 use serde_json::json;
@@ -185,7 +185,7 @@ impl Actor {
     /// fail again, or report work that never ran.
     pub(super) fn held(&self) -> bool {
         crate::agent::fallback::resend::waits(&self.hub.store, &self.cfg.id)
-            || crate::chat::work::ask_chat::waits(&self.hub, &self.cfg.id)
+            || crate::chat::rounds::waits(&self.hub, &self.cfg.id)
             || self.hub.runtime(&self.id()).status == crate::hub::BotStatus::NeedsYou
     }
 
@@ -325,12 +325,52 @@ impl Actor {
         }
     }
 
+    /// The round this side's session was for is over (`Cmd::RoundOver`), once none of its turns runs: the session goes,
+    /// out of its agent's history where that can take it out, and the agent stops, for the next round starts from new
+    /// forks. One that something still runs under (a server it left) stops once that ends.
+    pub(super) async fn end_round(&mut self) {
+        if self.turn.is_some() {
+            return;
+        }
+        let Some(over) = self.round_over.take() else { return };
+        // The next round's first turn found the session here and started a new one.
+        if self.round.is_some_and(|round| round > over) {
+            return;
+        }
+        let session = self.session_id.clone();
+        self.start_afresh();
+        if let Some(sid) = session
+            && self.conn.as_ref().is_some_and(Conn::deletes_sessions)
+        {
+            self.end_session(&sid, "session/delete").await;
+        }
+        let Some(conn) = self.conn.as_mut() else { return };
+        if background_work(&conn.acp).await {
+            conn.spent = true;
+        } else {
+            self.retire(Retired::RoundOver).await;
+        }
+    }
+
+    /// This side's next turn starts a new session, which begins as a copy of its home's (`fork`).
+    pub(super) fn start_afresh(&mut self) {
+        self.forget_session();
+        self.network.forget();
+        self.forget_parked();
+        self.drop_handoff();
+    }
+
     async fn close_session(&mut self, sid: &str) {
-        let closed = self.session_request("session/close", json!({ "sessionId": sid })).await;
+        self.end_session(sid, "session/close").await;
+    }
+
+    /// Ends session `sid` by `method`, which its agent takes.
+    async fn end_session(&mut self, sid: &str, method: &str) {
+        let closed = self.session_request(method, json!({ "sessionId": sid })).await;
         let Some(conn) = self.conn.as_mut() else { return };
         match closed {
             Ok(_) => {
-                tracing::info!(bot = %self.cfg.id, session = sid, "closed a session");
+                tracing::info!(bot = %self.cfg.id, session = sid, method, "ended a session");
                 conn.loaded.remove(sid);
                 conn.fast_options.remove(sid);
                 conn.current_model.remove(sid);
@@ -340,7 +380,7 @@ impl Actor {
                 conn.renamed.remove(sid);
             }
             Err(error) => {
-                tracing::warn!(bot = %self.cfg.id, session = sid, error = format!("{error:#}"), "couldn't close a session");
+                tracing::warn!(bot = %self.cfg.id, session = sid, method, error = format!("{error:#}"), "couldn't end a session");
                 // Try again after another idle period rather than every check.
                 conn.loaded.insert(sid.to_owned(), Instant::now());
             }

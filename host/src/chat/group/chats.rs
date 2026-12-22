@@ -23,9 +23,14 @@ pub fn id(group: &str, member: &str) -> String {
     format!("{GROUP_CHAT_PREFIX}{group}.{member}")
 }
 
+/// The group (or page of two sides) a group chat's id names, and the member whose chat there it is.
+pub fn place(chat: &str) -> Option<(&str, &str)> {
+    chat.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.')
+}
+
 /// The group a group chat's id names.
 pub fn group_id(chat: &str) -> Option<&str> {
-    chat.strip_prefix(GROUP_CHAT_PREFIX)?.split_once('.').map(|(group, _)| group)
+    place(chat).map(|(group, _)| group)
 }
 
 /// The group `chat` (a member's group chat, `cfg`) answers in `lane`, the lane of its running room turn: its own

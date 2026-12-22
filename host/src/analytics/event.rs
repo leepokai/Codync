@@ -323,8 +323,10 @@ pub enum Event {
     ChainContinued,
     /// `send_message` sent a request (`hops`: handoffs into its chain, `agent`: the sending bot's agent).
     BotMessageSent,
-    /// A request a bot here was asked ended (`how`: `reply`, `failed`, `cancelled`).
-    BotRequestEnded,
+    /// What one side of a conversation asked another ended (`state`: `answered`, `passed`, `failed`; `reason`: why it
+    /// failed, `store::rounds::Reason`, of which `lost` must stay zero (Bug fixes dashboard); `underWay`: work was left
+    /// between it and its answer for a while) (`chat::rounds`).
+    QuestionEnded,
     /// The user stopped a request while its recipient took it up, so its turn didn't run (it ran anyway before 2.62.0).
     BotRequestStoppedStarting,
     /// A message (`send_message` to a bot, `tell_thread` between threads, `add_task`, a letter from another computer) was
@@ -339,17 +341,20 @@ pub enum Event {
     /// A conversation between two sides opened (`kind`: `bot_bot`; `other`: `local`, `computer`, `app`, `session`,
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
-    /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
-    /// `original`) (`team::conclusion`).
-    ConversationSettled,
+    /// A round of a conversation opened (`kind`; `by`: what its first turn is for, `store::rounds::Cause`; `level`)
+    /// (`chat::rounds`).
+    RoundOpened,
+    /// A round was over (`kind`, `level`; `turns`: its sides'; `how`: `settled`, `stopped`; `conclusions`: what its
+    /// sides handed home; `originals`: homes that hear a report or an answer as it came, since their side handed on
+    /// nothing).
+    RoundSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
     /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
-    /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
-    /// (Bug fixes dashboard).
+    /// A round's conclusion reached nobody (`kind`; `why`: `home_ended`): must stay rare (Bug fixes dashboard).
     ConclusionLost,
     /// A turn of a bot's own chat (not a side session, a group's chat or a thread) started held below Allow (`level`;
     /// `source`: what started it): that chat is never held, so this must stay zero (Bug fixes dashboard).
@@ -936,7 +941,7 @@ impl Event {
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
-            Self::BotRequestEnded => "bot_request_ended",
+            Self::QuestionEnded => "question_ended",
             Self::BotRequestStoppedStarting => "bot_request_stopped_starting",
             Self::ConversationRoundsLimited => "conversation_rounds_limited",
             Self::ConversationMessaged => "conversation_messaged",
@@ -945,7 +950,8 @@ impl Event {
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
             Self::ExchangeRecordFailed => "exchange_record_failed",
-            Self::ConversationSettled => "conversation_settled",
+            Self::RoundOpened => "round_opened",
+            Self::RoundSettled => "round_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
             Self::MainChatHeld => "main_chat_held",

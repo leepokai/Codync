@@ -48,6 +48,10 @@ const ANSWER: &str = "Answer from what you know of your thread's work: your fina
 goes on meanwhile, and nothing said here changes its task. From here you only answer: nothing can be sent elsewhere. \
 When your thread should know something of this, hand it that with report_conclusion.";
 
+/// What a fork is asked once what its agent left running there ended, when it says nothing of that by itself.
+pub(super) const RESTED: &str = "What you ran in the background here has ended, or was stopped with your agent. Check \
+what it left and finish what you ran it for. Everyone here reads only your final message: say in full what came of it.";
+
 /// What a turn is for, and what it says of it.
 pub(super) enum Lead<'a> {
     /// The user wrote.
@@ -58,7 +62,7 @@ pub(super) enum Lead<'a> {
         replies: Vec<BotReply>,
         question: Option<&'a Question>,
     },
-    /// Reports on work it handed out, or a follow-up it set, for `question`.
+    /// Reports on work it handed out, a follow-up it set, or what it left running, for `question`.
     Work {
         prompt: String,
         question: Option<&'a Question>,
@@ -337,6 +341,10 @@ pub(super) fn cut_off(why: Cause) -> String {
             "{resumed} This is still the follow-up you set for yourself. If there is nothing worth telling yet, return \
              exactly {PASS}."
         ),
+        Cause::Background => "Codync restarted on this computer while something you ran in the background here still \
+                              ran, and may have stopped it. Look, finish what you ran it for, and say in full what \
+                              came of it: everyone here reads only your final message."
+            .to_owned(),
         _ => resumed.to_owned(),
     }
 }

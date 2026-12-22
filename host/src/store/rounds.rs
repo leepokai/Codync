@@ -107,7 +107,7 @@ pub struct SideState {
     /// What its home is owed if it hands on nothing: a report's own words, or the answer to what the home asked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub owed: Option<Said>,
-    /// The turn it is in.
+    /// The turn it is in, or what its agent still runs in the background after one ([`Cause::Background`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub turn: Option<Running>,
 }
@@ -163,6 +163,12 @@ pub struct Running {
     pub hops: u8,
 }
 
+impl Running {
+    pub const fn of(why: Cause, question: Option<String>, hops: u8) -> Self {
+        Self { why, question, reports: Vec::new(), cut: false, follow_up: None, hops }
+    }
+}
+
 /// What a side's turn is for.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -177,6 +183,8 @@ pub enum Cause {
     Report,
     /// A follow-up it set came due.
     FollowUp,
+    /// What its agent left running in the background there: it runs on, or ended and the turn is about that.
+    Background,
 }
 
 impl Cause {
@@ -188,6 +196,7 @@ impl Cause {
             Self::Answers => "answers",
             Self::Report => "report",
             Self::FollowUp => "followUp",
+            Self::Background => "background",
         }
     }
 }

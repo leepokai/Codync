@@ -180,8 +180,8 @@ pub struct Hub {
     pub groups: crate::chat::group::Rooms,
     /// Held while a conversation of two bots is looked up or made (`chat::team::conversation`): one per pair.
     pub(crate) conversations: Mutex<()>,
-    /// What the sides of conversations that haven't settled yet last said (`chat::team::conclusion`).
-    pub(crate) unsettled: crate::chat::team::conclusion::Unsettled,
+    /// Whose turn it is on every page of two sides (`chat::rounds`).
+    pub rounds: crate::chat::rounds::Rounds,
     /// Held while a thread is handed the conclusions waiting for it, before a box's lock (`chat::team::conclusion`).
     pub(crate) handing_home: Mutex<()>,
     /// The user's other computers (codync-network), once this one is in a network.
@@ -285,7 +285,7 @@ impl Hub {
             work: crate::chat::work::Work::default(),
             groups: crate::chat::group::Rooms::default(),
             conversations: Mutex::new(()),
-            unsettled: crate::chat::team::conclusion::Unsettled::default(),
+            rounds: crate::chat::rounds::Rounds::default(),
             handing_home: Mutex::new(()),
             network: crate::network::Network::default(),
             waiting: crate::chat::team::remote::Waiting::default(),
@@ -322,6 +322,8 @@ impl Hub {
     }
 
     pub fn start(self: &Arc<Self>) -> Result<()> {
+        // What comes in for a conversation meanwhile waits until its rounds are taken up, below.
+        self.rounds.hold();
         // Cards from a previous run nobody can answer any more close (`Store::expire_pending_but`); queued messages go on
         // below. A kept agent's cards stay open for its requests to come back to.
         let expired = self.store.expire_pending_but(&self.adoptions.cards())?;
@@ -345,21 +347,19 @@ impl Hub {
             }
         }
         for id in self.adoptions.sides() {
-            if let Some(row) = self.store.bot(&id)?
-                && !row.deleted
-                && row.config.is_group_chat()
-                && !self.has_actor(&id)
-            {
-                self.spawn_bot(row.config);
+            match self.store.bot(&id)?.filter(|row| !row.deleted && row.config.is_group_chat()) {
+                Some(row) if !self.has_actor(&id) => self.spawn_bot(row.config),
+                Some(_) => {}
+                None => self.adoptions.side_settled(&id),
             }
         }
-        crate::chat::work::ask_chat::expire(self);
         crate::chat::work::restore(self);
         crate::chat::messages::hand_on_queued(self, left_queued);
         crate::agent::fallback::resend::arm_all(self);
         crate::agent::fallback::watch_rests(self);
         crate::market::requests::watch_age(self);
-        crate::chat::team::restart::restore(self);
+        let hub = self.clone();
+        tokio::spawn(async move { crate::chat::rounds::restore(&hub).await });
         crate::chat::team::conclusion::restore(self);
         crate::chat::calls::rewatch(self);
         crate::routines::start(self);

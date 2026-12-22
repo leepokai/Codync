@@ -241,6 +241,9 @@ impl Actor {
         }
         self.compacted_away.insert(sid.clone());
         self.fork_compacted(&sid);
+        if let Some((page, side)) = crate::chat::group::chats::place(&self.cfg.id) {
+            crate::chat::rounds::summarized(&self.hub, page, side);
+        }
         crate::remote_work::notice::compacted(&self.hub.store, &self.cfg.id, &sid);
         crate::market::told::compacted(&self.hub.store, &self.cfg.id, &sid);
         if self.compacting.is_none() {

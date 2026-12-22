@@ -329,8 +329,8 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
                 to_bot(hub, &asker.bot_id, question);
             }
         }
-        Back::Own { bot, thread, task } => {
-            work::ask_chat::told(hub, bot, thread, task, question);
+        Back::Own { bot, task, .. } => {
+            work::ask_chat::told(hub, bot, task, question);
             heard(hub, std::slice::from_ref(&question.id), &[]);
         }
         // Heard once its computer has the letter.
@@ -647,13 +647,16 @@ pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<Question> {
     open.into_iter().filter(asked).collect()
 }
 
-/// `bot`, or the page of this id, is being deleted: what waits there, or for it, ends.
+/// `id`, a page, a bot or a thread, is about to be deleted: what waits there, or for it, ends.
 pub fn gone(hub: &Hub, id: &str) {
+    if conversation::get(&hub.store, id).is_some() {
+        return settle::stop(hub, id);
+    }
     let open = hub.store.open_questions().unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't read what a deleted bot was asked");
         Vec::new()
     });
-    for question in open.into_iter().filter(|q| q.waits() && (q.page == id || q.recipient == id)) {
+    for question in open.into_iter().filter(|q| q.waits() && q.recipient == id) {
         end(hub, &question.id, &End::cut(&question, Reason::Stopped));
     }
 }

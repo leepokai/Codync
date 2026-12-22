@@ -8,9 +8,9 @@ use super::{Actor, CANCEL_GRACE, Cmd, Done, HostTurn, Inflight, Queued, RESUME_P
 use crate::agent::fallback::carry::Change;
 use crate::agent::own_memory;
 use crate::analytics::RebaseCause;
-use crate::chat::group::TurnKind;
-use crate::chat::memory;
+use crate::chat::group::{GroupTurn, TurnKind};
 use crate::chat::work::{self, Failure, Outcome};
+use crate::chat::{memory, rounds};
 use crate::hub::BotStatus;
 use crate::prompt::{self, NoteKind};
 use crate::store::{Lane, now_ms};
@@ -66,12 +66,16 @@ impl Actor {
                 let _ = reply.send(self.recall(&entry_id, ask));
             }
             Cmd::Group(turn) => {
-                // The room asks again: this turn answers for any still waiting there, but not a request, a reply or a
-                // thread's question, which only a turn of its own delivers.
-                self.queue.retain(
-                    |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
-                );
+                // The room asks again: this turn answers for any still waiting there. A page's turns are each for
+                // something of their own (`chat::rounds`).
+                if turn.page.is_none() {
+                    self.queue.retain(|q| !matches!(q, Queued::Group(g) if g.lane == turn.lane));
+                }
                 self.enqueue(Queued::Group(turn), done_tx).await;
+            }
+            Cmd::RoundOver(round) => {
+                self.round_over = Some(round);
+                self.end_round().await;
             }
             // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
@@ -379,7 +383,7 @@ impl Actor {
         // A thread whose task waits between turns for an answer (its card's, its chat's) has no turn to cancel.
         let waited = self.turn.is_none()
             && self.cfg.is_thread()
-            && (self.open_card.is_some() || work::ask_chat::waits(&self.hub, &self.cfg.id));
+            && (self.open_card.is_some() || rounds::waits(&self.hub, &self.cfg.id));
         // Stop means "stop everything": the question the bot left open goes too.
         self.expire_open_card(crate::chat::decision::Expiry::Stopped);
         if let Err(error) = self.hub.routines.drop_queued_follow_ups(&self.hub, &self.cfg.id) {
@@ -393,8 +397,8 @@ impl Actor {
                 }
                 // Conclusions are news the user still wants (a task's report among them): they wait in the store.
                 Queued::Conclusions => self.queue.push_back(queued),
-                // Its notice keeps the outcome; a host restart doesn't bring back what the user stopped.
-                Queued::BotReply(reply) => crate::chat::team::relayed(&self.hub, std::slice::from_ref(&reply), &[]),
+                // Its page keeps the outcome; a host restart doesn't bring back what the user stopped.
+                Queued::BotReply(reply) => rounds::heard(&self.hub, &[reply.id().to_owned()], &[]),
                 Queued::User { entry_id, .. } => {
                     if let Some(mut e) = self.hub.store.entry(&entry_id) {
                         e.data["status"] = "cancelled".into();
@@ -491,6 +495,8 @@ impl Actor {
     pub(super) async fn next_in_queue(&mut self, done_tx: &mpsc::UnboundedSender<Done>) {
         // A rewind stopped the turn that just ended: it goes first, and takes what waited after its message.
         self.finish_rewind().await;
+        // Before the next round's first turn, which may wait here already.
+        self.end_round().await;
         if self.turn.is_none() && std::mem::take(&mut self.restart_after_turn) {
             self.restart_agent().await;
         }
@@ -551,10 +557,11 @@ impl Actor {
                         self.start_error(e, done_tx).await;
                     }
                     // Only once the agent has the prompt (or the turn failed where the user sees it): a host restart
-                    // before that relays them again from their notices. From then on a restart resumes the turn: the
-                    // one write that takes them also marks it running.
+                    // before that tells them again. From then on a restart resumes the turn: the one write that takes
+                    // them also marks it running.
                     let running = (started && self.resumes()).then(|| self.inflight_row(true));
-                    crate::chat::team::relayed(&self.hub, &replies, running.as_slice());
+                    let ids: Vec<String> = replies.iter().map(|reply| reply.id().to_owned()).collect();
+                    rounds::heard(&self.hub, &ids, running.as_slice());
                     continue;
                 }
                 Some(Queued::Conclusions) => {
@@ -625,50 +632,41 @@ impl Actor {
                     let Some(Queued::Group(mut turn)) = self.queue.pop_front() else {
                         unreachable!("front is a group turn")
                     };
-                    // A newer message in the room (or Stop) ended the room turn that queued this. A request, a reply
-                    // or a thread's question is asked all the same, however long it waited behind another turn.
-                    let kind = turn.asked.kind;
-                    if !kind.keeps_its_place()
+                    // A newer message in the room (or Stop) ended the room turn that queued this.
+                    if turn.page.is_none()
                         && (turn.reply.is_closed() || !self.hub.groups.current(&turn.lane, turn.epoch))
                     {
                         continue;
                     }
-                    // A request stopped or answered before its turn began: the room's Stop can get here first.
-                    if kind == TurnKind::Request
-                        && turn.asked.request.as_deref().is_some_and(|id| !self.hub.team.is_open(id))
-                    {
-                        crate::analytics::capture(
-                            &self.hub,
-                            crate::analytics::Event::BotRequestStoppedStarting,
-                            serde_json::Map::new(),
-                        );
-                        continue;
+                    match self.prepare_group(&mut turn) {
+                        Ok(true) => {}
+                        // Nothing is left of what it was for.
+                        Ok(false) => {
+                            let _ = turn.reply.send(Ok(None));
+                            continue;
+                        }
+                        Err(error) => {
+                            tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "group turn dropped");
+                            if turn.page.is_some() {
+                                self.active_group = Some(turn);
+                                self.complete_group(Err(error), false);
+                            }
+                            continue;
+                        }
                     }
-                    if let Err(error) = self.prepare_group(&mut turn) {
-                        tracing::warn!(bot = self.cfg.id, error = format!("{error:#}"), "room turn dropped");
-                        continue;
-                    }
-                    let (lane, prompt) = (turn.lane.clone(), turn.prompt.clone());
-                    let carries =
-                        matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply | TurnKind::Question)
-                            .then_some(turn.asked.hops);
-                    let delivers = turn.asked.delivers.clone();
-                    let question = turn.asked.question.clone();
+                    let (lane, prompt, kind) = (turn.lane.clone(), turn.prompt.clone(), turn.asked.kind);
+                    let carries = matches!(kind, TurnKind::Report | TurnKind::Request | TurnKind::Reply)
+                        .then_some(turn.asked.hops);
+                    let resumed = turn.page.as_ref().is_some_and(rounds::Turn::is_cut_off);
                     // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
                     self.active_group = Some(turn);
                     self.hold_turn();
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
-                    match self.start_turn(lane, &[], &prompt, false, done_tx).await {
+                    match self.start_turn(lane, &[], &prompt, resumed, done_tx).await {
                         // A task such a turn adds carries the chain on, as in the bot's own chat.
                         Ok(()) => {
-                            if let Some(entry) = delivers {
-                                crate::chat::team::delivered(&self.hub, &entry);
-                            }
-                            if let Some(hops) = carries {
+                            if let Some(hops) = carries.filter(|_| self.active_group.is_some()) {
                                 self.hub.work.answering(&self.cfg.id, hops);
-                            }
-                            if let Some(question) = &question {
-                                work::ask_chat::taken(&self.hub, question);
                             }
                         }
                         Err(e) => self.start_error(e, done_tx).await,
@@ -729,7 +727,7 @@ impl Actor {
         if self.turn.is_some() {
             self.report_turn(false, Some(e), "start_failed");
         }
-        self.complete_group(Err(anyhow!("couldn't start: {e:#}")));
+        self.complete_group(Err(anyhow!("couldn't start: {e:#}")), false);
         let asked = self.note_routine_setup(e);
         if !self.invite_folder_trust(e) && (asked || !self.invite_sign_in(e)) {
             // `{:#}` keeps the reason ("starting `npx …`: EACCES"), not just "agent process exited".
@@ -743,7 +741,7 @@ impl Actor {
             let idle = self.queue.is_empty()
                 && !self.runs_in_background()
                 && self.open_card.is_none()
-                && !work::ask_chat::waits(&self.hub, &self.cfg.id);
+                && !rounds::waits(&self.hub, &self.cfg.id);
             work::peer::cant_hold(&self.hub, &self.cfg, &entries, idle);
             None
         } else {
@@ -814,90 +812,30 @@ impl Actor {
         }
     }
 
-    /// Only a live, dequeued turn may consume a boundary. A queued `NewSession` could cancel a running turn.
-    fn prepare_group(&mut self, turn: &mut crate::chat::group::GroupTurn) -> Result<()> {
-        let side = &self.cfg.id;
-        let exchange = if self.cfg.is_group_chat() && self.open_card.is_none() {
-            crate::chat::team::conclusion::next_exchange(&self.hub.store, &turn.lane.chat, side)?
-        } else {
-            None
-        };
-        turn.fresh |= exchange.is_some();
-        crate::chat::group::refresh(&self.hub, turn, self.side())?;
-        if let Some((key, boundary)) = exchange {
-            self.forget_session();
-            self.network.forget();
-            self.forget_parked();
-            self.drop_handoff();
-            self.hub.store.kv_set(&crate::chat::group::chats::turns_key(&self.cfg.id), "1")?;
-            self.hub.store.kv_set(&key, &boundary)?;
+    /// Readies `turn` as it starts: a room's shows the room as it is now, a page's what its side reads there, in a new
+    /// session when this one is from an earlier round. False when nothing is left of what it was for.
+    fn prepare_group(&mut self, turn: &mut GroupTurn) -> Result<bool> {
+        if turn.page.is_none() {
+            crate::chat::group::refresh(&self.hub, turn, self.side())?;
+            return Ok(true);
         }
-        Ok(())
+        match rounds::ready(&self.hub, turn, self.side(), self.session_id.is_some())? {
+            rounds::Ready::Over => return Ok(false),
+            rounds::Ready::Runs { afresh: true } => self.start_afresh(),
+            rounds::Ready::Runs { afresh: false } => {}
+        }
+        self.round = turn.page.as_ref().map(rounds::Turn::round);
+        Ok(true)
     }
 
-    pub(super) fn complete_group(&mut self, result: Result<Option<String>>) {
-        if let Some(turn) = self.active_group.take() {
-            // How far into its chain the turn was, for its conclusion to carry on.
-            let hops = crate::chat::team::limit::hops(&self.hub, &self.cfg.id);
-            self.hub.mark_turn_ended(&self.cfg.id);
-            self.hub.work.answered(&self.cfg.id);
-            let card_open = self.open_card.is_some();
-            // A request whose turn still waits here is answered by that turn, not by this one's end.
-            let waiting: Vec<&str> = self
-                .queue
-                .iter()
-                .filter_map(|queued| match queued {
-                    Queued::Group(group) => group.asked.request.as_deref(),
-                    _ => None,
-                })
-                .collect();
-            let side = self.side();
-            crate::chat::team::conversation::turn_ended(&self.hub, side, &turn, &result, card_open, &waiting);
-            let said = result.as_ref().ok().and_then(Option::as_deref);
-            let group = &turn.lane.chat;
-            let report = turn.asked.kind == TurnKind::Report;
-            let draft = result
-                .is_ok()
-                .then(|| crate::chat::team::conclusion::submission::finish(&self.hub, &self.cfg.id))
-                .flatten();
-            let explicit = draft.as_ref().map(|d| d.text.as_str());
-            let original = turn.asked.fallback.as_deref().filter(|_| result.is_ok());
-            let ended = crate::chat::team::conclusion::Ended {
-                said: original,
-                explicit,
-                topic: draft.as_ref().and_then(|d| d.topic.as_deref()),
-                hops,
-                report,
-                card_open,
-                waiting: &waiting,
-            };
-            let query = matches!(turn.asked.kind, TurnKind::Request | TurnKind::Reply)
-                && crate::chat::team::conclusion::query_ended(
-                    &self.hub,
-                    side,
-                    group,
-                    turn.asked.delivers.as_deref(),
-                    &ended,
-                );
-            if !query {
-                crate::chat::team::conclusion::turn_ended(&self.hub, side, group, &ended);
-            }
-            // The answer goes back at what held this turn, which may have read stricter words than the question's, and
-            // however long the turn took: the room stops waiting for a long one.
-            if let Some(question) = &turn.asked.question {
-                let held = self.hub.ceilings.answers_at(&self.cfg.id);
-                match said {
-                    Some(text) => work::ask_chat::answered(&self.hub, question, text, held),
-                    None => work::ask_chat::unheard(&self.hub, question),
-                }
-            }
-            let result = if crate::chat::team::conversation::get(&self.hub.store, group).is_some() {
-                result.map(|reply| reply.map(|text| crate::chat::team::conclusion::outward(&text)))
-            } else {
-                result
-            };
-            let _ = turn.reply.send(result);
-        }
+    /// The running turn in a room or on a page is over, as `result` says: its page takes note first (`rounds::ended`),
+    /// then whoever handed it over hears so. `left`: its agent still runs something it will say more of.
+    pub(super) fn complete_group(&mut self, result: Result<Option<String>>, left: bool) {
+        let Some(turn) = self.active_group.take() else { return };
+        self.hub.mark_turn_ended(&self.cfg.id);
+        self.hub.work.answered(&self.cfg.id);
+        rounds::ended(&self.hub, self.side(), &turn, &result, left);
+        let _ = turn.reply.send(result);
     }
 
     /// Grok Bot's upgrade resume: the previous host process stopped mid-turn, so
@@ -1191,7 +1129,7 @@ mod turbo_tests {
         let turn = group_turn(&fixture, Access::Allow);
         let (store, me) = (&fixture.actor.hub.store, fixture.actor.cfg.id.clone());
         let mut talk = store.bot(&turn.lane.chat).expect("read").expect("the group").config;
-        talk.conversation = Some(crate::store::Conversation { peer: None, floor: None, origin: None });
+        talk.conversation = Some(crate::store::Conversation::default());
         store.save_bot(&talk).expect("a conversation");
         let held = json!({"text": "HELD WORDS", "final": true, "author": "other", "level": "ask"});
         let answered = json!({"text": "heard", "final": true, "author": me});

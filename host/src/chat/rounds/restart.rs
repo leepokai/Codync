@@ -1,6 +1,6 @@
 //! What the last host left of the rounds, taken up as this one starts ([`restore`]). A turn its agent's shim ran on with
-//! was taken over by its fork's actor already (`turn::taken_over`); one that was cut off goes on once in its session,
-//! told of the restart. What hadn't started is asked again, answers nobody read go to whoever asked, and the user's
+//! is taken over by its fork's actor first (`turn::taken_over`); one that was cut off goes on once in its session, told
+//! of the restart. What hadn't started is asked again, answers nobody read go to whoever asked, and the user's
 //! words nobody read get their turn. Whatever then has nothing left to come ends, so nobody waits for good: the same
 //! look ([`sweep`]) runs with the watchdog's.
 
@@ -29,8 +29,10 @@ const LOST: &str = "It ended without an answer, and nothing runs for it any more
 /// How many of the user's messages a page is looked over for as the host starts.
 const LOOK_BACK: i64 = 20;
 
-/// Takes up every round the last host left, once the bots' actors and boxes run.
-pub fn restore(hub: &Arc<Hub>) {
+/// Takes up every round the last host left, once the bots' actors and boxes run and each fork whose agent was left
+/// mid-turn has it again, or let it go.
+pub async fn restore(hub: &Arc<Hub>) {
+    hub.adoptions.sides_settled().await;
     if let Err(error) = take_up(hub) {
         host_error!(hub, "couldn't read the rounds left open", error: &error);
     }

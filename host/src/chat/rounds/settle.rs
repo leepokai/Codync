@@ -34,7 +34,10 @@ pub(super) fn settle(hub: &Hub, page: &str) {
         let read = hub.store.open_round(page).and_then(|round| Ok((round, hub.store.open_questions()?)));
         let (round, open) = match read {
             Ok((Some(round), open)) => (round, open),
-            Ok((None, _)) => return,
+            Ok((None, _)) => {
+                pages.all.remove(page);
+                return;
+            }
             Err(error) => {
                 tracing::warn!(page, error = format!("{error:#}"), "couldn't look at a round");
                 return;
@@ -133,6 +136,7 @@ pub fn stop(hub: &Hub, page: &str) {
         let mut pages = hub.rounds.locked();
         let due = pages.all.get_mut(page).map(|page| {
             page.reply = None;
+            page.busy.clear();
             std::mem::take(&mut page.due)
         });
         let open = hub.store.open_questions().unwrap_or_else(|error| {
@@ -194,12 +198,19 @@ pub fn stop(hub: &Hub, page: &str) {
     }
 }
 
+/// The page is deleted: its rounds go with it.
+pub fn forget(hub: &Hub, page: &str) {
+    let mut pages = hub.rounds.locked();
+    pages.all.remove(page);
+    if let Err(error) = hub.change_rounds(|c| c.forget(page)) {
+        tracing::warn!(page, error = format!("{error:#}"), "couldn't delete a page's rounds");
+    }
+}
+
 /// The running turn of `chat`, a side's fork, hands `text` to its home (`report_conclusion`), which hears it once the
 /// round is over. Its next one in the round replaces it.
 pub fn submit(hub: &Hub, chat: &str, text: String, topic: Option<String>) -> Result<()> {
-    let (page, side) = chats::group_id(chat)
-        .zip(crate::store::group_chat_member(chat))
-        .ok_or_else(|| anyhow!("requires a conversation side"))?;
+    let (page, side) = chats::place(chat).ok_or_else(|| anyhow!("requires a conversation side"))?;
     let talk = conversation::get(&hub.store, page).ok_or_else(|| anyhow!("not a conversation"))?;
     ensure!(talk.members.iter().any(|m| m == side) && !conversation::closed_to(hub, &talk, side), "not a participant");
     let said = Said { text, topic, level: Level::of(hub.ceilings.access(chat)), hops: limit::hops(hub, chat) };

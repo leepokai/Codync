@@ -51,7 +51,7 @@ mod recall;
 mod rewind;
 mod session;
 mod side_turn;
-pub(crate) use side_turn::{Delivery, SideTurn};
+pub(crate) use side_turn::SideTurn;
 mod sign_in;
 mod start_failure;
 mod steer;
@@ -149,6 +149,8 @@ pub fn spawn(hub: Arc<Hub>, base: BotConfig) -> BotHandle {
         lane,
         turn_session: None,
         active_group: None,
+        round: None,
+        round_over: None,
         active_workflow: None,
         routine_deadline: None,
         routine_timed_out: false,
@@ -457,9 +459,15 @@ struct Actor {
     /// The session the current turn prompts.
     #[handoff(durable)]
     turn_session: Option<String>,
-    /// Only a local request or reply survives, as `SideTurn`. Its live room waiter ends with the host.
+    /// A side's turn on its page survives, as `SideTurn`; a room's ends with the host, which waits for it.
     #[handoff(durable)]
     active_group: Option<GroupTurn>,
+    /// The round this side's session is for (`chat::rounds`).
+    #[handoff(derived = "none until its next turn: a round that ends before then is the one its session is for")]
+    round: Option<i64>,
+    /// That round is over: the session ends once no turn runs ([`Actor::end_round`]).
+    #[handoff(derived = "not handed over: the next round's first turn starts a new session (`rounds::ready`)")]
+    round_over: Option<i64>,
     #[handoff(live = "a workflow step ties the agent to the host (`Tie::NotResumable`, `Tie::Request`)")]
     active_workflow: Option<String>,
     /// The running workflow step's time limit; a thread's routine run's, for its session's setup.
@@ -839,7 +847,6 @@ impl Actor {
         self.hold_turn();
         self.reopen_card();
         if let Some(record) = kept.as_ref().filter(|k| k.side.is_some()) {
-            self.hub.adoptions.wait_for_requests().await;
             self.take_side(record, &done_tx).await;
         } else if let Some(lane) = interrupted {
             self.take_over(lane, kept, &done_tx).await;
@@ -905,7 +912,7 @@ impl Actor {
         let kept = self.leave_running().await;
         self.files.cancel();
         self.hub.end_turn(&self.cfg.id);
-        self.complete_group(Err(anyhow!("bot shut down")));
+        self.complete_group(Err(anyhow!("bot shut down")), false);
         // Its cards may sit in another chat (a group's, a thread's parent's), which outlives it. A kept agent's stay
         // open: its requests come back to them on the next host, and its calls wait on theirs across the restart.
         if kept {
@@ -1021,7 +1028,7 @@ impl Actor {
 }
 
 /// Told to a bot whose turn the previous host process cut off (Grok Bot's upgrade resume).
-const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
+pub(crate) const RESUME_PROMPT: &str = "Codync restarted on this computer and interrupted you mid-turn. You've been resumed with your full conversation intact. Continue exactly where you left off and finish what you were doing. If your previous step already completed an action, do NOT repeat it — just carry on from there.";
 
 /// How long a cancelled turn may take to wind down before its agent process is stopped.
 const CANCEL_GRACE: Duration = Duration::from_secs(15);
@@ -1197,6 +1204,8 @@ for line in sys.stdin:
             lane,
             turn_session: session,
             active_group: None,
+            round: None,
+            round_over: None,
             active_workflow: None,
             routine_deadline: None,
             routine_timed_out: false,

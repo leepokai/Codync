@@ -86,7 +86,11 @@ use crate::LockExt;
 use crate::agent::bot::Cmd;
 use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
+use crate::chat::group::{self, chats};
+use crate::chat::rounds::{self, End};
+use crate::chat::team::conversation;
 use crate::hub::Hub;
+use crate::store::rounds::Reason;
 use crate::store::{BotConfig, Entry, Store, now_ms};
 use anyhow::{Result, anyhow};
 pub use phase::SettleWhy;
@@ -670,8 +674,17 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
     let hung = hub.work.hung.locked().remove(&cfg.id);
     // The host stopped it, not the user: its task owes a report and has none. One that came after all stands.
     let outcome = if hung && !matches!(outcome, Outcome::Done(Some(_))) { Outcome::Done(None) } else { outcome };
-    // A group chat has no task: its room turn's end is the room's (`chat::group`).
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return false };
+    // A group chat has no task: its turn's end is the room's (`chat::group`), or its page's, which waits for what the
+    // turn left running (`rounds::ended`).
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else {
+        let page = chats::place(&cfg.id).filter(|(page, _)| conversation::get(&hub.store, page).is_some());
+        let Some((page, side)) = page else { return false };
+        if matches!(outcome, Outcome::Waiting { .. }) {
+            return true;
+        }
+        rounds::rested(hub, page, side);
+        return false;
+    };
     let (owner, thread) = (bot.to_owned(), cfg.id.clone());
     let next = move |hub: &Arc<Hub>| dispatch::run(hub, &owner, Some(&thread));
     let left = matches!(outcome, Outcome::Waiting { .. });
@@ -759,9 +772,14 @@ pub fn finished(hub: &Arc<Hub>, cfg: &BotConfig, outcome: Outcome) -> bool {
 
 /// Thread `cfg`'s task still works, but nothing of it runs or waits any more (`why`): the host asks it for its report
 /// once ([`phase::Phase::Settling`]); its task fails if none comes by [`phase::SETTLE_DEADLINE_MS`]. Once only: a
-/// thread asked already isn't asked again.
+/// thread asked already isn't asked again. A side's fork on a page is asked by its round (`rounds::rested`).
 pub fn settle(hub: &Arc<Hub>, cfg: &BotConfig, why: SettleWhy) {
-    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else { return };
+    let Some(bot) = cfg.thread_of.as_deref().filter(|_| cfg.in_box()) else {
+        if let Some((page, side)) = chats::place(&cfg.id) {
+            rounds::rested(hub, page, side);
+        }
+        return;
+    };
     let asked = tasks::change(hub, bot, |tasks| {
         let task = tasks::of_thread_mut(tasks, &cfg.id);
         let Some(task) = task.filter(|task| task.settling.is_none()) else { return Ok(false) };

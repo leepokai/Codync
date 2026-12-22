@@ -269,6 +269,8 @@ impl Hub {
         for thread in crate::chat::work::of(&self.store, id) {
             self.delete_bot(&thread.id)?;
         }
+        // What waits there, or for it, ends while whoever asked can still be told by name.
+        crate::chat::rounds::gone(self, id);
         let row = self.store.bot(id)?;
         {
             // Marked deleted before its actor stops, under the lock `start_actor` starts one under: a delete that
@@ -294,6 +296,7 @@ impl Hub {
             for member in &group.config.members {
                 crate::chat::group::chats::forget(self, id, member);
             }
+            crate::chat::rounds::forget(self, id);
         }
         // A group chat's member lists it in `groupChats` while it works: the member goes out without it.
         let member = row.as_ref().filter(|row| row.config.is_group_chat()).and_then(|row| row.config.thread_of.clone());

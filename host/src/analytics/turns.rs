@@ -460,6 +460,8 @@ pub enum Retired {
     RoutineFinished,
     /// A thread's turn ended and the agent couldn't close its session, which holds MCP servers (Cursor can't close one).
     SessionNotClosed,
+    /// A round of a conversation was over, and its side's session with it (`chat::rounds`).
+    RoundOver,
     /// The agent dropped Codync's MCP servers from a live session (OpenCode 2.x after an idle while, #508), so it
     /// started again and reopened the session with them.
     ServersLost,

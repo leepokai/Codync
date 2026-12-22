@@ -8,6 +8,7 @@ use crate::LockExt;
 use crate::agent::bot::SegKind;
 use crate::analytics::{self, Event};
 use crate::hub::Hub;
+use crate::store::rounds::Cause;
 use crate::store::{Durable, Reason, Store};
 use anyhow::Result;
 use codync_agent::shim::Left;
@@ -95,7 +96,7 @@ pub(crate) struct Kept {
 
 impl Durable for Kept {
     const KIND: &'static str = "actor";
-    const VERSION: u32 = 6;
+    const VERSION: u32 = 7;
 
     fn upgrade(from: u32, value: Value) -> Result<Value> {
         match from {
@@ -133,6 +134,19 @@ impl Durable for Kept {
                 Ok(value)
             }
             5 => Ok(value), // No earlier actor could keep a conversation delivery.
+            // Version 6 named a side's turn by the request or reply it handled; its round says that now.
+            6 => {
+                let mut value = value;
+                if let Some(side) = value["side"].as_object().cloned() {
+                    let why = if side["delivery"].get("Request").is_some() { Cause::Question } else { Cause::Answers };
+                    let kept = |key: &str| side.get(key).cloned().unwrap_or(Value::Null);
+                    value["side"] = json!({
+                        "why": why, "page": kept("group"), "read": kept("read"), "carried": kept("carried"),
+                        "row": kept("row"), "started": kept("started"),
+                    });
+                }
+                Ok(value)
+            }
             _ => crate::store::no_upgrade(Self::KIND, from),
         }
     }
@@ -271,12 +285,7 @@ pub(crate) fn report_turn(
     };
     let mut props = Map::from_iter([("outcome".to_owned(), outcome.into()), ("idle".to_owned(), idle.into())]);
     if let Some(side) = side {
-        use crate::agent::bot::Delivery;
-        let kind = match side.delivery {
-            Delivery::Request(_) => "request",
-            Delivery::Reply(_) => "reply",
-        };
-        props.insert("delivery".into(), kind.into());
+        props.insert("delivery".into(), side.why.word().into());
     }
     if let Some(backend) = backend {
         props.insert("backend".to_owned(), backend.into());
@@ -317,17 +326,12 @@ pub(crate) fn save(store: &Store, bot: &str, kept: &Kept) -> Result<()> {
 }
 
 /// The turns the last host left running, until each bot's actor takes its own.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct Adoptions {
     agents: Arc<Mutex<HashMap<String, Kept>>>,
-    deliveries: Arc<Mutex<HashMap<crate::agent::bot::Delivery, String>>>,
-    ready: watch::Sender<bool>,
-}
-
-impl Default for Adoptions {
-    fn default() -> Self {
-        Self { agents: Arc::default(), deliveries: Arc::default(), ready: watch::channel(false).0 }
-    }
+    /// The conversation sides whose turn the last host left running, until each one's actor has it or let it go: the
+    /// rounds they are in are taken up after that (`rounds::restore`).
+    sides: watch::Sender<HashSet<String>>,
 }
 
 impl Adoptions {
@@ -359,11 +363,13 @@ impl Adoptions {
         let sockets = codync_agent::shim::sockets(&dir());
         let orphans: Vec<PathBuf> = sockets.into_iter().filter(|socket| !named.contains(socket)).collect();
         clear(hub.clone(), orphans);
+        self.sides.send_replace(kept.iter().filter(|(_, k)| k.side.is_some()).map(|(bot, _)| bot.clone()).collect());
         *self.agents.locked() = kept;
         let (unclaimed, hub) = (self.clone(), hub.clone());
         tokio::spawn(async move {
             tokio::time::sleep(UNCLAIMED).await;
             let left: Vec<(String, Kept)> = unclaimed.agents.locked().drain().collect();
+            unclaimed.sides.send_replace(HashSet::new());
             for (bot, kept) in left {
                 forget(&hub.store, &bot);
                 report(&hub, Keeping::Failed(Unkept::Unclaimed), Some(&kept.backend));
@@ -383,29 +389,25 @@ impl Adoptions {
     /// `bot`'s kept turn, once. Its row stays until the actor writes its own over it, or lets the agent go: a host that
     /// crashes meanwhile leaves it to the next.
     pub(crate) fn take(&self, bot: &str) -> Option<Kept> {
-        let kept = self.agents.locked().remove(bot)?;
-        if let Some(side) = &kept.side {
-            self.deliveries.locked().insert(side.delivery.clone(), bot.to_owned());
-        }
-        Some(kept)
+        self.agents.locked().remove(bot)
     }
 
-    /// Side actors normally start lazily. Only the ones with a live delivery need to start with this host.
+    /// The conversation sides a turn was left running in: their actors, which otherwise start with their next turn,
+    /// start with this host.
     pub(crate) fn sides(&self) -> Vec<String> {
         self.agents.locked().iter().filter(|(_, k)| k.side.is_some()).map(|(bot, _)| bot.clone()).collect()
     }
 
-    pub(crate) fn recipient(&self, delivery: &crate::agent::bot::Delivery) -> Option<String> {
-        self.deliveries.locked().get(delivery).cloned()
+    /// `side`'s actor took its turn over or let it go, or no actor will.
+    pub(crate) fn side_settled(&self, side: &str) {
+        self.sides.send_modify(|sides| {
+            sides.remove(side);
+        });
     }
 
-    pub(crate) fn requests_ready(&self) {
-        self.deliveries.locked().clear();
-        self.ready.send_replace(true);
-    }
-
-    pub(crate) async fn wait_for_requests(&self) {
-        self.ready.subscribe().wait_for(|ready| *ready).await.expect("the hub holds the sender");
+    /// Waits until each of those was ([`Self::side_settled`]).
+    pub(crate) async fn sides_settled(&self) {
+        self.sides.subscribe().wait_for(HashSet::is_empty).await.expect("the hub holds the sender");
     }
 }
 
@@ -558,7 +560,11 @@ mod tests {
         let upgraded = upgrade(5, v5);
         assert!(upgraded.under.is_some() && upgraded.side.is_none());
 
-        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
+        let v6 = stored(include_str!("../../../tests/fixtures/durable/actor/v6.json"));
+        let side = upgrade(6, v6).side.expect("a side's turn");
+        assert_eq!((side.why, side.page.as_str()), (Cause::Question, "talk"));
+
+        let sample = stored(include_str!("../../../tests/fixtures/durable/actor/v7.json"));
         let read: Kept = serde_json::from_value(sample.clone()).unwrap();
         assert_eq!(serde_json::to_value(&read).unwrap(), sample);
         let unset = sample.as_object().unwrap().iter().filter(|(_, v)| v.is_null() || *v == &json!([])).count();

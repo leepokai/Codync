@@ -8,6 +8,7 @@ use crate::acp::content_text;
 use crate::native::codex::citations::Sources;
 use serde_json::Value;
 use std::path::PathBuf;
+use std::time::Duration;
 
 pub(crate) mod claude;
 mod devin;
@@ -50,6 +51,9 @@ pub enum Event {
     Plan { entries: Value },
     /// How much of its context the session uses (`usage_update`).
     Usage(Usage),
+    /// A model call of the session ended, from an agent that tells each (GitHub Copilot's raw events, which it sends a
+    /// client that asked for them: [`events_meta`](crate::acp::copilot::events_meta)).
+    ModelCall(ModelCall),
     /// The agent summarized the session's context (`compaction_update`).
     Compaction(Compaction),
     /// The session's config options changed (`config_option_update`): the update as sent, which
@@ -216,6 +220,17 @@ pub struct Usage {
     pub size: Option<u64>,
     /// Claude's adapter's rate-limit reading (`_meta["_claude/rateLimit"]`, the Agent SDK's `SDKRateLimitInfo`).
     pub claude_rate_limit: Option<Value>,
+}
+
+/// The tokens one model call sent, and what became of them in the provider's prompt cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModelCall {
+    /// All it sent, those read from the cache and written to it included.
+    pub input: u64,
+    pub cached_read: u64,
+    pub cached_write: u64,
+    /// How long the provider keeps that cache, where its answer says so.
+    pub cached_for: Option<Duration>,
 }
 
 /// A compaction of a session's context, under way or done.

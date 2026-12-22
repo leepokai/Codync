@@ -284,14 +284,16 @@ pub(crate) async fn start_agent(
     };
     acp.until_session(turn);
     let mut meta = serde_json::Map::from_iter([("parameterizedModelPicker".to_owned(), true.into())]);
-    // Claude's adapter reads it; every other agent passes over a `_meta` key it doesn't know.
+    // Claude's adapter reads the first, Copilot the second; every other agent passes over a `_meta` key it doesn't know.
     let asks = match background {
         Background::Reported => acp::claude::background_tasks_meta(),
         Background::OwnTurns => acp::claude::own_turns_meta(),
         Background::Unreported => Value::Null,
     };
-    if let Value::Object(asks) = asks {
-        meta.extend(asks);
+    for asks in [asks, acp::copilot::events_meta()] {
+        if let Value::Object(asks) = asks {
+            meta.extend(asks);
+        }
     }
     let init = tokio::time::timeout(
         budget,

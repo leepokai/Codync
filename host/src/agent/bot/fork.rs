@@ -80,7 +80,8 @@ impl Actor {
         let level = crate::access::Level::of(access).word();
         let round = chats::round(&self.hub.store, &self.cfg.id);
         let kind = conversation::kind(&self.hub, &conversation);
-        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised});
+        let fresh = self.active_group.as_ref().is_some_and(|turn| turn.fresh);
+        let properties = serde_json::json!({"kind": kind, "level": level, "round": round, "by": by, "raised": raised, "fresh": fresh});
         analytics::capture(
             &self.hub,
             analytics::Event::ConversationTurn,

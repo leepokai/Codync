@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useState } from 'react'
 import { isImageName } from '@shared/models'
 import { Icon } from '../../components/Icon'
@@ -27,9 +28,9 @@ export function ComposerAttachment({ file, remove }: { file: OutgoingFile; remov
     return (
       <span className="attachment-tile" aria-label={fill(tr('Image attachment: {name}'), { name: file.name })} title={file.name}>
         <img src={url} alt="" onError={() => setBroken(true)} />
-        <button className="press attachment-remove" aria-label={fill(tr('Remove {name}'), { name: file.name })} title={tr('Remove')} onClick={remove}>
+        <Action className="press attachment-remove" aria-label={fill(tr('Remove {name}'), { name: file.name })} title={tr('Remove')} onClick={remove}>
           <Icon name="xmark" size={11} weight="bold" color="#fff" />
-        </button>
+        </Action>
       </span>
     )
   }
@@ -37,9 +38,9 @@ export function ComposerAttachment({ file, remove }: { file: OutgoingFile; remov
     <span className="file-chip">
       <Icon name={attachmentSymbol(file.name)} size={10} color="var(--secondary)" />
       <Text size="footnote" tone="text" truncate className="file-chip-name">{file.name}</Text>
-      <button className="file-chip-remove" aria-label={fill(tr('Remove {name}'), { name: file.name })} title={tr('Remove')} onClick={remove}>
+      <Action className="file-chip-remove" aria-label={fill(tr('Remove {name}'), { name: file.name })} title={tr('Remove')} onClick={remove}>
         <Icon name="xmark" size={10} weight="bold" color="var(--secondary)" />
-      </button>
+      </Action>
     </span>
   )
 }

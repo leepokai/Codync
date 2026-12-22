@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import { grantOptionLabel, isGrantRequest, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -95,4 +95,13 @@ test("a grant request's card (Codync's approval_card for a remoteGrant action) a
   assert.equal(isGrantRequest({ ...card, actionKind: 'devServer' }), false)
   assert.equal(isGrantRequest({}), false)
   assert.deepEqual(card.options.map((o) => grantOptionLabel(o, (s) => s)), ['Allow', 'Decline'])
+})
+
+test("a network card reads in the app's words, whatever name the host sends for apps that don't know it", () => {
+  const tr = (s: string) => s
+  const conversation = { optionId: 'conversation', name: 'As named', kind: 'allow_conversation' }
+  assert.equal(permissionOptionLabel(conversation, tr), 'Allow for this conversation')
+  assert.equal(permissionOutcomeLabel('answered', 'conversation', [conversation], tr), 'Allowed for this conversation')
+  assert.equal(networkTitle({ network: { host: 'registry.npmjs.org', bot: 'Shop' } }, tr), 'Connect to registry.npmjs.org')
+  assert.equal(isNetworkRequest({}), false)
 })

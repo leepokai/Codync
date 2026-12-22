@@ -18,7 +18,13 @@ enum Request {
     /// How a request reads: the host's sentence for an MCP tool (with the other computer a remote tool ran on as its
     /// source), else its own title as `name` reads it.
     static func words(_ d: EntryData) -> (name: String, source: String?, literal: Bool) {
-        ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
+        if let title = networkTitle(d) { return (title, nil, false) }
+        return ToolLabels.title(d).map { ($0, d.remoteComputer, false) } ?? name(d.title ?? "")
+    }
+
+    /// How a network card reads in a line; nil for any other request.
+    static func networkTitle(_ d: EntryData) -> String? {
+        d.network.map { L10n.fill(L10n.tr("Connect to {host}"), ["host": $0.host]) }
     }
 
     /// The symbol of a request, so one tells from the next: by the tool's kind, and for a tool of no kind (an MCP
@@ -60,6 +66,8 @@ enum Request {
     /// An option as the agent named it, since only its words say the real scope ("Always allow `create_issue`");
     /// Codync's standard label for its kind only when the name is blank.
     static func optionLabel(_ o: PermissionOption) -> String {
+        // Codync's own kind (a network card's): its name is there for apps that don't know it.
+        if o.kind == "allow_conversation" { return L10n.tr("Allow for this conversation") }
         let name = nativeName(o)
         if !name.isEmpty { return name }
         return switch o.kind {
@@ -76,6 +84,7 @@ enum Request {
         switch d.status {
         case "answered":
             let chosen = d.options?.first { $0.optionId == d.selected }
+            if chosen?.kind == "allow_conversation" { return L10n.tr("Allowed for this conversation") }
             let name = nativeName(chosen)
             if !name.isEmpty { return name }
             return switch chosen?.kind {

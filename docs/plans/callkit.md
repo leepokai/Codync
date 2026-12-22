@@ -1,7 +1,7 @@
 # CallKit for voice calls (archived)
 
 Status: built for 2.26.0 as part of stage 4 of [voice calls owned by the host](voice-architecture.md), then taken out
-before release by the owner's decision (2026-10-25). The iPhone app keeps its own audio session, as before; the
+before release (2026-10-25). The iPhone app keeps its own audio session, as before; the
 Live Activity call state and Android's call notification from the same stage stayed. Current behavior:
 [the call outside the app](../features/voice-call.md#the-call-outside-the-app).
 

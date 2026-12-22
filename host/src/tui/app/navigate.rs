@@ -205,6 +205,7 @@ impl App {
                         || e.retries()
                         || e.continues()
                         || e.adds_fallback()
+                        || e.opens_sandbox()
                         || e.plan_thread().is_some() =>
                 {
                     Some((e.id.clone(), e.is_message()))
@@ -243,9 +244,20 @@ impl App {
                     self.add_fallback(&id, &e);
                 }
             }
+            KeyCode::Char('A') if picked.as_ref().is_some_and(|e| self.sandbox_owner(&id, e).is_some()) => {
+                if let Some(e) = picked {
+                    self.open_sandbox(&id, &e);
+                }
+            }
             KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
                 if let Some(conversation) = picked.as_ref().and_then(Entry::conversation) {
                     self.open_conversation(conversation);
+                    if self.selected.as_deref() == Some(conversation)
+                        && let Some(anchor) = picked.as_ref().and_then(|e| e.data["conversationAnchor"].as_str())
+                        && self.lane(conversation).iter().any(|e| e.id == anchor)
+                    {
+                        self.pick = Some(anchor.to_owned());
+                    }
                 }
             }
             // `o`: the thread that asked (`↵` replies, as on any message).

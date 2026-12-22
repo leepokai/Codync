@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Artifact } from '@shared/artifacts'
 import { DropdownMenu, Spinner } from '../../components/Controls'
@@ -112,11 +113,11 @@ function ArtifactTitle({ artifact, onError, onDone }: { artifact: Artifact; onEr
     )
   }
   return (
-    <button className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
+    <Action className="title-pill" title={tr('Rename artifact')} onClick={() => setEditing(true)}>
       <HStack as="span" gap={7}>
         <Icon name="chart.bar.doc.horizontal" size={16} color="var(--secondary)" />
         <Text size="body" weight="medium" tone="text" truncate>{artifact.title}</Text>
       </HStack>
-    </button>
+    </Action>
   )
 }

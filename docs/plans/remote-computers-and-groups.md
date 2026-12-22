@@ -1,20 +1,18 @@
 # Working on other computers, and groups across computers
 
-**Status: part A built, part B being built** (2026-12-19): the owner decided to build both and answered the
-[decisions](#decisions-for-the-owner). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
+**Status: part A built, part B being built** (2026-12-19): both parts approved, see
+[decisions](#design-decisions). Part A (A1, A2, A3 and every client) is **Built**; its current state is on
 [remote computers](../features/remote-computers.md), which wins where this plan differs. Part B is built in its own
 thread. Two features, each
 built whole or not at all ([AGENTS.md](../../AGENTS.md#clean-code)): **A. Remote computers** (a bot works in a folder,
 a shell and on the screen of another of the user's computers without moving there) and **B. Groups across
 computers**. Both build on codync-network; B with one copy on the owner also needs A's calls (A.2) for member
-computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Points the owner decided are marked **decided**; the rest is **proposed**, open to change.
-[Decisions for the owner](#decisions-for-the-owner) lists what has to be settled before building starts.
+computers to read the group, so that part of A1 comes first; otherwise either can be built without the other. Approved choices are marked **decided**; the rest is **proposed**, open to change.
+[Design decisions](#design-decisions) records the choices and alternatives.
 
-The owner's words (2026-12-19): 「D：遠端只裝 host」. Relayed from the owner the same day (paraphrased by the chat that
-briefed this plan): remote computer use "when the remote host has granted it"; "do NOT turn off the agent's official
-built-in tools … one bot can work on both computers"; "the whole remote-computer feature is just ONE unified set of
-new Codync MCP tools, added the same way for every agent"; every remote tool takes an explicit computer; the UI is
-bot-centric, in the bot's Computer tab.
+The remote computer only needs the host. It grants access to a common set of Codync MCP tools for all agents.
+Each remote call names the target computer. The agent keeps its built-in tools for local work, so a bot can
+work on both machines. The bot's Computer tab shows its remote access.
 
 Sources of truth this relies on (read them first; this page says only what changes):
 [connections](../architecture/connections.md) (Manage over SSH is app ↔ host; the network is the only host-to-host
@@ -61,12 +59,12 @@ Rejected, briefly:
 | A. The agent on the home computer runs `ssh host -- cmd` in its own shell | its file tools still read the home disk; every agent edits files with them |
 | B. Move or copy the bot (bot import) | the copy's instructions, memory and skills diverge; this is the pain the feature removes |
 | C. Start the agent on the remote (`ssh … launcher claude`) | the agent has to be installed and signed in on every remote; keys live there |
-| D′. D with the agent's built-in tools turned off | superseded by the owner (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
+| D′. D with the agent's built-in tools turned off | superseded (2026-12-19): agents differ in whether and how they can turn them off, so it needs per-agent handling, and the bot loses its home computer |
 
 **Decided** (2026-12-19): one bot may be granted several computers, so **every remote tool takes an explicit
 `computer`** naming which one, and `remote_computers` lists the computers it may use.
 
-**Decided** (2026-12-19, the owner, for the prompt cache: the user turns computers on and off mid-session, and the
+**Decided** (2026-12-19, for the prompt cache: the user turns computers on and off mid-session, and the
 tool set is large): **everything about remote computers is append-only for the agent's context.**
 
 - The `remote` server's tools and their descriptions are **fixed**: the same for every bot, no computer's name or
@@ -121,7 +119,7 @@ the design says **"Letters, not calls: the sender goes on at once and the reply 
 screenshot or a file is bigger than a letter.
 
 **Built** (A1, as [remote computers](../features/remote-computers.md#calls) describes; differences below and in the
-[answered decisions](#decisions-for-the-owner)): a second kind of traffic beside letters, **calls**, in the crate:
+[answered decisions](#design-decisions)): a second kind of traffic beside letters, **calls**, in the crate:
 
 - `Request::Call {id, caller: {agent, session}, op, args}` opens its own bidirectional QUIC stream on the connection
   the two computers already keep. The answer is a sequence of frames (`Response::Chunk {seq, data}` … then
@@ -137,8 +135,8 @@ screenshot or a file is bigger than a letter.
 - The ALPN stays `codync-network/0`; an older remote reads a `Call` it doesn't know and closes the stream with no
   answer (checked in phase 0), which the home host shows as "too old" (`CallError::TooOld`).
 
-This reverses a recorded design decision for one purpose (tools, not agents), so it is the owner's
-[decision 1](#decisions-for-the-owner). The crate's version gets a minor bump.
+This reverses a recorded design decision for one purpose (tools, not agents), as recorded in
+[decision 1](#design-decisions). The crate's version gets a minor bump.
 
 On the home host, the `remote` MCP server is a stdio process like the others (`codync-host mcp remote --bot <id>`),
 forwarding to a new local method `remoteCall` (loopback only, `devices::permit`), which checks that the computer is
@@ -523,7 +521,7 @@ Each part is built whole: every phase of A, or none; every phase of B, or none.
 Releases: each phase a minor bump; the crate (`codync-network`) a minor bump in A1 (and B1 if the guard changes).
 Additive on the wire: older apps don't show remote folders or remote members (unknown fields), so no `minApp` raise.
 
-# Decisions for the owner
+# Design decisions
 
 **Answered** (2026-12-19): 1 yes, a call kind for tools; 2 off by default per bot, any device that reaches the remote
 (a paired phone included) may grant, plus the grant request allowed on the remote; 3 three toggles, files < shell,

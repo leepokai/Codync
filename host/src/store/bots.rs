@@ -142,6 +142,7 @@ impl Store {
         let rev = next_rev(&c)?;
         c.execute("UPDATE bots SET rev = ?2, deleted = 1, session_id = NULL WHERE id = ?1", params![id, rev])?;
         c.execute("DELETE FROM entries WHERE bot_id = ?1", [id])?;
+        c.execute("DELETE FROM kv WHERE substr(k, 1, length(?1)) = ?1", [format!("conversation.cards.{id}.")])?;
         // A plan thread's plans (`chat::plan`).
         c.execute("DELETE FROM plans WHERE thread = ?1", [id])?;
         codync_mem::store::drop_bot(&c, id)?;
@@ -183,6 +184,8 @@ impl Store {
         c.execute("DELETE FROM kv WHERE k = ?1", [format!("thread.context.{id}")])?;
         // The versions of its folder its turns started from (`agent::versions::at_key`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("version.{id}.*")])?;
+        // What held its agent at its last turn (`agent::bot::session`, `tell_held`).
+        c.execute("DELETE FROM kv WHERE k = ?1", [format!("sandbox-held:{id}")])?;
         // Its artifacts' details (`chat::artifacts`).
         c.execute("DELETE FROM kv WHERE k GLOB ?1", [format!("artifact.{id}.*")])?;
         c.commit()?;
@@ -435,6 +438,7 @@ mod tests {
             notification_level: None,
             projects: vec![],
             project_settings: None,
+            sandbox: crate::sandbox::Sandbox::default(),
             shared_folders: std::collections::BTreeMap::new(),
             connectors: vec![],
             skills: vec![],
@@ -542,6 +546,7 @@ mod tests {
             "compaction.own.b1",
             "cache.b1.s1",
             "rebase.after.b1",
+            "sandbox-held:b1",
         ];
         for k in compaction {
             s.kv_set(k, "1").unwrap();

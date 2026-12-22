@@ -7,7 +7,7 @@ license = "Apache-2.0"
 
 [dependencies]
 anyhow = "1"
-base64 = "0.22"
+base64 = "0.23"
 codync-computer = { path = "../../host/crates/computer", features = ["portal"] }
 codync-screen-protocol = { path = "../../host/crates/screen-protocol" }
 dirs = "7"

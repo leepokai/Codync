@@ -1,3 +1,6 @@
+import { Action } from '../../components/Primitives'
+import { clockTime } from '@shared/clock-time'
+import { fill } from '@shared/fill'
 import { useState } from 'react'
 import type { AgentSwitch, Entry, HandoffCard } from '@shared/models'
 import { AgentIcon } from '../../components/AgentIcon'
@@ -10,7 +13,6 @@ import { useStore as useLiveStore } from '../../store/context'
 import { Field } from '../marketplace/pieces'
 import './handoff.css'
 import { useTr } from '../../lib/use-language'
-
 
 function Line({ icon, text }: { icon: string; text?: string }) {
   return (
@@ -34,24 +36,29 @@ function SwitchSide({ backend, name }: { backend: string; name?: string }) {
 
 const SWITCH_STATE = { pending: 'Context handoff pending', handedOff: 'Context handed off', switched: 'Switched' } as const
 
-/** The user moved the bot to another login: a divider saying its next message carries the conversation, and once it
- *  went, one that unfolds to what was carried. */
-export function UserSwitchNotice({ change }: { change: AgentSwitch }) {
+/** Manual handoffs and automatic moves both unfold to what was carried. */
+export function SwitchDivider({ change }: { change: AgentSwitch }) {
   const tr = useTr()
   const [expanded, setExpanded] = useState(false)
+  const reset = !change.back && change.reason === 'usageLimit' && change.resetsAt != null
+    ? fill(tr('Resets {time}'), { time: clockTime(change.resetsAt, Date.now()) }) : null
   const line = (
     <span className="switch-divider-line">
-      <Icon name="arrow.left.arrow.right" size={11} />
+      {change.manual ? <Icon name="arrow.left.arrow.right" size={11} /> : null}
       {change.state ? <span>{tr(change.resumed ? 'Same session' : SWITCH_STATE[change.state])}</span> : null}
       <SwitchSide backend={change.from} name={change.fromName} />
-      <Icon name="arrow.right" size={9} />
-      <SwitchSide backend={change.to} name={change.toName} />
+      <span className="switch-target">
+        <Icon name="arrow.right" size={9} />
+        <SwitchSide backend={change.to} name={change.toName} />
+      </span>
+      {change.label ? <span>({tr(change.label)}{reset ? ` · ${reset}` : ''})</span> : null}
+      {change.carried ? <Icon name={expanded ? 'chevron.down' : 'chevron.right'} size={9} /> : null}
     </span>
   )
   return (
     <VStack gap={8}>
       <div className="switch-divider">
-        {change.carried ? <button className="switch-divider-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</button> : line}
+        {change.carried ? <Action className="switch-divider-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{line}</Action> : line}
       </div>
       {expanded && change.carried ? <pre className="handoff-text agent-switch-carried fade-in">{change.carried}</pre> : null}
     </VStack>

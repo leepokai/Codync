@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { IconButton, Switch } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -10,7 +11,6 @@ import { errorText, followUpLine, isActiveRun, runLabel, scheduleLine, waitingLi
 import { RoutineEditorView } from './RoutineEditorView'
 import './routines.css'
 import { useIntlLocale, useTr } from '../../lib/use-language'
-
 
 /** The open editor: on a routine, or (`routineId` null) setting up a new one. `id` is one per opening. */
 interface EditorTarget {
@@ -151,10 +151,10 @@ export function RoutinesView({ botId, initialId, onClose }: { botId: string; ini
           <VStack gap={8}>
             {routines.map((routine) => (
               <HStack key={routine.id} gap={12} className="outlined-card routines-card">
-                <button className="routine-row" onClick={() => open(routine.id)}>
+                <Action className="routine-row" onClick={() => open(routine.id)}>
                   <Text tone="text">{routine.name}</Text>
                   <Text size="caption" tone={routine.lastError || routine.needsSetup ? 'danger' : 'secondary'}>{summary(routine)}</Text>
-                </button>
+                </Action>
                 <HStack as="span" align="stretch" aria-label={routine.name}>
                   <Switch on={routine.enabled} disabled={busy || store.isOffline} onChange={(on) => void action('setRoutineEnabled', routine, on)} />
                 </HStack>

@@ -17,20 +17,32 @@ on:
         type: boolean
         default: false
   pull_request:
+    # labeled: the ready-to-merge label starts a pull request's final run (final-run.yml).
+    types: [opened, synchronize, reopened, labeled]
     paths: ["apps/desktop/**", "host/**", ".github/workflows/desktop-e2e*.yml", "tools/ci-e2e-summary.mjs", "tools/ci-burn-in.mjs", "tools/ci-desktop-host.sh", "packaging/cua-driver/**"]
 
-# A newer push to the same PR supersedes the run in progress.
+# A newer push to the same PR supersedes the run in progress; another label's run (which runs nothing) has a group of its
+# own, so it never cancels one.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ready-to-merge' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  # The pull request's final run decides whether the jobs run now (final-run.yml,
+  # docs/guides/pr-loops.md); a label other than ready-to-merge starts nothing.
+  final:
+    uses: ./.github/workflows/final-run.yml
+    permissions:
+      statuses: write
+      pull-requests: write
+
   # Linux for a PR into dev, macOS for the rest.
   desktop:
-    if: ${{ !inputs.windows_only }}
+    needs: final
+    if: ${{ needs.final.outputs.run == 'true' && !inputs.windows_only }}
     uses: ./.github/workflows/desktop-e2e-platform.yml
     with:
       runner: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && 'ubuntu-24.04' || 'macos-26' }}
@@ -45,6 +57,8 @@ jobs:
   # the cua-driver native-host.mjs bundles, the sandbox these specs run on, a file named for Windows, or Windows-only
   # code (docs/guides/test-stack.md#windows-in-ci).
   scope:
+    needs: final
+    if: needs.final.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:

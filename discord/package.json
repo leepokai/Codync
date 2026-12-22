@@ -11,8 +11,8 @@
     "test": "node --experimental-strip-types --no-warnings test/claim.test.ts && node --experimental-strip-types --no-warnings test/issues.test.ts && node --experimental-strip-types --no-warnings test/coauthors.test.ts"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261006.1",
-    "typescript": "^5.9.3",
+    "@cloudflare/workers-types": "^5.20261210.1",
+    "typescript": "^7.0.2",
     "wrangler": "^4.151.0"
   }
 }

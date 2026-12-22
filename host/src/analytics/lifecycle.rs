@@ -22,9 +22,11 @@ pub enum Via {
 
 /// `host_started`, once per start of the host; `service`: run by launchd, systemd or Windows' runner.
 /// `loopback`: listening on this computer only (`install --bind 127.0.0.1`).
-pub fn host_started(hub: &Hub, service: bool, loopback: bool) {
+/// `install`: how this host was installed and whether it updates itself (`update::install_report`).
+pub fn host_started(hub: &Hub, service: bool, loopback: bool, install: (crate::update::Method, bool)) {
     let version = env!("CARGO_PKG_VERSION");
-    let p = started(hub.store.kv_get(KV_STARTED).as_deref(), version, service, loopback);
+    let mut p = started(hub.store.kv_get(KV_STARTED).as_deref(), version, service, loopback);
+    p.extend(installed(install));
     if let Err(e) = hub.store.kv_set(KV_STARTED, version) {
         tracing::warn!(error = format!("{e:#}"), "couldn't save the version this host started as");
     }
@@ -41,6 +43,35 @@ fn started(last: Option<&str>, version: &str, service: bool, loopback: bool) -> 
     }
     p.insert("service".into(), service.into());
     p.insert("loopback".into(), loopback.into());
+    p
+}
+
+/// `host_started`'s `install` (`standalone`, `app`, `homebrew`, `development`) and `auto_update`: whether it updates
+/// itself (a standalone release with its service installed and automatic updates on; an app's host goes with the app).
+fn installed((method, automatic): (crate::update::Method, bool)) -> Map<String, Value> {
+    let method = match method {
+        crate::update::Method::Standalone => "standalone",
+        crate::update::Method::AppBundle => "app",
+        crate::update::Method::Homebrew => "homebrew",
+        crate::update::Method::Development => "development",
+    };
+    Map::from_iter([("install".into(), method.into()), ("auto_update".into(), automatic.into())])
+}
+
+/// `host_update_finished`: an update this host scheduled, or ran from a terminal, ended (`update::take_finished`).
+/// `stage`: where a failed one stopped; none when it installed.
+pub fn host_update_finished(hub: &Hub, trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) {
+    capture(hub, Event::HostUpdateFinished, update_finished(trigger, stage));
+}
+
+fn update_finished(trigger: crate::update::Trigger, stage: Option<crate::update::Stage>) -> Map<String, Value> {
+    let mut p = Map::from_iter([
+        ("trigger".into(), serde_json::json!(trigger)),
+        ("outcome".into(), (if stage.is_some() { "failed" } else { "installed" }).into()),
+    ]);
+    if let Some(stage) = stage {
+        p.insert("stage".into(), serde_json::json!(stage));
+    }
     p
 }
 
@@ -101,6 +132,9 @@ pub enum SleepOutcome {
     Asleep,
     /// The cloud answered with an update to install instead.
     Update,
+    /// The cloud took it after the host declined the release it named again: this host's earlier try to install it
+    /// failed, so it sleeps instead of asking every few minutes.
+    Declined,
     /// Refused while a device is connected.
     InUse,
     /// Any other error.
@@ -112,6 +146,7 @@ pub fn cloud_sleep_asked(hub: &Hub, outcome: SleepOutcome, routine: bool) {
     let outcome = match outcome {
         SleepOutcome::Asleep => "asleep",
         SleepOutcome::Update => "update",
+        SleepOutcome::Declined => "declined",
         SleepOutcome::InUse => "in_use",
         SleepOutcome::Failed => "failed",
     };
@@ -191,20 +226,18 @@ pub fn alert_skipped(hub: &Hub, kind: crate::remote::push::AlertKind) {
     capture(hub, Event::AlertSkipped, p);
 }
 
-/// `alert_pushed`: a notification went to a phone, sounding or held silent by its level. Held until the relay
+/// `alert_pushed`: a notification went to a phone. Held until the relay
 /// accepts that phone's notification (`push::post_batch`).
 pub fn alert_pushed(
     hub: &Hub,
     kind: crate::remote::push::AlertKind,
     source: crate::remote::push::AlertSource,
     level: crate::store::NotificationLevel,
-    silent: bool,
 ) -> Option<super::Pending> {
     let mut p = Map::new();
     p.insert("kind".into(), serde_json::json!(kind));
     p.insert("source".into(), serde_json::json!(source));
     p.insert("level".into(), serde_json::json!(level));
-    p.insert("silent".into(), silent.into());
     super::prepare(hub, Event::AlertPushed, p)
 }
 
@@ -360,6 +393,33 @@ mod tests {
     }
 
     #[test]
+    fn a_start_says_how_the_host_was_installed() {
+        use crate::update::Method;
+        assert_eq!(
+            Value::Object(installed((Method::AppBundle, false))),
+            json!({"install": "app", "auto_update": false})
+        );
+        assert_eq!(
+            Value::Object(installed((Method::Standalone, true))),
+            json!({"install": "standalone", "auto_update": true})
+        );
+        assert_eq!(installed((Method::Homebrew, false))["install"], json!("homebrew"));
+    }
+
+    #[test]
+    fn a_finished_update_names_what_started_it_and_where_it_failed() {
+        use crate::update::{Stage, Trigger};
+        assert_eq!(
+            Value::Object(update_finished(Trigger::Automatic, None)),
+            json!({"trigger": "automatic", "outcome": "installed"})
+        );
+        assert_eq!(
+            Value::Object(update_finished(Trigger::Cloud, Some(Stage::NotAllowed))),
+            json!({"trigger": "cloud", "outcome": "failed", "stage": "not_allowed"})
+        );
+    }
+
+    #[test]
     fn an_unreadable_login_path_is_reported_with_its_stage() {
         use codync_agent::backends::LoginPath;
         let sent = queued(|hub| {
@@ -418,6 +478,7 @@ mod tests {
         let sent = queued(|hub| {
             cloud_sleep_asked(hub, SleepOutcome::Asleep, true);
             cloud_sleep_asked(hub, SleepOutcome::Update, false);
+            cloud_sleep_asked(hub, SleepOutcome::Declined, false);
             cloud_sleep_asked(hub, SleepOutcome::InUse, false);
             cloud_sleep_asked(hub, SleepOutcome::Failed, true);
         });
@@ -427,6 +488,7 @@ mod tests {
             [
                 json!({"event": "cloud_sleep_asked", "outcome": "asleep", "routine": true}),
                 json!({"event": "cloud_sleep_asked", "outcome": "update", "routine": false}),
+                json!({"event": "cloud_sleep_asked", "outcome": "declined", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "in_use", "routine": false}),
                 json!({"event": "cloud_sleep_asked", "outcome": "failed", "routine": true}),
             ]

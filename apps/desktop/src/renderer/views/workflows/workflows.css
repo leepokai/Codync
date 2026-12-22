@@ -450,15 +450,12 @@
 
 .workflow-add-menu .menu-panel { max-height: min(400px, var(--available-height)); }
 
-.workflow-tip {
-  position: relative;
-  display: flex;
+.workflow-tip { display: flex; }
+.workflow-tip-position {
+  z-index: 50;
+  pointer-events: none;
 }
 .workflow-tip-bubble {
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 8px);
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -467,24 +464,10 @@
   background: var(--accent-fill);
   color: var(--on-accent);
   white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  z-index: 2;
-  transition: opacity 120ms ease;
+  transition: opacity var(--hover);
 }
-.workflow-zoom .workflow-tip:first-child .workflow-tip-bubble {
-  left: 0;
-  transform: none;
-}
-.workflow-tip.below .workflow-tip-bubble {
-  bottom: auto;
-  top: calc(100% + 8px);
-}
-.workflow-tip:hover .workflow-tip-bubble,
-.workflow-tip:focus-within .workflow-tip-bubble {
-  opacity: 1;
-  transition-delay: 250ms;
-}
+.workflow-tip-bubble[data-starting-style],
+.workflow-tip-bubble[data-ending-style] { opacity: 0; }
 .workflow-tip-key {
   padding: 0 5px;
   border-radius: 4px;

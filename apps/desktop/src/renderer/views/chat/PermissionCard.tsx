@@ -1,5 +1,6 @@
+import { Action } from '../../components/Primitives'
 import { useState } from 'react'
-import type { Entry, EntryData, FileDiff, PermissionOption } from '@shared/models'
+import type { Entry, EntryData, FileDiff, NetworkRequest, PermissionOption } from '@shared/models'
 import { Reveal, Spinner } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
 import { HStack, VStack } from '../../components/Stack'
@@ -8,11 +9,10 @@ import './permission-card.css'
 import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
-import { grantOptionLabel, isGrantRequest, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams } from './requests'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
 import { runMark, toolComputer, toolParams, toolTitle } from './tool-labels'
-
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
 export const permissionHeadline = (toolKind?: string) => {
@@ -33,14 +33,14 @@ export const permissionHeadline = (toolKind?: string) => {
   }
 }
 
-const rank: Record<string, number> = { allow_once: 0, allow_always: 1, reject_once: 2, reject_always: 3 }
+const rank: Record<string, number> = { allow_once: 0, allow_conversation: 1, allow_always: 2, reject_once: 3, reject_always: 4 }
 
 /** Allow before deny, once before always. */
 export const sortedOptions = (options: PermissionOption[]) => [...options].sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9))
 
 /** How a request reads: the host's sentence for an MCP tool, else its own title as `requestName` reads it. */
 function requestWords(d: EntryData, tr: (s: string) => string): { name: string; source: string | null; literal: boolean } {
-  const title = toolTitle(d, tr)
+  const title = networkTitle(d, tr) ?? toolTitle(d, tr)
   return title ? { name: title, source: null, literal: false } : requestName(d.title ?? '')
 }
 
@@ -52,7 +52,6 @@ export function ThreadLine({ entry }: { entry: Entry }) {
   const thread = entry.data.thread
   return thread ? <Text as="div" size="caption" tone="tertiary" truncate className="thread-line">{tr('Work')} · {thread.title}</Text> : null
 }
-
 
 /**
  * An approval in the chat. While it waits: what the agent wants and where it runs, the request itself in a well, its
@@ -104,6 +103,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
     )
   }
   if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
+  if (isNetworkRequest(d)) return <NetworkCard entry={entry} network={d.network} hostName={hostName} answering={answering} respond={respond} />
   const { name, source, literal } = requestWords(d, tr)
   const params = toolParams(d) ?? requestParams(detail)
   const shownParams = expanded ? params : params?.slice(0, 4)
@@ -131,10 +131,10 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
             <HStack gap={8} className="approval-card-meta">
               <Text size="caption" tone="tertiary" truncate grow>{where}</Text>
               {hasMore ? (
-                <button className="approval-card-details" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
+                <Action className="approval-card-details" aria-expanded={expanded} onClick={() => setExpanded((e) => !e)}>
                   <Text size="caption" weight="medium" tone="secondary">{hiddenParams > 0 ? `${tr('Details')} · ${hiddenParams}` : tr('Details')}</Text>
                   <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-                </button>
+                </Action>
               ) : null}
             </HStack>
             <ThreadLine entry={entry} />
@@ -179,6 +179,37 @@ function GrantCard({ entry, answering, respond }: { entry: Entry; answering: str
   )
 }
 
+/** The bot's sandbox asking about a domain that isn't on its allowlist: the connection waits for the answer. */
+function NetworkCard({ entry, network, hostName, answering, respond }: {
+  entry: Entry
+  network: NetworkRequest
+  hostName: string
+  answering: string | null
+  respond: (option: string | null) => void
+}) {
+  const tr = useTr()
+  return (
+    <div className="agent-inset">
+      <VStack gap={12} className="permission-card approval-card">
+        <VStack gap={8}>
+          <HStack gap={6}>
+            <Icon name="globe" size={12} color="var(--secondary)" />
+            <Text size="caption" tone="secondary" truncate grow>{tr('Sandbox')}</Text>
+          </HStack>
+          <VStack gap={2}>
+            <Text as="div" size="body" weight="medium" tone="text" className="permission-card-title">
+              {fill(tr('{name} wants to connect to {host}'), { name: network.bot, host: network.host })}
+            </Text>
+            <Text size="caption" tone="tertiary">{`${hostName} · ${tr('Not on its allowlist')}`}</Text>
+            <ThreadLine entry={entry} />
+          </VStack>
+        </VStack>
+        <AnswerRows options={sortedOptions(entry.data.options ?? [])} answering={answering} respond={respond} label={(o) => permissionOptionLabel(o, trNow)} />
+      </VStack>
+    </div>
+  )
+}
+
 /** An approval's answers as the choice card's numbered rows; the one being sent spins, the others dim. */
 function AnswerRows({ options, answering, respond, label }: {
   options: PermissionOption[]
@@ -189,7 +220,7 @@ function AnswerRows({ options, answering, respond, label }: {
   return (
     <VStack gap={2} className="decision-options">
       {options.map((o, i) => (
-        <button
+        <Action
           key={o.optionId}
           className={answering === null || answering === o.optionId ? 'decision-option approval-answer' : 'decision-option approval-answer dimmed'}
           disabled={answering !== null}
@@ -197,7 +228,7 @@ function AnswerRows({ options, answering, respond, label }: {
         >
           <OptionBadge>{answering === o.optionId ? <Spinner size={12} /> : i + 1}</OptionBadge>
           <Text size="body" tone="text" className="decision-option-label">{label(o)}</Text>
-        </button>
+        </Action>
       ))}
     </VStack>
   )
@@ -258,12 +289,12 @@ function RequestLine({ data, end, expanded, onClick }: { data: EntryData; end: s
   const tr = useTr()
   const { name, source, literal } = requestWords(data, tr)
   return (
-    <button className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
+    <Action className="request-line" aria-expanded={expanded} title={source ?? undefined} onClick={onClick}>
       <ToolMark data={data} size={12} fallback={requestIcon(data.toolKind, data.title)} />
       <Text size="subheadline" mono={literal} tone="secondary" truncate>{name}</Text>
       <Text size="caption" tone="tertiary" className="request-line-end">{end}</Text>
       <span className={`disclosure-chevron${expanded ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-    </button>
+    </Action>
   )
 }
 
@@ -279,13 +310,13 @@ export function RequestRun({ entries, row }: { entries: Entry[]; row: (entry: En
   const names = [...new Set(entries.map((e) => requestWords(e.data, tr).name))]
   return (
     <div className="agent-inset">
-      <button className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Action className="request-line" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         {mark ? <ToolMark data={mark} size={12} fallback="terminal" /> : <Icon name={icons.size === 1 ? [...icons][0] : 'terminal'} size={12} color="var(--secondary)" />}
         <Text size="subheadline" tone="secondary" truncate title={fill(tr('{count} tool requests'), { count: String(entries.length) })}>{names.join(', ')}</Text>
         <Text size="subheadline" tone="tertiary">{`· ${entries.length}`}</Text>
         <Text size="caption" tone="tertiary" className="request-line-end">{outcome(entries[0])}</Text>
         <span className={`disclosure-chevron${open ? ' open' : ''}`}><Icon name="chevron.right" size={8} weight="semibold" /></span>
-      </button>
+      </Action>
       <Reveal show={open}>
         <div className="request-run-list">{entries.map((e) => <div key={e.id}>{row(e)}</div>)}</div>
       </Reveal>

@@ -159,6 +159,15 @@ enum Sub {
     Uninstall,
     /// Stop the background service, keeping its configuration and all data.
     Stop,
+    /// Whether the background service starts at login (macOS and Windows): the desktop app keeps it in step with
+    /// its Open at login. The service stays installed either way.
+    Login {
+        #[arg(value_parser = ["on", "off"])]
+        state: String,
+    },
+    /// The desktop app's full Quit: stop the host and its agents, and keep it from starting at login until the
+    /// app opens again (which installs the service again). Data and settings stay.
+    Quit,
     /// Update a standalone host, or inspect/configure its automatic updates.
     Update {
         #[arg(long, conflicts_with_all = ["status", "worker"])]
@@ -433,6 +442,13 @@ fn write_token_file(token: &str) -> Result<()> {
 }
 
 fn main() -> Result<()> {
+    // Inside a Linux sandbox whose network is limited: this program opens its ports, then becomes the agent.
+    #[cfg(target_os = "linux")]
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == codync_sandbox::RELAY_ARG) {
+        let error = codync_sandbox::enter_relay(&std::env::args_os().skip(2).collect::<Vec<_>>());
+        eprintln!("codync sandbox: {error}");
+        std::process::exit(126);
+    }
     // One workflow script, spawned by the host. It caps its address space, so it runs before any runtime threads exist.
     if std::env::args_os().nth(1).is_some_and(|arg| arg == workflows::SCRIPT_WORKER_ARG) {
         return workflows::script_worker();
@@ -516,7 +532,10 @@ async fn host_main() -> Result<()> {
             } else if check {
                 update::check().await?
             } else if !worker && service::installed() {
-                tokio::task::spawn_blocking(move || update::spawn_worker(port, force, target.as_deref())).await??;
+                tokio::task::spawn_blocking(move || {
+                    update::spawn_worker(port, force, target.as_deref(), update::Trigger::Cli)
+                })
+                .await??;
                 update::status()?
             } else {
                 update::apply(port, force, worker, target.as_deref()).await?
@@ -542,6 +561,20 @@ async fn host_main() -> Result<()> {
         Sub::Stop => {
             tokio::task::spawn_blocking(service::stop).await??;
             println!("Codync host stopped.");
+            Ok(())
+        }
+        Sub::Login { state } => {
+            let on = state == "on";
+            tokio::task::spawn_blocking(move || service::set_login_start(on)).await??;
+            println!("The Codync host {} at login.", if on { "starts" } else { "doesn't start" });
+            Ok(())
+        }
+        Sub::Quit => {
+            tokio::task::spawn_blocking(service::stop).await??;
+            tokio::task::spawn_blocking(service::uninstall).await?;
+            // A running turn's agent outlives the host in its shim: a Quit ends it too.
+            agent::shim::stop_all().await;
+            println!("Codync host stopped; it starts again when Codync opens.");
             Ok(())
         }
         Sub::Uninstall => {
@@ -664,7 +697,9 @@ async fn serve(bind: Option<std::net::IpAddr>, port: u16) -> Result<()> {
     agent::auth::seed_used(&hub.store).await;
     hub.start()?;
     network::start(&hub).await;
-    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback());
+    let managed = remote::managed::is_managed(&hub.store);
+    let install = tokio::task::spawn_blocking(move || update::install_report(managed)).await?;
+    analytics::host_started(&hub, service::started_by_service(), bind.is_loopback(), install);
     analytics::login_path_checked(&hub, login_path, analytics::PathStage::Startup);
     if watchdog::restarted(&service::data_dir()) {
         analytics::capture(&hub, analytics::Event::HostRestartedStuck, serde_json::Map::new());

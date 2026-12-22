@@ -46,3 +46,29 @@ test('what a conversation settled on closes its capsule, at the level it was sai
   assert.equal(conversationOf(alone), '')
   assert.equal(joinsCapsule([alone], alone), false, 'reports without a conversation never join')
 })
+
+test('capsules use the other side of the actual lane, including two threads of one bot', () => {
+  const conversation = { waiting: 0, conversation: { ...talk(0).conversation, counterparts: { a: '#1425 docs cleanup', b: 'Tests' } } }
+  const entry = settled({ from: 'Owner' })
+  assert.equal(capsule([entry], conversation).name, '#1425 docs cleanup')
+  const relay: Entry = { ...link('completed'), kind: 'user', botId: 'b' }
+  assert.equal(conversationOf(relay), null)
+  relay.data.from = 'host'
+  assert.equal(conversationOf(relay), 'c')
+  assert.equal(capsule([relay], conversation).name, 'Tests')
+  assert.equal(joinsCapsule([relay], relay), true)
+  assert.equal(joinsCapsule([relay, entry], relay), false)
+})
+
+test('a historical capsule never borrows the only known name from the opposite lane', () => {
+  const partial = { waiting: 0, conversation: { ...talk(0).conversation, counterparts: { b: 'Other task' } } }
+  const original = link('completed', { name: '#1425 docs cleanup', incoming: true })
+  const result = settled({ from: 'Coordinator' })
+  const grouped = capsule([original, result], partial)
+  assert.equal(grouped.name, '#1425 docs cleanup')
+  assert.equal(grouped.state, 'Settled')
+  assert.equal(grouped.count, 1)
+  assert.equal(grouped.level, 'ask')
+  assert.equal(conversationOf(original), conversationOf(result))
+  assert.equal(joinsCapsule([original, result], original), false)
+})

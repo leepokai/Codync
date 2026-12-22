@@ -23,7 +23,7 @@ The host on your computer runs every bot. A bot's agent starts when you send it 
 ## Where to change a bot's settings
 
 - **iPhone:** open the bot's chat and tap its name at the top. The tabs are **Details**, **Computer**, **Library**, **Memory** and **Settings**. **Details** shows what the bot does: its [work](/docs/conversations#work) away from the chat, follow-ups, routines and [dev servers](/docs/dev-servers); **Computer** shows the computer it runs on, a picture of that computer's screen once you tap **Tap to see the screen**, and [Use the computer](/docs/computer-use#let-a-bot-use-the-computer); **Settings** shows how it is set up: its instructions, agent and model first, then its profile, workspace, activity, and the Codync skills and connectors it passes on. Changes save as you edit. You can also touch and hold the bot in the list and choose **Edit profile**.
-- **Desktop:** click the bot's name at the top of the window to open the details panel. It starts as a list of views to open: the same ones as on the phone, **Browser**, which previews a web page such as one of the bot's dev servers, and **Terminal**, a shell on the bot's computer that opens in the bot's folder and keeps running while you look at other tabs (closing its tab ends it). Each view you open becomes a tab with a close button; picking **Browser** or **Terminal** again opens another one beside the first, so you can keep several pages and shells open, and the **+** after the tabs shows the list again; tabs share the panel's width like a browser's, and when they get narrow a tab shows its close button only while you point at it or it is the one shown; the layout is the same for every bot on that computer's app, while each chat and thread keeps its own panel open, closed or maximized as you left it until you quit the app (in a window too narrow for both, coming back shows the conversation first, and the panel returns the next time you open that conversation in a wider window). While the panel is open, **Split panel** at the top right of the window adds a second set of tabs under the first, and **Maximize panel** lets the panel fill the chat's place. Changes save as you edit. You can also right-click the bot in the sidebar and choose **Edit Profile…**
+- **Desktop:** click the bot's name at the top of the window to open the details panel. It starts as a list of views to open: the same ones as on the phone, **Browser**, which previews a web page such as one of the bot's dev servers, and **Terminal**, a shell on the bot's computer that opens in the bot's folder and keeps running while you look at other tabs (closing its tab ends it). Each view you open becomes a tab with a close button; picking **Browser** or **Terminal** again opens another one beside the first, so you can keep several pages and shells open, and the **+** after the tabs shows the list again; drag a tab to reorder it in its row. Hold it near either end to reach tabs outside the panel or press Escape to cancel. To browse without changing the order, swipe sideways on the trackpad or hold Option (Alt on Windows and Linux) while dragging. The layout is the same for every bot on that computer's app, while each chat and thread keeps its own panel open, closed or maximized as you left it until you quit the app (in a window too narrow for both, coming back shows the conversation first, and the panel returns the next time you open that conversation in a wider window). While the panel is open, **Split panel** at the top right of the window adds a second set of tabs under the first, and **Maximize panel** lets the panel fill the chat's place. Changes save as you edit. You can also right-click the bot in the sidebar and choose **Edit Profile…**
 - **Android:** the same sheet and tabs as the iPhone.
 - **Terminal UI:** select the bot and press `e` for settings. Shift+Left and Shift+Right move between **Details**, **Computer**, **Library**, **Memory** and **Settings**. Press Ctrl+S to save, or Esc to drop your changes.
 
@@ -57,7 +57,7 @@ Every bot lives in a folder of its own, and sends work to your folders, its proj
 
 ### The bot's own folder
 
-**Bot's folder** shows where the bot lives: a folder Codync makes for it inside its data folder, `~/.codync/bots/`. Its chat, routines and files live there. You can't change it; the button beside it copies its path (**Copy path**). It stays when you rename the bot, change its model, restart the computer or start a new session. When Git is installed, Codync keeps a version of it before and after each turn, so you can ask the bot to show or undo what a turn changed: see [versions of its own folder](/docs/working-folders#versions-of-a-bots-own-folder). Terminal UI: the field is **Own folder**; press `c` to copy its path.
+**Bot's folder** shows where the bot lives: a folder Codync makes for it inside its data folder, `~/.codync/bots/`. Its chat, routines and files live there. You can't change it; the button beside it copies its path (**Copy path**). On the desktop, a long path can run past the edge of the settings and cut that button off. The folder stays when you rename the bot, change its model, restart the computer or start a new session. When Git is installed, Codync keeps a version of it before and after each turn, so you can ask the bot to show or undo what a turn changed: see [versions of its own folder](/docs/working-folders#versions-of-a-bots-own-folder). Terminal UI: the field is **Own folder**; press `c` to copy its path.
 
 The chat always works in this folder, and so do routine runs (unless the routine names a folder), group chats, calls and conversations with other bots. The bot keeps your projects' files apart from its own: what it writes for itself, and the files you send it, stay here.
 
@@ -100,7 +100,7 @@ The chat works in the bot's own folder, so by itself its agent wouldn't see what
 
 The agent's own memory for the project folder isn't brought in. Threads in the project load all of the project's files themselves, as before.
 
-A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow. Several bots working in the same project can get in each other's way: Codync makes worktrees only between one bot's own threads.
+A working folder isn't a sandbox: the bot can reach whatever its agent's own permissions allow, unless you turn its [sandbox](#sandbox) on. Several bots working in the same project can get in each other's way: Codync makes worktrees only between one bot's own threads.
 
 ### Bots that worked in a project
 
@@ -143,9 +143,53 @@ The same setting covers what Codync itself does for the bot: changes it makes to
 
 How approval cards work: [Conversations](/docs/conversations#approval-cards).
 
+## Sandbox
+
+**Sandbox** (Beta), after **Workspace** in the bot's **Settings**, limits which files the bot can change, however freely its permissions let it work. The operating system enforces it, so it holds in **Bypass permissions** too. It's off unless you turn it on, and each change is saved at once and applies from the bot's next reply. It needs Codync 2.65.0 or later on the computer and on the device.
+
+**This bot** has these choices:
+
+| Choice | What it means |
+| --- | --- |
+| **Off** | The bot can change every file your account can, as its permissions allow. |
+| **Codync sandbox** | Holds the whole agent, its edit tools and MCP servers included. The bot can change only the folders listed below the choices. It can read other files, but not Codync's own data or your saved credentials (SSH keys, cloud and GitHub sign-ins, browser profiles). |
+| **The agent's own sandbox** | Shown for Claude Code, Codex, Gemini CLI and Google Antigravity. You turn it on in the agent, not here. It usually holds only the commands the agent runs, not its edit tools. |
+
+**Folders it can change.** The bot's own folder and its projects are always in the list. Press **+** to add another, up to 32. Your home folder, a whole disk, system folders, agents' settings folders and Codync's data can't be added, nor any folder that holds one of them. In the folders listed, some files stay read only, since other programs run them later: Git hooks and Git's config, agents' and editors' project settings. The bot's threads, routines and group chats follow the same list, and so does a [fallback](/docs/agent-fallbacks) agent.
+
+**When the agent's own sandbox is on,** the two can't run together, so Codync's can't be chosen; the section says what to turn off first. Codex has its own on in every mode but **Full access**. If you turn the agent's own on later, the bot moves to it and the chat says so; turn it off again and the bot is back in Codync's.
+
+**It never works outside instead.** When the sandbox can't start, can't hold the agent, or the work is in a folder that isn't listed, the bot doesn't start and the chat says why, with a button that opens these settings.
+
+**Network.** In the Codync sandbox you can also limit where the bot connects:
+
+| Network | The bot can connect to |
+| --- | --- |
+| **Anywhere** | Everything. This is the choice until you change it. |
+| **Allowlist** | Its model and the domains in the list. For any other, the chat shows a card. |
+| **Model only** | Its model. The commands it runs can't connect anywhere else, and nothing asks you. |
+
+When a bot on **Allowlist** wants a domain that isn't in the list, the connection waits while the card asks: **Allow once** (until the bot's reply ends), **Allow for this conversation**, **Always allow** (adds the domain to the list) or **Deny**. Under **Domains**, press **+** to add one yourself: `example.com`, or `*.example.com` for its subdomains. Under **Local ports**, add the ports of programs on the computer the bot needs, such as `11434` for Ollama, `1234` for LM Studio, or a server you're building. Plan threads, side questions and dev servers of the bot follow the same choice.
+
+**Threads outside apps start here: Run in a sandbox.** This one is on from the start. Threads that [another app](/docs/mcp-access) starts on the bot, at a level below Allow, can change only their own folder. If you turn it off, those threads run at the app's level straight on your computer: they can read every file your account can, Codync's sign-in files included. A thread that reads a harmful web page could be led to your SSH keys, for example. So Codync asks you once more, and the settings show **Not isolated** for as long as it's off. Turn it off only if you trust every app you connect. While the bot itself is in the Codync sandbox, its app threads always are too.
+
+Only you change these settings, in Codync's apps: the bot, its threads and outside apps can't.
+
+**Where it works:**
+
+- **macOS**, and **Linux** with `bubblewrap`.
+- **Linux without `bubblewrap`:** **Partly supported**, with what's missing listed in the section. Protected files are put back after each reply instead of being refused, and the agent starts again for each reply. The bot can't start a dev server there.
+- **Windows:** **Codync sandbox** can't hold a bot yet, and the section says why. Threads outside apps start in a project are still isolated (Windows 11 with the [needed update](/docs/conversations#plan-threads)).
+- **Network** can be limited on a Mac, and on Linux with bubblewrap installed. Elsewhere the section says why it can't. On Linux a bot with a limited network can't start dev servers.
+- Some agents hand their work to a program outside their own process, such as Hermes, Cline and Devin. The sandbox can't hold them.
+
+**What it doesn't limit:** with the network on **Anywhere**, the bot can send out what it can read. An allowlist limits where it connects, not what it sends there: a bot that may reach `github.com` can push to it. Programs that don't use the computer's proxy settings can't connect at all on **Allowlist** and **Model only**. What the bot asks others to do happens outside its sandbox: **Use the computer**, work on your other computers, connectors, and messages to a bot that isn't in one.
+
+In the terminal UI these are the **Sandbox**, **Folders it can change**, **Sandbox network**, **Domains**, **Local ports** and **Outside apps' threads** fields of the bot's form.
+
 ## Limits
 
-**Limits**, after **Workspace** in the bot's **Settings**, holds the bot's brakes: things Codync can do on its own to keep your usage or the bot's work from running away. Every one is off unless you turn it on, so the bot never stops or slows down for a reason you didn't choose. Once one is on, a stepper under it sets where it acts. When a limit stops something, the bot tells you (it gets a refusal that names your limit) or the chat shows a note.
+**Limits**, after **Sandbox** in the bot's **Settings**, holds the bot's brakes: things Codync can do on its own to keep your usage or the bot's work from running away. Every one is off unless you turn it on, so the bot never stops or slows down for a reason you didn't choose. Once one is on, a stepper under it sets where it acts. When a limit stops something, the bot tells you (it gets a refusal that names your limit) or the chat shows a note.
 
 **Near usage limit** (percent of a usage limit, 50% to 95% in steps of 5):
 
@@ -198,7 +242,7 @@ Other agents get the setting after their first reply, once they tell Codync how 
 ## Activity
 
 - **Notifications:** notify you when this bot finishes, fails or needs you. Turn it off to keep the bot quiet.
-- **Notification level:** how much this bot makes a sound, on every device; **Follow device** unless you pick one. See [Notifications](/docs/conversations#notifications).
+- **Notification level:** which alerts this bot sends to every device. Use **Follow device** unless you pick one. See [Notifications](/docs/conversations#notifications).
 - **Use the computer:** let this bot see the screen and use the mouse and keyboard. The computer needs Computer access set up first. See [Computer use](/docs/computer-use).
 - **Manage the team:** let this bot create bots and change any bot's setup, its own included. Bots it creates can do the same, with no more access than it has: they take its approval setting, connectors and skills, and never get computer use. Only you can turn this on, and it's off by default. See [Teamwork](/docs/teamwork).
 - **Offered to the network:** shows while the computer is in a network of your computers. Turn it off and your other computers don't list this bot and can't message it; it can still message bots there and get their replies. In the terminal UI it's **Network**. See [Teamwork](/docs/teamwork#choose-who-reaches-your-bots).

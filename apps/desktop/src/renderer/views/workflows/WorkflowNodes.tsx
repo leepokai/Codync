@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import { useRef } from 'react'
 import { Button, IconButton } from '../../components/Controls'
 import { Icon } from '../../components/Icon'
@@ -127,20 +128,20 @@ function Ports({ node }: { node: Node }) {
   return (
     <>
       {ins.map((type) => (
-        <button key={`in-${type}`} type="button" className="workflow-port in" data-port="in" data-node={node.id} aria-label={tr('Input')}>
+        <Action key={`in-${type}`} type="button" className="workflow-port in" data-port="in" data-node={node.id} aria-label={tr('Input')}>
           <Icon name="arrow.right" size={12} weight="semibold" />
-        </button>
+        </Action>
       ))}
       {outs.map((type) => node.kind === 'condition'
         ? (['yes', 'no'] as Branch[]).map((branch) => (
-          <button key={branch} type="button" className={`workflow-port out ${branch}`} data-port="out" data-node={node.id} data-branch={branch} aria-label={branch === 'yes' ? 'Yes' : 'No'}>
+          <Action key={branch} type="button" className={`workflow-port out ${branch}`} data-port="out" data-node={node.id} data-branch={branch} aria-label={branch === 'yes' ? 'Yes' : 'No'}>
             <Text size="caption">{branch === 'yes' ? 'Y' : 'N'}</Text>
-          </button>
+          </Action>
         ))
         : (
-          <button key={`out-${type}`} type="button" className="workflow-port out" data-port="out" data-node={node.id} aria-label={tr('Output')}>
+          <Action key={`out-${type}`} type="button" className="workflow-port out" data-port="out" data-node={node.id} aria-label={tr('Output')}>
             <Icon name="arrow.right" size={12} weight="semibold" />
-          </button>
+          </Action>
         ))}
     </>
   )

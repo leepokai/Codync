@@ -424,6 +424,7 @@ impl Actor {
         if !back && reason.is_none() {
             crate::analytics::fallback_reason_missing(&self.hub, from);
         }
+        let label = if back { "Switched back" } else { reason.map_or("Can't answer", Reason::switch_label) };
         let text = if back {
             format!("Back on {to_name}.")
         } else {
@@ -438,6 +439,7 @@ impl Actor {
             "text": text,
             "style": "info",
             "agentSwitch": {
+                "fromName": from_name, "toName": to_name, "label": label,
                 "from": from, "to": to, "back": back, "reason": reason, "resetsAt": until, "carried": null,
             },
         });
@@ -783,6 +785,9 @@ impl Actor {
         if self.relay.offline {
             return self.offline_notice(data, text);
         }
+        if crate::sandbox::fixed_in_settings(error) {
+            data["sandboxSettings"] = true.into();
+        }
         // Every agent rests: the turn waits for the first to recover and goes out again then (`fallback::resend`).
         // The notice says so once it joins the wait (`wait_for_reset`): one a dead host left out of it says nothing.
         let back_at = self.chain_back_at();
@@ -1033,6 +1038,9 @@ mod tests {
             let chat = store.history("moves", i64::MAX, 10).expect("the chat reads");
             let line = chat.iter().find(|e| e.data["agentSwitch"].is_object()).expect("the move is in the chat");
             let switch = &line.data["agentSwitch"];
+            assert_eq!(switch["label"], "Usage limit");
+            assert_eq!(switch["fromName"].as_str().unwrap().contains(" · "), model_only);
+            assert_eq!(switch["toName"], "Codex");
             assert_eq!((&switch["reason"], &switch["resetsAt"]), (&json!("usageLimit"), &json!(until)), "{switch}");
             let text = line.data["text"].as_str().expect("text");
             assert!(text.contains("reached its usage limit (resets in"), "{text}");

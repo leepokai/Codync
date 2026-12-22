@@ -147,8 +147,8 @@ onFlowComplete:
     timeout: 10000
 - assertNotVisible: "Threads"
 - assertNotVisible: "Details"
-- tapOn: "What it was told"
-- assertVisible: ".*HOLD:audit.*"
+- assertVisible: ".*From,? ${output.bot.name},? Allow.*"
+- assertNotVisible: ".*HOLD:audit.*"
 # The thread's box takes files, as the chat's does.
 - assertVisible: "Add files"
 # A message written while the task's turn runs waits over the composer, where Remove takes it back.
@@ -322,7 +322,10 @@ onFlowComplete:
     visible: "Allow"
     timeout: 10000
 - takeScreenshot: tasks-thread-card
-- tapOn: "Allow"
+# Target the approval, not the conversation's permission level.
+- tapOn:
+    text: "Allow"
+    below: "Run the tests"
 - runFlow: subflows/thread-back.yaml
 # Its report comes back as the bot's message.
 - runFlow: subflows/bot-list.yaml

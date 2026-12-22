@@ -144,7 +144,7 @@ internal fun subagentLine(d: JsonObject, tr: (String) -> String): String? {
         }
         "permission" -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Symbol("hand.raised", size = 16.dp, tint = Palette.secondary)
-            Text(d.toolLabel?.let { tr(it.title) } ?: d.text("title") ?: "Approval", style = Type.subheadline, color = Palette.secondary)
+            Text(networkTitle(d) ?: d.toolLabel?.let { tr(it.title) } ?: d.text("title") ?: "Approval", style = Type.subheadline, color = Palette.secondary)
         }
         else -> Text(tr(entry.text), style = Type.footnote, color = Palette.tertiary)
     }

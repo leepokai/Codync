@@ -80,6 +80,9 @@ can be traced from the events around it:
   names without a row there, a row nothing sends, and a desktop event that isn't an `analytics::Reported` variant
   (the host's `track` refuses it: the desktop's `plan_viewed` and `plan_tab_opened` never arrived before 2.65.0).
 
+For a direct follow-up to an ended task, `work_finished.directReply` is `thread` when the reply stays
+there or `unexpected_report` if the host generated a report for that round. Neither records message content.
+
 ## Fixing a bug
 
 Every bug fix leaves a way to see in PostHog whether the bug still happens in the versions after it:
@@ -105,7 +108,7 @@ Every bug fix leaves a way to see in PostHog whether the bug still happens in th
   was told first, by size; `kind: move` after the user moved the bot to another folder), `agent_switched_by_user` (the user moved a bot's chat or a thread with a conversation to another
   agent or login profile: the agent, `loginProfile` when on one; a thread's switch also counts in `thread_model_switched`), `agent_retired` (an agent stopped between
   turns to give back its processes, or because it dropped Codync's MCP servers, and why; an idle stop also says what set
-  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
+  its wait and how many minutes it was), `agent_idle_held` (an idle agent kept running, sessions and all, for something it runs detached, and what kind of program that is; once per process), `agent_registry_missing` (a host with no saved copy of the ACP registry couldn't download it, and when a later try did), `agent_build_installed` (a registry build, an archive or an npm or Python package, installed on its first start or failing to, and why), `opencode_logins_imported` (an OpenCode 1.x login handed to the registry
   2.x build standing in for it, or why it couldn't be) and `agent_server_started` (whether Antigravity started on
   `agy acp` or on its registry build, and why not `agy`; Kimi Code's start that skipped the archived Kimi CLI's `kimi`), the phone channel
   reports pairing and daily phone connections, and the host reports its own start. Each event

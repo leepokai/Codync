@@ -39,7 +39,7 @@ import com.codync.android.design.*
     Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(Modifier.plainButton {
             Analytics.capture(AnalyticsEvent.ConversationOpened(conversation != null))
-            if (conversation != null) { closeSheet(); store.openBot(conversation.id) }
+            if (conversation != null) { closeSheet(); store.openExchange(conversation.id, entries.firstNotNullOfOrNull { it.conversationAnchor }) }
         }.clearAndSetSemantics { contentDescription = label }.clip(CircleShape).background(Palette.field).padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (capsule.failed) Symbol("exclamationmark.triangle.fill", size = 13.dp, tint = Palette.danger)

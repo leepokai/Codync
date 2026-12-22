@@ -33,7 +33,7 @@ test("models of several providers are listed under each provider's name", async 
     expect(await lines()).toEqual(['Default · Comet · North', 'North', 'Comet', 'Meteor', 'South', 'Comet'])
     await page.screenshot({ path: 'test-results/model-providers.png' })
 
-    const search = panel.getByRole('textbox', { name: 'Search models' })
+    const search = panel.getByRole('combobox', { name: 'Search models' })
     await search.fill('south')
     // What is typed is no listed model's name, so it is offered as a model ID too, last.
     await expect(rows).toHaveCount(2)

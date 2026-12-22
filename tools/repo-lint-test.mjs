@@ -259,6 +259,25 @@ try {
   git('checkout', '-q', '-')
   git('-c', 'user.email=t@t', '-c', 'user.name=t', 'merge', '-q', '--no-commit', '--no-ff', 'side')
   check(names({ staged: true }).length === 0, `a clean merge passes: ${names({ staged: true })}`)
+  const page = 'docs/plans/sample.md'
+  const samples = [
+    "## Owner's words",
+    'The maintainer’s prompt (2030-01-01):',
+    'Original user prompt: example',
+    'Decided (「sample」)',
+    '> User wrote: “sample”',
+    '<user_message id="sample">sample</user_message>',
+    '使用者原話：sample',
+    '使用者說：sample',
+    '> User: sample',
+    "**User’s prompt:** sample",
+  ]
+  write(page, samples.join('\n'))
+  git('add', page)
+  write(page, 'The user selects 「Save」. Example XML: `<user_message>`.\n> Example: Sort by date.\n')
+  const matches = lint(repo, { staged: true }).find(([rule]) => rule.name === 'docs-raw-prompt')?.[1]
+  check(matches?.join() === samples.map((_, i) => `${page}:${i + 1}`).join(), 'flag staged prompts without printing them')
+  check(!names().includes('docs-raw-prompt'), 'accept technical descriptions and example text in the working tree')
 } finally {
   rmSync(repo, { recursive: true, force: true })
 }

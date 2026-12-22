@@ -365,6 +365,15 @@ pub(super) fn keeps_own(task: &Task, own: &HashSet<String>) -> bool {
     task.thread.as_ref().map_or(task.setup.has_own(), |thread| own.contains(thread))
 }
 
+/// Who expects this round's result. A direct follow-up changes neither the task's owner nor its seat.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) enum ReplyTo {
+    #[default]
+    Source,
+    Thread,
+}
+
 /// One piece of work in a bot's box.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -433,6 +442,8 @@ pub(super) struct Task {
     /// the chat; the asking bot has its reply): a host restart before that sends it again.
     #[serde(default)]
     pub report: Option<Report>,
+    #[serde(default)]
+    pub reply_to: ReplyTo,
     /// What kept it from finishing, with its report.
     #[serde(default)]
     pub failure: Option<Failure>,
@@ -581,6 +592,7 @@ impl Task {
             ended_at: None,
             result: None,
             report: None,
+            reply_to: ReplyTo::Source,
             failure: None,
             undispatched: false,
             began: false,
@@ -804,6 +816,13 @@ pub(super) fn of_thread<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task>
     tasks.iter().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
 }
 
+/// A conversation keeps its participants after work ends. Never use this for routing work.
+pub(super) fn display_task<'a>(tasks: &'a [Task], thread: &str) -> Option<&'a Task> {
+    of_thread(tasks, thread).or_else(|| {
+        tasks.iter().filter(|t| t.thread.as_deref() == Some(thread)).max_by_key(|t| (t.ended_at, t.created_at))
+    })
+}
+
 /// The task `thread` works on, to change.
 pub(super) fn of_thread_mut<'a>(tasks: &'a mut [Task], thread: &str) -> Option<&'a mut Task> {
     tasks.iter_mut().find(|i| i.status == Status::Working && i.thread.as_deref() == Some(thread))
@@ -928,12 +947,12 @@ pub fn wire(hub: &Hub, cfg: &BotConfig) -> Value {
             let context = task.thread.as_deref().and_then(|thread| super::context_use::wire(&hub.store, thread));
             let planned;
             let on = if let Some(thread) = thread {
-                runs(&hub.store, thread)
+                runs(hub, thread)
             } else {
                 // A task waiting for its thread already knows the agent and model that thread will start on.
                 planned = task.setup.over(&crate::agent::fallback::threads(cfg));
                 let plan = super::plan_ring::Key::of(&hub.store, &planned);
-                let mode = mode_in_effect(&hub.store, &planned);
+                let mode = crate::agent::bot::configured_mode(&hub.store, &planned);
                 Runs { agent: planned.backend.clone(), on: Cow::Borrowed(&planned), plan, fallback: None, mode }
             };
             keys.push((task_id.clone(), on.plan.clone()));
@@ -991,7 +1010,7 @@ pub(super) struct Runs<'a> {
     pub plan: super::plan_ring::Key,
     /// While it runs on a fallback step: that step and the head it fell back from (`fallback` on its row).
     pub fallback: Option<Value>,
-    /// The permission mode it works in on the agent it runs on ([`mode_in_effect`]); none: that agent's default.
+    /// The permission mode it works in on the agent it runs on ([`crate::agent::bot::running_mode`]); none: that agent's default.
     pub mode: Option<String>,
 }
 
@@ -1019,22 +1038,14 @@ impl Runs<'_> {
 }
 
 /// What `thread` runs on ([`Runs`]), from the fallback step it is on or ended on.
-pub(super) fn runs<'a>(store: &Store, thread: &'a BotConfig) -> Runs<'a> {
+pub(super) fn runs<'a>(hub: &Hub, thread: &'a BotConfig) -> Runs<'a> {
+    let store = &hub.store;
     let step = crate::agent::bot::kept_step(store, thread);
     let on =
         if step == 0 { Cow::Borrowed(thread) } else { Cow::Owned(crate::agent::fallback::effective(thread, step)) };
     let fallback = (step > 0).then(|| on_fallback(store, thread, &on, step));
-    let mode = mode_in_effect(store, &on);
+    let mode = crate::agent::bot::running_mode(hub, &on);
     Runs { agent: on.backend.clone(), plan: super::plan_ring::Key::of(store, &on), on, fallback, mode }
-}
-
-/// The mode `on` (a thread as the agent it runs on runs it) works in: its own (`BotConfig::mode`), or on an agent that
-/// lacks it, the agent's stand-in as its last read model list names it (`codync_agent::modes::in_effect`).
-fn mode_in_effect(store: &Store, on: &BotConfig) -> Option<String> {
-    // The agent's default needs no list.
-    let wanted = on.mode.as_deref()?;
-    let list = crate::agent::auth::kept_models(store, &on.backend, on.login_profile.as_deref()).unwrap_or_default();
-    codync_agent::modes::in_effect(&list["modes"], &on.backend, Some(wanted))
 }
 
 /// Thread `thread` on fallback step `step` (`on`), as its row says it: the step, the head it fell back from, how long
@@ -1698,7 +1709,26 @@ mod tests {
         let list = json!({"models": [], "modes": [{"id": "read-only", "name": "Read-only"},
             {"id": "auto", "name": "Auto review"}, {"id": "agent-full-access", "name": "Full access"}]});
         hub.store.kv_set("models.codex/", &json!({"at": 1, "list": list}).to_string()).expect("saved");
-        assert_eq!(mode(), "agent-full-access");
+        assert_eq!(mode(), "bypassPermissions", "the cached catalog alone cannot confirm Full access");
+        // A resumed session can disagree with a previously cached catalog.
+        let on = crate::agent::fallback::effective(&thread, 1);
+        let session = json!({"modes": {"currentModeId": "workspace", "availableModes": [
+            {"id": "workspace", "name": "Default"}, {"id": "agent-full-access", "name": "Full access"}
+        ]}});
+        hub.ceilings.note_modes(&on, codync_agent::modes::Modes::from_session(&session, "codex"));
+        assert_eq!(mode(), "workspace", "the session wins over a cached stand-in");
+        assert_eq!(hub.store.bot(&thread.id).unwrap().unwrap().config.mode, thread.mode);
+        let mut changed = on.clone();
+        changed.login_profile = Some("another".into());
+        assert_eq!(hub.ceilings.current_mode(&changed), None);
+        changed = on.clone();
+        changed.mode = Some("read-only".into());
+        assert_eq!(hub.ceilings.current_mode(&changed), None);
+        // A host override still answers requests even when the session has its own mode.
+        changed.mode = Some(codync_agent::modes::APPROVE.into());
+        hub.ceilings.note_modes(&changed, codync_agent::modes::Modes::from_session(&session, "codex"));
+        assert_eq!(crate::agent::bot::running_mode(&hub, &changed), changed.mode);
+        hub.ceilings.forget(&thread.id);
         thread.mode = None;
         hub.store.save_bot(&thread).expect("saved");
         assert_eq!(mode(), Value::Null, "the agent's default");

@@ -78,6 +78,12 @@ pub enum After {
     Mcp(super::super::manage::McpReply),
     /// A move in the Usage chooser, to this row.
     UsageOrder(usize),
+    /// A bot's sandbox, changed or read again (`setBotSandbox`, `botSandbox`).
+    BotSandbox,
+    /// `setBotSandbox`'s answer, which the next change waits for.
+    SandboxSaved,
+    /// What was typed on this field of a bot's sandbox went out to be added: refused, it comes back to be fixed.
+    SandboxItem(super::Field, String),
     /// `setProjectSettings` for bot `bot`, whose answer was `before` until it was shown changed: failed, it is
     /// shown so again (its offer open again).
     ProjectSettings {
@@ -295,15 +301,13 @@ impl Entry {
     /// a message of it (`data.conversation`), or what it settled on (`data.conclusion`).
     pub fn conversation(&self) -> Option<&str> {
         let of = |field: &str, key: &str| self.data[field][key].as_str().filter(|id| !id.is_empty());
-        (self.kind == Kind::Notice)
-            .then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation")))
-            .flatten()
+        self.capsule().then(|| of("conversation", "id").or_else(|| of("conclusion", "conversation"))).flatten()
     }
 
     /// Whether it is a capsule: one that says what a conversation settled on may lead nowhere (a report that came home
     /// without its conversation).
     pub fn capsule(&self) -> bool {
-        self.kind == Kind::Notice
+        (self.kind == Kind::Notice || (self.kind == Kind::User && self.data["from"] == "host"))
             && (self.data["conversation"]["id"].is_string() || self.data["conclusion"].is_object())
     }
 
@@ -356,9 +360,10 @@ impl Entry {
     pub fn options(&self) -> Vec<(String, String, String)> {
         let rank = |k: &str| match k {
             "allow_once" => 0,
-            "allow_always" => 1,
-            "reject_once" => 2,
-            "reject_always" => 3,
+            "allow_conversation" => 1,
+            "allow_always" => 2,
+            "reject_once" => 3,
+            "reject_always" => 4,
             _ => 9,
         };
         let mut o: Vec<(String, String, String)> = self.data["options"]

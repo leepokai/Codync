@@ -1,6 +1,6 @@
 # Codync Cloud: versions and updates
 
-**Not adopted** (owner, 2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
+**Not adopted** (2026-10-24): the built design is the [cloud soft update](codync-cloud.md#cloud-soft-update-雲端弱更新-the-default)
 (apps' versions in the cloud, `host_releases`, floors through `/v1/host/state`). The "Decision" below is this
 alternative's own proposal, kept as a record.
 

@@ -342,7 +342,7 @@ struct ThreadChatView: View {
         case .conversation(let entries):
             ConversationCapsuleRow(botId: botId, entries: entries) { id in
                 Analytics.shared.capture(.conversationOpened(found: model.bots[id] != nil))
-                if model.bots[id] != nil { pushedChat = PushedChat(id: id) }
+                if model.bots[id] != nil { pushedChat = PushedChat(id: id, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
             }
         case .routineRuns:
             // Routine lines are written in the bot's chat alone.
@@ -363,8 +363,9 @@ struct ThreadChatView: View {
                         PlanContextFold(text: context, isExpanded: $contextOpen)
                     }
                     // What the thread put in the bot's chat is that chat's entry, answered and opened here as there.
-                    ChatRow(entry: e, groupStart: groupStart, chat: bot, openTrace: {},
+                    ChatRow(entry: e, groupStart: groupStart, chat: bot,
                             rewind: rewindable(e) ? { rewinding = RewindTarget(entry: e, thread: current.workThread(of: botId)) } : nil,
+                            openSettings: showsDetails && bot?.plain != true ? { details = DetailsRequest(tab: .settings) } : nil,
                             openArtifact: { artifact = ArtifactTarget(botId: botId, id: $0.id, title: $0.title) },
                             openPlanVersion: { plan = PlanTarget(taskId: current.id, version: $0) })
                 }

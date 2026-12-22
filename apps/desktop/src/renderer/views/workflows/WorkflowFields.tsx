@@ -1,3 +1,4 @@
+import { TextArea, ToggleAction } from '../../components/Primitives'
 import { useEffect, useRef, useState } from 'react'
 import { isGroup } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
@@ -57,14 +58,14 @@ export function WorkflowFields({ node, readOnly, onChange }: { node: Node; readO
 
 function Area({ label, value, placeholder, rows = 3, readOnly, onChange }: { label: string; value: string; placeholder?: string; rows?: number; readOnly: boolean; onChange: (value: string) => void }) {
   const tr = useTr()
-  return <textarea className="workflow-input" aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
+  return <TextArea className="workflow-input" aria-label={tr(label)} rows={rows} value={value} placeholder={placeholder ? tr(placeholder) : undefined} readOnly={readOnly} onChange={(event) => onChange(event.target.value)} />
 }
 
 function Tones({ value, readOnly, onChange }: { value: string; readOnly: boolean; onChange: (tone: string) => void }) {
   return (
     <HStack gap={6}>
       {NOTE_TONES.map((tone) => (
-        <button key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} aria-pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
+        <ToggleAction key={tone} type="button" className={`workflow-swatch tone-${tone} ${value === tone ? 'on' : ''}`} aria-label={tone} pressed={value === tone} disabled={readOnly} onClick={() => onChange(tone)} />
       ))}
     </HStack>
   )

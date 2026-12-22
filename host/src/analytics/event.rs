@@ -15,6 +15,10 @@ pub enum Event {
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
     HostStarted,
+    /// The desktop app's full Quit: carried out (stopping the host), canceled at its prompt, or its host wouldn't stop.
+    AppQuit,
+    /// The desktop app couldn't make the host's start at login follow its Open at login (`codync-host login`).
+    HostLoginStartFailed,
     /// The watchdog aborted the last host process, which had stopped answering, and the service started this one.
     HostRestartedStuck,
     /// The relay stopped answering, or taking data, on a connection that looked open (`after`, `relay`).
@@ -76,6 +80,7 @@ pub enum Event {
     OutsideThreadOpened,
     /// A member's line in a group about a task it started there was opened.
     GroupTaskOpened,
+    PanelTabsDragged,
     /// A bot's way into a conversation with another bot was clicked.
     ConversationOpened,
     /// A routine's line in the chat was opened, standing for one run or several in a row.
@@ -154,6 +159,14 @@ pub enum Event {
     SandboxLockRestored,
     /// An outside app's thread at Auto took a turn at Ask: the OS sandbox can't hold its agent here.
     AppThreadAskWithoutSandbox,
+    /// The user changed a bot's Sandbox setting (`sandbox::set`): what it is now, never a folder's path.
+    SandboxSettingChanged,
+    /// What holds a bot's agent changed since its last turn: its setting, or the agent's own sandbox turned on or off.
+    SandboxHeldChanged,
+    /// A sandboxed agent's connection was refused (`sandbox::Proxy`): why, never where to. Once per domain and agent.
+    SandboxNetworkBlocked,
+    /// A card about a domain a sandboxed agent wanted to reach was answered, or expired: how, never the domain.
+    SandboxNetworkAnswered,
     /// A dreaming run failed (`chat::memory::dream`): its category and how many runs in a row have (#772).
     DreamFailed,
     /// A dreaming run ended (`chat::memory::dream`): its outcome, what it wrote, how long it took.
@@ -327,8 +340,12 @@ pub enum Event {
     /// `cloud`; `level`: what its first side session runs at) (`team::conversation::between`).
     ConversationStarted,
     /// A conversation settled and a side handed its conclusion home (`kind`, `level`, `conclusion`: `written`,
-    /// `last_message`) (`team::conclusion`).
+    /// `original`) (`team::conclusion`).
     ConversationSettled,
+    /// Private report submission (outcome only, no text, topic, task or identity).
+    ConclusionSubmitted,
+    /// Source delivery couldn't be recorded in the conversation.
+    ExchangeRecordFailed,
     /// A home session read the conclusions handed to it (`home`: `chat`, `thread`; `level`).
     ConclusionRead,
     /// A conversation settled and handed nothing home (`kind`; `why`: `nothing_said`, `home_ended`): must stay rare
@@ -412,6 +429,10 @@ pub enum Event {
     /// card's; `stage`: `switched` when the bot moved to another agent or login, `answered` when its own agent answered
     /// with the card still there, which is bug #1118, fixed in 2.64.3).
     StaleSignInCard,
+    /// A new bot's sign-in check before its first message didn't run its agent (`agent`; `reason`: `own_command`, the
+    /// bot runs a command of its own, not the agent's CLI or build; `not_downloaded`, the agent's registry build isn't
+    /// on the computer yet). Until 2.65.0 both ran the agent's CLI or build, downloading a missing build.
+    SignInCheckSkipped,
     /// A bot's agent refused a folder it doesn't trust (Cursor's "Workspace Trust Required"), so a card asks the user
     /// whether it may (`agent`, `place`: `chat` or `thread`). Bug: every untrusted folder failed to start, fixed in
     /// 2.65.0; the turn's failure category is `folder_untrusted`.
@@ -427,8 +448,7 @@ pub enum Event {
     /// A thread a bot started ended a turn, failed or replied, and alerted no one, as only the user's own threads do
     /// (`kind`: `done`, `failed`, `needsInput`).
     ThreadAlertSkipped,
-    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided;
-    /// `silent`: that level held its sound).
+    /// A notification went to a phone (`kind`; `source`: what it was news of; `level`: the one that decided).
     AlertPushed,
     /// A turn's "Task complete" wasn't sent because a choice card that turn raised still waits and its "Response
     /// needed" already went (both arrived before 2.62.0; `kind`: `done`; `reason`: `cardWaits`).
@@ -468,6 +488,7 @@ pub enum Event {
     /// `sweep`, `watchdog`).
     ThreadPhaseInvalid,
     /// A bot's `tell_thread` finished (`outcome`): where the words went (`to`) or why not (`error`), `now` and `reply`.
+    MessageRouted,
     WorkTold,
     /// A thread sent another thread of its bot a message (`tell_thread` there), or was refused.
     ThreadMessaged,
@@ -696,6 +717,11 @@ pub enum Event {
     /// Advertising on the local network failed, so a computer in no account can't be found at a new address.
     DiscoveryFailed,
     HostUpdateInstalled,
+    /// An update the host scheduled (automatic, the cloud's, a device's) or ran from a terminal installed or failed,
+    /// and where it stopped (`update::take_finished`).
+    HostUpdateFinished,
+    /// The desktop app's own update (electron-updater) failed: its check, download or install (desktop).
+    AppUpdateFailed,
     /// `networkCreate` or `networkJoin`: this computer is in a network of the user's computers.
     NetworkJoined,
     NetworkChanged,
@@ -755,6 +781,8 @@ impl Event {
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
             Self::HostStarted => "host_started",
+            Self::AppQuit => "app_quit",
+            Self::HostLoginStartFailed => "host_login_start_failed",
             Self::HostRestartedStuck => "host_restarted_stuck",
             Self::RelayConnectionDead => "relay_connection_dead",
             Self::HostLogRotated => "host_log_rotated",
@@ -791,6 +819,7 @@ impl Event {
             Self::ConversationFindSearched => "conversation_find_searched",
             Self::QuoteOpened => "quote_opened",
             Self::OutsideThreadOpened => "outside_thread_opened",
+            Self::PanelTabsDragged => "panel_tabs_dragged",
             Self::GroupTaskOpened => "group_task_opened",
             Self::ConversationOpened => "conversation_opened",
             Self::RoutineNoticeOpened => "routine_notice_opened",
@@ -835,6 +864,10 @@ impl Event {
             Self::SandboxStartFailed => "sandbox_start_failed",
             Self::SandboxLockRestored => "sandbox_lock_restored",
             Self::AppThreadAskWithoutSandbox => "app_thread_ask_without_sandbox",
+            Self::SandboxSettingChanged => "sandbox_setting_changed",
+            Self::SandboxHeldChanged => "sandbox_held_changed",
+            Self::SandboxNetworkBlocked => "sandbox_network_blocked",
+            Self::SandboxNetworkAnswered => "sandbox_network_answered",
             Self::DreamFailed => "dream_failed",
             Self::DreamRan => "dream_ran",
             Self::MemoryTool => "memory_tool",
@@ -909,6 +942,8 @@ impl Event {
             Self::SessionStarted => "session_started",
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
+            Self::ConclusionSubmitted => "conclusion_submitted",
+            Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ConversationSettled => "conversation_settled",
             Self::ConclusionRead => "conclusion_read",
             Self::ConclusionLost => "conclusion_lost",
@@ -942,6 +977,7 @@ impl Event {
             Self::WorkNeedsSignIn => "work_needs_sign_in",
             Self::SignInAskedBeforeFirst => "sign_in_asked_before_first",
             Self::StaleSignInCard => "stale_sign_in_card",
+            Self::SignInCheckSkipped => "sign_in_check_skipped",
             Self::FolderTrustAsked => "folder_trust_asked",
             Self::FolderTrustGranted => "folder_trust_granted",
             Self::FolderTrustDeclined => "folder_trust_declined",
@@ -962,6 +998,7 @@ impl Event {
             Self::OwnTurnUnshown => "own_turn_unshown",
             Self::ThreadSettled => "thread_settled",
             Self::ThreadPhaseInvalid => "thread_phase_invalid",
+            Self::MessageRouted => "message_routed",
             Self::WorkTold => "work_told",
             Self::ThreadMessaged => "thread_messaged",
             Self::CrossDomainMessage => "cross_domain_message",
@@ -1081,6 +1118,8 @@ impl Event {
             Self::JoinFromPhoneAnswered => "join_from_phone_answered",
             Self::DiscoveryFailed => "discovery_failed",
             Self::HostUpdateInstalled => "host_update_installed",
+            Self::HostUpdateFinished => "host_update_finished",
+            Self::AppUpdateFailed => "app_update_failed",
             Self::NetworkJoined => "network_joined",
             Self::NetworkChanged => "network_changed",
             Self::NetworkFailed => "network_failed",

@@ -8,7 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
@@ -19,18 +20,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.codync.android.design.*
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
-/**
- * The user moved the bot to another login (iOS `UserSwitchRow`): a divider saying its next message carries the
- * conversation, and once it went, one that unfolds to what was carried.
- */
-@Composable internal fun UserSwitchRow(change: JsonObject, state: AppState) {
+/** A manual handoff or an automatic move, with each icon and name wrapping as one unit. */
+@Composable internal fun SwitchDivider(change: JsonObject, state: AppState, note: String?) {
     val carried = change.text("carried")?.takeIf { it.isNotEmpty() }
     val switchState = change.text("state")
     val label = when {
@@ -43,17 +40,26 @@ import kotlinx.serialization.json.jsonPrimitive
     }
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Rule()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Palette.border))
             val line = if (carried != null) Modifier.plainButton { expanded = !expanded } else Modifier
-            Row(line, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Symbol("arrow.left.arrow.right", size = 12.dp, tint = Palette.secondary)
-                if (label != null) Text(tr(label), style = Type.caption, color = Palette.secondary, maxLines = 1)
+            FlowRow(
+                line.background(Palette.background).padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                if (label != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Symbol("arrow.left.arrow.right", size = 12.dp, tint = Palette.secondary)
+                    SwitchText(tr(label))
+                }
                 Side(change.text("from"), change.text("fromName"), state)
-                Symbol("arrow.right", size = 10.dp, tint = Palette.secondary)
-                Side(change.text("to"), change.text("toName"), state)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Symbol("arrow.right", size = 10.dp, tint = Palette.secondary)
+                    Side(change.text("to"), change.text("toName"), state)
+                }
+                if (note != null) SwitchText("($note)")
+                if (carried != null) Symbol(if (expanded) "chevron.down" else "chevron.right", size = 10.dp, tint = Palette.secondary)
             }
-            Rule()
         }
         AnimatedVisibility(expanded && carried != null, enter = fadeIn(), exit = fadeOut()) { CarriedText(carried.orEmpty()) }
     }
@@ -62,10 +68,16 @@ import kotlinx.serialization.json.jsonPrimitive
 @Composable private fun Side(backend: String?, name: String?, state: AppState) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         AgentIcon(backend?.let { agentRegistry(state, it) }, 12.dp)
-        Text(name.orEmpty(), style = Type.caption, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        SwitchText(name.orEmpty(), primary = true)
     }
 }
 
-@Composable private fun RowScope.Rule() {
-    Box(Modifier.weight(1f).height(1.dp).background(Palette.border))
+@Composable private fun SwitchText(text: String, primary: Boolean = false) {
+    var reported by remember { mutableStateOf(false) }
+    Text(text, style = Type.caption, color = if (primary) Palette.text else Palette.secondary, onTextLayout = {
+        if (it.hasVisualOverflow && !reported) {
+            reported = true
+            Analytics.capture(AnalyticsEvent.SwitchNoticeTruncated)
+        }
+    })
 }

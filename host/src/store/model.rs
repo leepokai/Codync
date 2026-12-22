@@ -5,14 +5,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-/// How much a device, or a bot on every device, sounds for. Off isn't one: that device unregisters.
+/// How much a device, or a bot on every device, receives alerts for. Off isn't one: that device unregisters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum NotificationLevel {
     All,
-    /// What the user waits for and what needs them; the rest arrives silently.
+    /// What the user waits for and what needs them.
     Important,
-    /// Only what needs the user (questions, approvals, sign-ins, failures); the rest arrives silently.
+    /// Only what needs the user (questions, approvals, sign-ins, failures).
     Needed,
 }
 
@@ -218,6 +218,14 @@ pub struct BotConfig {
     /// actor-side check (its `chat` tools, its mode, the OS sandbox) reads it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plan: bool,
+    /// What holds the bot's agent and outside apps' threads on it (`sandbox::setting`). Only the user's clients change
+    /// it, with `setBotSandbox`; a thread runs under its bot's, not this copy.
+    #[serde(
+        default,
+        deserialize_with = "crate::sandbox::saved",
+        skip_serializing_if = "crate::sandbox::Sandbox::is_default"
+    )]
+    pub sandbox: crate::sandbox::Sandbox,
     /// The roster section it shows in; none when unset. Trimmed and checked (`hub::sections`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,

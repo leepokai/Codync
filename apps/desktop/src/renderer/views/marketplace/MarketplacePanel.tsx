@@ -1,3 +1,4 @@
+import { Action } from '../../components/Primitives'
 import type { ReactNode } from 'react'
 import type { Backend } from '@shared/models'
 import { HStack, VStack } from '../../components/Stack'
@@ -162,7 +163,7 @@ function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void
     : backend.signedIn === false ? 'Not signed in'
     : 'Installed')
   return (
-    <button className="agent-card" title={backend.name} onClick={onClick}>
+    <Action className="agent-card" title={backend.name} onClick={onClick}>
       <AgentTile registry={backend.registry ?? backend.id} icon={24} tile={40} radius={11} />
       <VStack as="span" align="flex-start" gap={3} shrink>
         <Text size="subheadline" weight="semibold" tone="text" truncate className="agent-card-line">{backend.name}</Text>
@@ -173,6 +174,6 @@ function AgentCard({ backend, onClick }: { backend: Backend; onClick: () => void
           <Text size="caption" tone="secondary" truncate>{tr(status)}</Text>
         </HStack>
       </VStack>
-    </button>
+    </Action>
   )
 }

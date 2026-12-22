@@ -215,6 +215,8 @@ export type AnalyticsEvent =
   | { event: 'notifications_blocked'; hresult: BlockedHresult }
   /** A computer turned the encrypted channel's handshake down for a version (remote-relay.md §6.2): which side must update. */
   | { event: 'channel_version_refused'; needs: 'host' | 'app' }
+  /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
+  | { event: 'cloud_update_stalled' }
   /** A bot's change waited over 5 s for the window to take it in (once per run): the window can't keep up, or hung. */
   | { event: 'window_fell_behind'; seconds: number; catch_up: boolean }
 

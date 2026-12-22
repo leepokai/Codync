@@ -87,6 +87,8 @@ internal sealed class AnalyticsEvent(val name: String) {
                 if (refusal.mismatch(BuildConfig.VERSION_NAME) is VersionMismatch.UpdateHost) UpdateSide.Host else UpdateSide.App)
         }
     }
+    /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
+    data object CloudUpdateStalled : AnalyticsEvent("cloud_update_stalled")
     data object AddToAccountAsked : AnalyticsEvent("add_to_account_asked")
     data object AddToAccountCompleted : AnalyticsEvent("add_to_account_completed")
     data class AddToAccountFailed(val reason: AddToAccountFailure) : AnalyticsEvent("add_to_account_failed") {

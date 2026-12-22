@@ -449,6 +449,51 @@ async fn a_bot_kept_off_the_network_and_a_deny_rule_keep_letters_out() {
     assert_eq!(desk.answer(&answered).await, "reply: status?");
 }
 
+/// A rule names an agent here by its address: it holds for that agent once it goes by another, a bot the user renames and
+/// a coding agent's session that names itself.
+#[tokio::test]
+async fn a_rule_holds_for_an_agent_here_under_its_next_address() {
+    let (desk, laptop, reviewer, lead) = two_computers().await;
+    let codex = |name: &str, arguments: Value| {
+        let agent = json!({"kind": "codex", "session": "t1", "process": "1-e2e", "cwd": "/work/api"});
+        json!({"agent": agent, "name": name, "arguments": arguments})
+    };
+    let address = desk.call("agentCall", codex("whoami", json!({}))).await["address"].as_str().unwrap().to_owned();
+    let rules = json!([
+        {"fromComputer": "laptop", "fromAgent": "*", "toAgent": "reviewer", "access": "deny"},
+        {"fromComputer": "laptop", "fromAgent": "*", "toAgent": address, "access": "allow"},
+        {"fromComputer": "*", "fromAgent": "*", "toAgent": "*", "access": "allow"},
+    ]);
+    desk.call("setNetworkRules", json!({"rules": rules})).await;
+    desk.call("updateBot", json!({"id": reviewer, "name": "Coder"})).await;
+    let named = desk.call("agentCall", codex("set_name", json!({"name": "api-helper"}))).await;
+    assert_eq!(named["address"], "api-helper");
+    let view = desk.call("networkView", json!({})).await;
+    let to: Vec<&str> =
+        view["networks"][0]["rules"].as_array().unwrap().iter().filter_map(|r| r["toAgent"].as_str()).collect();
+    assert_eq!(to, ["coder", "api-helper", "*"], "the apps show where each is reached now");
+    let offered = async || {
+        let peers = laptop.call("networkPeers", json!({})).await;
+        let agents = computer(&peers, "desk")["agents"].as_array().unwrap().clone();
+        ["coder", "api-helper"].iter().all(|name| agents.iter().any(|a| a["id"] == *name))
+    };
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !offered().await {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .expect("the desk never offered both under their new addresses");
+
+    laptop.call("send", json!({"botId": lead, "text": "TRY coder@desk review this"})).await;
+    let refused = laptop.wait_for(&lead, is_final).await;
+    let text = refused["data"]["text"].as_str().unwrap();
+    assert!(text.contains("coder doesn't take messages from lead@laptop"), "{text}");
+    laptop.call("send", json!({"botId": lead, "text": "DELEGATE api-helper@desk hello session"})).await;
+    let inbox = desk.call("agentCall", codex("check_inbox", json!({"waitSecs": 20}))).await;
+    assert!(inbox["letters"].as_str().unwrap().contains("hello session"), "{inbox}");
+}
+
 /// The session modes a bot's agent lists from its next session on, the first the one it opens in.
 fn list_modes(host: &Host, bot: &str, ids: &[&str]) {
     let modes: Vec<Value> = ids.iter().map(|id| json!({"id": id, "name": id})).collect();

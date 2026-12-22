@@ -132,14 +132,14 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
     let mut app = app_with_bots();
     let render = |app: &App, status: &str| {
         let mut out = Built::default();
-        entry_lines(&mut out, app, &app.bots["a"], &link_entry(status), &HashMap::new(), 80);
+        conversation_line(&mut out, app, "a", "a", &[&link_entry(status)], 80);
         out
     };
     let line = |out: &Built| out.lines[0].to_string().trim_end().to_owned();
     let open = render(&app, "sent");
     assert_eq!(open.lines.len(), 1, "who, never what");
     assert_eq!(line(&open), " · Messaged Owen · Working ›");
-    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(a))] if a == "c"));
+    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(to))] if to.conversation == "c"));
     assert_eq!(open.messages.len(), 1);
     assert_eq!(line(&render(&app, "completed")), " · Messaged Owen ›");
     let failed = render(&app, "failed");
@@ -149,11 +149,11 @@ fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
     let mut asked = link_entry("completed");
     asked.data["conversation"]["incoming"] = true.into();
     let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &asked, &HashMap::new(), 80);
+    conversation_line(&mut out, &app, "a", "a", &[&asked], 80);
     assert_eq!(line(&out), " · From Owen ›");
     let first = link_entry("completed");
     let mut run = Built::default();
-    conversation_line(&mut run, &app, &app.bots["a"], &[&first, &asked], 80);
+    conversation_line(&mut run, &app, "a", "a", &[&first, &asked], 80);
     assert_eq!(line(&run), " · 2 messages with Owen ›");
 
     // The conversation itself: not in the roster, a card waiting in it shows on the line.
@@ -182,7 +182,7 @@ fn a_capsule_says_what_was_asked_handed_out_and_settled_on() {
     };
     let draw = |run: &[&Entry], width: usize| -> Vec<String> {
         let mut out = Built::default();
-        conversation_line(&mut out, &app, &app.bots["a"], run, width);
+        conversation_line(&mut out, &app, "a", "a", run, width);
         assert_eq!(out.messages.len(), 1, "it can be picked");
         out.lines.iter().map(|l| l.to_string().trim_end().to_owned()).collect()
     };
@@ -209,6 +209,33 @@ fn a_capsule_says_what_was_asked_handed_out_and_settled_on() {
     assert_eq!(draw(&[&settled], 80), [" · From Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]);
     settled.data["conclusion"]["conversation"] = "".into();
     assert_eq!(draw(&[&settled], 80)[0], " · From Fix login · Settled  Ask", "it leads nowhere");
+}
+
+#[test]
+fn a_capsule_in_a_thread_shows_the_mark_of_the_side_it_names() {
+    use serde_json::json;
+    let mut app = app_with_bots();
+    // In thread `t` of Egan, `a`: how each conversation leads to it, and whose mark the capsule has.
+    let mut mark = |members: serde_json::Value, peer: serde_json::Value, link: &serde_json::Value| {
+        app.on_msg(super::super::super::app::Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A talk",
+            "kind": "group", "members": members, "conversation": {"peer": peer}}})));
+        other_side(&app.bots["c"], &[link], "t", "a").map(str::to_owned)
+    };
+    let (asked, answer, messaged) =
+        (json!({"lead": "asked", "incoming": false}), json!({"incoming": true}), json!({"incoming": false}));
+    let none = serde_json::Value::Null;
+    let mark_of = |id: &str| Some(id.to_owned());
+    assert_eq!(mark(json!(["a", "t"]), none.clone(), &asked), mark_of("a"), "its own bot's chat");
+    assert_eq!(mark(json!(["t", "u"]), none.clone(), &answer), mark_of("u"), "another thread");
+    assert_eq!(mark(json!(["b", "t"]), none.clone(), &messaged), mark_of("b"), "another bot");
+    // Not a side itself: the conversation its task came from, where its own bot answers.
+    assert_eq!(mark(json!(["b", "a"]), none.clone(), &asked), mark_of("a"));
+    assert_eq!(mark(json!(["b", "a"]), none.clone(), &answer), mark_of("a"));
+    assert_eq!(mark(json!(["a", "b"]), none, &messaged), mark_of("b"), "what its bot wrote for it");
+    let app_side = json!({"id": "app:cursor", "name": "Cursor"});
+    assert_eq!(mark(json!(["b"]), app_side, &answer), mark_of("b"), "an outside app's thread");
+    let away = json!({"id": "b2@desk", "name": "Owen on desk"});
+    assert_eq!(mark(json!(["a"]), away, &answer), None, "a bot on another computer has no mark here");
 }
 
 #[test]

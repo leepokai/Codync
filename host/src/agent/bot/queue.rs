@@ -71,7 +71,7 @@ impl Actor {
                 self.queue.retain(
                     |q| !matches!(q, Queued::Group(g) if g.lane == turn.lane && !g.asked.kind.keeps_its_place()),
                 );
-                self.enqueue(Queued::Group(turn), done_tx).await;
+                self.enqueue(Queued::Group(Box::new(turn)), done_tx).await;
             }
             // A group chat works for its room alone: the room's Stop is its Stop, which ends whatever it does
             // (the work a card it raised goes on with too) and marks what waited as cancelled.
@@ -656,7 +656,7 @@ impl Actor {
                     let delivers = turn.asked.delivers.clone();
                     let question = turn.asked.question.clone();
                     // What it brings (a reply from a stricter side) or reads there (`group::raised`) holds the turn.
-                    self.active_group = Some(turn);
+                    self.active_group = Some(*turn);
                     self.hold_turn();
                     self.side_turn_began(if kind == TurnKind::Room { "user" } else { "message" });
                     match self.start_turn(lane, &[], &prompt, false, done_tx).await {
@@ -1172,7 +1172,7 @@ mod turbo_tests {
         let mut fixture = turbo_test_actor(hub(), cfg, &dir, Access::Allow, Some(true)).await;
         let old = pid(&fixture);
         let turn = group_turn(&fixture, access);
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         Box::pin(fixture.actor.next_in_queue(&done_tx)).await;
         wait_for_exit(old).await;
@@ -1208,7 +1208,7 @@ mod turbo_tests {
         for data in [held, answered] {
             fixture.actor.hub.add_entry(&turn.lane, crate::store::EntryKind::Agent, 1, &data).expect("a line");
         }
-        fixture.actor.queue.push_back(Queued::Group(turn));
+        fixture.actor.queue.push_back(Queued::Group(Box::new(turn)));
         let (done_tx, _done_rx) = mpsc::unbounded_channel();
         fixture.actor.next_in_queue(&done_tx).await;
         let log = wait_for_prompts(&fixture.log, 1, "rebuilt prompt").await;

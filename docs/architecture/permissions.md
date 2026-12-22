@@ -141,6 +141,11 @@ sender's level on the message (`data.level`, `work::level::stamp`). When the rec
   and the recipient's task keeps working.
 - A held turn's permission cards strip `allow_always` (`updates::hold_permission_card`) so approving one request never
   widens later turns.
+- A [`/side` question](../features/marketplace.md#commands) runs beside the turns of a bot's own chat, in the mode that
+  chat would work in (the same choice, `agent/bot/modes/pick.rs`). The chat is
+  [never held](../features/conversations.md#the-private-chat-is-never-held), so the question isn't either. As a guard, a
+  ceiling on the chat would hold it the same (its mode, and cards without `allow_always`), and a stricter one that comes
+  while it runs stops it (`Ceilings::stricter_than`), so it is never freer than the chat.
 - A host restart (`Inflight::hold`, `adopt::restore_turn`) preserves a held turn's ceiling across restart and shim
   adoption. A turn on a message between the user's own bots and threads is marked so at Allow too
   (`Inflight::own_row`), and resumes under the row as it is now when that is stricter (`Inflight::under_row_now`); its

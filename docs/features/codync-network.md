@@ -500,7 +500,7 @@ the side session's conclusion wakes the chat at the chat's own mode, marked as t
   agent fallbacks use), never freer than the bot works without the ceiling: a bot set to Auto on an agent without
   an Auto mode keeps the mode its session is in, and a fallback step without the bot's mode stays within its
   stand-in. The bot's own mode comes back before its next turn.
-- An agent with no mode that can be ranked under `auto` works on it in the mode it has for `ask`, with a notice,
+- An agent with no mode that can be ranked under `auto` works on it in the mode it has for `ask`,
   never in the one it's in (Goose's `auto` approves every tool call by itself); one that lists no modes, or none that
   low, doesn't take the turn: how freely it works can't be told. The request ends failed with the reason, and `network_failed` reports stage `ceiling`. That
   holds for an answer too, also one that got past a `deny` rule: a bot on such an agent that asks a computer under

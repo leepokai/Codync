@@ -278,7 +278,7 @@ export class BotMirror extends Observable {
     if (!this.hello || this.hello.threadKeepDays === days) return
     this.hello = { ...this.hello, threadKeepDays: days }
     // The computer deletes what the new choice no longer keeps: list them again.
-    this.olderThreads.reset()
+    this.olderThreads.reset(true)
     this.changed()
   }
 

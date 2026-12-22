@@ -39,8 +39,10 @@ a cloud assistant). Its `name` is "A ⇄ B", kept current by the host.
   transcript too.
 - A thread's request names it: `data.fromThread {taskId, title, botId, app?}` on the request and on the rows. The clients
   put it after the author's name in the [words a thread's own quotes use](work.md#whose-words-a-thread-got), and it
-  opens the thread (`outside_thread_opened`, `kind`: `question`). A chat's and
-  each thread's messages in a row keep their own name over them; a bot's answer names no thread, a thread's names it too.
+  opens the thread, on the desktop [beside the user](../design/ui-conventions.md#threads-open-beside-the-user)
+  (`outside_thread_opened`, `kind`: `question`). A chat's and
+  each thread's messages in a row keep their own name over them; a bot's answer names no thread, a thread's names it
+  too, and so does all it says there after its work is over, its report included (`thread_reply::sign`).
 
 Notices an older host wrote (`delegationId`, `botMessage`) stay as plain text rows; nothing is migrated, and one left
 open is closed at start.
@@ -190,4 +192,4 @@ A bot made this way records its creator (`createdBy`, next to `createdAt`); clie
 - `host/tests/team_e2e.rs`: a real host and MCP subprocess, with scripted ACP agents, covering discovery → message → recipient approval → reply turn in the sender's chat → client sync, and a chain past 8 handoffs pausing at the usage brake. No paid provider calls.
 - `host/src/chat/manage.rs` (+ its stored action in `host/src/actions/`, its card `Cmd::ShowAction` in `agent/bot/updates.rs`): team management; `host/tests/manage_e2e.rs` walks an allowed `create_bot`, a denied `update_bot`, and cards that end when the turn stops or the agent cancels the call, through the real `manage` MCP process.
 
-Run `cargo test` and `cargo clippy --all-targets -- -D warnings` in `host/`.
+Run `cargo test` and `cargo clippy --workspace --all-targets -- -D warnings` in `host/`.

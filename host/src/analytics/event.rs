@@ -14,6 +14,8 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
+    /// ⌘V attached files to a desktop message box (`reported::Reported`).
+    ComposerFilesPasted,
     HostStarted,
     /// The desktop app's full Quit: carried out (stopping the host), canceled at its prompt, or its host wouldn't stop.
     AppQuit,
@@ -251,8 +253,9 @@ pub enum Event {
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
     AgentServerStarted,
-    /// A Turbo-mode Antigravity launch started, failed, or was refused before prompt dispatch
-    /// (`outcome`: `started`/`failed`/`refused`; `error` or `reason`, never content or paths).
+    /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
+    /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
+    /// never content or paths).
     TurboLaunch,
     /// Once, on the first start of a host without Codync's former Antigravity Bypass permissions
     /// (`agent::bypass_to_turbo`): how many saved bots (and their threads' setting) went on as Turbo (`turbo`) and how
@@ -294,6 +297,9 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
+    /// (`agent`, `reason`: `no_call`, `ambiguous`).
+    ApprovalUnmatched,
     DecisionAsked,
     DecisionAnswered,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
@@ -322,6 +328,11 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
+    /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
+    WorkflowScriptSaveFailed,
+    /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
+    WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -350,6 +361,9 @@ pub enum Event {
     ConversationSettled,
     /// Private report submission (outcome only, no text, topic, task or identity).
     ConclusionSubmitted,
+    /// A thread shows an answer's words, not their conversation's capsule: the conversation is gone (`from`: `chat`,
+    /// `here`, `elsewhere`) (`work::tell`).
+    AnswerUnlinked,
     /// Source delivery couldn't be recorded in the conversation.
     ExchangeRecordFailed,
     /// A thread's message in a conversation went out without the thread's name, which the clients read as a deleted bot.
@@ -796,6 +810,7 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
+            Self::ComposerFilesPasted => "composer_files_pasted",
             Self::HostStarted => "host_started",
             Self::AppQuit => "app_quit",
             Self::HostLoginStartFailed => "host_login_start_failed",
@@ -934,6 +949,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionExpired => "decision_expired",
@@ -950,6 +966,8 @@ impl Event {
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",
@@ -961,6 +979,7 @@ impl Event {
             Self::ConversationStarted => "conversation_started",
             Self::ConversationTurn => "conversation_turn",
             Self::ConclusionSubmitted => "conclusion_submitted",
+            Self::AnswerUnlinked => "answer_unlinked",
             Self::ExchangeRecordFailed => "exchange_record_failed",
             Self::ThreadMessageUnnamed => "thread_message_unnamed",
             Self::ConversationSettled => "conversation_settled",

@@ -217,7 +217,13 @@ turn to resume: its task ends as cut off by the restart (`work::pick_up`), as an
   takes it writes its own, so a host that crashes during the take-over leaves it to the next.
 
 Codync's own MCP servers (`codync-host mcp …`, started by the agent) wait up to two minutes for a host that isn't
-listening before a call fails (`mcp::host_call`), so a tool call made during the restart lands on the new host.
+listening before a call fails (`mcp::host_call`), and a host that is still starting holds the calls it gets until its
+API is ready (`api::startup`), so a tool call made during the restart lands on the new host. The second half is the
+host's, as an agent an update left running still calls through the earlier version's servers. The time a call is held
+counts toward its own limit (`mcp::send`: 30 s for most tools), which the wait for a host that isn't listening doesn't.
+One whose limit passes before the host is ready is never made, but its server can't know that: the agent is told, as for
+any call left unanswered, that it may have been done and how to check, or to call again when it only reads
+([messages](../features/chat-messages.md#messages-are-sent-not-streamed)).
 
 `turn_kept` (analytics) counts each agent left (`left`), taken over (`adopted`) or not (`failed`, with why in `error`:
 an `Unkept` or `shim::Tie` name, see [analytics events](../reference/analytics-events.md)), with `idle` for an agent no
@@ -244,8 +250,9 @@ agent with nothing in the background starting again before its next turn, a Bypa
 taking its next turn in that mode, from a record with its modes or without), `agent::shim`'s unit tests (the executable's copy, the sockets' folder),
 `host/tests/orphan_agents_e2e.rs` (Claude Code's and Codex's adapter killed, too slow to stop its agent when its shim is
 told to, or killed with the host and the shim: the agent and its command stop, and the turn resumes only then),
-`host/tests/handoff_e2e.rs` (a queued message, a stopped turn and Codync's own approval cards, each through a clean
-restart and a crash), `mcp`'s `host_call` tests, plus
+`host/tests/handoff_e2e.rs` (a call made while the next host starts answered by it; a queued message, a stopped turn and
+Codync's own approval cards, each through a clean restart and a crash), `mcp`'s `host_call` tests, `api::startup`'s unit
+tests (a held call answered once the API is ready, one given up on never made), plus
 `work_e2e`'s `a_task_its_agent_keeps_working_on_across_a_host_restart_reports_once`,
 `a_thread_waiting_on_a_long_workflow_outlives_its_idle_stop_and_a_host_restart` and
 `a_thread_still_waiting_beside_its_server_keeps_its_agent_across_a_host_restart`.

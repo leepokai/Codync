@@ -257,12 +257,12 @@ network rule, app X ⇄ bot B) keeps today's list, so what is asked there stops 
 
 - A task keeps words passed on for a session that starts it again, and those have no level. So held words are never
   kept: a working thread only gets the message, and a held answer to a task set aside goes to its bot's chat.
-- An agent with no mode careful enough fails the turn today (`sync_mode_under`), and a thread's failed start ends its
+- An agent with no mode careful enough fails the turn today (`Actor::none_careful`), and a thread's failed start ends its
   task (`start_failed` → `end_task`). A message must never fail the recipient's task. So the host checks before it
   delivers (`Modes::under` on the agent's known modes) and refuses with `cant_hold`. Found only at the turn's start (a
   fallback agent, modes not read yet), the message fails, the sender hears so, and the recipient's task goes on.
 - **Fallback agents**: the ceiling comes from the stamped levels, so a fallback step runs under it or is skipped
-  (`ModeMissing`), as today. A turn held to Auto on an agent without Auto runs at Ask, with today's notice.
+  (`ModeMissing`), as today. A turn held to Auto on an agent without Auto runs at Ask, and its message says so (`held`).
 - **Turbo**: Antigravity's launch flag can't be lowered, so a held turn on it restarts its process first
   (`enforce_turn_turbo_boundary`), as for a network ceiling today.
 
@@ -336,7 +336,7 @@ host finds them missing.
 | 1 | the same | `held`: `ask` or `auto` | the turn that handled it really ran in a more careful mode because of it; missing when nothing was lowered |
 | 2 | a notice in the bot's chat (`data`) | `threadAsk: {taskId, title, app?: {label}, status, held?}`, `status`: `queued`, `working`, `done`, `failed` | a question of a thread the user or an app started; none for a task the chat handed out |
 | 3 | the request's entry in the two bots' conversation, and the bots' link rows (`data`) | `fromThread: {taskId, title, botId, app?, toChat?}` | the thread of bot `botId` that asked; never `titleHidden` |
-| 3 | a message in the asking thread (`data`) | `botReply: true` | another bot's answer |
+| 3 | a message in the asking thread (`data`) | `botReply: true` | another bot's or thread's answer, drawn as their conversation's [capsule](../features/conversations.md#capsule) when it names one |
 | 4 | `networkView` `accessRules`, the group of `kind: "app"` | a row `{from: "app:X", to: "app:Y", access, levels, label, toLabel, toKind: "app"}`; the group's `targets: [{id: "app:Y", label}]` | a rule between two apps, and the apps a new one can name |
 | 4 | `setAccessRules {rows}` | `{from: "app:X", to: "app:Y", access}` among the whole table's rows | writes it: on the computer only, as every row; one app on each side, not the same one, never `*` |
 

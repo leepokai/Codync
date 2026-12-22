@@ -928,6 +928,10 @@ async fn an_answer_to_a_threads_question_carries_what_its_turn_read() {
     let answer = told(&f, "thread-u").remove(0);
     assert_eq!(answer["text"], "reply: group", "{answer}");
     assert_eq!(answer["level"], "ask", "{answer}");
+    // The thread shows where it was said; said there once, by the side that answered.
+    assert_eq!(answer["conversation"]["id"], talk.id.as_str(), "{answer}");
+    let said = f.hub.store.history(&talk.id, i64::MAX, 50).unwrap();
+    assert_eq!(said.iter().filter(|e| e.data["text"] == "reply: group").count(), 1, "{said:?}");
     f.shutdown().await;
 }
 
@@ -1129,7 +1133,9 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
     assert!(thread_reply::waits(&f.hub, "thread-x"));
     std::fs::write(f.dir.join("a/release"), "").unwrap();
     f.until(|| !thread_reply::waits(&f.hub, "thread-x")).await;
-    let words = told(&f, "thread-x").iter().map(|d| d["text"].to_string()).collect::<Vec<_>>().join("\n");
+    let heard = told(&f, "thread-x");
+    assert!(heard.iter().all(|d| d.get("conversation").is_none()), "no way to the answer it didn't get: {heard:?}");
+    let words = heard.iter().map(|d| d["text"].to_string()).collect::<Vec<_>>().join("\n");
     assert!(words.contains("no answer comes"), "{words}");
     assert!(!words.contains("reply: group") && !words.contains("Told the room"), "{words}");
     f.shutdown().await;

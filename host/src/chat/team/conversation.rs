@@ -497,19 +497,47 @@ pub struct Link<'a> {
     pub text: &'a str,
 }
 
+/// A capsule's `data.conversation`: the conversation `id` it leads to, the other side's `name` (as this one may name it)
+/// and the outside `app` whose thread it is, whether that side began it, and how it stands.
+pub(crate) fn target(id: &str, name: &str, app: Option<&str>, incoming: bool, status: RequestStatus) -> Value {
+    let mut to = json!({"id": id, "name": name, "status": status, "incoming": incoming});
+    if let Some(app) = app {
+        to["app"] = json!({"label": app});
+    }
+    to
+}
+
 /// Puts `link` in `chat` (a bot's chat or a thread), on turn `turn`. Answers its entry id.
 pub fn link(hub: &Hub, chat: &str, turn: i64, link: &Link<'_>) -> Option<String> {
-    let mut to = json!({
-        "id": link.conversation, "name": link.name, "status": RequestStatus::Queued, "incoming": link.incoming,
-    });
+    let mut to = target(link.conversation, link.name, link.app, link.incoming, RequestStatus::Queued);
     if let Some(lead) = link.lead {
         to["lead"] = json!(lead);
     }
-    if let Some(app) = link.app {
-        to["app"] = json!({"label": app});
-    }
     let data = json!({"text": truncate(link.text, LINK_BYTES), "style": "info", "conversation": to});
     hub.add_entry(&Lane::main(chat), EntryKind::Notice, turn, &data).map(|e| e.id)
+}
+
+/// Makes `data`, the entry of an answer `thread` reads, the capsule of the conversation it was given in, which opens at
+/// `message`, the one it answers. False when that is gone: the answer is read nowhere else then.
+pub(crate) fn link_answer(hub: &Hub, thread: &str, message: &str, data: &mut Value) -> bool {
+    let Some(talk) = hub.store.entry(message).and_then(|asked| get(&hub.store, &asked.bot_id)) else { return false };
+    let request = record(hub, message);
+    let row = |id: &str| hub.store.bot(id).ok().flatten().map(|row| row.config);
+    // A question to its own bot keeps no record (`work::ask_chat`).
+    let answerer = match &request {
+        Some(request) => row(&request.to),
+        None => row(thread).and_then(|cfg| row(cfg.owner())),
+    };
+    let peer = talk.conversation.as_ref().and_then(|c| c.peer.as_ref());
+    let (name, app) = match (&answerer, peer) {
+        (Some(cfg), _) => seen_from(hub, thread, Side::Bot(cfg)),
+        (None, Some(peer)) => (peer.name.clone(), None),
+        (None, None) => return false,
+    };
+    let status = request.map_or(RequestStatus::Completed, |request| request.status);
+    data["conversation"] = target(&talk.id, &name, app.as_deref(), true, status);
+    data["conversationAnchor"] = message.into();
+    true
 }
 
 /// Shows `status` on the capsule `row`, unless `keep` says the one it has stays.
@@ -972,6 +1000,71 @@ mod tests {
         assert!(record(&hub, &entry).is_some());
         let again = asker(&hub, &entry).expect("the run, after a rewrite");
         assert_eq!(again.task_id, "run-1");
+    }
+
+    /// An answer a thread reads leads to its question in their conversation, naming the side that answered as that thread
+    /// may, and stands as the request does.
+    #[tokio::test]
+    async fn an_answer_leads_to_the_message_it_answers_and_names_who_gave_it() {
+        let hub = hub();
+        for cfg in [bot("a", "Ada", "/tmp"), bot("b", "Bo", "/tmp")] {
+            hub.store.save_bot(&cfg).expect("saved");
+        }
+        for id in ["thread-1", "thread-2"] {
+            let thread = BotConfig { thread_of: Some("a".into()), ..bot(id, "Ada", "/tmp") };
+            hub.store.save_bot(&thread).expect("saved");
+        }
+        let tasks = json!([
+            {"id": "t1", "title": "Fix login", "brief": "x", "status": "working", "order": 1, "createdAt": 0,
+                "thread": "thread-1"},
+            {"id": "t2", "title": "Rate limits", "brief": "x", "status": "working", "order": 2, "createdAt": 0,
+                "thread": "thread-2", "source": {"kind": "user"},
+                "startedBy": {"client": "x", "label": "Cursor", "level": "ask", "from": "app:x"}},
+        ]);
+        hub.store.kv_set("work.a", &tasks.to_string()).expect("saved");
+        let row = |id: &str| hub.store.bot(id).expect("read").expect("saved").config;
+        let thread = row("thread-1");
+        let rule =
+            PeerRule::Computer { network: "n".into(), computer: "desk".into(), agent: "rev".into(), cloud: None };
+        let (bo, sibling) = (row("b"), row("thread-2"));
+        let away = Side::Peer { id: "rev@desk", name: "Rev on desk", rule: &rule };
+        let answered = |to: Side<'_>, end: &End<'_>| {
+            let talk = between(&hub, &thread, to, Access::Allow).expect("made");
+            let asked =
+                New { id: "r", from: Side::Bot(&thread), to, text: "which one?", hops: 0, origin: None, asker: None };
+            let message = open(&hub, &talk.id, &asked).expect("asked");
+            finish(&hub, &message, end, false);
+            let mut data = json!({"text": "this one"});
+            assert!(link_answer(&hub, "thread-1", &message, &mut data));
+            assert_eq!((&data["text"], &data["conversationAnchor"]), (&json!("this one"), &json!(message)));
+            assert_eq!(
+                (&data["conversation"]["id"], &data["conversation"]["incoming"]),
+                (&json!(talk.id), &json!(true))
+            );
+            data["conversation"].clone()
+        };
+        let replied = End::Replied { text: "this one", shown: false, held: Access::Allow };
+        let bots = answered(Side::Bot(&bo), &replied);
+        assert_eq!((&bots["name"], &bots["status"], bots.get("app")), (&json!("Bo"), &json!("completed"), None));
+        let siblings = answered(Side::Bot(&sibling), &End::Cancelled("Recipient stopped."));
+        assert_eq!((&siblings["name"], &siblings["status"]), (&json!("Rate limits"), &json!("cancelled")));
+        assert_eq!(siblings["app"], json!({"label": "Cursor"}), "as its other capsules name it");
+        let others = answered(away, &End::Failed("It ended."));
+        assert_eq!((&others["name"], &others["status"]), (&json!("Rev on desk"), &json!("failed")));
+
+        // A question to its own bot is a plain message there.
+        let own = handed(&hub, "a", "thread-1", "t1").expect("made");
+        let question = json!({"text": "which branch?", "final": true, "author": "thread-1"});
+        let question = hub.add_entry(&Lane::main(&own.id), EntryKind::Agent, 1, &question).expect("asked").id;
+        let mut data = json!({"text": "main"});
+        assert!(link_answer(&hub, "thread-1", &question, &mut data));
+        assert_eq!(data["conversation"], target(&own.id, "Ada", None, true, RequestStatus::Completed));
+
+        // Where the conversation is gone, the words are all there is.
+        hub.delete_bot(&own.id).expect("deleted");
+        let mut data = json!({"text": "main"});
+        assert!(!link_answer(&hub, "thread-1", &question, &mut data));
+        assert_eq!(data, json!({"text": "main"}));
     }
 
     /// The level is read from the rules at every turn, never kept: a rule changed mid-conversation applies at once,

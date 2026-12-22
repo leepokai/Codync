@@ -3,7 +3,7 @@
 use crossterm::event::{KeyCode, KeyEvent};
 use serde_json::{Value, json};
 
-use super::{After, App, Entry, Focus, Item, Msg, TraceMode, Width, copy, group};
+use super::{After, App, Entry, Exchange, Focus, Item, Msg, TraceMode, Width, copy, group};
 use crate::analytics::reported::Reported;
 
 impl App {
@@ -24,6 +24,25 @@ impl App {
         let from = self.selected.clone();
         self.show_chat(id, None);
         self.came_from = from;
+    }
+
+    /// The conversation a capsule leads to, at the message it is about where that is loaded.
+    pub(in crate::tui) fn open_exchange(&mut self, to: &Exchange) {
+        self.open_conversation(&to.conversation);
+        if self.selected.as_ref() == Some(&to.conversation)
+            && let Some(anchor) = &to.anchor
+            && self.lane(&to.conversation).iter().any(|e| &e.id == anchor)
+        {
+            self.pick = Some(anchor.clone());
+        }
+    }
+
+    /// Where the capsule that holds the row `row` of `bot`'s chat leads.
+    fn exchange_at(&self, bot: &str, row: &str) -> Option<Exchange> {
+        group(&self.chat(bot), super::super::routine_runs::shown()).iter().find_map(|item| match item {
+            Item::Conversation(run) if run.iter().any(|e| e.id == row) => Exchange::of(run),
+            _ => None,
+        })
     }
 
     /// Back to the chat the conversation on screen was opened from, if it was.
@@ -250,14 +269,8 @@ impl App {
                 }
             }
             KeyCode::Enter if picked.as_ref().and_then(Entry::conversation).is_some() => {
-                if let Some(conversation) = picked.as_ref().and_then(Entry::conversation) {
-                    self.open_conversation(conversation);
-                    if self.selected.as_deref() == Some(conversation)
-                        && let Some(anchor) = picked.as_ref().and_then(|e| e.data["conversationAnchor"].as_str())
-                        && self.lane(conversation).iter().any(|e| e.id == anchor)
-                    {
-                        self.pick = Some(anchor.to_owned());
-                    }
+                if let Some(to) = picked.as_ref().and_then(|e| self.exchange_at(&id, &e.id)) {
+                    self.open_exchange(&to);
                 }
             }
             // `o`: the thread that asked (`↵` replies, as on any message).
@@ -414,8 +427,9 @@ impl App {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Bot, Msg, test_app};
-    use crossterm::event::{KeyCode, KeyEvent};
+    use super::super::{Bot, Click, Msg, test_app};
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+    use ratatui::{Terminal, backend::TestBackend};
     use serde_json::json;
 
     #[tokio::test]
@@ -432,6 +446,46 @@ mod tests {
         assert_eq!(app.pick.as_deref(), Some("n"), "it can be picked");
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert!(matches!(app.overlays.last(), Some(super::super::Overlay::Thread(s)) if s.task == "p"));
+    }
+
+    #[tokio::test]
+    async fn a_chats_capsule_opens_at_the_first_message_its_rows_name_by_key_and_by_click() {
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A"}})));
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "c", "name": "A ⇄ Fix login", "kind": "group",
+            "members": ["a", "thread-1"], "conversation": {"level": "allow"}}})));
+        // What the bot handed out names no message, what came of it names the report.
+        let handed = json!({"text": "Handed out Fix login", "conversation": {"id": "c", "name": "Fix login",
+            "lead": "handedOut", "incoming": false, "status": "completed"}});
+        let settled = json!({"text": "Settled with Fix login: Done.", "conversationAnchor": "report",
+            "conclusion": {"conversation": "c", "from": "Fix login", "text": "Done.", "level": "allow"}});
+        let said = |text: &str| json!({"text": text, "final": true});
+        for (chat, seq, id, kind, data) in [
+            ("c", 1, "report", "agent", said("Done.")),
+            ("c", 2, "later", "agent", said("And the tests pass.")),
+            ("a", 1, "handed", "notice", handed),
+            ("a", 2, "settled", "notice", settled),
+        ] {
+            let entry = json!({"id": id, "botId": chat, "seq": seq, "kind": kind, "turn": seq, "data": data});
+            app.on_msg(Msg::Event(json!({"type": "entry", "entry": entry})));
+        }
+        app.show_chat("a", None);
+        app.step_pick(-1);
+        assert_eq!(app.pick.as_deref(), Some("handed"), "one capsule, picked by its first message");
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")));
+
+        app.show_chat("a", None);
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("terminal");
+        terminal.draw(|frame| crate::tui::view::draw(frame, &mut app)).expect("draw the chat");
+        let capsule = app.hits.clicks.iter().find(|(_, hit)| matches!(hit, Click::Conversation(_))).expect("it").0;
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: capsule.x,
+            row: capsule.y,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("report")), "a click too");
     }
 
     #[tokio::test]

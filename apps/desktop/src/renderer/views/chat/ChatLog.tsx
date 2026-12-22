@@ -59,7 +59,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   }
   const scroller = useRef<HTMLDivElement>(null)
   const lastScrollTop = useRef(0)
-  const keepPlace = useRef<number | null>(null)
+  /** The first row as last drawn, and where it was. */
+  const firstRow = useRef<{ row: HTMLElement; at: number } | null>(null)
   const last = items[items.length - 1]
   const jump = usePresence(!following && items.length > 0, 200)
   const arrivals = useRowArrivals(items, following)
@@ -90,6 +91,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     const el = scroller.current
     if (!el || !revealing) return
     const row = el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)
+    // What unfolds in it is measured whole: one still growing seems to end the chat, which would then be followed down.
+    row?.getAnimations({ subtree: true }).forEach((moving) => { if (moving instanceof CSSTransition) moving.finish() })
     row?.scrollIntoView({ block: 'center' })
     const top = el.getBoundingClientRect().top + parseFloat(getComputedStyle(el).scrollPaddingTop)
     if (row && row.getBoundingClientRect().top < top) row.scrollIntoView({ block: 'start' })
@@ -103,8 +106,6 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (loadingEarlier) return
     if (asked) filling.current = true
     setLoadingEarlier(true)
-    const el = scroller.current
-    keepPlace.current = el ? el.scrollHeight - el.scrollTop : null
     let list = all
     let at = start
     if (at === 0) {
@@ -126,19 +127,17 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   }
   useEffect(() => fill.current())
 
-  // Earlier messages going in above keep the reader's place; a follower stays at the bottom.
+  // What goes in or away above the rows (an earlier page, the line that asks for one) keeps the reader's place, wherever
+  // they went while it loaded; a follower stays at the bottom.
   useLayoutEffect(() => {
     const el = scroller.current
     if (!el) return
-    if (keepPlace.current !== null && !followingRef.current) {
-      el.scrollTop = el.scrollHeight - keepPlace.current
-      keepPlace.current = null
-    } else if (followingRef.current) {
-      // A page that came in while following (a short chat filling itself) has no place to keep: one left here would
-      // move the reader later, once they scroll up.
-      keepPlace.current = null
-      toBottom()
-    }
+    const was = firstRow.current
+    const moved = was?.row.isConnected ? was.row.offsetTop - was.at : 0
+    if (followingRef.current) toBottom()
+    else if (moved) el.scrollTop += moved
+    const row = el.querySelector<HTMLElement>('[data-entry-id]')
+    firstRow.current = row && { row, at: row.offsetTop }
   })
 
   // A message the user sends brings the chat back to the newest.

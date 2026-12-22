@@ -35,6 +35,18 @@ export function reportMarkdownMarker() {
   analytics.track({ event: 'markdown_marker_shown' })
 }
 
+/** Which settled approval line: one request's own, or the folded line of several that ended alike. */
+export type ApprovalRow = 'single' | 'grouped'
+
+let approvalOutcomeOverflowReported = false
+
+/** `approval_outcome_overflow`, once per app session: a settled approval line's content ran past the line. */
+export function reportApprovalOutcomeOverflow(row: ApprovalRow) {
+  if (approvalOutcomeOverflowReported) return
+  approvalOutcomeOverflowReported = true
+  analytics.track({ event: 'approval_outcome_overflow', row })
+}
+
 /** Opens an outbound link in the browser, counted by what it leads to. */
 export function openLink(url: string, link: Link) {
   analytics.track({ event: 'link_opened', link })

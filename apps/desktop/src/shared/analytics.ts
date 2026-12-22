@@ -196,6 +196,8 @@ export type AnalyticsEvent =
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
   | { event: 'markdown_marker_shown' }
+  /** A settled approval line's outcome ran past the line (`row`: one request's or a folded run's), once per app session. */
+  | { event: 'approval_outcome_overflow'; row: 'single' | 'grouped' }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

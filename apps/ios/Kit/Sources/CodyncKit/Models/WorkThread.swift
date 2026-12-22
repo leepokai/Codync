@@ -128,7 +128,7 @@ public struct ThreadTranscript: Equatable, Sendable {
 }
 
 private extension Entry {
-    var isPendingChoice: Bool { kind == "notice" && data.decision == true && data.status == "pending" }
+    var isPendingChoice: Bool { kind == "notice" && data.decision == true && data.status == "pending" && data.removed != true }
 }
 
 public extension Array where Element == Entry {
@@ -138,22 +138,20 @@ public extension Array where Element == Entry {
         // Another thread's message, an outside app's or the chat's answer is never what it was told first, even where
         // the transcript starts with one.
         let told = shown.first { $0.isToldToThread && !$0.isPassedOn }
-        return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id }.cardsLast)
+        return ThreadTranscript(told: told, rest: shown.filter { $0.id != told?.id })
     }
 
-    /// A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them: the agent may go on
-    /// after `request_decision`, and the card the user answers belongs at the bottom; an answered card stays before what
-    /// its answer made. Entries keep their order otherwise (the desktop's `cardsLast`, Android `cardsLast`).
-    var cardsLast: [Entry] {
-        var out: [Entry] = []
-        var start = startIndex
-        while start < endIndex {
-            let end = self[start...].firstIndex { $0.turn != self[start].turn } ?? endIndex
-            let turn = self[start..<end]
-            out += turn.filter { !$0.isPendingChoice } + turn.filter(\.isPendingChoice)
-            start = end
-        }
-        return out
+    /// The choice card a thread waits on: its task's card (`cardId`) among `chat`'s, else the latest of these, its own
+    /// transcript's (a plan thread's), while it is pending; a card taken back or answered is none (the desktop's
+    /// `waitingCard`, Android `waitingCard`). The agent goes on after `request_decision`, so it is the thread's last row.
+    func waitingCard(chat: [Entry], cardId: String?) -> Entry? {
+        cardId.flatMap { id in chat.first { $0.id == id && $0.isPendingChoice } } ?? last(where: \.isPendingChoice)
+    }
+
+    /// These entries with `card` (one of them) last; an answered card stays before what its answer made.
+    func withLast(_ card: Entry?) -> [Entry] {
+        guard let card, contains(where: { $0.id == card.id }) else { return self }
+        return filter { $0.id != card.id } + [card]
     }
 
     /// A thread's entries with what the thread `thread` put in the bot's `chat` (a file, a voice note, an artifact, a

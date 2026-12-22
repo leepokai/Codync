@@ -2,13 +2,12 @@
 //! drawn as the chat draws it, and the composer that writes to it, or why it takes no message.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::text::{Line, Span};
 
-use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde};
+use super::super::app::{App, Bot, Entry, Folder, Kind, WorkStatus, WorkTask, nested, tilde, waiting_card};
 use super::super::l10n::{fill, tr};
 use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
@@ -428,28 +427,17 @@ fn detail_lines(app: &App, s: &ThreadSheet, width: usize) -> (Vec<Line<'static>>
     if let Fetched::Failed(error) = &s.fetched {
         out.push(Line::from(Span::styled(format!(" {error} · {}", tr("r retries")), t.red)));
     }
-    let own = app.thread_entries.of(&s.thread).map(|e| (e, None));
+    let own: Vec<&Entry> = app.thread_entries.of(&s.thread).collect();
     // Drawn with the bot whose chat they are in; a bot just removed leaves none.
-    let shared = app
-        .bots
-        .get(&s.bot)
-        .into_iter()
-        .flat_map(|b| app.shared(&s.bot, &s.thread).into_iter().map(move |e| (e, Some(b))));
-    let mut entries: Vec<(&Entry, Option<&Bot>)> = own.chain(shared).collect();
-    // The thread's own choice cards still waiting go after the rest of their turn (the desktop's `cardsLast`): the
-    // agent may go on after `request_decision`, and the card the user answers belongs at the bottom.
-    let mut turn_end: HashMap<i64, i64> = HashMap::new();
-    for (e, chat) in &entries {
-        if chat.is_none() {
-            let end = turn_end.entry(e.turn).or_insert(e.created_at);
-            *end = (*end).max(e.created_at);
-        }
-    }
+    let bot = app.bots.get(&s.bot);
+    let shared = if bot.is_some() { app.shared(&s.bot, &s.thread) } else { vec![] };
+    // The card the thread waits on is last (`waiting_card`): the agent may go on after `request_decision`, and the
+    // card the user answers belongs at the bottom.
+    let waiting = waiting_card(&own, &shared, s.task(app).and_then(|t| t.card.as_ref()).map(|c| c.id.as_str()));
+    let mut entries: Vec<(&Entry, Option<&Bot>)> =
+        own.into_iter().map(|e| (e, None)).chain(shared.into_iter().map(|e| (e, bot))).collect();
     // Stable: at the same moment the thread's own entry comes first.
-    entries.sort_by_key(|(e, chat)| match chat {
-        None if e.kind == Kind::Decision && e.pending() => (turn_end[&e.turn], true),
-        _ => (e.created_at, false),
-    });
+    entries.sort_by_key(|(e, _)| (waiting.is_some_and(|w| std::ptr::eq(w, *e)), e.created_at));
     let mut picked = None;
     for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
         if let Some(b) = chat {
@@ -970,6 +958,39 @@ mod tests {
         );
         let lines = draw(&app, &ThreadSheet::new("a".into(), "i".into(), "thread-1".into()));
         assert!(at(&lines, "Background · probe, Sleep").is_some(), "several, by name: {lines:?}");
+    }
+
+    #[tokio::test]
+    async fn the_card_a_thread_waits_on_in_the_chat_is_drawn_after_what_it_wrote_since() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([{"id": "i", "title": "Fix login", "status": "needsYou", "thread": "thread-1", "talk": true,
+                "card": {"id": "c"}}]),
+        );
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "c", "botId": "a", "seq": 1, "rev": 1,
+            "kind": "notice", "turn": 1, "createdAt": 20, "data": {"decision": true, "status": "pending",
+            "question": "Which login?", "choices": ["Password", "Passkey"],
+            "thread": {"id": "thread-1", "title": "Fix login"}, "task": "i"}}})));
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "rev": 2, "thread": "thread-1", "entry": {"id": "t2",
+            "botId": "thread-1", "seq": 2, "rev": 2, "kind": "agent", "turn": 1, "createdAt": 30,
+            "data": {"text": "Asked; going on with the tests", "final": true}}})));
+        let area = Rect::new(0, 0, 160, 40);
+        let sheet =
+            ThreadSheet { fetched: Fetched::Loaded, ..ThreadSheet::new("a".into(), "i".into(), "thread-1".into()) };
+        let lines = screen(area, |buf| thread_details(buf, area, &app, &sheet));
+        let at = |text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at("Which login?").is_some() && at("Asked; going on").is_some(), "{lines:?}");
+        assert!(at("Asked; going on") < at("Which login?"), "the card last: {lines:?}");
+
+        // Answered, it stays where it came, before what came after it.
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": {"id": "c", "botId": "a", "seq": 1, "rev": 3,
+            "kind": "notice", "turn": 1, "createdAt": 20, "data": {"decision": true, "status": "answered",
+            "selected": "Passkey", "question": "Which login?", "choices": ["Password", "Passkey"],
+            "thread": {"id": "thread-1", "title": "Fix login"}, "task": "i"}}})));
+        let lines = screen(area, |buf| thread_details(buf, area, &app, &sheet));
+        let at = |text: &str| lines.iter().position(|line| line.contains(text));
+        assert!(at("Which login?") < at("Asked; going on"), "the answered card where it came: {lines:?}");
     }
 
     #[tokio::test]

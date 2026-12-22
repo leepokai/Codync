@@ -1,12 +1,16 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { api, attach, openPage, planUnavailable, workBot } from './sandbox.ts'
 
-// A plan thread's choice card is the newest thing in its transcript, as in a chat: the plan was saved and the agent's
-// words came before it, so it sits at the bottom, by the message box, not above them. The scripted agent
-// host/tests/fixtures/work_agent.py runs `PLAN:save` (saves a plan) and `PLAN:ask` (`request_decision`), then replies.
+// The choice card a thread waits on is its last row, by the message box, however much the agent wrote after asking
+// (docs/features/work.md, "Asking and sharing from a thread"): `request_decision` returns at once. The scripted agent
+// host/tests/fixtures/work_agent.py runs `PLAN:save` (saves a plan) and `PLAN:ask` (`request_decision`) in a plan
+// thread, then replies; a task whose brief says `ASK` asks in the bot's chat, then reports.
 const topic = 'Order PLAN:save PLAN:ask'
 
-test('a plan thread with a question card waits under Needs you and shows the card below everything before it', async () => {
+interface Task { id: string; title: string; status: string; thread?: string | null }
+const work = async (page: Page, botId: string) => (await api<{ bot: { work: Task[] } }>(page, 'updateBot', { id: botId })).bot.work
+
+test('a plan thread with a question card waits under Needs you, shows the card last and takes own words on it', async () => {
   const { browser, page } = await attach()
   const name = `Plan order e2e ${Date.now()}`
   try {
@@ -32,6 +36,32 @@ test('a plan thread with a question card waits under Needs you and shows the car
     const rows = thread.locator('.chat-row')
     await expect(rows.last().locator('.decision-card', { hasText: 'Which?' })).toBeVisible()
     await expect(rows.nth(0).locator('.decision-card')).toHaveCount(0)
+
+    // Own words on the card go to the thread as the user's message there, and answer the card.
+    await card.getByPlaceholder('Something else').fill('Neither, keep it small')
+    await card.getByPlaceholder('Something else').press('Enter')
+    await expect(thread.locator('.chat-row', { hasText: 'Neither, keep it small' }).first()).toBeVisible()
+    await expect(card.locator('.decision-outcome')).toHaveText('Neither, keep it small')
+    await expect(page.locator('section[aria-label="Needs you"] .thread-row', { hasText: topic })).toHaveCount(0)
+  } finally {
+    await browser.close()
+  }
+})
+
+test("a task's card from the bot's chat is its thread's last row, under the report that came after it", async () => {
+  const { browser, page } = await attach()
+  const name = `Task card order e2e ${Date.now()}`
+  const title = `Card order ${Date.now()}`
+  try {
+    const botId = (await workBot(page, name)).id
+    await api(page, 'send', { botId, text: `ADD ${title}|ASK` })
+    // It asked (needs you) and its turn went on to its report after the card.
+    await expect.poll(async () => (await work(page, botId)).find((t) => t.title === title)?.status).toBe('needsYou')
+    await openPage(page, 'Threads')
+    await page.locator('aside.sidebar .thread-row', { hasText: title }).click()
+    const thread = page.locator('.thread-chat[data-work-thread]').filter({ visible: true }).first()
+    await expect(thread.locator('.chat-row', { hasText: 'Asked:' }).first()).toBeVisible()
+    await expect(thread.locator('.chat-row').last().locator('.decision-card', { hasText: 'Which?' })).toBeVisible()
   } finally {
     await browser.close()
   }

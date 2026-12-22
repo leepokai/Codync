@@ -925,31 +925,29 @@ export function gitState(bot: { gitRepo: boolean; gitInstalled: boolean }): GitS
 
 /** A thread's transcript as its panel shows it: what the host told the thread first (`told`, folded at the top), then
  * the rest in order, without the messages the user took back. What the thread `threadId` put in the bot's `chat` (a
- * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. */
-export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = ''): { told: Entry | null; rest: Entry[] } {
+ * file, a voice note, an artifact, a card, answered or not) joins the rest where it came. The card the thread waits on
+ * (`waitingCard`, its task's `cardId` first) is the last row: the agent goes on after `request_decision`, and the card
+ * the user answers belongs at the bottom, by the message box. */
+export function threadEntries(entries: Entry[], chat: Entry[] = [], threadId = '', cardId?: string | null): { told: Entry | null; rest: Entry[] } {
   const shown = entries.filter((e) => !e.data.removed)
-  // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where the
-  // transcript starts with one.
+  // Another thread's message, an outside app's, or the chat's or another bot's answer is never what it was told first, even where
+  // the transcript starts with one.
   const told = shown.find((e) => isTold(e) && !e.data.fromThread && !e.data.mcp && !e.data.relay && !e.data.botReply) ?? null
+  const own = shown.filter((e) => e !== told)
   const shared = chat.filter((e) => e.data.thread?.id === threadId && !e.data.removed)
-  return { told, rest: byTime(cardsLast(shown.filter((e) => e !== told)), shared) }
+  const waiting = waitingCard(own, shared, cardId)
+  const rest = byTime(own, shared)
+  return { told, rest: waiting ? [...rest.filter((e) => e !== waiting), waiting] : rest }
 }
 
-/** A plan thread's own choice cards still waiting for the user go after the other entries of the turn that posted them:
- * the agent may go on after `request_decision` (its words, steps and saved plans come later), and the card the user
- * answers belongs at the bottom, by the message box. An answered card stays where it is, before what its answer made
- * (the started notice, the `/start` message). Entries keep their order otherwise. */
-export function cardsLast(entries: Entry[]): Entry[] {
-  const isCard = (e: Entry) => e.kind === 'notice' && !!e.data.decision && e.data.status === 'pending'
-  const out: Entry[] = []
-  for (let i = 0; i < entries.length; ) {
-    let end = i + 1
-    while (end < entries.length && entries[end]!.turn === entries[i]!.turn) end++
-    const turn = entries.slice(i, end)
-    out.push(...turn.filter((e) => !isCard(e)), ...turn.filter(isCard))
-    i = end
-  }
-  return out
+const isPendingCard = (e: Entry) => e.kind === 'notice' && !!e.data.decision && e.data.status === 'pending' && !e.data.removed
+
+/** The choice card a thread waits on: its task's card (`cardId`) in the bot's `chat`, else the latest of its `own`
+ * transcript's (a plan thread's), while it is pending; a card taken back or answered is none. An answered card stays
+ * where it came, before what its answer made. */
+function waitingCard(own: Entry[], chat: Entry[], cardId?: string | null): Entry | null {
+  const task = cardId ? chat.find((e) => e.id === cardId && isPendingCard(e)) : undefined
+  return task ?? own.findLast(isPendingCard) ?? null
 }
 
 /** `own` and `shared`, each kept in its order, as one list in time order (`createdAt`); at the same moment `own` first. */

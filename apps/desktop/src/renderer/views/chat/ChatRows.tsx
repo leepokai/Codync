@@ -3,7 +3,7 @@ import { RoundReports } from './ConversationCapsule'
 import { AskingThread } from './AskingThread'
 import { FileDownloadCard, VoiceNotePlayer } from './FileDownloadCard'
 import { ArtifactCard } from '../library/ArtifactCard'
-import { memo, useRef, useState } from 'react'
+import { memo, useContext, useRef, useState } from 'react'
 import { groupBotReactions, isGroup, isReplyable, quoteOf, voiceNoteOf, type Bot, type Entry, type ReplyQuote, type SharedFile } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
 import { Button, IconButton, Spinner } from '../../components/Controls'
@@ -25,7 +25,7 @@ import { downloadItem } from './file-card'
 import { MarkdownText } from './Markdown'
 import { useSelectedPart, useSelectionAtMenu } from './selected-part'
 import { DecisionCard } from './DecisionCard'
-import { SentText } from './CommandText'
+import { InThread, SentText } from './CommandText'
 import { FailedSendLine, failedDeleteItem } from './FailedSendLine'
 import { rewindable } from '@shared/rewind'
 import { REWIND_ACTION, rewindItem } from './rewind'
@@ -118,15 +118,17 @@ function LivePermission({ entry }: { entry: Entry }) {
   return <PermissionCard entry={entry} hostName={store.hostName} answering={store.answering.get(entry.id) ?? null} respond={(o) => store.respond(entry, o)} result={result?.data} />
 }
 
-/** The user's press on a choice card, or their own words, on its way to the computer. */
+/** The user's press on a choice card, or their own words, on its way to the computer: in a thread, a message to that
+ * thread (a card in its transcript carries the thread's own id, which is no bot to send to). */
 function LiveDecision({ entry }: { entry: Entry }) {
   const store = useLiveStore()
+  const inThread = useContext(InThread)
   return (
     <DecisionCard
       entry={entry}
       answering={store.answering.get(entry.id) ?? null}
       respond={(option) => store.decide(entry, option)}
-      reply={(text) => store.send(text, entry.botId)}
+      reply={(text) => (inThread ? store.sendToThread(inThread.thread, inThread.threadId, text) : store.send(text, entry.botId))}
     />
   )
 }

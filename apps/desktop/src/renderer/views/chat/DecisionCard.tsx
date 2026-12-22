@@ -13,9 +13,9 @@ import './permission-card.css'
  *  marked), a last row for the user's own words, and what was picked. The bot's call returned when it asked: a press
  *  (`respondDecision`) reaches the bot as the user's next message; own words go as an ordinary message, which the
  *  computer takes as the answer. The card stays open past the bot's turn until it is answered. A thread's card
- *  says which task it comes from and has no row for own words: a typed message goes to the bot in the chat, and only
- *  a press answers the thread. A plan thread's start card (`planStart`) lives in that thread, whose message box answers
- *  it in words. */
+ *  says which task it comes from and has no row for own words: a message typed in the chat goes to the bot, and words
+ *  are written to it in the thread. A plan thread's own cards live in that thread, where own words go to the thread;
+ *  its start card (`planStart`) is answered in words by its message box. */
 export function DecisionCard({ entry, answering, respond, reply }: {
   entry: Entry
   answering: string | null

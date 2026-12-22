@@ -515,9 +515,13 @@ pub(super) async fn call(hub: &Arc<Hub>, caller: &Caller, method: &str, b: Value
             {
                 return Ok(ControlFlow::Break(json!({"entry": e})));
             }
-            // A thread is written to through its bot and task (`taskId`), never by its own id.
-            let row = hub.store.bot(bot)?.filter(|r| !r.deleted && !r.config.is_thread());
-            let row = row.ok_or_else(|| anyhow!("unknown bot"))?;
+            // A thread is written to through its bot and task (`taskId`), never by its own id: what a thread's card's
+            // own words did in older apps, counted so a later version shows whether any client still does.
+            let Some(row) = hub.store.bot(bot)?.filter(|r| !r.deleted) else { bail!("unknown bot") };
+            if row.config.is_thread() {
+                crate::analytics::capture(hub, crate::analytics::Event::ThreadMessageMisrouted, serde_json::Map::new());
+                bail!("unknown bot");
+            }
             // `replyTo`: the message of this chat it answers, and `replyPart` the text selected in it (`chat::replies`).
             let reply = match b["replyTo"].as_str().filter(|id| !id.is_empty()) {
                 Some(id) => Some(crate::chat::replies::quote(&hub.store, bot, id, b["replyPart"].as_str())?),

@@ -101,10 +101,10 @@ The thread page as it is, with:
   plans by `mode`, `gate` or `copy` or named no hold, the line stands alone and claims no sandbox.
 - **Cards stay in the plan thread.** Its choice cards (`request_decision`, the start card) are entries of the plan
   thread's own transcript, never posted in the bot's chat (`BotConfig::cards_in_chat` is false for a plan thread). A
-  card is drawn after the other entries of the turn that posted it (the agent may go on after `request_decision`),
-  so the card to answer is at the bottom, by the message box: every client's thread transcript builder does it
-  (`cardsLast`; the TUI sorts by the turn's end). A
-  typed message in the thread answers or ends the open one. The plan thread raises no permission cards at all: the
+  pending card the thread waits on is drawn last (the agent may go on after `request_decision`), so the card to
+  answer is at the bottom, by the message box: every client's thread transcript builder does it (`waitingCard`, the
+  TUI's `waiting_card`), as for a task's card from the bot's chat. A typed message in the thread, or own words on
+  the card's **Something else** row, answers or ends the open one. The plan thread raises no permission cards at all: the
   host answers every request itself.
 - **Its links**: once work started from it, a `Working · <title>` line per working thread, which opens it. The working
   thread's page shows `From plan · <title> · v3`, which opens the plan thread. On the phones a link opens its thread

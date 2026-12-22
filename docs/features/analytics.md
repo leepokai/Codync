@@ -74,6 +74,10 @@ can be traced from the events around it:
   size, usage icons, agent logos, agent portrait; thinking details) has no outcome or failure to
   trace, so switching one is not an event. Settings › Chat's Show routine runs is the exception
   (`routine_runs_shown`): it hides lines from the chats rather than restyling them.
+- **A property that is a number or a word** (`maxThreads`: a count or `unlimited`; `idleCompactionAfter`: minutes or
+  `recommended`) has the type Numeric in our PostHog project, so HogQL's `properties.maxThreads` reads the word as
+  null. Count the word as the `bot_updated` events whose `fields` name the setting and whose value is null, or read
+  what was sent: `JSONExtractRaw(toString(properties), 'maxThreads')`.
 - The *Rules* above apply: feature use only, never content. List each new event and property in
   [analytics events](../reference/analytics-events.md), and check they arrive in PostHog
   (`env = dev`) during the change's e2e test. `tools/repo-lint.mjs` (`analytics-catalogue`) fails an event a sender

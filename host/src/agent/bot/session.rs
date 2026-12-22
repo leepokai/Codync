@@ -27,6 +27,12 @@ struct ProjectFolders {
     missing: bool,
 }
 
+/// Whether a session works in its bot's own folder: the bot's chat and its chats in groups and conversations, not a
+/// task's thread or the side a thread speaks with in a conversation, which work in the thread's folder.
+fn in_own_folder(cfg: &BotConfig) -> bool {
+    !cfg.in_box() && !cfg.is_thread_side()
+}
+
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
 const PI_CALL_TIMEOUT: u64 = crate::chat::own_action::APPROVAL_TIMEOUT.as_secs() + 60;
@@ -120,10 +126,15 @@ impl Actor {
         params
     }
 
-    /// The bot's projects (a thread's: its bot's) but the session's own folder: those that are folders on this
-    /// computer, and whether any isn't.
+    /// The bot's projects but the session's own folder, for a session in the bot's own folder (its chat, and its
+    /// chats in groups and conversations with other bots): those that are folders on this computer, and whether any
+    /// isn't. A task's thread already works in its project or a worktree of it and gets none, so an agent that lets
+    /// it edit these folders (Claude's `--add-dir`) never hands a worktree thread the main checkout.
     fn project_folders(&self) -> ProjectFolders {
-        let projects = if self.cfg.thread_of.is_some() {
+        if !in_own_folder(&self.cfg) {
+            return ProjectFolders { found: Vec::new(), missing: false };
+        }
+        let projects = if self.cfg.is_thread() {
             self.hub.store.bot(self.cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default()
         } else {
             self.cfg.projects.clone()
@@ -868,6 +879,19 @@ fn not_history(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A thread in a worktree is never given the main checkout as a folder its agent may edit (#803).
+    #[test]
+    fn only_sessions_in_the_bots_own_folder_get_its_projects() {
+        let cfg = |id: &str, thread_of: Option<&str>| -> BotConfig {
+            serde_json::from_value(json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of}))
+                .expect("valid bot")
+        };
+        assert!(in_own_folder(&cfg("b1", None)), "the bot's chat");
+        assert!(in_own_folder(&cfg("groupchat-g1.b1", Some("b1"))), "its chat in a group or conversation");
+        assert!(!in_own_folder(&cfg("thread-t1", Some("b1"))), "a task's thread");
+        assert!(!in_own_folder(&cfg("groupchat-g1.thread-t1", Some("b1"))), "a thread's side in a conversation");
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

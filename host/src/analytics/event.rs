@@ -14,6 +14,8 @@ pub enum Event {
     ComposerPageupScrolledChat,
     /// A desktop or terminal UI draft came back without some of its files (`reported::Reported`).
     DraftFilesRestoreFailed,
+    /// ⌘V attached files to a desktop message box (`reported::Reported`).
+    ComposerFilesPasted,
     HostStarted,
     /// The desktop app's full Quit: carried out (stopping the host), canceled at its prompt, or its host wouldn't stop.
     AppQuit,
@@ -326,6 +328,11 @@ pub enum Event {
     /// `workflows::script_child::ChildEnd::code`; `signal` on a crash). `crashed` with `signal` 6 is the child
     /// aborting under its memory cap as the async runtime's threads started (fixed in #784).
     WorkflowScriptFailed,
+    /// A workflow's script wasn't saved, or its save took the steps off the canvas (`problem`:
+    /// `workflows::graph::Problem::kind`, `condition_left_canvas`, `left_canvas`, `other`).
+    WorkflowScriptSaveFailed,
+    /// A run of a canvas ended with no step but its trigger (`source`: `workflows::model::RunSource`).
+    WorkflowRunEmpty,
     /// A bot chain without the user paused near its agent's usage limit and left the user a Continue notice (`via`:
     /// `chat::team::limit::Via`, `hops`: handoffs into the chain).
     ChainPaused,
@@ -803,6 +810,7 @@ impl Event {
             Self::WindowOpened => "window_opened",
             Self::ComposerPageupScrolledChat => "composer_pageup_scrolled_chat",
             Self::DraftFilesRestoreFailed => "draft_files_restore_failed",
+            Self::ComposerFilesPasted => "composer_files_pasted",
             Self::HostStarted => "host_started",
             Self::AppQuit => "app_quit",
             Self::HostLoginStartFailed => "host_login_start_failed",
@@ -958,6 +966,8 @@ impl Event {
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
+            Self::WorkflowScriptSaveFailed => "workflow_script_save_failed",
+            Self::WorkflowRunEmpty => "workflow_run_empty",
             Self::ChainPaused => "chain_paused",
             Self::ChainContinued => "chain_continued",
             Self::BotMessageSent => "bot_message_sent",

@@ -88,19 +88,32 @@ pub fn remove(store: &Store, id: &str) -> Result<()> {
     save_all(store, &items)
 }
 
-/// Whether the focused window belongs to the login's site: the page's host is the
-/// site or one of its subdomains; without a page, the app's name is the site.
+/// Whether a login is a website's (`github.com`, `localhost:3000`), not an app's (`slack`).
+pub fn is_website(site: &str) -> bool {
+    site.contains('.') || host_and_port(site).1.is_some()
+}
+
+/// `10.0.0.1:8006` → `10.0.0.1` and 8006; no port when the site names none.
+fn host_and_port(site: &str) -> (&str, Option<u16>) {
+    site.rsplit_once(':').and_then(|(host, port)| Some((host, Some(port.parse().ok()?)))).unwrap_or((site, None))
+}
+
+/// Whether the focused window belongs to the login's site: a website's page, whose host is the site or one of its
+/// subdomains (on the site's port, when it names one), or the app of that name. A website's login goes into its pages
+/// only, whatever the app is called.
 pub fn matches(site: &str, url: Option<&str>, app: &str) -> bool {
-    let by_app = !app.is_empty() && app.eq_ignore_ascii_case(site);
+    let by_app = !is_website(site) && !app.is_empty() && app.eq_ignore_ascii_case(site);
     let Some(url) = url.filter(|url| !url.is_empty()) else { return by_app };
     // Parsed as a browser would: the site's name elsewhere in the address (a path, a fragment, a
     // `data:` page's content, a user name) is not the page's host.
     let Ok(page) = url::Url::parse(url) else { return false };
     match page.host_str() {
         Some(host) => {
+            let (site, port) = host_and_port(site);
             // An international name as the address spells it (`bücher.de` → `xn--bcher-kva.de`).
             let site = url::Host::parse(site).map_or_else(|_| site.to_owned(), |h| h.to_string());
-            host == site || host.ends_with(&format!(".{site}"))
+            (host == site || host.ends_with(&format!(".{site}")))
+                && port.is_none_or(|port| page.port_or_known_default() == Some(port))
         }
         // An app's own files are judged by the app; any other page without a host (`data:`,
         // `about:`) is anyone's.
@@ -149,6 +162,25 @@ mod tests {
         for page in ["data:text/html,<input type=password>", "about:blank", "not an address"] {
             assert!(!matches("slack", Some(page), "Slack"), "{page}");
         }
+    }
+
+    #[test]
+    fn a_websites_login_belongs_in_its_pages_only() {
+        assert!(matches("zoom.us", Some("https://zoom.us/signin"), "zoom.us"));
+        assert!(!matches("zoom.us", None, "zoom.us"), "the app's own window");
+        assert!(!matches("zoom.us", Some("file:///app/sign-in.html"), "zoom.us"), "the app's own files");
+    }
+
+    #[test]
+    fn a_site_with_a_port_matches_its_pages_on_that_port() {
+        assert!(matches("10.0.0.1:8006", Some("https://10.0.0.1:8006/#v1:0"), "firefox"));
+        assert!(matches("localhost:3000", Some("http://localhost:3000/login"), "firefox"));
+        assert!(matches("github.com:443", Some("https://github.com/login"), "firefox"), "the port https has unsaid");
+        for page in ["https://10.0.0.1/", "https://10.0.0.1:8007/", "https://10.0.0.2:8006/"] {
+            assert!(!matches("10.0.0.1:8006", Some(page), "firefox"), "{page}");
+        }
+        assert!(matches("10.0.0.1", Some("https://10.0.0.1:8006/"), "firefox"), "a site without one takes any");
+        assert!(!matches("localhost:3000", None, "localhost:3000"), "an app of that name");
     }
 
     #[test]

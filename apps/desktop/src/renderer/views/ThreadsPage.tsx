@@ -85,7 +85,7 @@ export function ThreadList({ roster, picked, pick, start, openChat, editBot }: {
         plan={planMark && isPlan(task)}
         selected={picked !== null && picked.taskId === task.id && sameRef(picked.ref, of.ref)}
         open={task.thread ? () => pick({ ref: of.ref, taskId: task.id }) : undefined}
-        items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, of.store.hello?.home ?? '', {
+        items={() => threadMenuItems(of.bot, task, threadBots([of]).length > 0 || plainStores([of]).length > 0, of.store.hello?.home ?? '', of.store.routineRunsTalk, {
           open: () => pick({ ref: of.ref, taskId: task.id }),
           openChat: () => openChat(of.ref),
           startAnother: () => start(of.ref),

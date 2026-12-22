@@ -1679,6 +1679,27 @@ fn a_full_sender_queue_reports_bot_message_queue_full() {
     assert_eq!(full[0]["properties"]["agent"], "opencode");
 }
 
+/// A refusal as sent outside a turn is counted only while its sender's turn runs: one that ended is refused as it
+/// should be.
+#[test]
+fn only_a_running_turn_that_cant_send_reports_bot_message_turn_lost() {
+    let source: BotConfig = serde_json::from_value(json!({"id": "b", "name": "B", "backend": "opencode"})).unwrap();
+    let sent = analytics::tests::queued(|hub| {
+        let refused = || assert!(reserve(hub, &source, "b", None).unwrap_err().is::<requests::NoTurn>());
+        refused();
+        hub.set_runtime("b", |r| {
+            r.status = BotStatus::Working;
+            r.started_at = Some(1);
+        });
+        refused();
+        hub.mark_turn_ended("b");
+        refused();
+    });
+    let lost: Vec<_> = sent.iter().filter(|e| e["event"] == "bot_message_turn_lost").collect();
+    assert_eq!(lost.len(), 1, "{sent:?}");
+    assert_eq!(lost[0]["properties"]["agent"], "opencode");
+}
+
 /// *New session* (the bot's menu, or `/new`) puts its divider in the chat after what was said before; the messages
 /// above it stay. A group member's group chat rolling over gets no line.
 #[tokio::test]

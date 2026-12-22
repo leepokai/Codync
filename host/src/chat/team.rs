@@ -798,16 +798,7 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
     let hops = hub
         .team
         .reserve_message_in(&source.id, turn, source.limits.count(crate::store::LimitKey::WaitingRequests))
-        .inspect_err(|error| {
-            if let Some(full) = error.downcast_ref::<requests::Full>() {
-                let properties = Map::from_iter([
-                    ("queue".into(), json!("sender")),
-                    ("limit".into(), json!(full.0)),
-                    ("agent".into(), json!(source.backend)),
-                ]);
-                analytics::capture(hub, Event::BotMessageQueueFull, properties);
-            }
-        })?
+        .inspect_err(|error| report_refusal(hub, source, turn, error))?
         // The chain's hops so far, also when they came through work (`limit::hops`).
         .max(hops.saturating_add(1));
     // A bot elsewhere holds its own brake on rounds, on the computer that takes the letter (`remote::requested`).
@@ -818,6 +809,22 @@ fn reserve(hub: &Hub, source: &BotConfig, turn: &str, target: Option<&BotConfig>
     let properties = Map::from_iter([("hops".into(), json!(hops)), ("agent".into(), json!(source.backend))]);
     analytics::capture(hub, Event::BotMessageSent, properties);
     Ok(hops)
+}
+
+/// Counts a request `source` had no place for: too many of its own wait, or its `turn` runs and the host no longer
+/// counts it as running, which must stay zero.
+fn report_refusal(hub: &Hub, source: &BotConfig, turn: &str, error: &anyhow::Error) {
+    let agent = ("agent".into(), json!(source.backend));
+    let runs = || {
+        let runtime = hub.runtime(turn);
+        runtime.started_at.is_some() && !runtime.turn_ended()
+    };
+    if let Some(full) = error.downcast_ref::<requests::Full>() {
+        let properties = Map::from_iter([("queue".into(), json!("sender")), ("limit".into(), json!(full.0)), agent]);
+        analytics::capture(hub, Event::BotMessageQueueFull, properties);
+    } else if error.is::<requests::NoTurn>() && runs() {
+        analytics::capture(hub, Event::BotMessageTurnLost, Map::from_iter([agent]));
+    }
 }
 
 /// The floor a request from `turn`'s running turn, on `source` or a thread of its (one `by` started), opens its

@@ -1212,6 +1212,26 @@ mod turbo_tests {
         assert_eq!(fixture.actor.hub.ceilings.carried(&fixture.actor.cfg.id), Access::Ask);
     }
 
+    /// The user wrote to a thread whose task had just ended, while its actor still stopped the agent: the turn that
+    /// answers is the next actor's, which goes on sending once this one is gone.
+    #[tokio::test]
+    async fn an_actor_on_its_way_out_leaves_the_next_ones_turn_running() {
+        crate::agent::init_runtime();
+        let hub = hub();
+        for next in [true, false] {
+            let dir = fixture_dir("left-late");
+            let cfg = turbo_cfg("left-late", &dir, Some("owner"), false);
+            let mut fixture = turbo_test_actor(hub.clone(), cfg.clone(), &dir, Access::Allow, Some(false)).await;
+            if next {
+                hub.spawn_bot(cfg);
+            }
+            hub.team.start_turn("left-late", 0);
+            fixture.actor.shut_down().await;
+            assert_eq!(hub.team.chain_hops("left-late").is_some(), next, "with a next actor: {next}");
+            hub.stop_actor("left-late");
+        }
+    }
+
     async fn assert_thread_boundary(level: Level) {
         crate::agent::init_runtime();
         let dir = fixture_dir("thread");

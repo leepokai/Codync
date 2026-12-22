@@ -7,6 +7,12 @@ import { join } from 'node:path'
 export const sources = ['apps/desktop', 'apps/ios/Kit/Sources/CodyncUI/Resources/Announcements', 'web/public/demo/desktop/symbols']
 export const except = ['apps/desktop/src/main', 'apps/desktop/src/preload', 'apps/desktop/e2e/*.ts', '**/*.test.ts']
 
+/** The browser that draws both sides, the change's: a base's pictures kept from another one (run.mjs) are not this run's. */
+export const drawnBy = () => {
+  const lock = JSON.parse(readFileSync(join(import.meta.dirname, '../../apps/desktop/package-lock.json'), 'utf8'))
+  return `playwright-core ${lock.packages['node_modules/playwright-core'].version}`
+}
+
 /** Writes the pictures of the checkout at `root` to `out`; `head`, the checkout of the change, lends its browser. */
 export function take(root, out, head) {
   const app = join(root, 'apps/desktop')

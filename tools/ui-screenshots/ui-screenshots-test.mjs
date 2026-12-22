@@ -196,6 +196,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { PNG } from './png.mjs'
 export const sources = ['app']
 export const except = ['app/*.test']
+export const drawnBy = () => process.env.DRAWN_BY ?? ''
 export function take(root, out, head) {
   if (root !== head && process.env.MEANWHILE) execFileSync(process.execPath, process.argv.slice(1), { env: { ...process.env, MEANWHILE: '', GITHUB_OUTPUT: '' } })
   appendFileSync(process.env.TAKEN, (root === head ? 'after' : 'before') + '\\n')
@@ -233,6 +234,7 @@ export function take(root, out, head) {
   assert.deepEqual(drew.report.changed.map(({ name }) => name), ['light/screen'])
   assert.equal(git('worktree', 'list').split('\n').length, 1, 'the base\'s checkout is removed')
   assert.deepEqual(take(first).taken, ['after'], 'the base\'s pictures are kept')
+  assert.deepEqual(take(first, { DRAWN_BY: 'another browser' }).taken, ['after', 'before'], 'kept pictures of another browser are not these')
   assert.deepEqual(readdirSync(join(cacheHome, 'codync-ui-screenshots/desktop')).filter((name) => name.startsWith('.')), [])
 
   const page = join(tools, 'out/desktop/desktop.html')
@@ -256,5 +258,8 @@ export function take(root, out, head) {
   write(join(repo, 'app/screen'), 'broken again')
   assert.notEqual(take(first).status, 0, 'the change itself must be drawn')
 }
+
+// The desktop's pictures are kept by the browser that drew them.
+assert.match((await import('./desktop.mjs')).drawnBy(), /^playwright-core \d+\.\d+\.\d+/)
 
 console.log('ui-screenshots: ok')

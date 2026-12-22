@@ -10,7 +10,7 @@ An e2e run never takes the screen, the Dock, the keyboard or the pointer from wh
 | --- | --- | --- |
 | Desktop app | `npm run dev -- --cdp`: the app starts with `CODYNC_HEADLESS=1`, so no window is ever shown, it has no Dock icon and it never becomes the front app. The pages render and run as usual and Playwright drives them over the DevTools protocol. | `npm run dev -- --cdp --headed` |
 | Playwright | It attaches to that app and opens no browser of its own. | The same |
-| iPhone simulator | `node tools/ios-simulator.mjs start` (a booted simulator has no window by itself), driven by Maestro and `simctl`. | The same command with `--window`, which opens the Simulator app on it |
+| iPhone simulator | `node tools/ios-simulator.mjs start` (a booted simulator has no window by itself), driven by Maestro and `simctl`. | The same command with `--window`, which shows it in Device Hub (Xcode 27 has no Simulator app) |
 | Android emulator | `node tools/android-emulator.mjs start` (`emulator -avd codync-<sandbox name> -no-window …`), driven by Maestro and `adb -s <serial>`. | The same command with `--window` |
 | Computer Use | cua-driver in the background: it never brings an app to the front ([what it covers](#what-computer-use-covers)). | The same |
 

@@ -611,10 +611,11 @@ answer**, **Waiting for another bot**, **Waiting to resend**, **Writing its repo
   right then (`work::settle`, `prompts::settle`: the chat sees only that message, so it says everything again):
   a turn that ends normally with nothing to report (`no_text`), background work that ended with no turn of the
   agent's own after it (`background_ended`) or was stopped (`background_stopped`), detached work that ended
-  (`detached_ended`), or the idle stop finding it in no phase (`invalid`); not while the thread waits on a usage
-  limit's reset or a sign-in (`held`). A routine run's turn with nothing to say is its `(pass)`, but one asked
-  for its report and silent fails like any other. The turn that answers ends the task as usual; one that leaves work running instead returns it
-  to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
+  (`detached_ended`), a [rewind](rewind.md) of the bot's chat that took back the question the thread asked
+  (`question_taken_back`: it is told no answer comes and to go on without one), or the idle stop finding it in no phase
+  (`invalid`); not while the thread waits on a usage limit's reset or a sign-in (`held`). A routine run's turn with
+  nothing to say is its `(pass)`, but one asked for its report and silent fails like any other. The turn that answers
+  ends the task as usual; one that leaves work running instead returns it to `background` and clears the request; one that again says nothing fails it (`Failure::NoReport`, `failed`, with
   what it said along the way). A request not answered within 15 minutes while nothing of the thread runs or waits
   on someone (a turn, a card, a resend, a question: `phase::busy`; `SETTLE_DEADLINE_MS`,
   checked by the [watchdog](#watchdog) for every working task) fails it the same way. A turn that should give the report
@@ -1520,7 +1521,8 @@ asks the user (`seat: false` while it asks), so on it that thread moves to the s
 split is each client's work sections (`workSections` on the desktop, `WorkSections` in CodyncKit and Android's core,
 `Sections` in the terminal); Return on a group chat's row in the terminal opens the group. Plan threads
 ([plan threads](../plans/plan-threads.md)) take no seat (`seat: false`), so they land here with no change in the
-apps. Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
+apps. A thread opens over or beside where the user is, never on the Threads page
+([threads open beside the user](../design/ui-conventions.md#threads-open-beside-the-user)). Opening such a row counts `outside_thread_opened` (`kind`: `thread` or `reply`;
 [analytics events](../reference/analytics-events.md)).
 
 ### Whose words a thread got

@@ -7,7 +7,10 @@ Files travel in both directions: users attach inputs, and bots explicitly share 
 - Camera (iPhone and Android, [the camera card](#the-camera-card)): the live camera in a card in the box's place; the
   shutter attaches the photo. Files and images can
   also be dropped on the box or pasted: ⌘V / Ctrl+V on the desktop takes a copied image or file
-  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`); on the phones through Paste in the
+  (`apps/desktop/src/renderer/views/chat/use-composer-files.ts`, deciding in `composer-files.ts`'s `pasteAction`),
+  and text copied with it still goes into the field, marked as pasted. When the paste event holds no files, the
+  computer's clipboard is read for them, unless the clipboard has text too (a file's name), which the field takes
+  as text; on the phones through Paste in the
   + menu or the field's own Paste (its edit menu, ⌘V on a keyboard), which attaches the clipboard's images and
   pastes its text as text. iPhone: SwiftUI's `TextField` has no image paste before iOS 27, and its `UITextView`
   offers Paste for an image only while it edits rich text, so `ComposerPaste.swift` turns that on while the

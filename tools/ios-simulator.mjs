@@ -7,10 +7,12 @@ import { execFileSync } from 'node:child_process'
 import { mustBeOurs, phoneCommand } from './test-phone.mjs'
 
 const MODEL = 'iPhone 17'
+/** How long one `xcrun` may take: a boot takes minutes on a busy Mac, and just after one even `simctl list` took over one. */
+const PATIENCE = 360_000
 
-function xcrun(args, timeout = 60_000) {
+function xcrun(args) {
   try {
-    return execFileSync('xcrun', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout }).trim()
+    return execFileSync('xcrun', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: PATIENCE }).trim()
   } catch (e) {
     throw new Error(`xcrun ${args.join(' ')}: ${e.stderr?.trim() || e.message}`)
   }
@@ -26,7 +28,7 @@ function startSimulator(simulator, { window = false } = {}) {
   mustBeOurs(iosSimulator, simulator)
   const udid = named(simulator)[0]?.udid ?? xcrun(['simctl', 'create', simulator, MODEL])
   // Boots it unless it runs, and returns once iOS has booted.
-  xcrun(['simctl', 'bootstatus', udid, '-b'], 360_000)
+  xcrun(['simctl', 'bootstatus', udid, '-b'])
   // Xcode 27 shows simulators in Device Hub; it has no Simulator app any more.
   if (window) execFileSync('open', [`devices://device/open?id=${udid}`])
   return udid

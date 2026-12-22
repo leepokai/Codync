@@ -459,7 +459,8 @@ impl Actor {
         let pi = self.cfg.backend == "pi";
         let mut renamed =
             if pi { self.avoid_clashes(mcp_names::Agent::Pi, &mut servers).await } else { Renamed::new() };
-        if self.conn.is_none() {
+        let kept_running = self.conn.is_some();
+        if !kept_running {
             let (hub, id) = (self.hub.clone(), self.cfg.id.clone());
             let progress = move |msg: &str| {
                 let msg = msg.to_owned();
@@ -676,6 +677,11 @@ impl Actor {
                 // One that timed out stopped the agent: this starts it again.
                 return Box::pin(self.ensure_session(slot)).await;
             }
+            Err(error) if kept_running && self.broke_while_kept(&error).await => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the kept agent refused a new session; starting it again");
+                self.retire(Retired::SessionRefused).await;
+                return Box::pin(self.ensure_session(slot)).await;
+            }
             res => res?,
         };
         // A fork may replay the history it copied, as a reopened session does.
@@ -699,6 +705,19 @@ impl Actor {
             self.conversation_started(&sid, kind, start);
         }
         Ok(())
+    }
+
+    /// Whether the agent, kept running since an earlier turn, broke meanwhile (its files gone from under it): it refused
+    /// a new session with an internal error it says nothing about, and starting it again may mend that. Not where that
+    /// ends work it runs, or the bot's chat in an agent that can't reopen it.
+    async fn broke_while_kept(&self, error: &anyhow::Error) -> bool {
+        let Some(conn) = &self.conn else { return false };
+        let unexplained = acp::may_end_session(error)
+            && crate::agent::fallback::reason::of(error).is_none()
+            && !acp::needs_sign_in(error);
+        let loses_chat = conn.sessions.reopen().is_none()
+            && self.session_id.as_ref().is_some_and(|sid| conn.loaded.contains_key(sid));
+        unexplained && !loses_chat && !self.runs_in_background() && !background_work::background_work(&conn.acp).await
     }
 
     /// Says in the chat that what holds this bot's agent changed since its last turn: never swapped in silence. A

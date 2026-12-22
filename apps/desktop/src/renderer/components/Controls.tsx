@@ -143,7 +143,7 @@ export function ChoicePicker<T extends string | number>({ selection, options, on
 }
 
 /** Picks one of a few values side by side: the replacement for `.segmented`. Base UI `Tabs` (← and → move between
- * them); its indicator is the capsule, following the chosen label since the labels are not the same width. */
+ * them, Enter or Space picks: a value on the way would be saved, and could clear what the last one held); its indicator is the capsule, following the chosen label since the labels are not the same width. */
 export function SegmentedChoice<T extends string>({ selection, options, onChange }: { selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
@@ -160,12 +160,12 @@ export function SegmentedChoice<T extends string>({ selection, options, onChange
   )
 }
 
-/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule. */
+/** Grok Bot's page tabs (Base UI `Tabs`): plain labels, the chosen one on a light capsule; ← and → show the page beside it. */
 export function TabChoice<T extends string>({ label, selection, options, onChange }: { label: string; selection: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
   const tr = useTr()
   return (
     <BaseTabs.Root value={selection} onValueChange={(id: T) => onChange(id)}>
-      <BaseTabs.List className="tab-choice" aria-label={tr(label)}>
+      <BaseTabs.List activateOnFocus className="tab-choice" aria-label={tr(label)}>
         {options.map((o) => (
           <BaseTabs.Tab key={o.id} value={o.id} className="tab-choice-option">
             {tr(o.label)}

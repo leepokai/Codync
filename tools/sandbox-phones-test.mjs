@@ -1,7 +1,6 @@
 // A sandbox's two test phones, held to the same cases: their tools, stop-port.mjs and maestro-run.mjs against stand-ins
 // (phone-stand-ins.mjs): node tools/sandbox-phones-test.mjs
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -123,8 +122,7 @@ test('npm run dev names a running phone and its serial, else the command that st
   const mac = computer({ ios: [a.ios, { name: 'Codync off', serial: 'UDID-OFF', on: false }], android: [a.android] })
   const hints = (name, extra) => {
     const code = `import { phoneHint, phonesHere } from '${join(root, 'tools/sandbox-phones.mjs')}'; for (const p of phonesHere()) console.log(phoneHint(p, '${name}'))`
-    const { stdout } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, ANDROID_HOME: mac.home, ...extra }, encoding: 'utf8' })
-    return stdout.trim().split('\n')
+    return mac.node(['--input-type=module', '-e', code], extra).stdout.trim().split('\n')
   }
   assert.deepEqual(hints('a'), ['"Codync a" UDID-A', '"codync-a" emulator-5554'])
   assert.deepEqual(hints('new'), ['node tools/ios-simulator.mjs start new  (makes "Codync new" first)', 'node tools/android-emulator.mjs start new  (makes "codync-new" first)'])
@@ -143,6 +141,7 @@ test("the Maestro runner finds either of the sandbox's phones, or says how to st
   assert.match(devices('--phones', 'android').stdout, /--device emulator-5554 test/)
   assert.match(devices('--phones', 'ios,android').stdout, /--device UDID-A test [^\n]*\n[^\n]*--device emulator-5554 test/)
   assert.match(devices('--phones', 'windows').stderr, /No phone windows: --phones takes ios,android/)
+  assert.match(devices('--phones', '').stderr, /No phone to run on/)
   writeFileSync(join(mac.home, 'ios.json'), '[]')
   assert.match(devices('--phones', 'ios').stderr, new RegExp(`No running iPhone simulator "Codync ${name}": \`node tools/ios-simulator.mjs start ${name}\` boots it`))
   // In CI too: another emulator that runs is never taken for it.

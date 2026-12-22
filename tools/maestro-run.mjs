@@ -273,6 +273,7 @@ async function main() {
   const box = sandbox(values.name)
   // By default the phone this computer covers; CI covers the other (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os).
   const phones = values.devices ? list(values.devices).map(phoneOf) : sandboxPhones(box.name, list(values.phones ?? coveredPhone))
+  if (!phones.length) throw new Error('No phone to run on: --phones and --devices take at least one.')
   if (values['dry-run']) {
     for (const [i, run] of runs.entries()) {
       console.log(`\n== ${heading(run, i, runs.length)}`)

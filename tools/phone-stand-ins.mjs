@@ -24,7 +24,7 @@ const fail = (why) => { console.error(why); process.exit(2) }
 `
 
 const XCRUN = STAND_IN.replaceAll('KIND', "'ios'") + `
-const [, command, , ] = args
+const [, command] = args
 const device = devices.find((d) => d.serial === args[2])
 if (args.join(' ') === '--find simctl') console.log('/simctl')
 else if (command === process.env.FAIL) fail('simctl ' + command + ' broke')
@@ -84,16 +84,18 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
   writeFileSync(join(home, 'android.json'), JSON.stringify(android))
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
   const env = { HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
+  const node = (args, extra) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, args, { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
+    return { status, stdout, stderr }
+  }
   return {
     home,
     on: (kind) => JSON.parse(readFileSync(join(home, `${kind}.json`), 'utf8')).filter((d) => d.on).map((d) => d.name),
     log: (kind) => readFileSync(join(home, `${kind}.log`), 'utf8').trim().split('\n'),
-    run(script, args, extra = {}) {
-      const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, script), ...args], { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
-      return { status, stdout, stderr }
-    },
+    node,
+    run: (script, args, extra) => node([join(root, script), ...args], extra),
     /** The same beside others: its process, and `ended`, which resolves to what `run` returns. */
-    start(script, args, extra = {}) {
+    start(script, args, extra) {
       const child = spawn(process.execPath, [join(root, script), ...args], { env: { ...env, ...extra } })
       const said = { stdout: '', stderr: '' }
       for (const out of ['stdout', 'stderr']) child[out].on('data', (chunk) => { said[out] += chunk })
@@ -103,7 +105,8 @@ export function computer({ ios = [], android = [], xcrun = true } = {}) {
 }
 
 export const sandbox = (home, name, worktree, record = {}) => {
-  mkdirSync(join(home, `.codync-dev-${name}`))
-  writeFileSync(join(home, `.codync-dev-${name}`, 'sandbox.json'), JSON.stringify({ worktree, port: 19390, ...record }))
-  writeFileSync(join(home, `.codync-dev-${name}`, 'token'), 'token')
+  const folder = join(home, `.codync-dev-${name}`)
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'sandbox.json'), JSON.stringify({ worktree, port: 19390, ...record }))
+  writeFileSync(join(folder, 'token'), 'token')
 }

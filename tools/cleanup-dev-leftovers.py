@@ -699,7 +699,7 @@ def each_phone(r, step):
     for phone in PHONES:
         try:
             step(phone, phone.devices())
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:  # noqa: BLE001 — reported, and the other phone still gets its turn
             r.fail(phone.kind, error)
 
 

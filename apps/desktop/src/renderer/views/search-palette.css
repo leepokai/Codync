@@ -26,6 +26,9 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  --edge-fill: var(--surface);
+  --edge-gap: 2px;
+  --edge-end: 8px;
 }
 .palette-row {
   display: flex;

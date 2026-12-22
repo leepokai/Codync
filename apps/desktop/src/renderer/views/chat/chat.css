@@ -19,43 +19,6 @@
   background: var(--background);
 }
 
-/* Grok's desktop chat: no title bar. The chat blurs and fades as it scrolls up, with the bot in
-   a floating solid pill and the actions as frosted buttons on the right. */
-.top-chrome {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 5;
-  padding: 10px 16px 14px;
-  display: grid;
-  place-items: center;
-  pointer-events: none;
-  -webkit-app-region: drag;
-}
-.top-chrome > * {
-  grid-area: 1 / 1;
-}
-.top-chrome-row {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  gap: 8px;
-}
-.top-chrome-row > *,
-.title-pill {
-  pointer-events: auto;
-  -webkit-app-region: no-drag;
-}
-/* The chat's top edge (`.scroll-edge`): messages fade out as they scroll under the title pill. Placed in grid area 1/1
-   its box would start inside the chrome's padding and leave hard edges; auto placement makes it cover the whole
-   chrome, and it reaches 32px below it. */
-.top-fade {
-  grid-area: auto !important;
-  position: absolute;
-  inset: 0 0 -32px;
-  --edge-solid: 20%;
-}
 .title-pill {
   position: relative;
   display: flex;
@@ -154,9 +117,6 @@
   height: 8px;
 }
 
-.composer-dock {
-  flex: none;
-}
 .composer-update-needed {
   padding: 0 16px 8px;
 }
@@ -558,15 +518,22 @@ button.bubble-quote:focus-visible {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* The side panel's conversation: its title in the frame's header, over the messages that fade out under it. */
+.side-chat > .conversation > .top-chrome {
+  padding: 8px 14px;
+  /* Down to the title, one line or two. */
+  --header-solid: calc(100% - 40px);
+}
 .conversation-title {
   position: relative;
-  z-index: 4;
-  background: var(--background);
+  justify-self: stretch;
   align-items: center;
   gap: 8px;
   display: flex;
   justify-content: center;
-  padding: 8px 14px;
+}
+.conversation-title > * {
+  pointer-events: auto;
 }
 .conversation-held {
   padding: 4px 0 6px;

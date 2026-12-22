@@ -113,6 +113,12 @@ pub fn wire(store: &Store, e: &Entry) -> Value {
         v["data"]["final"] = true.into();
     }
     if v["kind"] == "agent"
+        && e.data["fromThread"].is_null()
+        && let Some(author) = e.data["author"].as_str().filter(|author| *author != e.bot_id)
+    {
+        work::thread_reply::sign_saved(store, author, &mut v["data"]);
+    }
+    if v["kind"] == "agent"
         && v["data"]["final"] == true
         && e.data["author"].is_string()
         && v["data"]["text"].as_str().is_some_and(long)

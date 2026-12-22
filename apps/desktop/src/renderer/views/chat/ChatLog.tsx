@@ -1,5 +1,5 @@
 import { Action } from '../../components/Primitives'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Spinner } from '../../components/Controls'
 import { usePresence } from '../../components/Overlay'
 import { useTr } from '../../lib/use-language'
@@ -7,17 +7,6 @@ import { isMine, rowIn, useRowArrivals } from './arrivals'
 import type { ChatItem } from './chat-items'
 import { earlierPageLostRow, PAGE, rowIndex, startOf } from './chat-pages'
 import { MacChatButton } from './MacChatButton'
-
-/** The message box floats over the rows: its height is the room they leave under the last one. */
-export function useDockHeight(root: RefObject<HTMLElement | null>, dock: RefObject<HTMLElement | null>) {
-  useLayoutEffect(() => {
-    const el = root.current
-    if (!el || !dock.current) return
-    const docked = new ResizeObserver(([e]) => el.style.setProperty('--composer-height', `${Math.ceil(e!.borderBoxSize[0]!.blockSize)}px`))
-    docked.observe(dock.current)
-    return () => docked.disconnect()
-  }, [])
-}
 
 /** The chat rests on its newest message. */
 const atEnd = (el: HTMLElement) => el.scrollHeight - el.scrollTop - el.clientHeight < 8

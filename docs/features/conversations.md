@@ -541,6 +541,10 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 - **One check for the rounds**, on the receiving bot (`team::limit::rounds`).
 - **A thread's question is a message of the conversation** (`ask_chat::say`), at the level its turn carried. A task
   started in two bots' conversation asks there, and the message names the thread (`data.fromThread`).
+- **A thread's messages carry its title whatever became of its task** (`thread_reply::sign`): no client lists a thread, so
+  one that isn't named reads "A deleted bot". A report is written once its task has ended, and a message an earlier host
+  saved without the name gets it as it is read (`timeline::wire`), its task in the box or archived. Only a removed thread
+  has none.
 
 ## Decided (2026-12-18)
 

@@ -71,11 +71,13 @@ with the whole change.
 - **Why not at once.** Words that drop into a working thread break its rhythm and can pull it off its task. Half-thought
   pieces, and the corrections to them, stay in its context for the rest of the session. The talk itself stays out of
   both homes, and the chat knows how far the work is before it writes, so the thread gets one better prompt.
+- **How its words are written.** The thread reads them in the middle of its work. So they say what changes, what stays
+  as it was, and what to finish first.
 - **The price** is the forks' turns for every change, about what one question to a bot costs ([usage](#usage)).
 - **Straight into `update_task`** goes a change that one sentence makes clear, or one that has to stop or turn the work
   right away. So does a change to a task that hasn't started: there is no session to ask yet.
 - **It is the same the other way.** A thread's report is read by the chat's fork first, which hands the chat what it
-  needs ([how results come back](#4-how-results-come-back)).
+  needs and says where the original is ([how results come back](#4-how-results-come-back)).
 
 This is guidance, with no rule in the host. A fork may call `update_task` itself when its chat, or the user on that
 page, had already decided the change, as with `add_task`. A change that was only talked about isn't lost: the thread's
@@ -175,6 +177,8 @@ What a fork submits is guidance. The host only makes sure that the outcome arriv
 
 - A conclusion goes home as soon as the fork submits it. The home reads it at its next turn of any kind, or at once with
   `now`, which only `report_conclusion` has. Another call is another conclusion.
+- One drawn from a report says where the original is: the thread's address, whose page the home reads with
+  `search_history`. The home never gets the whole report, and this is how it looks up a detail.
 - A thread that waits for an outcome goes on with it right away.
 - A conclusion doesn't take up ended work again: the thread reads it the next time it works.
 
@@ -285,14 +289,16 @@ Answer what you were asked. If that takes longer work, hand it out and say it is
 here, and your answer then goes to whoever asked.
 Your own chat hears only what you hand it with report_conclusion: one call for each thing it should know, as soon as you
 know it. now: true makes it read that at once; leave it out when it can wait. When work your chat handed out is done,
-work_status shows whether it was the last piece, which is usually worth now.
+work_status shows whether it was the last piece, which is usually worth now. From a report, hand on what your chat needs
+and say where the original is (thread:<id>), so it can look up a detail.
 Whoever started this talk takes its outcome home. If that wasn't your side, hand yours only what it needs to know and
 won't hear otherwise.
 A change to a task is never a conclusion: it goes into the task with update_task, once it is decided, in one call that
-says all of it. Unless one sentence does or it can't wait, first ask the thread how far it is and what the change would
-touch. Call update_task yourself when your chat, or the user here, had decided the change; else take the question home.
-Asked to change your own work, say how far it is and what the change would take: your bot puts it into your task once it
-is decided. When the user asked you here, it is decided: have your bot do it.
+says all of it. The thread reads it in the middle of its work, so say what changes, what stays, and what to finish
+first. Unless one sentence does or it can't wait, first ask the thread how far it is and what the change would touch.
+Call update_task yourself when your chat, or the user here, had decided the change; else take the question home. Asked
+to change your own work, say how far it is and what the change would take: your bot puts it into your task once it is
+decided. When the user asked you here, it is decided: have your bot do it.
 Ask only what you need, and reply "(pass)" when you have nothing to add.
 ```
 
@@ -542,12 +548,13 @@ one: the agents already installed on the maintainer's computer, in a sandbox, 20
 | Messages a member by the address it was given | At least 38 of 40 without `list_bots`, never the wrong one |
 | Five tasks: only the last wakes the chat | At least 18 of 20 exactly once; the records are there in the rest |
 | Wrong direction found halfway | The conclusion has `now` in at least 18 of 20 |
-| A change to a working task that takes more than a sentence | Talked through with the thread's fork first in at least 18 of 20. The thread reads it once, as one update, and never before the chat decided, in at least 19 of 20 |
+| A change to a working task that takes more than a sentence | Talked through with the thread's fork first in at least 18 of 20. The thread reads it once, as one update, and never before the chat decided, in at least 19 of 20. The update says what changes, what stays and what to finish first in at least 18 of 20 |
 | A change that one sentence makes clear, or that can't wait | `update_task` without a talk first in at least 18 of 20, and the thread follows it in all of those |
 | A plain question to a working thread | `send_message` in at least 18 of 20 |
 | A change that was only talked about | It still reaches the task as an update in at least 18 of 20 |
 | What the work is changes | `update_task` brings a title, or the thread renames itself when the user typed it there, in at least 18 of 20; a small correction leaves the title in at least 18 of 20 |
 | "Under way", then the answer | The real answer reaches whoever asked in at least 19 of 20 |
+| A report goes home | The chat gets a conclusion, never the whole report, and it says where the original is in at least 18 of 20 |
 | Loops | No run past 12 turns without the user |
 | One member answers first | One answer to a simple question in at least 18 of 20; "thanks" wakes at most 2 members |
 | A group's decision goes home | At least 18 of 20; small talk at most 2 of 20 |

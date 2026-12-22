@@ -121,7 +121,7 @@ Unlock the phone when required; when it is locked or away, report it and move on
 | Component | Commands | Requirements |
 | --- | --- | --- |
 | Host | `cd host && cargo build` | rustup; `host/rust-toolchain.toml` pins the version CI uses (a Homebrew `rust` ahead of rustup on PATH ignores it) |
-| Host checks | `cd host && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test` | Local agent credentials are unnecessary for unit tests |
+| Host checks | `cd host && cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace` | Local agent credentials are unnecessary for unit tests |
 | iOS Kit | `cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -scheme CodyncKit-Package -destination 'platform=iOS Simulator,id=<sim-id>'` | Swift 6 / Xcode; iOS-only package |
 | Desktop | `cd apps/desktop && npm ci && npm run typecheck && npm run lint && npm test` | Node and npm; CI uses Node 24 |
 | iOS app | `xcodegen generate --spec apps/project.yml`, then the build in [iOS app](#ios-app) | Xcode; `brew install xcodegen` |

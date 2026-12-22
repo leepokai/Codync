@@ -8,6 +8,7 @@ import { Icon } from '../../components/Icon'
 import { Dialog, ModalHeader, SheetPage, useDismiss } from '../../components/Overlay'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
 import { errorText } from './drafts'
 import { GroupLimitsSection } from './Limits'
@@ -62,7 +63,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
   return (
     <SheetPage>
       <ModalHeader icon="person.2" title={tr(`Group chat`)} trailing={saving ? <Spinner /> : <IconButton title="Save" icon="checkmark" disabled={!canSave} onClick={save} />} />
-      <div className="group-scroll scroll-edges">
+      <ScrollPage className="group-scroll">
         <div className="group-form">
           <div className="group-identity">
             <GroupAvatar members={picked} size={84} />
@@ -117,7 +118,7 @@ export function GroupEditorView({ group }: { group: Bot }) {
             </Action>
           ) : null}
         </div>
-      </div>
+      </ScrollPage>
       <DeleteBotDialog bot={confirmDelete} onClose={() => setConfirmDelete(null)} onDeleted={dismiss} />
     </SheetPage>
   )

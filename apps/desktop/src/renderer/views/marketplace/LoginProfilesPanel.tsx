@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Backend } from '@shared/models'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
 import { useTr } from '../../lib/use-language'
 import { AgentBrings } from './AgentBrings'
@@ -36,7 +37,7 @@ export function LoginProfilesPanel({ agents, query, focus, focusLogin, onAgent }
     if (focus) list.current?.querySelector(`[data-agent="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: 'start' })
   }, [focus])
   return (
-    <div ref={list} className="market-panel-scroll scroll-edges fade-in">
+    <ScrollPage ref={list} className="market-panel-scroll fade-in">
       {shown.length === 0 ? (
         <Text tone="secondary">{query ? tr('No agents match “{query}”.').replaceAll('{query}', query) : tr('No agent here takes login profiles yet.')}</Text>
       ) : (
@@ -45,7 +46,7 @@ export function LoginProfilesPanel({ agents, query, focus, focusLogin, onAgent }
           {shown.map((b) => <AgentLogins key={`${store.computer.id}:${b.id}`} backend={b} startLogin={focus === b.id ? focusLogin : undefined} onAgent={() => onAgent(b)} />)}
         </div>
       )}
-    </div>
+    </ScrollPage>
   )
 }
 

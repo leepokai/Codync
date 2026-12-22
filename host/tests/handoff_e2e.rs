@@ -1,6 +1,6 @@
-//! What a restarted host takes over from the last one (docs/plans/host-handoff-state.md): the messages queued behind a
-//! turn, a stop the user asked for, and a thread's mode as its bot has it, whether the last host stopped cleanly or
-//! crashed.
+//! What a restarted host takes over from the last one (docs/plans/host-handoff-state.md): the calls made as it starts,
+//! the messages queued behind a turn, a stop the user asked for, and a thread's mode as its bot has it, whether the last
+//! host stopped cleanly or crashed.
 
 #![cfg(unix)]
 use common::host::Host;
@@ -48,6 +48,41 @@ async fn idle(host: &Host, bot: &str) {
         common::bot(&host.snapshot().await, bot)["status"] == "idle"
     })
     .await;
+}
+
+/// Stops `bot`'s turn as the user does, and waits until the host has noted it (the agent ignores the cancel: it would
+/// finish once released). The call is answered before the bot takes the stop, so a host killed at once never knew of it.
+async fn stop(host: &Host, bot: &str) {
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("the host's store");
+    let to_resume = || {
+        let turn = "SELECT count(*) FROM durable WHERE kind = 'turn' AND key = ?1";
+        db.query_row(turn, [bot], |row| row.get::<_, i64>(0)).expect("read the turn's row") == 1
+    };
+    assert!(to_resume(), "the next host would go on with a running turn");
+    host.call("stop", json!({"botId": bot})).await;
+    common::eventually("the stop is noted", Duration::from_secs(30), async || !to_resume()).await;
+}
+
+/// A call made from the moment the next host's port is bound is answered once that host is ready. A kept agent's Codync
+/// servers (`codync-host mcp`, of the version the agent started with) call again only while nothing listens, so an
+/// earlier refusal fails the agent's tool call.
+#[tokio::test]
+async fn a_call_made_while_the_next_host_starts_is_answered() {
+    let mut host = Host::start().await;
+    let hello =
+        reqwest::Client::new().post(format!("{}/api/hello", host.base)).bearer_auth(&host.token).json(&json!({}));
+    // Gone before the call is made, so the next host is the one that answers it.
+    host.crash();
+    let call = async {
+        loop {
+            match hello.try_clone().expect("its body is in memory").send().await {
+                Err(e) if e.is_connect() => tokio::time::sleep(Duration::from_millis(1)).await,
+                answer => return answer.expect("an answer"),
+            }
+        }
+    };
+    let (answer, ()) = tokio::join!(call, host.restart_on_same_port(|_| {}));
+    assert_eq!(answer.status(), 200);
 }
 
 /// A message queued behind a running turn as the host stops, cleanly or crashed, runs after that turn, which the next
@@ -99,8 +134,7 @@ async fn stopped_turn_stays_stopped(crash: bool) {
     host.call("send", json!({"botId": bot, "text": "go"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
     let pid = starts(&folder)[0].clone();
-    // The agent ignores the cancel: it would finish once released.
-    host.call("stop", json!({"botId": bot})).await;
+    stop(&host, &bot).await;
 
     if crash {
         host.crash();
@@ -131,8 +165,7 @@ async fn a_turn_stopped_as_the_host_stops_isnt_resumed_without_a_shim() {
     let (bot, folder) = kept_bot(&host, json!({})).await;
     host.call("send", json!({"botId": bot, "text": "go"})).await;
     wait_for(&host, &bot, "the turn starts", says("Started.")).await;
-    // The agent ignores the cancel: it would finish once released.
-    host.call("stop", json!({"botId": bot})).await;
+    stop(&host, &bot).await;
 
     host.restart(|_| {}).await;
     std::fs::write(folder.join("release"), "").unwrap();

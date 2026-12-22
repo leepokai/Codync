@@ -297,7 +297,7 @@ public struct NewThreadView: View {
 
     /// The agent and model a thread without a bot runs on; it opens the model panel.
     private func modelChip(_ plain: BotStore) -> some View {
-        let shown = ThreadPick(login: login, model: ThreadSetup.Model(id: model))
+        let shown = ThreadPick(login: login, model: ThreadSetup.Model(id: model, options: options))
         return Button { choosingModel = true } label: {
             ChipLabel {
                 AgentIcon(registry: plain.agentRegistry(login.backend), size: 16)

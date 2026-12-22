@@ -62,6 +62,18 @@ pub enum Reported {
         /// How many of its files were left out (0: the whole store of kept files couldn't be read).
         files: u32,
     },
+    /// ⌘V attached files to a desktop message box, with the phones' fields. `text` only on a paste with text too:
+    /// whether it reached the field, never the text; `lost` is the dropped-text bug fixed in 2.65.0 (it stays at 0).
+    ComposerFilesPasted {
+        from: PasteSource,
+        /// How many were attached.
+        files: u32,
+        outcome: PasteOutcome,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<PasteFailure>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<PastedText>,
+    },
     OnboardingCompleted {
         #[serde(skip_serializing_if = "Option::is_none")]
         signed_in: Option<bool>,
@@ -351,6 +363,11 @@ pub enum Reported {
     /// A desktop reply showed a `**` as it is, outside code (once per app session): a bold that failed to pair up.
     /// Bold opening on a code span (`**`x` text**`) did, fixed in 2.58.3.
     MarkdownMarkerShown,
+    /// A desktop settled approval line's content ran past the line (once per app session): an outcome (a long path)
+    /// that didn't give way with an ellipsis, fixed in 2.65.0; it stays at 0. Never the request or outcome text.
+    ApprovalOutcomeOverflow {
+        row: ApprovalRow,
+    },
     /// A bot dragged on the desktop's Bots list was dropped on another computer's row, which it can't join.
     /// `grouped: false` is the merged-list bug fixed in 2.56.2 (Group by computer off kept computers apart): it stays at 0.
     BotDragRefused {
@@ -881,6 +898,61 @@ pub enum ThreadSource {
     Other,
 }
 
+/// Where a paste into a desktop message box came from (`composer_files_pasted`): its field (the phones' + menu has
+/// no desktop counterpart).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteSource {
+    Field,
+    #[serde(other)]
+    Other,
+}
+
+/// How a file paste ended (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteOutcome {
+    Attached,
+    /// None was added (`error` says why).
+    Failed,
+    #[serde(other)]
+    Other,
+}
+
+/// Why a file paste added nothing (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PasteFailure {
+    /// None of its files could be read.
+    Unreadable,
+    /// Every one was over 100 MB.
+    TooLarge,
+    #[serde(other)]
+    Other,
+}
+
+/// Whether a paste's text reached the field beside its files (`composer_files_pasted`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PastedText {
+    Kept,
+    Lost,
+    #[serde(other)]
+    Other,
+}
+
+/// Which settled approval line ran over (`approval_outcome_overflow`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalRow {
+    /// One settled request's own line.
+    Single,
+    /// The folded line of several requests in a row that ended alike.
+    Grouped,
+    #[serde(other)]
+    Other,
+}
+
 /// The desktop list whose layout changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1285,6 +1357,14 @@ mod tests {
         assert_eq!(p, json!({"app": "desktop", "link": "discord"}));
         let (_, p) = read_json(&json!({"event": "signed_out", "email": "me@example.com"})).unwrap();
         assert_eq!(p, json!({"app": "desktop"}));
+        let paste = json!({"event": "composer_files_pasted", "from": "field", "files": 1, "outcome": "attached",
+            "text": "what is in this picture", "name": "shot.png"});
+        let (_, p) = read_json(&paste).unwrap();
+        assert_eq!(p, json!({"app": "desktop", "from": "field", "files": 1, "outcome": "attached", "text": "other"}));
+        let overflow =
+            json!({"event": "approval_outcome_overflow", "row": "single", "outcome": "Yes, trust ~/src/app"});
+        let (_, p) = read_json(&overflow).unwrap();
+        assert_eq!(p, json!({"app": "desktop", "row": "single"}));
     }
 
     #[test]
@@ -1296,6 +1376,16 @@ mod tests {
             (json!({"event": "host_login_start_failed", "app": "desktop", "on": false}), Event::HostLoginStartFailed),
             (json!({"event": "composer_pageup_scrolled_chat", "app": "desktop"}), Event::ComposerPageupScrolledChat),
             (json!({"event": "draft_files_restore_failed", "app": "tui", "files": 2}), Event::DraftFilesRestoreFailed),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 1,
+                    "outcome": "attached", "text": "lost"}),
+                Event::ComposerFilesPasted,
+            ),
+            (
+                json!({"event": "composer_files_pasted", "app": "desktop", "from": "field", "files": 0,
+                    "outcome": "failed", "error": "too_large"}),
+                Event::ComposerFilesPasted,
+            ),
             (
                 json!({"event": "onboarding_completed", "app": "desktop", "signed_in": false}),
                 Event::OnboardingCompleted,
@@ -1459,6 +1549,10 @@ mod tests {
                 Event::ThreadsHeadingMark,
             ),
             (json!({"event": "markdown_marker_shown", "app": "desktop"}), Event::MarkdownMarkerShown),
+            (
+                json!({"event": "approval_outcome_overflow", "app": "desktop", "row": "grouped"}),
+                Event::ApprovalOutcomeOverflow,
+            ),
             (json!({"event": "bot_drag_refused", "app": "desktop", "grouped": false}), Event::BotDragRefused),
             (
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),

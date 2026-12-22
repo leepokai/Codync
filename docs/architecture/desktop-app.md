@@ -47,10 +47,13 @@ names its path. The app reads its own host binary's hash again before replacing,
 an unreadable one on every check, so a passing lock (an update, antivirus) doesn't leave it stuck. Six failed checks in a row show the failure
 with Try again, and report it as `host_setup_failed` with the check that failed as its `reason`
 ([analytics events](../reference/analytics-events.md)). The host's port answers from the moment the host binds it
-(`host/src/api/startup.rs`): until its API is ready (store, bots, network) every request gets `503`, and `/health`
-says `{"starting": true}`. The app reads that as a host still starting, not one that doesn't answer: the window stays
-on "Starting the host…", such checks don't count toward the six, and no reinstall is tried; only five minutes of them in a
-row (`STARTING_LIMIT_MS`) show a failure, reported with `reason` `starting`.
+(`host/src/api/startup.rs`): until its API is ready (store, bots, network) `/health` gets `503` and
+`{"starting": true}`, while every other request waits for the API, so a call made across a restart (an agent's, an
+app's) is answered late, never refused. It waits as long as its caller does (20 s for most of the desktop app's calls);
+one given up on before the API is ready is dropped, never made. The app reads `starting` as a host still starting, not
+one that doesn't answer: the window stays on "Starting the host…", such checks don't count toward the six, and no
+reinstall is tried; only five minutes of them in a row (`STARTING_LIMIT_MS`) show a failure, reported with `reason`
+`starting`.
 
 Unsent composer text is kept per computer, separately for every bot, and saved to
 `localStorage`, so switching conversations or restarting the app restores the exact text; the draft's attached files

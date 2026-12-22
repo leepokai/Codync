@@ -555,6 +555,36 @@ fn a_routine_that_ends_in_a_pass_says_nothing() {
 }
 
 #[test]
+fn a_reply_that_is_only_a_pass_says_nothing_whatever_closes_it() {
+    for t in ["(pass)", "(pass)。", "(PASS)!", "'(pass)'", "**(pass)。**", "\n\n(pass)?\n", ""] {
+        assert!(only_passes(t), "{t:?}");
+    }
+    for t in ["Done. (pass)", "Done.\n(pass)。", "- (pass)", "- lint (pass)", "I'll pass this to Bob"] {
+        assert!(!only_passes(t), "{t:?}");
+    }
+}
+
+#[test]
+fn a_reply_that_says_something_and_passes_too_loses_only_the_pass() {
+    for (reply, said) in [
+        ("Done. (pass)", "Done."),
+        ("All tests pass.\n\n(PASS)\n", "All tests pass."),
+        ("Done. **(pass)**", "Done."),
+        ("**Done.** (pass)", "**Done.**"),
+        ("**Done. (pass)**", "**Done.**"),
+        ("She said \"ship it. (pass).\"", "She said \"ship it.\""),
+        ("沒有新郵件。(pass)。", "沒有新郵件。"),
+        ("- one\n- two\n(pass)", "- one\n- two"),
+    ] {
+        assert_eq!(without_parting_pass(reply).as_deref(), Some(said), "{reply:?}");
+    }
+    for reply in ["The (pass) line was empty.", "- lint (pass)", "Reply (pass) to say nothing", "Use `(pass)`", "Done."]
+    {
+        assert_eq!(without_parting_pass(reply), None, "{reply:?}");
+    }
+}
+
+#[test]
 fn a_bot_lists_only_its_own_group_chats_that_work() {
     let dir = std::env::temp_dir().join(format!("codync-replies-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();

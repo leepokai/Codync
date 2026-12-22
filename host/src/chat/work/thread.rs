@@ -421,9 +421,10 @@ mod tests {
         assert_eq!(written(&json!({"text": "", "attachments": files})), "(sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": " see ", "attachments": files})), "see (sent files: shot.png, log.txt)");
         assert_eq!(written(&json!({"text": "see", "attachments": []})), "see");
-        let carried_files = carried(&json!({"text": "see", "attachments": files}));
+        let hub = hub();
+        let carried_files = carried(&hub.store, &json!({"text": "see", "attachments": files}));
         assert_eq!(carried_files, "see (sent files: shot.png, log.txt) (those files stayed behind)");
-        assert_eq!(carried(&json!({"text": "see"})), "see");
+        assert_eq!(carried(&hub.store, &json!({"text": "see"})), "see");
     }
 
     #[tokio::test]

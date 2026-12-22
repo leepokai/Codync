@@ -44,7 +44,8 @@ const inUse = (port) => new Promise((resolve) => {
 })
 
 /**
- * The options that point Maestro at this phone alone. `lane` is a number no other run's phone has.
+ * What points Maestro at this phone alone: its `--device` and the options with it. `lane` is a number no other run's
+ * phone has.
  *
  * iPhone: the simulators share the Mac's network, so each driver gets a port of its own. A driver still there from a
  * killed run is passed over: Maestro would take it for its own and drive that other simulator.
@@ -57,12 +58,12 @@ export async function reach({ kind, id }, lane) {
   if (kind === 'ios') {
     let port = DRIVER_PORT + lane
     while (await inUse(port)) port += 100
-    return ['--device', id, '--driver-host-port', String(port)]
+    return { device: id, options: ['--driver-host-port', String(port)] }
   }
   const console = id.match(/^emulator-(\d+)$/)?.[1]
-  if (!console) return ['--device', id]
+  if (!console) return { device: id, options: [] }
   const port = String(Number(console) + 1)
-  return ['--host', 'localhost', '--port', port, '--device', `localhost:${port}`]
+  return { device: `localhost:${port}`, options: ['--host', 'localhost', '--port', port] }
 }
 
 /** Boots the simulator again after Maestro's driver went away (an emulator is left as it is). */

@@ -2,7 +2,7 @@
 // folder of its own and stand-ins for `xcrun`, `adb` and the emulator that keep their devices in a file, so the tests run
 // on Linux too and never ask the real ones.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after } from 'node:test'
@@ -68,7 +68,7 @@ save([...devices.filter((d) => d.name !== name), { name, serial: 'emulator-5560'
 
 /** A computer of its own: its home, the stand-ins, and these devices on each phone. */
 export function computer({ ios = [], android = [], xcrun = true } = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'sandbox-phones-'))
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'sandbox-phones-')))
   homes.push(home)
   const abi = process.arch === 'arm64' ? 'arm64-v8a' : 'x86_64'
   for (const dir of ['bin', 'platform-tools', 'emulator', 'avd', `system-images/android-36/google_apis/${abi}`]) mkdirSync(join(home, dir), { recursive: true })

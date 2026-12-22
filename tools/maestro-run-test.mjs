@@ -174,13 +174,17 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     assert.equal(overlap(one, two), false)
   })
 
-  test("a killed run's place is free again", async () => {
-    const mac = lab(['a'])
-    const { child, ended } = mac.run([...FLOW, '--name', 'a', '--phones', 'ios'], { TAKES: '3000' })
-    await mac.started(1)
+  test("a killed run's place is free again, once the Maestro it left on the phone has ended", async () => {
+    const mac = lab(['a', 'b'])
+    const beside = mac.run([...FLOW, '--name', 'b', '--phones', 'ios'], { TAKES: '3000' })
+    const { child, ended } = mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android'], { TAKES: '60000' })
+    await mac.started(3)
     child.kill('SIGKILL')
-    await ended
-    await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios']))
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), /Ending the Maestro that a killed run left on 00000000-/)
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), /Ending the Maestro that a killed run left on localhost:5555/)
+    await Promise.all([ended, passes(beside)])
+    const of = (device) => mac.notes().filter((n) => n.device === device).map((n) => n.event)
+    assert.deepEqual([of(mac.ios[0].serial), of('localhost:5555'), of(mac.ios[1].serial)], [['start', 'stopped', 'start', 'end'], ['start', 'stopped', 'start', 'end'], ['start', 'end']])
   })
 
   test('a stopped run stops its Maestro, puts the simulator back and leaves the queue', async () => {

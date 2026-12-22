@@ -4,12 +4,13 @@
 
 use super::steer::{self, Steer};
 use super::tasks::{self, FolderKind, Kind, Shown, Status, Task};
-use super::tell::{self, Ended, Passed, Told};
+use super::tell::{self, Ended, Passed, Told, Words};
 use super::thread;
 use super::worktree::PlaceChoice;
 use super::{MAX_BRIEF, MAX_TITLE, dispatch, recall, sources};
 use crate::LockExt;
 use crate::analytics::{self, Event};
+use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::mcp::ChatOf;
 use crate::store::{BotConfig, now_ms};
@@ -378,6 +379,7 @@ fn admit(hub: &Hub, chat: &str, args: &Value) -> Result<Admitted, Refusal> {
     task.setup.remote = remote;
     let group = from.group().cloned();
     task.chat = from;
+    task.question = hub.rounds.question_of(chat);
     let folder = task.existing_folder(&cfg).map_err(|error| (Admission::Invalid, error))?;
     let kind = FolderKind::of(&cfg, &folder);
     let (place, place_note) = placed(asked, kind, &folder, task.after.is_some());
@@ -510,7 +512,7 @@ fn tell(hub: &Arc<Hub>, chat: &str, by_user: bool, args: &Value) -> Result<Value
     }
     let now = args["now"] == true;
     let mut kind = None;
-    let told = told(hub, bot, args, now, &mut kind);
+    let told = told(hub, bot, args, hub.rounds.question_of(chat).as_deref(), &mut kind);
     // The words went out by now: a count that can't be saved is no reason to have the chat send them again.
     if by_user
         && let Ok((id, _)) = &told
@@ -558,9 +560,15 @@ fn awaits_card(hub: &Hub, bot: &str, thread: &str) -> bool {
     hub.store.open_cards(bot, thread).unwrap_or_default().iter().any(crate::chat::decision::is_card)
 }
 
-/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `kind`: the
-/// task's, once it is found in the box.
-fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, kind: &mut Option<Kind>) -> Result<(String, Told)> {
+/// Passes `tell_thread`'s words on to the thread its arguments name: its task's id, and where they went. `question`:
+/// the one the turn that calls it answers. `kind`: the task's, once it is found in the box.
+fn told(
+    hub: &Arc<Hub>,
+    bot: &str,
+    args: &Value,
+    question: Option<&str>,
+    kind: &mut Option<Kind>,
+) -> Result<(String, Told)> {
     let text = |key: &str| args[key].as_str().map(str::trim).filter(|t| !t.is_empty());
     let invalid = |why: String| thread::Refused::error("invalid", why);
     let id = tell::named(args)?;
@@ -569,15 +577,15 @@ fn told(hub: &Arc<Hub>, bot: &str, args: &Value, now: bool, kind: &mut Option<Ki
         return Err(invalid(format!("text is at most {MAX_BRIEF} bytes")));
     }
     *kind = the_bots(hub, bot, id)?;
-    let to = tell::tell(
-        hub,
-        bot,
-        id,
-        words,
-        now,
-        Passed::Told,
-        if args["resume"] == true { Ended::Reopen } else { Ended::Refuse },
-    )?;
+    let words = Words {
+        text: words,
+        now: args["now"] == true,
+        passed: Passed::Told,
+        ended: if args["resume"] == true { Ended::Reopen } else { Ended::Refuse },
+        hold: Hold::FREE,
+        question,
+    };
+    let to = tell::tell_closing(hub, bot, id, &words, || Ok(()))?;
     Ok((id.to_owned(), to))
 }
 

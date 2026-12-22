@@ -5,8 +5,9 @@
 //! these is a bug: nothing would ever move it (`thread_phase_invalid`).
 
 use super::tasks::{Status, Task};
-use crate::LockExt;
+use crate::chat::rounds;
 use crate::hub::{BotStatus, Hub};
+use crate::store::rounds::Via;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -164,16 +165,17 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
     }
     let thread = task.thread.as_deref()?;
     let rt = hub.runtime(thread);
-    let asked = hub.work.questions.locked().contains_key(thread);
+    let waited = rounds::waited(hub, thread);
+    let from_chat = |via: &Via| *via == Via::AskChat;
     decide(Facts {
         settling: task.settling.is_some(),
         needs_user: rt.status == BotStatus::NeedsYou,
-        asked,
+        asked: waited.iter().any(from_chat),
         resend: crate::agent::fallback::resend::waits(&hub.store, thread),
         // A message waiting for its turn (the user's, the host's request) starts one next.
         turn: rt.status == BotStatus::Working || super::thread::unheard(&hub.store, thread),
         background: !rt.background.is_empty(),
-        bot: super::thread_reply::waits(hub, thread),
+        bot: !waited.iter().all(from_chat),
     })
 }
 
@@ -182,7 +184,7 @@ pub(super) fn of(hub: &Hub, task: &Task) -> Option<Phase> {
 pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
     matches!(hub.runtime(thread).status, BotStatus::Working | BotStatus::NeedsYou)
         || crate::agent::fallback::resend::waits(&hub.store, thread)
-        || super::ask_chat::waits(hub, thread)
+        || rounds::waits(hub, thread)
 }
 
 /// Whether the turn `thread` was asked for its report with runs, waiting on no one: what can hang. While a limit, the
@@ -190,7 +192,7 @@ pub(super) fn busy(hub: &Hub, thread: &str) -> bool {
 pub(super) fn reporting(hub: &Hub, thread: &str) -> bool {
     hub.runtime(thread).status == BotStatus::Working
         && !crate::agent::fallback::resend::waits(&hub.store, thread)
-        && !super::ask_chat::waits(hub, thread)
+        && !rounds::waits(hub, thread)
         && !super::thread::unheard(&hub.store, thread)
 }
 

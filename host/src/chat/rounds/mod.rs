@@ -1,6 +1,6 @@
 //! Rounds: how a page of two sides runs (docs/features/conversations.md#rounds). A page is the one conversation of a set
 //! of participants (`team::conversation`): two bots, a bot and its thread, two threads, or one of them and somebody
-//! outside. Whatever is said there opens its round or joins the one that is open: the user's words ([`user_wrote`]),
+//! outside. Whatever is said there opens its round or joins the one that is open: the user's words ([`user_says`]),
 //! something one side asks the other ([`ask`]), a report on work handed out there ([`report`]), a follow-up set there
 //! ([`follow_up`]). Each gives one side a turn in its fork, its chat for that page (`group::chats`), one side at a time:
 //! the user's newest words first, everyone else in order. A round is over when nobody has a turn left to take, there or
@@ -19,23 +19,29 @@ mod turn;
 #[cfg(test)]
 mod tests;
 
-pub use ask::{Ask, End, asked_of, count_waiting, end, gone, heard, task_over, waits, work_over};
-pub(crate) use ask::{Answering, answer, answering, took};
+#[cfg(test)]
+pub use ask::count_waiting;
+#[cfg(test)]
+pub use tests::put_waiting;
+pub(crate) use ask::{Answering, answer, answering, end_after, refused, took, wait_over};
+pub use ask::{Ask, End, asked_of, end, gone, heard, task_over, waited, waits, work_over};
 pub use opening::PAGE;
-pub use restart::{restore, sweep, waited_for};
 pub(crate) use restart::{CLOSED, RECIPIENT_GONE};
+pub use restart::{restore, sweep, waited_for};
 pub use settle::{stop, submit};
 pub use turn::{Ready, ended, lost_session, ready, started, summarized, taken_over};
 
 use crate::LockExt;
 use crate::access::Level;
 use crate::analytics::{self, Event};
+use crate::chat::group::{self, chats};
 use crate::chat::team::conversation;
 use crate::chat::work::Report;
 use crate::hub::Hub;
-use crate::store::rounds::{Cause, Question, Round, Said};
-use crate::store::{BotConfig, Entry};
-use serde_json::json;
+use crate::store::rounds::{Cause, Question, Round, Said, USER};
+use crate::store::{BotConfig, Entry, EntryKind, Lane};
+use anyhow::anyhow;
+use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -242,7 +248,7 @@ impl Rounds {
     /// The question the running turn of `chat`, a side's chat for a page, is part of answering: what the turn starts
     /// (work, a follow-up, another question) is for it.
     pub fn question_of(&self, chat: &str) -> Option<String> {
-        let page = crate::chat::group::chats::group_id(chat)?;
+        let page = chats::group_id(chat)?;
         let side = crate::store::group_chat_member(chat)?;
         self.locked().all.get(page)?.speaking.iter().find(|s| s.side == side)?.question.clone()
     }
@@ -327,36 +333,39 @@ fn opened_by(hub: &Hub, round: &Round, cause: Cause) {
     analytics::capture(hub, Event::RoundOpened, properties.as_object().cloned().unwrap_or_default());
 }
 
-/// The user wrote `entry` on `page`: whom it names or answers gets a turn, else every side.
-pub fn user_wrote(hub: &Hub, page: &BotConfig, entry: &Entry) {
+/// The user writes `data` on `page`: the message, in the round it opens or joins, and a turn coming for whom it names or
+/// answers, else for every side. They speak once [`user_wrote`] says so.
+pub fn user_says(hub: &Hub, page: &BotConfig, data: &Value) -> anyhow::Result<Entry> {
     let members = group::members(hub, page);
-    group::heard(hub, page);
-    analytics::capture(hub, Event::ConversationMessaged, serde_json::Map::new());
-    let asked: Vec<String> =
-        group::responders(&members, std::slice::from_ref(entry)).into_iter().map(|m| m.id.clone()).collect();
     let mut pages = hub.rounds.locked();
-    let joined = hub.change_rounds(|c| c.join(&page.id, crate::store::rounds::USER, Level::Allow, entry.seq - 1));
-    let (round, opened) = match joined {
-        Ok(joined) => joined,
-        Err(error) => {
-            drop(pages);
-            crate::analytics::errors::host_error!(hub, "couldn't open a round", error: &error, page = page.id);
-            return;
-        }
-    };
+    let (id, round) = hub.change_rounds(|c| {
+        let (round, opened) = c.join(&page.id, USER, Level::Allow, c.last_seq(&page.id)?)?;
+        let id = c.add(&Lane::main(&page.id), EntryKind::User, c.max_turn(&page.id)? + 1, data)?;
+        Ok((id, opened.then_some(round)))
+    })?;
+    let entry = hub.store.entry(&id).ok_or_else(|| anyhow!("couldn't save the message"))?;
     let state = pages.page(&page.id);
-    asked.into_iter().for_each(|side| state.add(Due::new(&side, Why::User, None)));
-    go(hub, &mut pages, &page.id);
+    for side in group::responders(&members, std::slice::from_ref(&entry)) {
+        state.add(Due::new(&side.id, Why::User, None));
+    }
     drop(pages);
-    if opened {
+    if let Some(round) = round {
         opened_by(hub, &round, Cause::User);
     }
+    Ok(entry)
+}
+
+/// What the user just wrote on `page` ([`user_says`]) is handed on: its sides take their turns.
+pub fn user_wrote(hub: &Hub, page: &BotConfig) {
+    group::heard(hub, page);
+    analytics::capture(hub, Event::ConversationMessaged, serde_json::Map::new());
+    go(hub, &mut hub.rounds.locked(), &page.id);
 }
 
 /// `report`, on work `side` handed out from `page` for `question`, comes back to its fork there. False when it is no
 /// side of that page any more, or the round couldn't be kept.
 pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, report: &Report) -> bool {
-    if !crate::chat::group::chats::member_of(hub, page, side) {
+    if !chats::member_of(hub, page, side) {
         return false;
     }
     let level = Level::of(report.access());
@@ -367,7 +376,7 @@ pub fn report(hub: &Hub, side: &str, page: &str, question: Option<String>, repor
 /// The follow-up `id` that `side` set on `page` for `question` is due there. False when it is no side of that page any
 /// more: its home takes it.
 pub fn follow_up(hub: &Hub, side: &str, page: &str, question: Option<String>, id: String) -> bool {
-    if !crate::chat::group::chats::member_of(hub, page, side) {
+    if !chats::member_of(hub, page, side) {
         return false;
     }
     let due = Due::new(side, Why::FollowUp(id), question);

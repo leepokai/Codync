@@ -4,7 +4,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics;
 use crate::hub::Hub;
 use crate::store::{BotConfig, Entry, EntryKind, Lane};
-use anyhow::{Result, anyhow};
+use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -33,11 +33,15 @@ pub fn save(hub: &Hub, cfg: &BotConfig, mut data: Value) -> Result<Entry> {
     let aside = data["side"] == true || data["plan"] == true;
     // A group has no agent of its own to queue behind: its message is simply sent.
     data["status"] = (if cfg.is_group() || aside { "sent" } else { "queued" }).into();
-    // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
-    let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
-    let e = hub
-        .add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
-        .ok_or_else(|| anyhow!("couldn't save the message"))?;
+    let e = if cfg.conversation.is_some() && !aside {
+        // In one write with the round it opens or joins.
+        crate::chat::rounds::user_says(hub, cfg, &data).context("couldn't save the message")?
+    } else {
+        // An aside takes the turn the chat is on: a new one would read as the running turn to every client.
+        let turn = if aside { hub.store.live_turn(&cfg.id) } else { hub.store.max_turn(&cfg.id) + 1 };
+        hub.add_entry(&Lane::main(&cfg.id), EntryKind::User, turn, &data)
+            .ok_or_else(|| anyhow!("couldn't save the message"))?
+    };
     // Before the turn starts, so its reply lands unread. Not a thread's: a message to one is posted under its box's
     // lock, which marking it seen takes (`work::mark_seen`); the app showing the thread marks it.
     if !cfg.is_thread()
@@ -61,7 +65,9 @@ pub fn hand_on(hub: &Arc<Hub>, cfg: &BotConfig, e: &Entry) -> Result<()> {
     }
     report_skills(hub, cfg, e);
     let lane = Lane::main(&cfg.id);
-    if cfg.is_group() {
+    if cfg.conversation.is_some() {
+        crate::chat::rounds::user_wrote(hub, cfg);
+    } else if cfg.is_group() {
         // Each member reads it in its room prompt (`chat::group`).
         crate::chat::group::start(hub, cfg, lane);
     } else {

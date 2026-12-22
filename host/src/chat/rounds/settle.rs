@@ -11,7 +11,7 @@ use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
 use crate::chat::team::conclusion::{self, Handed};
-use crate::chat::team::{conversation, limit, remote};
+use crate::chat::team::{conversation, limit};
 use crate::chat::work;
 use crate::hub::Hub;
 use crate::remote::push::AlertSource;
@@ -108,6 +108,8 @@ impl Closed {
         let properties = json!({
             "kind": conversation::kind(hub, &talk), "level": round.level.word(), "turns": turns,
             "how": round.state.word(), "conclusions": round.conclusions.len(),
+            // What a home hears as it came, since its fork handed on nothing.
+            "originals": handed.len() - round.conclusions.len(),
         });
         analytics::capture(hub, Event::RoundSettled, properties.as_object().cloned().unwrap_or_default());
         for side in round.sides.iter().filter(|(_, state)| state.turns > 0).map(|(side, _)| side) {
@@ -178,9 +180,6 @@ pub fn stop(hub: &Hub, page: &str) {
         let _ = hub.send_cmd(&chats::id(page, member), Cmd::CancelGroup { chat: page.to_owned() });
     }
     for question in ended.iter().filter(|q| !q.waits()) {
-        if question.letter.is_some() {
-            remote::stopped(hub, question);
-        }
         ask::over(hub, question);
     }
     for due in due {

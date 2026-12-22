@@ -1076,76 +1076,83 @@ fn finished_properties(task: &Task, agent: Option<&str>) -> serde_json::Map<Stri
     properties.as_object().cloned().unwrap_or_default()
 }
 
-/// Sends what `task` came to where its source reads it: the bot's own work, as a turn in the chat it was started
-/// from (its own, or its chat in a group, `chat::group::speak`); a routine run, as the routine's message there, and
-/// once that was posted, as the bot's own work (a message reopened it, `sources::run_over`); a thread the user
-/// started, nowhere (they read it there). A report that can't be handed on stays on its task for the
-/// next host start.
+/// Sends what `task` came to where its source reads it: the bot's own work, to its side of the conversation it was
+/// handed out in, else of the one with the thread (`chat::rounds`), or in the group it was started from
+/// (`chat::group::speak`); a routine run, as the routine's message there, and once that was posted, as the bot's own
+/// work (a message reopened it, `sources::run_over`); a thread the user started, nowhere (they read it there). A
+/// report that can't be handed on stays on its task for the next host start.
 fn deliver(hub: &Hub, bot: &str, task: &Task) {
-    if task.source.is_bot() || sources::run_over(task) {
-        // With where its work is, as its worktree stands now.
-        let Some(report) = task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
-        else {
-            return;
-        };
-        // The bot's own work: its side session in the conversation with the thread reads it, and the conclusion
-        // goes to the chat.
-        let handed = task.thread.as_deref().and_then(|thread| {
-            crate::chat::team::conversation::handed(hub, bot, thread, &task.id)
-                .inspect_err(|error| {
-                    tracing::warn!(
-                        task = task.id,
-                        error = format!("{error:#}"),
-                        "couldn't open a thread's conversation"
-                    );
-                })
-                .ok()
-        });
-        if let Some(group) = task.chat.group() {
-            crate::chat::group::speak::report(hub, bot, group, report);
-        } else if let Some(talk) = handed {
-            if let Err(error) = exchange::reported(hub, &talk.id, task, &report) {
-                tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
-                return;
-            }
-            let group = FromGroup { id: talk.id, name: talk.name };
-            crate::chat::group::speak::report(hub, bot, &group, report);
-        } else if crate::chat::team::conclusion::report_home(hub, bot, None, &report) {
-            reported(hub, bot, std::slice::from_ref(&report.task));
+    if !task.source.is_bot() && !sources::run_over(task) {
+        if sources::deliver(hub, bot, task) && task.report.is_some() {
+            // Nothing of the bot's takes a turn for it: it has arrived.
+            reported(hub, bot, std::slice::from_ref(&task.id));
         }
-    } else if sources::deliver(hub, bot, task) && task.report.is_some() {
-        // Nothing of the bot's takes a turn for it: it has arrived.
-        reported(hub, bot, std::slice::from_ref(&task.id));
+        return;
+    }
+    let Some(report) = report(task) else { return };
+    let page = match task.chat.group() {
+        Some(room) if conversation::get(&hub.store, &room.id).is_none() => {
+            return group::speak::report(hub, bot, room, report);
+        }
+        Some(page) => Some(page.id.clone()),
+        None => with_thread(hub, bot, task),
+    };
+    if let Some(page) = &page {
+        if task.chat.group().is_none()
+            && let Err(error) = exchange::reported(hub, page, task, &report)
+        {
+            tracing::warn!(error = format!("{error:#}"), "couldn't record the thread report");
+            return;
+        }
+        if rounds::report(hub, bot, page, task.question.clone(), &report) {
+            return;
+        }
+    }
+    if conclusion::report_home(hub, bot, page.as_deref(), &report) {
+        reported(hub, bot, std::slice::from_ref(&report.task));
     }
 }
 
-/// `thread`'s task ended (at `ended_at`) or was set aside: what it waited on goes unanswered (its question to its bot, another bot's
-/// answer, its open choice card), and what other threads told it too: its side sessions stop.
+/// The conversation of `bot` with the thread that worked on its `task`.
+fn with_thread(hub: &Hub, bot: &str, task: &Task) -> Option<String> {
+    let opened = conversation::handed(hub, bot, task.thread.as_deref()?, &task.id);
+    let opened = opened.inspect_err(|error| {
+        tracing::warn!(task = task.id, error = format!("{error:#}"), "couldn't open a thread's conversation");
+    });
+    opened.ok().map(|page| page.id)
+}
+
+/// `thread`'s task ended (at `ended_at`) or was set aside: what it waited on goes unanswered (its question to its bot,
+/// another bot's answer, its open choice card), and what others asked it too: its side sessions stop.
 fn task_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
-    ask_chat::forget(hub, thread);
-    thread_reply::forget(hub, thread);
+    if rounds::task_over(hub, thread) {
+        ask_chat::counted(hub, Event::ChatAnswered, ask_chat::Closed::Unanswered);
+    }
     // Its actor may be gone already: then nothing of it waits.
     let _ = hub.send_cmd(thread, Cmd::TaskOver);
     told_over(hub, thread, ended_at);
 }
 
-/// What other threads told `thread` (`peer`) for its task that ended goes unanswered, and its side sessions on it stop.
-/// A task that followed it there may work already (its worktree was looked over first): what that one was told since
+/// What others asked `thread` (`peer`) for its task that ended goes unanswered, and its side sessions on it stop. A task
+/// that followed it there may work already (its worktree was looked over first): what that one was asked since
 /// `ended_at` stays. Both are picked here, so nothing that comes later is.
 fn told_over(hub: &Hub, thread: &str, ended_at: Option<i64>) {
-    use crate::chat::team::conversation;
-    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    let (Ok(runtime), Some(hub)) = (tokio::runtime::Handle::try_current(), hub.me()) else { return };
     let followed = ended_at.filter(|_| {
         hub.store.bot(thread).ok().flatten().is_some_and(|row| thread_works(&hub.store, row.config.owner(), thread))
     });
     let until = followed.unwrap_or_else(now_ms);
-    let unanswered = conversation::asked_until(hub, thread, until);
-    for side in sides_until(hub, thread, until, followed.is_some()) {
-        let _ = hub.stop_bot(&side);
-    }
-    // Dropped, each is cancelled and its teller hears so: off the box's lock, which this may be called under and which
-    // the tellers' answers take.
-    runtime.spawn_blocking(move || drop(unanswered));
+    let unanswered = rounds::asked_of(&hub, thread, until);
+    let sides = sides_until(&hub, thread, until, followed.is_some());
+    // Off the box's lock, which this may be called under and which telling whoever asked takes.
+    runtime.spawn_blocking(move || {
+        for question in &unanswered {
+            rounds::end(&hub, &question.id, &End::cut(question, Reason::Over));
+        }
+        for side in sides {
+            let _ = hub.stop_bot(&side);
+        }
+    });
 }
 
 /// Runs `run` while every box is locked.
@@ -1158,14 +1165,11 @@ pub(crate) fn with_boxes_held<T>(hub: &Hub, run: impl FnOnce() -> T) -> T {
 /// `thread`'s side sessions whose turn began by `until` (ms). `followed`: another task works on it since, so one with no
 /// turn yet may be about to begin that one's and isn't among them.
 fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<String> {
-    let sides = crate::chat::team::conversation::of(&hub.store, thread).into_iter();
+    let sides = conversation::of(&hub.store, thread).into_iter();
     sides
         // A finished-work query is independent of the lifetime of a later task.
-        .filter(|id| {
-            !crate::chat::team::conversation::get(&hub.store, id)
-                .is_some_and(|talk| crate::chat::team::conversation::own_work(hub, &talk))
-        })
-        .map(|talk| crate::chat::group::chats::id(&talk, thread))
+        .filter(|id| !conversation::get(&hub.store, id).is_some_and(|talk| conversation::own_work(hub, &talk)))
+        .map(|talk| group::chats::id(&talk, thread))
         .filter(|side| hub.has_actor(side))
         .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))
         .collect()
@@ -1183,15 +1187,22 @@ fn ended(hub: &Hub, bot: &str, task: &Task) {
         return;
     }
     deliver(hub, bot, task);
-    // Started from a group with no report for its bot to tell the room: the room still sees it end.
-    if let (Some(group), Some(line), None) =
-        (task.chat.group(), crate::chat::group::work::line_of(task.status), &task.report)
-        && task.source.is_bot()
-    {
-        let result = task.result.as_deref();
-        crate::chat::group::work::ended(hub, bot, group, &task.id, &task.title, line, result);
-        let stopped = Err(format!("its thread \"{}\" was stopped", task.title));
-        crate::chat::team::conversation::work_over(hub, bot, &group.id, &stopped, codync_network::Access::Allow);
+    if task.report.is_some() || !task.source.is_bot() {
+        return;
+    }
+    // With no report for its bot to tell, whoever is in the chat it was started from still sees it end, and what it was
+    // for ends too.
+    if let (Some(from), Some(line)) = (task.chat.group(), group::work::line_of(task.status)) {
+        group::work::ended(hub, bot, from, &task.id, &task.title, line, task.result.as_deref());
+    }
+    let stopped = format!("its thread \"{}\" was stopped", task.title);
+    called_off(hub, task, stopped);
+}
+
+/// `task` ended without a report (`why`): the question it was for doesn't wait for it any more.
+fn called_off(hub: &Hub, task: &Task, why: String) {
+    if let Some(question) = &task.question {
+        rounds::work_over(hub, question, Some((&Err(why), codync_network::Access::Allow)));
     }
 }
 
@@ -1259,7 +1270,7 @@ pub fn restore(hub: &Arc<Hub>) {
     );
     bots.sort();
     bots.dedup();
-    let asked = crate::chat::team::restart::asking_tasks(hub);
+    let asked = rounds::waited_for(hub);
     for bot in &bots {
         if !lives(bot) {
             forget(hub, bot);
@@ -1280,7 +1291,7 @@ fn pick_up(hub: &Arc<Hub>, bot: &str, asked: &HashSet<String>) -> Result<()> {
     let (resumed, idle, failed, undelivered, recheck) = tasks::change(hub, bot, |tasks| {
         let recheck = worktree::recheck(tasks);
         // A thread's actor resumes the turn the last process cut off, or takes over the agent it left running (in
-        // the background, which the task waits on), or waits on for another bot's answer (`team::restart`) or for a
+        // the background, which the task waits on), or waits on for another bot's answer (`rounds::restore`) or for a
         // limit or the network (`fallback::resend`, armed again after this); when it won't, nothing of the thread runs.
         let working = tasks.iter().filter(|i| i.status == Status::Working && i.thread.is_some());
         let (resumed, cut_off): (Vec<&Task>, Vec<&Task>) = working.partition(|i| {
@@ -1405,7 +1416,6 @@ mod tests {
     #[tokio::test]
     async fn a_tasks_end_leaves_what_the_task_that_followed_it_was_told() {
         use crate::chat::calls::context::tests::{bot, hub};
-        use crate::chat::team::{BotRequest, conversation};
         let hub = hub();
         hub.store.save_bot(&bot("b1", "Mika", "/tmp")).expect("saved");
         let thread = |id: &str| BotConfig { thread_of: Some("b1".into()), ..bot(id, "Mika", "/tmp") };
@@ -1414,9 +1424,8 @@ mod tests {
         let side = |other: &str| {
             let other = thread(other);
             hub.store.save_bot(&other).expect("saved");
-            let talk =
-                conversation::between(&hub, &other, conversation::Side::Bot(&told), codync_network::Access::Allow);
-            crate::chat::group::chats::id(&talk.expect("made").id, "thread-1")
+            let talk = conversation::between(&hub, &other, conversation::Side::Bot(&told)).expect("made");
+            group::chats::id(&talk.id, "thread-1")
         };
         let (old, new, idle) = (side("thread-2"), side("thread-3"), side("thread-4"));
         for (side, at) in [(&old, Some(50)), (&new, Some(150)), (&idle, None)] {
@@ -1428,20 +1437,55 @@ mod tests {
                 "thread": "thread-1"})
         };
         let save = |tasks: Value| hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &tasks.to_string()).expect("saved");
+        let waits = |id: &str| hub.store.question(id).expect("read").expect("kept").waits();
+        let ended = async |id: &str| {
+            for _ in 0..200 {
+                if !waits(id) {
+                    return true;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+            false
+        };
 
         save(json!([row("a", "done"), row("b", "working")]));
-        BotRequest::open_for_test(&hub, "old", "thread-1", 50);
-        BotRequest::open_for_test(&hub, "new", "thread-1", 150);
+        rounds::put_asked(&hub, "old", "thread-1", 50);
+        rounds::put_asked(&hub, "new", "thread-1", 150);
         told_over(&hub, "thread-1", Some(100));
-        assert!(!hub.team.is_open("old"), "the ended task was asked it");
-        assert!(hub.team.is_open("new"), "the task that followed was");
+        assert!(ended("old").await, "the ended task was asked it");
+        assert!(waits("new"), "the task that followed was");
         assert_eq!(sides_until(&hub, "thread-1", 100, true), std::slice::from_ref(&old));
 
         // Nothing works there: all it was told goes.
         save(json!([row("a", "done"), row("b", "done")]));
         told_over(&hub, "thread-1", Some(200));
-        assert!(!hub.team.is_open("new"));
+        assert!(ended("new").await);
         assert_eq!(sides_until(&hub, "thread-1", 200, false).len(), 3);
+    }
+
+    /// A question waits for the work handed out for it: while a thread is at it, and until its report was read. Once the
+    /// user took the thread over, no report comes.
+    #[test]
+    fn a_question_waits_for_its_work_until_the_report_was_read() {
+        let hub = crate::chat::calls::context::tests::hub();
+        let save = |task: Value| {
+            let mut row = json!({"id": "a", "title": "a", "brief": "x", "order": 1, "createdAt": 0, "question": "q"});
+            row.as_object_mut().expect("a row").extend(task.as_object().expect("fields").clone());
+            hub.store.kv_set(&format!("{}b1", tasks::PREFIX), &json!([row]).to_string()).expect("saved");
+        };
+        let waits = |question: &str| works_for(&hub.store, "b1", question);
+        save(json!({"status": "waiting"}));
+        assert!(waits("q") && !waits("other"));
+        save(json!({"status": "working", "replyTo": "thread"}));
+        assert!(!waits("q"), "it answers the user in its thread");
+        let report = json!({"task": "a", "title": "a", "outcome": {"Ok": "done"}, "hops": 0});
+        save(json!({"status": "working", "replyTo": "thread", "report": report}));
+        assert!(waits("q"), "the report from before they did is still on its way");
+        save(json!({"status": "done", "report": report}));
+        assert!(waits("q"));
+        assert_eq!(report_of(&hub.store, "b1", "a").expect("a report").outcome, Ok("done".into()));
+        save(json!({"status": "done"}));
+        assert!(!waits("q") && report_of(&hub.store, "b1", "a").is_none(), "it was read");
     }
 
     #[test]

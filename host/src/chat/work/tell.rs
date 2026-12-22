@@ -58,7 +58,7 @@ pub enum Ended {
 /// its thread goes on in the session that did the work, and reports again; a thread now on a task that followed it
 /// is told there instead, which is the same session.
 pub fn tell(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, now: bool, passed: Passed, ended: Ended) -> Result<Told> {
-    tell_closing(hub, bot, id, &Words { text, now, passed, ended, hold: Hold::FREE }, || Ok(()))
+    tell_closing(hub, bot, id, &Words { text, now, passed, ended, hold: Hold::FREE, question: None }, || Ok(()))
 }
 
 /// What [`tell`] passes on, and how.
@@ -70,6 +70,9 @@ pub(super) struct Words<'a> {
     /// What holds the turn that handles them: what the turn passing them on carried, and for another bot's answer this
     /// computer's own row.
     pub hold: Hold,
+    /// The question the turn passing them on answers: work they reopen in the conversation it was handed out in is for
+    /// it now.
+    pub question: Option<&'a str>,
 }
 
 /// [`tell`] with an answer the thread waits for: `close` ends that wait under the box's lock, just before the answer is
@@ -83,7 +86,7 @@ pub(super) fn tell_closing(
     words: &Words,
     close: impl FnOnce() -> Result<()>,
 ) -> Result<Told> {
-    let Words { text, now, passed, ended, hold } = *words;
+    let Words { text, now, passed, ended, hold, .. } = *words;
     let owner = hub.store.bot(bot)?.filter(|row| !row.deleted).ok_or_else(|| anyhow!("unknown bot"))?.config;
     let words_id = id;
     let id = match ended {
@@ -121,7 +124,7 @@ pub(super) fn tell_closing(
                 Ok((Told::Working { queued }, (now && queued).then_some((thread.id, entry.id))))
             }
             Status::Done | Status::Failed if ended == Ended::Reopen => {
-                Ok((resume(hub, &owner, tasks, &id, text, passed, hold)?, None))
+                Ok((resume(hub, &owner, tasks, &id, words)?, None))
             }
             Status::Stopped => Err(stopped(task)),
             Status::Done | Status::Failed => {
@@ -344,15 +347,7 @@ fn pass_on(
 
 /// The bot's words reopen its ended task `id` (`tell`): its thread goes on with them in the session it kept. Unlike
 /// the user's message it keeps to the bot's ceiling, and counts as one more hop, as a task added from a report does.
-fn resume(
-    hub: &Arc<Hub>,
-    owner: &BotConfig,
-    tasks: &mut [Task],
-    id: &str,
-    text: &str,
-    passed: Passed,
-    hold: Hold,
-) -> Result<Told> {
+fn resume(hub: &Arc<Hub>, owner: &BotConfig, tasks: &mut [Task], id: &str, words: &Words) -> Result<Told> {
     let task = tasks::find(tasks, id)?;
     let mut thread = thread_of(&hub.store, task)?;
     let seated = task.source.seated();
@@ -360,8 +355,13 @@ fn resume(
     let task = tasks::find(tasks, id)?;
     reopen(hub, owner, task, &mut thread)?;
     task.hops = hops;
+    let asked_there = |id: &&str| {
+        let question = hub.store.question(id).ok().flatten();
+        question.is_some_and(|q| task.chat.group().is_some_and(|from| from.id == q.page))
+    };
+    task.question = words.question.filter(asked_there).map(str::to_owned);
     hub.work.carry(&thread.id, hops);
-    pass_on(hub, task, &thread, text, passed, hold)?;
+    pass_on(hub, task, &thread, words.text, words.passed, words.hold)?;
     Ok(Told::Reopened { kind: task.kind })
 }
 

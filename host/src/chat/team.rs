@@ -344,7 +344,8 @@ fn asking_side(hub: &Hub, question: &Question, sender: &str) -> Option<(BotConfi
 /// computer's rules let the other side do with the side that asked now, and the answering turn's own level
 /// ([`under_row`]). Where the user closed the way back, only that no answer comes.
 fn heard(hub: &Hub, question: &Question, sender: &str, came: Came) -> (Came, Hold) {
-    let held = Hold::message(question.held.ceiling());
+    let so_far = question.under_way.as_ref().filter(|_| question.waits());
+    let held = Hold::message(so_far.map_or(question.held, |u| u.held).ceiling());
     let Some((talk, side)) = asking_side(hub, question, sender) else {
         return under_row(came, Hold::message(Access::Ask).joined(held));
     };

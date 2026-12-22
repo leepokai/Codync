@@ -197,8 +197,10 @@ pub(super) fn start(hub: &Arc<Hub>) {
     });
 }
 
-/// One look at every bot's working tasks; `awake`: since when the computer has been awake.
+/// One look at every bot's working tasks, and at what waits in the conversations; `awake`: since when the computer has
+/// been awake.
 fn look(hub: &Arc<Hub>, awake: i64) {
+    crate::chat::rounds::sweep(hub);
     let now = now_ms();
     let (mut threads, mut cards) = (HashSet::new(), HashSet::new());
     for bot in tasks::bots(&hub.store) {

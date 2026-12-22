@@ -192,12 +192,17 @@ fn opening(hub: &Hub, talk: &BotConfig, me: &BotConfig) -> String {
     for side in talk.members.iter().filter(|m| **m != me.id) {
         let Some(row) = hub.store.bot(side).ok().flatten() else { continue };
         let (other, called) = (&row.config, seen(hub, me, talk, side));
-        out.push(match work::conversation_task(&hub.store, other).filter(|_| other.is_thread()) {
-            Some((task, _)) => {
-                let whose = if other.owner() == me.id { "your thread" } else { "a thread" };
-                format!("- {called}, {whose}: thread:{task}")
-            }
+        let task = work::conversation_task(&hub.store, other).filter(|_| other.owner() == me.id);
+        out.push(match task {
+            Some((task, _)) => format!("- {called}, your thread: thread:{task}"),
             None if me.owner() == other.id => format!("- {called}, your bot"),
+            None if other.is_thread() && other.owner() == me.owner() => {
+                format!("- {called}, another of your bot's threads")
+            }
+            // It asks, and is answered, under its bot's address.
+            None if other.is_thread() => {
+                format!("- {called}, a thread of {}'s: bot:{}", hub.bot_name(other.owner()), other.owner())
+            }
             None => {
                 let about = other.description.trim();
                 let about = if about.is_empty() { String::new() } else { format!(" ({about})") };

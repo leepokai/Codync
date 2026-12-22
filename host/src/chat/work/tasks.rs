@@ -506,6 +506,9 @@ pub(super) struct Task {
     /// The chat it was started from, where its report goes.
     #[serde(default, skip_serializing_if = "TaskChat::is_own")]
     pub chat: TaskChat,
+    /// The question the turn that handed it out was answering (`store::rounds`), which waits for its report.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
     /// Its capsule in the bot's chat, or for an outside app's thread in the thread (`dispatch::begin`), which follows its
     /// status ([`change`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -614,6 +617,7 @@ impl Task {
             copy_of: None,
             start_card: None,
             chat: TaskChat::Own,
+            question: None,
             capsule: None,
             asked: Vec::new(),
         }

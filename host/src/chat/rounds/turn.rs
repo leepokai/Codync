@@ -11,7 +11,7 @@ use crate::chat::team::{self, BotReply, Hold, conversation};
 use crate::chat::work::{self, Report};
 use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
-use crate::store::rounds::{Back, Cause, Question, Reason, Running, Said, UnderWay, Via};
+use crate::store::rounds::{Back, Cause, Question, Reason, Running, Said, Via};
 use crate::store::{BotConfig, EntryKind, INTERRUPTED, Lane};
 use anyhow::{Result, anyhow, ensure};
 use serde_json::json;
@@ -46,10 +46,13 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
         }
     };
     hub.rounds.done(&page, token);
-    if let Err(error) = ran
-        && !hub.routines.stopping()
-    {
-        never_ran(&hub, &page, &due, &error);
+    if let Err(error) = ran {
+        if !hub.routines.stopping() {
+            never_ran(&hub, &page, &due, &error);
+        }
+    } else if let Some(question) = &due.question {
+        // Nothing may be left of what the turn was for: its question doesn't wait for it.
+        ask::work_over(&hub, question, None);
     }
     settle::settle(&hub, &page);
 }
@@ -116,8 +119,8 @@ fn never_ran(hub: &Hub, page: &str, due: &Due, error: &anyhow::Error) {
             hand_home(hub, &due.side, page, due.question.as_deref(), &reports(hub, &due.side, tasks))
         }
         Why::FollowUp(id) => {
-            hub.routines.drop_group_follow_up(hub, id);
             fail(hub);
+            hub.routines.drop_group_follow_up(hub, id);
         }
     }
 }
@@ -148,7 +151,7 @@ fn hand_home(hub: &Hub, side: &str, page: &str, question: Option<&str>, reports:
             work::reported(hub, side, std::slice::from_ref(&report.task));
         }
         if let Some(question) = question {
-            ask::work_over(hub, question, &report.outcome, report.access());
+            ask::work_over(hub, question, Some((&report.outcome, report.access())));
         }
     }
 }
@@ -377,8 +380,10 @@ pub fn ended(hub: &Hub, side: &str, turn: &GroupTurn, result: &Result<Option<Str
         match fate {
             Fate::Over(end) => ask::finish(c, &mut question, end, line.as_ref())?,
             Fate::Waits | Fate::UnderWay => {
-                let before = question.under_way.take().unwrap_or_default();
-                question.under_way = Some(UnderWay { said: said.clone().or(before.said), told: before.told });
+                let so_far = question.under_way.get_or_insert_default();
+                if let Some(said) = &said {
+                    so_far.say(said.clone(), Level::of(held));
+                }
                 c.save(&question)?;
             }
         }
@@ -454,14 +459,9 @@ impl Outcome<'_> {
             return Fate::UnderWay;
         }
         let shown = text.is_some();
-        let before = question.under_way.as_ref().and_then(|u| u.said.clone());
-        Fate::Over(match text.or_else(|| original.map(str::to_owned)).map(|text| (text, shown)) {
-            Some((text, shown)) => End::Answered { text, held: self.held, shown },
-            // It said it on an earlier turn: the page has the words.
-            None => match before {
-                Some(text) => End::Answered { text, held: self.held, shown: true },
-                None => End::Passed,
-            },
+        Fate::Over(match text.or_else(|| original.map(str::to_owned)) {
+            Some(text) => End::Answered { text, held: self.held, shown },
+            None => End::said_last(question),
         })
     }
 

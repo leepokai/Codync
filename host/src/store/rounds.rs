@@ -398,14 +398,28 @@ impl Back {
 }
 
 /// How far a question under way got.
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct UnderWay {
-    /// What its recipient said last.
+    /// What its recipient said last, and the level of the turn that said it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+    pub held: Level,
     /// Whoever asked knows that it is under way.
     pub told: bool,
+}
+
+impl Default for UnderWay {
+    fn default() -> Self {
+        Self { said: None, held: free(), told: false }
+    }
+}
+
+impl UnderWay {
+    /// Its recipient said `text`, on a turn held to `held`.
+    pub fn say(&mut self, text: String, held: Level) {
+        (self.said, self.held) = (Some(text), held);
+    }
 }
 
 /// A question to an agent that isn't one of this computer's bots or threads.

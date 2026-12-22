@@ -34,18 +34,13 @@ pub fn restore(hub: &Arc<Hub>) {
     if let Err(error) = take_up(hub) {
         host_error!(hub, "couldn't read the rounds left open", error: &error);
     }
-    let pages: Vec<String> = {
+    {
         let mut pages = hub.rounds.locked();
         pages.held = false;
-        let ids: Vec<String> = pages.all.keys().cloned().collect();
-        for id in &ids {
+        let due: Vec<String> = pages.all.keys().cloned().collect();
+        for id in &due {
             go(hub, &mut pages, id);
         }
-        ids
-    };
-    let open = hub.store.open_rounds().unwrap_or_default();
-    for page in open.into_iter().map(|round| round.page).chain(pages) {
-        settle::settle(hub, &page);
     }
     sweep(hub);
 }
@@ -62,10 +57,10 @@ fn take_up(hub: &Arc<Hub>) -> Result<()> {
         unread_words(hub, round)?;
     }
     for question in &open {
-        if !question.waits() {
-            ask::tell(hub, question);
-        } else if !question.begun {
+        if question.waits() && !question.begun {
             ask_again(hub, question);
+        } else if !question.waits() && !matches!(question.back, Back::Computer { .. }) {
+            ask::tell(hub, question);
         }
     }
     Ok(())
@@ -127,13 +122,12 @@ fn unread_words(hub: &Hub, round: &Round) -> Result<()> {
 }
 
 /// `question` hadn't started: it is asked again, unless its recipient is gone or the user closed messages between the
-/// two. A letter that may never have left ends here: an answer that comes all the same is shown as a note.
+/// two. One a letter carries waits for its network, which sends it as it comes up (`team::remote::left`), as what came
+/// of a question from another computer does.
 fn ask_again(hub: &Hub, question: &Question) {
     let end = |reason, why: &str| drop(ask::end(hub, &question.id, &End::failed(reason, why)));
-    if let Some(letter) = &question.letter {
-        if !letter.away && letter.session.is_none() {
-            end(Reason::Restart, INTERRUPTED);
-        }
+    if question.letter.is_some() {
+        ask::took(hub, &question.id, true);
         return;
     }
     let row = hub.store.bot(&question.recipient).ok().flatten();
@@ -150,9 +144,10 @@ fn ask_again(hub: &Hub, question: &Question) {
     }
 }
 
-/// Ends the questions nothing is left to come for: no turn, nothing asked or handed out for them, no letter on its way.
-/// None should be there (`question_ended` with `lost`).
+/// Ends the questions nothing is left to come for (no turn, nothing asked or handed out for them, no letter on its way)
+/// and closes the rounds nobody has a turn left in. After a start, none should be there (`question_ended` with `lost`).
 pub fn sweep(hub: &Hub) {
+    crate::chat::team::remote::look(hub);
     let Ok(open) = hub.store.open_questions() else { return };
     let lost: Vec<String> = {
         let pages = hub.rounds.locked();
@@ -168,6 +163,9 @@ pub fn sweep(hub: &Hub) {
         tracing::warn!("a question waited with nothing left to come for it");
         ask::end(hub, &id, &End::failed(Reason::Lost, LOST));
     }
+    for round in hub.store.open_rounds().unwrap_or_default() {
+        settle::settle(hub, &round.page);
+    }
 }
 
 /// The tasks whose threads wait for an answer: they keep their session for it (`work::restore`) rather than start their
@@ -175,6 +173,7 @@ pub fn sweep(hub: &Hub) {
 pub fn waited_for(hub: &Hub) -> HashSet<String> {
     let open = hub.store.open_questions().unwrap_or_default();
     open.into_iter()
+        .filter(|question| question.waiter.is_some())
         .filter_map(|question| match question.back {
             Back::Thread(asker) => Some(asker.task_id),
             Back::Own { task, .. } => Some(task),

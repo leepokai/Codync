@@ -116,7 +116,7 @@ pub fn ask(hub: &Hub, ask: &Ask<'_>) -> Result<Question> {
                 .letter
                 .as_ref()
                 .and_then(|l| l.session.as_ref())
-                .map(|_| UnderWay { said: None, told: true }),
+                .map(|_| UnderWay { told: true, ..UnderWay::default() }),
             answer: None,
             held: Level::Allow,
             heard: false,
@@ -184,6 +184,13 @@ impl End {
         )
     }
 
+    /// What `question` comes to when nothing more is said for it: what its recipient said last, which its page has, or
+    /// that it had nothing to add.
+    pub(super) fn said_last(question: &Question) -> Self {
+        let last = question.under_way.as_ref().and_then(|u| Some((u.said.clone()?, u.held)));
+        last.map_or(Self::Passed, |(text, held)| Self::Answered { text, held: held.ceiling(), shown: true })
+    }
+
     /// What the page shows of it on `question`: the recipient's words, or why there are none.
     pub(super) fn line(&self, hub: &Hub, question: &Question) -> Option<(EntryKind, Value)> {
         match self {
@@ -232,9 +239,14 @@ pub(super) fn finish(
 
 /// Ends question `id` as `end` says, unless it ended already, and whoever asked hears so. Whether it ended here.
 pub fn end(hub: &Hub, id: &str, end: &End) -> bool {
+    end_after(hub, id, end, 0)
+}
+
+/// [`end`], with its chain at least `hops` handoffs long by now.
+pub(crate) fn end_after(hub: &Hub, id: &str, end: &End, hops: u8) -> bool {
     let ended = {
         let _pages = hub.rounds.locked();
-        close(hub, id, end)
+        close(hub, id, end, |question| question.hops = question.hops.max(hops))
     };
     let Some(question) = ended else { return false };
     over(hub, &question);
@@ -242,8 +254,21 @@ pub fn end(hub: &Hub, id: &str, end: &End) -> bool {
     true
 }
 
-/// [`end`]'s write, under the pages' lock.
-fn close(hub: &Hub, id: &str, end: &End) -> Option<Question> {
+/// The letter that carries question `id` couldn't go, as the call that asked says: it ends, and nobody is told again.
+pub(crate) fn refused(hub: &Hub, id: &str, why: &anyhow::Error) {
+    let end = End::failed(Reason::Refused, format!("{why:#}"));
+    let ended = {
+        let _pages = hub.rounds.locked();
+        close(hub, id, &end, |question| question.heard = true)
+    };
+    let Some(question) = ended else { return };
+    count(hub, &question);
+    settle::settle(hub, &question.page);
+}
+
+/// Writes that question `id` ended as `end` says, and what `also` changes of it, under the pages' lock. None when it
+/// ended already.
+fn close(hub: &Hub, id: &str, end: &End, also: impl FnOnce(&mut Question)) -> Option<Question> {
     let question = match hub.store.question(id) {
         Ok(question) => question.filter(Question::waits)?,
         Err(error) => {
@@ -253,6 +278,7 @@ fn close(hub: &Hub, id: &str, end: &End) -> Option<Question> {
     };
     let line = end.line(hub, &question);
     let mut ended = question;
+    also(&mut ended);
     let saved = hub.change_rounds(|c| finish(c, &mut ended, end, line.as_ref()));
     if let Err(error) = saved {
         crate::analytics::errors::host_error!(hub, "couldn't end a question", error: &error, page = ended.page);
@@ -261,14 +287,23 @@ fn close(hub: &Hub, id: &str, end: &End) -> Option<Question> {
     Some(ended)
 }
 
-/// `question` just ended, written down: counts it (`question_ended`) and tells whoever asked.
+/// `question` just ended, written down: counts it and tells whoever asked. A letter that still waits for a computer
+/// that is away doesn't go any more.
 pub(super) fn over(hub: &Hub, question: &Question) {
+    if question.reason == Some(Reason::Stopped) {
+        team::remote::stopped(hub, question);
+    }
+    count(hub, question);
+    tell(hub, question);
+}
+
+/// `question_ended`: how, why, and whether work was left behind it for a while.
+fn count(hub: &Hub, question: &Question) {
     let properties = json!({
         "state": question.state.word(), "reason": question.reason.map(Reason::word),
         "underWay": question.under_way.is_some(),
     });
     analytics::capture(hub, Event::QuestionEnded, properties.as_object().cloned().unwrap_or_default());
-    tell(hub, question);
 }
 
 /// Whoever asked `question` hears how it ended, or, from a page, that only work is left to wait for. A host going down
@@ -283,9 +318,9 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
         _ if question.waits() => {}
         Back::Thread(asker) => {
             let reply = BotReply::of(hub, question, &asker.bot_id);
+            let (words, here) = (reply.words(), reply.is_from_here());
             let took = hub.me().is_some_and(|hub| {
-                let words = reply.words();
-                thread_reply::answer(&hub, asker, &words, reply.hops(), reply.hold(), reply.is_from_here())
+                thread_reply::answer(&hub, asker, &question.id, &words, reply.hops(), reply.hold(), here)
             });
             // A sibling's answer is the thread's alone: one it can't take any more goes nowhere else.
             if took || question.via == Via::ToThread {
@@ -298,10 +333,8 @@ pub(super) fn tell(hub: &Hub, question: &Question) {
             work::ask_chat::told(hub, bot, thread, task, question);
             heard(hub, std::slice::from_ref(&question.id), &[]);
         }
-        Back::Computer { .. } => {
-            team::remote::answered(hub, question);
-            heard(hub, std::slice::from_ref(&question.id), &[]);
-        }
+        // Heard once its computer has the letter.
+        Back::Computer { .. } => team::remote::answered(hub, question),
         Back::Mailbox { .. } => {
             team::assistant::question_answered(hub, question);
             heard(hub, std::slice::from_ref(&question.id), &[]);
@@ -488,13 +521,14 @@ pub(crate) fn answer(hub: &Hub, answering: &Answering, chat: &str, text: &str) -
     let id = &question.id;
     let gone = || anyhow!("request {id} already ended");
     if !named && (left_for(hub, question) || asked_on(&hub.store.open_questions()?, question)) {
-        let end = End::Answered { text: text.to_owned(), held: hub.ceilings.answers_at(chat), shown: false };
+        let held = hub.ceilings.answers_at(chat);
+        let end = End::Answered { text: text.to_owned(), held, shown: false };
         let line = end.line(hub, question).ok_or_else(gone)?;
         let _pages = hub.rounds.locked();
         hub.change_rounds(|c| {
             let mut kept = c.question(id)?.filter(Question::waits).ok_or_else(gone)?;
             c.add(&Lane::main(&kept.page), line.0, c.max_turn(&kept.page)?, &line.1)?;
-            kept.under_way.get_or_insert_default().said = Some(text.to_owned());
+            kept.under_way.get_or_insert_default().say(text.to_owned(), Level::of(held));
             c.save(&kept)
         })?;
         return Ok(json!({
@@ -521,43 +555,59 @@ pub(crate) fn left_for(hub: &Hub, question: &Question) -> bool {
 }
 
 /// The recipient's computer, or the session it went to, has the letter that carries question `id`; `away`: it waits
-/// for a computer that isn't there now.
-pub(crate) fn took(hub: &Hub, id: &str, away: bool) {
+/// for a computer that isn't there now. Whether the question still waits.
+pub(crate) fn took(hub: &Hub, id: &str, away: bool) -> bool {
     let taken = {
         let _pages = hub.rounds.locked();
         hub.change_rounds(|c| {
             let Some(mut question) = c.question(id)?.filter(Question::waits) else { return Ok(None) };
             question.begun = !away;
-            if let Some(letter) = question.letter.as_mut() {
+            if let Some(letter) = question.letter.as_mut().filter(|letter| letter.session.is_none()) {
                 letter.away = away;
+                // The call that asked says so.
+                question.under_way = away.then(|| UnderWay { told: true, ..UnderWay::default() });
             }
-            // The call that asked says so.
-            question.under_way = away.then_some(UnderWay { said: None, told: true });
             c.save(&question)?;
             Ok(Some(question))
         })
     };
-    match taken {
-        // The page it was asked from may have waited for it alone.
-        Ok(Some(question)) if away => {
-            if let Some(from) = &question.from {
-                settle::settle(hub, &from.page);
-            }
-            settle::settle(hub, &question.page);
+    let question = taken.unwrap_or_else(|error| {
+        tracing::warn!(error = format!("{error:#}"), "couldn't note that a letter arrived");
+        None
+    });
+    // The page it was asked from may have waited for it alone.
+    if away && let Some(question) = &question {
+        if let Some(from) = &question.from {
+            settle::settle(hub, &from.page);
         }
-        Ok(_) => {}
-        Err(error) => {
-            tracing::warn!(error = format!("{error:#}"), "couldn't note that a letter arrived");
-        }
+        settle::settle(hub, &question.page);
     }
+    question.is_some()
+}
+
+/// The thread that asked question `id` is about to have its answer, under its box's lock: its task doesn't wait for it
+/// any more. Whether it did: it may have asked again since.
+pub(crate) fn wait_over(hub: &Hub, id: &str) -> Result<bool> {
+    hub.change_rounds(|c| {
+        let Some(mut question) = c.question(id)?.filter(|q| q.waiter.is_some()) else { return Ok(false) };
+        question.waiter = None;
+        c.save(&question)?;
+        Ok(true)
+    })
+}
+
+/// What `thread`'s task waits for: how each thing it asked was asked, until its answer reaches it.
+pub fn waited(hub: &Hub, thread: &str) -> Vec<Via> {
+    let open = hub.store.open_questions().unwrap_or_else(|error| {
+        tracing::warn!(thread, error = format!("{error:#}"), "couldn't read what a thread waits for");
+        Vec::new()
+    });
+    open.into_iter().filter(|q| q.waiter.as_deref() == Some(thread)).map(|q| q.via).collect()
 }
 
 /// Whether `thread`'s task waits for the answer to something it asked.
 pub fn waits(hub: &Hub, thread: &str) -> bool {
-    hub.store
-        .open_questions()
-        .inspect_err(|error| tracing::warn!(error = format!("{error:#}"), "couldn't read what threads wait for"))
-        .is_ok_and(|open| open.iter().any(|q| q.waits() && q.waiter.as_deref() == Some(thread)))
+    !waited(hub, thread).is_empty()
 }
 
 /// `thread`'s task is over, so it waits for nothing: an answer to what it asked another reopens it as it comes; what it
@@ -588,13 +638,13 @@ pub fn task_over(hub: &Hub, thread: &str) -> bool {
 
 /// What others asked `thread` up to `until` (ms) and it hasn't answered: its task is over. Its own bot's questions about
 /// finished work stand, whatever becomes of a later task.
-pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<String> {
+pub fn asked_of(hub: &Hub, thread: &str, until: i64) -> Vec<Question> {
     let open = hub.store.open_questions().unwrap_or_else(|error| {
         tracing::warn!(thread, error = format!("{error:#}"), "couldn't read what a thread was asked");
         Vec::new()
     });
     let asked = |q: &Question| q.waits() && q.recipient == thread && q.via != Via::Finished && q.asked_at <= until;
-    open.into_iter().filter(asked).map(|q| q.id).collect()
+    open.into_iter().filter(asked).collect()
 }
 
 /// `bot`, or the page of this id, is being deleted: what waits there, or for it, ends.
@@ -608,9 +658,10 @@ pub fn gone(hub: &Hub, id: &str) {
     }
 }
 
-/// Work handed out for question `id` ended with no turn to tell of it (it was stopped, or its report went home): with
-/// nothing else left for the question, it ends with what the work came to, at `held`.
-pub fn work_over(hub: &Hub, id: &str, outcome: &std::result::Result<String, String>, held: Access) {
+/// Something started for question `id` is over with no turn to tell of it: with nothing else left for the question, it
+/// ends with what that came to, at its level (`outcome`: work that was stopped, or whose report went home), or, where
+/// there is nothing of it to tell, with what its recipient said last.
+pub fn work_over(hub: &Hub, id: &str, outcome: Option<(&std::result::Result<String, String>, Access)>) {
     if hub.routines.stopping() {
         return;
     }
@@ -621,8 +672,9 @@ pub fn work_over(hub: &Hub, id: &str, outcome: &std::result::Result<String, Stri
         return;
     }
     let how = match outcome {
-        Ok(text) => End::Answered { text: text.clone(), held, shown: false },
-        Err(why) => End::failed(Reason::Error, team::no_reply::did_not_finish(why)),
+        Some((Ok(text), held)) => End::Answered { text: text.clone(), held, shown: false },
+        Some((Err(why), _)) => End::failed(Reason::Error, team::no_reply::did_not_finish(why)),
+        None => End::said_last(question),
     };
     end(hub, id, &how);
 }

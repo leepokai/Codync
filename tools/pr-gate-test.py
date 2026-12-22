@@ -829,6 +829,8 @@ with tempfile.TemporaryDirectory() as scratch:
         assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
     finally:
         gate.subprocess.run, gate.STOP = saved_run, None
+# A last check that hangs until STOP still leaves time to print the verdict inside the shell call's 5 minutes.
+assert gate.BUDGET + gate.LOG_ROOM <= 300 - 15, (gate.BUDGET, gate.LOG_ROOM)
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

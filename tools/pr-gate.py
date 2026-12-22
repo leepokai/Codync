@@ -187,9 +187,10 @@ AFTER_ERROR = 5
 # Where the details and log tails go: a folder of this user's, never the working directory, which may be an outside
 # contributor's worktree whose files (a committed `.codync` symlink) would steer the writes off it.
 DETAILS = pathlib.Path(tempfile.gettempdir()) / f"codync-gate-{getattr(os, 'getuid', lambda: 'user')()}"
-# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this is
-# the 5 minutes a foreground shell call gets, and the verdict is printed even when they run out.
-LOG_ROOM = 60
+# Seconds past the budget the last check and the failed jobs' logs may take, all together: the budget plus this ends
+# 15 s before the 5 minutes a foreground shell call gets, so the verdict is printed even when they run out (a gh call
+# that hangs lasts until STOP; with no time between them the shell call ended first, with no line at all).
+LOG_ROOM = 45
 # When set (time.monotonic()), no gh call runs past it: watch() sets it to its budget's end plus LOG_ROOM.
 STOP = None
 EVENTS = ("com.github.pull_request.review.submitted.v1", "com.github.pull_request.state.changed.v1",

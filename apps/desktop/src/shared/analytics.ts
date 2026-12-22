@@ -100,6 +100,9 @@ export type AnalyticsEvent =
   | { event: 'composer_pageup_scrolled_chat' }
   /** A draft came back without `files` of its files (0: none of the kept files could be read). */
   | { event: 'draft_files_restore_failed'; files: number }
+  /** ⌘V attached files to a message box (`files`: how many); `text` only on a paste with text too, whether it reached the
+   * field (`lost` is the dropped-text bug, always 0 since its fix), never the text. */
+  | { event: 'composer_files_pasted'; from: 'field'; files: number; outcome: 'attached' | 'failed'; error?: 'unreadable' | 'too_large'; text?: 'kept' | 'lost' }
   | { event: 'onboarding_completed'; signed_in: boolean }
   | { event: 'computer_access_finished'; ready: boolean; onboarding: boolean }
   /** Setup reopened on a page saved before the app quit (it started over on its first page before 2.56.0). */

@@ -59,6 +59,24 @@ class BotConversationTest {
         assertFalse(listOf(alone).joinedBy(alone))
     }
 
+    @Test fun `a capsule shows the mark of the side it names`() {
+        // In thread `t` of Miles, unless [lane] says otherwise.
+        fun side(members: List<String>, more: String, lane: String = "t", peer: ConversationPeer? = null) =
+            talk().copy(members = members, conversation = BotConversation(peer)).otherSide(listOf(link("completed", more).copy(botId = lane)), "miles")
+        val asked = ""","lead":"asked""""
+        val answer = ""","incoming":true"""
+        assertEquals("the bot's own chat", "dex", side(listOf("miles", "dex"), "", lane = "miles"))
+        assertEquals("its own bot's chat", "miles", side(listOf("miles", "t"), asked))
+        assertEquals("another thread", "u", side(listOf("t", "u"), answer))
+        assertEquals("another bot", "dex", side(listOf("dex", "t"), ""))
+        // Not a side itself: the conversation its task came from, where its own bot answers.
+        assertEquals("miles", side(listOf("dex", "miles"), asked))
+        assertEquals("miles", side(listOf("dex", "miles"), answer))
+        assertEquals("what its bot wrote for it", "dex", side(listOf("miles", "dex"), ""))
+        assertEquals("an outside app's thread", "dex", side(listOf("dex"), answer, peer = ConversationPeer("app:cursor", "Cursor")))
+        assertNull("a bot on another computer", side(listOf("miles"), answer, peer = ConversationPeer("dex@desk", "Dex")))
+    }
+
     @Test fun `a conversation survives the mirror's re-encoding`() {
         val bot = Bot("c", "Miles \u21c4 Reviewer", kind = "group", members = listOf("miles"),
             conversation = BotConversation(ConversationPeer("reviewer@desk", "Reviewer")))

@@ -301,7 +301,7 @@ public struct ChatView: View {
             }
             .padding(.top, 12)
         case .conversation(let entries):
-            ConversationCapsuleRow(botId: botId, entries: entries) { openConversation($0, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
+            ConversationCapsuleRow(owner: botId, entries: entries) { openConversation($0, anchor: entries.compactMap { $0.data.conversationAnchor }.first) }
         case .routineRuns(let e, let routine, let count):
             RoutineNoticeRow(entry: e, count: count) { openRoutine(routine) }
         case .entry(let e, let groupStart):

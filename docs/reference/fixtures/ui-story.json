@@ -25,11 +25,79 @@
     "sandbox": {
      "support": "full"
     },
-    "rev": 57,
+    "rev": 96,
     "analytics": true,
     "threadKeepDays": 30,
     "botThreadStatus": false,
     "autoResend": true,
+    "urls": [],
+    "backends": [
+     {
+      "id": "claude",
+      "name": "Claude Code",
+      "registry": "claude-acp",
+      "description": "Anthropic's coding agent",
+      "available": true,
+      "installed": true,
+      "signedIn": true,
+      "agentMcp": true,
+      "command": "claude",
+      "installHint": "",
+      "defaultLoginProfile": {
+       "name": null,
+       "email": "sam@example.com"
+      },
+      "loginProfileSignIn": "terminal",
+      "loginKeys": [
+       "ANTHROPIC_API_KEY"
+      ],
+      "loginProfiles": [
+       {
+        "id": "work",
+        "kind": "account",
+        "name": "Work",
+        "label": "Work",
+        "email": "sam@pace.example.com",
+        "signedIn": true
+       },
+       {
+        "id": "key",
+        "kind": "apiKey",
+        "name": "API key",
+        "signedIn": false,
+        "vars": [
+         "ANTHROPIC_API_KEY"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "codex",
+      "name": "Codex",
+      "registry": "codex-acp",
+      "description": "OpenAI's coding agent",
+      "available": true,
+      "installed": true,
+      "signedIn": true,
+      "agentMcp": true,
+      "command": "codex",
+      "installHint": "",
+      "loginProfileSignIn": "terminal",
+      "loginProfiles": []
+     },
+     {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "registry": "gemini",
+      "description": "Google's coding agent",
+      "available": false,
+      "installed": false,
+      "curated": true,
+      "canInstall": true,
+      "command": "gemini",
+      "installHint": ""
+     }
+    ],
     "workflows": true,
     "startThread": true,
     "threadsWithoutBot": true,
@@ -46,37 +114,14 @@
     "chatModel": true,
     "notificationLevels": true,
     "credentialsReset": true,
-    "mcpAccess": true,
-    "urls": [],
-    "backends": [
-     {
-      "id": "claude",
-      "name": "Claude Code",
-      "available": true,
-      "installed": true,
-      "signedIn": true,
-      "agentMcp": true,
-      "command": "claude",
-      "installHint": ""
-     },
-     {
-      "id": "codex",
-      "name": "Codex",
-      "available": true,
-      "installed": true,
-      "signedIn": true,
-      "agentMcp": true,
-      "command": "codex",
-      "installHint": ""
-     }
-    ]
+    "mcpAccess": true
    },
    "events": [
     {
      "type": "hello",
      "hostId": "demo-mac-host",
      "computerId": "demo-mac",
-     "rev": 57,
+     "rev": 96,
      "usage": {
       "providers": [
        {
@@ -244,6 +289,73 @@
        }
       ]
      },
+     "backends": [
+      {
+       "id": "claude",
+       "name": "Claude Code",
+       "registry": "claude-acp",
+       "description": "Anthropic's coding agent",
+       "available": true,
+       "installed": true,
+       "signedIn": true,
+       "agentMcp": true,
+       "command": "claude",
+       "installHint": "",
+       "defaultLoginProfile": {
+        "name": null,
+        "email": "sam@example.com"
+       },
+       "loginProfileSignIn": "terminal",
+       "loginKeys": [
+        "ANTHROPIC_API_KEY"
+       ],
+       "loginProfiles": [
+        {
+         "id": "work",
+         "kind": "account",
+         "name": "Work",
+         "label": "Work",
+         "email": "sam@pace.example.com",
+         "signedIn": true
+        },
+        {
+         "id": "key",
+         "kind": "apiKey",
+         "name": "API key",
+         "signedIn": false,
+         "vars": [
+          "ANTHROPIC_API_KEY"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "codex",
+       "name": "Codex",
+       "registry": "codex-acp",
+       "description": "OpenAI's coding agent",
+       "available": true,
+       "installed": true,
+       "signedIn": true,
+       "agentMcp": true,
+       "command": "codex",
+       "installHint": "",
+       "loginProfileSignIn": "terminal",
+       "loginProfiles": []
+      },
+      {
+       "id": "gemini",
+       "name": "Gemini CLI",
+       "registry": "gemini",
+       "description": "Google's coding agent",
+       "available": false,
+       "installed": false,
+       "curated": true,
+       "canInstall": true,
+       "command": "gemini",
+       "installHint": ""
+      }
+     ],
      "workflows": true,
      "startThread": true,
      "threadsWithoutBot": true,
@@ -429,7 +541,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "",
+       "text": "weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.",
        "conversation": {
         "id": "scout-pacer",
         "name": "Pacer",
@@ -452,7 +564,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "",
+       "text": "Settled with Pacer: The pace math matches, and the New Year fix covers weeklyTotals too.",
        "conclusion": {
         "conversation": "scout-pacer",
         "from": "Pacer",
@@ -725,7 +837,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "",
+       "text": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
        "conversation": {
         "id": "relay-notes",
         "name": "Draft the 1.4 release notes",
@@ -749,7 +861,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "",
+       "text": "Settled with Draft the 1.4 release notes: The draft is in docs/release-1.4.md: weekly totals first, the New Year week fix second.",
        "conclusion": {
         "conversation": "relay-notes",
         "from": "Draft the 1.4 release notes",
@@ -1148,8 +1260,868 @@
      }
     },
     {
-     "type": "bot",
+     "type": "entry",
+     "rev": 40,
+     "entry": {
+      "botId": "atlas",
+      "kind": "user",
+      "data": {
+       "text": "Write up the pace format, with this chart.",
+       "status": "sent",
+       "attachments": [
+        {
+         "id": "file-chart",
+         "name": "weekly-pace.png",
+         "size": 1075,
+         "sha256": "401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518"
+        },
+        {
+         "id": "up-notes",
+         "name": "notes.md",
+         "size": 2140
+        }
+       ]
+      },
+      "id": "a1",
+      "seq": 40,
+      "rev": 40,
+      "turn": 1,
+      "createdAt": 1781686260000,
+      "updatedAt": 1781686260000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 41,
+     "entry": {
+      "botId": "atlas",
+      "kind": "agent",
+      "data": {
+       "text": "# Weekly pace\n\nRuns are grouped by **ISO week**, so a week belongs to the year of its Thursday. See [the format](https://example.com/pace).\n\n## Fields\n\n| Field | Unit | Example |\n| --- | --- | ---: |\n| `distance` | km | 42.1 |\n| `time` | seconds | 12660 |\n| `pace` | seconds per km | 300 |\n\n### In code\n\n```js\nconst weeks = weeklyTotals(runs)\nconsole.log(weeks['2026-W24'].distance)\n```\n\n1. Read the runs.\n2. Group them by week.\n   - A bad date throws.\n   - A week without runs is left out.\n3. Sum each week.\n\n> Weeks are in UTC, whatever the runner's own time zone.\n\n---\n\nThat is the whole format.",
+       "final": true,
+       "author": "atlas",
+       "reactions": [
+        "👍"
+       ],
+       "botReactions": [
+        {
+         "bot": "scout",
+         "emoji": "🎉"
+        },
+        {
+         "bot": "relay",
+         "emoji": "🎉"
+        }
+       ]
+      },
+      "id": "a2",
+      "seq": 41,
+      "rev": 41,
+      "turn": 1,
+      "createdAt": 1781686320000,
+      "updatedAt": 1781686320000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 42,
+     "entry": {
+      "botId": "atlas",
+      "kind": "agent",
+      "data": {
+       "text": "The chart as I drew it, and the numbers behind it.",
+       "final": true,
+       "author": "atlas",
+       "files": [
+        {
+         "id": "file-chart",
+         "name": "weekly-pace.png",
+         "size": 1075,
+         "sha256": "401de44e49461b05ecebbef1bd46e4e139b8febc16062de5428cb83b06441518"
+        },
+        {
+         "id": "file-totals",
+         "name": "weekly-totals.csv",
+         "size": 57,
+         "sha256": "3cbb4e277ff5b13c6234effebad31995e08cd32966d0bdc2aa4ebd3f6d338284"
+        },
+        {
+         "id": "file-spec",
+         "name": "pace-format.pdf",
+         "size": 184320,
+         "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+         "preview": "pdf"
+        },
+        {
+         "id": "file-talk",
+         "name": "summary.mp3",
+         "size": 912384,
+         "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+         "playsInChat": true
+        }
+       ]
+      },
+      "id": "a3",
+      "seq": 42,
+      "rev": 42,
+      "turn": 1,
+      "createdAt": 1781686440000,
+      "updatedAt": 1781686440000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 43,
+     "entry": {
+      "botId": "atlas",
+      "kind": "agent",
+      "data": {
+       "text": "And the page itself.",
+       "final": true,
+       "author": "atlas",
+       "artifact": {
+        "id": "pace-report",
+        "title": "Weekly pace report",
+        "updatedAt": 0
+       }
+      },
+      "id": "a4",
+      "seq": 43,
+      "rev": 43,
+      "turn": 1,
+      "createdAt": 1781686560000,
+      "updatedAt": 1781686560000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 44,
+     "entry": {
+      "botId": "atlas",
+      "kind": "user",
+      "data": {
+       "text": "Say what happens to a bad date.",
+       "status": "sent",
+       "replyTo": {
+        "id": "a2",
+        "author": "atlas",
+        "text": "A bad date throws.",
+        "part": true
+       }
+      },
+      "id": "a5",
+      "seq": 44,
+      "rev": 44,
+      "turn": 1,
+      "createdAt": 1781688540000,
+      "updatedAt": 1781688540000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 45,
+     "entry": {
+      "botId": "atlas",
+      "kind": "agent",
+      "data": {
+       "text": "It throws a `RangeError` with the date in it.",
+       "final": true,
+       "author": "atlas"
+      },
+      "id": "a6",
+      "seq": 45,
+      "rev": 45,
+      "turn": 1,
+      "createdAt": 1781688600000,
+      "updatedAt": 1781688600000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 46,
+     "entry": {
+      "botId": "atlas",
+      "kind": "user",
+      "data": {
+       "text": "Add that to the page.",
+       "status": "failed"
+      },
+      "id": "a7",
+      "seq": 46,
+      "rev": 46,
+      "turn": 1,
+      "createdAt": 1781689080000,
+      "updatedAt": 1781689080000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 47,
+     "entry": {
+      "botId": "quill",
+      "kind": "user",
+      "data": {
+       "text": "Show me every card you have.",
+       "status": "sent"
+      },
+      "id": "q1",
+      "seq": 47,
+      "rev": 47,
+      "turn": 1,
+      "createdAt": 1781685720000,
+      "updatedAt": 1781685720000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 48,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "author": "quill",
+       "decision": true,
+       "status": "pending",
+       "question": "Which week should the chart start from?",
+       "choices": [
+        "This week",
+        "The first run",
+        "Twelve weeks ago"
+       ],
+       "recommended": 2
+      },
+      "id": "q2",
+      "seq": 48,
+      "rev": 48,
+      "turn": 1,
+      "createdAt": 1781685780000,
+      "updatedAt": 1781685780000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 49,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "author": "quill",
+       "decision": true,
+       "status": "answered",
+       "question": "Kilometers or miles?",
+       "choices": [
+        "Kilometers",
+        "Miles"
+       ],
+       "selected": "Kilometers"
+      },
+      "id": "q3",
+      "seq": 49,
+      "rev": 49,
+      "turn": 1,
+      "createdAt": 1781685840000,
+      "updatedAt": 1781685840000
+     }
+    },
+    {
+     "type": "entry",
      "rev": 50,
+     "entry": {
+      "botId": "quill",
+      "kind": "permission",
+      "data": {
+       "cwd": "/Users/demo/code/pace",
+       "status": "pending",
+       "author": "quill",
+       "options": [
+        {
+         "optionId": "allow",
+         "name": "Allow once",
+         "kind": "allow_once"
+        },
+        {
+         "optionId": "always",
+         "name": "Always allow",
+         "kind": "allow_always"
+        },
+        {
+         "optionId": "deny",
+         "name": "Deny",
+         "kind": "reject_once"
+        }
+       ],
+       "title": "npm install chart-lib",
+       "toolKind": "execute",
+       "command": "npm install chart-lib && npm run build -- --mode production",
+       "detail": "Adds the chart library the page needs."
+      },
+      "id": "q4",
+      "seq": 50,
+      "rev": 50,
+      "turn": 1,
+      "createdAt": 1781685900000,
+      "updatedAt": 1781685900000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 51,
+     "entry": {
+      "botId": "quill",
+      "kind": "permission",
+      "data": {
+       "cwd": "/Users/demo/code/pace",
+       "status": "pending",
+       "author": "quill",
+       "options": [
+        {
+         "optionId": "allow",
+         "name": "Allow once",
+         "kind": "allow_once"
+        },
+        {
+         "optionId": "always",
+         "name": "Always allow",
+         "kind": "allow_always"
+        },
+        {
+         "optionId": "deny",
+         "name": "Deny",
+         "kind": "reject_once"
+        }
+       ],
+       "title": "Create issue",
+       "toolKind": "other",
+       "tool": {
+        "server": "linear",
+        "name": "create_issue",
+        "title": "Create issue",
+        "icon": "mcp"
+       },
+       "input": {
+        "title": "Weekly chart is empty in January",
+        "team": "Pace",
+        "labels": [
+         "bug",
+         "chart"
+        ]
+       }
+      },
+      "id": "q5",
+      "seq": 51,
+      "rev": 51,
+      "turn": 1,
+      "createdAt": 1781685960000,
+      "updatedAt": 1781685960000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 52,
+     "entry": {
+      "botId": "quill",
+      "kind": "permission",
+      "data": {
+       "cwd": "/Users/demo/code/pace",
+       "status": "answered",
+       "author": "quill",
+       "options": [
+        {
+         "optionId": "allow",
+         "name": "Allow once",
+         "kind": "allow_once"
+        },
+        {
+         "optionId": "always",
+         "name": "Always allow",
+         "kind": "allow_always"
+        },
+        {
+         "optionId": "deny",
+         "name": "Deny",
+         "kind": "reject_once"
+        }
+       ],
+       "title": "Edit src/pace.js",
+       "toolKind": "edit",
+       "selected": "allow"
+      },
+      "id": "q6",
+      "seq": 52,
+      "rev": 52,
+      "turn": 1,
+      "createdAt": 1781686020000,
+      "updatedAt": 1781686020000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 53,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "To open the pull request for you.",
+       "author": "quill",
+       "connectionRequest": {
+        "botId": "quill",
+        "status": "pending",
+        "kind": "connector",
+        "title": "GitHub",
+        "connectorId": "github"
+       }
+      },
+      "id": "q7",
+      "seq": 53,
+      "rev": 53,
+      "turn": 1,
+      "createdAt": 1781686080000,
+      "updatedAt": 1781686080000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 54,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "To check the page as a signed-in runner.",
+       "author": "quill",
+       "connectionRequest": {
+        "botId": "quill",
+        "status": "pending",
+        "kind": "login",
+        "title": "Staging",
+        "site": "staging.example.com"
+       }
+      },
+      "id": "q8",
+      "seq": 54,
+      "rev": 54,
+      "turn": 1,
+      "createdAt": 1781686140000,
+      "updatedAt": 1781686140000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 55,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "Codex only starts in folders you trust.",
+       "author": "quill",
+       "connectionRequest": {
+        "botId": "quill",
+        "status": "pending",
+        "kind": "folderTrust",
+        "title": "Trust this folder?",
+        "backend": "codex",
+        "folder": "/Users/demo/code/pace"
+       }
+      },
+      "id": "q9",
+      "seq": 55,
+      "rev": 55,
+      "turn": 1,
+      "createdAt": 1781686200000,
+      "updatedAt": 1781686200000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 56,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "author": "quill",
+       "agentSwitch": {
+        "label": "Usage limit",
+        "from": "claude",
+        "to": "codex",
+        "fromName": "Claude Code",
+        "toName": "Codex",
+        "back": false,
+        "reason": "usageLimit",
+        "resetsAt": null,
+        "carried": null
+       }
+      },
+      "id": "q10",
+      "seq": 56,
+      "rev": 56,
+      "turn": 1,
+      "createdAt": 1781686260000,
+      "updatedAt": 1781686260000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 57,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "author": "quill",
+       "agentSwitch": {
+        "from": "codex",
+        "to": "claude",
+        "fromName": "Codex",
+        "toName": "Claude Code",
+        "back": false,
+        "reason": null,
+        "resetsAt": null,
+        "carried": "We were choosing where the chart starts.",
+        "manual": true,
+        "state": "handedOff"
+       }
+      },
+      "id": "q11",
+      "seq": 57,
+      "rev": 57,
+      "turn": 1,
+      "createdAt": 1781686320000,
+      "updatedAt": 1781686320000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 58,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "",
+       "author": "quill",
+       "modelFallback": {
+        "agent": "claude",
+        "from": "Opus",
+        "to": "Sonnet"
+       }
+      },
+      "id": "q12",
+      "seq": 58,
+      "rev": 58,
+      "turn": 1,
+      "createdAt": 1781686380000,
+      "updatedAt": 1781686380000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 59,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "error",
+       "text": "Claude Code is out of usage until this evening.",
+       "author": "quill",
+       "addFallback": true
+      },
+      "id": "q13",
+      "seq": 59,
+      "rev": 59,
+      "turn": 1,
+      "createdAt": 1781686440000,
+      "updatedAt": 1781686440000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 60,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "Paused near the usage limit.",
+       "author": "quill",
+       "continueChain": true
+      },
+      "id": "q14",
+      "seq": 60,
+      "rev": 60,
+      "turn": 1,
+      "createdAt": 1781686500000,
+      "updatedAt": 1781686500000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 61,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "Routine · Release check",
+       "author": "quill",
+       "routineId": "release-check",
+       "runId": "run-3"
+      },
+      "id": "q15",
+      "seq": 61,
+      "rev": 61,
+      "turn": 1,
+      "createdAt": 1781686560000,
+      "updatedAt": 1781686560000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 62,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "Planning · Offline sync",
+       "author": "quill",
+       "planThread": {
+        "id": "task-thread-plan-sync",
+        "title": "Offline sync"
+       }
+      },
+      "id": "q16",
+      "seq": 62,
+      "rev": 62,
+      "turn": 1,
+      "createdAt": 1781686620000,
+      "updatedAt": 1781686620000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 63,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "Voice call",
+       "author": "quill",
+       "callSeconds": 96,
+       "call": "call-1",
+       "transcript": []
+      },
+      "id": "q17",
+      "seq": 63,
+      "rev": 63,
+      "turn": 1,
+      "createdAt": 1781686680000,
+      "updatedAt": 1781686680000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 64,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "New session",
+       "author": "quill",
+       "newSession": true
+      },
+      "id": "q18",
+      "seq": 64,
+      "rev": 64,
+      "turn": 1,
+      "createdAt": 1781686740000,
+      "updatedAt": 1781686740000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 65,
+     "entry": {
+      "botId": "quill",
+      "kind": "notice",
+      "data": {
+       "style": "info",
+       "text": "Summarizing this conversation no longer frees enough room, so your next message starts a fresh one carrying this summary.",
+       "author": "quill",
+       "handoff": {
+        "status": "draft",
+        "reason": "full",
+        "text": "We are building the weekly chart. The chart starts twelve weeks ago, in kilometers."
+       }
+      },
+      "id": "q19",
+      "seq": 65,
+      "rev": 65,
+      "turn": 1,
+      "createdAt": 1781686800000,
+      "updatedAt": 1781686800000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 66,
+     "entry": {
+      "botId": "pilot",
+      "kind": "user",
+      "data": {
+       "text": "Run the whole suite and fix what fails.",
+       "status": "sent"
+      },
+      "id": "w1",
+      "seq": 66,
+      "rev": 66,
+      "turn": 1,
+      "createdAt": 1781688900000,
+      "updatedAt": 1781688900000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 67,
+     "entry": {
+      "botId": "pilot",
+      "kind": "thought",
+      "data": {
+       "text": "The sync test failed last night, so I start there.",
+       "author": "pilot"
+      },
+      "id": "w2",
+      "seq": 67,
+      "rev": 67,
+      "turn": 1,
+      "createdAt": 1781688900000,
+      "updatedAt": 1781688900000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 68,
+     "entry": {
+      "botId": "pilot",
+      "kind": "tool",
+      "data": {
+       "title": "Read test/sync.test.js",
+       "status": "completed",
+       "author": "pilot",
+       "toolKind": "read"
+      },
+      "id": "w3",
+      "seq": 68,
+      "rev": 68,
+      "turn": 1,
+      "createdAt": 1781688960000,
+      "updatedAt": 1781688960000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 69,
+     "entry": {
+      "botId": "pilot",
+      "kind": "plan",
+      "data": {
+       "author": "pilot",
+       "entries": [
+        {
+         "content": "Run the suite",
+         "status": "completed",
+         "priority": "medium"
+        },
+        {
+         "content": "Fix the sync test",
+         "status": "in_progress",
+         "priority": "medium"
+        },
+        {
+         "content": "Run it again",
+         "status": "pending",
+         "priority": "medium"
+        }
+       ]
+      },
+      "id": "w4",
+      "seq": 69,
+      "rev": 69,
+      "turn": 1,
+      "createdAt": 1781688960000,
+      "updatedAt": 1781688960000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 70,
+     "entry": {
+      "botId": "pilot",
+      "kind": "tool",
+      "data": {
+       "title": "npm test",
+       "status": "in_progress",
+       "author": "pilot",
+       "toolKind": "execute",
+       "command": "npm test"
+      },
+      "id": "w5",
+      "seq": 70,
+      "rev": 70,
+      "turn": 1,
+      "createdAt": 1781689020000,
+      "updatedAt": 1781689020000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 71,
+     "entry": {
+      "botId": "pilot",
+      "kind": "user",
+      "data": {
+       "text": "Then tag the release.",
+       "status": "queued"
+      },
+      "id": "w6",
+      "seq": 71,
+      "rev": 71,
+      "turn": 1,
+      "createdAt": 1781689140000,
+      "updatedAt": 1781689140000
+     }
+    },
+    {
+     "type": "entry",
+     "rev": 72,
+     "entry": {
+      "botId": "pilot",
+      "kind": "user",
+      "data": {
+       "text": "And tell Relay.",
+       "status": "queued"
+      },
+      "id": "w7",
+      "seq": 72,
+      "rev": 72,
+      "turn": 1,
+      "createdAt": 1781689200000,
+      "updatedAt": 1781689200000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 86,
      "bot": {
       "id": "pacer",
       "kind": "agent",
@@ -1219,7 +2191,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 50,
+      "rev": 86,
       "status": "needsYou",
       "activity": "Needs approval: Edit src/pace.js",
       "startedAt": null,
@@ -1329,7 +2301,7 @@
     },
     {
      "type": "bot",
-     "rev": 51,
+     "rev": 87,
      "bot": {
       "id": "scout",
       "kind": "agent",
@@ -1399,7 +2371,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 51,
+      "rev": 87,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -1603,7 +2575,7 @@
     },
     {
      "type": "bot",
-     "rev": 52,
+     "rev": 88,
      "bot": {
       "id": "reviewer",
       "kind": "agent",
@@ -1673,7 +2645,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 52,
+      "rev": 88,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -1819,7 +2791,7 @@
     },
     {
      "type": "bot",
-     "rev": 53,
+     "rev": 89,
      "bot": {
       "id": "relay",
       "kind": "agent",
@@ -1889,7 +2861,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 53,
+      "rev": 89,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2055,7 +3027,7 @@
     },
     {
      "type": "bot",
-     "rev": 54,
+     "rev": 90,
      "bot": {
       "id": "ship",
       "kind": "group",
@@ -2129,7 +3101,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 54,
+      "rev": 90,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2211,7 +3183,7 @@
     },
     {
      "type": "bot",
-     "rev": 55,
+     "rev": 91,
      "bot": {
       "id": "scout-pacer",
       "kind": "group",
@@ -2288,7 +3260,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 55,
+      "rev": 91,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2370,7 +3342,7 @@
     },
     {
      "type": "bot",
-     "rev": 56,
+     "rev": 92,
      "bot": {
       "id": "relay-notes",
       "kind": "group",
@@ -2455,7 +3427,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 56,
+      "rev": 92,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2537,7 +3509,7 @@
     },
     {
      "type": "bot",
-     "rev": 57,
+     "rev": 93,
      "bot": {
       "id": "chart-sync",
       "kind": "group",
@@ -2628,7 +3600,7 @@
       "memoryRev": 0,
       "autoName": false,
       "createdAt": 1781602860000,
-      "rev": 57,
+      "rev": 93,
       "status": "idle",
       "activity": "",
       "startedAt": null,
@@ -2706,6 +3678,664 @@
       "dot": null,
       "lastMessage": "A bot: No, sync only sends raw runs. Go ahead.",
       "lastAt": 1781687100000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 94,
+     "bot": {
+      "id": "atlas",
+      "kind": "agent",
+      "members": [],
+      "conversation": null,
+      "name": "Atlas",
+      "description": "Keeps the docs",
+      "avatarColor": "yellow",
+      "avatarShape": "teardrop",
+      "backend": "claude",
+      "command": null,
+      "loginProfile": null,
+      "cwd": "/Users/demo/.codync/bots/atlas/workspace",
+      "managedWorkspace": true,
+      "mode": "auto",
+      "model": "opus",
+      "modelOptions": {},
+      "fastMode": false,
+      "fastModeSupport": "unknown",
+      "fastModeIssue": null,
+      "fallbacks": [],
+      "selfFallbacks": null,
+      "threadAgent": null,
+      "threadFallbacks": null,
+      "threadMode": null,
+      "threadFastMode": null,
+      "threadCompaction": null,
+      "runningMode": null,
+      "agentStep": null,
+      "agentCommands": [],
+      "sideUnavailable": null,
+      "resting": [],
+      "devServers": [],
+      "pinned": false,
+      "lead": false,
+      "position": 0,
+      "hidden": false,
+      "plain": false,
+      "notify": null,
+      "notificationLevel": null,
+      "connectors": [],
+      "skills": [],
+      "computer": false,
+      "manageTeam": null,
+      "offeredToNetwork": null,
+      "reachableByAssistants": null,
+      "createdBy": null,
+      "sharedMemory": true,
+      "harnessMemory": null,
+      "harnessMemoryShared": false,
+      "codyncMemory": true,
+      "rememberPerson": true,
+      "rememberingPerson": true,
+      "dreamAgent": null,
+      "dreamModelRule": "cheapest",
+      "dreamModels": {},
+      "dreamIdleMinutes": null,
+      "dreamBatch": null,
+      "compaction": null,
+      "compactionTokens": null,
+      "agentCompactSize": null,
+      "idleCompaction": null,
+      "idleCompactionFrom": null,
+      "idleCompactionVia": null,
+      "cacheWarming": null,
+      "cacheWarmingFrom": null,
+      "memoryRev": 0,
+      "autoName": false,
+      "createdAt": 1781602860000,
+      "rev": 94,
+      "status": "idle",
+      "activity": "",
+      "startedAt": null,
+      "workingChat": null,
+      "work": [],
+      "maxThreads": null,
+      "groupChats": [],
+      "threadWorktrees": null,
+      "slowNearLimit": false,
+      "slowNearLimitPercent": 75,
+      "pauseNearLimit": false,
+      "pauseNearLimitPercent": 90,
+      "agentMessaging": false,
+      "limits": {
+       "backgroundNearLimit": {
+        "on": false,
+        "at": 75
+       },
+       "waitingRequests": {
+        "on": false,
+        "at": 16
+       },
+       "waitingTasks": {
+        "on": false,
+        "at": 20
+       },
+       "conversationRounds": {
+        "on": false,
+        "at": 8
+       },
+       "followUpChain": {
+        "on": false,
+        "at": 24
+       },
+       "waitingFollowUps": {
+        "on": false,
+        "at": 10
+       },
+       "routineQueue": {
+        "on": false,
+        "at": 16
+       },
+       "createdBots": {
+        "on": false,
+        "at": 20
+       },
+       "createdRoutines": {
+        "on": false,
+        "at": 20
+       },
+       "watchdogWakes": {
+        "on": false,
+        "at": 60
+       },
+       "groupRounds": {
+        "on": false,
+        "at": 3
+       },
+       "groupReplies": {
+        "on": false,
+        "at": 10
+       }
+      },
+      "gitRepo": false,
+      "projects": [
+       "/Users/demo/code/pace"
+      ],
+      "projectGitRepos": [
+       true
+      ],
+      "projectSettings": null,
+      "sandbox": {
+       "hold": "off",
+       "isolateApps": true,
+       "inEffect": "off",
+       "own": {
+        "state": "off"
+       },
+       "unavailable": null,
+       "appsUnavailable": null,
+       "network": "open",
+       "domains": [],
+       "localPorts": [],
+       "networkUnavailable": null,
+       "folders": [
+        {
+         "path": "/Users/demo/.codync/bots/atlas/workspace",
+         "kind": "own"
+        },
+        {
+         "path": "/Users/demo/code/pace",
+         "kind": "project"
+        }
+       ]
+      },
+      "worktreeMode": "sideBySide",
+      "sharedFolders": null,
+      "gitInstalled": true,
+      "planUnavailable": null,
+      "outside": null,
+      "unread": 0,
+      "waiting": 0,
+      "dot": null,
+      "lastMessage": "You: Add that to the page.",
+      "lastAt": 1781689080000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 95,
+     "bot": {
+      "id": "quill",
+      "kind": "agent",
+      "members": [],
+      "conversation": null,
+      "name": "Quill",
+      "description": "Tries every card",
+      "avatarColor": "red",
+      "avatarShape": "wedge",
+      "backend": "claude",
+      "command": null,
+      "loginProfile": null,
+      "cwd": "/Users/demo/.codync/bots/quill/workspace",
+      "managedWorkspace": true,
+      "mode": "auto",
+      "model": "sonnet",
+      "modelOptions": {},
+      "fastMode": false,
+      "fastModeSupport": "unknown",
+      "fastModeIssue": null,
+      "fallbacks": [
+       {
+        "backend": "codex",
+        "model": null,
+        "modelOptions": {}
+       },
+       {
+        "backend": "claude",
+        "model": "haiku",
+        "modelOptions": {}
+       }
+      ],
+      "selfFallbacks": null,
+      "threadAgent": null,
+      "threadFallbacks": null,
+      "threadMode": null,
+      "threadFastMode": null,
+      "threadCompaction": null,
+      "runningMode": null,
+      "agentStep": null,
+      "agentCommands": [],
+      "sideUnavailable": null,
+      "resting": [],
+      "devServers": [],
+      "pinned": false,
+      "lead": false,
+      "position": 0,
+      "hidden": false,
+      "plain": false,
+      "notify": null,
+      "notificationLevel": null,
+      "connectors": [],
+      "skills": [],
+      "computer": false,
+      "manageTeam": null,
+      "offeredToNetwork": null,
+      "reachableByAssistants": null,
+      "createdBy": null,
+      "sharedMemory": true,
+      "harnessMemory": null,
+      "harnessMemoryShared": false,
+      "codyncMemory": true,
+      "rememberPerson": true,
+      "rememberingPerson": true,
+      "dreamAgent": null,
+      "dreamModelRule": "cheapest",
+      "dreamModels": {},
+      "dreamIdleMinutes": null,
+      "dreamBatch": null,
+      "compaction": null,
+      "compactionTokens": null,
+      "agentCompactSize": null,
+      "idleCompaction": null,
+      "idleCompactionFrom": null,
+      "idleCompactionVia": null,
+      "cacheWarming": null,
+      "cacheWarmingFrom": null,
+      "memoryRev": 0,
+      "autoName": false,
+      "createdAt": 1781602860000,
+      "rev": 95,
+      "status": "idle",
+      "activity": "",
+      "startedAt": null,
+      "workingChat": null,
+      "work": [],
+      "maxThreads": null,
+      "groupChats": [],
+      "threadWorktrees": null,
+      "slowNearLimit": false,
+      "slowNearLimitPercent": 75,
+      "pauseNearLimit": false,
+      "pauseNearLimitPercent": 90,
+      "agentMessaging": false,
+      "limits": {
+       "backgroundNearLimit": {
+        "on": false,
+        "at": 75
+       },
+       "waitingRequests": {
+        "on": false,
+        "at": 16
+       },
+       "waitingTasks": {
+        "on": false,
+        "at": 20
+       },
+       "conversationRounds": {
+        "on": false,
+        "at": 8
+       },
+       "followUpChain": {
+        "on": false,
+        "at": 24
+       },
+       "waitingFollowUps": {
+        "on": false,
+        "at": 10
+       },
+       "routineQueue": {
+        "on": false,
+        "at": 16
+       },
+       "createdBots": {
+        "on": false,
+        "at": 20
+       },
+       "createdRoutines": {
+        "on": false,
+        "at": 20
+       },
+       "watchdogWakes": {
+        "on": false,
+        "at": 60
+       },
+       "groupRounds": {
+        "on": false,
+        "at": 3
+       },
+       "groupReplies": {
+        "on": false,
+        "at": 10
+       }
+      },
+      "gitRepo": false,
+      "projects": [
+       "/Users/demo/code/pace"
+      ],
+      "projectGitRepos": [
+       true
+      ],
+      "projectSettings": null,
+      "sandbox": {
+       "hold": "off",
+       "isolateApps": true,
+       "inEffect": "off",
+       "own": {
+        "state": "off"
+       },
+       "unavailable": null,
+       "appsUnavailable": null,
+       "network": "open",
+       "domains": [],
+       "localPorts": [],
+       "networkUnavailable": null,
+       "folders": [
+        {
+         "path": "/Users/demo/.codync/bots/quill/workspace",
+         "kind": "own"
+        },
+        {
+         "path": "/Users/demo/code/pace",
+         "kind": "project"
+        }
+       ]
+      },
+      "worktreeMode": "sideBySide",
+      "sharedFolders": null,
+      "gitInstalled": true,
+      "planUnavailable": null,
+      "outside": null,
+      "unread": 0,
+      "waiting": 6,
+      "dot": "needsYou",
+      "lastMessage": "You: Show me every card you have.",
+      "lastAt": 1781685720000
+     }
+    },
+    {
+     "type": "bot",
+     "rev": 96,
+     "bot": {
+      "id": "pilot",
+      "kind": "agent",
+      "members": [],
+      "conversation": null,
+      "name": "Pilot",
+      "description": "Runs the long jobs",
+      "avatarColor": "brown",
+      "avatarShape": "pebble",
+      "backend": "codex",
+      "command": null,
+      "loginProfile": null,
+      "cwd": "/Users/demo/.codync/bots/pilot/workspace",
+      "managedWorkspace": true,
+      "mode": "auto",
+      "model": null,
+      "modelOptions": {},
+      "fastMode": false,
+      "fastModeSupport": "unknown",
+      "fastModeIssue": null,
+      "fallbacks": [],
+      "selfFallbacks": null,
+      "threadAgent": null,
+      "threadFallbacks": null,
+      "threadMode": null,
+      "threadFastMode": null,
+      "threadCompaction": null,
+      "runningMode": null,
+      "agentStep": null,
+      "agentCommands": [],
+      "sideUnavailable": null,
+      "resting": [],
+      "devServers": [],
+      "pinned": false,
+      "lead": false,
+      "position": 0,
+      "hidden": false,
+      "plain": false,
+      "notify": null,
+      "notificationLevel": null,
+      "connectors": [],
+      "skills": [],
+      "computer": false,
+      "manageTeam": null,
+      "offeredToNetwork": null,
+      "reachableByAssistants": null,
+      "createdBy": null,
+      "sharedMemory": true,
+      "harnessMemory": null,
+      "harnessMemoryShared": false,
+      "codyncMemory": true,
+      "rememberPerson": true,
+      "rememberingPerson": true,
+      "dreamAgent": null,
+      "dreamModelRule": "cheapest",
+      "dreamModels": {},
+      "dreamIdleMinutes": null,
+      "dreamBatch": null,
+      "compaction": null,
+      "compactionTokens": null,
+      "agentCompactSize": null,
+      "idleCompaction": null,
+      "idleCompactionFrom": null,
+      "idleCompactionVia": null,
+      "cacheWarming": null,
+      "cacheWarmingFrom": null,
+      "memoryRev": 0,
+      "autoName": false,
+      "createdAt": 1781602860000,
+      "rev": 96,
+      "status": "working",
+      "activity": "Running npm test",
+      "startedAt": 1781688900000,
+      "workingChat": null,
+      "work": [
+       {
+        "id": "task-thread-flaky",
+        "title": "Fix the flaky sync test",
+        "status": "working",
+        "activity": "Editing sync/queue.js",
+        "thread": "thread-flaky",
+        "wait": null,
+        "cutIn": false,
+        "createdAt": 1781688540000,
+        "startedAt": 1781688540000,
+        "endedAt": null,
+        "result": "",
+        "worktree": {
+         "branch": "fix/flaky-sync",
+         "path": "/Users/demo/code/pace-flaky-sync"
+        },
+        "source": null,
+        "folder": "/Users/demo/code/pace-flaky-sync",
+        "ownFolder": false,
+        "remote": null,
+        "talk": true,
+        "agent": null,
+        "talkFiles": false,
+        "seat": null,
+        "runsOn": "codex",
+        "background": [],
+        "pr": {
+         "number": 128,
+         "url": "https://example.com/pace/pull/128",
+         "state": "open",
+         "checks": "pending",
+         "review": "reviewRequired"
+        },
+        "context": {
+         "used": 84000,
+         "size": 200000
+        },
+        "origin": "user",
+        "dot": null,
+        "phase": "turn"
+       },
+       {
+        "id": "task-thread-deploy",
+        "title": "Deploy the staging build",
+        "status": "needsYou",
+        "activity": "Needs approval: npm run deploy",
+        "thread": "thread-deploy",
+        "wait": null,
+        "cutIn": false,
+        "createdAt": 1781688720000,
+        "startedAt": 1781688720000,
+        "endedAt": null,
+        "result": "",
+        "worktree": null,
+        "source": null,
+        "folder": null,
+        "ownFolder": false,
+        "remote": null,
+        "talk": true,
+        "agent": null,
+        "talkFiles": false,
+        "seat": null,
+        "runsOn": "claude",
+        "background": [],
+        "pr": null,
+        "origin": "user",
+        "dot": "needsYou",
+        "phase": "awaiting",
+        "awaiting": "user"
+       },
+       {
+        "id": "task-thread-watch",
+        "title": "Watch the error rate",
+        "status": "working",
+        "activity": "Waiting for the deploy",
+        "thread": "thread-watch",
+        "wait": null,
+        "cutIn": false,
+        "createdAt": 1781687460000,
+        "startedAt": 1781687460000,
+        "endedAt": null,
+        "result": "",
+        "worktree": null,
+        "source": null,
+        "folder": null,
+        "ownFolder": false,
+        "remote": null,
+        "talk": true,
+        "agent": null,
+        "talkFiles": false,
+        "seat": null,
+        "runsOn": "codex",
+        "background": [
+         {
+          "id": "bg-1",
+          "name": "Error rate monitor",
+          "activity": "Every 5 minutes",
+          "startedAt": 0
+         }
+        ],
+        "pr": null,
+        "origin": "user",
+        "dot": null,
+        "phase": "background"
+       }
+      ],
+      "maxThreads": null,
+      "groupChats": [],
+      "threadWorktrees": null,
+      "slowNearLimit": false,
+      "slowNearLimitPercent": 75,
+      "pauseNearLimit": false,
+      "pauseNearLimitPercent": 90,
+      "agentMessaging": false,
+      "limits": {
+       "backgroundNearLimit": {
+        "on": false,
+        "at": 75
+       },
+       "waitingRequests": {
+        "on": false,
+        "at": 16
+       },
+       "waitingTasks": {
+        "on": false,
+        "at": 20
+       },
+       "conversationRounds": {
+        "on": false,
+        "at": 8
+       },
+       "followUpChain": {
+        "on": false,
+        "at": 24
+       },
+       "waitingFollowUps": {
+        "on": false,
+        "at": 10
+       },
+       "routineQueue": {
+        "on": false,
+        "at": 16
+       },
+       "createdBots": {
+        "on": false,
+        "at": 20
+       },
+       "createdRoutines": {
+        "on": false,
+        "at": 20
+       },
+       "watchdogWakes": {
+        "on": false,
+        "at": 60
+       },
+       "groupRounds": {
+        "on": false,
+        "at": 3
+       },
+       "groupReplies": {
+        "on": false,
+        "at": 10
+       }
+      },
+      "gitRepo": false,
+      "projects": [
+       "/Users/demo/code/pace"
+      ],
+      "projectGitRepos": [
+       true
+      ],
+      "projectSettings": null,
+      "sandbox": {
+       "hold": "off",
+       "isolateApps": true,
+       "inEffect": "agent",
+       "own": {
+        "state": "on",
+        "by": "mode"
+       },
+       "unavailable": null,
+       "appsUnavailable": null,
+       "network": "open",
+       "domains": [],
+       "localPorts": [],
+       "networkUnavailable": null,
+       "folders": [
+        {
+         "path": "/Users/demo/.codync/bots/pilot/workspace",
+         "kind": "own"
+        },
+        {
+         "path": "/Users/demo/code/pace",
+         "kind": "project"
+        }
+       ]
+      },
+      "worktreeMode": "sideBySide",
+      "sharedFolders": null,
+      "gitInstalled": true,
+      "planUnavailable": null,
+      "outside": null,
+      "unread": 0,
+      "waiting": 0,
+      "dot": null,
+      "lastMessage": "You: And tell Relay.",
+      "lastAt": 1781689200000
      }
     }
    ],
@@ -3163,6 +4793,37 @@
      "body": {},
      "result": {
       "requests": []
+     }
+    },
+    {
+     "method": "routineSchedule",
+     "body": {},
+     "result": {
+      "draft": {
+       "kind": "cron",
+       "amount": "1",
+       "unit": 3600,
+       "calendarStyle": "weekly",
+       "weekday": 1,
+       "selectedDays": [],
+       "monthDay": 1,
+       "minuteStep": 15,
+       "hour": 9,
+       "minute": 0,
+       "at": 0,
+       "expression": "0 9 * * 1",
+       "zone": "UTC",
+       "original": []
+      },
+      "triggers": [
+       {
+        "type": "cron",
+        "expression": "0 9 * * 1",
+        "timeZone": "UTC"
+       }
+      ],
+      "summary": "Every Monday at 9:00 AM",
+      "nextRunAt": 1782121260000
      }
     },
     {
@@ -3690,7 +5351,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 50,
+       "rev": 86,
        "status": "needsYou",
        "activity": "Needs approval: Edit src/pace.js",
        "startedAt": null,
@@ -3942,7 +5603,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 51,
+       "rev": 87,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -4154,15 +5815,15 @@
       "items": [
        {
         "kind": "artifact",
-        "at": 1781687460000,
+        "at": 1781686560000,
         "artifact": {
          "id": "pace-report",
-         "botId": "scout",
+         "botId": "atlas",
          "title": "Weekly pace report",
          "size": 18420,
          "sha256": "",
-         "createdAt": 1781687460000,
-         "updatedAt": 1781687460000
+         "createdAt": 1781686560000,
+         "updatedAt": 1781686560000
         }
        },
        {
@@ -4380,7 +6041,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 52,
+       "rev": 88,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -4668,7 +6329,7 @@
        "memoryRev": 0,
        "autoName": false,
        "createdAt": 1781602860000,
-       "rev": 53,
+       "rev": 89,
        "status": "idle",
        "activity": "",
        "startedAt": null,
@@ -4902,6 +6563,932 @@
      }
     },
     {
+     "method": "botSandbox",
+     "body": {
+      "botId": "atlas"
+     },
+     "result": {
+      "bot": {
+       "id": "atlas",
+       "kind": "agent",
+       "members": [],
+       "conversation": null,
+       "name": "Atlas",
+       "description": "Keeps the docs",
+       "avatarColor": "yellow",
+       "avatarShape": "teardrop",
+       "backend": "claude",
+       "command": null,
+       "loginProfile": null,
+       "cwd": "/Users/demo/.codync/bots/atlas/workspace",
+       "managedWorkspace": true,
+       "mode": "auto",
+       "model": "opus",
+       "modelOptions": {},
+       "fastMode": false,
+       "fastModeSupport": "unknown",
+       "fastModeIssue": null,
+       "fallbacks": [],
+       "selfFallbacks": null,
+       "threadAgent": null,
+       "threadFallbacks": null,
+       "threadMode": null,
+       "threadFastMode": null,
+       "threadCompaction": null,
+       "runningMode": null,
+       "agentStep": null,
+       "agentCommands": [],
+       "sideUnavailable": null,
+       "resting": [],
+       "devServers": [],
+       "pinned": false,
+       "lead": false,
+       "position": 0,
+       "hidden": false,
+       "plain": false,
+       "notify": null,
+       "notificationLevel": null,
+       "connectors": [],
+       "skills": [],
+       "computer": false,
+       "manageTeam": null,
+       "offeredToNetwork": null,
+       "reachableByAssistants": null,
+       "createdBy": null,
+       "sharedMemory": true,
+       "harnessMemory": null,
+       "harnessMemoryShared": false,
+       "codyncMemory": true,
+       "rememberPerson": true,
+       "rememberingPerson": true,
+       "dreamAgent": null,
+       "dreamModelRule": "cheapest",
+       "dreamModels": {},
+       "dreamIdleMinutes": null,
+       "dreamBatch": null,
+       "compaction": null,
+       "compactionTokens": null,
+       "agentCompactSize": null,
+       "idleCompaction": null,
+       "idleCompactionFrom": null,
+       "idleCompactionVia": null,
+       "cacheWarming": null,
+       "cacheWarmingFrom": null,
+       "memoryRev": 0,
+       "autoName": false,
+       "createdAt": 1781602860000,
+       "rev": 94,
+       "status": "idle",
+       "activity": "",
+       "startedAt": null,
+       "workingChat": null,
+       "work": [],
+       "maxThreads": null,
+       "groupChats": [],
+       "threadWorktrees": null,
+       "slowNearLimit": false,
+       "slowNearLimitPercent": 75,
+       "pauseNearLimit": false,
+       "pauseNearLimitPercent": 90,
+       "agentMessaging": false,
+       "limits": {
+        "backgroundNearLimit": {
+         "on": false,
+         "at": 75
+        },
+        "waitingRequests": {
+         "on": false,
+         "at": 16
+        },
+        "waitingTasks": {
+         "on": false,
+         "at": 20
+        },
+        "conversationRounds": {
+         "on": false,
+         "at": 8
+        },
+        "followUpChain": {
+         "on": false,
+         "at": 24
+        },
+        "waitingFollowUps": {
+         "on": false,
+         "at": 10
+        },
+        "routineQueue": {
+         "on": false,
+         "at": 16
+        },
+        "createdBots": {
+         "on": false,
+         "at": 20
+        },
+        "createdRoutines": {
+         "on": false,
+         "at": 20
+        },
+        "watchdogWakes": {
+         "on": false,
+         "at": 60
+        },
+        "groupRounds": {
+         "on": false,
+         "at": 3
+        },
+        "groupReplies": {
+         "on": false,
+         "at": 10
+        }
+       },
+       "gitRepo": false,
+       "projects": [
+        "/Users/demo/code/pace"
+       ],
+       "projectGitRepos": [
+        true
+       ],
+       "projectSettings": null,
+       "sandbox": {
+        "hold": "off",
+        "isolateApps": true,
+        "inEffect": "off",
+        "own": {
+         "state": "off"
+        },
+        "unavailable": null,
+        "appsUnavailable": null,
+        "network": "open",
+        "domains": [],
+        "localPorts": [],
+        "networkUnavailable": null,
+        "folders": [
+         {
+          "path": "/Users/demo/.codync/bots/atlas/workspace",
+          "kind": "own"
+         },
+         {
+          "path": "/Users/demo/code/pace",
+          "kind": "project"
+         }
+        ]
+       },
+       "worktreeMode": "sideBySide",
+       "sharedFolders": null,
+       "gitInstalled": true,
+       "planUnavailable": null,
+       "outside": null,
+       "unread": 0,
+       "waiting": 0,
+       "dot": null,
+       "lastMessage": "You: Add that to the page.",
+       "lastAt": 1781689080000
+      }
+     }
+    },
+    {
+     "method": "library",
+     "body": {
+      "botId": "atlas"
+     },
+     "result": {
+      "items": []
+     }
+    },
+    {
+     "method": "memory",
+     "body": {
+      "botId": "atlas"
+     },
+     "result": {
+      "shared": true,
+      "yours": {
+       "used": 0,
+       "cap": 400
+      },
+      "bot": {
+       "used": 96,
+       "cap": 1200
+      },
+      "files": {
+       "yours": {
+        "files": [],
+        "folder": ""
+       },
+       "bot": {
+        "files": [
+         {
+          "bot": null,
+          "name": "codync/feedback/merge-via-pr.md",
+          "hash": "demo",
+          "description": "How changes reach dev; read before merging",
+          "tokens": 38,
+          "deleted": false,
+          "updatedAt": 1781689260000
+         },
+         {
+          "bot": null,
+          "name": "projects/release.md",
+          "hash": "demo",
+          "description": "Release steps and where the checklist lives",
+          "tokens": 30,
+          "deleted": false,
+          "updatedAt": 1781689260000
+         }
+        ],
+        "folder": ""
+       }
+      },
+      "dreams": [],
+      "projectMemory": null,
+      "memoryRev": 0
+     }
+    },
+    {
+     "method": "routines",
+     "body": {
+      "botId": "atlas"
+     },
+     "result": {
+      "routines": [],
+      "runs": []
+     }
+    },
+    {
+     "method": "botSandbox",
+     "body": {
+      "botId": "quill"
+     },
+     "result": {
+      "bot": {
+       "id": "quill",
+       "kind": "agent",
+       "members": [],
+       "conversation": null,
+       "name": "Quill",
+       "description": "Tries every card",
+       "avatarColor": "red",
+       "avatarShape": "wedge",
+       "backend": "claude",
+       "command": null,
+       "loginProfile": null,
+       "cwd": "/Users/demo/.codync/bots/quill/workspace",
+       "managedWorkspace": true,
+       "mode": "auto",
+       "model": "sonnet",
+       "modelOptions": {},
+       "fastMode": false,
+       "fastModeSupport": "unknown",
+       "fastModeIssue": null,
+       "fallbacks": [
+        {
+         "backend": "codex",
+         "model": null,
+         "modelOptions": {}
+        },
+        {
+         "backend": "claude",
+         "model": "haiku",
+         "modelOptions": {}
+        }
+       ],
+       "selfFallbacks": null,
+       "threadAgent": null,
+       "threadFallbacks": null,
+       "threadMode": null,
+       "threadFastMode": null,
+       "threadCompaction": null,
+       "runningMode": null,
+       "agentStep": null,
+       "agentCommands": [],
+       "sideUnavailable": null,
+       "resting": [],
+       "devServers": [],
+       "pinned": false,
+       "lead": false,
+       "position": 0,
+       "hidden": false,
+       "plain": false,
+       "notify": null,
+       "notificationLevel": null,
+       "connectors": [],
+       "skills": [],
+       "computer": false,
+       "manageTeam": null,
+       "offeredToNetwork": null,
+       "reachableByAssistants": null,
+       "createdBy": null,
+       "sharedMemory": true,
+       "harnessMemory": null,
+       "harnessMemoryShared": false,
+       "codyncMemory": true,
+       "rememberPerson": true,
+       "rememberingPerson": true,
+       "dreamAgent": null,
+       "dreamModelRule": "cheapest",
+       "dreamModels": {},
+       "dreamIdleMinutes": null,
+       "dreamBatch": null,
+       "compaction": null,
+       "compactionTokens": null,
+       "agentCompactSize": null,
+       "idleCompaction": null,
+       "idleCompactionFrom": null,
+       "idleCompactionVia": null,
+       "cacheWarming": null,
+       "cacheWarmingFrom": null,
+       "memoryRev": 0,
+       "autoName": false,
+       "createdAt": 1781602860000,
+       "rev": 95,
+       "status": "idle",
+       "activity": "",
+       "startedAt": null,
+       "workingChat": null,
+       "work": [],
+       "maxThreads": null,
+       "groupChats": [],
+       "threadWorktrees": null,
+       "slowNearLimit": false,
+       "slowNearLimitPercent": 75,
+       "pauseNearLimit": false,
+       "pauseNearLimitPercent": 90,
+       "agentMessaging": false,
+       "limits": {
+        "backgroundNearLimit": {
+         "on": false,
+         "at": 75
+        },
+        "waitingRequests": {
+         "on": false,
+         "at": 16
+        },
+        "waitingTasks": {
+         "on": false,
+         "at": 20
+        },
+        "conversationRounds": {
+         "on": false,
+         "at": 8
+        },
+        "followUpChain": {
+         "on": false,
+         "at": 24
+        },
+        "waitingFollowUps": {
+         "on": false,
+         "at": 10
+        },
+        "routineQueue": {
+         "on": false,
+         "at": 16
+        },
+        "createdBots": {
+         "on": false,
+         "at": 20
+        },
+        "createdRoutines": {
+         "on": false,
+         "at": 20
+        },
+        "watchdogWakes": {
+         "on": false,
+         "at": 60
+        },
+        "groupRounds": {
+         "on": false,
+         "at": 3
+        },
+        "groupReplies": {
+         "on": false,
+         "at": 10
+        }
+       },
+       "gitRepo": false,
+       "projects": [
+        "/Users/demo/code/pace"
+       ],
+       "projectGitRepos": [
+        true
+       ],
+       "projectSettings": null,
+       "sandbox": {
+        "hold": "off",
+        "isolateApps": true,
+        "inEffect": "off",
+        "own": {
+         "state": "off"
+        },
+        "unavailable": null,
+        "appsUnavailable": null,
+        "network": "open",
+        "domains": [],
+        "localPorts": [],
+        "networkUnavailable": null,
+        "folders": [
+         {
+          "path": "/Users/demo/.codync/bots/quill/workspace",
+          "kind": "own"
+         },
+         {
+          "path": "/Users/demo/code/pace",
+          "kind": "project"
+         }
+        ]
+       },
+       "worktreeMode": "sideBySide",
+       "sharedFolders": null,
+       "gitInstalled": true,
+       "planUnavailable": null,
+       "outside": null,
+       "unread": 0,
+       "waiting": 6,
+       "dot": "needsYou",
+       "lastMessage": "You: Show me every card you have.",
+       "lastAt": 1781685720000
+      }
+     }
+    },
+    {
+     "method": "library",
+     "body": {
+      "botId": "quill"
+     },
+     "result": {
+      "items": []
+     }
+    },
+    {
+     "method": "memory",
+     "body": {
+      "botId": "quill"
+     },
+     "result": {
+      "shared": true,
+      "yours": {
+       "used": 212,
+       "cap": 400
+      },
+      "bot": {
+       "used": 1130,
+       "cap": 1200
+      },
+      "projectMemory": null,
+      "memoryRev": 1,
+      "files": {
+       "yours": {
+        "files": [
+         {
+          "bot": null,
+          "hash": "demo",
+          "deleted": false,
+          "updatedAt": 1781569260000,
+          "name": "health/running.md",
+          "description": "How the user trains; read before planning a week",
+          "tokens": 180
+         }
+        ],
+        "folder": ""
+       },
+       "bot": {
+        "files": [
+         {
+          "bot": "quill",
+          "hash": "demo",
+          "deleted": false,
+          "updatedAt": 1781569260000,
+          "name": "pace/decisions.md",
+          "description": "Why the chart starts twelve weeks ago; read before changing it",
+          "tokens": 2140
+         },
+         {
+          "bot": "quill",
+          "hash": "demo",
+          "deleted": false,
+          "updatedAt": 1781569260000,
+          "name": "release.md",
+          "description": "Release steps and where the checklist lives",
+          "tokens": 96
+         }
+        ],
+        "folder": ""
+       }
+      },
+      "dreams": [
+       {
+        "id": 2,
+        "at": 1781647260000,
+        "undone": false,
+        "added": [
+         {
+          "id": 11,
+          "text": "The chart starts twelve weeks ago, in kilometers."
+         }
+        ],
+        "archived": [
+         {
+          "id": 4,
+          "text": "The chart starts at the first run."
+         }
+        ],
+        "files": [
+         {
+          "name": "pace/decisions.md",
+          "shared": false,
+          "version": 3
+         }
+        ]
+       },
+       {
+        "id": 1,
+        "at": 1781497260000,
+        "undone": true,
+        "added": [
+         {
+          "id": 7,
+          "text": "Runs are kept in UTC."
+         }
+        ],
+        "archived": []
+       }
+      ],
+      "dreamFailure": {
+       "at": 1781685660000,
+       "error": "Claude Code is out of usage until this evening.",
+       "failures": 2
+      }
+     }
+    },
+    {
+     "method": "routines",
+     "body": {
+      "botId": "quill"
+     },
+     "result": {
+      "routines": [],
+      "runs": []
+     }
+    },
+    {
+     "method": "botSandbox",
+     "body": {
+      "botId": "pilot"
+     },
+     "result": {
+      "bot": {
+       "id": "pilot",
+       "kind": "agent",
+       "members": [],
+       "conversation": null,
+       "name": "Pilot",
+       "description": "Runs the long jobs",
+       "avatarColor": "brown",
+       "avatarShape": "pebble",
+       "backend": "codex",
+       "command": null,
+       "loginProfile": null,
+       "cwd": "/Users/demo/.codync/bots/pilot/workspace",
+       "managedWorkspace": true,
+       "mode": "auto",
+       "model": null,
+       "modelOptions": {},
+       "fastMode": false,
+       "fastModeSupport": "unknown",
+       "fastModeIssue": null,
+       "fallbacks": [],
+       "selfFallbacks": null,
+       "threadAgent": null,
+       "threadFallbacks": null,
+       "threadMode": null,
+       "threadFastMode": null,
+       "threadCompaction": null,
+       "runningMode": null,
+       "agentStep": null,
+       "agentCommands": [],
+       "sideUnavailable": null,
+       "resting": [],
+       "devServers": [],
+       "pinned": false,
+       "lead": false,
+       "position": 0,
+       "hidden": false,
+       "plain": false,
+       "notify": null,
+       "notificationLevel": null,
+       "connectors": [],
+       "skills": [],
+       "computer": false,
+       "manageTeam": null,
+       "offeredToNetwork": null,
+       "reachableByAssistants": null,
+       "createdBy": null,
+       "sharedMemory": true,
+       "harnessMemory": null,
+       "harnessMemoryShared": false,
+       "codyncMemory": true,
+       "rememberPerson": true,
+       "rememberingPerson": true,
+       "dreamAgent": null,
+       "dreamModelRule": "cheapest",
+       "dreamModels": {},
+       "dreamIdleMinutes": null,
+       "dreamBatch": null,
+       "compaction": null,
+       "compactionTokens": null,
+       "agentCompactSize": null,
+       "idleCompaction": null,
+       "idleCompactionFrom": null,
+       "idleCompactionVia": null,
+       "cacheWarming": null,
+       "cacheWarmingFrom": null,
+       "memoryRev": 0,
+       "autoName": false,
+       "createdAt": 1781602860000,
+       "rev": 96,
+       "status": "working",
+       "activity": "Running npm test",
+       "startedAt": 1781688900000,
+       "workingChat": null,
+       "work": [
+        {
+         "id": "task-thread-flaky",
+         "title": "Fix the flaky sync test",
+         "status": "working",
+         "activity": "Editing sync/queue.js",
+         "thread": "thread-flaky",
+         "wait": null,
+         "cutIn": false,
+         "createdAt": 1781688540000,
+         "startedAt": 1781688540000,
+         "endedAt": null,
+         "result": "",
+         "worktree": {
+          "branch": "fix/flaky-sync",
+          "path": "/Users/demo/code/pace-flaky-sync"
+         },
+         "source": null,
+         "folder": "/Users/demo/code/pace-flaky-sync",
+         "ownFolder": false,
+         "remote": null,
+         "talk": true,
+         "agent": null,
+         "talkFiles": false,
+         "seat": null,
+         "runsOn": "codex",
+         "background": [],
+         "pr": {
+          "number": 128,
+          "url": "https://example.com/pace/pull/128",
+          "state": "open",
+          "checks": "pending",
+          "review": "reviewRequired"
+         },
+         "context": {
+          "used": 84000,
+          "size": 200000
+         },
+         "origin": "user",
+         "dot": null,
+         "phase": "turn"
+        },
+        {
+         "id": "task-thread-deploy",
+         "title": "Deploy the staging build",
+         "status": "needsYou",
+         "activity": "Needs approval: npm run deploy",
+         "thread": "thread-deploy",
+         "wait": null,
+         "cutIn": false,
+         "createdAt": 1781688720000,
+         "startedAt": 1781688720000,
+         "endedAt": null,
+         "result": "",
+         "worktree": null,
+         "source": null,
+         "folder": null,
+         "ownFolder": false,
+         "remote": null,
+         "talk": true,
+         "agent": null,
+         "talkFiles": false,
+         "seat": null,
+         "runsOn": "claude",
+         "background": [],
+         "pr": null,
+         "origin": "user",
+         "dot": "needsYou",
+         "phase": "awaiting",
+         "awaiting": "user"
+        },
+        {
+         "id": "task-thread-watch",
+         "title": "Watch the error rate",
+         "status": "working",
+         "activity": "Waiting for the deploy",
+         "thread": "thread-watch",
+         "wait": null,
+         "cutIn": false,
+         "createdAt": 1781687460000,
+         "startedAt": 1781687460000,
+         "endedAt": null,
+         "result": "",
+         "worktree": null,
+         "source": null,
+         "folder": null,
+         "ownFolder": false,
+         "remote": null,
+         "talk": true,
+         "agent": null,
+         "talkFiles": false,
+         "seat": null,
+         "runsOn": "codex",
+         "background": [
+          {
+           "id": "bg-1",
+           "name": "Error rate monitor",
+           "activity": "Every 5 minutes",
+           "startedAt": 0
+          }
+         ],
+         "pr": null,
+         "origin": "user",
+         "dot": null,
+         "phase": "background"
+        }
+       ],
+       "maxThreads": null,
+       "groupChats": [],
+       "threadWorktrees": null,
+       "slowNearLimit": false,
+       "slowNearLimitPercent": 75,
+       "pauseNearLimit": false,
+       "pauseNearLimitPercent": 90,
+       "agentMessaging": false,
+       "limits": {
+        "backgroundNearLimit": {
+         "on": false,
+         "at": 75
+        },
+        "waitingRequests": {
+         "on": false,
+         "at": 16
+        },
+        "waitingTasks": {
+         "on": false,
+         "at": 20
+        },
+        "conversationRounds": {
+         "on": false,
+         "at": 8
+        },
+        "followUpChain": {
+         "on": false,
+         "at": 24
+        },
+        "waitingFollowUps": {
+         "on": false,
+         "at": 10
+        },
+        "routineQueue": {
+         "on": false,
+         "at": 16
+        },
+        "createdBots": {
+         "on": false,
+         "at": 20
+        },
+        "createdRoutines": {
+         "on": false,
+         "at": 20
+        },
+        "watchdogWakes": {
+         "on": false,
+         "at": 60
+        },
+        "groupRounds": {
+         "on": false,
+         "at": 3
+        },
+        "groupReplies": {
+         "on": false,
+         "at": 10
+        }
+       },
+       "gitRepo": false,
+       "projects": [
+        "/Users/demo/code/pace"
+       ],
+       "projectGitRepos": [
+        true
+       ],
+       "projectSettings": null,
+       "sandbox": {
+        "hold": "off",
+        "isolateApps": true,
+        "inEffect": "agent",
+        "own": {
+         "state": "on",
+         "by": "mode"
+        },
+        "unavailable": null,
+        "appsUnavailable": null,
+        "network": "open",
+        "domains": [],
+        "localPorts": [],
+        "networkUnavailable": null,
+        "folders": [
+         {
+          "path": "/Users/demo/.codync/bots/pilot/workspace",
+          "kind": "own"
+         },
+         {
+          "path": "/Users/demo/code/pace",
+          "kind": "project"
+         }
+        ]
+       },
+       "worktreeMode": "sideBySide",
+       "sharedFolders": null,
+       "gitInstalled": true,
+       "planUnavailable": null,
+       "outside": null,
+       "unread": 0,
+       "waiting": 0,
+       "dot": null,
+       "lastMessage": "You: And tell Relay.",
+       "lastAt": 1781689200000
+      }
+     }
+    },
+    {
+     "method": "library",
+     "body": {
+      "botId": "pilot"
+     },
+     "result": {
+      "items": []
+     }
+    },
+    {
+     "method": "memory",
+     "body": {
+      "botId": "pilot"
+     },
+     "result": {
+      "shared": true,
+      "yours": {
+       "used": 0,
+       "cap": 400
+      },
+      "bot": {
+       "used": 96,
+       "cap": 1200
+      },
+      "files": {
+       "yours": {
+        "files": [],
+        "folder": ""
+       },
+       "bot": {
+        "files": [
+         {
+          "bot": null,
+          "name": "codync/feedback/merge-via-pr.md",
+          "hash": "demo",
+          "description": "How changes reach dev; read before merging",
+          "tokens": 38,
+          "deleted": false,
+          "updatedAt": 1781689260000
+         },
+         {
+          "bot": null,
+          "name": "projects/release.md",
+          "hash": "demo",
+          "description": "Release steps and where the checklist lives",
+          "tokens": 30,
+          "deleted": false,
+          "updatedAt": 1781689260000
+         }
+        ],
+        "folder": ""
+       }
+      },
+      "dreams": [],
+      "projectMemory": null,
+      "memoryRev": 0
+     }
+    },
+    {
+     "method": "routines",
+     "body": {
+      "botId": "pilot"
+     },
+     "result": {
+      "routines": [],
+      "runs": []
+     }
+    },
+    {
      "method": "history",
      "body": {
       "botId": "pacer"
@@ -4974,6 +7561,33 @@
      }
     },
     {
+     "method": "history",
+     "body": {
+      "botId": "atlas"
+     },
+     "result": {
+      "entries": []
+     }
+    },
+    {
+     "method": "history",
+     "body": {
+      "botId": "quill"
+     },
+     "result": {
+      "entries": []
+     }
+    },
+    {
+     "method": "history",
+     "body": {
+      "botId": "pilot"
+     },
+     "result": {
+      "entries": []
+     }
+    },
+    {
      "method": "memoryFile",
      "body": {
       "file": "MEMORY.md"
@@ -5004,8 +7618,8 @@
          "text": "Add a small chart of the weekly pace under the totals.",
          "from": "host"
         },
-        "seq": 40,
-        "rev": 40,
+        "seq": 73,
+        "rev": 73,
         "turn": 1,
         "createdAt": 1781686860000,
         "updatedAt": 1781686860000
@@ -5016,15 +7630,15 @@
         "kind": "notice",
         "data": {
          "style": "info",
-         "text": "",
+         "text": "I renamed `weeklyTotals().time` to `seconds` for the chart. Does the sync read it?",
          "conversation": {
           "id": "chart-sync",
           "name": "Offline sync",
           "status": "completed"
          }
         },
-        "seq": 41,
-        "rev": 41,
+        "seq": 74,
+        "rev": 74,
         "turn": 1,
         "createdAt": 1781686920000,
         "updatedAt": 1781686920000
@@ -5037,8 +7651,8 @@
          "text": "Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.",
          "final": true
         },
-        "seq": 42,
-        "rev": 42,
+        "seq": 75,
+        "rev": 75,
         "turn": 1,
         "createdAt": 1781686980000,
         "updatedAt": 1781686980000
@@ -5061,8 +7675,8 @@
          "text": "212 of 213 tests pass. `sync › uploads a run recorded offline` timed out.",
          "final": true
         },
-        "seq": 43,
-        "rev": 43,
+        "seq": 76,
+        "rev": 76,
         "turn": 1,
         "createdAt": 1781671260000,
         "updatedAt": 1781671260000
@@ -5084,8 +7698,8 @@
         "data": {
          "text": "Plan how runs recorded offline should sync once the phone is back online."
         },
-        "seq": 44,
-        "rev": 44,
+        "seq": 77,
+        "rev": 77,
         "turn": 1,
         "createdAt": 1781688180000,
         "updatedAt": 1781688180000
@@ -5098,8 +7712,8 @@
          "text": "I read `sync/queue.js` and the upload tests and saved a first plan beside this thread. One question: should a run edited on two devices keep the newer edit, or ask?",
          "final": true
         },
-        "seq": 45,
-        "rev": 45,
+        "seq": 78,
+        "rev": 78,
         "turn": 1,
         "createdAt": 1781688240000,
         "updatedAt": 1781688240000
@@ -5122,8 +7736,8 @@
          "text": "Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.",
          "from": "host"
         },
-        "seq": 46,
-        "rev": 46,
+        "seq": 79,
+        "rev": 79,
         "turn": 1,
         "createdAt": 1781687220000,
         "updatedAt": 1781687220000
@@ -5136,8 +7750,8 @@
          "text": "The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.",
          "final": true
         },
-        "seq": 47,
-        "rev": 47,
+        "seq": 80,
+        "rev": 80,
         "turn": 1,
         "createdAt": 1781687280000,
         "updatedAt": 1781687280000
@@ -5160,8 +7774,8 @@
          "text": "Mention weekly totals in the README.",
          "from": "host"
         },
-        "seq": 48,
-        "rev": 48,
+        "seq": 81,
+        "rev": 81,
         "turn": 1,
         "createdAt": 1781682060000,
         "updatedAt": 1781682060000
@@ -5174,11 +7788,83 @@
          "text": "Added a \"Weekly totals\" section with a screenshot placeholder.",
          "final": true
         },
-        "seq": 49,
-        "rev": 49,
+        "seq": 82,
+        "rev": 82,
         "turn": 1,
         "createdAt": 1781682120000,
         "updatedAt": 1781682120000
+       }
+      ]
+     }
+    },
+    {
+     "method": "threadEntries",
+     "body": {
+      "threadId": "thread-flaky"
+     },
+     "result": {
+      "entries": [
+       {
+        "id": "thread-flaky-0",
+        "botId": "thread-flaky",
+        "kind": "user",
+        "data": {
+         "text": "Fix the flaky sync test",
+         "from": "host"
+        },
+        "seq": 83,
+        "rev": 83,
+        "turn": 1,
+        "createdAt": 1781688540000,
+        "updatedAt": 1781688540000
+       }
+      ]
+     }
+    },
+    {
+     "method": "threadEntries",
+     "body": {
+      "threadId": "thread-deploy"
+     },
+     "result": {
+      "entries": [
+       {
+        "id": "thread-deploy-0",
+        "botId": "thread-deploy",
+        "kind": "user",
+        "data": {
+         "text": "Deploy the staging build",
+         "from": "host"
+        },
+        "seq": 84,
+        "rev": 84,
+        "turn": 1,
+        "createdAt": 1781688720000,
+        "updatedAt": 1781688720000
+       }
+      ]
+     }
+    },
+    {
+     "method": "threadEntries",
+     "body": {
+      "threadId": "thread-watch"
+     },
+     "result": {
+      "entries": [
+       {
+        "id": "thread-watch-0",
+        "botId": "thread-watch",
+        "kind": "user",
+        "data": {
+         "text": "Watch the error rate",
+         "from": "host"
+        },
+        "seq": 85,
+        "rev": 85,
+        "turn": 1,
+        "createdAt": 1781687460000,
+        "updatedAt": 1781687460000
        }
       ]
      }
@@ -5431,6 +8117,169 @@
      }
     },
     {
+     "method": "workflowRun",
+     "body": {
+      "id": "flow-release"
+     },
+     "result": {
+      "run": {
+       "id": "flow-run-12",
+       "number": 12,
+       "source": "schedule",
+       "status": "approval",
+       "startedAt": 1781686800000,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       },
+       "steps": [
+        {
+         "id": "step-notes",
+         "nodeId": "notes",
+         "kind": "agent",
+         "title": "Relay",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "botId": "relay",
+         "output": "Weekly totals first, then the New Year week fix. All tests pass."
+        },
+        {
+         "id": "step-tests",
+         "nodeId": "tests",
+         "kind": "condition",
+         "title": "Condition",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "branch": "yes"
+        },
+        {
+         "id": "step-ship",
+         "nodeId": "ship",
+         "kind": "approval",
+         "title": "Ship it?",
+         "attempt": 1,
+         "requestId": "",
+         "status": "approval",
+         "input": "Weekly totals first, then the New Year week fix. All tests pass.",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": null
+        }
+       ]
+      }
+     }
+    },
+    {
      "method": "workflow",
      "body": {
       "id": "flow-triage"
@@ -5503,6 +8352,248 @@
       "runs": [],
       "hasMore": false
      }
+    },
+    {
+     "method": "workflowRun",
+     "body": {
+      "id": "flow-triage"
+     },
+     "result": {
+      "run": {
+       "id": "flow-run-12",
+       "number": 12,
+       "source": "schedule",
+       "status": "approval",
+       "startedAt": 1781686800000,
+       "graph": {
+        "nodes": [
+         {
+          "id": "start",
+          "kind": "trigger",
+          "at": {
+           "x": 80,
+           "y": 160
+          },
+          "locked": false,
+          "fields": {
+           "trigger": "schedule"
+          },
+          "schedule": {
+           "type": "cron",
+           "expression": "0 9 * * 1",
+           "timeZone": "UTC"
+          }
+         },
+         {
+          "id": "notes",
+          "kind": "agent",
+          "at": {
+           "x": 440,
+           "y": 140
+          },
+          "locked": false,
+          "fields": {
+           "botId": "relay",
+           "task": "Write the notes from what changed since the last release."
+          }
+         },
+         {
+          "id": "tests",
+          "kind": "condition",
+          "at": {
+           "x": 860,
+           "y": 150
+          },
+          "locked": false,
+          "fields": {
+           "op": "contains",
+           "value": "all tests pass"
+          }
+         },
+         {
+          "id": "ship",
+          "kind": "approval",
+          "at": {
+           "x": 1260,
+           "y": 60
+          },
+          "locked": false,
+          "fields": {
+           "question": "Ship it?"
+          }
+         },
+         {
+          "id": "told",
+          "kind": "output",
+          "at": {
+           "x": 1260,
+           "y": 300
+          },
+          "locked": false,
+          "fields": {
+           "target": "chat",
+           "botId": "scout"
+          }
+         }
+        ],
+        "edges": [
+         {
+          "id": "start>notes:text",
+          "from": "start",
+          "to": "notes",
+          "type": "text"
+         },
+         {
+          "id": "notes>tests:text",
+          "from": "notes",
+          "to": "tests",
+          "type": "text"
+         },
+         {
+          "id": "tests.yes>ship:text",
+          "from": "tests",
+          "to": "ship",
+          "type": "text",
+          "branch": "yes"
+         },
+         {
+          "id": "tests.no>told:text",
+          "from": "tests",
+          "to": "told",
+          "type": "text",
+          "branch": "no"
+         }
+        ],
+        "strokes": []
+       },
+       "steps": [
+        {
+         "id": "step-notes",
+         "nodeId": "notes",
+         "kind": "agent",
+         "title": "Relay",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "botId": "relay",
+         "output": "Weekly totals first, then the New Year week fix. All tests pass."
+        },
+        {
+         "id": "step-tests",
+         "nodeId": "tests",
+         "kind": "condition",
+         "title": "Condition",
+         "attempt": 1,
+         "requestId": "",
+         "status": "done",
+         "input": "",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": 1781686980000,
+         "branch": "yes"
+        },
+        {
+         "id": "step-ship",
+         "nodeId": "ship",
+         "kind": "approval",
+         "title": "Ship it?",
+         "attempt": 1,
+         "requestId": "",
+         "status": "approval",
+         "input": "Weekly totals first, then the New Year week fix. All tests pass.",
+         "passes": 1,
+         "truncated": false,
+         "startedAt": 1781686800000,
+         "endedAt": null
+        }
+       ]
+      }
+     }
+    },
+    {
+     "method": "readUpload",
+     "body": {
+      "uploadId": "file-chart"
+     },
+     "result": {
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==",
+      "size": 1075
+     }
+    },
+    {
+     "method": "readUpload",
+     "body": {
+      "uploadId": "up-notes"
+     },
+     "result": {
+      "data": "QSBtYWRlLXVwIGZpbGUu",
+      "size": 15
+     }
+    },
+    {
+     "method": "readFile",
+     "body": {
+      "fileId": "file-chart"
+     },
+     "result": {
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAeAAAAEYCAIAAAALd7K2AAAD+klEQVR4Ae3Bwa0TBwAFwMfT3tyROwLRgCtwAxF05I4Wccwp90Txogd/Zj6dP34GgD0NAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQjAH+E++PM9V7PW36VBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWDSEWDA/XHmeq/nLfw+GgAmNQBMagCY1AAwqQFgUgPApAaASUcA/oX748z1Xs9b+EcDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwv90fZ673et4CH0kDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCPwAdwfZ673et4C79MAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkIx/e/XHmeq/nLQD/RQPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADDpCPPujzPXez1vAZY0AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApCMXuz/OXO/1vAXgz9IAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6dP542fe4fu3vwJA8vnL17zDkTf5/OVrAHifBoBJDQCTGgAmNQBMagCY1AAwqQFgUgPApAaASQ0AkxoAJjUATGoAmNQAMKkBYFIDwKQGgEkNAJMaACY1AExqAJjUADCpAWBSA8CkBoBJDQCTGgAmNQBMagCY1AAw6W9bliRGO3U2jAAAAABJRU5ErkJggg==",
+      "size": 1075
+     }
+    },
+    {
+     "method": "readFile",
+     "body": {
+      "fileId": "file-totals"
+     },
+     "result": {
+      "data": "d2VlayxkaXN0YW5jZSx0aW1lCjIwMjYtVzIzLDQyLjEsMzozMQoyMDI2LVcyNCwzOC42LDM6MTIK",
+      "size": 57
+     }
+    },
+    {
+     "method": "readFile",
+     "body": {
+      "fileId": "file-spec"
+     },
+     "result": {
+      "data": "QSBtYWRlLXVwIGZpbGUu",
+      "size": 15
+     }
+    },
+    {
+     "method": "readFile",
+     "body": {
+      "fileId": "file-talk"
+     },
+     "result": {
+      "data": "QSBtYWRlLXVwIGZpbGUu",
+      "size": 15
+     }
+    },
+    {
+     "method": "readArtifact",
+     "body": {
+      "artifactId": "pace-report"
+     },
+     "result": {
+      "data": "PCFkb2N0eXBlIGh0bWw+PHRpdGxlPldlZWtseSBwYWNlIHJlcG9ydDwvdGl0bGU+PGJvZHkgc3R5bGU9Im1hcmdpbjowO2ZvbnQ6MTZweCBzYW5zLXNlcmlmO2JhY2tncm91bmQ6I2ZmZjtjb2xvcjojMTExIj48bWFpbiBzdHlsZT0icGFkZGluZzozMnB4Ij48aDEgc3R5bGU9Im1hcmdpbjowIDAgMTJweDtmb250LXNpemU6MjhweCI+V2Vla2x5IHBhY2UgcmVwb3J0PC9oMT48cD40Mi4xIGttIGluIHdlZWsgMjMsIDM4LjYga20gaW4gd2VlayAyNC48L3A+PGRpdiBzdHlsZT0iZGlzcGxheTpmbGV4O2dhcDoxMnB4O2FsaWduLWl0ZW1zOmZsZXgtZW5kO2hlaWdodDoxMjBweCI+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDo5MHB4Ij48L2k+PGkgc3R5bGU9ImJhY2tncm91bmQ6IzJmNmZlZDt3aWR0aDo0OHB4O2hlaWdodDoxMTJweCI+PC9pPjxpIHN0eWxlPSJiYWNrZ3JvdW5kOiMyZjZmZWQ7d2lkdGg6NDhweDtoZWlnaHQ6MTAwcHgiPjwvaT48L2Rpdj48L21haW4+PC9ib2R5Pg==",
+      "size": 520,
+      "artifact": {
+       "id": "pace-report",
+       "botId": "atlas",
+       "title": "Weekly pace report",
+       "size": 520,
+       "sha256": "033eef621bc0ef3d8c163e08d008841d7e0f51235b261b0f2f3f6e8ab0bfbec9",
+       "createdAt": 1781686560000,
+       "updatedAt": 1781686560000
+      }
+     }
     }
    ]
   },
@@ -5535,6 +8626,74 @@
     "threadKeepDays": 30,
     "botThreadStatus": false,
     "autoResend": true,
+    "urls": [],
+    "backends": [
+     {
+      "id": "claude",
+      "name": "Claude Code",
+      "registry": "claude-acp",
+      "description": "Anthropic's coding agent",
+      "available": true,
+      "installed": true,
+      "signedIn": true,
+      "agentMcp": true,
+      "command": "claude",
+      "installHint": "",
+      "defaultLoginProfile": {
+       "name": null,
+       "email": "sam@example.com"
+      },
+      "loginProfileSignIn": "terminal",
+      "loginKeys": [
+       "ANTHROPIC_API_KEY"
+      ],
+      "loginProfiles": [
+       {
+        "id": "work",
+        "kind": "account",
+        "name": "Work",
+        "label": "Work",
+        "email": "sam@pace.example.com",
+        "signedIn": true
+       },
+       {
+        "id": "key",
+        "kind": "apiKey",
+        "name": "API key",
+        "signedIn": false,
+        "vars": [
+         "ANTHROPIC_API_KEY"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "codex",
+      "name": "Codex",
+      "registry": "codex-acp",
+      "description": "OpenAI's coding agent",
+      "available": true,
+      "installed": true,
+      "signedIn": true,
+      "agentMcp": true,
+      "command": "codex",
+      "installHint": "",
+      "loginProfileSignIn": "terminal",
+      "loginProfiles": []
+     },
+     {
+      "id": "gemini",
+      "name": "Gemini CLI",
+      "registry": "gemini",
+      "description": "Google's coding agent",
+      "available": false,
+      "installed": false,
+      "curated": true,
+      "canInstall": true,
+      "command": "gemini",
+      "installHint": ""
+     }
+    ],
     "workflows": true,
     "startThread": true,
     "threadsWithoutBot": true,
@@ -5551,30 +8710,7 @@
     "chatModel": true,
     "notificationLevels": true,
     "credentialsReset": true,
-    "mcpAccess": true,
-    "urls": [],
-    "backends": [
-     {
-      "id": "claude",
-      "name": "Claude Code",
-      "available": true,
-      "installed": true,
-      "signedIn": true,
-      "agentMcp": true,
-      "command": "claude",
-      "installHint": ""
-     },
-     {
-      "id": "codex",
-      "name": "Codex",
-      "available": true,
-      "installed": true,
-      "signedIn": true,
-      "agentMcp": true,
-      "command": "codex",
-      "installHint": ""
-     }
-    ]
+    "mcpAccess": true
    },
    "events": [
     {
@@ -5749,6 +8885,73 @@
        }
       ]
      },
+     "backends": [
+      {
+       "id": "claude",
+       "name": "Claude Code",
+       "registry": "claude-acp",
+       "description": "Anthropic's coding agent",
+       "available": true,
+       "installed": true,
+       "signedIn": true,
+       "agentMcp": true,
+       "command": "claude",
+       "installHint": "",
+       "defaultLoginProfile": {
+        "name": null,
+        "email": "sam@example.com"
+       },
+       "loginProfileSignIn": "terminal",
+       "loginKeys": [
+        "ANTHROPIC_API_KEY"
+       ],
+       "loginProfiles": [
+        {
+         "id": "work",
+         "kind": "account",
+         "name": "Work",
+         "label": "Work",
+         "email": "sam@pace.example.com",
+         "signedIn": true
+        },
+        {
+         "id": "key",
+         "kind": "apiKey",
+         "name": "API key",
+         "signedIn": false,
+         "vars": [
+          "ANTHROPIC_API_KEY"
+         ]
+        }
+       ]
+      },
+      {
+       "id": "codex",
+       "name": "Codex",
+       "registry": "codex-acp",
+       "description": "OpenAI's coding agent",
+       "available": true,
+       "installed": true,
+       "signedIn": true,
+       "agentMcp": true,
+       "command": "codex",
+       "installHint": "",
+       "loginProfileSignIn": "terminal",
+       "loginProfiles": []
+      },
+      {
+       "id": "gemini",
+       "name": "Gemini CLI",
+       "registry": "gemini",
+       "description": "Google's coding agent",
+       "available": false,
+       "installed": false,
+       "curated": true,
+       "canInstall": true,
+       "command": "gemini",
+       "installHint": ""
+      }
+     ],
      "workflows": true,
      "startThread": true,
      "threadsWithoutBot": true,
@@ -5856,7 +9059,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "",
+       "text": "Can you run the e2e suite with my weeklyTotals change?",
        "conversation": {
         "id": "tester-scout",
         "name": "Scout on macbook-pro",
@@ -5880,7 +9083,7 @@
       "kind": "notice",
       "data": {
        "style": "info",
-       "text": "",
+       "text": "Settled with Scout on macbook-pro: The e2e suite passes with weeklyTotals in.",
        "conclusion": {
         "conversation": "tester-scout",
         "from": "Scout on macbook-pro",
@@ -6950,6 +10153,37 @@
      "body": {},
      "result": {
       "requests": []
+     }
+    },
+    {
+     "method": "routineSchedule",
+     "body": {},
+     "result": {
+      "draft": {
+       "kind": "cron",
+       "amount": "1",
+       "unit": 3600,
+       "calendarStyle": "weekly",
+       "weekday": 1,
+       "selectedDays": [],
+       "monthDay": 1,
+       "minuteStep": 15,
+       "hour": 9,
+       "minute": 0,
+       "at": 0,
+       "expression": "0 9 * * 1",
+       "zone": "UTC",
+       "original": []
+      },
+      "triggers": [
+       {
+        "type": "cron",
+        "expression": "0 9 * * 1",
+        "timeZone": "UTC"
+       }
+      ],
+      "summary": "Every Monday at 9:00 AM",
+      "nextRunAt": 1782121260000
      }
     },
     {

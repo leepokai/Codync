@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test as base, type Page } from '@playwright/test'
+import type { WindowCommand } from '../../src/shared/ipc.ts'
 
 const build = resolve(__dirname, '../../out/screenshots')
 // The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
@@ -21,6 +22,8 @@ export const test = base.extend({
     })
     const errors: string[] = []
     page.on('pageerror', (error) => errors.push(String(error)))
+    // The demo says so in its console, and shows its notice (fake-host.ts): the answer belongs in demo/screens.ts.
+    page.on('console', (line) => line.text().startsWith('web demo:') && errors.push(line.text()))
     await page.clock.setFixedTime(NOW)
     // A new bot's look is drawn by lot (views/bots/drafts.ts).
     await page.addInitScript(() => {
@@ -31,33 +34,63 @@ export const test = base.extend({
     // icons were on screen before. A file name per size keeps every icon to its own.
     await page.addInitScript(() => {
       const apart = (icon: HTMLElement) => {
-        const own = icon.style.maskImage.replace(/\.png.*/, `.png?${encodeURIComponent(icon.style.width)}")`)
-        if (icon.style.maskImage !== own) icon.style.maskImage = own
+        const size = `?${encodeURIComponent(icon.style.width)}`
+        if (!icon.style.maskImage.includes(size)) icon.style.maskImage = icon.style.maskImage.replace(/\.png.*/, `.png${size}")`)
       }
       new MutationObserver(() => document.querySelectorAll<HTMLElement>('span[data-symbol]').forEach(apart))
         .observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] })
     })
-    await page.goto('')
-    await expect(page.locator('.chat-window')).toBeVisible()
-    // Nothing animates but what scrolling drives: even an animation that is over can leave its text on a layer of its
-    // own, where it is drawn a little differently.
-    await page.evaluate(() => {
-      for (const sheet of document.styleSheets) {
-        for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
-          const rule = sheet.cssRules[i]
-          if (rule instanceof CSSKeyframesRule && rule.name !== 'edge-shown') sheet.deleteRule(i)
-        }
-      }
-      return document.fonts.ready
-    })
+    await visit(page)
     await use(page)
-    expect(errors, 'the page threw').toEqual([])
+    expect(errors, 'the page threw, or asked the demo what it has no answer for').toEqual([])
   },
 })
+
+/** Opens the window: in the chats, or where the demo's bridge starts it for `start` (demo/bridge.ts). */
+export async function visit(page: Page, start?: 'welcome' | 'access' | 'no-host') {
+  await page.goto(start ? `?start=${start}` : '')
+  await expect(page.locator('.chat-window')).toBeVisible()
+  // Nothing animates but what scrolling drives: even an animation that is over can leave its text on a layer of its
+  // own, where it is drawn a little differently.
+  await page.evaluate(() => {
+    for (const sheet of document.styleSheets) {
+      for (let i = sheet.cssRules.length - 1; i >= 0; i--) {
+        const rule = sheet.cssRules[i]
+        if (rule instanceof CSSKeyframesRule && rule.name !== 'edge-shown') sheet.deleteRule(i)
+      }
+    }
+    return document.fonts.ready
+  })
+}
+
+/** What picking an item of the menu bar sends the window. */
+export const menuCommand = (page: Page, command: WindowCommand) => page.evaluate((detail) => dispatchEvent(new CustomEvent('menu-command', { detail })), command)
 
 /** Takes the picture `<name>.png` of the whole window. */
 export async function picture(page: Page, name: string) {
   // Nothing under the pointer: a hovered row looks different.
   await page.mouse.move(0, 0)
+  await page.evaluate(async () => {
+    const icons = () => [...document.querySelectorAll<HTMLElement>('span[data-symbol]')]
+    const places = () => icons().map((icon) => Object.values(icon.getBoundingClientRect().toJSON()).join()).join('\n')
+    // Nothing moves any more: the workflow canvas has its final zoom.
+    for (let still = 0, before = places(); still < 5;) {
+      await new Promise(requestAnimationFrame)
+      const now = places()
+      still = now === before ? still + 1 : 0
+      before = now
+    }
+    for (const icon of icons()) {
+      // Drawn smaller or larger than it is laid out (on that canvas): a size, and so a file name, of its own.
+      const drawn = icon.getBoundingClientRect().width
+      if (Math.abs(drawn - icon.offsetWidth) > 0.1) icon.style.maskImage = icon.style.maskImage.replace('")', `-${drawn.toFixed(2)}")`)
+    }
+    const files = new Set(icons().flatMap((icon) => /"(.+)"/.exec(icon.style.maskImage)?.[1] ?? []))
+    await Promise.all([...files].map(async (src) => {
+      const image = new Image()
+      image.src = src
+      await image.decode()
+    }))
+  })
   await expect(page).toHaveScreenshot(`${name}.png`)
 }

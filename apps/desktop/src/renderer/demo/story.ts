@@ -1,6 +1,6 @@
 import type { Dot } from '@shared/dot'
 import type { Bot, Conclusion, ConversationLink, EntryData, Usage } from '@shared/models'
-import type { WorkStatus } from '@shared/work'
+import type { WorkStatus, WorkTask } from '@shared/work'
 
 // The website demo's story, on two computers. The MacBook Pro: four bots on a small `pace` project (an
 // isoWeek / weeklyTotals bug), the "Ship room" group, replies quoting earlier messages and a pending
@@ -10,7 +10,7 @@ import type { WorkStatus } from '@shared/work'
 const CWD = '/Users/demo/code/pace'
 
 export type SeedBot = Pick<Bot, 'id' | 'name' | 'description' | 'avatarColor' | 'avatarShape' | 'backend' | 'model'> &
-  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'idleCompaction' | 'idleCompactionVia' | 'cacheWarming'>>
+  Partial<Pick<Bot, 'kind' | 'members' | 'conversation' | 'mode' | 'status' | 'activity' | 'unread' | 'projectSettings' | 'compaction' | 'idleCompaction' | 'idleCompactionVia' | 'cacheWarming' | 'fallbacks' | 'startedAt'>>
 
 const bots: SeedBot[] = [
   { id: 'pacer', name: 'Pacer', description: 'Owns the pace math', avatarColor: 'orange', avatarShape: 'squircle', backend: 'claude', model: 'opus', mode: 'default', status: 'needsYou', activity: 'Needs approval: Edit src/pace.js', unread: 1,
@@ -61,8 +61,8 @@ const reply = (id: string, botId: string, author: string, at: number, text: stri
   },
 })
 /** A message of a conversation as a chat that is a side of it shows it, and what the conversation settled on. */
-const linked = (id: string, botId: string, at: number, conversation: ConversationLink): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conversation } })
-const settled = (id: string, botId: string, at: number, conclusion: Conclusion): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: '', conclusion } })
+const linked = (id: string, botId: string, at: number, conversation: ConversationLink, text: string): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text, conversation } })
+const settled = (id: string, botId: string, at: number, conclusion: Conclusion): SeedEntry => ({ id, botId, kind: 'notice', at, data: { style: 'info', text: `Settled with ${conclusion.from}: ${conclusion.text}`, conclusion } })
 const thought = (id: string, botId: string, at: number, text: string): SeedEntry => ({ id, botId, kind: 'thought', at, data: { text, author: botId } })
 const tool = (id: string, botId: string, at: number, title: string, toolKind: string, output = ''): SeedEntry => ({ id, botId, kind: 'tool', at, data: { title, toolKind, status: 'completed', output, author: botId } })
 const run = (id: string, botId: string, at: number, command: string, output: string): SeedEntry => ({ id, botId, kind: 'tool', at, data: { title: command, toolKind: 'execute', command, status: 'completed', output, author: botId } })
@@ -112,7 +112,7 @@ const entries: SeedEntry[] = [
   { id: 's4', botId: 'scout', kind: 'tool', at: 57, data: { title: 'Edit src/pace.js', toolKind: 'edit', status: 'completed', author: 'scout', diffs: [{ path: 'src/pace.js', added: 10, removed: 0, isNew: false, startLine: 18, patch: weeklyPatch }] } },
   run('s5', 'scout', 56, 'npm test', '✓ isoWeek: mid year\n✓ isoWeek: first week\n✓ weeklyTotals: sums one week\n✓ weeklyTotals: week that crosses into 2027\n\n4 passing (12ms)'),
   { id: 's5b', botId: 'scout', kind: 'tool', at: 56, data: { title: 'mcp__chat__send_message', toolKind: 'other', status: 'completed', author: 'scout', bookkeeping: false, tool: { server: 'chat', name: 'send_message', title: 'Ask Pacer for help', icon: 'bot' }, input: { to: 'bot:pacer', text: 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.' } } },
-  linked('s5c', 'scout', 56, { id: 'scout-pacer', name: 'Pacer', status: 'completed' }),
+  linked('s5c', 'scout', 56, { id: 'scout-pacer', name: 'Pacer', status: 'completed' }, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),
   settled('s5d', 'scout', 55, { conversation: 'scout-pacer', from: 'Pacer', text: 'The pace math matches, and the New Year fix covers weeklyTotals too.', level: 'allow' }),
   reply('c1', 'scout-pacer', 'scout', 56, 'weeklyTotals is in src/pace.js: check its pace math against yours when you have a minute.'),
   reply('c2', 'scout-pacer', 'pacer', 55, 'Checked: it matches mine. It reuses `isoWeek`, so my New Year fix covers it too.', [
@@ -135,7 +135,7 @@ const entries: SeedEntry[] = [
 
   // Relay hands the release notes to a thread.
   user('l5', 'relay', 34, 'Draft the release notes for 1.4 too.'),
-  linked('l6', 'relay', 34, { id: 'relay-notes', name: 'Draft the 1.4 release notes', status: 'completed', lead: 'handedOut' }),
+  linked('l6', 'relay', 34, { id: 'relay-notes', name: 'Draft the 1.4 release notes', status: 'completed', lead: 'handedOut' }, 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.'),
   settled('l7', 'relay', 31, { conversation: 'relay-notes', from: 'Draft the 1.4 release notes', text: 'The draft is in docs/release-1.4.md: weekly totals first, the New Year week fix second.', level: 'allow' }),
   reply('n1', 'relay-notes', 'relay', 34, 'Draft the 1.4 release notes in docs/release-1.4.md from what changed since 1.3.'),
   reply('n2', 'relay-notes', 'thread-notes', 31, 'The draft is in `docs/release-1.4.md`: weekly totals first, the New Year week fix second.', [
@@ -214,7 +214,9 @@ export interface SeedThread {
   /** The routine whose run it is. */
   routine?: string
   result?: string
-  said: ({ kind: 'user' | 'agent'; text: string } | { kind: 'notice'; conversation: ConversationLink })[]
+  said: ({ kind: 'user' | 'agent'; text: string } | { kind: 'notice'; text: string; conversation: ConversationLink })[]
+  /** What else its row says: where it works, its pull request, what it waits for. */
+  row?: Partial<WorkTask>
   /** A plan thread's saved plan: it lists in its group under a Plans label (marked on its row elsewhere) and its plan opens beside it. */
   plan?: { title: string; text: string }
 }
@@ -224,7 +226,7 @@ const threads: SeedThread[] = [
     id: 'thread-chart', botId: 'scout', title: 'Add a weekly pace chart', status: 'done', at: 40, ran: 6, origin: 'user', dot: 'unread',
     said: [
       { kind: 'user', text: 'Add a small chart of the weekly pace under the totals.' },
-      { kind: 'notice', conversation: { id: 'chart-sync', name: 'Offline sync', status: 'completed' } },
+      { kind: 'notice', text: 'I renamed `weeklyTotals().time` to `seconds` for the chart. Does the sync read it?', conversation: { id: 'chart-sync', name: 'Offline sync', status: 'completed' } },
       { kind: 'agent', text: 'Done: `WeeklyChart` draws the last 12 weeks from `weeklyTotals`, under the totals card. Tests pass.' },
     ],
   },
@@ -292,7 +294,7 @@ export const macMini: DemoComputer = {
     run('t2', 'tester', 94, 'npm run e2e', e2eRun),
     run('t3', 'tester', 87, 'npm run e2e -- --grep "recorded offline"', '1 passing (21s)'),
     reply('t4', 'tester', 'tester', 86, '212 of 213 pass. `sync › uploads a run recorded offline` timed out after 30 s, then passed when I ran it alone, so it looks flaky rather than broken. Nothing else failed.'),
-    linked('t5', 'tester', 52, { id: 'tester-scout', name: 'Scout on macbook-pro', status: 'completed', incoming: true }),
+    linked('t5', 'tester', 52, { id: 'tester-scout', name: 'Scout on macbook-pro', status: 'completed', incoming: true }, 'Can you run the e2e suite with my weeklyTotals change?'),
     settled('t6', 'tester', 50, { conversation: 'tester-scout', from: 'Scout on macbook-pro', text: 'The e2e suite passes with weeklyTotals in.', level: 'auto' }),
     reply('x1', 'tester-scout', 'scout@macbook-pro', 52, 'Can you run the e2e suite with my weeklyTotals change?'),
     reply('x2', 'tester-scout', 'tester', 50, 'All 213 pass with it in.'),

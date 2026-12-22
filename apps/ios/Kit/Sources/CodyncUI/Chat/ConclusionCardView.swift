@@ -34,9 +34,12 @@ struct ConclusionCardView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         if first { title }
-                        line(part, failed: first && card.failed)
-                            .font(.footnote)
-                            .foregroundStyle(Palette.secondary)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { line(part, failed: first && card.failed) }
+                            VStack(alignment: .leading, spacing: 2) { line(part, failed: first && card.failed) }
+                        }
+                        .font(.footnote)
+                        .foregroundStyle(Palette.secondary)
                     }
                     if !part.same { ConclusionText(report: part.report, unfolded: unfolded) }
                 }
@@ -60,8 +63,14 @@ struct ConclusionCardView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// Whose conclusion it is, and that its words are the message's.
+    @ViewBuilder private func line(_ part: ConclusionCard.Part, failed: Bool) -> some View {
+        if let whose = whose(part, failed: failed) { whose }
+        if part.same { Text(verbatim: "↑ \(L10n.tr("Same as the message above"))") }
+    }
+
     /// Whose conclusion it is, and held below Allow whose words they are and at what level: one text, which wraps like one.
-    private func line(_ part: ConclusionCard.Part, failed: Bool) -> Text {
+    private func whose(_ part: ConclusionCard.Part, failed: Bool) -> Text? {
         let report = part.report
         var pieces: [Text] = []
         if failed { pieces.append(Text(L10n.tr("Failed")).foregroundStyle(Palette.danger)) }
@@ -74,8 +83,7 @@ struct ConclusionCardView: View {
             let words = report.from.map { L10n.fill(L10n.tr("From {name}, at {level}"), ["name": $0, "level": L10n.tr(level.label)]) }
             pieces.append(Text("\(Image(systemName: level.symbol)) \(words ?? L10n.tr(level.label))"))
         }
-        if part.same { pieces.append(Text(verbatim: "↑ \(L10n.tr("Same as the message above"))")) }
-        return pieces.dropFirst().reduce(pieces.first ?? Text(verbatim: "")) { Text("\($0)  \($1)") }
+        return pieces.first.map { pieces.dropFirst().reduce($0) { Text("\($0)  \($1)") } }
     }
 }
 

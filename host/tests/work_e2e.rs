@@ -997,7 +997,9 @@ async fn a_task_that_follows_unfinished_work_cuts_in_beside_it_in_a_thread_of_it
     assert_eq!(task(&host, &bot, "Slow", "working").await["thread"], slow["thread"], "nothing gave way");
     release(&host, &bot, "slow");
     release(&host, &bot, "more");
-    wait("both reports", async || (relayed(&host, &bot).await.len() == 2).then_some(())).await;
+    // They end together: the chat may read both reports in one turn.
+    let reports = async || relayed(&host, &bot).await.join(" ").matches("Report ").count();
+    wait("both reports", async || (reports().await == 2).then_some(())).await;
 }
 
 #[tokio::test]

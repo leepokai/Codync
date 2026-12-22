@@ -360,6 +360,8 @@ pub enum Reported {
     ChannelVersionRefused {
         needs: VersionNeeds,
     },
+    /// The desktop's Codync Cloud computer stayed behind its `minHost` for the whole wait for its update (#802).
+    CloudUpdateStalled,
     /// A change waited over 5 s for the desktop window to take it in (once per run): the window can't keep up, or hung.
     /// Bots writing faster than it drew left it answering nothing until 2.64.0. A connection's catch-up and a sleep
     /// don't count from 2.65.0, which adds `catch_up`: the change came in while a catch-up was still being taken in.
@@ -1461,6 +1463,7 @@ mod tests {
                 json!({"event": "channel_version_refused", "app": "desktop", "needs": "host"}),
                 Event::ChannelVersionRefused,
             ),
+            (json!({"event": "cloud_update_stalled", "app": "desktop"}), Event::CloudUpdateStalled),
             (json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12}), Event::WindowFellBehind),
             (
                 json!({"event": "window_fell_behind", "app": "desktop", "seconds": 12, "catch_up": false}),

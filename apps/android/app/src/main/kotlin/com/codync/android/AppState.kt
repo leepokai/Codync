@@ -180,6 +180,8 @@ data class AppState(
     val hostUpdate: HostUpdate? = null,
     /** Codync Cloud runs this computer (the account's list says, `AccountStore.refreshCloud`): asleep isn't offline. */
     val cloudHosting: CloudPlacement? = null,
+    /** This cloud computer has been behind this app for longer than its update takes (`watchCloudUpdate`): it stopped updating. */
+    val cloudUpdateStalled: Boolean = false,
     /** The Codync cloud's emergency floor for this app version (`426 appUpdateRequired`), as the account last heard it. */
     val appFloor: String? = null,
     val error: String? = null,

@@ -2230,6 +2230,8 @@
   "Waiting for a computer": "Ждём компьютер",
   "Your bots will appear once connected. Manage computers to see connection progress.": "Ваши боты появятся после подключения. Ход подключения можно посмотреть в разделе «Управление компьютерами».",
   "Your cloud computer is updating…": "Ваш облачный компьютер обновляется…",
+  "Your cloud computer didn't update": "Облачный компьютер не обновился",
+  "Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.": "Облачный компьютер ещё не перешёл на Codync {minimum} или новее. Приложение продолжает попытки; если ничего не изменится, воспользуйтесь пунктом «Сообщить о проблеме» в настройках.",
   "Your remote computers": "Ваши удалённые компьютеры",
   "ssh-agent / SSH config": "ssh-agent / конфигурация SSH",
   "{name} remembered it": "Запомнил(а) {name}",

@@ -2230,6 +2230,8 @@
   "Waiting for a computer": "In attesa di un computer",
   "Your bots will appear once connected. Manage computers to see connection progress.": "I tuoi bot appariranno una volta connessi. Apri Gestisci computer per vedere lo stato della connessione.",
   "Your cloud computer is updating…": "Il tuo computer cloud si sta aggiornando…",
+  "Your cloud computer didn't update": "Il tuo computer cloud non si è aggiornato",
+  "Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.": "Il tuo computer cloud non è ancora passato a Codync {minimum} o successivo. Questa app continua a provare; se resta così, usa Segnala un problema nelle Impostazioni.",
   "Your remote computers": "I tuoi computer remoti",
   "ssh-agent / SSH config": "ssh-agent / configurazione SSH",
   "{name} remembered it": "Ricordato da {name}",

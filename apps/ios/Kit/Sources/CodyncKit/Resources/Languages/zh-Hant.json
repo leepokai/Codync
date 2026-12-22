@@ -2230,6 +2230,8 @@
   "Waiting for a computer": "正在等待電腦",
   "Your bots will appear once connected. Manage computers to see connection progress.": "連上之後，你的 Bot 會顯示在這裡。打開「管理電腦」可以查看連線進度。",
   "Your cloud computer is updating…": "你的雲端電腦正在升級…",
+  "Your cloud computer didn't update": "你的雲端電腦沒有升級",
+  "Your cloud computer hasn't moved to Codync {minimum} or newer yet. This app keeps trying; if it stays like this, use Report an issue in Settings.": "你的雲端電腦還沒有升級到 Codync {minimum} 或更高版本。這個 App 會繼續嘗試；如果一直這樣，請在設定中使用「報告問題」。",
   "Your remote computers": "你的遠端電腦",
   "ssh-agent / SSH config": "ssh-agent / SSH 設定",
   "{name} remembered it": "{name} 記下的",

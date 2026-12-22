@@ -137,6 +137,8 @@ only as it stops, so the next host takes the agent over however this one ended:
   once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
   after a crash.
 - When the agent goes (stopped, restarted, exited) the row is deleted.
+- A host update reads it too: it waits only for a turn with no row, one the restart would cut off
+  ([what an update waits for](../guides/updates.md#what-an-update-waits-for)).
 
 Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state
 changes, plus one per entry-making line; an idle agent that says nothing writes nothing. Each lookup is by its key.

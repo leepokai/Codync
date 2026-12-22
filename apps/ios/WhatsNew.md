@@ -38,6 +38,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - 選 agent 的清單只列出有登入的 agent；沒裝也沒登入的不再出現，到「擴充套件」登入或加上 API key 就會列出。
 - 「限制」裡的「限制 bot 之間的來回次數」改成「限制對話來回次數」（預設關閉），涵蓋 bot 之間、bot 和 thread、thread 之間，以及和其他電腦的對話；「限制 thread 之間的訊息」已移除。
 - 「管理電腦」現在分開列出「使用電腦」和「遠端螢幕」，各自寫明就緒、部分可用或無法使用，以及原因，例如缺哪個套件、系統太舊，或每次重開後要再核准。
+- 在「管理電腦」更新 Mac 或 Linux 電腦時，不用再等正在工作的 Bot：它們會接著工作；只有重新啟動會打斷的工作才要等，並會寫出是哪個 Bot 或 thread。
 - Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
 - Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
@@ -76,6 +77,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Agent lists show only agents with a login. To add another, sign in to it or give it an API key in Extensions.
 - Limits' "Limit bot-to-bot rounds" is now "Limit conversation rounds" (off by default): it covers bots, their threads and your other computers. "Limit messages between threads" is gone.
 - Manage computers now lists Computer use and Remote screen separately, each Ready, Partial or Not available, with the reason: a missing package, a system that's too old, or a desktop that asks for approval again after each restart.
+- Updating a Mac or Linux computer from Manage computers no longer waits for bots that are working: they carry on. It waits only for work a restart would interrupt, and says which bot or thread that is.
 - On Linux with GNOME or KDE, turning Remote screen off no longer stops bots. If it was off when you updated, Codync turned Use the computer off for those bots and said so in their chats; turn it on again for the ones that should work.
 - On Linux with GNOME, taps land in the right place on a scaled display, and after Codync restarts the screen is shared again by itself where the desktop remembers your approval.
 - Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.

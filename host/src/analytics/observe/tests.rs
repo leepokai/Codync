@@ -139,7 +139,21 @@ fn settings_routines_screen_and_devices() {
         "approval is device_paired"
     );
     assert_eq!(props("revokeDevice", &json!({"key": "k"})), Some((Event::DeviceRevoked, json!({"client": "local"}))));
-    assert_eq!(props("installHostUpdate", &json!({"force": true})).map(|(e, _)| e), Some(Event::HostUpdateInstalled));
+}
+
+/// An update refused for work it would cut off says what kind, never whose, and whether this computer keeps its bots'
+/// work through a restart (there, a refusal for a bot was #1317).
+#[test]
+fn a_refused_host_update_says_what_it_would_cut_off() {
+    let (event, p) = observe(&Caller::Local, "installHostUpdate", &json!({"force": true})).expect("tracked");
+    assert_eq!((event, &p["keeps_work"]), (Event::HostUpdateInstalled, &json!(false)));
+    let bot = crate::hub::cut_off::CutOff::Work("Mika".into()).refusal();
+    let (event, p) = failed(event, p, &bot).expect("reported");
+    assert_eq!(
+        (event, &p["outcome"], &p["error"]),
+        (Event::HostUpdateInstalled, &json!("failed"), &json!("bot_working"))
+    );
+    assert!(!Value::Object(p).to_string().contains("Mika"));
 }
 
 #[test]

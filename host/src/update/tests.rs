@@ -4,7 +4,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as B64};
 use ed25519_dalek::{Signer as _, SigningKey};
 use std::{
     path::PathBuf,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+    time::Duration,
 };
 
 struct Directory(PathBuf);
@@ -257,4 +258,25 @@ fn a_plain_check_and_a_retry_preserve_unreported_outcomes_across_restart() {
     super::write("update-state.json", &state).unwrap();
     assert_eq!(super::take_finished().unwrap(), vec![(Trigger::Device, Some(Stage::Download)), (Trigger::Cli, None)]);
     assert_eq!(super::take_finished().unwrap(), vec![]);
+}
+
+/// A host whose `/health` says a restart would cut work off the first `times` it is asked: its port.
+async fn busy_for(times: usize) -> u16 {
+    let left = std::sync::Arc::new(AtomicUsize::new(times));
+    let health = move || {
+        let busy = left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+        async move { axum::Json(serde_json::json!({"busy": busy})) }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("a free port");
+    let port = listener.local_addr().expect("its address").port();
+    let app = axum::Router::new().route("/health", axum::routing::get(health));
+    tokio::spawn(async move { axum::serve(listener, app).await.expect("it serves") });
+    port
+}
+
+#[tokio::test]
+async fn the_updater_waits_out_a_moment_when_a_restart_would_cut_work_off() {
+    install::settled(busy_for(2).await, Duration::from_secs(30)).await.expect("a turn that was only starting");
+    let refused = install::settled(busy_for(usize::MAX).await, Duration::ZERO).await.expect_err("a bot still works");
+    assert!(refused.to_string().contains("--force"), "{refused:#}");
 }

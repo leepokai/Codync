@@ -14,6 +14,7 @@ use super::super::manage::{Fetched, PlanLink, ThreadSheet};
 use super::super::md::{self, truncate};
 use super::buffer::{centered, frame_box, hline, put, put_line, rput, u};
 use super::chat::{composer_lines, file_names};
+use super::conversation::held_word;
 use super::queue::{QueueKeys, queued_rows};
 use super::set_cursor;
 use super::style::theme;
@@ -540,11 +541,7 @@ pub(super) fn told_by(data: &serde_json::Value) -> Option<String> {
 /// `phrase` with the level a turn was really lowered to (`held`, as the host says it) in the pickers' word; none when
 /// it wasn't, or for a word this app doesn't know.
 pub(super) fn held_line(phrase: &str, held: &serde_json::Value) -> Option<String> {
-    let level = match held.as_str()? {
-        "ask" => "Ask",
-        "auto" => "Auto",
-        _ => return None,
-    };
+    let level = held_word(held.as_str()?)?;
     Some(fill(&tr(phrase), &[("level", &tr(level))]))
 }
 

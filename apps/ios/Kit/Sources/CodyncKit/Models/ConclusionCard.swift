@@ -22,9 +22,9 @@ public struct RoundReport: Codable, Hashable, Sendable {
 public struct ConclusionCard: Hashable, Identifiable, Sendable {
     public struct Part: Hashable, Identifiable, Sendable {
         public let report: RoundReport
-        /// Said again under the first part only where they differ from it.
+        /// Said again under the title only where it differs from it.
         public let topic: String?
-        public let level: ConversationLevel?
+        public let level: HeldLevel?
         /// Its words are those of the message above it.
         public let same: Bool
 
@@ -44,10 +44,10 @@ public struct ConclusionCard: Hashable, Identifiable, Sendable {
         let above = above?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.topic = topic
         failed = round.contains { $0.failed == true }
-        parts = round.enumerated().map { i, report in
+        parts = round.map { report in
             Part(report: report,
                  topic: report.topic == topic ? nil : report.topic,
-                 level: i > 0 && report.level == round[0].level ? nil : report.level.flatMap(ConversationLevel.init),
+                 level: report.level.flatMap(HeldLevel.init),
                  same: report.text.trimmingCharacters(in: .whitespacesAndNewlines) == above)
         }
     }

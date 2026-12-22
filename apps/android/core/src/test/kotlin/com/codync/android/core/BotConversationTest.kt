@@ -31,7 +31,7 @@ class BotConversationTest {
         assertNull(says(link("completed"), talk = talk(waiting = 1)).state)
         assertTrue(says(link("failed"), link("completed")).failed)
         assertEquals("Failed", says(link("cancelled")).state)
-        assertEquals(ConversationLevel.Auto, says(link("completed"), talk = talk()).level)
+        assertEquals(HeldLevel.Auto, says(link("completed"), talk = talk()).level)
         val mine = says(link("completed", ""","lead":"asked","incoming":false"""))
         assertEquals(listOf("Asked", "Answered"), listOf(mine.lead, mine.state))
         // An old bot-to-bot record is a plain notice.
@@ -51,7 +51,7 @@ class BotConversationTest {
         assertEquals(Triple("Handed out", false, null), Triple(stands.lead, stands.failed, stands.state))
         val settled = notice("""{"conclusion":{"conversation":"c","from":"Dex","text":"Fine.","level":"ask"}}""")
         val done = says(handed, settled, talk = talk())
-        assertEquals(Triple("Done", ConversationLevel.Ask, "Fine."), Triple(done.state, done.level, done.conclusion?.text))
+        assertEquals(Triple("Done", HeldLevel.Ask, "Fine."), Triple(done.state, done.level, done.conclusion?.text))
         assertTrue(listOf(handed).joinedBy(settled))
         assertFalse(listOf(handed, settled).joinedBy(handed))
         val alone = notice("""{"conclusion":{"conversation":"","from":"Dex","text":"Fine.","level":"allow"}}""")
@@ -84,17 +84,17 @@ class BotConversationTest {
             {"home":"a","to":"Ada","from":"Bo","topic":"Backups","level":"allow","text":" Fine. ","through":4,"foldable":true},
             {"home":"b","to":"Bo","delivery":"history","topic":"Backups","level":"allow","text":"Mine.","through":4},
             {"home":"a","to":"Ada","from":"Bo","topic":null,"level":"ask","text":"Later.","through":9,"failed":true},
-            {"home":"b","to":"Bo","topic":"Schedule","level":"allow","text":"Mine.","through":9}]}""")
+            {"home":"b","to":"Bo","topic":"Schedule","level":"ask","text":"Mine.","through":9}]}""")
         val (first, second) = message.conclusionCards
         assertEquals(listOf(4L to "Backups", 9L to "Schedule"), message.conclusionCards.map { it.through to it.topic })
-        assertEquals(listOf(true to ConversationLevel.Allow, false to null), first.parts.map { it.same to it.level })
+        assertEquals("Allow is never written out", listOf(true to null, false to null), first.parts.map { it.same to it.level })
         assertEquals(listOf(null, null), first.parts.map { it.topic })
         assertEquals(listOf(true to false, false to true), first.parts.map { it.report.foldable to it.report.historyOnly })
         assertEquals(listOf(false, true), listOf(first.failed, second.failed))
-        assertEquals(listOf(ConversationLevel.Ask, ConversationLevel.Allow), second.parts.map { it.level })
+        assertEquals("held on both sides, each says so", listOf(HeldLevel.Ask, HeldLevel.Ask), second.parts.map { it.level })
         assertTrue(notice("""{"text":"Fine.","reports":null}""").conclusionCards.isEmpty())
         val inPlace = Conclusion("", "Bo", "Fine.", "ask", to = "Ada", topic = "Schedule").card(failed = true)
-        assertEquals(listOf("Schedule", true, "Ada", ConversationLevel.Ask), listOf(inPlace.topic, inPlace.failed, inPlace.parts[0].report.to, inPlace.parts[0].level))
+        assertEquals(listOf("Schedule", true, "Ada", HeldLevel.Ask), listOf(inPlace.topic, inPlace.failed, inPlace.parts[0].report.to, inPlace.parts[0].level))
     }
 
     @Test fun `a conversation survives the mirror's re-encoding`() {

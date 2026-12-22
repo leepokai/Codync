@@ -95,7 +95,7 @@ test("a question from a delegated thread leaves a row in the bot's chat that ope
     const asker = page.locator('.details-panel .side-chat button.asking-thread', { hasText: `Keep redirect ${stamp}` }).first()
     await expect(asker).toContainText('From thread Keep redirect')
     await asker.click()
-    const incoming = page.getByRole('button', { name: `From ${name} Allow`, exact: true })
+    const incoming = page.getByRole('button', { name: `From ${name}`, exact: true })
     await expect(incoming).toBeVisible()
     await incoming.click()
     await expect(page.locator('.details-panel .side-chat .transcript:visible')).toContainText('Keep redirect?')

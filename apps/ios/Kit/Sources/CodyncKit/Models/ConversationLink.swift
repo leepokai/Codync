@@ -47,13 +47,13 @@ public struct Conclusion: Codable, Hashable, Sendable {
     public var failed: Bool?
 }
 
-/// The level held in a conversation, in the pickers' word and symbol.
-public enum ConversationLevel: String, Sendable {
-    case allow, auto, ask
+/// What a conversation or a turn is held to, in the pickers' word and symbol. None at Allow, the normal level, which is
+/// never written out, and for a word this app doesn't know.
+public enum HeldLevel: String, Sendable {
+    case auto, ask
 
     public var label: String {
         switch self {
-        case .allow: "Allow"
         case .auto: "Auto"
         case .ask: "Ask"
         }
@@ -61,10 +61,14 @@ public enum ConversationLevel: String, Sendable {
 
     public var symbol: String {
         switch self {
-        case .allow: "lock.open"
         case .auto: "checkmark.shield"
         case .ask: "hand.raised"
         }
+    }
+
+    /// `phrase` with the level's word in place of `{level}`.
+    public func fill(_ phrase: String) -> String {
+        L10n.fill(L10n.tr(phrase), ["level": L10n.tr(label)])
     }
 }
 
@@ -75,8 +79,8 @@ public extension Entry {
     }
 }
 
-/// What the capsule of a run of notices says: who, the level and how it stands, then what it was about, never what was
-/// said; and what it settled on.
+/// What the capsule of a run of notices says: who, how it stands and what it is held to, then what it was about, never
+/// what was said; and what it settled on.
 public struct ConversationCapsule: Equatable, Sendable {
     /// What it says before the name, a phrase to fill with `count`; nil once it settled.
     public let lead: String?
@@ -94,7 +98,7 @@ public struct ConversationCapsule: Equatable, Sendable {
     /// A side works, with nothing waiting on the user: drawn as the orb, `state` its name.
     public let working: Bool
     public let failed: Bool
-    public let level: ConversationLevel?
+    public let level: HeldLevel?
     public let conclusion: Conclusion?
     /// The message of its page it opens at: the one that has what it settled on, else where its run begins there.
     public let anchor: String?
@@ -130,7 +134,7 @@ public struct ConversationCapsule: Equatable, Sendable {
         state = if attention { "Waiting for you" } else if open { "Working" } else if failed { "Failed" } else if conclusion != nil {
             work ? "Done" : "Settled"
         } else if asked, !incoming, one?.status == "completed" { "Answered" } else { nil }
-        level = (conclusion?.level ?? conversation?.conversation?.level).flatMap(ConversationLevel.init)
+        level = (conclusion?.level ?? conversation?.conversation?.level).flatMap(HeldLevel.init)
     }
 
     /// Whether `entry` goes into the capsule `run` ends with: the same conversation's, until what it settled on closes it.

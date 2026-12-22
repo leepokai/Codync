@@ -98,9 +98,9 @@ test('once two bots settle, their capsule is one line that opens at the conclusi
     await page.locator('.roster-row', { hasText: sender }).click()
     await typeMessage(page, `MESSAGE ${bots[1]}|REPORTS:40 is the release ready?`)
 
-    // Who, what it was about, how it ended and the level: never the conclusion itself.
+    // Who, what it was about and how it ended: never the conclusion itself, nor Allow, the normal level.
     const settled = page.locator('.transcript .conversation-settled')
-    await expect(settled).toHaveText(`${receiver}· Review· SettledAllow`, { timeout: 30_000 })
+    await expect(settled).toHaveText(`${receiver}· Review· Settled`, { timeout: 30_000 })
     const link = settled.locator('.conversation-capsule')
     await expect(link).toHaveAttribute('title', 'Open conversation')
     await page.screenshot({ path: test.info().outputPath('capsule-settled.png'), animations: 'disabled' })

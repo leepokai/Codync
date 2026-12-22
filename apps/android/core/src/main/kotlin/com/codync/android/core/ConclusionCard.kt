@@ -12,9 +12,9 @@ data class RoundReport(val home: String, val text: String, val through: Long, va
 /** What one exchange came to (iOS `ConclusionCard`): both sides' conclusions of it on one card. [topic]: null when no
  *  side named one, and the card is called Conclusion. */
 data class ConclusionCard(val topic: String?, val failed: Boolean, val parts: List<Part>) {
-    /** [topic] and [level]: said again under the first part only where they differ from it. [same]: its words are those of
-     *  the message above it. */
-    data class Part(val report: RoundReport, val topic: String?, val level: ConversationLevel?, val same: Boolean)
+    /** [topic]: said again under the title only where it differs from it. [same]: its words are those of the message above
+     *  it. */
+    data class Part(val report: RoundReport, val topic: String?, val level: HeldLevel?, val same: Boolean)
 
     val through: Long get() = parts.first().report.through
 }
@@ -34,8 +34,7 @@ fun Conclusion.card(failed: Boolean): ConclusionCard =
 /** [round]: the conclusions of one exchange. [above]: the text of the message it ended with. */
 private fun conclusionCard(round: List<RoundReport>, above: String?): ConclusionCard {
     val topic = round.firstNotNullOfOrNull { it.topic }
-    return ConclusionCard(topic, round.any { it.failed }, round.mapIndexed { i, report ->
-        ConclusionCard.Part(report, report.topic.takeIf { it != topic },
-            ConversationLevel.of(report.level).takeUnless { i > 0 && report.level == round.first().level }, report.text.trim() == above?.trim())
+    return ConclusionCard(topic, round.any { it.failed }, round.map { report ->
+        ConclusionCard.Part(report, report.topic.takeIf { it != topic }, HeldLevel.of(report.level), report.text.trim() == above?.trim())
     })
 }

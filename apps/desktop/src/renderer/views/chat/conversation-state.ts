@@ -63,9 +63,8 @@ export interface ConclusionCard {
   failed: boolean
   parts: {
     report: RoundReport
-    /** Said again under the first part only where they differ from it. */
+    /** Said again under the title only where it differs from it. */
     topic: string | null
-    level: string | null
     /** Its words are those of the message above it. */
     same: boolean
   }[]
@@ -80,10 +79,9 @@ export function conclusionCards(reports: RoundReport[], above?: string): Conclus
     return {
       topic,
       failed: round.some((r) => r.failed),
-      parts: round.map((report, i) => ({
+      parts: round.map((report) => ({
         report,
         topic: report.topic && report.topic !== topic ? report.topic : null,
-        level: i > 0 && report.level === round[0]!.level ? null : report.level ?? null,
         same: report.text.trim() === above?.trim(),
       })),
     }

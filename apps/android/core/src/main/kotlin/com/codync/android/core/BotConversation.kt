@@ -37,22 +37,23 @@ data class ConversationLink(val id: String, val name: String, val status: String
 data class Conclusion(val conversation: String, val from: String, val text: String, val level: String, val to: String? = null,
     val topic: String? = null, val failed: Boolean = false)
 
-/** The level held in a conversation, in the pickers' word and symbol. */
-enum class ConversationLevel(val label: String, val symbol: String) {
-    Allow("Allow", "lock.open"), Auto("Auto", "checkmark.shield"), Ask("Ask", "hand.raised");
+/** What a conversation or a turn is held to, in the pickers' word and symbol. None at Allow, the normal level, which is
+ *  never written out, and for a word this app doesn't know. */
+enum class HeldLevel(val label: String, val symbol: String) {
+    Auto("Auto", "checkmark.shield"), Ask("Ask", "hand.raised");
 
     companion object {
-        fun of(word: String?): ConversationLevel? = entries.firstOrNull { it.name.lowercase() == word }
+        fun of(word: String?): HeldLevel? = entries.firstOrNull { it.name.lowercase() == word }
     }
 }
 
-/** What the capsule of a run of notices says (iOS `ConversationCapsule`): who, the level and how it stands, then what it
- *  was about, never what was said; and what it settled on. [name] is the other side, apart from [place], the computer it
+/** What the capsule of a run of notices says (iOS `ConversationCapsule`): who, how it stands and what it is held to, then
+ *  what it was about, never what was said; and what it settled on. [name] is the other side, apart from [place], the computer it
  *  is on when not this one. [lead] (filled with [count]; null once it settled) and [state] are phrases to look up; a
  *  [working] one is drawn as the orb. [topic]: null when its side didn't say, and for handed out work, named by its
  *  task. [anchor]: the message of its page it opens at, the one that has what it settled on, else where its run begins. */
 data class ConversationCapsule(val lead: String?, val count: Int, val name: String, val place: String?, val app: String?, val topic: String?,
-    val state: String?, val attention: Boolean, val working: Boolean, val failed: Boolean, val level: ConversationLevel?,
+    val state: String?, val attention: Boolean, val working: Boolean, val failed: Boolean, val level: HeldLevel?,
     val conclusion: Conclusion?, val anchor: String?)
 
 /** [entries]: oldest first. [conversation]: the conversation itself, for its level and a card waiting on the user. */
@@ -90,7 +91,7 @@ fun conversationCapsule(entries: List<Entry>, conversation: Bot?): ConversationC
             else -> null
         },
         attention = attention, working = open && !attention, failed = failed,
-        level = ConversationLevel.of(conclusion?.level ?: conversation?.conversation?.level), conclusion = conclusion,
+        level = HeldLevel.of(conclusion?.level ?: conversation?.conversation?.level), conclusion = conclusion,
         anchor = entries.lastOrNull()?.conversationAnchor?.takeIf { conclusion != null } ?: entries.firstNotNullOfOrNull { it.conversationAnchor },
     )
 }

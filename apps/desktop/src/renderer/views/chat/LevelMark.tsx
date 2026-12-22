@@ -1,24 +1,18 @@
-import { levelOf } from '@shared/agent-mode'
+import { heldLevel } from '@shared/agent-mode'
 import { Icon } from '../../components/Icon'
 import { HStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 
-/** A level below Allow; nothing for Allow or one this app doesn't know. */
-export const heldLevel = (level: string | null | undefined) => {
-  const shown = levelOf(level)
-  return shown?.label === 'Allow' ? null : shown
-}
-
-/** A level as an icon and one word, in quiet ink; nothing for a level this app doesn't know. */
-export function LevelMark({ level }: { level: string | null }) {
+/** What a conversation is held to, as an icon and one word in quiet ink; nothing at Allow, the normal level. */
+export function LevelMark({ level }: { level: string | null | undefined }) {
   const tr = useTr()
-  const shown = levelOf(level)
-  if (!shown) return null
+  const held = heldLevel(level)
+  if (!held) return null
   return (
     <HStack as="span" gap={3} className="conversation-level">
-      <Icon name={shown.icon} size={11} color="var(--secondary)" />
-      <Text size="footnote" weight="medium" tone="secondary">{tr(shown.label)}</Text>
+      <Icon name={held.icon} size={11} color="var(--secondary)" />
+      <Text size="footnote" weight="medium" tone="secondary">{tr(held.label)}</Text>
     </HStack>
   )
 }

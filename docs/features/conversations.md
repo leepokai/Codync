@@ -27,7 +27,8 @@ party and a bot or thread. **Built** in 2.65.0. The tables that set
 - **The private chat is never held** (decided, hard rule): nothing makes a turn of a bot's chat run below its mode.
 - **Guidance, not rules, for agents** (decided): round limits go; what remains for agents is prompt guidance. The only
   hard limits left are security boundaries (levels, the private chat) and the user's own opt-in brakes in Limits.
-- **One capsule on every client** (decided), with the held level drawn for Allow, Auto and Ask alike.
+- **One capsule on every client** (decided). What is held to Auto or Ask says so; Allow, the normal level, is never
+  written out (decided 2026-12-22, in place of drawing all three).
 
 ## Names
 
@@ -394,10 +395,10 @@ Another exchange continues below it. A remote side's home report stays on its co
   when neither did. A check, or in `danger` a warning mark when the task it reports failed.
 - **Whose it is**: **Conclusion → Ada** (`→ Ada` under a card called Conclusion), or **Ada · History only** for one that
   was kept here and never sent. A failed one starts with **Failed**.
-- **Level**: at Allow the capsule's mark; below it whose words they are too: "From Lead on laptop, at Ask".
+- **Level**: only below Allow, with whose words they are: "From Lead on laptop, at Ask".
 - **The words**, as a message's. Those of the message above aren't repeated: **↑ Same as the message above**.
 - **Both sides on this computer** share the card: the delivered conclusion first, then the other under a line of its own,
-  which says the subject and the level again only where they differ.
+  which says the subject again only where it differs. Each line has its own level, so one without a level is at Allow.
 - **A long one folds** like a message (`foldable`), each on its own. The one its capsule led to opens whole; the message
   above it and the other cards stay folded. In the terminal `o` unfolds what the picked message still folds, its card
   included, then folds it again.
@@ -423,7 +424,7 @@ and `failed`.
 - **One per stretch**: rows in a row of the same conversation are one capsule, and a conclusion closes it: what is said
   after it starts the next one.
 - **Contents, in order**: the other side's mark (the bot's avatar, a thread's bubble), the lead word, the other side's
-  name, where it is (`on laptop`) or the outside app's name, how it stands, the held level, a chevron.
+  name, where it is (`on laptop`) or the outside app's name, how it stands, the level it is held to, a chevron.
 - **Settled**: no lead word; what it was about comes after the name instead ("Dan · Friday's release · Settled"),
   when its side named it. Always one line with nothing under it, in a chat and in a thread: what was said is on the
   conversation's page.
@@ -434,13 +435,15 @@ and `failed`.
   **Failed** (danger, with a warning mark), **Settled**, **Answered** (a thread's question). Work that was handed out
   stands as its task does: a message that failed on the way doesn't make it failed. It ends as **Done**, and is named by
   its task, so it says no subject.
-- **Level, always drawn** (decided): a symbol and a word in `secondary`: Allow `lock.open`, Auto
-  `checkmark.shield`, Ask `hand.raised`. The terminal writes the word.
+- **Level, only below Allow** (decided 2026-12-22): Auto (`checkmark.shield`) and Ask (`hand.raised`) are a symbol and a
+  word in `secondary`, the word alone in the terminal, since they mean something is held back. Allow is the normal level:
+  it is never written out, here, in the conversation's header or on a card. Where a level is chosen (rules, MCP access)
+  all of them stay.
 - **Opens** the conversation: the details panel on the desktop, a pushed page on the phones, ↵ or a click in the
   terminal. A settled one opens at its [card](#conclusion-cards), whole. Conversations stay out of the bot lists.
 - **With no conversation to open** (a report that came home alone, or a conversation deleted since), a settled capsule
   opens its card under itself, whole, and folds it again: `chevron.down`, `▾` in the terminal.
-- **In the conversation**: a larger capsule in the header (both sides' names, the level), and under the message box
+- **In the conversation**: a larger capsule in the header (both sides' names, the level it is held to), and under the message box
   "You type at Ask here too · Private chat ›" while it is held below Allow: the link leads to the private chat of the bot
   that is the side here (`p` in the terminal). A conversation opened from a thread's page has no link: Back leads there.
 
@@ -489,5 +492,6 @@ values of the limits that went (`botRounds`, `threadMessages`) are dropped by th
 ## Decided (2026-12-18)
 
 The [session rules](#who-talks-from-where), [permission rules](#permission-rules) and [conclusions](#conclusions)
-apply to every pair of participants. The [capsule](#capsule) shows all three access levels. The optional
+apply to every pair of participants. The [capsule](#capsule) showed all three access levels until 2026-12-22, and names
+only Auto and Ask since. The optional
 `conversationRounds` setting replaces the fixed cross-computer handoff limit.

@@ -1,9 +1,9 @@
 import CodyncKit
 import SwiftUI
 
-/// A conversation in a chat or a thread that is one of its sides: who it is with, the level held there and how it
-/// stands, then what it was about; never what was said. A tap opens it, at the card of what it settled on. One that
-/// settled with no conversation to open shows that card under it.
+/// A conversation in a chat or a thread that is one of its sides: who it is with, how it stands and what it is held to,
+/// then what it was about; never what was said. A tap opens it, at the card of what it settled on. One that settled with
+/// no conversation to open shows that card under it.
 struct ConversationCapsuleRow: View {
     let botId: String
     /// A run of notices that lead to one conversation, oldest first; never empty.
@@ -61,7 +61,7 @@ struct ConversationCapsuleRow: View {
                     Text(verbatim: "· \(L10n.tr(state))").foregroundStyle(capsule.attention ? Palette.attention : quiet)
                 }
                 if capsule.attention { ThinkingOrb(state: .listening, size: 14, color: Palette.warning).accessibilityHidden(true) }
-                if let level = capsule.level { ConversationLevelMark(level: level) }
+                if let level = capsule.level { HeldLevelMark(level: level) }
                 if conversation != nil {
                     chevron("chevron.right")
                 } else if capsule.conclusion != nil {
@@ -100,8 +100,8 @@ struct ConversationSide: View {
 }
 
 /// A level as a symbol and one word, in quiet ink.
-struct ConversationLevelMark: View {
-    let level: ConversationLevel
+struct HeldLevelMark: View {
+    let level: HeldLevel
 
     var body: some View {
         HStack(spacing: 3) {
@@ -119,9 +119,9 @@ struct ConversationHeldCaption: View {
     var home: (() -> Void)?
 
     var body: some View {
-        if let level = conversation?.conversation?.level.flatMap(ConversationLevel.init), level != .allow {
+        if let level = conversation?.conversation?.level.flatMap(HeldLevel.init) {
             HStack(spacing: 4) {
-                Text(L10n.fill(L10n.tr("You type at {level} here too"), ["level": L10n.tr(level.label)]))
+                Text(level.fill("You type at {level} here too"))
                     .foregroundStyle(Palette.tertiary)
                 if let home {
                     Button(action: home) { Text("· \(L10n.tr("Private chat")) ›").foregroundStyle(Palette.secondary).contentShape(.rect) }

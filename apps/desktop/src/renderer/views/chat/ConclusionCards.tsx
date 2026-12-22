@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
+import { heldLevel } from '@shared/agent-mode'
 import { fill } from '@shared/fill'
 import type { Entry } from '@shared/models'
 import { Icon } from '../../components/Icon'
@@ -6,7 +7,7 @@ import { HStack, VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
 import { useTr } from '../../lib/use-language'
 import { conclusionCards, type ConclusionCard } from './conversation-state'
-import { heldLevel, LevelMark } from './LevelMark'
+import { LevelMark } from './LevelMark'
 import { MarkdownText } from './Markdown'
 import { MessageFold } from './MessageFold'
 
@@ -21,8 +22,8 @@ export function RoundReports({ entry }: { entry: Entry }) {
     .map((card) => <Conclusion key={card.parts[0]!.report.through} card={card} unfolded={unfolded} />)
 }
 
-/** The card of one exchange: what it was about, whose conclusion it is and at what level, then its words. `unfolded`:
- * shown whole, however long. */
+/** The card of one exchange: what it was about, whose conclusion it is, held below Allow whose words they are too, then
+ * its words. `unfolded`: shown whole, however long. */
 export function Conclusion({ card, unfolded = null }: { card: ConclusionCard; unfolded?: object | null }) {
   const tr = useTr()
   return (
@@ -45,9 +46,9 @@ export function Conclusion({ card, unfolded = null }: { card: ConclusionCard; un
   )
 }
 
-/** Under the title: whose conclusion it is and at what level, below Allow whose words they are. `topped`: the title is
- * the topic, so this says that it is the conclusion. */
-function ConclusionLine({ part: { report: { delivery, to, from }, topic, level, same }, topped, failed }: { part: ConclusionCard['parts'][number]; topped: boolean; failed: boolean }) {
+/** Under the title: whose conclusion it is, and held below Allow whose words they are and at what level. `topped`: the
+ * title is the topic, so this says that it is the conclusion. */
+function ConclusionLine({ part: { report: { delivery, to, from, level }, topic, same }, topped, failed }: { part: ConclusionCard['parts'][number]; topped: boolean; failed: boolean }) {
   const tr = useTr()
   const held = from ? heldLevel(level) : null
   const whose = !to ? null : delivery === 'history' ? `${to} · ${tr('History only')}` : `${topped ? `${tr('Conclusion')} ` : ''}→ ${to}`

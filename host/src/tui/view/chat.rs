@@ -10,7 +10,7 @@ use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
-use super::conversation::level_word;
+use super::conversation::held_word;
 use super::queue::queue_band;
 use super::set_cursor;
 use super::style::{rgb, spin, theme};
@@ -47,9 +47,9 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let mut sx = rput(buf, r.right() - 1, r.y, &status, ss.add_modifier(Modifier::BOLD));
     sx = super::dev_servers::in_header(buf, r, sx, app, &b);
     let room = sx.saturating_sub(x + 2);
-    // A conversation is named by its two sides already: the level held there follows.
+    // A conversation is named by its two sides already: what it is held to follows.
     if b.conversation {
-        if let Some(level) = b.level.as_deref().and_then(level_word) {
+        if let Some(level) = b.level.as_deref().and_then(held_word) {
             put(buf, x, r.y, room, &format!(" {} ", tr(level)), t.chip());
         }
     } else if b.group {
@@ -111,7 +111,7 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let rule = if typing { t.text } else { t.line };
     hline(buf, r.x, box_top, r.width, rule);
     // Held below Allow, what the user types in a conversation is held too; the bot's own chat never is.
-    if let Some(level) = b.level.as_deref().and_then(level_word).filter(|level| b.conversation && *level != "Allow") {
+    if let Some(level) = b.level.as_deref().and_then(held_word).filter(|_| b.conversation) {
         let held = l10n::fill(&tr("You type at {level} here too"), &[("level", &tr(level))]);
         put(buf, r.x + 2, box_top, r.width.saturating_sub(4), &format!(" {held} · p {} ", tr("Private chat")), t.dim);
     }

@@ -20,7 +20,8 @@ struct RoundReports: View {
     }
 }
 
-/// The card of one exchange: what it was about, whose conclusion it is and at what level, then its words.
+/// The card of one exchange: what it was about, whose conclusion it is, held below Allow whose words they are too, then its
+/// words.
 struct ConclusionCardView: View {
     let card: ConclusionCard
     /// Shown whole, however long.
@@ -59,7 +60,7 @@ struct ConclusionCardView: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// Whose conclusion it is and at what level, below Allow whose words they are: one text, which wraps like one.
+    /// Whose conclusion it is, and held below Allow whose words they are and at what level: one text, which wraps like one.
     private func line(_ part: ConclusionCard.Part, failed: Bool) -> Text {
         let report = part.report
         var pieces: [Text] = []
@@ -70,9 +71,8 @@ struct ConclusionCardView: View {
             pieces.append(Text(verbatim: part.topic.map { "\(whose) · \($0)" } ?? whose))
         }
         if let level = part.level {
-            let label = L10n.tr(level.label)
-            let held = level == .allow ? nil : report.from.map { L10n.fill(L10n.tr("From {name}, at {level}"), ["name": $0, "level": label]) }
-            pieces.append(Text("\(Image(systemName: level.symbol)) \(Text(held ?? label).fontWeight(held == nil ? .medium : .regular))"))
+            let words = report.from.map { L10n.fill(L10n.tr("From {name}, at {level}"), ["name": $0, "level": L10n.tr(level.label)]) }
+            pieces.append(Text("\(Image(systemName: level.symbol)) \(words ?? L10n.tr(level.label))"))
         }
         if part.same { pieces.append(Text(verbatim: "↑ \(L10n.tr("Same as the message above"))")) }
         return pieces.dropFirst().reduce(pieces.first ?? Text(verbatim: "")) { Text("\($0)  \($1)") }

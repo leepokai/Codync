@@ -1,5 +1,6 @@
 import { Action } from '../../components/Primitives'
 import { useContext, useState, type ReactNode } from 'react'
+import { heldLevel } from '@shared/agent-mode'
 import { fill } from '@shared/fill'
 import type { Bot, Entry } from '@shared/models'
 import { BotAvatar } from '../../components/Avatar'
@@ -14,11 +15,11 @@ import { useStore } from '../../store/context'
 import { Conclusion } from './ConclusionCards'
 import { anchorOf, capsule, cardOf } from './conversation-state'
 import { OpenConversation } from './DetailsPanel'
-import { heldLevel, LevelMark } from './LevelMark'
+import { LevelMark } from './LevelMark'
 
 /** A conversation in a chat or a thread that is one of its sides (`botId`), from the run of its notices there: who it
- * is with, the level held there and how it stands, then what it was about; never what was said. Opens it, at the card
- * of what it settled on. One that settled with no conversation to open shows that card under it. */
+ * is with, how it stands and what it is held to, then what it was about; never what was said. Opens it, at the card of
+ * what it settled on. One that settled with no conversation to open shows that card under it. */
 export function ConversationCapsule({ botId, entries }: { botId: string; entries: Entry[] }) {
   const tr = useTr()
   const store = useStore()
@@ -65,15 +66,15 @@ export function ConversationCapsule({ botId, entries }: { botId: string; entries
   )
 }
 
-/** The same capsule, larger, at the top of the conversation itself: both sides and the level. What each exchange was
- * about is on its conclusion. */
+/** The same capsule, larger, at the top of the conversation itself: both sides and what it is held to. What each exchange
+ * was about is on its conclusion. */
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const { name, members, conversation: talk } = conversation
   return (
     <HStack as="span" gap={7} className="conversation-header">
       <HStack as="span" gap={0} className="conversation-pair">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
       <Text size="body" weight="medium" tone="text" truncate>{name}</Text>
-      <LevelMark level={talk?.level ?? null} />
+      <LevelMark level={talk?.level} />
     </HStack>
   )
 }

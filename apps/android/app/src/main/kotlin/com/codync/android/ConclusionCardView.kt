@@ -35,8 +35,8 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
     for (card in entry.conclusionCards) key(card.through) { ConclusionCardView(card, Modifier.padding(top = 6.dp, bottom = 14.dp), unfolded) }
 }
 
-/** The card of one exchange (iOS `ConclusionCardView`): what it was about, whose conclusion it is and at what level, then
- *  its words. [unfolded]: shown whole, however long. */
+/** The card of one exchange (iOS `ConclusionCardView`): what it was about, whose conclusion it is, held below Allow whose
+ *  words they are too, then its words. [unfolded]: shown whole, however long. */
 @Composable internal fun ConclusionCardView(card: ConclusionCard, modifier: Modifier = Modifier, unfolded: Boolean = false) {
     Column(modifier.fillMaxWidth().background(Palette.field, RoundedRectangle(18.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         card.parts.forEachIndexed { i, part ->
@@ -57,21 +57,23 @@ internal val LocalLedTo = compositionLocalOf<String?> { null }
     }
 }
 
-/** Under the title: whose conclusion it is and at what level, below Allow whose words they are. [topped]: the title is the
- *  topic, so this says that it is the conclusion. */
+/** Under the title: whose conclusion it is, and held below Allow whose words they are and at what level. [topped]: the
+ *  title is the topic, so this says that it is the conclusion. */
 @Composable private fun ConclusionLine(part: ConclusionCard.Part, topped: Boolean, failed: Boolean) {
     val report = part.report
-    val held = part.level?.takeIf { it != ConversationLevel.Allow && report.from != null }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(2.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         if (failed) Text(tr("Failed"), style = Type.footnote, color = Palette.danger)
         report.to?.let { to ->
             val whose = if (report.historyOnly) "$to · ${tr("History only")}" else if (topped) "${tr("Conclusion")} → $to" else "→ $to"
             Text(listOfNotNull(whose, part.topic).joinToString(" · "), style = Type.footnote, color = Palette.secondary)
         }
-        if (held != null) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Symbol(held.symbol, Modifier.padding(top = 3.5.dp), size = 11.dp, tint = Palette.secondary)
-            Text(fill(tr("From {name}, at {level}"), "name" to report.from.orEmpty(), "level" to tr(held.label)), style = Type.footnote, color = Palette.secondary)
-        } else part.level?.let { ConversationLevelMark(it) }
+        part.level?.let { held ->
+            val from = report.from
+            if (from == null) HeldLevelMark(held) else Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Symbol(held.symbol, Modifier.padding(top = 3.5.dp), size = 11.dp, tint = Palette.secondary)
+                Text(fill(tr("From {name}, at {level}"), "name" to from, "level" to tr(held.label)), style = Type.footnote, color = Palette.secondary)
+            }
+        }
         if (part.same) Text("↑ ${tr("Same as the message above")}", style = Type.footnote, color = Palette.secondary)
     }
 }

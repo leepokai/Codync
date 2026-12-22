@@ -10,7 +10,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 ## 2.65.0
 ### zh-Hant
 - 只收到符合通知等級的提醒，其他更新仍可在 App 內查看。
-- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱。結論卡以主題為標題，寫明交給誰和權限，太長會先收起來。
+- 對話依序顯示派工、補充和原始回報。入口標明對方的任務名稱。結論卡以主題為標題，寫明交給誰，太長會先收起來。
 - 在聊天頂端點「完整對話」就能查看工作步驟。長按訊息仍可複製或回覆。
 - 切換或備援到其他代理時，權限選單會顯示目前代理的模式。
 - 打開 Bot 之間的對話，就能依序查看雙方訊息、時間與來源，每輪結束時也能看到各自向誰回報了什麼。
@@ -31,7 +31,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - 網路較慢時，Bot 清單只要持續傳送就能讀完；更新後重新讀取清單也不再擋住新訊息。
 - 記憶不再誤擋提到密碼的一般句子；超過建議大小時照樣存下，只提醒整理。
 - agent 清單只列出有登入的 agent。
-- Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度和權限；談完後固定一行，寫出主題和結果，點了直接看到那次的結論。
+- Bot 和 thread 之間的往來統一成一顆膠囊，顯示進度，權限受限時也會標出；談完後固定一行，寫出主題和結果，點了直接看到那次的結論。
 - 「限制對話來回次數」取代 bot 來回與 thread 訊息兩個限制。
 - 管理電腦分開列出使用電腦和遠端螢幕，並寫明原因；GNOME、KDE 上關掉遠端螢幕不再讓 Bot 停下。
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
@@ -61,7 +61,7 @@ else a generic "Bug fixes and improvements" line. Delete old sections.
 - On slow connections the bot list finishes loading while data keeps arriving, and reloading it after an update no longer holds back new messages.
 - Memory saves sentences that mention passwords, and past its size it saves with a reminder.
 - Agent lists show only agents with a login.
-- Talk between bots and threads shows as one capsule with its level; once done, it says what it was about and opens at that conclusion.
+- Talk between bots and threads shows as one capsule, with the level when held to Auto or Ask; once done, it says what it was about and opens at that conclusion.
 - One conversation rounds limit replaces two.
 - Manage computers shows Computer use and Remote screen, and why one isn't ready.
 - Agents with several providers, such as OpenCode, list their models under each provider’s name, and searching for a provider finds its models.

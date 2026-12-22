@@ -82,12 +82,12 @@ test('both sides of one exchange share a card, which says again only what differ
   const report = (more: Partial<RoundReport>): RoundReport => ({ home: 'a', to: 'Ada', text: 'Fine.', level: 'allow', topic: 'Backups', through: 4, ...more })
   const [card, ...more] = conclusionCards([report({}), report({ home: 'b', to: 'Bo', delivery: 'history' }), report({ through: 9, topic: null })], ' Fine. ')
   assert.deepEqual([card!.topic, card!.failed, more.length], ['Backups', false, 1])
-  assert.deepEqual(card!.parts.map((p) => [p.report.to, p.level, p.topic, p.same]), [['Ada', 'allow', null, true], ['Bo', null, null, true]])
+  assert.deepEqual(card!.parts.map((p) => [p.report.to, p.topic, p.same]), [['Ada', null, true], ['Bo', null, true]])
   assert.equal(more[0]!.topic, null, 'called Conclusion')
-  const [apart] = conclusionCards([report({}), report({ home: 'b', level: 'ask', topic: 'Schedule', failed: true })], 'Else')
-  assert.deepEqual([apart!.parts[1]!.level, apart!.parts[1]!.topic, apart!.parts[1]!.same, apart!.failed], ['ask', 'Schedule', false, true])
+  const [apart] = conclusionCards([report({}), report({ home: 'b', topic: 'Schedule', failed: true })], 'Else')
+  assert.deepEqual([apart!.parts[1]!.topic, apart!.parts[1]!.same, apart!.failed], ['Schedule', false, true])
   const alone = cardOf(settled({ conversation: '', topic: 'Backups', to: 'Ada' }).data.conclusion!, true)
-  assert.deepEqual([alone.topic, alone.failed, alone.parts[0]!.report.to, alone.parts[0]!.report.text, alone.parts[0]!.level], ['Backups', true, 'Ada', 'Fine.', 'ask'])
+  assert.deepEqual([alone.topic, alone.failed, alone.parts[0]!.report.to, alone.parts[0]!.report.text, alone.parts[0]!.report.level], ['Backups', true, 'Ada', 'Fine.', 'ask'])
 })
 
 test('capsules use the other side of the actual lane, including two threads of one bot', () => {

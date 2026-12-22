@@ -14,10 +14,10 @@ use super::chat::with_bg;
 use super::style::theme;
 use super::transcript::{Built, fold_key, gap, name_style, start_of};
 
-/// A level as the apps name it; none for a word this app doesn't know.
-pub(super) fn level_word(level: &str) -> Option<&'static str> {
+/// What a conversation or a turn is held to, as the apps name it; none at Allow, the normal level, which is never
+/// written out, and for a word this app doesn't know.
+pub(super) fn held_word(level: &str) -> Option<&'static str> {
     match level {
-        "allow" => Some("Allow"),
         "auto" => Some("Auto"),
         "ask" => Some("Ask"),
         _ => None,
@@ -79,8 +79,8 @@ impl<'a> Standing<'a> {
 }
 
 /// A conversation's capsule: `run`, never empty, the rows in a row that lead to it ("· Messaged O Owen Ask ›",
-/// "· O Owen · Friday's release · Settled Ask ›"): who, the level they have there and how it stands, then what it was
-/// about, never what was said. A click or `↵` opens it, or with no conversation to open unfolds what it settled on.
+/// "· O Owen · Friday's release · Settled Ask ›"): who, how it stands and what it is held to, then what it was about,
+/// never what was said. A click or `↵` opens it, or with no conversation to open unfolds what it settled on.
 pub(super) fn capsule(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width: usize) {
     let (Some(first), Some(last)) = (run.first(), run.last()) else { return };
     let links: Vec<&Value> = run.iter().map(|e| &e.data["conversation"]).filter(|l| l.is_object()).collect();
@@ -104,7 +104,7 @@ pub(super) fn capsule(out: &mut Built, app: &App, b: &Bot, run: &[&Entry], width
     let name = talk.and_then(|c| c.counterparts.get(&b.id)).map_or(name, String::as_str);
     let application = links.last().and_then(|l| l["app"]["label"].as_str()).map(|app| format!(" · {app}"));
     let level = conclusion.and_then(|c| c["level"].as_str()).or_else(|| talk?.level.as_deref());
-    let level = level.and_then(level_word).map(|word| format!("  {}", tr(word)));
+    let level = level.and_then(held_word).map(|word| format!("  {}", tr(word)));
     let state = state.map(|word| format!(" · {}", tr(word)));
     let chevron = if in_place.is_some() { Some(if shown { " ▴" } else { " ▾" }) } else { id.map(|_| " ›") };
     let mut line = vec![];
@@ -180,8 +180,8 @@ impl<'a> Card<'a> {
         }
     }
 
-    /// What it was about, then for each side whose conclusion it is, its level and its words. `above`: the message it is
-    /// under; `open`: a long one shows whole; `key`: the line under a long one.
+    /// What it was about, then for each side whose conclusion it is, what that is held to and its words. `above`: the message
+    /// it is under; `open`: a long one shows whole; `key`: the line under a long one.
     fn lines(&self, above: &str, open: bool, key: Option<&str>, width: usize) -> Vec<Line<'static>> {
         let t = theme();
         let indent = [Span::raw("   ")];
@@ -214,8 +214,8 @@ impl<'a> Card<'a> {
         with_bg(lines, width, t.band)
     }
 
-    /// Whose conclusion part `i` is and at what level, below Allow whose words they are; what the card or its first
-    /// part said already isn't said again.
+    /// Whose conclusion part `i` is, and held below Allow whose words they are and at what level; a topic the title said
+    /// already isn't said again.
     fn whose(&self, i: usize, same: bool) -> Vec<Span<'static>> {
         let t = theme();
         let part = self.parts[i];
@@ -229,12 +229,9 @@ impl<'a> Card<'a> {
             }
         });
         let topic = part["topic"].as_str().filter(|topic| Some(*topic) != self.topic).map(str::to_owned);
-        let level = Some(&part["level"]).filter(|level| i == 0 || **level != self.parts[0]["level"]);
-        let level = level.and_then(|level| level_word(level.as_str()?)).map(|level| match part["from"].as_str() {
-            Some(from) if level != "Allow" => {
-                fill(&tr("From {name}, at {level}"), &[("name", from), ("level", &tr(level))])
-            }
-            _ => tr(level).into_owned(),
+        let level = part["level"].as_str().and_then(held_word).map(|level| match part["from"].as_str() {
+            Some(from) => fill(&tr("From {name}, at {level}"), &[("name", from), ("level", &tr(level))]),
+            None => tr(level).into_owned(),
         });
         let same = same.then(|| format!("↑ {}", tr("Same as the message above")));
         let failed = (self.failed && i == 0).then(|| Span::styled(tr("Failed"), t.red));
@@ -382,11 +379,10 @@ mod tests {
                 "text": "Out of disk.", "level": "allow", "failed": true}))
         };
         let (alone, gone) = (home(""), home("c"));
-        assert_eq!(drawn(&app, &[&alone], 80), [" × Export · Failed  Allow ▾"]);
-        assert_eq!(drawn(&app, &[&gone], 80), [" × Export · Failed  Allow ▾"], "a conversation deleted since");
+        assert_eq!(drawn(&app, &[&alone], 80), [" × Export · Failed ▾"], "Allow is never written out");
+        assert_eq!(drawn(&app, &[&gone], 80), [" × Export · Failed ▾"], "a conversation deleted since");
         app.open_cards.insert("n".into());
-        let shown =
-            [" × Export · Failed  Allow ▴", "", " × Conclusion", "   Failed · → Egan · Allow", "", "   Out of disk."];
+        let shown = [" × Export · Failed ▴", "", " × Conclusion", "   Failed · → Egan", "", "   Out of disk."];
         assert_eq!(drawn(&app, &[&alone], 80), shown);
         let mut out = Built::default();
         capsule(&mut out, &app, &app.bots["a"], &[&alone], 80);
@@ -410,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn a_card_says_what_it_was_about_whose_conclusion_it_is_and_at_what_level() {
+    fn a_card_says_what_it_was_about_whose_conclusion_it_is_and_what_it_was_held_to() {
         let part = |to: &str, from: &str, more: Value| {
             let mut part = json!({"home": to, "to": to, "from": from, "delivery": "home", "topic": "Backups",
                 "level": "allow", "text": "Keep **four** weeks.", "through": 3});
@@ -418,7 +414,7 @@ mod tests {
             part
         };
         let one = part("Egan", "Owen", json!({}));
-        let whole = [" ✓ Backups", "   Conclusion → Egan · Allow", "", "   Keep four weeks."];
+        let whole = [" ✓ Backups", "   Conclusion → Egan", "", "   Keep four weeks."];
         assert_eq!(under(&page("Fine.", false, &json!([one])), 3), whole);
 
         // Both sides on this computer: one card, each with a line of its own that says only what differs.
@@ -429,14 +425,20 @@ mod tests {
         let other = json!({"delivery": "history", "topic": "Disk space", "level": "ask", "text": "Buy a disk."});
         let differs = under(&page("Fine.", false, &json!([one, part("Owen", "Egan", other)])), 3);
         assert_eq!(differs[5], "   Owen · History only · Disk space · From Egan, at Ask");
+        // Held on both sides, each says so: a line that doesn't is at Allow.
+        let held =
+            ["Egan", "Owen"].map(|to| part(to, if to == "Egan" { "Owen" } else { "Egan" }, json!({"level": "ask"})));
+        let held = under(&page("Fine.", false, &json!(held)), 3);
+        assert_eq!(held[1], "   Conclusion → Egan · From Owen, at Ask");
+        assert_eq!(held[5], "   Conclusion → Owen · From Egan, at Ask");
         // Another exchange that ended on the same message has a card of its own.
         let later = part("Egan", "Owen", json!({"through": 9, "topic": null}));
         let two = under(&page("Fine.", false, &json!([one, later])), 3);
-        assert_eq!(two[4..], ["", " ✓ Conclusion", "   → Egan · Allow", "", "   Keep four weeks."]);
+        assert_eq!(two[4..], ["", " ✓ Conclusion", "   → Egan", "", "   Keep four weeks."]);
 
         let failed = part("Egan", "Export", json!({"failed": true, "text": "Fine."}));
         let app = page("Fine.", false, &json!([failed]));
-        let same = "   Failed · Conclusion → Egan · Allow · ↑ Same as the message above";
+        let same = "   Failed · Conclusion → Egan · ↑ Same as the message above";
         assert_eq!(under(&app, 3), [" × Backups", same]);
         let built = build_chat(&app, &app.bots["c"], 80);
         assert_eq!(built.lines[3].spans[0].style.fg, theme().red.fg);

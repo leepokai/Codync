@@ -34,8 +34,8 @@ import androidx.compose.ui.unit.dp
 import com.codync.android.core.*
 import com.codync.android.design.*
 
-/** A conversation in a chat or a thread that is one of its sides (iOS `ConversationCapsuleRow`): who it is with, the level
- *  held there and how it stands, then what it was about; never what was said. A tap opens it, at the card of what it
+/** A conversation in a chat or a thread that is one of its sides (iOS `ConversationCapsuleRow`): who it is with, how it
+ *  stands and what it is held to, then what it was about; never what was said. A tap opens it, at the card of what it
  *  settled on. One that settled with no conversation to open shows that card under it. [entries] is a run of notices that
  *  lead to one conversation, oldest first. */
 @Composable internal fun ConversationCapsuleRow(botId: String, entries: List<Entry>, state: AppState, store: AppStore) {
@@ -75,7 +75,7 @@ import com.codync.android.design.*
             if (capsule.working) ThinkingOrb(size = 13.dp, color = Palette.secondary)
             else capsule.state?.let { Text("· ${tr(it)}", style = Type.footnote, color = if (capsule.attention) Palette.attention else quiet, maxLines = 1) }
             if (capsule.attention) ThinkingOrb(ThinkingOrbState.Listening, 14.dp, Palette.warning)
-            capsule.level?.let { ConversationLevelMark(it) }
+            capsule.level?.let { HeldLevelMark(it) }
             if (conversation != null) Symbol("chevron.right", size = 10.dp, tint = Palette.tertiary)
             else if (inPlace != null) Symbol("chevron.down", Modifier.rotate(animateFloatAsState(if (shown) 180f else 0f, Motion.layout()).value), size = 10.dp, tint = Palette.tertiary)
         }
@@ -97,7 +97,7 @@ private const val GAP = "\u2002"
 }
 
 /** A level as a symbol and one word, in quiet ink. */
-@Composable internal fun ConversationLevelMark(level: ConversationLevel) {
+@Composable internal fun HeldLevelMark(level: HeldLevel) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         Symbol(level.symbol, size = 11.dp, tint = Palette.secondary)
         Text(tr(level.label), style = Type.footnote.medium, color = Palette.secondary, maxLines = 1)
@@ -107,7 +107,7 @@ private const val GAP = "\u2002"
 /** Under the box in a conversation held below Allow: what the user types there is held too. [home]: to the bot's own
  *  chat, which never is. */
 @Composable internal fun ConversationHeldCaption(conversation: Bot, home: (() -> Unit)?) {
-    val level = ConversationLevel.of(conversation.conversation?.level)?.takeIf { it != ConversationLevel.Allow } ?: return
+    val level = HeldLevel.of(conversation.conversation?.level) ?: return
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)) {
         Text(fill(tr("You type at {level} here too"), "level" to tr(level.label)), style = Type.caption, color = Palette.tertiary)
         if (home != null) Text("· ${tr("Private chat")} ›", Modifier.plainButton(action = home), style = Type.caption, color = Palette.secondary)

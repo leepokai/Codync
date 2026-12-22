@@ -74,13 +74,13 @@ private func talk(waiting: Int = 0) throws -> Bot {
         {"reports":[{"home":"a","to":"Ada","from":"Bo","topic":"Backups","level":"allow","text":" Fine. ","through":4,"foldable":false},
         {"home":"b","to":"Bo","delivery":"history","topic":"Backups","level":"allow","text":"Mine.","through":4},
         {"home":"a","to":"Ada","from":"Bo","topic":null,"level":"ask","text":"Later.","through":9,"failed":true},
-        {"home":"b","to":"Bo","topic":"Schedule","level":"allow","text":"Mine.","through":9}]}
+        {"home":"b","to":"Bo","topic":"Schedule","level":"ask","text":"Mine.","through":9}]}
         """#).data.reports ?? []
     let cards = ConclusionCard.cards(reports, above: "Fine.")
     #expect(cards.map(\.id) == [4, 9] && cards.map(\.topic) == ["Backups", "Schedule"] && cards.map(\.failed) == [false, true])
     #expect(cards[0].parts.map(\.same) == [true, false])
-    #expect(cards[0].parts.map(\.level) == [.allow, nil] && cards[0].parts.map(\.topic) == [nil, nil])
-    #expect(cards[1].parts.map(\.level) == [.ask, .allow])
+    #expect(cards[0].parts.map(\.level) == [nil, nil] && cards[0].parts.map(\.topic) == [nil, nil], "Allow is never written out")
+    #expect(cards[1].parts.map(\.level) == [.ask, .ask], "held on both sides, each says so")
     let alone = Conclusion(conversation: "", from: "Bo", to: "Ada", topic: "Schedule", text: "Fine.", level: "ask")
     let inPlace = ConclusionCard(alone, failed: true)
     #expect(inPlace.topic == "Schedule" && inPlace.failed && inPlace.parts.map(\.report.to) == ["Ada"] && inPlace.parts.map(\.level) == [.ask])

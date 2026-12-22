@@ -5,7 +5,6 @@
 use super::ask::{self, End};
 use super::turn;
 use super::{Pages, Why};
-use crate::LockExt;
 use crate::access::Level;
 use crate::agent::bot::Cmd;
 use crate::analytics::{self, Event};
@@ -190,7 +189,7 @@ pub fn stop(hub: &Hub, page: &str) {
         match &due.why {
             Why::Reports(tasks) => turn::reports_home(hub, page, &due.side, tasks),
             Why::FollowUp(id) => hub.routines.drop_group_follow_up(hub, id),
-            Why::User | Why::Question | Why::Answers => {}
+            Why::User | Why::Question | Why::Answers | Why::Background => {}
         }
     }
     if let Some(closed) = closed {

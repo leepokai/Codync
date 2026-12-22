@@ -1,0 +1,363 @@
+//! Rounds on pages of two sides (docs/features/conversations.md#rounds), on a real host with scripted agents: questions
+//! asked for one another, an answer that takes longer work, what a side leaves running in the background, the user's
+//! Stop, and a host that dies in the middle of any of it.
+
+use common::host::Host;
+use serde_json::{Value, json};
+use std::ffi::OsStr;
+use std::time::Duration;
+
+const FLOW: Duration = Duration::from_mins(1);
+
+/// A bot on the scripted agent (`tests/fixtures/team_agent.py` with `flags`), which does what `rules` say of its prompts.
+async fn bot(host: &Host, name: &str, flags: &str) -> String {
+    host.fixture_bot(name, "team_agent.py", flags).await
+}
+
+/// What `bot`'s agent does on the prompts that hold given words (`script.json`).
+fn script(host: &Host, bot: &str, rules: &Value) {
+    std::fs::write(host.workspace(bot).join("script.json"), rules.to_string()).expect("write the script");
+}
+
+/// Lets the turns of `bot`'s agent that hold go on.
+fn release(host: &Host, bot: &str) {
+    std::fs::write(host.workspace(bot).join("release"), "").expect("write the test file");
+}
+
+/// The call that asks `to` something.
+fn asks(to: &str, text: &str) -> Value {
+    json!(["chat", "send_message", {"to": format!("bot:{to}"), "text": text}])
+}
+
+async fn say(host: &Host, chat: &str, text: &str) {
+    host.call("send", json!({"botId": chat, "text": text})).await;
+}
+
+/// The final words said in `chat`, oldest first.
+async fn finals(host: &Host, chat: &str) -> Vec<String> {
+    let history = host.call("history", json!({"botId": chat})).await;
+    let entries = history["entries"].as_array().expect("entries is a list");
+    let said = entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["final"] == true);
+    said.map(|e| e["data"]["text"].as_str().expect("text is a string").to_owned()).collect()
+}
+
+/// Waits until `text` was said in `chat`.
+async fn hears(host: &Host, chat: &str, text: &str) {
+    let mut said = Vec::new();
+    let heard = tokio::time::timeout(FLOW, async {
+        while !said.iter().any(|s| s == text) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            said = finals(host, chat).await;
+        }
+    });
+    assert!(heard.await.is_ok(), "{text:?} was never said: {:?}", finals(host, chat).await);
+}
+
+/// The page of bots `a` and `b`, once it is there.
+async fn page(host: &Host, a: &str, b: &str) -> String {
+    let mut found = None;
+    common::eventually("the two have a page", FLOW, async || {
+        let bots = host.snapshot().await["bots"].as_array().cloned().unwrap_or_default();
+        let theirs = bots.iter().find(|row| {
+            let members = row["members"].as_array().cloned().unwrap_or_default();
+            row["conversation"].is_object() && members.len() == 2 && [a, b].iter().all(|m| members.contains(&json!(m)))
+        });
+        found = theirs.map(|row| row["id"].as_str().expect("id is a string").to_owned());
+        found.is_some()
+    })
+    .await;
+    found.expect("eventually returned only once it was found")
+}
+
+/// The prompts `bot`'s agent took, in its chat and every fork and thread of it.
+fn prompts(host: &Host, bot: &str) -> Vec<String> {
+    host.log(bot, "prompts.jsonl").iter().map(|p| p.as_str().expect("a prompt").to_owned()).collect()
+}
+
+/// The rows `sql` picks from the host's database, each one JSON column.
+fn rows(host: &Host, sql: &str) -> Vec<Value> {
+    let db = rusqlite::Connection::open(host.home.join("codync.db")).expect("open the test host's database");
+    let mut query = db.prepare(sql).expect("a query");
+    let texts = query.query_map([], |row| row.get::<_, String>(0)).expect("rows");
+    texts.map(|text| serde_json::from_str(&text.expect("text")).expect("a row is JSON")).collect()
+}
+
+/// The question that asks `text`.
+fn question(host: &Host, text: &str) -> Value {
+    let sql = "SELECT json_object('question', json(q.data), 'text', json_extract(e.data, '$.text'))
+                 FROM questions q JOIN entries e ON e.id = json_extract(q.data, '$.entry')";
+    let asked = rows(host, sql).into_iter().find(|row| row["text"] == text);
+    asked.unwrap_or_else(|| panic!("nobody asked {text:?}"))["question"].clone()
+}
+
+fn open_rounds(host: &Host) -> Vec<Value> {
+    rows(host, "SELECT data FROM rounds WHERE state = 'open'")
+}
+
+/// Every round is over and every question ended and heard.
+async fn all_settled(host: &Host) {
+    let left = || (open_rounds(host), rows(host, "SELECT data FROM questions WHERE open = 1"));
+    let settled = tokio::time::timeout(FLOW, async {
+        while left() != (vec![], vec![]) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    assert!(settled.await.is_ok(), "somebody still waits: {:#?}", left());
+}
+
+/// A asks B, who asks C for it, who asks A for that: each question waits for the next one's answer and no page waits on
+/// a turn, so all three are answered.
+#[tokio::test]
+async fn a_circle_of_three_questions_resolves() {
+    let host = Host::start().await;
+    let (a, b, c) = (bot(&host, "Ada", "").await, bot(&host, "Bo", "").await, bot(&host, "Cy", "").await);
+    script(&host, &b, &json!([{"when": "START", "calls": [asks(&c, "MIDDLE")], "say": "asked Cy"}]));
+    script(&host, &c, &json!([{"when": "MIDDLE", "calls": [asks(&a, "LAST")], "say": "asked Ada"}]));
+    say(&host, &a, &format!("DELEGATE {b} START")).await;
+    hears(&host, &a, "Relayed: Relayed: Relayed: reply: LAST").await;
+    all_settled(&host).await;
+    // Each page has its question, that its side asked on, and the answer once the next page's was back.
+    assert_eq!(finals(&host, &page(&host, &a, &b).await).await, ["START", "asked Cy", "Relayed: Relayed: reply: LAST"]);
+    assert_eq!(finals(&host, &page(&host, &b, &c).await).await, ["MIDDLE", "asked Ada", "Relayed: reply: LAST"]);
+    assert_eq!(finals(&host, &page(&host, &c, &a).await).await, ["LAST", "reply: LAST"]);
+    assert_eq!(finals(&host, &a).await, ["Message queued", "Relayed: Relayed: Relayed: reply: LAST"], "told once");
+}
+
+/// An answer that takes longer work comes once, when the work is done: meanwhile whoever asked from a page hears once
+/// that it is under way, a chat hears nothing, and no round waits for it.
+#[tokio::test]
+async fn an_answer_that_takes_longer_work_comes_once_it_is_done() {
+    let host = Host::start().await;
+    let (lead, a) = (bot(&host, "Lead", "").await, bot(&host, "Ada", "").await);
+    let b = bot(&host, "Bo", "").await;
+    script(
+        &host,
+        &a,
+        &json!([
+            {"when": "BIG question", "calls": [asks(&b, "DIG for gold")], "say": "asked Bo"},
+            {"when": "Bo is still at work on", "say": "Bo is on it"},
+            {"when": "Dug three nuggets", "say": "Gold: three nuggets"},
+        ]),
+    );
+    script(
+        &host,
+        &b,
+        &json!([
+            {"when": "DIG for gold", "calls": [["chat", "add_task", {"title": "Dig", "brief": "with a spade"}]],
+             "say": "On it"},
+            {"when": "<task_brief", "hold": true, "say": "three nuggets"},
+            {"when": ["three nuggets", "<group_chat"], "say": "Dug three nuggets"},
+        ]),
+    );
+    say(&host, &lead, &format!("DELEGATE {a} BIG question")).await;
+    let (leads, digs) = (page(&host, &lead, &a).await, page(&host, &a, &b).await);
+    hears(&host, &leads, "Bo is on it").await;
+    common::eventually("no round waits for work", FLOW, async || open_rounds(&host).is_empty()).await;
+    for asked in ["BIG question", "DIG for gold"] {
+        let question = question(&host, asked);
+        assert_eq!(question["state"], "waiting", "{question}");
+        assert!(question["underWay"].is_object(), "{question}");
+    }
+    assert_eq!(finals(&host, &lead).await, ["Message queued"], "the user's chat hears the answer alone");
+
+    release(&host, &b);
+    hears(&host, &lead, "Relayed: Gold: three nuggets").await;
+    all_settled(&host).await;
+    assert_eq!(finals(&host, &digs).await, ["DIG for gold", "On it", "Dug three nuggets"]);
+    assert_eq!(finals(&host, &leads).await, ["BIG question", "asked Bo", "Bo is on it", "Gold: three nuggets"]);
+    let told = prompts(&host, &a).iter().filter(|p| p.contains("Bo is still at work on")).count();
+    assert_eq!(told, 1, "said once");
+}
+
+/// What a side's agent leaves running in the background is part of its answer: its question waits while that runs, and
+/// what the agent says as it ends, by itself or asked, is the answer.
+#[tokio::test]
+async fn what_a_side_runs_in_the_background_is_part_of_its_answer() {
+    let host = Host::start().await;
+    let ada = host.fixture_bot("Ada", "work_agent.py", "").await;
+    let mika = host.fixture_bot("Mika", "work_agent.py", "tasks").await;
+    // `STOP`: the command is stopped, and the agent begins no turn about it by itself.
+    let asked = [("SHELL:tests", "Report Request: the tests passed"), ("SHELL:lint STOP", "Asked: it was stopped")];
+    for (nth, (request, answer)) in asked.into_iter().enumerate() {
+        host.reply(&ada, &format!("MESSAGE {mika}|{request}")).await;
+        let talk = page(&host, &ada, &mika).await;
+        hears(&host, &talk, "Request done: the tests run").await;
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(question(&host, request)["state"], "waiting", "it isn't answered while that runs");
+        assert_eq!(open_rounds(&host).len(), 1, "and the talk isn't over");
+        let name = request.split([':', ' ']).nth(1).expect("the command's name");
+        std::fs::write(host.workspace(&mika).join(format!("release-{name}")), "").expect("write the test file");
+        hears(&host, &talk, answer).await;
+        all_settled(&host).await;
+        let replies = host.log(&ada, "prompts.jsonl");
+        let replies = replies.iter().filter_map(|p| p["text"].as_str()).filter(|t| t.contains("<bot_reply"));
+        let replies: Vec<&str> = replies.collect();
+        assert_eq!(replies.len(), nth + 1, "one answer each");
+        assert!(replies[nth].contains(answer), "{}", replies[nth]);
+        // The next round's fork says it again.
+        std::fs::remove_file(host.workspace(&mika).join(format!("release-{name}"))).expect("remove the test file");
+    }
+}
+
+/// What is asked while a round is open joins it, in the same forks; the next round starts from new ones, which read what
+/// the last came to.
+#[tokio::test]
+async fn questions_join_the_open_round_and_the_next_one_starts_from_new_forks() {
+    let host = Host::start().await;
+    let (lead, b) = (bot(&host, "Lead", "").await, bot(&host, "Bo", "--fork").await);
+    host.reply(&b, "what we talked about").await;
+    let forks = || host.log(&b, "sessions.jsonl").iter().filter(|r| r["method"] == "session/fork").count();
+    say(&host, &lead, &format!("DELEGATE {b} BLOCK first")).await;
+    common::eventually("Bo is at it", FLOW, async || prompts(&host, &b).iter().any(|p| p.contains("BLOCK first")))
+        .await;
+    say(&host, &lead, &format!("DELEGATE {b} second")).await;
+    let talk = page(&host, &lead, &b).await;
+    hears(&host, &talk, "second").await;
+    release(&host, &b);
+    hears(&host, &talk, "reply: second").await;
+    all_settled(&host).await;
+    assert_eq!(forks(), 1, "one round, one fork");
+    let joined = prompts(&host, &b).into_iter().find(|p| p.contains("second")).expect("the second question's turn");
+    assert!(!joined.contains("Taking part:"), "its fork knows where it is: {joined}");
+
+    say(&host, &lead, &format!("DELEGATE {b} third")).await;
+    hears(&host, &talk, "reply: third").await;
+    all_settled(&host).await;
+    assert_eq!(forks(), 2, "the next round starts from a new fork");
+    let opening = prompts(&host, &b).into_iter().find(|p| p.contains("third")).expect("the third question's turn");
+    for words in ["Taking part:", "<record round=\"1\"", "Lead asked Bo: \"BLOCK first\" (answered)", "reply: second"] {
+        assert!(opening.contains(words), "{words}: {opening}");
+    }
+    let rounds = rows(&host, "SELECT data FROM rounds ORDER BY n");
+    assert_eq!(rounds.iter().map(|r| r["state"].clone()).collect::<Vec<_>>(), ["settled", "settled"]);
+}
+
+/// Stop on a page ends what waits there, and whoever asked hears so. The work it handed out goes on: its report opens a
+/// round, and reaches the bot whose work it is.
+#[tokio::test]
+async fn stop_ends_a_round_and_the_work_it_handed_out_goes_on() {
+    let host = Host::start().await;
+    let (lead, b) = (bot(&host, "Lead", "").await, bot(&host, "Bo", "").await);
+    script(
+        &host,
+        &b,
+        &json!([
+            {"when": "DIG for gold", "calls": [["chat", "add_task", {"title": "Dig", "brief": "with a spade"}]],
+             "say": "On it"},
+            {"when": "<task_brief", "hold": true, "say": "three nuggets"},
+        ]),
+    );
+    say(&host, &lead, &format!("DELEGATE {b} DIG for gold")).await;
+    let talk = page(&host, &lead, &b).await;
+    hears(&host, &talk, "On it").await;
+    common::eventually("the work is under way", FLOW, async || prompts(&host, &b).len() == 2).await;
+    host.call("stop", json!({"botId": talk})).await;
+    hears(&host, &lead, "Relayed: failed").await;
+    let stopped = question(&host, "DIG for gold");
+    assert_eq!((&stopped["state"], &stopped["reason"]), (&json!("failed"), &json!("stopped")), "{stopped}");
+
+    release(&host, &b);
+    hears(&host, &b, "Noted").await;
+    let concluded =
+        prompts(&host, &b).into_iter().find(|p| p.starts_with("<conclusion")).expect("its report came home");
+    assert!(concluded.contains("three nuggets"), "{concluded}");
+    all_settled(&host).await;
+    assert_eq!(finals(&host, &lead).await, ["Message queued", "Relayed: failed"], "nobody asks for it any more");
+}
+
+/// What [`a_host_that_dies_at_any_step_leaves_every_question_answered`] waits for: `chat` says `answer`.
+struct Awaits {
+    chat: String,
+    answer: &'static str,
+    /// The bots whose turns hold until released.
+    holding: Vec<String>,
+}
+
+/// Brings five talks on `host` to a step each a host can die in: one side mid-turn with a question behind it, an answer
+/// its asker is too busy to read, an answer being read, work under way, and a conclusion its home is too busy to read.
+async fn at_every_step(host: &Host) -> Vec<Awaits> {
+    let resumed = |say: &str| json!({"when": "Codync restarted", "say": say});
+    let mut awaits = Vec::new();
+
+    let (lead, b) = (bot(host, "Lead 1", "").await, bot(host, "Bo 1", "").await);
+    script(host, &b, &json!([{"when": "first", "hold": true, "say": "one"}, resumed("one")]));
+    for text in ["first", "then this"] {
+        say(host, &lead, &format!("DELEGATE {b} {text}")).await;
+    }
+    hears(host, &page(host, &lead, &b).await, "then this").await;
+    common::eventually("Bo 1 is at it", FLOW, async || prompts(host, &b).len() == 1).await;
+    awaits.push(Awaits { chat: lead.clone(), answer: "Relayed: one", holding: vec![b] });
+    awaits.push(Awaits { chat: lead, answer: "Relayed: reply: then this", holding: vec![] });
+
+    let (lead, b) = (bot(host, "Lead 2", "").await, bot(host, "Bo 2", "").await);
+    let asking = json!({"when": "ask and go on", "calls": [asks(&b, "quick one")], "hold": true, "say": "went on"});
+    script(host, &lead, &json!([asking, resumed("went on")]));
+    say(host, &lead, "ask and go on").await;
+    hears(host, &page(host, &lead, &b).await, "reply: quick one").await;
+    common::eventually("it waits", FLOW, async || question(host, "quick one")["state"] == "answered").await;
+    awaits.push(Awaits { chat: lead.clone(), answer: "Relayed: reply: quick one", holding: vec![lead] });
+
+    let (lead, a) = (bot(host, "Lead 3", "").await, bot(host, "Ada 3", "").await);
+    let c = bot(host, "Cy 3", "").await;
+    let asking = json!({"when": "ask Cy", "calls": [asks(&c, "is it so?")], "say": "asked Cy"});
+    let reading = json!({"when": "Cy 3 replied to your", "hold": true, "say": "Cy says so"});
+    script(host, &a, &json!([asking, reading, resumed("Cy says so")]));
+    say(host, &lead, &format!("DELEGATE {a} ask Cy")).await;
+    common::eventually("Ada 3 reads it", FLOW, async || prompts(host, &a).len() == 2).await;
+    awaits.push(Awaits { chat: lead, answer: "Relayed: Cy says so", holding: vec![a] });
+
+    let (lead, b) = (bot(host, "Lead 4", "").await, bot(host, "Bo 4", "").await);
+    let adding = json!(["chat", "add_task", {"title": "Dig", "brief": "with a spade"}]);
+    script(
+        host,
+        &b,
+        &json!([
+            {"when": "DIG for gold", "calls": [adding], "say": "On it"},
+            {"when": "<task_brief", "hold": true, "say": "three nuggets"},
+            resumed("three nuggets"),
+            {"when": ["three nuggets", "<group_chat"], "say": "Dug three nuggets"},
+        ]),
+    );
+    say(host, &lead, &format!("DELEGATE {b} DIG for gold")).await;
+    common::eventually("Bo 4's thread digs", FLOW, async || prompts(host, &b).len() == 2).await;
+    awaits.push(Awaits { chat: lead, answer: "Relayed: Dug three nuggets", holding: vec![b] });
+
+    let (lead, b) = (bot(host, "Lead 5", "").await, bot(host, "Bo 5", "--report").await);
+    script(host, &b, &json!([{"when": "busy here", "hold": true, "say": "was busy"}, resumed("was busy")]));
+    say(host, &b, "busy here").await;
+    common::eventually("Bo 5 is busy", FLOW, async || prompts(host, &b).len() == 1).await;
+    say(host, &lead, &format!("DELEGATE {b} REPORT")).await;
+    hears(host, &lead, "Relayed: Answer for the requesting bot").await;
+    let waits = "SELECT v FROM kv WHERE k LIKE 'conversation.conclusion.%'";
+    common::eventually("its conclusion waits", FLOW, async || rows(host, waits).len() == 1).await;
+    awaits.push(Awaits { chat: b.clone(), answer: "Noted", holding: vec![b] });
+    awaits
+}
+
+/// The host stops or crashes with talks in every step: a turn goes on (taken over with its agent, or resumed once), what
+/// hadn't begun is asked again, an answer or conclusion nobody read is brought again, and each is heard once.
+#[tokio::test]
+async fn a_host_that_dies_at_any_step_leaves_every_question_answered() {
+    // Windows has no shim (docs/architecture/agent-shim.md): its agent always ends with the host.
+    let cases: &[(&str, bool)] =
+        if cfg!(windows) { &[("off", false)] } else { &[("off", false), ("on", false), ("on", true)] };
+    for &(shims, crash) in cases {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+        let awaits = at_every_step(&host).await;
+        if crash {
+            host.crash();
+        }
+        host.restart(|_| {}).await;
+        for bot in awaits.iter().flat_map(|a| &a.holding) {
+            release(&host, bot);
+        }
+        for Awaits { chat, answer, .. } in &awaits {
+            hears(&host, chat, answer).await;
+        }
+        all_settled(&host).await;
+        for Awaits { chat, answer, .. } in &awaits {
+            let said = finals(&host, chat).await;
+            assert_eq!(said.iter().filter(|s| s == answer).count(), 1, "shims {shims}, crash {crash}: {said:?}");
+        }
+    }
+}

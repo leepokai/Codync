@@ -65,7 +65,7 @@ pub(super) async fn take(hub: Arc<Hub>, page: String, token: u64, mut due: Due) 
         Ok(ends) => ends.await.map(drop).map_err(|_| anyhow!("it was stopped before it began")),
         Err(error) => {
             crate::analytics::errors::host_error!(
-                hub,
+                &hub,
                 "couldn't ready a side of a conversation",
                 error: &error,
                 page,

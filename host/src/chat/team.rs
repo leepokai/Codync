@@ -132,6 +132,7 @@ pub struct BotReply {
 }
 
 /// How a question came back.
+#[cfg_attr(test, derive(Debug, PartialEq))]
 enum Came {
     Answered(String),
     /// Its recipient had nothing to add.

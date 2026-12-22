@@ -620,10 +620,10 @@ fn member_prompt(
     out.join("\n")
 }
 
-/// What a turn reads of a room message held further than it: that it is there, never its words, which wait for a turn
-/// held as strictly.
+/// What a turn reads of a message held further than it: that it is there, never its words, which are for a turn held as
+/// strictly.
 pub(super) const WITHHELD: &str =
-    "(A message held to a lower level by the user's access rules: it gets a turn of its own.)";
+    "(A message held to a lower level by the user's access rules: this turn can't read it.)";
 
 /// `count` messages were only said to be there ([`WITHHELD`]).
 pub(super) fn count_withheld(hub: &Hub, count: usize) {

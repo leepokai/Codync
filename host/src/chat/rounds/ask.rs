@@ -452,7 +452,7 @@ pub fn heard(hub: &Hub, questions: &[String], put: &[Put]) {
         c.keep(&[], &[], put)
     });
     if let Err(error) = saved {
-        crate::analytics::errors::host_error!(hub, "couldn't note an answer was heard", error: &error,);
+        crate::analytics::errors::host_error!(hub, "couldn't note an answer was heard", error: &error);
     }
 }
 

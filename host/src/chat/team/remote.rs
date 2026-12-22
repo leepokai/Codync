@@ -8,7 +8,7 @@
 //! went is looked at now and then ([`look`]), and the next host sends it again ([`left`]).
 
 use super::conversation;
-use super::{MAX_MESSAGE_BYTES, RequestStatus, STOPPED, Side, visible_bot};
+use super::{MAX_MESSAGE_BYTES, RequestStatus, Side, visible_bot};
 use crate::LockExt;
 use crate::analytics::{NetworkStage, SessionAction};
 use crate::chat::group::held_at;

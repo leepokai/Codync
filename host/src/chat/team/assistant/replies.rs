@@ -138,7 +138,7 @@ impl Replies {
     }
 
     /// The bot took the request, unless its outcome already came (a quick one can beat this).
-    pub(in crate::chat::team) fn started(&self, request: &str) {
+    pub(in crate::chat) fn started(&self, request: &str) {
         if let Some(r) = self.0.locked().iter_mut().find(|r| r.request == request && r.status == RequestStatus::Queued)
         {
             r.status = RequestStatus::Sent;

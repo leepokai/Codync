@@ -200,7 +200,11 @@ pub fn told(hub: &Hub, bot: &str, task: &str, question: &Question) {
     let mut newest = false;
     let close = || {
         newest = rounds::wait_over(&hub, &question.id)?;
-        if newest || answer.is_some() { Ok(()) } else { Err(Refused::error(REPLACED, "it waits for another".into())) }
+        if newest || answer.is_some() {
+            Ok(())
+        } else {
+            Err(Refused::error(REPLACED, "it waits for another".to_owned()))
+        }
     };
     if let Err(error) = tell::tell_closing(&hub, bot, task, &words, close) {
         if analytics::category(&error) != REPLACED {

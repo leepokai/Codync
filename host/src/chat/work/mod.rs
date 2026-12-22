@@ -6,10 +6,11 @@
 //! process, session and transcript, because everything a running turn touches is keyed by bot id. Its memory is its
 //! bot's (`BotConfig::as_owner`). It starts in a new session of its own with its task's message, never told the chat;
 //! its instructions depend on where the task came from (`chat::context::render`). [`dispatch`] gives waiting tasks to
-//! threads, up to the bot's `maxThreads`; a thread's last message of a turn is its task's result and goes back to the bot's
-//! side of their conversation, whose conclusion reaches the chat (`team::conclusion`). A routine run and another bot's request are tasks too ([`sources`]): their
-//! result goes to the chat as the routine's message, or to the asking bot as its reply. No client lists a thread bot:
-//! they see `work` on the bot and fetch a thread's transcript by id.
+//! threads, up to the bot's `maxThreads`; a thread's last message of a turn is its task's result and goes back to the
+//! bot's side of the conversation it was handed out in, or of the one with that thread (`chat::rounds`), whose
+//! conclusion reaches the chat (`team::conclusion`). A routine run is a task too ([`sources`]): its result goes to the
+//! chat as the routine's message. No client lists a thread bot: they see `work` on the bot and fetch a thread's
+//! transcript by id.
 //!
 //! Here: a thread's life from its turn's end to its report. [`steer`] has what the user and the bot do to a task,
 //! [`tools`] the bot's tools ([`tell`] the one that passes words on to a thread, [`recall`] the one that looks back,
@@ -88,7 +89,7 @@ use crate::analytics::errors::host_error;
 use crate::analytics::{self, Event};
 use crate::chat::group::{self, chats};
 use crate::chat::rounds::{self, End};
-use crate::chat::team::conversation;
+use crate::chat::team::{conclusion, conversation};
 use crate::hub::Hub;
 use crate::store::rounds::Reason;
 use crate::store::{BotConfig, Entry, Store, now_ms};
@@ -240,12 +241,8 @@ pub struct Work {
     overlap_busy: AtomicBool,
     /// (task, stage) whose failure to look for a conflict was reported (`overlap`).
     overlap_failures: Mutex<HashSet<(String, overlap::Stage)>>,
-    /// Thread → its newest question to its bot that waits for the answer (`ask_chat`).
-    questions: Mutex<HashMap<String, ask_chat::Question>>,
     /// Threads whose turn the host stops because it hung instead of reporting (`watch`), until it ended.
     hung: Mutex<HashSet<String>>,
-    /// Thread → its `send_message` requests that wait for their answer (`thread_reply`).
-    bot_asks: Mutex<HashMap<String, HashSet<String>>>,
     /// Thread → its pull request's last look (`pull`).
     pulls: pull::Looks,
     /// Bot → the header rings its `work` last carried (`plan_ring`).
@@ -299,16 +296,21 @@ enum Brake {
     Rounds(String),
 }
 
-/// Whether a task `bot` added from group `group` hasn't ended.
-pub fn unfinished_from(store: &Store, bot: &str, group: &str) -> bool {
-    tasks::load(store, bot).iter().any(|t| {
-        !t.status.ended() && t.reply_to == tasks::ReplyTo::Source && t.chat.group().is_some_and(|g| g.id == group)
-    })
+/// The report of `bot`'s task `id` that hasn't reached it yet, with where the work is, as its worktree stands now.
+pub fn report_of(store: &Store, bot: &str, id: &str) -> Option<Report> {
+    tasks::load(store, bot).iter().find(|task| task.id == id).and_then(report)
 }
 
-/// Whether a task `bot` added from group `group` ended and its report hasn't reached the room yet.
-pub fn reporting_to(store: &Store, bot: &str, group: &str) -> bool {
-    tasks::load(store, bot).iter().any(|t| t.report.is_some() && t.chat.group().is_some_and(|g| g.id == group))
+fn report(task: &Task) -> Option<Report> {
+    task.report.clone().map(|report| Report { worktree: task.worktree.clone(), ..report })
+}
+
+/// Whether work `bot` handed out for `question` still owes a report: one a thread is at work on, or one on its way.
+/// Once the user took a thread over, what it does for them owes none.
+pub fn works_for(store: &Store, bot: &str, question: &str) -> bool {
+    let owes = |task: &Task| !task.status.ended() && task.reply_to == tasks::ReplyTo::Source;
+    let of = |task: &&Task| task.question.as_deref() == Some(question);
+    tasks::load(store, bot).iter().filter(of).any(|task| task.report.is_some() || owes(task))
 }
 
 /// `bot`'s thread bots, without its group chats (`chat::group::chats`), which aren't the box's.
@@ -499,7 +501,7 @@ pub fn card_actor(card: &Entry) -> String {
         return thread.to_owned();
     }
     match card.data["author"].as_str() {
-        Some(member) if member != card.bot_id => crate::chat::group::chats::id(&card.bot_id, member),
+        Some(member) if member != card.bot_id => chats::id(&card.bot_id, member),
         _ => card.bot_id.clone(),
     }
 }
@@ -537,13 +539,6 @@ pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     } else {
         cfg.name.clone()
     }
-}
-
-/// A report already in flight belongs to an earlier delegation if the user has reopened the
-/// thread. Waiting for the direct reply would strand that report: no new report will follow.
-pub fn holds_conclusion(store: &Store, cfg: &BotConfig, running: bool, report: bool) -> bool {
-    let Some(task) = task_of(store, cfg) else { return running };
-    (running || !task.status.ended()) && !(report && task.reply_to == tasks::ReplyTo::Thread)
 }
 
 /// The task of thread `cfg` when it works in a folder on another computer: its id, its title and that folder.
@@ -1187,7 +1182,7 @@ fn sides_until(hub: &Hub, thread: &str, until: i64, followed: bool) -> Vec<Strin
     sides
         // A finished-work query is independent of the lifetime of a later task.
         .filter(|id| !conversation::get(&hub.store, id).is_some_and(|talk| conversation::own_work(hub, &talk)))
-        .map(|talk| group::chats::id(&talk, thread))
+        .map(|talk| chats::id(&talk, thread))
         .filter(|side| hub.has_actor(side))
         .filter(|side| hub.runtime(side).started_at.map_or(!followed, |at| at <= until))
         .collect()

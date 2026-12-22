@@ -161,9 +161,10 @@ and states.
   the sign-in again.
 - A conversation (two bots, a bot and its thread, two threads, an outside party) is one centered capsule in each chat
   and thread that is a side of it, never a bubble: the other side's mark, a lead word, its name, how it stands, the held
-  level and a chevron, with what it settled on under it. Rows in a row of one conversation are one capsule. It says who,
-  never what, and opens the conversation, an ordinary group chat with a larger capsule in its header. Contents, words
-  and order: [the capsule](../features/conversations.md#capsule).
+  level and a chevron. Once it settled, what it was about takes the lead word's place, after the name. Rows in a row of
+  one conversation are one capsule. It says who and what about, never what was said, and opens the conversation, an
+  ordinary group chat with a larger capsule in its header, at the [card](../features/conversations.md#conclusion-cards) of
+  what it settled on. Contents, words and order: [the capsule](../features/conversations.md#capsule).
 - TUI bot settings include **Use computer** and **Manage team**, matching the iPhone and desktop apps. The
   remote-screen viewer and voice-call UI are not in the TUI.
 - A bot's pages in the TUI match the inspector's tabs: `B` (or `R`) opens Details (Threads, Event box, Later, Routines and Recent, as in the

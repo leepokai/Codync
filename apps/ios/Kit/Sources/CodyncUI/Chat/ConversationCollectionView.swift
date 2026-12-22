@@ -43,11 +43,17 @@ class ConversationCollectionView: UICollectionView {
         max(contentSize.height + adjustedContentInset.bottom - bounds.height, -adjustedContentInset.top)
     }
 
-    /// Where the list rests with a row at `frame` in the middle, as far as its ends allow.
-    func centeredOffset(of frame: CGRect) -> CGFloat {
+    /// Where a row at `frame` is brought to: the middle, or its start when it is taller than the view.
+    func revealPosition(of frame: CGRect) -> UICollectionView.ScrollPosition {
+        frame.height > bounds.height - adjustedContentInset.top - adjustedContentInset.bottom ? .top : .centeredVertically
+    }
+
+    /// Where the list rests with a row at `frame` there, as far as its ends allow.
+    func revealOffset(of frame: CGRect) -> CGFloat {
         let insets = adjustedContentInset
-        let centered = frame.midY - insets.top - (bounds.height - insets.top - insets.bottom) / 2
-        return min(max(centered, -insets.top), endOffset)
+        let room = bounds.height - insets.top - insets.bottom
+        let offset = (revealPosition(of: frame) == .top ? frame.minY : frame.midY - room / 2) - insets.top
+        return min(max(offset, -insets.top), endOffset)
     }
 
     /// Keyboard/composer layout is one change: intermediate offsets aren't reader scrolling.

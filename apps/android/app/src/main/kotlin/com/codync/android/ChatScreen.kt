@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -117,13 +118,15 @@ import kotlinx.coroutines.delay
     var find by remember(bot.id) { mutableStateOf<ConversationFind?>(null) }
     var findStep by remember(bot.id) { mutableIntStateOf(0) }
     val reveal = { id: String -> findStep++; revealed = id to findStep }
+    // The message the capsule that opened this conversation led to.
+    var ledTo by remember(bot.id) { mutableStateOf<String?>(null) }
     // A needs-you row (the details', or the view of all bots' work) asked for its card: brought into view once this chat
     // holds it, paged back for while the rows loaded don't (iOS `card(for:in:)`), again once a page the chat asked for
     // itself lands.
     val asked = state.cardRequest?.takeIf { it.first == bot.id }?.second
     val jump = state.conversationJump?.takeIf { it.first == bot.id }
     LaunchedEffect(jump, historyKey(bot.id) in state.busy) {
-        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { reveal(it) }
+        if (jump != null && historyKey(bot.id) !in state.busy) store.pageToExchange(bot.id, jump.second) { ledTo = it; reveal(it) }
     }
     val askedCard = asked?.let { task -> pendingCard(state.entries.filter { it.botId == bot.id }, task) }
     LaunchedEffect(askedCard?.id) { if (askedCard != null && store.takeCardRequest(bot.id, found = true)) { details = null; reveal(askedCard.id) } }
@@ -191,12 +194,14 @@ import kotlinx.coroutines.delay
             }
         }
     }) {
-        Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
-            bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
-            rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
-            openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
-            found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
-            openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
+        CompositionLocalProvider(LocalLedTo provides ledTo) {
+            Transcript(bot, chatState, store, connect, PaddingValues(start = 16.dp, end = 16.dp, top = top + 60.dp,
+                bottom = with(density) { composerHeight.toDp() } + 8.dp), indicatorTop = top + 50.dp, openRoutine = openRoutine, reply = { reply(it, null) }, selectText = { selecting = it },
+                rewind = rewind, openSettings = { details = DetailsRequest.settings(it.id) }, openArtifact = { viewing = it }, openCall = { callLine = it },
+                openThread = { id, opened -> store.openThread(bot, id) { opened?.let(Analytics::capture); details = DetailsRequest(thread = id) } },
+                found = shown?.id, revealed = revealed?.first, findStep = findStep, openQuote = { reveal(it) },
+                openMemberThread = { member, task -> details = DetailsRequest(botId = member, thread = task) })
+        }
     }
     NoticeDialog("Microphone access is off", micDenied, { micDenied = false },
         message = "Allow the microphone in Android settings to talk to your bot.") {
@@ -235,12 +240,10 @@ import kotlinx.coroutines.delay
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     BotAvatar(bot, state.bots, 22.dp)
-                    Text(bot.conversation?.topic ?: bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(bot.name, Modifier.weight(1f, fill = false), style = Type.system(13f).semibold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     ConversationLevel.of(bot.conversation?.level)?.let { ConversationLevelMark(it) }
                 }
-                if (bot.conversation?.topic?.let { it != bot.name } == true) {
-                    Text(bot.name, style = Type.footnote, color = Palette.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                } else ConnectionSubtitle(state, devServerSummary(bot.devServers))
+                ConnectionSubtitle(state, devServerSummary(bot.devServers))
             }
         }
         HeaderButton("list.bullet", "Full conversation") { store.showTrace(true) }

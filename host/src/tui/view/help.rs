@@ -13,7 +13,7 @@ use super::style::theme;
 /// The key of the page of every bot's work: listed only while some bot has a live or waiting task or an open plan.
 const WORK_KEY: &str = "E";
 
-const HELP: [(&str, &str, &str); 95] = [
+const HELP: [(&str, &str, &str); 96] = [
     ("MOVE", "j k  ↑ ↓", "next / previous bot"),
     ("MOVE", "[ ]", "previous / next bot"),
     ("MOVE", "1…9", "jump to bot 1–9"),
@@ -51,12 +51,13 @@ const HELP: [(&str, &str, &str); 95] = [
     ("CHAT", "1…6", "picking: react"),
     ("CHAT", "f", "picking: save its files or artifact"),
     ("CHAT", "o", "picking an artifact: open it in the browser"),
-    ("CHAT", "o", "picking: show a summary, handoff or note change"),
+    ("CHAT", "o", "picking: show a long message, conclusion, summary or handoff"),
+    ("CHAT", "o O", "picking a thread's message: open the thread (O where o unfolds it)"),
     ("CHAT", "q", "picking a quote: show the quoted message"),
     ("CHAT", "z", "picking your message: rewind the chat to it"),
     ("CHAT", "e K", "picking a handoff: edit / keep the chat"),
     ("CHAT", "A", "picking a failure: add a fallback agent"),
-    ("CHAT", "↵", "picking a bot message: open its conversation"),
+    ("CHAT", "↵", "picking a bot message: open its conversation, or its conclusion here"),
     ("CHAT", "p", "in a conversation: the bot's private chat"),
     ("CHAT", "↵", "picking a plan's notice: open the plan thread"),
     ("CHAT", "/  ^f", "find in the chat: ↵ ↓ next · ↑ previous · esc closes"),

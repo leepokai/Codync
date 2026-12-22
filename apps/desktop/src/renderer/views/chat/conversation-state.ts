@@ -1,4 +1,4 @@
-import type { Bot, Conclusion, ConversationLink, Entry } from '../../../shared/models.ts'
+import type { Bot, Conclusion, ConversationLink, Entry, RoundReport } from '../../../shared/models.ts'
 
 /** The conversation a notice leads to, null for any other entry: a message of it, or what it settled on. */
 export function conversationOf(e: Entry): string | null {
@@ -10,36 +10,86 @@ export function conversationOf(e: Entry): string | null {
 export const joinsCapsule = (run: Entry[], e: Entry) =>
   !!conversationOf(e) && conversationOf(run[0]!) === conversationOf(e) && !run.at(-1)!.data.conclusion
 
+/** The message of its page a capsule opens at: the one that has what it settled on, else where its run begins there. */
+export function anchorOf(entries: Entry[]): string | undefined {
+  const { conclusion, conversationAnchor } = entries.at(-1)!.data
+  return (conclusion && conversationAnchor) ?? entries.find((e) => e.data.conversationAnchor)?.data.conversationAnchor
+}
+
 const isOver = (l: ConversationLink) => l.status === 'failed' || l.status === 'cancelled'
 
 /**
- * What the capsule of a run of entries says: who it is with, its leading words and the state it has to show (null when
- * there is nothing to say), and what it settled on. `conversation`: the conversation itself, for its level and a card
- * waiting on the user in it.
+ * What the capsule of a run of entries says: who it is with, its leading words (null once it settled: it says what it
+ * was about instead) and the state it has to show (null when there is nothing to say), and what it settled on.
+ * `conversation`: the conversation itself, for its level and a card waiting on the user in it.
  */
 export function capsule(entries: Entry[], conversation: Pick<Bot, 'waiting' | 'conversation'> | undefined) {
   const links = entries.flatMap((e) => e.data.conversation ?? [])
   const conclusion: Conclusion | null = entries.at(-1)?.data.conclusion ?? null
   const last = links.at(-1)
   const handed = links.find((l) => l.lead === 'handedOut')
+  // A report that came home alone is of handed out work too.
+  const work = !!handed || conclusion?.conversation === ''
   const open = links.some((l) => l.status === 'queued' || l.status === 'sent')
+  const settled = !!conclusion && !open
   const attention = open && !!conversation && conversation.waiting > 0
   // Handed out work stands as its task does; else one message that failed is worth a look.
-  const failed = handed ? isOver(handed) : links.some(isOver)
+  const failed = handed ? isOver(handed) : links.some(isOver) || !!conclusion?.failed
   const one = links.length === 1 ? last! : null
   const asked = one?.lead === 'asked'
-  const lead = handed ? 'Handed out'
-    : links.length > 1 ? '{count} messages with'
-      : asked ? (one!.incoming ? 'Asked by' : 'Asked')
-        : !one || one.incoming ? 'From' : 'Messaged'
+  const lead = settled ? null
+    : handed ? 'Handed out'
+      : links.length > 1 ? '{count} messages with'
+        : asked ? (one!.incoming ? 'Asked by' : 'Asked')
+          : !one || one.incoming ? 'From' : 'Messaged'
   const state = attention ? 'Waiting for you'
     : open ? 'Working'
       : failed ? 'Failed'
-        : conclusion ? 'Settled'
+        : conclusion ? (work ? 'Done' : 'Settled')
           : asked && !one!.incoming && one!.status === 'completed' ? 'Answered' : null
   return {
     lead, count: links.length, state, attention, failed, working: open && !attention,
     name: conversation?.conversation?.counterparts?.[entries[0]!.botId] ?? last?.name ?? conclusion?.from ?? '', app: last?.app?.label ?? null,
+    // Handed out work is named by its task already.
+    topic: settled && !work ? conclusion.topic ?? null : null,
     level: conclusion?.level ?? conversation?.conversation?.level ?? null, conclusion,
   }
 }
+
+/** What one exchange came to: both sides' conclusions of it on one card, as its title and each part's own line read. */
+export interface ConclusionCard {
+  /** Null: the card is called Conclusion. */
+  topic: string | null
+  failed: boolean
+  parts: {
+    report: RoundReport
+    /** Said again under the first part only where they differ from it. */
+    topic: string | null
+    level: string | null
+    /** Its words are those of the message above it. */
+    same: boolean
+  }[]
+}
+
+/** The cards of the conclusions kept on a message (`above`: its text), one for each exchange. */
+export function conclusionCards(reports: RoundReport[], above?: string): ConclusionCard[] {
+  const rounds = new Map<number, RoundReport[]>()
+  for (const report of reports) rounds.set(report.through, [...(rounds.get(report.through) ?? []), report])
+  return [...rounds.values()].map((round) => {
+    const topic = round.find((r) => r.topic)?.topic ?? null
+    return {
+      topic,
+      failed: round.some((r) => r.failed),
+      parts: round.map((report, i) => ({
+        report,
+        topic: report.topic && report.topic !== topic ? report.topic : null,
+        level: i > 0 && report.level === round[0]!.level ? null : report.level ?? null,
+        same: report.text.trim() === above?.trim(),
+      })),
+    }
+  })
+}
+
+/** The card of a conclusion with no page to open, which its capsule shows in place. */
+export const cardOf = ({ to, from, topic, level, text }: Conclusion, failed: boolean): ConclusionCard =>
+  conclusionCards([{ home: '', to, from, topic, level, text, failed, through: 0 }])[0]!

@@ -126,8 +126,9 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case conversationFindSearched(found: Bool)
     /// A quote at the top of a message was tapped: whether the quoted message was loaded and came into view.
     case quoteOpened(found: Bool)
-    /// A bot-to-bot row in a chat was tapped to open its conversation.
-    case conversationOpened(found: Bool)
+    /// A bot-to-bot row in a chat was tapped to open its conversation. `concluded`: it had settled, so it opened at its
+    /// conclusion (in place, with no conversation found).
+    case conversationOpened(found: Bool, concluded: Bool)
     /// A member's line about a task it started in a group was tapped: whether its thread was still there to open.
     case groupTaskOpened(found: Bool)
     /// A routine's line in the chat was tapped; `count`: how many runs it stands for.
@@ -549,8 +550,8 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
              .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
              .detailsPageOutOfView, .composerCameraOpened: return [:]
-        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
-             let .conversationOpened(found): return ["found": .bool(found)]
+        case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found): return ["found": .bool(found)]
+        case let .conversationOpened(found, concluded): return ["found": .bool(found), "concluded": .bool(concluded)]
         case let .computerHeadingTapped(target): return ["target": .string(target.rawValue)]
         case let .memoryBothOnAnswered(confirmed): return ["confirmed": .bool(confirmed)]
         case let .outsideThreadOpened(kind): return ["kind": .string(kind.rawValue)]

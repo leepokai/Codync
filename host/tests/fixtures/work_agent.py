@@ -30,7 +30,7 @@ has `PASS`.
 
 A routine run and another bot's request read the same words in the routine's instruction or the request, and also
 `SEND` (a message to the user), `PROGRESS` (saves the routine's progress note), `FOLLOW` (sets a follow-up) and
-`PASS` (nothing to tell).
+`PASS` (nothing to tell). With `REPORTS:<n>` in a request, a side concludes with `n` lines instead of its replies.
 
 What the chat passes on to a working task's thread is a turn of its own unless it joins the running one: it answers
 `Heard <the words>`.
@@ -747,7 +747,9 @@ def respond(request):
         # The next fork gets its own session and thus starts with no previous submissions.
         replies = exchange_replies.setdefault(session, [])
         replies.append(reply)
-        chat_tool("report_conclusion", {"text": "\n\n".join(replies), "topic": "Review"})
+        long = re.search(r"REPORTS:(\d+)", text)
+        lines = [f"Report line {i + 1}: nothing blocks the release." for i in range(int(long.group(1)))] if long else replies
+        chat_tool("report_conclusion", {"text": "\n\n".join(lines), "topic": "Review"})
     if cancel.is_set():
         send({"id": request["id"], "result": {"stopReason": "cancelled"}})
         return

@@ -520,9 +520,19 @@ fn task_of(store: &Store, cfg: &BotConfig) -> Option<Task> {
     tasks::of_thread(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
 }
 
+/// The task thread `cfg` works on, or worked on last, which its conversation stands for.
+fn shown_task(store: &Store, cfg: &BotConfig) -> Option<Task> {
+    tasks::display_task(&tasks::load(store, cfg.thread_of.as_deref()?), &cfg.id).cloned()
+}
+
 pub fn conversation_task(store: &Store, cfg: &BotConfig) -> Option<(String, String)> {
-    let tasks = tasks::load(store, cfg.thread_of.as_deref()?);
-    tasks::display_task(&tasks, &cfg.id).map(|t| (t.id.clone(), t.title.clone()))
+    shown_task(store, cfg).map(|task| (task.id, task.title))
+}
+
+/// Whether `id` is a thread whose task failed.
+pub fn failed(store: &Store, id: &str) -> bool {
+    let thread = store.bot(id).ok().flatten().map(|row| row.config);
+    thread.and_then(|cfg| shown_task(store, &cfg)).is_some_and(|task| task.status == Status::Failed)
 }
 
 /// What a thread is called: its task's title (its row carries its bot's name); any other bot's own name.

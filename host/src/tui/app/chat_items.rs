@@ -16,6 +16,33 @@ pub enum Item<'a> {
     },
 }
 
+/// Where a conversation's capsule leads.
+#[derive(Debug)]
+pub struct Lead {
+    /// The first entry of its run, which a pick or a click names it by.
+    pub entry: String,
+    pub conversation: Option<String>,
+    /// The message of its page it opens at: the one that has what it settled on, else where its run begins there.
+    pub anchor: Option<String>,
+    /// It settled, so what it settled on shows whole.
+    pub concluded: bool,
+}
+
+impl Lead {
+    /// None for no entries.
+    pub fn of(run: &[&Entry]) -> Option<Self> {
+        let (first, last) = (run.first()?, run.last()?);
+        let anchor = |e: &&Entry| e.data["conversationAnchor"].as_str().map(str::to_owned);
+        let concluded = last.data["conclusion"].is_object();
+        Some(Self {
+            entry: first.id.clone(),
+            conversation: last.conversation().map(str::to_owned),
+            anchor: Some(last).filter(|_| concluded).and_then(anchor).or_else(|| run.iter().find_map(anchor)),
+            concluded,
+        })
+    }
+}
+
 /// Whether the chat draws this entry (the rest is trace, and memory and context bookkeeping).
 fn is_visible(e: &Entry) -> bool {
     match e.kind {

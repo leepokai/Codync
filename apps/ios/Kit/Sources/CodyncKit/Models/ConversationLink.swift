@@ -32,19 +32,19 @@ public struct ConversationLink: Codable, Hashable, Sendable {
     public var failed: Bool { status == "failed" || status == "cancelled" }
 }
 
-/// What a conversation settled on, under its capsule. `conversation` is empty for a report that came home alone.
+/// What a conversation settled on, which its capsule says. `conversation` is empty for a report that came home alone.
 public struct Conclusion: Codable, Hashable, Sendable {
     public var conversation: String
     public var from: String
+    /// Whose it is, as its card names them.
+    public var to: String?
+    /// What it was about, when its side said.
+    public var topic: String?
+    /// The words, cut short where the conversation's page has them all.
     public var text: String
     public var level: String
-
-    public init(conversation: String, from: String, text: String, level: String) {
-        self.conversation = conversation
-        self.from = from
-        self.text = text
-        self.level = level
-    }
+    /// The task it reports didn't finish.
+    public var failed: Bool?
 }
 
 /// The level held in a conversation, in the pickers' word and symbol.
@@ -75,17 +75,19 @@ public extension Entry {
     }
 }
 
-/// What the capsule of a run of notices says: who, the level and how it stands, never what was said; and what it
-/// settled on.
+/// What the capsule of a run of notices says: who, the level and how it stands, then what it was about, never what was
+/// said; and what it settled on.
 public struct ConversationCapsule: Equatable, Sendable {
-    /// What it says before the name, a phrase to fill with `count`.
-    public let lead: String
+    /// What it says before the name, a phrase to fill with `count`; nil once it settled.
+    public let lead: String?
     public let count: Int
     /// The other side, apart from `place`.
     public let name: String
     /// The computer it is on, when not this one.
     public let place: String?
     public let app: String?
+    /// What it was about, once it settled; nil when its side didn't say, and for handed out work, named by its task.
+    public let topic: String?
     /// How it stands, a phrase to look up; nil when there is nothing to say.
     public let state: String?
     public let attention: Bool
@@ -94,6 +96,8 @@ public struct ConversationCapsule: Equatable, Sendable {
     public let failed: Bool
     public let level: ConversationLevel?
     public let conclusion: Conclusion?
+    /// The message of its page it opens at: the one that has what it settled on, else where its run begins there.
+    public let anchor: String?
 
     /// `entries`: oldest first. `conversation`: the conversation itself, for its level and a card waiting on the user.
     public init(_ entries: [Entry], conversation: Bot?) {
@@ -103,22 +107,28 @@ public struct ConversationCapsule: Equatable, Sendable {
         let one = links.count == 1 ? links.first : nil
         let asked = one?.lead == .asked
         let incoming = one?.incoming ?? (one == nil)
-        conclusion = entries.last?.data.conclusion
+        let conclusion = entries.last?.data.conclusion
+        // A report that came home alone is of handed out work too.
+        let work = handed != nil || conclusion?.conversation.isEmpty == true
+        let settled = conclusion != nil && !open
+        self.conclusion = conclusion
+        anchor = (conclusion == nil ? nil : entries.last?.data.conversationAnchor) ?? entries.lazy.compactMap(\.data.conversationAnchor).first
         count = links.count
         let peer = conversation?.conversation?.peer
         let other = entries.first.flatMap { conversation?.conversation?.counterparts?[$0.botId] }
         name = peer?.label ?? other ?? links.last?.name ?? conclusion?.from ?? ""
         place = peer?.place
         app = links.last?.app?.label
+        topic = settled && !work ? conclusion?.topic : nil
         attention = open && (conversation?.waiting ?? 0) > 0
         working = open && !attention
         // Handed out work stands as its task does; else one message that failed is worth a look.
-        failed = handed?.failed ?? links.contains(where: \.failed)
-        lead = if handed != nil { "Handed out" } else if links.count > 1 { "{count} messages with" } else if asked {
+        failed = handed?.failed ?? (links.contains(where: \.failed) || conclusion?.failed == true)
+        lead = if settled { nil } else if handed != nil { "Handed out" } else if links.count > 1 { "{count} messages with" } else if asked {
             incoming ? "Asked by" : "Asked"
         } else { incoming ? "From" : "Messaged" }
         state = if attention { "Waiting for you" } else if open { "Working" } else if failed { "Failed" } else if conclusion != nil {
-            "Settled"
+            work ? "Done" : "Settled"
         } else if asked, !incoming, one?.status == "completed" { "Answered" } else { nil }
         level = (conclusion?.level ?? conversation?.conversation?.level).flatMap(ConversationLevel.init)
     }
@@ -128,14 +138,4 @@ public struct ConversationCapsule: Equatable, Sendable {
         guard let id = entry.conversationId, !id.isEmpty else { return false }
         return run.first?.conversationId == id && run.last?.data.conclusion == nil
     }
-}
-
-/// A local side's report at the end of one exchange.
-public struct RoundReport: Codable, Hashable, Sendable {
-    public var delivery: String?
-    public let home: String
-    public let to: String
-    public let text: String
-    public let level: String?
-    public let through: Int64
 }

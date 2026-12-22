@@ -47,7 +47,7 @@ mod whats_new;
 mod work;
 
 pub use bot::{AgentModel, AgentSwitch, Bot, Brake, ModelOption, OwnMemory, pressed};
-pub use chat_items::{Item, group};
+pub use chat_items::{Item, Lead, group};
 pub use editor::Editor;
 pub use find::{Find, match_ranges};
 pub use kofi::KofiSheet;
@@ -198,12 +198,18 @@ pub struct App {
     pub sandbox_saving: bool,
     /// A message picked to act on: reply, react, copy, save its files (`r`, then j/k and ↵).
     pub pick: Option<String>,
+    /// The pick the chat last drew: another one, or none here, is brought on screen from its start.
+    pub pick_drawn: Option<String>,
     /// The chat the conversation of two bots on screen was opened from: where `esc` goes back to.
     pub came_from: Option<String>,
     /// Find in the open conversation (`/` or ^f).
     pub find: Option<Find>,
     /// Chat lines showing their full text: a handoff (`o` on the picked line).
     pub unfolded: HashSet<String>,
+    /// Messages whose conclusions show whole, and the capsules that show theirs under them.
+    pub open_cards: HashSet<String>,
+    /// The capsule whose conversation was just opened, until the message it leads to is loaded and picked.
+    pub led_to: Option<Lead>,
     /// Roster sections showing their label alone (`z`); this run only.
     pub folded: HashSet<String>,
     /// The roster's Hidden section shows its bots (`z` on it, a click on its label); folded by default, this run only.
@@ -345,9 +351,12 @@ impl App {
             chat_top: false,
             reply: None,
             pick: None,
+            pick_drawn: None,
             came_from: None,
             find: None,
             unfolded: HashSet::new(),
+            open_cards: HashSet::new(),
+            led_to: None,
             folded: HashSet::new(),
             hidden_open: false,
             folded_project_agents: HashSet::new(),

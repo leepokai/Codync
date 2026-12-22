@@ -10,11 +10,12 @@ use super::super::l10n::{self, tr};
 use super::super::md::{truncate, width as w};
 use super::avatar::avatar;
 use super::buffer::{fill, hline, put, put_line, restyle, rput, u};
+use super::conversation::level_word;
 use super::queue::queue_band;
 use super::set_cursor;
 use super::style::{rgb, spin, theme};
 use super::time::elapsed;
-use super::transcript::{Built, build_chat, level_word};
+use super::transcript::{Built, build_chat};
 
 pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let t = theme();
@@ -207,16 +208,20 @@ pub(super) fn chat(buf: &mut Buffer, r: Rect, app: &mut App, narrow: bool) {
     let total = built.lines.len();
     let h = usize::from(body.height);
     let max = total.saturating_sub(h);
-    // Keep the picked message on screen.
+    // Keep the picked message on screen; one taller than the chat comes on it from its start, then scrolls freely.
     let picked = app.pick.as_ref().and_then(|p| built.messages.iter().find(|m| &m.0 == p)).map(|m| (m.1, m.2));
+    let fresh = app.pick != app.pick_drawn;
     if let Some((from, to)) = picked {
         let start = total.saturating_sub(h + app.chat_scroll);
-        if from < start {
+        let tall = to - from > h;
+        let from_start = if tall { fresh } else { from < start };
+        if from_start {
             app.chat_scroll = total.saturating_sub(h + from);
-        } else if to > start + h {
+        } else if !tall && to > start + h {
             app.chat_scroll = total.saturating_sub(to.max(h));
         }
     }
+    app.pick_drawn.clone_from(&app.pick);
     let hits = find_hits(app, &built);
     if let Some(f) = app.find.as_mut().filter(|f| f.reveal) {
         f.reveal = false;

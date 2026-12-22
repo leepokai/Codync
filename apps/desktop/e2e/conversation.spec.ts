@@ -33,14 +33,12 @@ test("a request between bots is a row in the sender's chat that opens their conv
     await typeMessage(page, `MESSAGE ${receiverId}|review the login branch`)
     const link = page.locator('.transcript .conversation-capsule')
     await expect(link).toContainText(receiver, { timeout: 30_000 })
-    await expect(link).toContainText('Messaged')
     const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: senderId, limit: 50 })).entries
     conversation = history.find((e) => e.data.conversation)?.data.conversation?.id
     expect(conversation).toBeDefined()
     // The receiver's chat has the row too, named for the sender.
     await page.locator('.roster-row', { hasText: receiver }).click()
     await expect(page.locator('.transcript .conversation-capsule')).toContainText(sender)
-    await expect(page.locator('.transcript .conversation-capsule')).toContainText('From')
     await page.locator('.roster-row', { hasText: sender }).click()
     // Not a bot of the list.
     await expect(page.locator('.roster-row', { hasText: '⇄' })).toHaveCount(0)
@@ -63,7 +61,7 @@ test("a request between bots is a row in the sender's chat that opens their conv
     await expect(trace).toHaveCount(0)
     await expect(panel.locator('.conversation-speaker').first()).toContainText(sender)
     await expect(panel.locator('.conversation-speaker').last()).toContainText(receiver)
-    await expect(panel.locator('.round-report').first()).toContainText('Conclusion', { timeout: 20_000 })
+    await expect(panel.locator('.round-report').first()).toContainText('Conclusion → ', { timeout: 20_000 })
     await expect(panel.locator('.round-report').first()).toContainText('Same as the message above')
     await page.screenshot({ path: test.info().outputPath('conversation-round.png'), animations: 'disabled' })
     const box = panel.locator('.composer-input')
@@ -78,6 +76,63 @@ test("a request between bots is a row in the sender's chat that opens their conv
     await expect(page.locator('.conversation:not(.side-chat .conversation) .bubble.user', { hasText: 'session expiry' })).toHaveCount(0)
   } finally {
     for (const botId of [...(conversation ? [conversation] : []), ...bots]) {
+      await api(page, 'stop', { botId }).catch(() => {})
+      await api(page, 'deleteBot', { botId }).catch(() => {})
+    }
+    await page.evaluate(() => localStorage.removeItem('appLanguage'))
+    await page.reload()
+    await browser.close()
+  }
+})
+
+test('once two bots settle, their capsule is one line that opens at the conclusion, already unfolded, or shows it in place when the conversation is gone', async () => {
+  const { browser, page } = await attach()
+  const stamp = Date.now()
+  const [sender, receiver] = [`Settle sender ${stamp}`, `Settle receiver ${stamp}`]
+  const bots: string[] = []
+  let conversation: string | undefined
+  try {
+    await setPref(page, 'appLanguage', 'en')
+    await page.reload()
+    for (const name of [sender, receiver]) bots.push((await workBot(page, name)).id)
+    await page.locator('.roster-row', { hasText: sender }).click()
+    await typeMessage(page, `MESSAGE ${bots[1]}|REPORTS:12 is the release ready?`)
+
+    // Who, what it was about, how it ended and the level: never the conclusion itself.
+    const settled = page.locator('.transcript .conversation-settled')
+    await expect(settled).toHaveText(`${receiver}· Review· SettledAllow`, { timeout: 30_000 })
+    const link = settled.locator('.conversation-capsule')
+    await expect(link).toHaveAttribute('title', 'Open conversation')
+    await page.screenshot({ path: test.info().outputPath('capsule-settled.png'), animations: 'disabled' })
+
+    await link.click()
+    const card = page.locator('.details-panel .side-chat .round-report').first()
+    await expect(card.locator('.round-report-title')).toHaveText('Review')
+    await expect(card.locator('.round-report-line').first()).toContainText(`Conclusion → ${sender}`)
+    await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
+    await expect(card.getByText('Report line 1:')).toBeInViewport()
+    await expect(card.locator('.message-fold-toggle').first()).toHaveText('Show less')
+    await page.screenshot({ path: test.info().outputPath('conclusion-card.png'), animations: 'disabled' })
+    await card.locator('.message-fold-toggle').first().click()
+    await expect(card.locator('.message-fold').first()).toHaveClass(/folded/)
+
+    // Asked for again, it is whole again.
+    await link.click()
+    await expect(card.locator('.message-fold').first()).not.toHaveClass(/folded/)
+
+    // Without the conversation the same capsule still has its conclusion.
+    const history = (await api<{ entries: Entry[] }>(page, 'history', { botId: bots[0], limit: 50 })).entries
+    conversation = history.find((e) => e.data.conversation)?.data.conversation?.id
+    await api(page, 'deleteBot', { botId: conversation })
+    await expect(link).toHaveAttribute('aria-expanded', 'false')
+    await link.click()
+    await expect(settled.locator('.round-report')).toBeVisible()
+    await expect(settled.locator('.round-report')).toContainText('Report line 1:')
+    await page.screenshot({ path: test.info().outputPath('conclusion-in-place.png'), animations: 'disabled' })
+    await link.click()
+    await expect(settled.locator('.round-report')).toBeHidden()
+  } finally {
+    for (const botId of bots) {
       await api(page, 'stop', { botId }).catch(() => {})
       await api(page, 'deleteBot', { botId }).catch(() => {})
     }

@@ -19,7 +19,7 @@ struct ConversationRow {
     }
 }
 
-/// A row to bring to the middle of the list: each new `step` scrolls to it again (find's next match).
+/// A row to bring to the middle of the list, or to its start when it is taller: each new `step` scrolls to it again (find's next match).
 struct ConversationReveal: Equatable {
     let id: String
     let step: Int
@@ -204,11 +204,11 @@ private struct ConversationCollection: UIViewRepresentable {
             view.layoutIfNeeded()
             // Already where it would be brought (a row by the end can't reach the middle): nothing moves,
             // and a list at the end keeps following.
-            if let frame = view.layoutAttributesForItem(at: path)?.frame,
-               abs(view.centeredOffset(of: frame) - view.contentOffset.y) < 1 { return }
+            let frame = view.layoutAttributesForItem(at: path)?.frame
+            if let frame, abs(view.revealOffset(of: frame) - view.contentOffset.y) < 1 { return }
             view.cancelScrollingToEnd()
             setFollowing(false)
-            view.scrollToItem(at: path, at: .centeredVertically, animated: !reduceMotion)
+            view.scrollToItem(at: path, at: frame.map(view.revealPosition) ?? .centeredVertically, animated: !reduceMotion)
             if reduceMotion { settle() }
         }
 

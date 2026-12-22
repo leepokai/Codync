@@ -104,7 +104,7 @@ async fn what_a_thread_shares_in_the_chat_says_it_comes_from_the_background() {
     assert!(lines[from[0] - 1].contains("Egan"), "under the bot's name: {lines:?}");
 }
 
-fn app_with_bots() -> App {
+pub(in crate::tui::view) fn app_with_bots() -> App {
     let (tx, _) = tokio::sync::mpsc::unbounded_channel();
     let mut app = App::new(super::super::super::net::Client::new("http://127.0.0.1:1", None), tx, String::new());
     for (id, name) in [("a", "Egan"), ("b", "Owen")] {
@@ -113,7 +113,7 @@ fn app_with_bots() -> App {
     app
 }
 
-fn link_entry(status: &str) -> Entry {
+pub(in crate::tui::view) fn link_entry(status: &str) -> Entry {
     Entry {
         id: "n".into(),
         seq: 1,
@@ -125,90 +125,6 @@ fn link_entry(status: &str) -> Entry {
             "conversation": {"id": "c", "name": "Owen", "status": status},
         }),
     }
-}
-
-#[test]
-fn a_request_between_bots_links_to_their_conversation_and_says_how_it_stands() {
-    let mut app = app_with_bots();
-    let render = |app: &App, status: &str| {
-        let mut out = Built::default();
-        entry_lines(&mut out, app, &app.bots["a"], &link_entry(status), &HashMap::new(), 80);
-        out
-    };
-    let line = |out: &Built| out.lines[0].to_string().trim_end().to_owned();
-    let open = render(&app, "sent");
-    assert_eq!(open.lines.len(), 1, "who, never what");
-    assert_eq!(line(&open), " · Messaged Owen · Working ›");
-    assert!(matches!(open.buttons.as_slice(), [(_, 3, _, Click::Conversation(a))] if a == "c"));
-    assert_eq!(open.messages.len(), 1);
-    assert_eq!(line(&render(&app, "completed")), " · Messaged Owen ›");
-    let failed = render(&app, "failed");
-    assert_eq!(line(&failed), " × Messaged Owen · Failed ›");
-    assert_eq!(failed.lines[0].spans[0].style, theme().red);
-
-    let mut asked = link_entry("completed");
-    asked.data["conversation"]["incoming"] = true.into();
-    let mut out = Built::default();
-    entry_lines(&mut out, &app, &app.bots["a"], &asked, &HashMap::new(), 80);
-    assert_eq!(line(&out), " · From Owen ›");
-    let first = link_entry("completed");
-    let mut run = Built::default();
-    conversation_line(&mut run, &app, &app.bots["a"], &[&first, &asked], 80);
-    assert_eq!(line(&run), " · 2 messages with Owen ›");
-
-    // The conversation itself: not in the roster, a card waiting in it shows on the line.
-    app.on_msg(super::super::super::app::Msg::Event(serde_json::json!({"type": "bot", "bot": {"id": "c",
-        "name": "Egan ⇄ Reviewer", "kind": "group", "members": ["a"], "waiting": 1,
-        "conversation": {"level": "ask", "peer": {"id": "reviewer@desk", "name": "Reviewer on desk"}}}})));
-    assert_eq!(line(&render(&app, "sent")), " ◆ Messaged Owen · Waiting for you  Ask ›");
-    assert!(app.roster().iter().all(|b| b.id != "c"), "a conversation isn't listed");
-    assert_eq!(app.author_name(Some("reviewer@desk")), "Reviewer on desk");
-
-    app.show_chat("a", None);
-    app.open_conversation("c");
-    assert_eq!(app.selected.as_deref(), Some("c"));
-    assert!(app.leave_conversation());
-    assert_eq!(app.selected.as_deref(), Some("a"));
-}
-
-#[test]
-fn a_capsule_says_what_was_asked_handed_out_and_settled_on() {
-    let app = app_with_bots();
-    let link = |more: serde_json::Value| {
-        let mut row = link_entry("completed");
-        let to = row.data["conversation"].as_object_mut().expect("a link");
-        to.extend(more.as_object().expect("fields").clone());
-        row
-    };
-    let draw = |run: &[&Entry], width: usize| -> Vec<String> {
-        let mut out = Built::default();
-        conversation_line(&mut out, &app, &app.bots["a"], run, width);
-        assert_eq!(out.messages.len(), 1, "it can be picked");
-        out.lines.iter().map(|l| l.to_string().trim_end().to_owned()).collect()
-    };
-    let name = "Fix login";
-    let asked = link(serde_json::json!({"name": name, "lead": "asked", "incoming": true, "status": "sent",
-        "app": {"label": "Cursor"}}));
-    assert_eq!(draw(&[&asked], 80), [" · Asked by Fix login · Cursor · Working ›"]);
-    let narrow = draw(&[&asked], 38);
-    assert!(narrow[0].ends_with(" · Cursor · Working ›") && w(&narrow[0]) <= 38, "the name gives way: {narrow:?}");
-    let mine = link(serde_json::json!({"name": "Egan", "lead": "asked", "incoming": false}));
-    assert_eq!(draw(&[&mine], 80), [" · Asked Egan · Answered ›"]);
-
-    // Handed out work stands as its task does, whatever came of a question on the way.
-    let handed = link(serde_json::json!({"name": name, "lead": "handedOut", "incoming": false}));
-    let lost = link(serde_json::json!({"name": name, "lead": "asked", "incoming": true, "status": "failed"}));
-    assert_eq!(draw(&[&handed, &lost], 80), [" · Handed out Fix login ›"]);
-    let mut settled = link_entry("completed");
-    settled.data = serde_json::json!({"text": "Settled with Fix login: Done.",
-        "conclusion": {"conversation": "c", "from": name, "text": "Done.", "level": "ask"}});
-    assert_eq!(
-        draw(&[&handed, &settled], 80),
-        [" · Handed out Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]
-    );
-    assert_eq!(draw(&[&settled], 80), [" · From Fix login · Settled  Ask ›", "   Done.", "   From Fix login, at Ask"]);
-    settled.data["conclusion"]["conversation"] = "".into();
-    assert_eq!(draw(&[&settled], 80)[0], " · From Fix login · Settled  Ask", "it leads nowhere");
 }
 
 #[test]

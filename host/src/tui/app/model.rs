@@ -266,9 +266,19 @@ impl Entry {
         if self.is_final() { self.data["artifact"]["id"].as_str() } else { None }
     }
 
-    /// A line that folds away a longer text: a handoff, or a voice call's conversation (`o` shows it).
+    /// A line that folds away a longer text: a handoff, a long message or conclusion, or a voice call's conversation
+    /// (`o` shows it).
     pub fn unfolds(&self) -> bool {
+        self.folds_text() || self.folds_card()
+    }
+
+    pub(super) fn folds_text(&self) -> bool {
         crate::tui::view::unfoldable(self).is_some() || (self.kind == Kind::Notice && self.call().is_some())
+    }
+
+    /// Whether a conclusion on this message is long enough to fold.
+    pub(super) fn folds_card(&self) -> bool {
+        self.data["reports"].as_array().is_some_and(|reports| reports.iter().any(|r| r["foldable"] == true))
     }
 
     /// The voice call this was said in, or that this line ends (`chat::calls`).

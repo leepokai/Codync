@@ -16,6 +16,7 @@ import { useStore } from '../../store/context'
 import { UpdateNeededCard } from '../UpdateNeededCard'
 import { buildChat, showingRoutineRuns, type ChatItem } from './chat-items'
 import { ChatLog, useDockHeight } from './ChatLog'
+import { LedTo } from './ConclusionCards'
 import { ConversationCapsule, ConversationHeader, HeldCaption } from './ConversationCapsule'
 import { CallConversationView, CallLineRow } from '../call/CallRows'
 import { hidingCalls } from '@shared/calls'
@@ -371,16 +372,18 @@ const Transcript = memo(function Transcript({ botId, reveal, onReply, onRewind, 
     }
   }, [reveal])
   return (
-    <ChatLog
-      items={all}
-      fresh={() => chatOf(store.allEntries(botId))}
-      canLoadOlder={store.canLoadOlder(botId)}
-      loadOlder={() => store.loadOlder(botId)}
-      revealed={revealed}
-      intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
-      row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
-      working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
-    />
+    <LedTo.Provider value={revealed}>
+      <ChatLog
+        items={all}
+        fresh={() => chatOf(store.allEntries(botId))}
+        canLoadOlder={store.canLoadOlder(botId)}
+        loadOlder={() => store.loadOlder(botId)}
+        revealed={revealed}
+        intro={!bot || bot.conversation ? null : isGroup(bot) ? <GroupIntroCard group={bot} /> : <IntroCard bot={bot} />}
+        row={(item) => <Row item={item} chat={bot} onReply={onReply} onRewind={onRewind} openRoutine={openRoutine} openAgent={openAgent} openArtifact={openArtifact} openCall={openCall} />}
+        working={bot ? <WorkingTransition bot={bot} visible={live} steps={steps} /> : null}
+      />
+    </LedTo.Provider>
   )
 })
 

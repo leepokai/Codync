@@ -73,7 +73,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
     if (!firstShown && items[0]) setFirstShown(items[0].id)
   }, [firstShown, items])
 
-  // `revealed`: the shown rows reach back to its entry, and it scrolls into the middle.
+  // `revealed`: the shown rows reach back to its entry, and it scrolls into the middle, or from its start when it is
+  // taller than the view.
   const [revealing, setRevealing] = useState<{ entryId: string } | null>(null)
   useEffect(() => {
     if (!revealed) return
@@ -88,7 +89,8 @@ export function ChatLog({ items: all, fresh, canLoadOlder, loadOlder, revealed =
   useEffect(() => {
     const el = scroller.current
     if (!el || !revealing) return
-    el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)?.scrollIntoView({ block: 'center' })
+    const row = el.querySelector(`[data-entry-id="${CSS.escape(revealing.entryId)}"]`)
+    row?.scrollIntoView({ block: row.clientHeight > el.clientHeight ? 'start' : 'center' })
     if (el.scrollHeight - el.scrollTop - el.clientHeight >= 8) setFollowing(false)
   }, [revealing])
 

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use serde_json::{Value, json};
 
-use super::super::app::{After, App, Editor, Entry, Kind, Overlay, Queued, WorkTask, card_to_answer, is_shared};
+use super::super::app::{After, App, Editor, Entry, Kind, Lead, Overlay, Queued, WorkTask, card_to_answer, is_shared};
 use super::super::net::artifacts::ArtifactTo;
 use super::scroll::up_from_end;
 use super::{Fields, Input, Reply, Submit, ctrl, open_browser};
@@ -512,14 +512,19 @@ impl App {
             }
             KeyCode::Enter if s.pick.is_some() => {
                 let Some(entry) = s.pick.clone() else { return Some(Overlay::Thread(s)) };
-                let asked = self.thread_entries.of(&s.thread).find(|e| e.id == entry).and_then(Entry::conversation);
-                if let Some(conversation) = asked {
-                    let conversation = conversation.to_owned();
-                    self.leave_thread(&s);
-                    self.overlays.clear();
-                    self.open_conversation(&conversation);
-                } else {
-                    self.show_in_chat(&s, &entry);
+                let capsule = self.thread_entries.of(&s.thread).find(|e| e.id == entry && e.capsule());
+                match capsule.and_then(|e| Lead::of(&[e])) {
+                    // What it settled on shows here, with no conversation to open.
+                    Some(lead) if !self.leads_away(&lead) => {
+                        self.follow(lead);
+                        return Some(Overlay::Thread(s));
+                    }
+                    Some(lead) => {
+                        self.leave_thread(&s);
+                        self.overlays.clear();
+                        self.follow(lead);
+                    }
+                    None => self.show_in_chat(&s, &entry),
                 }
                 return None;
             }
@@ -971,6 +976,27 @@ mod tests {
         app.on_key(KeyEvent::from(KeyCode::Enter));
         assert!(app.overlays.is_empty());
         assert_eq!(app.selected.as_deref(), Some("c"));
+
+        // What a conversation settled on opens at its card; without the conversation, the card opens on this page.
+        let card = json!({"id": "card", "botId": "c", "seq": 1, "kind": "agent", "turn": 1,
+            "data": {"text": "Yes.", "final": true}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": card})));
+        let settled = json!({"id": "settled", "botId": "thread-1", "seq": 2, "rev": 2, "kind": "user", "turn": 2,
+            "data": {"text": "Settled with Reviewer: Yes.", "from": "host", "told": "x", "conversationAnchor": "card",
+                "conclusion": {"conversation": "c", "from": "Reviewer", "text": "Yes."}}});
+        app.on_msg(Msg::Event(json!({"type": "threadEntry", "thread": "thread-1", "entry": settled})));
+        app.open_thread("a", &own);
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert!(app.overlays.is_empty());
+        assert_eq!((app.selected.as_deref(), app.pick.as_deref()), (Some("c"), Some("card")));
+        assert!(app.open_cards.contains("card"));
+        app.bots.remove("c");
+        app.open_thread("a", &own);
+        app.on_key(KeyEvent::from(KeyCode::Tab));
+        app.on_key(KeyEvent::from(KeyCode::Enter));
+        assert_eq!(sheet(&app).pick.as_deref(), Some("settled"), "the page stays");
+        assert!(app.open_cards.contains("settled"));
     }
 
     #[tokio::test]

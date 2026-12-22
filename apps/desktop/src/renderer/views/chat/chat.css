@@ -518,7 +518,7 @@ button.bubble-quote:focus-visible {
   min-width: 0;
   color: var(--tertiary);
 }
-/* A conversation in one of its sides' chats: one centered capsule, what it settled on under it. */
+/* A conversation in one of its sides' chats: one centered capsule. */
 .conversation-settled {
   max-width: 100%;
   margin: 0 auto;
@@ -542,6 +542,24 @@ button.bubble-quote:focus-visible {
 .conversation-capsule.failed {
   color: var(--danger);
 }
+/* Too long for its line, what it was about gives way first, then the name; the rest is never cut. */
+.conversation-capsule > * {
+  flex: none;
+}
+.conversation-capsule > .conversation-name {
+  flex: 0 1 auto;
+  min-width: 1.5em;
+}
+.conversation-capsule > .conversation-topic {
+  flex: 0 9999 auto;
+}
+.conversation-chevron {
+  display: flex;
+  transition: transform var(--layout);
+}
+.conversation-chevron.open {
+  transform: rotate(180deg);
+}
 .conversation-level,
 .conversation-pair {
   flex: none;
@@ -552,11 +570,9 @@ button.bubble-quote:focus-visible {
 .conversation-header {
   min-width: 0;
 }
-.conversation-conclusion {
-  max-width: 520px;
-  text-align: center;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+/* Without a page to open, what it settled on unfolds under it, across the chat. */
+.conversation-settled > .reveal {
+  width: 100%;
 }
 .conversation-title {
   position: relative;
@@ -602,14 +618,19 @@ button.bubble-quote:focus-visible {
 .conversation-speaker > :last-child {
   flex: none;
 }
+/* What an exchange came to, close under the message it ended with and apart from the next one. */
 .round-report {
   width: 100%;
-  padding: 14px 16px;
-  margin-block: 8px;
+  padding: 14px;
+  margin: 6px 0 14px;
   border-radius: var(--radius-l);
   background: var(--field);
   overflow-wrap: anywhere;
 }
-.report-text {
-  white-space: pre-wrap;
+.round-report-title > :first-child {
+  flex: none;
+  margin-top: 2px;
+}
+.round-report-line {
+  gap: 2px 8px;
 }

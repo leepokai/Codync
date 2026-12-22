@@ -5,6 +5,7 @@
 //! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
 //! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
+use super::external::Asked;
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::LockExt;
@@ -152,7 +153,7 @@ pub(super) enum Author<'a> {
     User { uploads: &'a [String] },
     /// The outside app that started the thread (`external`), with no files: its words are marked as its own, and `asked`
     /// is answered with what the thread ends with.
-    App { by: &'a super::external::StartedBy, asked: Option<&'a super::external::Asked> },
+    App { by: &'a super::external::StartedBy, asked: Option<&'a Asked> },
 }
 
 /// [`message`] from `author`; `check` sees the task and its bot under the box's lock before anything is written (an
@@ -213,7 +214,7 @@ pub(super) fn send(
         let (entry, queued) = post_to(hub, &thread, data)?;
         if let Author::App { by, asked } = author {
             let task = tasks::find(tasks, id)?;
-            task.asked.extend(asked.cloned());
+            task.asked.extend(asked.map(|asked| Asked { entry: entry.id.clone(), ..asked.clone() }));
             super::exchange::app_wrote(hub, &thread, by, task, "followup", &entry);
         }
         Ok((entry, Some(reopened), Some(queued)))

@@ -66,6 +66,9 @@ pub struct Asked {
     pub request: String,
     /// The mailbox its answer goes to.
     pub mailbox: String,
+    /// The message itself, once it is in the thread (`thread::send`): one no turn could be held to is answered by
+    /// itself (`exchange::not_held`).
+    pub entry: String,
 }
 
 /// How long an app's `clientRequestId` answers for what it made: a retry within it gets that back.

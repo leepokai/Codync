@@ -938,6 +938,34 @@ async fn a_threads_answers_come_back_as_a_bots_do() {
     f.shutdown().await;
 }
 
+/// The thread's agent turns out, as a turn starts, to have no mode careful enough for a message: this session hears that
+/// it failed, not what the thread comes to without it, and the one it sent meanwhile still has its turn.
+#[tokio::test]
+async fn a_message_its_threads_agent_cant_be_held_to_fails_by_itself() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let second = to_thread(hub, &claude, "mine", "and here", Shape::Result).await;
+    let thread = hub.store.bot("thread-mine").unwrap().unwrap().config;
+    let key = claude.key();
+    let letter = |sent: &Value| reply(hub, &key, sent["requestId"].as_str().unwrap());
+    let cant_hold = |sent: &Value| {
+        let entry = sent["entryId"].as_str().unwrap().to_owned();
+        peer::cant_hold(hub, &thread, &[entry], true);
+        let letter = letter(sent).expect("a letter");
+        assert_eq!(letter.status, Some(RequestStatus::Failed), "{letter:?}");
+        assert!(letter.body.contains("no mode careful enough"), "{letter:?}");
+    };
+    cant_hold(&first);
+    assert!(letter(&second).is_none(), "its turn is still to come");
+    assert!(crate::chat::work::thread_works(&hub.store, "a", "thread-mine"), "the thread goes on for it");
+    cant_hold(&second);
+    assert!(!crate::chat::work::thread_works(&hub.store, "a", "thread-mine"));
+    assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
+    f.shutdown().await;
+}
+
 /// The bot goes while its threads still owe this session answers: each comes, saying how it ended, whether the thread
 /// itself was to answer or its side session.
 #[tokio::test]

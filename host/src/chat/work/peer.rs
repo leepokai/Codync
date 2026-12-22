@@ -380,19 +380,25 @@ pub fn ended_meanwhile(hub: &Hub, owner: &BotConfig, thread: &BotConfig) {
 }
 
 /// Thread `me`'s turn couldn't start because its agent has no mode careful enough for the ceiling on `entries`:
-/// marks those entries failed, while `me`'s own task goes on (or settles/restores if nothing else runs or waits on it).
+/// marks those entries failed and tells the app that sent one into its own thread, while `me`'s own task goes on (or
+/// settles/restores if nothing else runs or waits on it).
 pub fn cant_hold(hub: &Arc<Hub>, me: &BotConfig, entries: &[String], idle: bool) {
     for id in entries {
         let Some(mut entry) = hub.store.entry(id) else { continue };
         entry.data["status"] = "failed".into();
         hub.set_entry(id, &entry.data);
     }
+    super::exchange::not_held(hub, me, entries);
     if idle {
         // That message was never handled: the turn that asks for the report isn't held to it.
         hub.ceilings.hold(&me.id, crate::chat::team::Hold::FREE);
         let restored = tasks::change(hub, me.owner(), |tasks| {
             let Some(task) = tasks::of_thread_mut(tasks, &me.id) else { return Ok(false) };
             if task.source == super::Source::User {
+                // One still on its way here has its turn to come, whose end is the task's.
+                if super::thread::unheard(&hub.store, &me.id) {
+                    return Ok(true);
+                }
                 task.status = Status::Done;
                 task.ended_at = Some(crate::store::now_ms());
                 return Ok(true);

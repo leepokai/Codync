@@ -138,7 +138,8 @@ thread decides who answers:
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
   the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), so it outlives a host restart; a side session's running answer doesn't, as a
-  bot's doesn't. Deleting the bot answers whatever its threads still owed, as cancelled.
+  bot's doesn't. Deleting the bot answers whatever its threads still owed, as cancelled. A message whose turn turns out
+  to need a mode the thread's agent doesn't have (`cant_hold`, found only as the turn starts) fails by itself.
 - The side session is held to the party's rule for the thread's bot, the rule between the two apps, the thread's own
   ceiling and the call's `accessLimit` (the conversation's floor).
 - `thread_launch` opens the conversation, with its message as the first. The thread shows a capsule that leads there and

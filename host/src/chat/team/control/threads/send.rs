@@ -96,7 +96,8 @@ fn to_own(hub: &Arc<Hub>, p: &Principal, sending: &Sending, key: Option<&str>) -
     let Sending { bot, task, text, by, level, .. } = sending;
     let nonce = key.map(|k| calls::request_key(p, VIA, k)).unwrap_or_default();
     let request = uuid::Uuid::new_v4().to_string();
-    let asked = p.inbox.as_ref().map(|inbox| Asked { request: request.clone(), mailbox: inbox.mailbox.clone() });
+    let mailbox = p.inbox.as_ref().map(|inbox| inbox.mailbox.clone());
+    let asked = mailbox.map(|mailbox| Asked { request: request.clone(), mailbox, entry: String::new() });
     if let Some(inbox) = &p.inbox {
         assistant::thread_asked(hub, inbox, &request, &sending.title, task, text);
     }

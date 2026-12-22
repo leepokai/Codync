@@ -1,6 +1,6 @@
 //! Display copies of real deliveries. Store notices so unread prompt history never replays them.
 use super::external::{Asked, StartedBy};
-use super::tasks::Status;
+use super::tasks::{self, Status};
 use super::{Report, Task, level, thread_reply};
 use crate::{
     chat::team::{RequestStatus, conversation},
@@ -115,6 +115,27 @@ pub(super) fn app_answered(hub: &Hub, bot: &str, task: &Task, asked: &[Asked]) {
         .and_then(|talk| mirror(hub, &talk.id, &thread.id, &source, "report", words, by.level.ceiling()));
     if let Err(error) = kept {
         tracing::warn!(bot, task = task.id, error = format!("{error:#}"), "couldn't record how an app's thread ended");
+    }
+}
+
+/// No turn of `thread` could be held to its messages `entries`, so its agent never had them: the app that sent one into
+/// the thread it started (`asked`) hears that now, not what the thread comes to without it.
+pub(super) fn not_held(hub: &Hub, thread: &BotConfig, entries: &[String]) {
+    let words = "That thread's agent has no mode careful enough to handle this message (cant_hold): nothing was done \
+                 with it.";
+    let failed = tasks::change(hub, thread.owner(), |tasks| {
+        let Some(task) = tasks::of_thread_mut(tasks, &thread.id) else { return Ok(None) };
+        let failed: Vec<Asked> = task.asked.extract_if(.., |asked| entries.contains(&asked.entry)).collect();
+        Ok(Some((task.id.clone(), failed)))
+    });
+    match failed {
+        Ok(Some((task, asked))) => {
+            crate::chat::team::assistant::thread_answered(hub, &asked, &task, RequestStatus::Failed, words);
+        }
+        Ok(None) => {}
+        Err(error) => {
+            tracing::warn!(thread = %thread.id, error = format!("{error:#}"), "couldn't tell an app its message failed");
+        }
     }
 }
 

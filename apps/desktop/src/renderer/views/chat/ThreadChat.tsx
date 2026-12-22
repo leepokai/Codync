@@ -284,7 +284,8 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           </>}
         />
       </PageFrame>
-      {panel.frame ? <ChatSidePanel {...panel.frame}>
+      {/* The side panel holds the bot's own chat (Side chat, a conversation tab): no thread's rows, so no thread's sends. */}
+      {panel.frame ? <InThread.Provider value={null}><ChatSidePanel {...panel.frame}>
         <DetailsPanel
           botId={bot.id}
           panel={{ layout, tabs }}
@@ -300,7 +301,7 @@ export function ThreadChat({ bot, task, openChat, keepsPanel = false }: { bot: B
           share={bot.plain ? undefined : () => setTemplateDraft(draftOf(bot))}
           close={() => changePanel({ open: false })}
         />
-      </ChatSidePanel> : null}
+      </ChatSidePanel></InThread.Provider> : null}
       <Sheet open={templateDraft !== null} onClose={() => setTemplateDraft(null)}>
         {templateDraft ? <BotTemplateView draft={templateDraft} /> : null}
       </Sheet>

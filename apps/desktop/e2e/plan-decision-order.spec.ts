@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test'
-import { api, attach, openPage, planUnavailable, workBot } from './sandbox.ts'
+import { resolve } from 'node:path'
+import { fixtureCommand } from './fixture-command.ts'
+import { api, attach, openPage, planUnavailable, showView, sidePanel, workBot } from './sandbox.ts'
 
 // The choice card a thread waits on is its last row, by the message box, however much the agent wrote after asking
 // (docs/features/work.md, "Asking and sharing from a thread"): `request_decision` returns at once. The scripted agent
@@ -63,6 +65,33 @@ test("a task's card from the bot's chat is its thread's last row, under the repo
     await expect(thread.locator('.chat-row', { hasText: 'Asked:' }).first()).toBeVisible()
     await expect(thread.locator('.chat-row').last().locator('.decision-card', { hasText: 'Which?' })).toBeVisible()
   } finally {
+    await browser.close()
+  }
+})
+
+test("own words on the bot's own card in a thread's Side chat answer it in the chat, not the thread", async () => {
+  const { browser, page } = await attach()
+  const name = `Side chat card e2e ${Date.now()}`
+  const title = `Side card ${Date.now()}`
+  let botId: string | undefined
+  try {
+    const command = fixtureCommand(resolve(__dirname, '../../../host/tests/fixtures/team_agent.py'))
+    botId = (await api<{ bot: { id: string } }>(page, 'createBot', { name, backend: 'custom', command, connectors: [], skills: [], notify: false })).bot.id
+    await api(page, 'startThread', { botId, text: title })
+    await api(page, 'send', { botId, text: 'ASK Which way?|Left|Right' })
+    await openPage(page, 'Threads')
+    await page.locator('aside.sidebar .thread-row', { hasText: title }).click()
+    await page.getByRole('button', { name: 'Conversation details', exact: true }).click()
+    await showView(sidePanel(page), 'Side chat')
+    const card = page.locator('.side-chat .decision-card', { hasText: 'Which way?' })
+    await card.getByPlaceholder('Something else').fill('Neither, go up')
+    await card.getByPlaceholder('Something else').press('Enter')
+    // The bot's card closes with the words, which are the user's message in the bot's chat.
+    await expect(card.locator('.decision-outcome')).toHaveText('Neither, go up')
+    const { entries } = await api<{ entries: { kind: string; data: { text?: string } }[] }>(page, 'history', { botId })
+    expect(entries.some((e) => e.kind === 'user' && e.data.text === 'Neither, go up')).toBe(true)
+  } finally {
+    if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()
   }
 })

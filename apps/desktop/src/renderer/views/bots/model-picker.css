@@ -142,6 +142,9 @@
   gap: 2px;
   padding: 10px 8px 6px;
   overflow-y: auto;
+  --background: var(--panel);
+  --edge-gap: 2px;
+  --edge-end: 6px;
 }
 /* The provider of the models under it, where the agent has several. */
 .model-picker-provider {

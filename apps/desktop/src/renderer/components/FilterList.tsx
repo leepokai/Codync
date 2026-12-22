@@ -1,6 +1,7 @@
 import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Combobox } from '@base-ui/react/combobox'
 import type { ReactNode } from 'react'
+import { ScrollPage } from './PageFrame'
 
 /** What the user typed, not what a pick or Escape would put in the field. */
 const typed = (onQuery: (text: string) => void) => (text: string, details: { reason: string }) => {
@@ -42,7 +43,10 @@ export function PaletteList({ children, query, onQuery }: {
 }
 
 export const FilterInput = Combobox.Input
-export const Results = Combobox.List
+/** The matches, which scroll under the field. `className` makes the list the scroller. */
+export function Results({ className, ...props }: { className: string; 'aria-label': string; children: ReactNode }) {
+  return <Combobox.List render={<ScrollPage className={className} />} {...props} />
+}
 
 export function Result({ children, ...props }: {
   value: string

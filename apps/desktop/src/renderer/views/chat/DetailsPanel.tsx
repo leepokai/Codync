@@ -11,6 +11,7 @@ import { LeadAgentBadge } from '../../components/LeadAgentBadge'
 import { Icon } from '../../components/Icon'
 import { VStack } from '../../components/Stack'
 import { Text } from '../../components/Text'
+import { ScrollPage } from '../../components/PageFrame'
 import { useStore } from '../../store/context'
 import { BotSettingsPanel } from '../bots/BotEditorView'
 import { MemoryCard } from '../bots/MemoryView'
@@ -151,10 +152,10 @@ export function DetailsPanel({ botId, routineId, editGroup, openArtifact, openCa
         {bot && group ? (
           <>
             {docked ? null : <div className="details-actions"><IconButton title="Close details" icon="xmark" size={26} onClick={close} /></div>}
-            <div className="details-scroll scroll-edges" tabIndex={-1} data-autofocus>
+            <ScrollPage className="details-scroll" tabIndex={-1} data-autofocus>
               <Identity bot={bot} />
               <GroupMembersList group={bot} editGroup={editGroup} />
-            </div>
+            </ScrollPage>
           </>
         ) : bot ? (
           <>

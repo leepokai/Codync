@@ -55,23 +55,6 @@
   }
 }
 
-/* The floating composer: messages pass underneath it through a material/gradient fade. */
-.composer-dock {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 4;
-}
-/* Its edge (`.scroll-edge`) reaches 32px above the composer. */
-.composer-fade {
-  position: absolute;
-  z-index: -1;
-  left: 0;
-  right: 0;
-  top: -32px;
-  bottom: 0;
-}
 .jump-to-latest {
   position: absolute;
   bottom: calc(var(--composer-height, 70px) + 10px);

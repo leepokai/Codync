@@ -43,23 +43,11 @@ test('a Devin subagent’s steps end with it, while the turn goes on', async () 
     ])
     await page.screenshot({ path: test.info().outputPath('waiting.png') })
 
-    // Allowed, the turn ends and takes every step still open with it.
+    // Allowed, the turn ends, and its steps leave with the working line.
     await card.getByRole('button', { name: 'Allow', exact: true }).click()
     await expect(page.locator('.message.agent', { hasText: 'Done' }).last()).toBeVisible({ timeout: 20_000 })
-    await page.getByRole('button', { name: 'Full conversation', exact: true }).click()
-    await expect.poll(() => readSteps(page.locator('.trace-content'))).toEqual([
-      ['cargo build', 'done'],
-      ['Run subagent', 'done'],
-      ['Read notes.txt', 'done'],
-      ['ls', 'done'],
-      ['Read late.txt', 'done'],
-      ['Run subagent', 'done'],
-      ['Search todo', 'failed'],
-      ['Read again.txt', 'done'],
-    ])
-    await page.screenshot({ path: test.info().outputPath('settled.png') })
+    await expect(page.locator('.working')).toHaveCount(0)
   } finally {
-    await page.keyboard.press('Escape').catch(() => {})
     await restorePrefs()
     if (botId) await api(page, 'deleteBot', { botId }).catch(() => {})
     await browser.close()

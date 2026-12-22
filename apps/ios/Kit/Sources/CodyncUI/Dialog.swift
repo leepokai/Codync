@@ -6,7 +6,9 @@ import UIKit
 
 /// A button in a dialog: a system confirmation or notice, or a text prompt.
 public struct DialogAction: Identifiable {
-    public let id = UUID()
+    /// Its title, which no other action of its dialog has. Each render of the screen behind builds the actions again:
+    /// one with a new id would take the place of the button under the finger, and the tap would be lost.
+    public var id: String { title }
     public var title: String
     public var destructive: Bool
     /// Off while what the dialog asks for isn't valid yet (a field that doesn't read).

@@ -17,3 +17,10 @@ import Testing
     #expect(DialogButtons.stackOrder(2, cancelFirst: false) == [0, 1])
     #expect(DialogButtons.stackOrder(1, cancelFirst: true) == [0])
 }
+
+@Test func aDialogsActionIsTheSameButtonEachTimeItIsBuilt() {
+    // The screen behind renders again while a finger is on Save, which reads by then: a button that isn't the same one
+    // would take its place, and the tap would be lost.
+    #expect(DialogAction("Save", enabled: false) {}.id == DialogAction("Save") {}.id)
+    #expect(DialogAction("Rewind") {}.id != DialogAction("Rewind with folder") {}.id)
+}

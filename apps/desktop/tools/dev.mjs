@@ -1,7 +1,8 @@
 // `npm run dev`. The main checkout runs the default Codync Dev (its background host on 19223,
 // ~/.codync-dev). A linked worktree runs a sandbox beside it instead: host data in
 // ~/.codync-dev-<name>, a port kept in that folder's sandbox.json, its own app data, and a host
-// this run builds, starts and stops. Flags (`npm run dev -- --list`): --shared takes the default
+// this run builds, starts and stops, its lead bot's Check in paused (lead-check-in.mjs).
+// Flags (`npm run dev -- --list`): --shared takes the default
 // Codync Dev from a worktree, --sandbox runs a sandbox from the main checkout, --name <name> runs
 // the sandbox of that name, --cloud lets the sandbox use the dev cloud, --local-cloud gives it its own
 // local cloud (the default on a branch that changes cloud/: local-cloud.mjs), --cdp opens the
@@ -24,6 +25,7 @@ import { parseArgs } from 'node:util'
 import { deleteTestAccount, deleteUser, listUsers, mintTicket, thisComputer } from './dev-account.mjs'
 import { pruneOrphanAccounts, pruneSandboxes, worktreeGone } from './prune.mjs'
 import { changesCloud, sandboxCloud } from './local-cloud.mjs'
+import { pauseCheckIn } from './lead-check-in.mjs'
 import { avdExists, avdName, deleteAvd, serialOf } from '../../../tools/android-emulator.mjs'
 import { SANDBOX_PREFIX, sandboxCloudMode, sandboxName, sandboxPorts, sandboxSimulator } from '../src/shared/dev-sandbox.ts'
 
@@ -207,7 +209,8 @@ async function sandbox() {
     hostProcess.kill()
     app?.stop()
     cloud.stop()
-    process.exitCode = code
+    // A failure stays one: the app it stops ends after it, with 0.
+    if (process.exitCode !== 1) process.exitCode = code
   }
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => stop(130))
   const mode = sandboxCloudMode({ cloud: flags.cloud, localCloud: flags['local-cloud'], changesCloud: changesCloud(root), windows })
@@ -252,6 +255,17 @@ async function sandbox() {
     }
     await delay(500)
   }
+  // Beside the rest of the start: the host makes the lead bot once it knows this computer's agents, on a first start
+  // after a download. A sandbox that can't pause it stops, or it would run on this computer's own agent login.
+  pauseCheckIn({ port, home }).then(
+    (wasOn) => wasOn && console.log("The lead bot's Check in is paused: in a sandbox it would run on this computer's own agent login."),
+    async (e) => {
+      // A host that stopped, by this run or on its own, says so above.
+      if (stopping || !(await answers(port))) return
+      console.error(`Couldn't pause the lead bot's Check in, which would run on this computer's own agent login: ${e.message}`)
+      stop(1)
+    },
+  )
 
   const cdp = flags.cdp ? port + 10000 : null
   const command = `CODYNC_HOME="${home}" "${host}"`

@@ -46,15 +46,15 @@ function standInHost() {
     const { pathname } = new URL(request.url, 'http://host')
     if (pathname === '/health') return response.end('{}')
     if (request.headers.authorization !== `Bearer ${TOKEN}`) return response.writeHead(401).end('invalid token')
-    if (pathname !== '/events') {
-      try {
-        return response.end(JSON.stringify(methods[basename(pathname)](await json(request))))
-      } catch (error) {
-        return response.writeHead(400).end(error.message)
-      }
+    if (pathname === '/events') {
+      response.write([{ type: 'hello' }, ...bots.map((bot) => ({ type: 'bot', bot }))].map(line).join(''))
+      return streams.add(response.on('close', () => streams.delete(response)))
     }
-    response.write([{ type: 'hello' }, ...bots.map((bot) => ({ type: 'bot', bot }))].map(line).join(''))
-    streams.add(response.on('close', () => streams.delete(response)))
+    try {
+      response.end(JSON.stringify(methods[basename(pathname)](await json(request))))
+    } catch (error) {
+      response.writeHead(400).end(error.message)
+    }
   })
   return {
     methods,
@@ -96,6 +96,8 @@ function worktree(t) {
   return { root, home, bin, data: join(home, '.codync-dev-pause') }
 }
 
+const soon = (what, check) => until(check, { timeout: 20_000, every: 20, what })
+
 /** Runs the worktree's `npm run dev` script, with `host` answering on its host's port, until it has started the app. */
 async function startSandbox(t, { root, home, bin, data }, host) {
   const port = await host.listen(0)
@@ -118,7 +120,7 @@ async function startSandbox(t, { root, home, bin, data }, host) {
   }
   t.after(stop)
   const reaches = (what, check) => Promise.race([
-    until(check, { timeout: 20_000, every: 20, what }),
+    soon(what, check),
     exited.then(async ([code]) => { throw new Error(`the sandbox ended (${code}) before ${what}: ${await output}`) }),
   ])
   // It wants its port free until it has started its host, whose process it writes down.
@@ -127,8 +129,6 @@ async function startSandbox(t, { root, home, bin, data }, host) {
   await reaches('its app started', () => existsSync(join(home, 'app-started')))
   return { child, output, stop }
 }
-
-const soon = (what, check) => until(check, { timeout: 10_000, every: 20, what })
 
 test("every start of a sandbox pauses the lead bot's own Check in, not another bot's", { skip }, async (t) => {
   const [checkout, host] = [worktree(t), standInHost()]

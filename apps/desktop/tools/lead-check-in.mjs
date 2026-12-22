@@ -7,18 +7,19 @@ import { join } from 'node:path'
 const CHECK_IN = 'Check in'
 
 /** Pauses the lead's *Check in* on the sandbox host on `port` (data in `home`) as soon as the host has made it, which it
- *  does some time after it starts. Another bot's routine of that name stays on. Resolves to whether it was on. */
+ *  does some time after it starts, and stops a run of it under way. Another bot's routine of that name stays on.
+ *  Resolves to whether it was on. */
 export async function pauseCheckIn({ port, home }) {
   const host = connect(port, readFileSync(join(home, 'token'), 'utf8').trim())
   const { botId, id, enabled } = await leadCheckIn(host)
   if (!enabled) return false
   await host.call('setRoutineEnabled', { botId, id, enabled: false })
-  // One that came due while the sandbox was off started with the host.
-  const stop = async () => {
+  // A run that came due while the sandbox was off started with the host.
+  const stopRuns = async () => {
     for (const run of await liveRuns(host, botId, id)) await host.call('stopWork', { botId, taskId: run.id })
   }
   // The host refuses to stop a run that has just ended by itself: the second time it isn't among them.
-  await stop().catch(stop)
+  await stopRuns().catch(stopRuns)
   return true
 }
 
@@ -28,12 +29,11 @@ async function leadCheckIn(host) {
   for await (const { type, bot, entry } of host.events()) {
     // The stream skipped some events: read it from the start again.
     if (type === 'resync') return leadCheckIn(host)
-    const isLead = type === 'bot' && bot.lead && !bot.deleted && bot.id !== lead
-    if (isLead) lead = bot.id
-    if (!isLead && !(type === 'entry' && entry.botId === lead && entry.data.routineId)) continue
+    if (type === 'bot' && bot.lead && !bot.deleted && bot.id !== lead) lead = bot.id
+    else if (type !== 'entry' || entry.botId !== lead || !entry.data.routineId) continue
     const { routines } = await host.call('routines', { botId: lead })
     const checkIn = routines.find((routine) => routine.name === CHECK_IN)
-    if (checkIn) return { botId: lead, id: checkIn.id, enabled: checkIn.enabled }
+    if (checkIn) return checkIn
   }
 }
 

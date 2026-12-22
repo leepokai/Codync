@@ -25,7 +25,7 @@ const fail = (why) => { console.error(why); process.exit(2) }
 `
 
 const XCRUN = STAND_IN.replaceAll('KIND', "'ios'") + `
-const [, command, , ] = args
+const [, command] = args
 const device = devices.find((d) => d.serial === args[2])
 if (args.join(' ') === '--find simctl') console.log('/simctl')
 else if (command === process.env.FAIL) fail('simctl ' + command + ' broke')
@@ -81,21 +81,24 @@ function computer({ ios = [], android = [], xcrun = true } = {}) {
   writeFileSync(join(home, 'android.json'), JSON.stringify(android))
   // Nothing but the stand-ins and /bin: the computer's own xcrun and adb are never asked.
   const env = { HOME: home, PATH: `${home}/bin:/bin`, ANDROID_HOME: home, ANDROID_AVD_HOME: join(home, 'avd') }
+  const node = (args, extra) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, args, { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
+    return { status, stdout, stderr }
+  }
   return {
     home,
     on: (kind) => JSON.parse(readFileSync(join(home, `${kind}.json`), 'utf8')).filter((d) => d.on).map((d) => d.name),
     log: (kind) => readFileSync(join(home, `${kind}.log`), 'utf8').trim().split('\n'),
-    run(script, args, extra = {}) {
-      const { status, stdout, stderr } = spawnSync(process.execPath, [join(root, script), ...args], { env: { ...env, ...extra }, encoding: 'utf8', timeout: 60_000 })
-      return { status, stdout, stderr }
-    },
+    node,
+    run: (script, args, extra) => node([join(root, script), ...args], extra),
   }
 }
 
 const sandbox = (home, name, worktree, record = {}) => {
-  mkdirSync(join(home, `.codync-dev-${name}`))
-  writeFileSync(join(home, `.codync-dev-${name}`, 'sandbox.json'), JSON.stringify({ worktree, port: 19390, ...record }))
-  writeFileSync(join(home, `.codync-dev-${name}`, 'token'), 'token')
+  const folder = join(home, `.codync-dev-${name}`)
+  mkdirSync(folder)
+  writeFileSync(join(folder, 'sandbox.json'), JSON.stringify({ worktree, port: 19390, ...record }))
+  writeFileSync(join(folder, 'token'), 'token')
 }
 
 for (const [kind, { script, prefix }] of Object.entries(phones)) {
@@ -213,8 +216,7 @@ test('npm run dev names a running phone and its serial, else the command that st
   const mac = computer({ ios: [a.ios, { name: 'Codync off', serial: 'UDID-OFF', on: false }], android: [a.android] })
   const hints = (name, extra) => {
     const code = `import { phoneHint, phonesHere } from '${join(root, 'tools/sandbox-phones.mjs')}'; for (const p of phonesHere()) console.log(phoneHint(p, '${name}'))`
-    const { stdout } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { HOME: mac.home, PATH: `${mac.home}/bin:/bin`, ANDROID_HOME: mac.home, ...extra }, encoding: 'utf8' })
-    return stdout.trim().split('\n')
+    return mac.node(['--input-type=module', '-e', code], extra).stdout.trim().split('\n')
   }
   assert.deepEqual(hints('a'), ['"Codync a" UDID-A', '"codync-a" emulator-5554'])
   assert.deepEqual(hints('new'), ['node tools/ios-simulator.mjs start new  (makes "Codync new" first)', 'node tools/android-emulator.mjs start new  (makes "codync-new" first)'])

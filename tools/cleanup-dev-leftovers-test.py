@@ -235,7 +235,6 @@ with tempfile.TemporaryDirectory() as home, PhoneComputer(home) as computer:
     assert not (computer.avds / f"codync-{gone_task}.avd").exists() and not r.failed and len(computer.ran) == 1, computer.ran
 
 
-
 def refused(action, why):
     try:
         action()

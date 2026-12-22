@@ -34,7 +34,7 @@ test('a test phone that can\'t be deleted keeps the folder too', async () => {
 
 test('every deleted sandbox is a successful prune', async () => {
   const r = recorder()
-  assert.equal(await pruneSandboxes([box('a')], { deleteAccount: async () => true, deletePhones: async () => {}, ...r.out }), true)
+  assert.equal(await pruneSandboxes([box('a')], { deleteAccount: async () => true, deletePhones: noPhones, ...r.out }), true)
   assert.deepEqual(r.removed, ['/home/.codync-dev-a'])
 })
 

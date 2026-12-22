@@ -158,8 +158,8 @@ The same setting turns on `pre-push`, which refuses a push to an open pull reque
 
 A commit takes seconds. The hook runs `tools/repo-lint.mjs --staged` (the repository rules, on the files the commit
 changes as the index holds them, invisible or bidi Unicode and secret files such as `.env` or private keys among
-them), `tools/check-swift-pins.py --offline --staged` when the commit changes `apps/project.yml`, a `Package.swift`
-or a `Package.resolved` (the Swift pins agree, read from the staged copies: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml))
+them), `tools/check-swift-pins.py --offline --staged` when the commit changes `apps/project.yml`, a `Package.swift`,
+a `Package.resolved` or `tools/swift-plugins.json` (the Swift pins agree, read from the staged copies: [Swift packages](dependency-updates.md#swift-packages-in-appsprojectyml))
 and, when the commit changes Rust under `host/`, `cargo fmt --all --check` there (on the files as they are on
 disk). Then the [security scanners](security-check.md#tools) on the staged changes only: `gitleaks` on the staged
 lines (tens of milliseconds), and `actionlint` and `zizmor` when a workflow is staged (under a second). A scanner

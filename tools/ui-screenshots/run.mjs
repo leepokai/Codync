@@ -42,7 +42,8 @@ async function basePictures(fresh) {
     return { before: kept }
   }
   const tree = mkdtempSync(join(tmpdir(), 'ui-screenshots-'))
-  git('worktree', 'add', '--quiet', '--detach', tree, base)
+  // No hooks: this repository's post-checkout one fills a worktree with a copy of the host's build.
+  git('-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--quiet', '--detach', tree, base)
   try {
     await take(tree, fresh, root)
   } catch (error) {

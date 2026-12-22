@@ -98,10 +98,11 @@ const input = args.includes('--input') ? readFileSync(0, 'utf8') : undefined
 appendFileSync(dir + '/calls.jsonl', JSON.stringify({ args, input }) + '\\n')
 const answer = (name, otherwise) => process.stdout.write(existsSync(dir + '/' + name) ? readFileSync(dir + '/' + name, 'utf8') : otherwise)
 if (args[0] === 'pr' && args[1] === 'view') answer('head', 'a'.repeat(40))
+else if (args[0] === 'pr' && args[1] === 'comment' && args.includes('--attach') && process.env.NO_UPLOAD) process.exit(1)
 else if (args[0] === 'pr' && args[1] === 'comment') answer('url', 'https://github.com/o/r/pull/7#issuecomment-9')
-else if (args[0] === 'run' && args[1] === 'list') answer('runs', '[]')
 else if (args[0] === 'run' && args[1] === 'download') cpSync(dir + '/' + args[args.indexOf('--name') + 1], args[args.indexOf('--dir') + 1], { recursive: true })
 else if (line.includes('/artifacts')) answer('artifacts', '')
+else if (line.includes('/actions/runs?head_sha=')) answer('runs', '{"workflow_runs":[]}')
 else if (line.includes('mutation')) answer('nothing', '{}')
 else if (args[1] === 'graphql') answer('mine', '{"data":{"viewer":{"login":"me"},"repository":{"pullRequest":{"comments":{"nodes":[]}}}}}')
 else if (args[0] === 'api' && line.includes('--paginate')) answer('comments', '[[]]')
@@ -142,8 +143,9 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
 
 // The reasons: every changed screen needs one, and a pattern may give many the same.
 {
+  const runs = (status) => JSON.stringify({ workflow_runs: [{ id: 2, status: 'completed', path: '.github/workflows/host.yml' }, { id: 3, status, path: '.github/workflows/ui-screenshots.yml', html_url: 'https://example.com/run' }] })
   const answers = {
-    runs: JSON.stringify([{ databaseId: 3, status: 'completed', url: 'https://example.com/run' }]),
+    runs: runs('completed'),
     artifacts: 'desktop.html\nui-screenshots-desktop\nui-screenshots-android\n',
     'ui-screenshots-desktop': { dir: one.out },
     'ui-screenshots-android': { dir: twice.out },
@@ -171,9 +173,13 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   const attached = call.filter((_, i) => call[i - 1] === '--attach')
   assert.equal(attached.length, 3)
   for (const file of attached) assert.ok(existsSync(file) && body.includes(`(./${file.split('/').at(-1)})`))
+  const unattached = run('post.mjs', ['7', '--meant', '*: new sides'], answers, { NO_UPLOAD: '1' })
+  assert.equal(unattached.status, 0, unattached.stderr)
+  const words = readFileSync(call[call.indexOf('--body-file') + 1], 'utf8')
+  assert.ok(words.includes('new sides') && !words.includes('!['), 'without an upload the words are posted alone')
   rmSync(dirname(dirname(attached[0])), { recursive: true, force: true })
 
-  assert.match(run('post.mjs', ['7'], { ...answers, runs: JSON.stringify([{ databaseId: 3, status: 'in_progress', url: 'https://example.com/run' }]) }).stderr, /still being taken/)
+  assert.match(run('post.mjs', ['7'], { ...answers, runs: runs('in_progress') }).stderr, /still being taken/)
   assert.match(run('post.mjs', ['7']).stdout, /No screen changed/)
   assert.match(run('post.mjs', ['7', '--from', one.out]).stdout, /2 screens changed/)
 }

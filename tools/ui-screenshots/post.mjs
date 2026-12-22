@@ -33,13 +33,14 @@ mkdirSync(join(out, 'pairs'), { recursive: true })
 /** The folders of the reports CI made of the pull request's head. */
 function fromCi() {
   const head = gh('pr', 'view', pr, '--json', 'headRefOid', '--jq', '.headRefOid')
-  const [run] = JSON.parse(gh('run', 'list', '--workflow', 'ui-screenshots.yml', '--commit', head, '--limit', '1', '--json', 'databaseId,status,url'))
+  // By its file: `gh run list --workflow` knows only what the default branch has.
+  const [run] = JSON.parse(gh('api', `repos/{owner}/{repo}/actions/runs?head_sha=${head}&per_page=100`)).workflow_runs.filter(({ path }) => path.startsWith('.github/workflows/ui-screenshots.yml'))
   if (!run) return []
-  if (run.status !== 'completed') throw new Error(`the pictures of ${head} are still being taken: ${run.url}`)
-  const names = gh('api', `repos/{owner}/{repo}/actions/runs/${run.databaseId}/artifacts`, '--jq', '.artifacts[].name').split('\n')
+  if (run.status !== 'completed') throw new Error(`the pictures of ${head} are still being taken: ${run.html_url}`)
+  const names = gh('api', `repos/{owner}/{repo}/actions/runs/${run.id}/artifacts`, '--jq', '.artifacts[].name').split('\n')
   return Object.keys(platforms).filter((platform) => names.includes(`ui-screenshots-${platform}`)).map((platform) => {
     const dir = join(out, platform)
-    gh('run', 'download', String(run.databaseId), '--name', `ui-screenshots-${platform}`, '--dir', dir)
+    gh('run', 'download', String(run.id), '--name', `ui-screenshots-${platform}`, '--dir', dir)
     return dir
   })
 }
@@ -97,8 +98,20 @@ for (const { meant, why, screens } of reasons) {
   body.push(...shown.flatMap(({ screen, theme, file, what }) => [`${screen}, ${theme} (${what})`, `![${screen}, ${theme}: before and after](./${file})`, '']))
 }
 body.push(`Before is on the left, after on the right, cut to what changed. ${files.length} of ${changes.length} changed pictures are shown; the *UI screenshots* comment links them all.`)
-writeFileSync(join(out, 'pairs', 'comment.md'), `${body.join('\n')}\n`)
-const url = gh('pr', 'comment', pr, '--body-file', join(out, 'pairs', 'comment.md'), ...files.flatMap((file) => ['--attach', join(out, 'pairs', file)]))
+const text = join(out, 'pairs', 'comment.md')
+/** The words count, so they are posted even where the pictures can't be uploaded (an old gh, no push access). */
+function post() {
+  writeFileSync(text, `${body.join('\n')}\n`)
+  try {
+    return gh('pr', 'comment', pr, '--body-file', text, ...files.flatMap((file) => ['--attach', join(out, 'pairs', file)]))
+  } catch (error) {
+    if (!files.length) throw error
+    console.error(`The pictures could not be uploaded, so the reasons go without them: ${error.stderr || error.message}`)
+    writeFileSync(text, `${body.filter((line) => !line.startsWith('![')).join('\n')}\n`)
+    return gh('pr', 'comment', pr, '--body-file', text)
+  }
+}
+const url = post()
 console.log(url)
 
 // What was said about earlier pictures is folded away: only the newest answer stands.

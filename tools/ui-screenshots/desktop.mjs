@@ -14,7 +14,7 @@ export function take(root, out, head) {
   if (!existsSync(suite)) return
   const run = (command, args, env) => {
     try {
-      execFileSync(command, args, { cwd: app, encoding: 'utf8', maxBuffer: 1 << 26, env: { ...process.env, ...env } })
+      execFileSync(command, args, { cwd: app, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...env } })
     } catch (error) {
       // Playwright says so of each picture, and writing them is the point.
       console.error([error.stdout, error.stderr].join('\n').replace(/^.*A snapshot doesn't exist at .*\n/gm, ''))

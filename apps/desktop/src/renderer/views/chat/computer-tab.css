@@ -43,7 +43,7 @@
   top: 8px;
   left: 8px;
   max-width: calc(100% - 16px);
-  padding: 3px var(--space-8);
+  padding: var(--space-4) var(--space-8);
   border-radius: 999px;
   background: rgba(0, 0, 0, 0.6);
   color: rgba(255, 255, 255, 0.9);

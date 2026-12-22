@@ -36,6 +36,6 @@
 .computer-access-notice { display: flex; align-items: flex-start; gap: var(--space-12); background: var(--surface); border-radius: var(--radius-l); padding: var(--space-14) var(--space-16); margin-bottom: var(--space-20); }
 .computer-access-notice > :first-child { margin-top: var(--space-2); color: var(--secondary); }
 .computer-access-notice strong { font-size: var(--text-callout); font-weight: 500; }
-.computer-access-notice p { font-size: var(--text-caption); margin-top: 3px; }
+.computer-access-notice p { font-size: var(--text-caption); margin-top: var(--space-2); }
 .computer-access-notice.error strong, .computer-access-notice.error > :first-child { color: var(--danger); }
 @media (prefers-reduced-motion: reduce) { .computer-access { animation: none; } }

@@ -30,7 +30,7 @@
 }
 /* A group's threads sit under its name. */
 .thread-group-rows .thread-row {
-  padding-left: 30px;
+  padding-left: var(--space-32);
 }
 /* A group's plan threads, first and apart above its other threads under a small Plans label (ThreadsPage's groupRows). */
 .thread-plans {
@@ -41,7 +41,7 @@
   align-items: center;
   gap: var(--space-4);
   width: 100%;
-  padding: var(--space-2) var(--space-10) var(--space-2) 30px;
+  padding: var(--space-2) var(--space-10) var(--space-2) var(--space-32);
   background: none;
   border: 0;
   cursor: pointer;
@@ -85,7 +85,7 @@
   flex: none;
 }
 .thread-item + .thread-item {
-  margin-top: 1px;
+  margin-top: var(--space-2);
 }
 .thread-more {
   position: absolute;

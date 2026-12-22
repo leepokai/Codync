@@ -70,7 +70,9 @@ export function problems(property, value) {
       if (near.length === 1 && near[0].px === Number(number)) {
         found.push({ index: m.index, length: text.length, message: `Write ${text} as ${signed(near[0].token)}, the token that holds it.`, fix: signed(near[0].token) })
       } else {
-        found.push({ index: m.index, length: text.length, message: `${off(text)}: use ${near.map((t) => `${signed(t.token)} (${t.px}px)`).join(' or ')}. ${hint}` })
+        const steps = near.map((t) => `${signed(t.token)} (${t.px}px)`).join(' or ')
+        const past = measure === 'px' && Number(number) > list.at(-1).px
+        found.push({ index: m.index, length: text.length, message: `${off(text)}${past ? `, which ends at ${steps}.` : `: use ${steps}.`} ${hint}` })
       }
     }
   }

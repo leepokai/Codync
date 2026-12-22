@@ -132,12 +132,12 @@
   --line: calc(round(up, calc(var(--conversation) * 1.25), 1px));
   display: block;
   width: 100%;
-  min-height: calc(var(--line) + 10px);
-  max-height: calc(var(--line) * 8 + 10px);
+  min-height: calc(var(--line) + 2 * var(--space-4));
+  max-height: calc(var(--line) * 8 + 2 * var(--space-4));
   overflow-y: auto;
   font-size: var(--conversation);
   line-height: var(--line);
-  padding: 5px 0;
+  padding: var(--space-4) 0;
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: break-word;
@@ -154,8 +154,8 @@
 .command-capsule {
   /* Inline, so its fill and padding never make the line taller than the text around it. */
   display: inline;
-  padding: var(--space-2) 5px;
-  margin: 0 1px;
+  padding: var(--space-2) var(--space-6);
+  margin: 0 var(--space-2);
   border-radius: var(--radius-xs);
   background: var(--field);
   color: var(--text);
@@ -170,7 +170,7 @@
   align-items: center;
   height: 1em;
   vertical-align: -0.12em;
-  margin-right: 3px;
+  margin-right: var(--space-4);
   color: var(--secondary);
 }
 .composer-reveal {

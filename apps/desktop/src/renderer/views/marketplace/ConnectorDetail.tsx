@@ -150,7 +150,7 @@ export function ConnectorDetailSheet({ item, from, requestId, done }: { item: Ma
           {error ? <ErrorText text={error} /> : null}
         </CardSection>
         <Reveal show={settingUp && (!installed || failed)}>
-          <VStack gap={28}>
+          <VStack gap={24}>
             {item.options.length > 1 ? (
               <RunsSection
                 item={item}

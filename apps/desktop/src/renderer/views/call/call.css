@@ -14,7 +14,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-10);
-  padding: var(--space-10) var(--space-10) var(--space-10) 18px;
+  padding: var(--space-10) var(--space-10) var(--space-10) var(--space-16);
   border-radius: var(--radius-pill);
   background: var(--frosted);
   backdrop-filter: blur(24px) saturate(1.8);
@@ -95,7 +95,7 @@
 
 /* The call's conversation: who it was with and when on top, then what was said. */
 .call-header {
-  padding: var(--space-12) 0 28px;
+  padding: var(--space-12) 0 var(--space-24);
 }
 .call-header-avatar {
   padding-bottom: var(--space-8);

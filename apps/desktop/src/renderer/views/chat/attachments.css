@@ -94,11 +94,11 @@
   outline-offset: 2px;
 }
 .voice-note .file-card-play {
-  width: 21px;
+  width: 20px;
   height: 24px;
 }
 .voice-note .file-card-play > button {
-  margin: calc(-1 * var(--space-6)) -7.5px;
+  margin: calc(-1 * var(--space-6)) calc(-1 * var(--space-8));
 }
 .voice-note .file-card-progress {
   flex: 1;

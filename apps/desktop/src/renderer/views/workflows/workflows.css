@@ -206,10 +206,11 @@
 .workflow-node.tone-gray { background: #777; color: #fff; }
 
 .workflow-port {
+  --port-width: 22px;
   position: absolute;
-  width: 22px;
-  height: 22px;
-  margin: -11px;
+  width: var(--port-width);
+  height: var(--port-width);
+  margin: calc(var(--port-width) / -2);
   padding: 0;
   display: grid;
   place-items: center;
@@ -365,7 +366,7 @@
 
 .workflow-history-count {
   min-width: 18px;
-  padding: 1px var(--space-6);
+  padding: var(--space-2) var(--space-6);
   border-radius: var(--radius-pill);
   background: var(--surface);
   font-size: var(--text-caption);
@@ -469,7 +470,7 @@
 .workflow-tip-bubble[data-starting-style],
 .workflow-tip-bubble[data-ending-style] { opacity: 0; }
 .workflow-tip-key {
-  padding: 0 5px;
+  padding: 0 var(--space-4);
   border-radius: 4px;
   background: color-mix(in srgb, var(--on-accent) 18%, transparent);
   font-size: var(--text-caption);

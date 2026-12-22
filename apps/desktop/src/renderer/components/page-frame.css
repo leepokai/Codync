@@ -1,5 +1,9 @@
 /* The page frame's chrome and edges (PageFrame.tsx). The edge itself is `.scroll-edge` / `.scroll-edges` in
    controls.css; here is where each one sits. */
+:root {
+  /* The message box's height until a frame has measured its own. */
+  --composer-height: 70px;
+}
 
 /* Grok's desktop chat: no title bar. The chat blurs and fades as it scrolls up, with the bot in
    a floating solid pill and the actions as frosted buttons on the right. */

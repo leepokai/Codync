@@ -95,8 +95,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-4);
-  margin: -3px calc(-1 * var(--space-6));
-  padding: 3px var(--space-6);
+  margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-6));
+  padding: var(--space-4) var(--space-6);
   border-radius: var(--radius-xs);
   transition: background-color var(--hover);
 }
@@ -201,7 +201,7 @@ button.decision-option:hover:not(:disabled),
 
 /* Under a message a thread put in the chat (ThreadLine): which task it comes from. */
 .message > .thread-line {
-  padding: 3px var(--space-2) 0;
+  padding: var(--space-4) var(--space-2) 0;
 }
 /* The run's line says how they all ended. */
 .request-run-list .request-line-end {

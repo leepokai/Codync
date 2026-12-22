@@ -1,7 +1,7 @@
 /* The user's messages waiting while the bot works: a tray tucked under the composer's top edge. */
 .queued-tray {
   /* How far the composer overlaps it: the composer's top padding plus its corner. */
-  --queued-tuck: calc(8px + var(--radius-xl));
+  --queued-tuck: calc(var(--space-8) + var(--radius-xl));
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
@@ -9,7 +9,7 @@
   max-width: var(--column);
   margin: 0 auto;
   /* The composer's side padding plus the tray's inset. */
-  padding: 0 28px;
+  padding: 0 calc(2 * var(--space-14));
   transition: grid-template-rows var(--layout), opacity var(--morph), margin-bottom var(--layout);
 }
 .queued-tray.shown {

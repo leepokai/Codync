@@ -28,7 +28,7 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  padding: var(--space-2) 3px;
+  padding: var(--space-2) var(--space-4);
   border-radius: var(--radius-xs);
   cursor: pointer;
 }

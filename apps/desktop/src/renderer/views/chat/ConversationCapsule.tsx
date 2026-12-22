@@ -62,9 +62,9 @@ export function ConversationCapsule({ owner, entries }: { owner: string; entries
 export function ConversationHeader({ conversation }: { conversation: Bot }) {
   const { name, members, conversation: talk } = conversation
   return (
-    <HStack as="span" gap={7} className="conversation-header">
+    <HStack as="span" gap={8} className="conversation-header">
       <HStack as="span" gap={0} className="conversation-pair">{members.map((id) => <SideMark key={id} id={id} conversation={conversation} />)}</HStack>
-      <VStack gap={1} shrink>
+      <VStack gap={2} shrink>
         <Text size="body" weight="medium" tone="text" truncate>{talk?.topic ?? name}</Text>
         {talk?.topic && talk.topic !== name ? <Text size="caption" tone="secondary" truncate>{name}</Text> : null}
       </VStack>
@@ -108,7 +108,7 @@ function LevelMark({ level }: { level: string | null }) {
   const shown = levelOf(level)
   if (!shown) return null
   return (
-    <HStack as="span" gap={3} className="conversation-level">
+    <HStack as="span" gap={4} className="conversation-level">
       <Icon name={shown.icon} size={11} color="var(--secondary)" />
       <Text size="footnote" weight="medium" tone="secondary">{tr(shown.label)}</Text>
     </HStack>

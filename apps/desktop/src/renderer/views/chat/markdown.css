@@ -48,7 +48,7 @@
 .md-table {
   display: grid;
   column-gap: var(--space-16);
-  row-gap: 7px;
+  row-gap: var(--space-8);
   color: var(--text);
   padding: var(--space-2) 0;
   width: max-content;

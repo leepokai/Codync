@@ -1,12 +1,12 @@
 /* The sheet has a fixed height: every part keeps its own size and the folders take what is left, scrolling inside
    their box. Only a window too short for even that scrolls the whole picker. */
-.workspace-picker { display: flex; flex-direction: column; gap: var(--space-12); padding: 0 22px var(--space-16); flex: 1; min-height: 0; overflow: auto; }
+.workspace-picker { display: flex; flex-direction: column; gap: var(--space-12); padding: 0 var(--space-20) var(--space-16); flex: 1; min-height: 0; overflow: auto; }
 .workspace-picker > * { flex: none; }
 .workspace-computer { display: flex; align-items: center; gap: var(--space-6); color: var(--text); }
 .workspace-computer > :last-child { margin-left: auto; }
-.workspace-navigation { display: flex; align-items: center; gap: 5px; }
+.workspace-navigation { display: flex; align-items: center; gap: var(--space-4); }
 .workspace-location { flex: 1; min-width: 0; display: flex; align-items: center; overflow: auto; gap: var(--space-4); }
-.workspace-location button { color: var(--secondary); white-space: nowrap; padding: 5px; font-size: var(--text-caption); }
+.workspace-location button { color: var(--secondary); white-space: nowrap; padding: var(--space-4); font-size: var(--text-caption); }
 .workspace-location button:last-child { color: var(--text); }
 .workspace-location button + button::before { content: "/"; padding-right: var(--space-8); color: var(--tertiary); }
 .workspace-section-title, .workspace-row-path { font-size: var(--text-caption); }
@@ -16,13 +16,13 @@
 .workspace-row { width: 100%; display: flex; align-items: center; gap: var(--space-10); padding: var(--space-8) var(--space-10); border-radius: var(--radius-s); text-align: left; color: var(--text); transition: background-color var(--hover); }
 .workspace-row + .workspace-row { margin-top: var(--space-2); }
 .workspace-row:hover, .workspace-row.selected { background: var(--field); }
-.workspace-row.directory { padding-block: 7px; }
+.workspace-row.directory { padding-block: var(--space-8); }
 .workspace-row-label { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; flex: 1; }
 .workspace-row-path { color: var(--tertiary); }
 .workspace-empty { display: block; padding: var(--space-24) var(--space-12); text-align: center; }
 .workspace-browse { border: 1px dashed var(--stroke-strong); }
 .workspace-browse:hover { background: none; border-color: rgba(var(--text-rgb), 0.3); }
-.workspace-footer { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-12) var(--space-20) 18px 22px; }
+.workspace-footer { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-12) var(--space-20) var(--space-20); }
 .workspace-path { display: flex; gap: var(--space-8); opacity: 0; transform: translateY(-4px); transition: opacity 180ms, transform 180ms; }
 .workspace-path.shown { opacity: 1; transform: none; }
 .workspace-path input { flex: 1; min-width: 0; height: 32px; padding: 0 var(--space-12); border: 1px solid var(--stroke-strong); border-radius: var(--radius-s); color: var(--text); font: inherit; }

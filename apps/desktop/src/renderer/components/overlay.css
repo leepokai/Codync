@@ -63,7 +63,7 @@
   align-items: center;
   gap: var(--space-12);
   min-height: 64px;
-  padding: var(--space-16) var(--space-14) var(--space-4) 22px;
+  padding: var(--space-16) var(--space-14) var(--space-4) var(--space-20);
   flex: none;
 }
 .modal-title {
@@ -134,7 +134,7 @@
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: var(--space-16);
 }
 .dialog-card > :not(.dialog-buttons) {
   contain: inline-size;
@@ -275,7 +275,7 @@ html.overlay-open * {
   padding: var(--space-4);
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-2);
   overflow-y: auto;
 }
 .menu-divider {
@@ -289,7 +289,7 @@ html.overlay-open * {
   align-items: center;
   gap: var(--space-6);
   width: 100%;
-  padding: 5px var(--space-8);
+  padding: var(--space-6) var(--space-8);
   min-height: 30px;
   line-height: 1.35;
   border-radius: var(--radius-l);
@@ -385,10 +385,11 @@ html.overlay-open * {
   opacity: 0.35;
 }
 
-/* Modals center below the hidden title bar (28 pt on macOS). */
+/* Modals center below the hidden title bar. */
 html[data-platform="darwin"] .modal-card,
 html[data-platform="darwin"] .dialog {
-  padding-top: 28px;
+  --title-bar-height: 28px;
+  padding-top: var(--title-bar-height);
 }
 
 /* A menu's search: kept in view at the edge beside the anchor while the rows scroll. */

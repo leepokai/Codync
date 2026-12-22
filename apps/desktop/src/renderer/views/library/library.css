@@ -73,7 +73,7 @@
   display: grid;
   place-content: center;
   text-align: center;
-  padding: 60px var(--space-24) 0;
+  padding: var(--space-40) var(--space-24) 0;
 }
 .artifact-share {
   width: 32px;

@@ -27,7 +27,7 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
-  padding: 7px 13px 7px 9px;
+  padding: var(--space-6) var(--space-12) var(--space-6) var(--space-8);
   background: var(--chrome-fill);
   border-radius: var(--radius-pill);
   box-shadow: var(--shadow-m);
@@ -37,7 +37,7 @@
 .title-pill-chevron {
   display: flex;
   width: 0;
-  margin-left: -7px;
+  margin-left: calc(-1 * var(--space-8));
   overflow: hidden;
   opacity: 0;
   transition: width var(--hover), margin var(--hover), opacity var(--hover);
@@ -80,7 +80,8 @@
   max-width: var(--column);
   margin: 0 auto;
   /* The floating title pill and composer sit over the list; messages pass underneath. */
-  padding: 64px var(--space-14) var(--composer-height, 70px);
+  --chat-header-height: 64px;
+  padding: var(--chat-header-height) var(--space-14) var(--composer-height);
 }
 .load-earlier {
   display: block;
@@ -136,11 +137,12 @@
 }
 /* A group message's reactions and thread line up past its author's avatar. */
 .chat-row-indent {
-  padding-left: 34px;
+  --avatar-width: 24px;
+  padding-left: calc(var(--avatar-width) + var(--space-10));
 }
 .time-separator {
   text-align: center;
-  padding: 18px 0 var(--space-6);
+  padding: var(--space-16) 0 var(--space-6);
 }
 .chat-notice {
   text-align: center;
@@ -174,7 +176,7 @@
   gap: var(--space-6);
   max-width: 100%;
   margin: 0 auto;
-  padding: 3px var(--space-8);
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-xs);
   color: var(--secondary);
   transition: background-color var(--hover);
@@ -189,7 +191,7 @@
 }
 .message.user {
   align-items: flex-end;
-  padding-left: 56px;
+  padding-left: var(--space-40);
 }
 .message.agent {
   align-items: flex-start;
@@ -202,21 +204,22 @@
   min-width: 0;
   max-width: 100%;
 }
-/* The reserved 88 pt beside a bubble holds its actions. */
+:root {
+  /* The room beside a bubble that holds its actions. */
+  --bubble-actions-width: 88px;
+  /* The widest an agent bubble or card gets: most of the column, with room for a bubble's actions
+     (resolved against the conversation's container where it's used). */
+  --agent-bubble-max: max(80px, min((100cqw + 32px) * 0.8 - 32px, 100cqw - var(--bubble-actions-width)));
+}
 .message.user .message-body {
   align-items: flex-end;
-  margin-left: 88px;
-  max-width: calc(100% - 88px);
-}
-/* The widest an agent bubble or card gets: most of the column, with room for a bubble's actions
-   (resolved against the conversation's container where it's used). */
-:root {
-  --agent-bubble-max: max(80px, min((100cqw + 32px) * 0.8 - 32px, 100cqw - 88px));
+  margin-left: var(--bubble-actions-width);
+  max-width: calc(100% - var(--bubble-actions-width));
 }
 .message.agent .message-body {
   align-items: flex-start;
   max-width: var(--agent-bubble-max);
-  margin-right: 88px;
+  margin-right: var(--bubble-actions-width);
 }
 .bubble {
   padding: var(--space-8) var(--space-10);
@@ -281,12 +284,12 @@
   color: var(--text);
 }
 .reaction-chip {
-  padding: 3px var(--space-8);
+  padding: var(--space-4) var(--space-8);
   border-radius: var(--radius-pill);
   background: var(--surface);
 }
 .reaction-chip-bots > * + * {
-  margin-left: -5px;
+  margin-left: calc(-1 * var(--space-4));
 }
 /* The message a reply quotes, at the top of its bubble: one line, no wider than a short message. */
 .bubble-quote {

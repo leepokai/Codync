@@ -55,5 +55,5 @@
   flex: none;
   gap: var(--space-4);
   max-width: 140px;
-  padding: 1px var(--space-6);
+  padding: var(--space-2) var(--space-6);
 }

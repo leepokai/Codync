@@ -68,7 +68,7 @@
 }
 
 .welcome-bubble {
-  padding: 9px var(--space-14);
+  padding: var(--space-10) var(--space-14);
   border-radius: 18px;
 }
 .welcome-bubble.user {

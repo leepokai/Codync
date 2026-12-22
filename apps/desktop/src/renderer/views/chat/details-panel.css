@@ -87,8 +87,8 @@
   height: 100%;
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 0 0 9px;
+  gap: var(--space-6);
+  padding: 0 0 0 var(--space-10);
   border-radius: inherit;
   font-size: var(--text-body);
   white-space: nowrap;
@@ -188,7 +188,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 28px var(--space-20) var(--space-16);
+  padding: var(--space-24) var(--space-20) var(--space-16);
   text-align: center;
 }
 
@@ -214,7 +214,7 @@
   margin-top: var(--space-4);
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-6);
   font-size: var(--text-callout);
   color: var(--secondary);
 }
@@ -222,7 +222,7 @@
 .details-tab {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: var(--space-24);
   padding: var(--space-12) var(--space-16) 0;
 }
 .details-section {

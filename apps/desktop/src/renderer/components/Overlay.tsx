@@ -216,7 +216,7 @@ export function ModalHeader({ title, subtitle, icon, trailing, onClose, closeTit
           <Icon name={icon} size={15} />
         </span>
       ) : icon}
-      <VStack gap={1} className="modal-title">
+      <VStack gap={2} className="modal-title">
         <Text as="h2" id={titleId} size="title3" weight="semibold" tone="text" lines={2}>{title}</Text>
         {subtitle !== undefined ? <Text size="callout" tone="secondary" lines={2} title={typeof subtitle === 'string' ? subtitle : undefined}>{subtitle}</Text> : null}
       </VStack>

@@ -32,7 +32,7 @@
 .thread-start-failed {
   max-width: var(--column);
   margin: calc(-1 * var(--space-6)) auto 0;
-  padding: 0 28px var(--space-12);
+  padding: 0 calc(2 * var(--space-14)) var(--space-12);
 }
 /* The user's message as wide as the chat's own bubble. */
 .thread-chat .work-thread-mine {

@@ -107,7 +107,7 @@ textarea.field-box {
   display: flex;
 }
 .avatar-button.small {
-  padding: 5px;
+  padding: var(--space-4);
   border-radius: var(--radius-s);
 }
 .avatar-picker-panel {
@@ -266,7 +266,7 @@ textarea.field-box {
 .group-form {
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: var(--space-24);
   padding: var(--space-8) var(--space-20) var(--space-24);
 }
 .group-identity {

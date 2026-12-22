@@ -57,7 +57,7 @@
 
 .jump-to-latest {
   position: absolute;
-  bottom: calc(var(--composer-height, 70px) + 10px);
+  bottom: calc(var(--composer-height) + 10px);
   left: 50%;
   z-index: 3;
   transform: translateX(-50%);

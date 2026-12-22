@@ -2,7 +2,7 @@
   height: 100%;
   overflow-y: auto;
   display: flex;
-  padding: 44px var(--space-32) var(--space-32);
+  padding: var(--space-40) var(--space-32) var(--space-32);
 }
 .startup-recovery-content {
   width: min(560px, 100%);
@@ -27,7 +27,7 @@
   height: auto;
   width: 100%;
   align-items: flex-start;
-  padding: 18px;
+  padding: var(--space-16);
   margin-top: var(--space-12);
   border-radius: var(--radius-l);
   background: var(--surface);

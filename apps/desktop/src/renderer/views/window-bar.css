@@ -1,9 +1,13 @@
+:root {
+  --window-bar-height: 46px;
+  --traffic-lights-width: 84px;
+}
 /* The bar across the top of the window (WindowBar): it moves the window, its buttons don't. */
 .window-bar {
   position: absolute;
   inset: 0 0 auto;
   z-index: 8;
-  height: 46px; /* .split's padding-top (chat-window.css) */
+  height: var(--window-bar-height);
   display: flex;
   align-items: center;
   gap: var(--space-10);
@@ -12,7 +16,7 @@
 }
 /* Clear of the traffic lights. */
 html[data-platform="darwin"] .window-bar {
-  padding-left: 84px;
+  padding-left: var(--traffic-lights-width);
 }
 .window-bar-space {
   flex: 1;
@@ -32,7 +36,7 @@ html[data-platform="darwin"] .window-bar {
   flex-direction: row;
   gap: var(--space-8);
   max-width: 340px;
-  padding: 5px var(--space-12) 5px var(--space-8);
+  padding: var(--space-4) var(--space-12) var(--space-4) var(--space-8);
   background: var(--background);
   box-shadow: none;
 }

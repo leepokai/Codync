@@ -12,7 +12,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  padding: 30px var(--space-10) var(--space-10);
+  padding: var(--space-32) var(--space-10) var(--space-10);
   background: var(--surface);
 }
 .settings-group {
@@ -47,12 +47,13 @@
   flex-direction: column;
 }
 .settings-title {
-  padding: 30px 56px var(--space-12) var(--space-32);
+  padding: var(--space-32) var(--space-32) var(--space-12);
 }
 .settings-page {
   flex: 1;
   min-height: 0;
-  padding: 0 18px;
+  /* A page pads its content by 14 of its own, which ends under the title. */
+  padding: 0 calc(var(--space-32) - var(--space-14));
   animation: fade-in var(--fade) both;
 }
 /* One filled group, like a CardSection's. */
@@ -81,7 +82,7 @@
 .settings-stack {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .settings-field {

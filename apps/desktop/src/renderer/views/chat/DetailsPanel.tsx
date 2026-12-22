@@ -204,7 +204,7 @@ function GroupMembersList({ group, editGroup }: { group: Bot; editGroup: () => v
         <div key={bot.id} className="member-row removable">
           <Action className="member-open press" title={tr("Open {name}'s own chat").replaceAll('{name}', () => bot.name)} onClick={() => store.setSelection(bot.id)}>
             <BotAvatar bot={bot} size={32} />
-            <VStack as="span" gap={1} grow>
+            <VStack as="span" gap={2} grow>
               <span className="member-name">{bot.name}</span>
               {isWorking(bot) ? <Text size="compactSecondary" tone="secondary" className="member-name">{tr(bot.activity || 'Working…')}</Text> : null}
             </VStack>

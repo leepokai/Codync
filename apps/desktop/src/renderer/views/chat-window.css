@@ -79,7 +79,7 @@
   display: flex;
   height: 100%;
   /* Under the window's bar (window-bar.css). */
-  padding-top: 46px;
+  padding-top: var(--window-bar-height);
   background: var(--window-chrome);
 }
 /* The page (list and detail) as one rounded card inside the bar, the rail and a strip of the same chrome right of and under it. */
@@ -136,8 +136,9 @@
   display: flex;
   align-items: center;
   gap: var(--space-6);
-  height: 54px;
-  padding-left: 18px;
+  height: var(--sidebar-header-height);
+  /* In line with the rows below it: the list's side and a row's own. */
+  padding-left: calc(var(--space-8) + var(--space-10));
   padding-right: var(--space-14);
   flex: none;
   transition: opacity var(--layout), padding var(--layout);
@@ -215,7 +216,7 @@
   }
 }
 .bot-row {
-  padding: 9px 0;
+  padding: var(--space-8) 0;
   width: 100%;
 }
 .bot-row-text {
@@ -290,7 +291,7 @@
 
 .anchored-panel.action-menu {
   width: 260px;
-  padding: 7px;
+  padding: var(--space-6);
   border-radius: var(--radius-l);
   box-shadow: var(--shadow-l);
 }
@@ -323,7 +324,7 @@
 .panel-divider {
   height: 0.5px;
   background: rgba(var(--text-rgb), 0.13);
-  margin: 5px var(--space-10);
+  margin: var(--space-4) var(--space-10);
 }
 
 /* Welcome, computer access and host state fill the window with no chrome: their top edge moves it. */

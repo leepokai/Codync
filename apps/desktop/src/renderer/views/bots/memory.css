@@ -2,7 +2,7 @@
 .memory-panel > .tab-choice { flex-wrap: wrap; }
 .memory-layer-note { display: flex; align-items: flex-start; gap: var(--space-8); }
 .memory-layer-note > p { flex: 1; min-width: 0; }
-.memory-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding: 18px var(--space-12); text-align: center; color: var(--secondary); line-height: 1.45; }
+.memory-empty { display: flex; flex-direction: column; align-items: center; gap: var(--space-8); padding: var(--space-16) var(--space-12); text-align: center; color: var(--secondary); line-height: 1.45; }
 .memory-content { display: flex; flex-direction: column; gap: var(--space-4); flex: 1; min-width: 0; text-align: left; }
 .memory-content strong { display: flex; align-items: center; gap: var(--space-6); font-weight: 500; overflow-wrap: anywhere; }
 .memory-content span { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -258,6 +258,12 @@ describe("mailboxes", () => {
       tool: "thread_send", args: { botId: "b1", taskId: "t1", message: "hi", mode: "steer", clientRequestId: "k", accessLimit: "ask" },
     });
     expect((await thread).result).toEqual({ entryId: "e1" });
+    // An option given as null is one left out, as a newer computer reads it.
+    const blank = callTool(token, "send_message", { to: "thread:t1", text: "hi", replyTo: null, intent: null, now: null });
+    await answers(ws, { ok: false, error: "unknown tool: send_message" });
+    await answers(ws, { ok: true, result: list });
+    expect(await answers(ws, { ok: true, result: { entryId: "e2" } })).toMatchObject({ tool: "thread_send", args: { taskId: "t1", message: "hi" } });
+    expect((await blank).result).toEqual({ entryId: "e2" });
     const over = callTool(token, "send_message", { to: "thread:t2", text: "hi" });
     await answers(ws, { ok: false, error: "unknown tool: send_message" });
     await answers(ws, { ok: true, result: list });

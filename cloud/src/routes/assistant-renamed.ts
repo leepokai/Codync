@@ -45,7 +45,7 @@ export async function threadForOldHost(
 ): Promise<Call | { refused: string } | null> {
   const { to, text, now, intent, replyTo, ...rest } = args;
   if (tool !== SEND || typeof to !== "string" || !to.startsWith("thread:")) return null;
-  if (replyTo !== undefined) return { refused: "no thread waits for an answer from you: leave replyTo out" };
+  if (replyTo != null) return { refused: "no thread waits for an answer from you: leave replyTo out" };
   const taskId = to.slice("thread:".length);
   let cursor: unknown;
   for (let page = 0; page < PAGES; page++) {
@@ -58,7 +58,7 @@ export async function threadForOldHost(
       if (ended && intent !== "resume") {
         return { refused: 'that thread has ended: to have it work again with this message, send it with intent "resume"' };
       }
-      if (!ended && intent !== undefined) return { refused: "that thread hasn't ended: leave intent out" };
+      if (!ended && intent != null) return { refused: "that thread hasn't ended: leave intent out" };
       return { tool: THREAD_SEND, args: { ...rest, botId: thread.botId, taskId, message: text, ...(now === true ? { mode: "steer" } : {}) } };
     }
     if (!next) break;

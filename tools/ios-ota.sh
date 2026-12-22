@@ -64,7 +64,7 @@ cat >"$stage/index.html" <<EOF
 <style>
 :root{color-scheme:light dark}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;font:17px/1.5 -apple-system,system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
-a{display:inline-block;padding:14px 28px;border-radius:999px;background:CanvasText;color:Canvas;text-decoration:none;font-weight:600}
+a{padding:14px 28px;border-radius:999px;background:CanvasText;color:Canvas;text-decoration:none;font-weight:600}
 p{margin:0;opacity:.7;font-size:15px}
 </style></head>
 <body>

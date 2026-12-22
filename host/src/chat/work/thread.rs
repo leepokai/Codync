@@ -5,6 +5,7 @@
 //! user wrote while it ran is noted in the run's result, and once that result is posted a reopened run answers in
 //! its thread alone (`sources::deliver`). The bot's chat talks to a thread in `tell`, with the pieces here.
 
+use super::external::Asked;
 use super::tasks::{self, Source, Status, Task};
 use super::{prompts, worktree};
 use crate::LockExt;
@@ -150,8 +151,9 @@ pub fn message(hub: &Arc<Hub>, bot: &str, id: &str, text: &str, uploads: &[Strin
 pub(super) enum Author<'a> {
     /// The user, with the files they uploaded to it.
     User { uploads: &'a [String] },
-    /// An outside app (`external`), with no files: its words are marked as its own.
-    App(&'a super::external::StartedBy),
+    /// The outside app that started the thread (`external`), with no files: its words are marked as its own, and `asked`
+    /// is answered with what the thread ends with.
+    App { by: &'a super::external::StartedBy, asked: Option<&'a Asked> },
 }
 
 /// [`message`] from `author`; `check` sees the task and its bot under the box's lock before anything is written (an
@@ -177,7 +179,8 @@ pub(super) fn send(
         // A message sent already is answered as it was, before `check`: it sends nothing, so no limit applies. An
         // app's `clientRequestId` answers for its days only (`external::KEPT_MS`): past them it is a new message.
         let sent = Some(nonce).filter(|n| !n.is_empty()).and_then(|n| hub.store.find_by_nonce(&thread.id, n));
-        let kept = |e: &Entry| !matches!(author, Author::App(_)) || now_ms() - e.created_at <= super::external::KEPT_MS;
+        let kept =
+            |e: &Entry| !matches!(author, Author::App { .. }) || now_ms() - e.created_at <= super::external::KEPT_MS;
         if let Some(sent) = sent.filter(kept) {
             return Ok((sent, None, None));
         }
@@ -200,15 +203,20 @@ pub(super) fn send(
         }
         let uploads = match author {
             Author::User { uploads } => uploads,
-            Author::App(_) => &[],
+            Author::App { .. } => &[],
         };
         let root = crate::chat::uploads::root(&thread);
         let attachments = crate::chat::uploads::resolve_all(&root, uploads)?;
         let mut data = json!({"text": text, "clientNonce": nonce, "attachments": attachments});
-        if let Author::App(by) = author {
+        if let Author::App { by, .. } = author {
             by.mark(&mut data, text);
         }
         let (entry, queued) = post_to(hub, &thread, data)?;
+        if let Author::App { by, asked } = author {
+            let task = tasks::find(tasks, id)?;
+            task.asked.extend(asked.map(|asked| Asked { entry: entry.id.clone(), ..asked.clone() }));
+            super::exchange::app_wrote(hub, &thread, by, task, "followup", &entry);
+        }
         Ok((entry, Some(reopened), Some(queued)))
     })?;
     if reopened == Some(true) {
@@ -526,11 +534,15 @@ mod tests {
         assert_eq!(after_first.told, ["Fix login"], "its report still quotes it");
         // A retried turn hears the opening message again, still as the thread's first.
         let again = ["Fix login".to_owned()];
-        let retried = prompts::picked_up(&after_first, prompts::Writer::User { written: &again });
+        let retried =
+            prompts::picked_up(&after_first, prompts::Writer::Direct { by: prompts::WrittenBy::User, written: &again });
         assert!(retried.contains("the user opened this thread"), "{retried}");
         // The thread's next message, in a new session, is not taken for its opening one.
         let written = ["continue".to_owned()];
-        let next = prompts::picked_up(&after_first, prompts::Writer::User { written: &written });
+        let next = prompts::picked_up(
+            &after_first,
+            prompts::Writer::Direct { by: prompts::WrittenBy::User, written: &written },
+        );
         assert!(next.contains("You worked on \"Fix login\" before"), "{next}");
         heard(&hub, &cfg, &["Also check logout".to_owned()]);
         let after_second = tasks::load(&hub.store, "b1").remove(0);

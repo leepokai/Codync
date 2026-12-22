@@ -2,6 +2,8 @@
 //! class every tool is declared under (in [`class`], the one table), and the check every call passes before its
 //! handler runs ([`admit`]), at the level the access rules give the caller (`crate::access`).
 
+use crate::chat::send::thread_named;
+use crate::chat::work::SEND;
 use codync_network::Access;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -23,8 +25,9 @@ impl Level {
 /// What a tool does, declared once per tool in [`class`]: what its caller must be allowed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Class {
-    /// The messaging tools (`list_bots`, `message_bot`, `read_replies`, the mailbox), which `assistant` checks against
-    /// each bot's row: reading at Read, writing to a bot at Ask or more.
+    /// The messaging tools (`list_bots`, `send_message`, `read_replies`, the mailbox), which `assistant` checks against
+    /// each bot's row: reading at Read, writing to a bot at Ask or more. `send_message` to a thread is
+    /// [`Self::WritesThreads`].
     Messages,
     /// Reads only.
     Reads,
@@ -53,14 +56,18 @@ impl Class {
 pub fn declared(tool: &str, args: &Value) -> Option<(Class, Option<Scope>)> {
     use {Class as C, Scope as S};
     Some(match tool {
-        "list_bots" | "message_bot" | "read_replies" | "whoami" | "set_name" | "check_inbox" => (C::Messages, None),
+        // By whom it goes to, never by the tool's name: an app let message bots may not write to threads for that.
+        SEND if args["to"].as_str().is_some_and(|to| thread_named(to).is_some()) => {
+            (C::WritesThreads, Some(S::Threads))
+        }
+        "list_bots" | SEND | "read_replies" | "whoami" | "set_name" | "check_inbox" => (C::Messages, None),
         // The Tasks extension's methods, never listed as tools: each checks the scope of its task's kind itself.
         "worker_capabilities" | "tasks_get" | "tasks_watch" | "tasks_listen" => (C::Reads, None),
         // Listing and reading what waits on the user only reads; answering a choice writes to the thread.
         "thread_pending" if args["action"] == "answer" => (C::WritesThreads, Some(S::Threads)),
         "thread_list" | "thread_wait" | "thread_read" | "thread_pending" => (C::Reads, Some(S::Threads)),
         "thread_launch" => (C::StartsThreads, Some(S::Threads)),
-        "thread_send" | "thread_steer" | "thread_interrupt" => (C::WritesThreads, Some(S::Threads)),
+        "thread_steer" | "thread_interrupt" => (C::WritesThreads, Some(S::Threads)),
         "routine_list" => (C::Reads, Some(S::Routines)),
         "routine_run" => (C::WritesOwnerWork, Some(S::Routines)),
         "workflow_list" => (C::Reads, Some(S::Workflows)),
@@ -232,17 +239,26 @@ mod tests {
     #[test]
     fn a_read_only_app_is_refused_every_write_before_anything_else() {
         let all = [Scope::Threads, Scope::Routines, Scope::Workflows];
-        for tool in ["thread_launch", "thread_send", "thread_steer", "thread_interrupt", "routine_run", "workflow_run"]
-        {
+        for tool in ["thread_launch", "thread_steer", "thread_interrupt", "routine_run", "workflow_run"] {
             let refused = admit(tool, &json!({}), Level::Read, &all).err().expect("refused");
             let code = refused.downcast_ref::<Refusal>().expect("a refusal").code;
             assert_eq!(code, Code::CapabilityDenied, "{tool}");
             assert!(refused.to_string().contains(ACT_DIRECTLY), "{refused}");
         }
         assert!(admit("thread_pending", &json!({"action": "answer"}), Level::Read, &all).is_err());
-        for tool in ["thread_list", "thread_read", "thread_wait", "worker_capabilities", "message_bot"] {
+        assert!(admit(SEND, &json!({"to": "thread:t"}), Level::Read, &all).is_err());
+        for tool in ["thread_list", "thread_read", "thread_wait", "worker_capabilities", "send_message"] {
             assert!(admit(tool, &json!({}), Level::Read, &all).is_ok(), "{tool}");
         }
+    }
+
+    #[test]
+    fn a_message_goes_by_the_rules_of_whom_it_is_to() {
+        let to = |to: &str| json!({"to": to, "text": "hi"});
+        assert!(admit(SEND, &to("bot:b1"), Level::Ask, &[]).is_ok(), "a bot needs no scope");
+        assert!(admit(SEND, &to("thread:t"), Level::Ask, &[]).is_err(), "a thread needs the threads scope");
+        assert!(admit(SEND, &to("thread:t"), Level::Ask, &[Scope::Threads]).is_ok());
+        assert_eq!(class(SEND, &to("bot:thread:t")), Some(Class::Messages), "only the recipient's own prefix counts");
     }
 
     #[test]

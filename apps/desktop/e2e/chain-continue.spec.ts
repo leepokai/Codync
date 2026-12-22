@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, claudeStatusline, setPref, typeMessage } from './sandbox.ts'
 
-// A scripted agent that, for CHAIN, hands the chain on with message_bot to the bot named in handoff.json in the bot's own folder
+// A scripted agent that, for CHAIN, hands the chain on with send_message to the bot named in handoff.json in the bot's own folder
 // (host/tests/fixtures/team_agent.py). Two of them pass it back and forth, past the 8 handoffs that once stopped them,
 // until the first one's agent (Claude Code, the scripted agent standing in) nears its usage limit.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/team_agent.py')

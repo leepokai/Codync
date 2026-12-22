@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { fixtureCommand } from './fixture-command.ts'
 import { api, attach, openDetails, sandbox, setPref, typeMessage, workBot } from './sandbox.ts'
 
-// A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with message_bot.
+// A scripted agent that, for `MESSAGE <bot id>|<request>`, asks that bot with send_message.
 const agent = join(resolve(__dirname, '../../..'), 'host/tests/fixtures/work_agent.py')
 
 type Entry = { kind: string; data: { text?: string; conversation?: { id: string; status: string } } }

@@ -54,8 +54,9 @@ impl std::error::Error for TimedOut {}
 
 /// Discover the agent's advertised models in an isolated, prompt-free session.
 /// This uses the same credentials as actual bot sessions and never reads project files, and doesn't install the agent.
-pub async fn models(hub: &crate::hub::Hub, backend: &str, login_profile: Option<&str>) -> Result<Value> {
+pub async fn models(hub: &Arc<crate::hub::Hub>, backend: &str, login_profile: Option<&str>) -> Result<Value> {
     let login_profile = login_profile.filter(|s| !s.is_empty());
+    super::open_vault(hub, backend, login_profile).await?;
     let running = crate::agent::login_profiles::hold(&hub.store, backend, login_profile)?;
     let Started { acp, mut inbox, report, .. } = start_for_models(&hub.store, backend, login_profile).await?;
     crate::analytics::agent_server_started(hub, backend, report);

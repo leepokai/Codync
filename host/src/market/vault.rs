@@ -53,6 +53,13 @@ pub async fn unlock(hub: Arc<crate::hub::Hub>) -> Result<()> {
     tokio::time::timeout(wait, read).await.map_err(|_| unavailable())??
 }
 
+/// Whether nothing would ask the user to unlock the credential store: the vault is open, or a cloud computer's keeper
+/// holds it. Work nobody asked for (at start, on a timer) leaves a closed one shut, so no keychain prompt comes up
+/// unasked.
+pub fn is_open(store: &Store) -> bool {
+    is_managed(store) || store.secret_key.locked().is_some()
+}
+
 /// Where a folder key (`key_in_folder`) is kept.
 fn key_file() -> std::path::PathBuf {
     crate::service::data_dir().join("vault.key")
@@ -171,10 +178,22 @@ fn unlock_secret_service() -> Result<(), dbus_secret_service::Error> {
     }
 }
 
+/// The vault is closed: nothing opened it since the host started, or the credential store didn't.
+#[derive(Debug)]
+pub struct Locked;
+
+impl std::fmt::Display for Locked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(
+            "Secure credential storage is locked or unavailable. Unlock Keychain on macOS, or start and unlock a Secret Service keyring in this Linux user's D-Bus session (Windows keeps it in Credential Manager). Credentials are never saved as plain text.",
+        )
+    }
+}
+
+impl std::error::Error for Locked {}
+
 fn unavailable() -> anyhow::Error {
-    anyhow!(
-        "Secure credential storage is locked or unavailable. Unlock Keychain on macOS, or start and unlock a Secret Service keyring in this Linux user's D-Bus session (Windows keeps it in Credential Manager). Credentials are never saved as plain text."
-    )
+    Locked.into()
 }
 
 /// Whether `slot` holds a record, answered without opening the vault.

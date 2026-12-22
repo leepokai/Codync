@@ -177,7 +177,7 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
         ("chat", "recall_task") => with(I::Task, "Recall task", "Recall task: {title}", "{title}", task("task")),
         ("chat", "work_status") => Some((I::Task, "Check tasks".into())),
         ("chat", "report_conclusion") => Some((I::Task, "Report conclusion".into())),
-        ("chat", "send_message") => match input["to"].as_str() {
+        ("chat" | "codync", "send_message") => match input["to"].as_str() {
             Some("coordinator") => Some((I::Question, "Ask the coordinator".into())),
             Some(to) if to.starts_with("thread:") => {
                 let id = &to["thread:".len()..];
@@ -192,7 +192,6 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
             Some(to) if to.starts_with("bot:") => Some(asking(server, Some(to["bot:".len()..].to_string()), names)),
             _ => Some((I::Message, "Send message".into())),
         },
-        ("codync", "message_bot") => Some(asking(server, arg("botId"), names)),
         ("chat", "request_decision") => Some((I::Decision, "Ask you to choose".into())),
         ("chat", "send_file") => with(I::File, "Send file", "Send file: {name}", "{name}", file("path")),
         ("chat", "publish_artifact") => {
@@ -261,7 +260,7 @@ fn built_in(server: &str, tool: &str, input: &Value, names: &dyn Names) -> Optio
     }
 }
 
-/// `message_bot`: a bot on another computer (`name@computer`) through the network, one here by its name.
+/// `send_message` to `bot:<id>`: a bot on another computer (`name@computer`) through the network, one here by its name.
 fn asking(server: &str, bot: Option<String>, names: &dyn Names) -> (ToolIcon, String) {
     let Some(bot) = bot else { return (ToolIcon::Bot, "Ask a bot for help".into()) };
     if let Some((name, computer)) = bot.split_once('@') {

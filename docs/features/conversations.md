@@ -427,7 +427,8 @@ the local sides' conclusions, on **one card an exchange** ([its look](../design/
 Another exchange continues below it. A remote side's home report stays on its computer.
 
 - **Title**: what the exchange was about (`report_conclusion`'s `topic`; the first side that named one), **Conclusion**
-  when neither did. A check, or in `danger` a warning mark when the task it reports failed.
+  when neither did. A check, or in `danger` a warning mark when the task it reports failed: as its report came, even
+  when its thread has been told to go on since.
 - **Whose it is**: **Conclusion → Ada** (`→ Ada` under a card called Conclusion), or **Ada · History only** for one that
   was kept here and never sent. A failed one starts with **Failed**.
 - **Level**: only below Allow, with whose words they are: "From Lead on laptop, at Ask".

@@ -81,6 +81,8 @@ pub struct Asked {
     pub hold: Hold,
     /// A report's turn: the report as it came, for a request that still waits when the turn says nothing.
     pub fallback: Option<String>,
+    /// A report's turn: its task didn't finish. The newest one's, when several came together.
+    pub failed: bool,
     /// A request's turn: the request it takes up.
     pub request: Option<String>,
     /// A reply's turn: the request whose reply it delivers, kept to send again until the turn starts.
@@ -91,7 +93,17 @@ pub struct Asked {
 
 impl Asked {
     const fn of(kind: TurnKind, lead: Option<String>, hops: u8) -> Self {
-        Self { kind, lead, hops, hold: Hold::FREE, fallback: None, request: None, delivers: None, question: None }
+        Self {
+            kind,
+            lead,
+            hops,
+            hold: Hold::FREE,
+            fallback: None,
+            failed: false,
+            request: None,
+            delivers: None,
+            question: None,
+        }
     }
 
     const fn room() -> Self {

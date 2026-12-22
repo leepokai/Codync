@@ -529,12 +529,6 @@ pub fn conversation_task(store: &Store, cfg: &BotConfig) -> Option<(String, Stri
     shown_task(store, cfg).map(|task| (task.id, task.title))
 }
 
-/// Whether `id` is a thread whose task failed.
-pub fn failed(store: &Store, id: &str) -> bool {
-    let thread = store.bot(id).ok().flatten().map(|row| row.config);
-    thread.and_then(|cfg| shown_task(store, &cfg)).is_some_and(|task| task.status == Status::Failed)
-}
-
 /// What a thread is called: its task's title (its row carries its bot's name); any other bot's own name.
 pub fn side_name(store: &Store, cfg: &BotConfig) -> String {
     let thread = cfg.is_thread() && !cfg.is_group_chat();

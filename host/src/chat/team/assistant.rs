@@ -18,7 +18,7 @@ use super::{
     request_prompt,
 };
 use crate::access::{self as rules, Level, Row, Sender};
-use crate::analytics::{SessionAction, ToolOutcome};
+use crate::analytics::ToolOutcome;
 use crate::hub::Hub;
 use crate::network::Recipient;
 use crate::network::sessions::{Caller, Live, Mail, Session};
@@ -392,7 +392,7 @@ impl Asker {
         }
         if registered.new {
             tracing::info!(kind = s.kind.as_str(), temporary = s.temporary, "a session joined the Network");
-            crate::analytics::network_session(hub, SessionAction::Registered, s.kind);
+            crate::analytics::network_session_registered(hub, s.kind, caller.named);
         }
         // A rule may already name a new session's address.
         if registered.offer {

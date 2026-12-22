@@ -83,6 +83,10 @@ pub struct Caller {
     /// The MCP server's process (`<pid>-<nonce>`), which keys a session without an id.
     pub process: String,
     pub cwd: String,
+    /// Whether its MCP client named itself, which `kind` is read from; `None` from a server that doesn't say (one
+    /// still running from before an update).
+    #[serde(default)]
+    pub named: Option<bool>,
 }
 
 /// The key of `kind`'s session `id`.

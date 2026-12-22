@@ -175,16 +175,17 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
         let key = id.to_string();
         let (replies, token, bot, available_tools) =
             (replies.clone(), token.clone(), bot.clone(), available_tools.clone());
+        // Read before the request runs beside the ones after it, so none of those is answered as from an unknown client.
+        if let Some(agent) = client_name(&msg["params"])
+            && client.set(agent.to_owned()).is_ok()
+            && matches!(server, Server::Network)
+            && push::wanted(agent, |k| std::env::var_os(k))
+        {
+            tokio::spawn(push::run(port));
+        }
         let (instructions, client) = (instructions.clone(), client.clone());
         let request = tokio::spawn(async move {
             let params = &msg["params"];
-            if let Some(agent) = client_name(params)
-                && client.set(agent.to_owned()).is_ok()
-                && matches!(server, Server::Network)
-                && push::wanted(agent, |k| std::env::var_os(k))
-            {
-                tokio::spawn(push::run(port));
-            }
             let reply = match msg["method"].as_str().unwrap_or_default() {
                 "initialize" => {
                     let info = json!({
@@ -239,9 +240,12 @@ pub async fn serve(bot: String, port: u16, server: Server) -> Result<()> {
 }
 
 /// The client's name: `initialize`'s `clientInfo`, or the one a stateless client (2026-07-28) sends in every
-/// request's `_meta` instead, as it never sends `initialize`.
+/// request's `_meta` instead, as it never sends `initialize`. A blank one is none.
 fn client_name(params: &Value) -> Option<&str> {
-    params["clientInfo"]["name"].as_str().or_else(|| params["_meta"][CLIENT_INFO]["name"].as_str())
+    [&params["clientInfo"], &params["_meta"][CLIENT_INFO]]
+        .into_iter()
+        .filter_map(|info| info["name"].as_str())
+        .find(|name| !name.trim().is_empty())
 }
 
 /// Where a stateless client's request carries its `clientInfo`.
@@ -388,6 +392,7 @@ async fn network_body(client: &str, params: &Value) -> Value {
         session,
         process: PROCESS.clone(),
         cwd: std::env::current_dir().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+        named: Some(!client.is_empty()),
     };
     let mut body = json!({"agent": caller});
     if let Some(app) = APP_TOKEN.get() {

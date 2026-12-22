@@ -21,6 +21,12 @@ pub fn driver_works() -> bool {
     background(set("SWAYSOCK"), set("WAYLAND_DISPLAY"), session_type.as_deref(), || x_display().is_some())
 }
 
+/// The display of an X11 session, whose X server knows every window. `None` on Wayland, where one may run too but knows
+/// only the windows of the apps that still use X.
+pub fn x11_display() -> Option<String> {
+    (std::env::var_os("SWAYSOCK").is_none() && driver_works()).then(x_display)?
+}
+
 fn background(sway: bool, wayland: bool, session_type: Option<&str>, x: impl FnOnce() -> bool) -> bool {
     sway || (!wayland && session_type != Some("wayland") && x())
 }

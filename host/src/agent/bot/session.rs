@@ -6,9 +6,10 @@ use super::launch::{
     start_first, system_prompt,
 };
 use super::model_refused;
+use super::modes::{add_turbo_flag, turbo_launched};
 use super::{Actor, Adapter, Conn, Instructions, ServerWatch, background_work, opened_servers};
 use crate::agent::own_memory;
-use crate::analytics::{self, Retired};
+use crate::analytics::{self, ProjectWithheld, Retired};
 use crate::chat::work::SetupTimedOut;
 use crate::chat::{context, memory};
 use crate::store::{BotConfig, EntryKind, Lane, run_session_key};
@@ -19,6 +20,19 @@ use codync_agent::mcp_names::{self, Renamed};
 use codync_agent::registry::Candidate;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
+
+/// A bot's projects outside its session's folder ([`Actor::project_folders`]).
+struct ProjectFolders {
+    found: Vec<std::path::PathBuf>,
+    /// Some project isn't a folder on this computer (moved or deleted).
+    missing: bool,
+}
+
+/// Whether a session works in its bot's own folder: the bot's chat and its chats in groups and conversations, not a
+/// task's thread or the side a thread speaks with in a conversation, which work in the thread's folder.
+fn in_own_folder(cfg: &BotConfig) -> bool {
+    !cfg.in_box() && !cfg.is_thread_side()
+}
 
 /// Seconds pi waits for a tool call (60 by default): past the host's own limit for any of them (`mcp::call`, the
 /// longest a team change waiting for its approval).
@@ -85,20 +99,50 @@ impl Actor {
         slots
     }
 
-    /// What every session request carries: the folder and MCP servers, and the memory folders for an agent that
-    /// takes folders besides its own.
+    /// What every session request carries: the folder and MCP servers, and for an agent that takes folders besides
+    /// its own, the memory folders and the bot's projects (an agent that holds to its workspace, like Antigravity,
+    /// refuses to read a project's files otherwise, though the bot is told to read them by path).
     fn session_params(&self, servers: &Value, session: Option<&str>) -> Value {
         let mut params = json!({"cwd": self.cfg.cwd, "mcpServers": servers});
         if let Some(sid) = session {
             params["sessionId"] = sid.into();
         }
-        if !self.cfg.plain
-            && memory::on(&self.base)
-            && self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories)
-        {
-            params["additionalDirectories"] = json!(memory::files::folders(&self.cfg.as_owner()));
+        if self.cfg.plain {
+            return params;
+        }
+        let projects = self.project_folders();
+        if self.conn.as_ref().is_some_and(|c| c.sessions.additional_directories) {
+            let mut folders =
+                if memory::on(&self.base) { memory::files::folders(&self.cfg.as_owner()) } else { Vec::new() };
+            folders.extend(projects.found);
+            if !folders.is_empty() {
+                params["additionalDirectories"] = json!(folders);
+            }
+        } else if !projects.found.is_empty() {
+            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Unsupported);
+        }
+        if projects.missing {
+            analytics::project_folder_withheld(&self.hub, &self.cfg.backend, ProjectWithheld::Missing);
         }
         params
+    }
+
+    /// The bot's projects but the session's own folder, for a session in the bot's own folder (its chat, and its
+    /// chats in groups and conversations with other bots): those that are folders on this computer, and whether any
+    /// isn't. A task's thread already works in its project or a worktree of it and gets none, so an agent that lets
+    /// it edit these folders (Claude's `--add-dir`) never hands a worktree thread the main checkout.
+    fn project_folders(&self) -> ProjectFolders {
+        if !in_own_folder(&self.cfg) {
+            return ProjectFolders { found: Vec::new(), missing: false };
+        }
+        let projects = if self.cfg.is_thread() {
+            self.hub.store.bot(self.cfg.owner()).ok().flatten().map(|b| b.config.projects).unwrap_or_default()
+        } else {
+            self.cfg.projects.clone()
+        };
+        let (found, missing): (Vec<_>, Vec<_>) =
+            projects.into_iter().filter(|p| *p != self.cfg.cwd).map(std::path::PathBuf::from).partition(|p| p.is_dir());
+        ProjectFolders { found, missing: !missing.is_empty() }
     }
 
     /// What the turn's session calls Codync's MCP servers that it knows by another name.
@@ -147,8 +191,8 @@ impl Actor {
         let composio = crate::market::composio::enabled_for(&self.hub.store, &cfg.connectors)?;
         // A thread on the bot's own work or the user's gets `team`, to ask another bot (`work::thread_reply`), but not
         // `routines`; a routine's run keeps both (it saves its progress and sets follow-ups). The bot's chat in a group
-        // is its own chat's: both (there `message_bot` is refused in a room, `work::acting_as`); a thread's side
-        // session the thread's.
+        // is its own chat's: both (there `send_message` to a bot is refused in a room, `work::acting_as`); a thread's
+        // side session the thread's.
         let bots_own = !cfg.is_thread() || !source.own();
         // Off beside the harness's own memory, Codync's tools would be a second memory. Read off the bot as saved, as
         // the tools and dreaming are: a fallback agent without that switch changes nothing.
@@ -282,16 +326,8 @@ impl Actor {
         progress: impl Fn(&str),
     ) -> Result<Conn> {
         let (mut cmd, server) = resolve_candidate(&self.cfg, candidate, &env, progress).await?;
-        // Turbo is a launch flag on the official CLI only: the registry fallback has no such flag and a custom
-        // command is the user's own. The bot's mode and this turn's ceiling are checked again before every turn.
-        let turbo_flag =
-            server == codync_agent::backends::Server::Cli && super::modes::turbo_process_allowed(&self.cfg, &self.hub);
-        if turbo_flag {
-            if !cmd.args.is_empty() {
-                cmd.args.push(' ');
-            }
-            cmd.args.push_str(codync_agent::turbo::SKIP_PERMISSIONS);
-        }
+        // The bot's mode and this turn's ceiling are checked again before every turn.
+        let turbo = add_turbo_flag(&self.cfg, self.hub.ceilings.access(&self.cfg.id), server, &mut cmd);
         // The agent's official trust flag, only for a folder the user trusted on its card, and never on a command
         // the user set (it is theirs as it is).
         if server != codync_agent::backends::Server::Custom
@@ -314,27 +350,14 @@ impl Actor {
             command[0] = crate::sandbox::wrap_command(&exe, &command[0], policy, &mut env)?;
         }
         let background = if self.cfg.is_thread() { Background::Reported } else { Background::OwnTurns };
-        let conn =
-            match start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await {
-                Ok(mut conn) => {
-                    conn.command.clone_from(&agent_line);
-                    // Read off the agent's own line: a sandbox's helper quotes it, or (Windows) carries it apart.
-                    conn.trusted = codync_agent::trust::in_command(&agent_line);
-                    // Only the flag Codync added is Turbo's: one in the user's own command is theirs to keep.
-                    conn.turbo = turbo_flag;
-                    if turbo_flag {
-                        analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Started);
-                    }
-                    conn
-                }
-                Err(e) => {
-                    tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
-                    if turbo_flag {
-                        analytics::turbo_launch(&self.hub, analytics::TurboLaunch::Failed(&e));
-                    }
-                    return Err(e);
-                }
-            };
+        let started =
+            start_agent(&self.cfg.backend, server, &command[0], &self.cfg.cwd, &env, budget, background).await;
+        let mut conn = turbo_launched(&self.hub, analytics::TurboWork::Bot, turbo, started).inspect_err(|e| {
+            tracing::info!(command = command[0].as_str(), error = format!("{e:#}"), "agent failed to start");
+        })?;
+        conn.command.clone_from(&agent_line);
+        // Read off the agent's own line: a sandbox's helper quotes it, or (Windows) carries it apart.
+        conn.trusted = codync_agent::trust::in_command(&agent_line);
         self.hub.dev_servers.agent_started(&self.cfg, &conn.acp, &agent_line);
         crate::agent::shim::started(&self.hub, &self.cfg.backend, &conn.acp);
         Ok(conn)
@@ -416,7 +439,8 @@ impl Actor {
         let pi = self.cfg.backend == "pi";
         let mut renamed =
             if pi { self.avoid_clashes(mcp_names::Agent::Pi, &mut servers).await } else { Renamed::new() };
-        if self.conn.is_none() {
+        let kept_running = self.conn.is_some();
+        if !kept_running {
             let (hub, id) = (self.hub.clone(), self.cfg.id.clone());
             let progress = move |msg: &str| {
                 let msg = msg.to_owned();
@@ -633,6 +657,11 @@ impl Actor {
                 // One that timed out stopped the agent: this starts it again.
                 return Box::pin(self.ensure_session(slot)).await;
             }
+            Err(error) if kept_running && self.broke_while_kept(&error).await => {
+                tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the kept agent refused a new session; starting it again");
+                self.retire(Retired::SessionRefused).await;
+                return Box::pin(self.ensure_session(slot)).await;
+            }
             res => res?,
         };
         // A fork may replay the history it copied, as a reopened session does.
@@ -656,6 +685,19 @@ impl Actor {
             self.conversation_started(&sid, kind, start);
         }
         Ok(())
+    }
+
+    /// Whether the agent, kept running since an earlier turn, broke meanwhile (its files gone from under it): it refused
+    /// a new session with an internal error it says nothing about, and starting it again may mend that. Not where that
+    /// ends work it runs, or the bot's chat in an agent that can't reopen it.
+    async fn broke_while_kept(&self, error: &anyhow::Error) -> bool {
+        let Some(conn) = &self.conn else { return false };
+        let unexplained = acp::may_end_session(error)
+            && crate::agent::fallback::reason::of(error).is_none()
+            && !acp::needs_sign_in(error);
+        let loses_chat = conn.sessions.reopen().is_none()
+            && self.session_id.as_ref().is_some_and(|sid| conn.loaded.contains_key(sid));
+        unexplained && !loses_chat && !self.runs_in_background() && !background_work::background_work(&conn.acp).await
     }
 
     /// Says in the chat that what holds this bot's agent changed since its last turn: never swapped in silence. A
@@ -836,6 +878,19 @@ fn not_history(event: &Event) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A thread in a worktree is never given the main checkout as a folder its agent may edit (#803).
+    #[test]
+    fn only_sessions_in_the_bots_own_folder_get_its_projects() {
+        let cfg = |id: &str, thread_of: Option<&str>| -> BotConfig {
+            serde_json::from_value(json!({"id": id, "name": "B", "backend": "claude", "threadOf": thread_of}))
+                .expect("valid bot")
+        };
+        assert!(in_own_folder(&cfg("b1", None)), "the bot's chat");
+        assert!(in_own_folder(&cfg("groupchat-g1.b1", Some("b1"))), "its chat in a group or conversation");
+        assert!(!in_own_folder(&cfg("thread-t1", Some("b1"))), "a task's thread");
+        assert!(!in_own_folder(&cfg("groupchat-g1.thread-t1", Some("b1"))), "a thread's side in a conversation");
+    }
 
     #[test]
     fn a_reopen_keeps_background_work_ending_and_nothing_that_would_list_it_again() {

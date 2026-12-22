@@ -1,5 +1,5 @@
-//! A thread asks another bot (`message_bot`, which a thread calls as its bot: `tools::acting_as`): the answer comes back
-//! to that thread, never to the bot's chat. While a request it sent is open its task waits for the answer as for
+//! A thread asks another bot (`send_message`, which a thread calls as its bot: `tools::acting_as`): the answer comes
+//! back to that thread, never to the bot's chat. While a request it sent is open its task waits for the answer as for
 //! `ask_chat` (`ask_chat::waits`), so its result isn't posted before it; a routine's time limit still counts, from the
 //! run's start (`sources::watch`). The answer reaches it as a message at its next step, or as a turn of its own, held to
 //! the level it came with. One that comes once its task has ended (past a run's time limit, cut off by a restart)
@@ -7,7 +7,7 @@
 //! chat does for work of the bot's own and its routines; a thread the user or an app started is theirs, so the answer
 //! stays in the two bots' conversation.
 
-use super::tasks;
+use super::tasks::{self, Task};
 use super::tell::{self, Ended, Passed, Words};
 use crate::LockExt;
 use crate::access::Level;
@@ -16,18 +16,18 @@ use crate::chat::prompt::Asked;
 use crate::chat::team::Hold;
 use crate::hub::Hub;
 use crate::prompt::{Element, Tag};
-use crate::store::BotConfig;
+use crate::store::{BotConfig, Store};
 use anyhow::anyhow;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 /// Said with another bot's or thread's answer in the thread.
-const REPLIED: &str = "This is the answer to a message you sent from here (message_bot, or tell_thread to another \
-    thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
+const REPLIED: &str = "This is the answer to a message you sent from here (send_message to a bot or \
+    another thread), not the user's words. Go on with your work with it; your last message is again what it came to.";
 
 /// Told to a thread whose agent can't work as carefully as another bot's answer needs.
-const CANT_HOLD: &str = "An answer to the request you sent with message_bot came, but your agent has no mode careful \
+const CANT_HOLD: &str = "An answer to the request you sent with send_message came, but your agent has no mode careful \
     enough to read it here. Go on without it, and say in your last message that you couldn't read it.";
 
 /// The thread a request was asked from, as the request's message keeps it (`data.fromThread`).
@@ -87,24 +87,57 @@ pub fn asking(hub: &Hub, turn: &str) -> Option<Asker> {
 }
 
 /// Names the thread `author` on the message `data` it wrote in a conversation (`data.fromThread`): no client lists a
-/// thread among the bots. Nothing for a bot.
+/// thread among the bots. Its report comes once its task ended, and is named the same. Nothing for a bot.
 pub fn sign(hub: &Hub, author: &str, data: &mut Value) {
-    let cfg = hub.store.bot(author).ok().flatten().map(|row| row.config);
-    if let Some(thread) = cfg.filter(|cfg| cfg.is_thread() && !cfg.is_group_chat()).and_then(|cfg| named(hub, &cfg)) {
+    let Some(cfg) = author_thread(&hub.store, author) else { return };
+    match named(hub, &cfg).or_else(|| last_named(&hub.store, &cfg)) {
+        Some(thread) => data[super::peer::FROM] = serde_json::json!(thread),
+        None => analytics::capture(hub, Event::ThreadMessageUnnamed, serde_json::Map::new()),
+    }
+}
+
+/// [`sign`] for a message saved without its thread's name, as the clients read it: `data` of one by `author`.
+pub fn sign_saved(store: &Store, author: &str, data: &mut Value) {
+    let named = author_thread(store, author).and_then(|cfg| last_named(store, &cfg));
+    if let Some(thread) = named {
         data[super::peer::FROM] = serde_json::json!(thread);
     }
+}
+
+/// The thread `author` is, parked with its archived tasks or not. None for a bot, and for a thread that was removed.
+fn author_thread(store: &Store, author: &str) -> Option<BotConfig> {
+    let row = store.bot(author).ok().flatten();
+    let cfg = match row {
+        Some(row) => (!row.deleted).then_some(row.config),
+        None => store.parked_thread(author).ok().flatten(),
+    }?;
+    (cfg.is_thread() && !cfg.is_group_chat()).then_some(cfg)
+}
+
+/// The thread `cfg` as a message names it whatever became of its task: working, ended or archived.
+fn last_named(store: &Store, cfg: &BotConfig) -> Option<Asker> {
+    let tasks = tasks::load(store, cfg.owner());
+    let task = tasks::display_task(&tasks, &cfg.id).cloned();
+    let task = task.or_else(|| super::archive::last_of(store, cfg.owner(), &cfg.id))?;
+    Some(on_task(cfg, task, false))
 }
 
 /// The thread `cfg` as a message names it.
 fn named(hub: &Hub, cfg: &BotConfig) -> Option<Asker> {
     let task = super::task_of(&hub.store, cfg)?;
-    Some(Asker {
-        to_chat: !task.source.is_user() && !super::direct(hub, cfg),
+    let to_chat = !task.source.is_user() && !super::direct(hub, cfg);
+    Some(on_task(cfg, task, to_chat))
+}
+
+/// The thread `cfg` with its `task`.
+fn on_task(cfg: &BotConfig, task: Task, to_chat: bool) -> Asker {
+    Asker {
+        to_chat,
         app: task.started_by.as_ref().map(super::peer::app),
         task_id: task.id,
         title: task.title,
         bot_id: cfg.owner().to_owned(),
-    })
+    }
 }
 
 /// Routine run `task_id` of `bot_id` as the thread that asked: what a request a host before 2.64.3 left open names

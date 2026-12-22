@@ -107,8 +107,8 @@ own job holds the container, so stopping the agent ends both). There the line is
 the policy and the agent's command line go in its launch environment (`CODYNC_SANDBOX_POLICY`,
 `CODYNC_SANDBOX_COMMAND`, taken out again by the helper): `cmd` can't quote JSON, and a policy can be longer than a
 `cmd` line may be (8191 characters). The helper runs the command line with `cmd` inside the container, as the host
-runs any agent's (`codync_agent::shell::line`). The agent's own command line, not the helper's, is what Turbo and dev
-servers are read off (`Conn.command`). The host keeps the `Snapshot` of the
+runs any agent's (`codync_agent::shell::line`). The agent's own command line, not the helper's, is what dev servers are
+read off, and Turbo when the next host takes the agent over (`Conn.command`). The host keeps the `Snapshot` of the
 locked paths and restores them after each turn and when the agent exits (Linux and Windows), and then says so in the chat
 (`sandbox::restore`: a notice naming the files, and an error notice naming any it couldn't put back; `side: true` for a side question's). Known limit, accepted by the
 owner (2026-12-14): the restore compares with the snapshot, not who wrote, so a change the user or another agent made
@@ -119,7 +119,8 @@ too; the notice says so. macOS (Seatbelt refuses those writes) never restores.
 turn: below), or `SideReadOnly` (`Profile::side`) for a [side question](../features/marketplace.md#commands): the same
 policy in the bot's own folder. A side question's agent starts through `chat::oneshot` with the same steps as a
 thread's (`sandbox::ready`: `prepare`, then the lock snapshot; `wrap_command`; `sandbox::restore` once it ends), in the
-bot's own permission mode, and its requests are approval cards the user answers (`chat/side/cards.rs`); where
+mode the bot's chat works in; what that mode asks about is an approval card the user answers (`chat/side/cards.rs`).
+In one that asks nothing, Antigravity's Turbo with its launch flag included, this policy alone holds it. Where
 `unavailable_for` gives a reason, side questions don't run and the bot carries that reason (`sideUnavailable`). The
 policy:
 
@@ -170,7 +171,8 @@ policy:
   endpoint variables (`footprint::PROVIDER_ENV`: `ANTHROPIC_*`, `OPENAI_*`, `GEMINI_API_KEY`…), and an agent's own
   (Copilot's GitHub token; `AWS_*` for Claude Code on Bedrock). Without them an agent signed in by its environment
   asked to sign in (found by the upstream check's `plan` scenario);
-- network: on (v1 has no switch: the agent must reach its model).
+- network: on (the agent must reach its model), unless the bot's Sandbox setting [limits it](#a-bots-network), which
+  holds these too.
 
 **The agent keeps its own permission profile.** Since 2026-12-13, agents start and ask only the
 official way and Codync never answers an agent's requests on its behalf: a plan thread in the sandbox starts as its
@@ -183,8 +185,9 @@ turn.
 
 **What it doesn't stop**: the sandbox holds files, not actions that leave the computer. With the network on and the
 user's own credentials reachable where the agent's tools reach them (the macOS keychain's git helper, an ssh agent's
-socket), a plan thread can `git push`, call `gh` or send a request when the user allows it on its card (or its bot
-runs in Bypass): they are the user's call, as in any thread.
+socket), a plan thread or a side question can `git push`, call `gh` or send a request when the user allows it on its
+card, or with no card in a mode that asks nothing (such as Bypass permissions; for a side question Antigravity's
+Turbo too, which a plan thread never gets): they are the user's call, as in any thread.
 
 **Programs already running outside** (an accepted trade-off, the maintainer's call of 2026-12-16): the sandbox decides
 which files the tree reads and writes, not every channel to a program that runs outside it, which acts with its own
@@ -544,6 +547,10 @@ signed-in session (2026-12-13).
 How to run them there: cross-build on the Mac (`cargo test -p codync-sandbox --target x86_64-pc-windows-gnu
 --no-run`, [Windows cross-check](../guides/windows-testing.md)), copy `escapes_windows-*.exe` in, and start it with
 `schtasks /it` (over SSH it runs in session 0, where the x64 test binary itself can't start in the container).
+`tracelogging`, `mxc-sdk`'s ETW logger, links its ETW functions from `OneCore_apiset`, an import library only the
+Windows SDK ships; on the GNU toolchain (MinGW, this cross-build) the crate's `build.rs` writes a
+`libOneCore_apiset.a` linker script that points at MinGW's `advapi32`, which has the same functions. MSVC builds link
+the SDK's library.
 
 **MXC's telemetry.** `mxc-sdk` sends four Required events to Microsoft (execution start and end, failure category,
 process exit) from Windows *release* builds that embed its signed telemetry component, which its build script does

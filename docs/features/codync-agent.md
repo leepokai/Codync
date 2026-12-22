@@ -262,8 +262,9 @@ a channel of `Incoming`:
   permission). **Dropped unanswered, it answers by itself**: a permission as `cancelled`, a question
   (`elicitation/create`) as `cancel`, anything else as not supported, so an agent never waits on a request no one
   holds. It holds no agent alive, and its answer is written on a task of its own, so it goes out from a thread
-  outside the runtime (a UI dropping a card) too. `Permission::parse` gives the call, the command line it runs and
-  the options; `Permission::allow` picks the option that allows it once.
+  outside the runtime (a UI dropping a card) too. `Permission::parse` gives the call, the command line it runs, the
+  options and, from Codync's Codex adapter, why an approval is on no running call (`UnmatchedApproval`,
+  [Codex](../upstream-agents/codex.md)); `Permission::allow` picks the option that allows it once.
 - **The inbox is unbounded on purpose**: `session/load` replays a whole history as notifications before its answer,
   while the app waits for that answer. A bounded queue would stall the reader, and the answer with it.
 - **What an agent can do** (`acp/capabilities.rs`, from its `initialize` answer): `load`, `resume`, `close`, `fork`,
@@ -339,7 +340,10 @@ terms; defaults, filters and where it shows are the host's (`agent/bot/updates.r
 
 `Event::Other` is why a newer adapter never breaks reading: an unknown kind is still delivered. Claude's adapter adds
 two things to a tool call (`events/claude.rs`): `parent`, the `Agent` call whose subagent made it, and `subagent`,
-what a subagent's launch reports (its type, model, and once done its tokens, tool calls and time).
+what a subagent's launch reports (its type, model, and once done its tokens, tool calls and time). Devin's
+(`events/devin.rs`) names the subagent on each call it makes, `made_by`, and such a call never gets an end of its own.
+The subagent's start (its type, model and whether it runs in the background) and its end (`ended`) come as a `subagent`
+in an update of the subagent's own id, which no call has ([Devin CLI](../upstream-agents/devin.md)).
 
 ## Signing in
 

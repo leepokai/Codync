@@ -44,13 +44,17 @@ pill (`accent-fill`) with the ground's color as its text.
 
 The phones' palette (`Palette` in iOS `Theme.swift` and Android `Palette.kt`, the same values in both) is starker: light
 ground `#ffffff`, `surface` `#f4f4f4`, ink `#141414`; dark ground `#0a0a0a`, `surface` `#141414`, ink `#f2f2f2`. The
-user's bubble is `#e2e2e2` / `#363636`, an agent's cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws the light
-values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary` and `codeBackground`; the
-website's `tertiary` isn't checked and is lighter than the phones' (`#9b9b9b`, theirs `#767676`).
+user's bubble is `#e2e2e2` / `#363636`, an agent's bubble and cards `#f0f0f0` / `#1c1c1c`. The website's live phone draws
+the light values. `tools/phone-palette-test.mjs` checks that all three hold these values, `secondary`, `tertiary` and
+`codeBackground`.
 
-Known limit: in dark mode a code block's fill (`codeBackground`, `#111111`) in an agent's reply lies straight on the
-`#0a0a0a` ground, since the reply has no bubble. That is about 1.05:1, so the block's edge barely shows; its text
-(`#f2f2f2`, about 17:1) reads clearly.
+A bot's reply in a chat or a thread sits in a bubble on the desktop and the phones, never straight on the page, whatever
+its words hold (code, a table, a long message folded); a shared file or an artifact is a card of its own. On the phones
+the bubble is `bubbleAgent`, radius 18, 16 pt at the sides and 10 above and below (`AgentBubble` in `ChatRows.swift` /
+`ChatRows.kt`); the website's live phone pads it the same but rounds it 22. The terminal UI draws no bubbles.
+
+Known limit on the phones: a code block's fill (`codeBackground`, `#f4f4f4` / `#111111`) is close to the bubble it lies
+in, about 1.04:1 light and 1.11:1 dark, so the block's edge barely shows; its text (about 17:1 in both) reads clearly.
 
 ## Type
 
@@ -83,15 +87,16 @@ A 4-point grid: **2, 4, 8, 12, 16, 24, 32**.
   bottom edge into the ground, only while there is more that way. Every edge (under a header, the panel's tabs, the
   composer, a list's end) is one treatment: the ground whole over the chrome, then eased out along a smoothstep over
   about 48 pt past it, never a linear ramp or a short fade, which read as a hard band (desktop: `.scroll-edge` /
-  `.scroll-edges` in `components/controls.css`, the class on every page scroller; Android: `ScrollEdge` in the
+  `.scroll-edges` in `components/controls.css`, placed by the shared page frame,
+  [pages](../guides/desktop-styles.md#pages); Android: `ScrollEdge` in the
   `design` module; iOS: the system's soft scroll edge, and the model picker's `ScrollEdges`).
 
 ## Shape
 
 `radius-xs` 6 (badges, keys; desktop 7.5) · `radius-s` 10 (rows, wells, fields) · `radius-m` 12 (desktop 12.5: a bordered
-list box) · `radius-l` 16 (a settled, folded card; desktop 15: sheets, dialogs and menu rows) · `radius-xl` 22 (cards,
-bubbles; desktop 20: menus) · pill (chips, the message box). A shape nested in another uses the smaller
-step. Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
+list box) · `radius-l` 16 (a settled, folded card; desktop 15: bubbles, sheets, dialogs and menu rows) · 18 (the phones'
+chat bubbles) · `radius-xl` 22 (cards; desktop 20: menus) · pill (chips, the message box). A shape nested in another
+uses the smaller step. Shadows only on what floats (`shadow-s` … `shadow-xl`); nothing in the page casts one.
 
 ## The card
 

@@ -13,7 +13,7 @@ import { useTr } from '../../lib/use-language'
 import { analytics } from '../../store/analytics'
 import { useStore } from '../../store/context'
 import { OpenBot } from '../NavRail'
-import { OpenConversation } from './DetailsPanel'
+import { OpenBeside } from './panel-opener'
 import { threadMark } from '../../lib/notification-dot'
 import { CutInDialog, StopWorkDialog } from './WorkDialogs'
 import { WorkDot } from './WorkMark'
@@ -175,12 +175,12 @@ function GroupChatRow({ chat }: { chat: GroupChat }) {
   const store = useStore()
   const openBot = useContext(OpenBot)
   const group = store.bots.get(chat.group)
-  const openConversation = useContext(OpenConversation)
+  const beside = useContext(OpenBeside)
   const open = () => {
     analytics.track({ event: 'outside_thread_opened', kind: 'reply' })
-    if (group?.conversation) {
+    if (group?.conversation && beside) {
       analytics.track({ event: 'conversation_opened', from: 'work', found: true })
-      openConversation(group.id)
+      beside.conversation(group.id)
     } else openBot?.({ computerId: store.computer.id, botId: chat.group })
   }
   return (

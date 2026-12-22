@@ -33,9 +33,6 @@ seccompiler = "0.5"
 # Microsoft's MXC SDK: ProcessContainer (PSEC), Windows 11 24H2/25H2 with the August 2026 update or later.
 mxc-sdk = "1.2.0"
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_RemoteDesktop"] }
-# Pinned as Codex pins it: 1.2.4 imports OneCore_apiset, which the GNU Windows toolchain (the Mac's cross-check
-# and the VM test builds, docs/guides/windows-testing.md) doesn't ship. Only mxc-sdk uses it.
-tracelogging = "=1.2.3"
 
 [target.'cfg(windows)'.dev-dependencies]
 # The Windows escape tests hand the policy to a helper process (tests/escapes_windows.rs).

@@ -127,7 +127,8 @@ extension BotStore {
         case let .icons(icons, revision):
             applyIcons(icons, revision: revision)
         case let .hello(id, hostRev, newUsage, newScreen, newNetwork, setups, _):
-            if let hostId, hostId != id {
+            let otherHost = hostId.map { $0 != id } ?? false
+            if otherHost {
                 // Different host database: start over.
                 resetMirror()
             }
@@ -143,6 +144,12 @@ extension BotStore {
             windowFloors = requestedSince > 0 && !hostRewound ? loadedFloors() : [:]
             catchUpRev = hostRev
             bump(rev)
+            if otherHost || hostRewound {
+                Analytics.shared.capture(.mirrorStartedOver(cause: otherHost ? .otherHost : .hostRewound, during: .stream))
+                // This stream started at the old cursor and brings nothing below it: what the mirror let go of (the
+                // bots, above all) comes back only from a stream at rev 0 (#1391).
+                if requestedSince > 0 { restartEvents() }
+            }
         case .bot(let received):
             let bot = putHostBot(received)
             dropEndedThreads()

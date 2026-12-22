@@ -62,6 +62,29 @@ internal sealed class AnalyticsEvent(val name: String) {
         override val properties get() = mapOf("chats" to JsonPrimitive(chats), "paged" to JsonPrimitive(paged))
     }
     data object ComputerFoundOnNetwork : AnalyticsEvent("computer_found_on_network")
+    /**
+     * The phone's copy of a computer started over ([cause]) on connecting or in the middle of the event stream ([during]).
+     * Until 2.65.0 one in the stream left the Bots list empty until the app reconnected (#1391).
+     */
+    data class MirrorStartedOver(val cause: MirrorReset, val during: MirrorResetMoment) : AnalyticsEvent("mirror_started_over") {
+        override val properties get() = mapOf("cause" to cause.json, "during" to during.json)
+    }
+    /**
+     * A roster read the fixed 20 s limit before 2.65.0 failed (#967): one that [RosterReadOutcome.Finished] after
+     * [seconds] anyway, or one the computer [RosterReadOutcome.Stalled] on.
+     */
+    data class RosterReadSlow(val outcome: RosterReadOutcome, val seconds: Long) : AnalyticsEvent("roster_read_slow") {
+        override val properties get() = mapOf("outcome" to outcome.json, "seconds" to JsonPrimitive(seconds))
+
+        companion object {
+            /** The event for a roster read that took [elapsedMs] and ended in [error] (null: it finished), if it's one. */
+            fun of(error: Throwable?, elapsedMs: Long): RosterReadSlow? = when {
+                error is IOException && error.cause is TimeoutCancellationException -> RosterReadSlow(RosterReadOutcome.Stalled, elapsedMs / 1_000)
+                error == null && elapsedMs >= 20_000 -> RosterReadSlow(RosterReadOutcome.Finished, elapsedMs / 1_000)
+                else -> null
+            }
+        }
+    }
     /** A computer turned this app's channel version away (iOS `channelVersionRefused`): which side has to update. */
     data class ChannelVersionRefused(val needs: UpdateSide) : AnalyticsEvent("channel_version_refused") {
         override val properties get() = mapOf("needs" to needs.json)
@@ -71,6 +94,8 @@ internal sealed class AnalyticsEvent(val name: String) {
                 if (refusal.mismatch(BuildConfig.VERSION_NAME) is VersionMismatch.UpdateHost) UpdateSide.Host else UpdateSide.App)
         }
     }
+    /** A Codync Cloud computer stayed behind this app's `minHost` for the whole wait for its update (#802), once per wait. */
+    data object CloudUpdateStalled : AnalyticsEvent("cloud_update_stalled")
     data object AddToAccountAsked : AnalyticsEvent("add_to_account_asked")
     data object AddToAccountCompleted : AnalyticsEvent("add_to_account_completed")
     data class AddToAccountFailed(val reason: AddToAccountFailure) : AnalyticsEvent("add_to_account_failed") {
@@ -433,6 +458,15 @@ internal enum class SignInProvider(override val wire: String) : CatalogValue { A
 /** The signed-out pairings' keys at sign-in: [Moved] with them, or listed to be scanned again ([Rescan]). */
 /** Which side a version refusal asks to update (`channel_version_refused`'s `needs`). */
 internal enum class UpdateSide(override val wire: String) : CatalogValue { Host("host"), App("app") }
+
+/** Why the phone's copy of a computer started over (`mirror_started_over`'s `cause`): another host database, or its revision went back. */
+internal enum class MirrorReset(override val wire: String) : CatalogValue { OtherHost("other_host"), HostRewound("host_rewound") }
+
+/** When it did (`mirror_started_over`'s `during`): on the link's hello, or in the event stream. */
+internal enum class MirrorResetMoment(override val wire: String) : CatalogValue { Connect("connect"), Stream("stream") }
+
+/** How a slow roster read ended (`roster_read_slow`'s `outcome`): it finished, or the computer stopped sending. */
+internal enum class RosterReadOutcome(override val wire: String) : CatalogValue { Finished("finished"), Stalled("stalled") }
 
 internal enum class MovedKeys(override val wire: String) : CatalogValue { Moved("moved"), Rescan("rescan") }
 

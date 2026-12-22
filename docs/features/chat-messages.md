@@ -57,6 +57,15 @@ default browser. The phones open it with the system (`openURL`, `UriHandler`). O
 reports `link_opened` with `link: markdown` on all three apps. The terminal underlines web and
 mail link labels only; it has no pointer tooltip or link-opening action.
 
+A link reference definition (`[label]: destination`) counts on the phones only when the
+parentheses in a bare destination are balanced, as CommonMark has it (commonmark-java 0.32+ on
+Android): `[a]: https://x.dev/p(` stays as text, and a valid definition shows nothing. Foundation
+on the iPhone accepts unbalanced ones too, so `MarkdownLinkReferences.swift` escapes such a line's
+`[` before `MarkdownInline.parse`; Android's `MarkdownText.inline` skips the
+`LinkReferenceDefinition` nodes it parses. Known gap: on the iPhone a reply with Windows line
+endings (CRLF) has only its first line checked, since Swift reads `\r\n` as one character, so a
+later unbalanced line is still hidden there as a definition.
+
 ## Web citations from Codex
 
 Codex's models cite a web page with a marker of their own: U+E200 `cite`, each source's id (`turn0search1`) after
@@ -205,6 +214,12 @@ until an update sends it again) on the launch; other calls carry neither. A step
 shown stays where it is. The facts come from Claude's adapter only
 ([Claude Code](../upstream-agents/claude-code.md#subagents)); other agents' steps stay one flat list.
 
+Devin names the subagent that made a call but never says the call ended. The host keeps that subagent's id on the
+entry (`subagentId`) and, as the subagent ends, ends the calls it left open with its outcome; a call that comes after
+that ends at once (`agent/bot/subagents.rs`, [Devin CLI](../upstream-agents/devin.md)). So all of a subagent's steps
+show as running until it ends, and all as failed when it failed, whatever each one did. Those of a subagent whose end
+doesn't come within the turn (one in the background, or one Devin never says ended) end with the turn.
+
 ### Tool calls
 
 An MCP tool call never shows its raw name (`mcp__chat__add_task`, Codex's `chat.add_task`, an approval's
@@ -237,6 +252,14 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   `••••`, strings cut at 400 characters, 24 items and 4 levels deep, and at most about 6 KB in all (past it, only
   the top level, briefly) (`agent/bot/tool_input.rs`). Opening a call shows them as name and value rows above its
   output; an approval card shows them instead of the raw request.
+- **An approval's output:** an approval card carries the id of the call it asks about (`toolCallId`), whose tool entry
+  holds what the call returned. On the desktop an answered card opens to the request and that output (`LivePermission`
+  in `ChatRows.tsx`, which looks among the entries of the card's own chat: a [thread](work.md#approvals)'s card shows
+  no output, as its calls are in the thread's transcript). The other clients' answered cards show the request alone;
+  there the output is only in the steps. Codex asks about an MCP call without naming it, so its adapter puts the card
+  on the running call that fits ([Codex](../upstream-agents/codex.md)). When no running call of that tool is still
+  without a card, or several are and none has the request's arguments, the card stands alone and never shows the
+  output.
 - The same title is the working line (`activity`), the approval's **Needs approval: {tool}** (whose slot the
   clients translate too) and the push.
 

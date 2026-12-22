@@ -42,10 +42,23 @@ with the agents checked again. A Codync Cloud computer refuses it (its keeper ho
 A host makes its key the first time something needs the vault, such as a connector, voice, credential or agent
 sign-in request, or a new bot once connectors are saved. A new computer's first start makes none.
 
+A restarted host keeps the vault closed until something needs it again: one of those requests, the turn of a bot with
+connectors on, or starting an agent on saved environment variables or an API key login (`auth::launch_reads_vault`).
+Besides a turn, that is reading its model list, checking its sign-in, listing its MCP servers, a usage refresh a person
+asks for, and a one-shot job such as `/side` (`auth::open_vault`).
+
+Background reads leave a closed vault shut, so they bring up no keychain prompt: connector updates wait until it is
+open and the model lists read at start skip a login with saved keys (`vault::is_open`), and the usage poll never opens
+it, so it [goes without those agents' limits](usage-limits.md#a-check-that-fails).
+
+Known limit: the vault can still open, and a keychain prompt come up, with nobody at the computer. A scheduled turn (a
+routine's, the lead's check-in) opens it like any other turn, and dreaming is a one-shot job on a timer of its own
+(`chat/memory/dream.rs`), so it opens it when the agent it runs on has saved environment variables or an API key login.
+
 Unlocking runs on a blocking worker, one read at a time; callers that arrive
 meanwhile share its outcome. A locked Linux keyring gets one unlock prompt that
 is dismissed after a minute (nobody sees it on a headless host), and the calls
-waiting on it fail with the keyring error instead of hanging the host. The key is
+waiting on it fail with the keyring error (`vault::Locked`) instead of hanging the host. The key is
 cached in zeroizing memory until host exit. Locking the desktop keyring after unlock does not evict that cache;
 stop the host to remove it. The implementation does not claim to isolate secrets
 from arbitrary code running as the same OS user.
@@ -227,12 +240,13 @@ is resumed with the login's id. The `computer` tool `type_login {login, field}`
 types it into the focused field and returns only the outcome (or, with Linux's
 portal tools, a screenshot). Before typing, the focused field is read: the app, the
 page URL (macOS AX `AXWebArea`/`AXURL`, through the screen helper's `focusedField`;
-Linux AT-SPI `DocURL` and Windows the UI Automation documents around the field, both read
-by the host: [computer use](computer-use.md#tools)) and whether the field is a password
+Linux AT-SPI `DocURL` and Windows the browser's UI Automation controls around the field, both
+read by the host: [computer use](computer-use.md#tools)) and whether the field is a password
 field. Anything that can't be read refuses. The host refuses unless the page host is the site or a
-subdomain (or, without a page, the app name equals the site), and types a password
-only into a password field. Clients manage logins with `credentialLogins`,
-`credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.
+subdomain, on the site's port when it names one (`10.0.0.1:8006`), or, for an app's login (one
+whose `site` has no dot and no port), the app's name is the site: a website's login goes only into
+that website's page. It types a password only into a password field. Clients manage logins with
+`credentialLogins`, `credentialSaveLogin` and `credentialRemoveLogin`; no endpoint returns a password.
 
 Terminal password prompts (sudo, ssh) are not covered: they aren't password fields
 to the accessibility API. The same-user boundary above applies.
@@ -256,7 +270,9 @@ Host tests cover authenticated encryption, record substitution, plaintext migrat
 locked storage, secure request completion, retry idempotency, cancellation and
 failed verification. The ignored platform_keyring_roundtrip test is for an actual
 unlocked OS credential store. Run it explicitly in a disposable Secret Service
-session on Linux or the macOS login keychain.
+session on Linux or the macOS login keychain. Of what goes through `auth::open_vault`
+after a restart, only the model list has a host test (`host/tests/agent_models_e2e.rs`):
+walk the others by hand when they change.
 
 For isolated real-process installation, credential recovery, OAuth protocol,
 remote tool calls and live provider checks, see

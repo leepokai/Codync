@@ -21,6 +21,7 @@ const pinned = {
   bubbleUser: ['E2E2E2', '363636'],
   text: ['141414', 'F2F2F2'],
   secondary: ['6B6B6B', '9A9A9A'],
+  tertiary: ['767676', '929292'],
   codeBackground: ['F4F4F4', '111111'],
 }
 

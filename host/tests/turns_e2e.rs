@@ -310,6 +310,21 @@ async fn a_host_restart_mid_room_turn_posts_no_stale_answer() {
     assert!(prompts[1].contains(r#"from=\"user\">\n@Alpha next"#), "{prompts:?}");
 }
 
+/// A bot that answers and then passes too ("… doesn't qualify. (pass)") said something: its reply shows without the
+/// token, which means nothing to the user.
+#[tokio::test]
+async fn a_reply_that_passes_too_shows_without_the_pass() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Chatty", "tests/fixtures/routine_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "TRAILING_PASS"})).await;
+    let reply =
+        host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["final"] == true).await;
+    assert_eq!(reply["data"]["text"], "Product newsletter, doesn't qualify.");
+}
+
 #[tokio::test]
 async fn a_reaction_can_be_the_whole_reply() {
     if common::python_missing() {
@@ -575,6 +590,61 @@ async fn a_session_that_ended_in_the_agent_is_closed_and_loaded_again() {
     // Left open, the ended session would refuse this one too.
     host.call("send", json!({"botId": bot, "text": "still there?"})).await;
     host.wait_for(&bot, Duration::from_secs(30), |e| e["kind"] == "agent" && e["data"]["text"] == "still here").await;
+}
+
+/// A kept agent whose state broke while it sat idle (its files gone) refuses every new session: the bot starts it
+/// again once and the message goes through, instead of failing every turn until someone stops the process.
+#[tokio::test]
+async fn a_kept_agent_that_broke_while_idle_starts_again_for_the_next_session() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Broken", "tests/fixtures/broken_idle_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "hello"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    let pongs =
+        |entries: &[Value]| entries.iter().filter(|e| e["kind"] == "agent" && e["data"]["text"] == "pong").count();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let entries = loop {
+        let entries = host.entries(&bot).await;
+        if pongs(&entries) == 2 || entries.iter().any(couldnt_start) {
+            break entries;
+        }
+        assert!(Instant::now() < deadline, "the second message got no answer: {entries:?}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    assert_eq!(pongs(&entries), 2, "the second message is answered, not failed: {entries:?}");
+    let starts = std::fs::read_to_string(common::folder(&host.home, "Broken").join("starts")).expect("read starts");
+    assert_eq!(starts.lines().count(), 2, "the broken process was started again once");
+}
+
+/// The same agent with something it left running, like a dev server, which would end with it: it stays, and the message
+/// fails with the agent's own words.
+#[tokio::test]
+async fn a_kept_agent_that_broke_stays_while_something_it_started_runs() {
+    if common::python_missing() {
+        return;
+    }
+    let host = Host::start().await;
+    let bot = host.bot("Serving", "tests/fixtures/broken_idle_agent.py").await;
+    host.call("send", json!({"botId": bot, "text": "DETACH"})).await;
+    host.wait_for(&bot, Duration::from_mins(1), |e| e["kind"] == "agent" && e["data"]["text"] == "pong").await;
+    host.wait_idle().await;
+    host.call("newSession", json!({"botId": bot})).await;
+    host.call("send", json!({"botId": bot, "text": "again"})).await;
+    let failed = host.wait_for(&bot, Duration::from_secs(30), couldnt_start).await;
+    assert!(failed["data"]["text"].as_str().is_some_and(|t| t.contains("ENOENT")), "{failed}");
+    let starts = std::fs::read_to_string(common::folder(&host.home, "Serving").join("starts")).expect("read starts");
+    assert_eq!(starts.lines().count(), 1, "stopping it would have ended what it runs");
+}
+
+/// Whether `entry` says that the message's agent couldn't start.
+fn couldnt_start(entry: &Value) -> bool {
+    entry["data"]["text"].as_str().is_some_and(|t| t.starts_with("Couldn't start the agent"))
 }
 
 #[tokio::test]

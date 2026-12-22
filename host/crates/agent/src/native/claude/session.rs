@@ -4,7 +4,7 @@
 
 use super::config::{self, Config};
 use super::launch::{self, Start};
-use super::process::{Out, Process};
+use super::process::{Out, Process, Refused};
 use super::{Reader, tool_call};
 use crate::acp::AUTH_REQUIRED;
 use crate::events::{Event, Task, TaskChange, TaskEnd, TaskKind, ToolContent, TurnEnd, TurnOutcome};
@@ -328,14 +328,22 @@ impl Session {
         Ok(json!({"configOptions": self.config.lock().await.options()}))
     }
 
-    /// Switches the model (`session/set_model`, or the `model` option).
+    /// Switches the model (`session/set_model`, or the `model` option). One the list doesn't name is still Claude
+    /// Code's to take: started on a full id (a settings file's `model: claude-fable-5-2`), it lists that id where the
+    /// alias was, yet takes the alias (`fable`, #1407); the session then stands on the listed model it runs.
     pub async fn set_model(&self, model: &str) -> Result<(), RpcError> {
-        let Some(known) = self.config.lock().await.knows(model) else {
-            return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
+        let listed = self.config.lock().await.knows(model);
+        let asked = listed.as_deref().unwrap_or(model);
+        let answer = match self.process.control(json!({"subtype": "set_model", "model": asked})).await {
+            Ok(answer) => answer,
+            Err(e) if listed.is_none() && e.is::<Refused>() => {
+                return Err(RpcError::kind("model_not_found", format!("Claude Code has no model {model}")));
+            }
+            Err(e) => return Err(e.into()),
         };
-        self.process.control(json!({"subtype": "set_model", "model": known})).await?;
         let mut config = self.config.lock().await;
-        config.model = known;
+        let runs = answer["model"].as_str().and_then(|m| config.knows(m));
+        config.model = listed.or(runs).unwrap_or_else(|| model.to_owned());
         config.effort = None;
         Ok(())
     }

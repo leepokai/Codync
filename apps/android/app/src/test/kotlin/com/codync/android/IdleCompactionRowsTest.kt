@@ -10,7 +10,7 @@ class IdleCompactionRowsTest {
     /** Codex's: sure for half an hour, surely gone after a day. */
     private val advice = IdleAdvice(
         IdleAdvice.Time("25 minutes", "Kept for 30", listOf(IdleAdvice.Cost(31, "Maybe"), IdleAdvice.Cost(1440, "Gone"))),
-        IdleAdvice.Size(100_000, "Pays off", IdleAdvice.Under(100_000, "Too small")),
+        IdleAdvice.Size(100_000, "Pays off", "Too small"),
         IdleAdvice.Minutes(5, 1440, listOf(30, 60, 120)))
     private val sizes = CompactionTokens(50_000, 960_000, 10_000, listOf(50_000, 100_000))
     private val picked = mutableListOf<Number?>()

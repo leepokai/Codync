@@ -448,17 +448,18 @@ These are Early's rules. Each bot whose agent reports its context use has a **Su
 config, `codync_mem::compaction::Threshold`) that decides whether they apply and moves the end-of-turn trigger. Its
 default is Auto: the host stays out and the harness compacts on its own.
 
-| Setting | End-of-turn trigger | Rebase for size and cold rollover |
+| Setting | End-of-turn trigger | Cold rollover |
 |---|---|---|
-| Auto (`"off"`, the default) | None | The rebase past the recommended size, as Early, while *Compact while idle* is on; no cold rollover. Otherwise the harness's own auto-compaction |
-| Early (`"early"`) | `min(0.75 × size, 200k)` | Past the recommended size (100k for most providers), the rollover past 100k |
+| Auto (`"off"`, the default) | None: the harness's own auto-compaction | None |
+| Early (`"early"`) | `min(0.75 × size, 200k)` | Past 100k |
 | Near the limit (`"nearLimit"`) | The largest size the window allows: `size − 40k`, rounded down to 10k (960k on a 1M window), never below Early's trigger | Only past the trigger |
-| A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and the recommended size) |
+| A size (a number) | That many tokens, a multiple of 10k and at least 50k, held to the largest size the window allows | Only past the trigger (and 100k) |
 
-*Compact while idle* has a time and a size of its own, on the recommended ones until the user picks others
-([its settings](../features/context-and-memory.md)). Their own *Chat size* replaces the last column's for the rebase, and
-holds the cold rollover off below it. Their own *Idle time* turns the cold rollover off: a new conversation would come
-before the moment they chose.
+The rebase for size follows none of them: *Compact while idle* has a time and a size of its own, the recommended ones
+(100k for most providers) until the user picks others
+([its settings](../features/context-and-memory.md#idle-time-and-chat-size)). Their own *Chat size* also holds the cold
+rollover off below it, and their own *Idle time* turns it off: a new conversation would come before the moment they
+chose.
 
 A size also becomes the agent's own threshold when it starts, so it compacts there itself, mid-turn too: Claude
 Code's `autoCompactWindow` (left out under its 100k minimum), Codex's `model_auto_compact_token_limit`. Auto, Early

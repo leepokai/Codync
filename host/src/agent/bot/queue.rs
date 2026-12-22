@@ -986,7 +986,7 @@ mod turbo_tests {
     use codync_agent::acp::Incoming;
     use codync_agent::modes::BYPASS as TURBO;
     use codync_mem::cache_ttl::CacheTtl;
-    use codync_mem::compaction::{self as rules, SizeFrom};
+    use codync_mem::compaction as rules;
     use codync_network::Access;
     use serde_json::{Value, json};
     use std::time::Duration;
@@ -1754,7 +1754,7 @@ mod turbo_tests {
         assert!(actor.check_rebase(RebaseCause::Wake).await, "past both, missed while the computer slept");
         let Some(Queued::Rebase(rebase)) = actor.queue.front() else { panic!("the rebase goes first") };
         assert!(rebase.size && rebase.patches.is_empty(), "for its size alone");
-        let own = crate::analytics::IdleBy { own_time: true, minutes: 120, size: SizeFrom::Own };
+        let own = crate::analytics::IdleBy { own_time: true, minutes: 120, own_size: true };
         assert_eq!(rebase.idle, Some(own));
 
         actor.next_in_queue(&done_tx).await;
@@ -1768,6 +1768,18 @@ mod turbo_tests {
         actor.rebase_input();
         left(actor, compacted.used, 600);
         assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "once");
+    }
+
+    #[tokio::test]
+    async fn an_idle_chat_is_compacted_at_a_size_of_its_own_whatever_summarize_long_chats_says() {
+        let mut fixture = Box::pin(rested("idle-size")).await;
+        let actor = &mut fixture.actor;
+        a_rebase_can_come(actor);
+        actor.cfg.compaction = rules::Threshold::Tokens(400_000);
+        left(actor, 90_000, 56);
+        assert!(!actor.check_rebase(RebaseCause::IdleTick).await, "short of the recommended 100k");
+        left(actor, 120_000, 56);
+        assert!(actor.check_rebase(RebaseCause::IdleTick).await, "short of the 400k it is summarized at in use");
     }
 
     #[tokio::test]

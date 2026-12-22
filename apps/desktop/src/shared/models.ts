@@ -638,12 +638,12 @@ export interface CompactionSizes {
   presets: number[]
 }
 
-/** What the host says of *Compact while idle*'s time and size, in English. `text` and `tokens` are the recommended ones
- *  (`tokens` null while they follow a window not known yet), `reason` why. A time costs what the last of `past` it
- *  reaches says, a size smaller than `under` what that says. `minutes` bounds a time of the user's own. */
+/** What the host says of *Compact while idle*'s time and size, in English. `text` and `tokens` are the recommended ones,
+ *  `reason` why. A time costs what the last of `past` it reaches says, a size smaller than `tokens` what `under` says.
+ *  `minutes` bounds a time of the user's own. */
 export interface IdleAdvice {
   time: { text: string; reason: string; past: { minutes: number; note: string }[] }
-  size: { tokens: number | null; reason: string; under: { tokens: number; note: string } }
+  size: { tokens: number; reason: string; under: string }
   minutes: { min: number; max: number; presets: number[] }
 }
 

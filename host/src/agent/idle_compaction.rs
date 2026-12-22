@@ -12,7 +12,7 @@ use crate::hub::Hub;
 use crate::store::{BotConfig, Store};
 use codync_agent::idle_compaction;
 use codync_mem::cache_ttl::{CacheTtl, Source};
-use codync_mem::compaction::{Idle, IdleCompaction, SizeFrom, Threshold, When};
+use codync_mem::compaction::{IdleCompaction, When};
 use codync_mem::prompt_caches::PromptCache;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -58,9 +58,8 @@ pub fn setting(store: &Store, cfg: &BotConfig) -> IdleCompaction {
 /// What the apps show of it: `idleCompaction` (on or off), `idleCompactionFrom` (`agent` where the user's own agent
 /// config decides), `idleCompactionVia` (the agent's own command Codync runs, or null where it lists none and Codync
 /// starts a new session with a summary), `idleCompactionAfter` and `idleCompactionSize` (the user's own time in minutes
-/// and size in tokens, null for the recommended ones), and `idleCompactionAdvice` ([`advice`]). `session`: the chat's;
-/// `window`: its agent's context window, once it told it.
-pub fn wire(store: &Store, cfg: &BotConfig, session: Option<&str>, window: Option<u64>) -> [(&'static str, Value); 6] {
+/// and size in tokens, null for the recommended ones), and `idleCompactionAdvice` ([`advice`]). `session`: the chat's.
+pub fn wire(store: &Store, cfg: &BotConfig, session: Option<&str>) -> [(&'static str, Value); 6] {
     let own = own(store, cfg);
     let via = crate::agent::bot::compact_command(store, cfg);
     // On a fallback the session is another agent's: what it learned says nothing of the bot's own.
@@ -72,7 +71,7 @@ pub fn wire(store: &Store, cfg: &BotConfig, session: Option<&str>, window: Optio
         ("idleCompactionVia", via.into()),
         ("idleCompactionAfter", cfg.idle_compaction_after.into()),
         ("idleCompactionSize", cfg.idle_compaction_size.into()),
-        ("idleCompactionAdvice", json!(advice(cfg, cache, window.unwrap_or(0)))),
+        ("idleCompactionAdvice", json!(advice(cache))),
     ]
 }
 
@@ -116,17 +115,11 @@ pub struct Past {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SizeAdvice {
-    /// The recommended size, and why; `None` while it follows a window its agent hasn't told yet.
-    pub tokens: Option<u64>,
-    pub reason: String,
-    pub under: Under,
-}
-
-/// What a size smaller than `tokens` costs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Under {
+    /// The recommended size, and why.
     pub tokens: u64,
-    pub note: String,
+    pub reason: String,
+    /// What a smaller one costs.
+    pub under: String,
 }
 
 /// The times the user may pick: the bounds of one they type, and the few a menu lists. A size of their own takes the
@@ -138,27 +131,16 @@ pub struct Minutes {
     pub presets: Vec<u32>,
 }
 
-/// [`wire`]'s advice for a bot on `cache`, in a context window of `window` tokens (0: not known yet).
-fn advice(cfg: &BotConfig, cache: KnownCache, window: u64) -> Advice {
+/// [`wire`]'s advice for a bot on `cache`.
+fn advice(cache: KnownCache) -> Advice {
     let (text, reason) = time_advice(cache);
-    let pays_from = cache.pays_from();
-    let (tokens, from) = Idle::recommended(cfg.compaction, cache.ttl, pays_from).size(window);
-    // Near the limit of a window its agent hasn't told yet.
-    let follows = window == 0 && cfg.compaction == Threshold::NearLimit;
-    let size_reason = if follows || from == SizeFrom::Summarize {
-        "The size set for Summarize long chats."
-    } else {
-        "From this size on, a summary costs less than reading the chat again."
-    };
+    let tokens = cache.pays_from();
     Advice {
         time: TimeAdvice { text, reason, past: past(cache.ttl) },
         size: SizeAdvice {
-            tokens: (!follows).then_some(tokens),
-            reason: size_reason.into(),
-            under: Under {
-                tokens: pays_from,
-                note: format!("Below {}K, a summary costs more than it saves.", pays_from / 1000),
-            },
+            tokens,
+            reason: "From this size on, a summary costs less than reading the chat again.".into(),
+            under: format!("Below {}K, a summary costs more than it saves.", tokens / 1000),
         },
         minutes: Minutes { min: *MINUTES.start(), max: *MINUTES.end(), presets: PRESETS.to_vec() },
     }
@@ -280,7 +262,7 @@ mod tests {
     #[test]
     fn the_switch_or_the_users_own_config_decides_and_codync_runs_the_agents_own_command() {
         let store = store();
-        let shown = |cfg: &BotConfig| wire(&store, cfg, None, None).map(|(_, v)| v)[..3].to_vec();
+        let shown = |cfg: &BotConfig| wire(&store, cfg, None).map(|(_, v)| v)[..3].to_vec();
         assert_eq!(shown(&bot("claude", true)), [json!(true), Value::Null, json!("/compact")]);
         assert_eq!(shown(&bot("codex", false)), [json!(false), Value::Null, json!("/compact")], "said while off too");
         assert_eq!(shown(&bot("gemini", true)), [json!(true), Value::Null, Value::Null], "a new session instead");
@@ -364,7 +346,7 @@ mod tests {
     #[test]
     fn a_time_past_the_cache_and_a_size_too_small_to_pay_say_what_they_cost() {
         let costs = |ttl: CacheTtl| {
-            let past = advice(&bot("claude", true), KnownCache { ttl, provider: None }, 0).time.past;
+            let past = advice(KnownCache { ttl, provider: None }).time.past;
             past.iter().map(|p| (p.minutes, p.note.contains("may be gone"))).collect::<Vec<_>>()
         };
         let (unsure, gone) = (true, false);
@@ -372,25 +354,10 @@ mod tests {
         assert_eq!(costs(cache("codex", Access::Subscription).ttl), [(30, unsure), (24 * 60, gone)]);
         assert_eq!(costs(CacheTtl::unknown()), [(5, unsure)], "any time the user can pick may be too late");
 
-        let claude = cache("claude", Access::Subscription);
-        let shown = advice(&bot("claude", true), claude, 1_000_000);
-        let under = Under { tokens: 100_000, note: "Below 100K, a summary costs more than it saves.".into() };
-        assert_eq!(shown.size.under, under);
+        let shown = advice(cache("claude", Access::Subscription));
+        assert_eq!(shown.size.tokens, 100_000);
+        assert_eq!(shown.size.under, "Below 100K, a summary costs more than it saves.");
         assert_eq!(shown.minutes, Minutes { min: 5, max: 1440, presets: vec![30, 60, 120, 240, 480] });
-    }
-
-    #[test]
-    fn the_recommended_size_follows_summarize_long_chats_where_that_is_larger() {
-        let claude = cache("claude", Access::Subscription);
-        let size = |compaction: Threshold, window: u64| {
-            let shown = advice(&BotConfig { compaction, ..bot("claude", true) }, claude, window).size;
-            (shown.tokens, shown.reason.starts_with("The size set for"))
-        };
-        assert_eq!(size(Threshold::Off, 1_000_000), (Some(100_000), false));
-        assert_eq!(size(Threshold::Tokens(400_000), 1_000_000), (Some(400_000), true));
-        assert_eq!(size(Threshold::Tokens(60_000), 1_000_000), (Some(100_000), false));
-        assert_eq!(size(Threshold::NearLimit, 0), (None, true), "its window isn't known yet");
-        assert_eq!(size(Threshold::NearLimit, 1_000_000), (Some(960_000), true));
     }
 
     #[test]
@@ -401,7 +368,7 @@ mod tests {
         let own =
             BotConfig { idle_compaction_after: Some(90), idle_compaction_size: Some(150_000), ..bot("claude", true) };
         assert_eq!(setting(&store, &own), IdleCompaction::On { after: Some(90 * MINUTE_MS), size: Some(150_000) });
-        let shown = wire(&store, &own, None, None);
+        let shown = wire(&store, &own, None);
         assert_eq!((shown[3].1.clone(), shown[4].1.clone()), (json!(90), json!(150_000)));
         assert!(hidden().iter().zip(&shown).all(|(hid, seen)| hid.0 == seen.0 && hid.1.is_null()));
     }

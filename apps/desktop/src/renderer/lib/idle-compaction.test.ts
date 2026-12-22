@@ -11,7 +11,7 @@ const sizes = { min: 50_000, max: 960_000, step: 10_000, presets: [50_000, 100_0
 /** Codex's: sure for half an hour, surely gone after a day. */
 const advice: IdleAdvice = {
   time: { text: '25 minutes', reason: 'GPT keeps its cache for at least 30 minutes.', past: [{ minutes: 31, note: MAYBE }, { minutes: 1440, note: GONE }] },
-  size: { tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.', under: { tokens: 100_000, note: SMALL } },
+  size: { tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.', under: SMALL },
   minutes: { min: 5, max: 1440, presets: [30, 60, 120] },
 }
 const same = (text: string) => text
@@ -33,8 +33,6 @@ test('the recommended ones say their number, and why', () => {
   assert.deepEqual([time[0], size[0]].map((m) => [m.title, m.detail, m.selected]), [
     ['Recommended · 25 minutes', advice.time.reason, true], ['Recommended · 100K', advice.size.reason, true],
   ])
-  const unknown = choice({ advice: { ...advice, size: { ...advice.size, tokens: null } } })
-  assert.equal(idleSizeText(unknown, same), 'Recommended', 'while the size it follows waits for the window')
 })
 
 test("the user's own ones say what they cost, the last cost a time reaches", () => {

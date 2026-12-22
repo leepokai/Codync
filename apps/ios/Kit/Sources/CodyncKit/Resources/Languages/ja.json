@@ -3202,7 +3202,6 @@
   "A port is a number from 1024 to 65535": "ポートは 1024〜65535 の数字です",
   "Idle time": "アイドル時間",
   "Chat size": "チャットのサイズ",
-  "Recommended": "推奨",
   "Recommended · {value}": "推奨 · {value}",
   "Custom time": "カスタム時間",
   "Custom time…": "カスタム時間…",
@@ -3220,7 +3219,6 @@
   "The cache was gone after {when} in this chat.": "このチャットでは {when}後にキャッシュが切れていました。",
   "Codync learns how long the cache lasts as you chat. Or pick a time.": "Codync はチャットを通じてキャッシュの保持時間を把握します。時間を自分で選ぶこともできます。",
   "From this size on, a summary costs less than reading the chat again.": "このサイズからは、チャットを読み直すより要約のほうが安くなります。",
-  "The size set for Summarize long chats.": "「長いチャットを要約」で設定したサイズです。",
   "The cache is gone by then, so the summary costs more.": "その頃にはキャッシュが切れているため、要約の費用が高くなります。",
   "The cache may be gone by then, so the summary may cost more.": "その頃にはキャッシュが切れている可能性があり、要約の費用が高くなることがあります。",
   "Below {size}, a summary costs more than it saves.": "{size} 未満では、要約の費用が節約できる分を上回ります。"

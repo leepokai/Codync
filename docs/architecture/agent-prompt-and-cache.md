@@ -247,8 +247,11 @@ moment costs).
   says of its cache ([prompt caches](../reference/prompt-caches.md)), and the menu says the number, the reason, and
   what another choice costs.
 - **Beside *Summarize long chats*, not a copy of it**: that one is for a chat in use, when it grows too large; these
-  are for one left alone, when the cache makes a summary cheap. For a chat left alone the user's own *Chat size* wins,
-  then a larger *Summarize long chats* size (nothing summarizes sooner than they asked), then the recommended one.
+  are for one left alone. Neither reads the other: a chat left alone is compacted from the user's own *Chat size* on,
+  else from the recommended one. *Why:* a long chat is cheap to carry on with while its cache lasts, so a large size
+  is a sound choice there; left until the cache goes, it is paid for whole again. *Example:* with *Summarize long
+  chats* at 400K, a 180K chat left for two hours is compacted at 55 minutes. If it waited for 400K, every such return
+  would write 180K again ([what was measured](../reference/prompt-caches.md#held-against-real-use)).
 - **A time of the user's own moves only what the size brings.** *Why:* a change waiting to be folded in would
   otherwise wait for hours; it keeps the cache's clock. With such a time a cold chat isn't started over with a summary
   card either: that would come before the moment they chose.

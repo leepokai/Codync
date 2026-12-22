@@ -8,7 +8,7 @@
 mod idle;
 mod threshold;
 
-pub use idle::{Idle, IdleCompaction, SizeFrom, When};
+pub use idle::{Idle, IdleCompaction, When};
 pub use threshold::{Sizes, Threshold, sizes};
 
 use serde::{Deserialize, Serialize};
@@ -159,9 +159,9 @@ impl Cache {
 
 /// Whether the next message should start a new conversation from a handoff instead of carrying on: a large context
 /// whose cache certainly went cold (its upper bound: an unbounded one never does), or a long absence after several
-/// compactions. Never when the user turned compaction off, and with a size they chose never short of it.
-pub fn rollover_due(c: &Conversation, idle: &Idle, now: i64) -> bool {
-    let large = match idle.threshold {
+/// compactions. Never when the user turned compaction off (`at`), and with a size they chose never short of it.
+pub fn rollover_due(c: &Conversation, at: Threshold, idle: &Idle, now: i64) -> bool {
+    let large = match at {
         Threshold::Early => LARGE,
         at => match at.trigger(c.size) {
             Some(trigger) => trigger.max(LARGE),
@@ -268,12 +268,12 @@ mod tests {
     const E: Threshold = Threshold::Early;
 
     /// *Compact while idle* on at the recommended time and size.
-    fn idle(threshold: Threshold, ttl: CacheTtl) -> Idle {
-        Idle::recommended(threshold, ttl, LARGE)
+    fn idle(ttl: CacheTtl) -> Idle {
+        Idle::recommended(ttl, LARGE)
     }
 
-    fn own(threshold: Threshold, ttl: CacheTtl, after: Option<i64>, size: Option<u64>) -> Idle {
-        Idle { compaction: IdleCompaction::On { after, size }, ..idle(threshold, ttl) }
+    fn own(after: Option<i64>, size: Option<u64>) -> Idle {
+        Idle { compaction: IdleCompaction::On { after, size }, ..idle(HOUR) }
     }
 
     fn full() -> Conversation {
@@ -332,7 +332,7 @@ mod tests {
         let mut c = full();
         c.compacted(false, NOW);
         assert_eq!(at_turn_end(&c, E, NOW), Decision::Keep, "not as full as before it");
-        assert!(!rollover_due(&c, &idle(E, HOUR), NOW + 2 * HOUR_MS), "nor a large context gone cold");
+        assert!(!rollover_due(&c, E, &idle(HOUR), NOW + 2 * HOUR_MS), "nor a large context gone cold");
         c.turn_ended(NOW);
         c.usage(59_000, 1_000_000);
         c.usage(150_000, 1_000_000);
@@ -352,55 +352,55 @@ mod tests {
     #[test]
     fn a_cold_large_or_long_away_conversation_rolls_over() {
         let c = Conversation { used: 120_000, ..full() };
-        assert!(!rollover_due(&c, &idle(E, HOUR), NOW + 30 * MINUTE_MS));
-        assert!(rollover_due(&c, &idle(E, HOUR), NOW + 61 * MINUTE_MS));
-        assert!(rollover_due(&c, &idle(E, FIVE), NOW + 6 * MINUTE_MS));
+        assert!(!rollover_due(&c, E, &idle(HOUR), NOW + 30 * MINUTE_MS));
+        assert!(rollover_due(&c, E, &idle(HOUR), NOW + 61 * MINUTE_MS));
+        assert!(rollover_due(&c, E, &idle(FIVE), NOW + 6 * MINUTE_MS));
         let small = Conversation { used: 30_000, ..full() };
-        assert!(!rollover_due(&small, &idle(E, FIVE), NOW + 6 * HOUR_MS));
+        assert!(!rollover_due(&small, E, &idle(FIVE), NOW + 6 * HOUR_MS));
         let summarized = Conversation { compactions: 3, ..small };
-        assert!(rollover_due(&summarized, &idle(E, FIVE), NOW + 9 * HOUR_MS));
-        assert!(!rollover_due(&Conversation::default(), &idle(E, HOUR), NOW), "never used");
+        assert!(rollover_due(&summarized, E, &idle(FIVE), NOW + 9 * HOUR_MS));
+        assert!(!rollover_due(&Conversation::default(), E, &idle(HOUR), NOW), "never used");
         let mut kept = Conversation { rollover_declined: true, ..c.clone() };
-        assert!(!rollover_due(&kept, &idle(E, HOUR), NOW + 61 * MINUTE_MS), "the user carried on");
+        assert!(!rollover_due(&kept, E, &idle(HOUR), NOW + 61 * MINUTE_MS), "the user carried on");
         kept.turn_ended(NOW + 62 * MINUTE_MS);
-        assert!(rollover_due(&kept, &idle(E, HOUR), NOW + 130 * MINUTE_MS), "until the next quiet spell");
+        assert!(rollover_due(&kept, E, &idle(HOUR), NOW + 130 * MINUTE_MS), "until the next quiet spell");
     }
 
     #[test]
     fn a_size_of_the_users_own_keeps_cold_rollovers_away_until_it() {
         let c = Conversation { used: 300_000, ..full() };
         let cold = NOW + 61 * MINUTE_MS;
-        assert!(rollover_due(&c, &idle(E, HOUR), cold));
+        assert!(rollover_due(&c, E, &idle(HOUR), cold));
         for threshold in [Threshold::Tokens(500_000), Threshold::NearLimit] {
-            assert!(!rollover_due(&c, &idle(threshold, HOUR), cold), "{threshold:?}");
+            assert!(!rollover_due(&c, threshold, &idle(HOUR), cold), "{threshold:?}");
         }
-        assert!(!rollover_due(&c, &idle(Threshold::Off, HOUR), cold), "Auto never rolls over");
+        assert!(!rollover_due(&c, Threshold::Off, &idle(HOUR), cold), "Auto never rolls over");
         let summarized = Conversation { used: 30_000, compactions: 3, ..full() };
         let away = NOW + 9 * HOUR_MS;
-        assert!(rollover_due(&summarized, &idle(Threshold::NearLimit, FIVE), away), "summaries of summaries");
-        assert!(!rollover_due(&summarized, &idle(Threshold::Off, FIVE), away));
+        assert!(rollover_due(&summarized, Threshold::NearLimit, &idle(FIVE), away), "summaries of summaries");
+        assert!(!rollover_due(&summarized, Threshold::Off, &idle(FIVE), away));
     }
 
     #[test]
     fn a_time_of_the_users_own_for_idle_compaction_keeps_cold_rollovers_away() {
         let c = Conversation { used: 300_000, ..full() };
         let cold = NOW + 61 * MINUTE_MS;
-        let four_hours = own(E, HOUR, Some(4 * HOUR_MS), None);
-        assert!(!rollover_due(&c, &four_hours, cold), "it would start over before the time they chose");
+        let four_hours = own(Some(4 * HOUR_MS), None);
+        assert!(!rollover_due(&c, E, &four_hours, cold), "it would start over before the time they chose");
         let summarized = Conversation { compactions: 3, ..c.clone() };
-        assert!(rollover_due(&summarized, &four_hours, NOW + 9 * HOUR_MS), "summaries of summaries still do");
-        assert!(!rollover_due(&c, &own(E, HOUR, None, Some(400_000)), cold), "short of the size they chose");
-        assert!(rollover_due(&c, &own(E, HOUR, None, Some(50_000)), cold));
+        assert!(rollover_due(&summarized, E, &four_hours, NOW + 9 * HOUR_MS), "summaries of summaries still do");
+        assert!(!rollover_due(&c, E, &own(None, Some(400_000)), cold), "short of the size they chose");
+        assert!(rollover_due(&c, E, &own(None, Some(50_000)), cold));
         let small = Conversation { used: 60_000, ..full() };
-        assert!(!rollover_due(&small, &own(E, HOUR, None, Some(50_000)), cold), "a small one is compacted instead");
-        let off = Idle { compaction: IdleCompaction::Off, ..idle(E, HOUR) };
-        assert!(rollover_due(&c, &off, cold), "whatever Compact while idle says");
+        assert!(!rollover_due(&small, E, &own(None, Some(50_000)), cold), "a small one is compacted instead");
+        let off = Idle { compaction: IdleCompaction::Off, ..idle(HOUR) };
+        assert!(rollover_due(&c, E, &off, cold), "whatever Compact while idle says");
     }
 
     #[test]
     fn an_unbounded_cache_never_rolls_over_for_being_cold() {
         let c = Conversation { used: 150_000, size: 200_000, last_turn: NOW, turns_since: 1, ..Default::default() };
-        assert!(!rollover_due(&c, &idle(E, CacheTtl::unknown()), NOW + 30 * DAY_MS), "nothing says it went cold");
+        assert!(!rollover_due(&c, E, &idle(CacheTtl::unknown()), NOW + 30 * DAY_MS), "nothing says it went cold");
     }
 
     #[test]

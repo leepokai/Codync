@@ -17,7 +17,7 @@ const CLAUDE_IDLE: Bot['idleCompactionAdvice'] = {
   time: { text: '55 minutes', reason: 'Claude keeps its cache for 1 hour.', past: [{ minutes: 60, note: 'The cache is gone by then, so the summary costs more.' }] },
   size: {
     tokens: 100_000, reason: 'From this size on, a summary costs less than reading the chat again.',
-    under: { tokens: 100_000, note: 'Below 100K, a summary costs more than it saves.' },
+    under: 'Below 100K, a summary costs more than it saves.',
   },
   minutes: { min: 5, max: 1440, presets: [30, 60, 120, 240, 480] },
 }

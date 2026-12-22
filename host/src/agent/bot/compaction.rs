@@ -414,7 +414,8 @@ impl Actor {
             return;
         }
         let (now, idle) = (now_ms(), self.idle());
-        if rules::rollover_due(&c, &idle, now) && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
+        let due = rules::rollover_due(&c, self.threshold(), &idle, now);
+        if due && handoff::pending(&self.hub.store, &self.cfg.id).is_none() {
             let reason = if idle.ttl.cold(now - c.last_turn) { handoff::Reason::Cold } else { handoff::Reason::Away };
             self.draft_handoff(&sid, reason);
         }
@@ -435,9 +436,9 @@ impl Actor {
     pub(super) fn threshold_changed(&self) {
         let Some(sid) = &self.session_id else { return };
         let Some((card, _)) = handoff::pending(&self.hub.store, &self.cfg.id) else { return };
-        let (c, idle, now) = (self.conversation(sid), self.idle(), now_ms());
-        if !rules::rollover_due(&c, &idle, now)
-            && !matches!(rules::at_turn_end(&c, idle.threshold, now), Decision::Rollover(_))
+        let (c, at, now) = (self.conversation(sid), self.threshold(), now_ms());
+        if !rules::rollover_due(&c, at, &self.idle(), now)
+            && !matches!(rules::at_turn_end(&c, at, now), Decision::Rollover(_))
         {
             handoff::withdraw(&self.hub, &self.cfg.id, &card);
         }
@@ -561,8 +562,8 @@ mod tests {
         );
         let cold = Conversation { used: 150_000, size: 1_000_000, last_turn: 1, ..Conversation::default() };
         let five = CacheTtl::exact(CacheTtl::FIVE_MINUTES, Source::Usage);
-        let idle = rules::Idle::recommended(threshold(&store, &cfg, None), five, rules::LARGE);
-        assert!(!rules::rollover_due(&cold, &idle, 2 * 3_600_000));
+        let idle = rules::Idle::recommended(five, rules::LARGE);
+        assert!(!rules::rollover_due(&cold, threshold(&store, &cfg, None), &idle, 2 * 3_600_000));
         std::fs::remove_file(&path).ok();
     }
 }

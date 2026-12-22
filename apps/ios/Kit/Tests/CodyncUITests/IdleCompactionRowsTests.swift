@@ -6,7 +6,7 @@ import Testing
     /// Codex's: sure for half an hour, surely gone after a day.
     private let advice = IdleAdvice(
         time: .init(text: "25 minutes", reason: "Kept for 30", past: [.init(minutes: 31, note: "Maybe"), .init(minutes: 1440, note: "Gone")]),
-        size: .init(tokens: 100_000, reason: "Pays off", under: .init(tokens: 100_000, note: "Too small")),
+        size: .init(tokens: 100_000, reason: "Pays off", under: "Too small"),
         minutes: .init(min: 5, max: 1440, presets: [30, 60, 120]))
     private let sizes = TokenRange(min: 50_000, max: 960_000, step: 10_000, presets: [50_000, 100_000])
 

@@ -139,7 +139,7 @@ mod tests {
             "compactionTokens": {"min": 50_000, "max": 260_000, "step": 10_000, "presets": [100_000, 200_000]},
             "idleCompactionAdvice": {
                 "time": {"text": "25 minutes", "reason": "Kept for 30", "past": [{"minutes": 31, "note": "Maybe"}]},
-                "size": {"tokens": 100_000, "reason": "Pays off", "under": {"tokens": 100_000, "note": "Too small"}},
+                "size": {"tokens": 100_000, "reason": "Pays off", "under": "Too small"},
                 "minutes": {"min": 5, "max": 1440, "presets": [30, 60, 120]}}});
         let Value::Object(fields) = fields else { panic!("fields") };
         bot.as_object_mut().expect("a bot").extend(fields);

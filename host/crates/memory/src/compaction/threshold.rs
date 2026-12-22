@@ -98,10 +98,15 @@ impl Threshold {
         if window == 0 { tokens } else { Self::Tokens(tokens).trigger(window).unwrap_or(tokens) }
     }
 
+    /// [`Threshold::Early`]'s [`trigger`](Self::trigger).
+    pub(super) fn early(window: u64) -> u64 {
+        (window / 4 * 3).min(TURN_END_CAP)
+    }
+
     /// The context use that compacts a conversation in a window of `window` tokens at the end of a turn; `None` when
     /// the user turned that off. A window too small for a size gets Early's.
     pub(super) fn trigger(self, window: u64) -> Option<u64> {
-        let early = (window / 4 * 3).min(TURN_END_CAP);
+        let early = Self::early(window);
         let max = max_tokens(window);
         match self {
             Self::Early => Some(early),

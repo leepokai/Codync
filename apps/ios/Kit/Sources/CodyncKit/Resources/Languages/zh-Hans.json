@@ -3202,7 +3202,6 @@
   "A port is a number from 1024 to 65535": "端口是 1024 到 65535 的数字",
   "Idle time": "空闲多久",
   "Chat size": "对话多大",
-  "Recommended": "建议",
   "Recommended · {value}": "建议 · {value}",
   "Custom time": "自定义时间",
   "Custom time…": "自定义时间…",
@@ -3220,7 +3219,6 @@
   "The cache was gone after {when} in this chat.": "在这个对话里，过了 {when} 缓存就过期了。",
   "Codync learns how long the cache lasts as you chat. Or pick a time.": "Codync 会在你对话时得知缓存能保留多久。你也可以自己选时间。",
   "From this size on, a summary costs less than reading the chat again.": "从这个大小开始，压缩比重读整个对话便宜。",
-  "The size set for Summarize long chats.": "“压缩对话”设置的大小。",
   "The cache is gone by then, so the summary costs more.": "那时缓存已经过期，压缩会比较贵。",
   "The cache may be gone by then, so the summary may cost more.": "那时缓存可能已经过期，压缩可能会比较贵。",
   "Below {size}, a summary costs more than it saves.": "低于 {size} 时，压缩花的比省下的多。"

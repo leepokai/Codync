@@ -33,12 +33,12 @@ export function parseTypedMinutes(text: string, { min, max }: IdleAdvice['minute
 
 /** What a time, or a size, of the user's own costs, in the host's words; null where nothing. */
 const timeNote = (advice: IdleAdvice, minutes: number) => advice.time.past.findLast((p) => minutes >= p.minutes)?.note ?? null
-const sizeNote = ({ size: { under } }: IdleAdvice, tokens: number) => (tokens < under.tokens ? under.note : null)
+const sizeNote = ({ size }: IdleAdvice, tokens: number) => (tokens < size.tokens ? size.under : null)
 
 const recommended = (value: string, tr: Tr) => fill(tr('Recommended · {value}'), { value })
 const withNote = (value: string, note: string | null, tr: Tr) => (note ? `${value} · ${tr(note)}` : value)
 const recommendedTime = (advice: IdleAdvice, tr: Tr) => recommended(tr(advice.time.text), tr)
-const recommendedSize = ({ size: { tokens } }: IdleAdvice, tr: Tr) => (tokens === null ? tr('Recommended') : recommended(sizeLabel(tokens), tr))
+const recommendedSize = (advice: IdleAdvice, tr: Tr) => recommended(sizeLabel(advice.size.tokens), tr)
 
 /** How long the chat is idle first: the recommended time, or the user's own with what it costs. */
 export const idleTimeText = ({ after, advice }: IdleChoice, tr: Tr) =>

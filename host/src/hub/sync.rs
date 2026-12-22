@@ -29,7 +29,7 @@ impl Hub {
         v["compactionTokens"] = json!(window.and_then(codync_mem::compaction::sizes));
         // *Compact while idle* sits beside it, and goes where it goes.
         let session = row.session_id.as_deref();
-        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg, session, window));
+        let idle = compacts.then(|| crate::agent::idle_compaction::wire(&self.store, cfg, session));
         for (key, value) in idle.unwrap_or_else(crate::agent::idle_compaction::hidden) {
             v[key] = value;
         }

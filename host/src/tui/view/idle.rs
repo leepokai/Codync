@@ -12,10 +12,7 @@ pub(super) fn value(choices: &IdleChoices, part: IdlePart) -> String {
     match (part, choices.own(part)) {
         (IdlePart::Time, None) => recommended(&tr(&choices.advice.time.text)),
         (IdlePart::Time, Some(minutes)) => minutes_label(minutes),
-        (IdlePart::Size, None) => match choices.advice.size.tokens {
-            Some(tokens) => recommended(&size_label(tokens)),
-            None => tr("Recommended").into_owned(),
-        },
+        (IdlePart::Size, None) => recommended(&size_label(choices.advice.size.tokens)),
         (IdlePart::Size, Some(tokens)) => size_label(tokens),
     }
 }
@@ -37,7 +34,7 @@ pub(super) fn help(choices: &IdleChoices, part: IdlePart, sizes: Option<&Sizes>)
         IdlePart::Size => {
             let about = match choices.own(part) {
                 None => Some(&advice.size.reason),
-                Some(tokens) => (tokens < advice.size.under.tokens).then_some(&advice.size.under.note),
+                Some(tokens) => (tokens < advice.size.tokens).then_some(&advice.size.under),
             };
             let typing = match sizes {
                 Some(s) => format!("{} {}–{}", tr("Or type a size in K:"), size_label(s.min), size_label(s.max)),
@@ -69,11 +66,11 @@ mod tests {
     use serde_json::json;
 
     /// Codex's cache: sure for half an hour, surely gone after a day.
-    fn choices(after: Option<u64>, size: Option<u64>, recommended: Option<u64>) -> IdleChoices {
+    fn choices(after: Option<u64>, size: Option<u64>) -> IdleChoices {
         let bot = json!({"id": "b", "idleCompactionAfter": after, "idleCompactionSize": size, "idleCompactionAdvice": {
             "time": {"text": "Soon", "reason": "Kept for 30", "past": [
                 {"minutes": 31, "note": "Maybe"}, {"minutes": 1440, "note": "Gone"}]},
-            "size": {"tokens": recommended, "reason": "Pays off", "under": {"tokens": 100_000, "note": "Too small"}},
+            "size": {"tokens": 110_000, "reason": "Pays off", "under": "Too small"},
             "minutes": {"min": 5, "max": 1440, "presets": [30, 60]}}});
         Bot::parse(&bot).expect("a bot").idle_choices.expect("the host has them")
     }
@@ -82,27 +79,26 @@ mod tests {
     // checked.
     #[test]
     fn the_recommended_ones_say_their_value_and_why() {
-        let recommended = choices(None, None, Some(110_000));
+        let recommended = choices(None, None);
         assert!(value(&recommended, IdlePart::Time).ends_with("Soon"));
         assert!(value(&recommended, IdlePart::Size).ends_with("110K"));
         assert!(help(&recommended, IdlePart::Time, None).starts_with("Kept for 30 "));
         let sizes = Sizes { min: 50_000, max: 960_000, step: 10_000, presets: vec![] };
         let size = help(&recommended, IdlePart::Size, Some(&sizes));
         assert!(size.starts_with("Pays off ") && size.ends_with("50K–960K"), "{size}");
-        assert_eq!(value(&choices(None, None, None), IdlePart::Size), tr("Recommended"), "its window isn't known yet");
     }
 
     #[test]
     fn the_users_own_ones_say_what_they_cost() {
-        let time = |minutes| help(&choices(Some(minutes), None, None), IdlePart::Time, None);
+        let time = |minutes| help(&choices(Some(minutes), None), IdlePart::Time, None);
         assert!(!time(30).contains("Maybe"));
         assert!(time(31).starts_with("Maybe ") && time(1439).starts_with("Maybe "));
         assert!(time(1440).starts_with("Gone "), "the last one it reaches");
-        let size = |tokens| help(&choices(None, Some(tokens), None), IdlePart::Size, None);
-        assert!(size(99_000).starts_with("Too small "));
-        assert!(!size(100_000).contains("Too small"));
-        let shown = |minutes| value(&choices(Some(minutes), None, None), IdlePart::Time);
+        let size = |tokens| help(&choices(None, Some(tokens)), IdlePart::Size, None);
+        assert!(size(109_000).starts_with("Too small "));
+        assert!(!size(110_000).contains("Too small"));
+        let shown = |minutes| value(&choices(Some(minutes), None), IdlePart::Time);
         assert!(shown(90).contains("90") && shown(120).contains('2') && !shown(120).contains("120"), "whole hours");
-        assert_eq!(value(&choices(None, Some(130_000), None), IdlePart::Size), "130K");
+        assert_eq!(value(&choices(None, Some(130_000)), IdlePart::Size), "130K");
     }
 }

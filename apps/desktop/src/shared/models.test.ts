@@ -119,7 +119,7 @@ test('the cache switches are read from the bot, and only its own go back in its 
 test("Compact while idle's time and size go back as they are, the recommended ones as null", () => {
   const idleCompactionAdvice = {
     time: { text: '55 minutes', reason: 'Claude keeps its cache for 1 hour.', past: [] },
-    size: { tokens: 100_000, reason: '', under: { tokens: 100_000, note: '' } },
+    size: { tokens: 100_000, reason: '', under: '' },
     minutes: { min: 5, max: 1440, presets: [30, 60] },
   }
   const sent = (raw: Parameters<typeof normalizeBot>[0]) => {

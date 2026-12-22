@@ -9,7 +9,7 @@ class IdleCompactionTest {
     /** Codex's: sure for half an hour, surely gone after a day. */
     private val advice = """, "idleCompactionAdvice": {
         "time": {"text": "25 minutes", "reason": "GPT keeps its cache for at least 30 minutes.", "past": [{"minutes": 31, "note": "Maybe"}, {"minutes": 1440, "note": "Gone"}]},
-        "size": {"tokens": 100000, "reason": "Pays off", "under": {"tokens": 100000, "note": "Too small"}},
+        "size": {"tokens": 100000, "reason": "Pays off", "under": "Too small"},
         "minutes": {"min": 5, "max": 1440, "presets": [30, 60, 120]}}"""
     private fun bot(fields: String): Bot = WireJson.decodeFromString("""{"id": "b", "name": "B", "idleCompaction": true $fields}""")
     private val english: (String) -> String = { it }
@@ -50,8 +50,6 @@ class IdleCompactionTest {
             listOf(30, 31, 1439, 1440).map { advice.timeText(it, english) })
         assertEquals(listOf("90K · Too small", "100K"), listOf(90_000L, 100_000L).map { advice.sizeText(it, english) })
         assertEquals(listOf("1 minute", "25 minutes", "1 hour", "90 minutes", "2 hours"), listOf(1, 25, 60, 90, 120).map { IdleAdvice.minutesLabel(it, english) })
-        val unknown = advice.copy(size = advice.size.copy(tokens = null))
-        assertEquals("while the size it follows waits for the window", "Recommended", unknown.sizeText(null, english))
         val chinese = mapOf("Recommended · {value}" to "建議 · {value}", "25 minutes" to "25 分鐘", "{count} hours" to "{count} 小時", "Gone" to "過期")
         assertEquals("translated, then filled", listOf("建議 · 25 分鐘", "24 小時 · 過期"), listOf(null, 1440).map { advice.timeText(it) { text -> chinese[text] ?: text } })
     }

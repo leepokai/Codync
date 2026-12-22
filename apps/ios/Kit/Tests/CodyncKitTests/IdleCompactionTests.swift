@@ -14,7 +14,7 @@ private func sent(_ draft: BotDraft) throws -> [String: Any] {
 private let advice = #"""
     ,"idleCompactionAdvice":{
         "time":{"text":"25 minutes","reason":"GPT keeps its cache for at least 30 minutes.","past":[{"minutes":31,"note":"Maybe"},{"minutes":1440,"note":"Gone"}]},
-        "size":{"tokens":100000,"reason":"From this size on, a summary costs less than reading the chat again.","under":{"tokens":100000,"note":"Too small"}},
+        "size":{"tokens":100000,"reason":"From this size on, a summary costs less than reading the chat again.","under":"Too small"},
         "minutes":{"min":5,"max":1440,"presets":[30,60,120]}}
     """#
 
@@ -61,9 +61,6 @@ struct IdleCompactionTests {
             == ["30 minutes", "31 minutes · Maybe", "1439 minutes · Maybe", "24 hours · Gone"], "the last cost a time reaches")
         #expect([90_000, 100_000].map { advice.sizeText(.own($0)) } == ["90K · Too small", "100K"])
         #expect([1, 25, 60, 90, 120].map(IdleAdvice.label) == ["1 minute", "25 minutes", "1 hour", "90 minutes", "2 hours"])
-        var unknown = advice
-        unknown.size.tokens = nil
-        #expect(unknown.sizeText(.recommended) == "Recommended", "while the size it follows waits for the window")
     }
 
     @Test func aTypedTimeIsHeldToWhatTheHostTakes() throws {

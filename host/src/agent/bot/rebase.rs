@@ -52,9 +52,9 @@ impl RebaseCause {
 }
 
 /// Whose time and size `idle` compacts `c` by; none for a time that never comes.
-fn idle_by(idle: &Idle, c: &Conversation) -> Option<IdleBy> {
+fn idle_by(idle: &Idle) -> Option<IdleBy> {
     let (When::Idle(ms) | When::Return(ms)) = idle.when() else { return None };
-    Some(IdleBy { own_time: idle.own_time(), minutes: ms / 60_000, size: idle.size(c.size).1 })
+    Some(IdleBy { own_time: idle.own_time(), minutes: ms / 60_000, own_size: idle.own_size() })
 }
 
 /// How conversation `c`'s cache stands `now`, where it lasts `ttl`.
@@ -99,7 +99,7 @@ impl Actor {
         let (size, changes) = (idle.due_for_size(&c, cause.returning(), now), idle.due_for_changes(&c, now));
         if !(size || changes)
             || handoff::pending(&self.hub.store, &self.cfg.id).is_some()
-            || rules::rollover_due(&c, &idle, now)
+            || rules::rollover_due(&c, self.threshold(), &idle, now)
         {
             return false;
         }
@@ -107,7 +107,7 @@ impl Actor {
         if !size && patches.is_empty() {
             return false;
         }
-        let by = if size { idle_by(&idle, &c) } else { None };
+        let by = if size { idle_by(&idle) } else { None };
         let rebase = Rebase { cause, cache: cache_of(&c, idle.ttl, now), patches, size, idle: by };
         if let Some(held) = self.rebase_held(cause).await {
             if !std::mem::replace(&mut c.rebase_held, true) {
@@ -404,13 +404,11 @@ impl Actor {
     }
 
     /// What decides when this chat is compacted while idle: *Compact while idle* with the time and size the user chose
-    /// (read off the bot as saved, a fallback agent doesn't change it), *Summarize long chats*, and what is known of its
-    /// session's cache.
+    /// (read off the bot as saved, a fallback agent doesn't change it), and what is known of its session's cache.
     pub(super) fn idle(&self) -> Idle {
         let cache = self.prompt_cache();
         Idle {
             compaction: crate::agent::idle_compaction::setting(&self.hub.store, &self.cfg),
-            threshold: self.threshold(),
             ttl: cache.ttl,
             pays_from: cache.pays_from(),
         }

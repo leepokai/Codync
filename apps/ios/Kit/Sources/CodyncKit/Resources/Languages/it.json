@@ -3202,7 +3202,6 @@
   "A port is a number from 1024 to 65535": "Una porta è un numero da 1024 a 65535",
   "Idle time": "Tempo di inattività",
   "Chat size": "Dimensione della chat",
-  "Recommended": "Consigliato",
   "Recommended · {value}": "Consigliato · {value}",
   "Custom time": "Tempo personalizzato",
   "Custom time…": "Tempo personalizzato…",
@@ -3220,7 +3219,6 @@
   "The cache was gone after {when} in this chat.": "In questa chat la cache era già scaduta dopo {when}.",
   "Codync learns how long the cache lasts as you chat. Or pick a time.": "Codync impara quanto dura la cache mentre chatti. Oppure scegli un tempo.",
   "From this size on, a summary costs less than reading the chat again.": "Da questa dimensione in poi, un riassunto costa meno che rileggere la chat.",
-  "The size set for Summarize long chats.": "La dimensione impostata in «Riassunto delle chat lunghe».",
   "The cache is gone by then, so the summary costs more.": "A quel punto la cache sarà scaduta, quindi il riassunto costa di più.",
   "The cache may be gone by then, so the summary may cost more.": "A quel punto la cache potrebbe essere scaduta, quindi il riassunto può costare di più.",
   "Below {size}, a summary costs more than it saves.": "Sotto {size}, un riassunto costa più di quanto fa risparmiare."

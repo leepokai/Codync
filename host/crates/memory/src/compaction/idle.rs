@@ -6,7 +6,6 @@
 
 use super::{Conversation, HOUR_MS, MINUTE_MS, Threshold};
 use crate::cache_ttl::CacheTtl;
-use serde::Serialize;
 
 /// How long before its cache may expire a conversation is compacted.
 const BEFORE_EXPIRY_MS: i64 = 5 * MINUTE_MS;
@@ -71,22 +70,12 @@ impl When {
     }
 }
 
-/// Whose choice the size of an idle compaction is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SizeFrom {
-    /// The user's, for this.
-    Own,
-    /// The user's *Summarize long chats* ([`Threshold`]): nothing summarizes the conversation sooner than they asked.
-    Summarize,
-    Recommended,
-}
-
-/// What decides when one conversation is compacted while idle: the bot's settings, and what is known of its cache.
+/// What decides when one conversation is compacted while idle: the switch with its own time and size, and what is known
+/// of its cache. When the user has it summarized as it grows ([`Threshold`]) has no say: that is for a conversation in
+/// use, whose cache makes a long one cheap to carry on with, and one left until its cache goes is paid for whole again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Idle {
     pub compaction: IdleCompaction,
-    pub threshold: Threshold,
     pub ttl: CacheTtl,
     /// The recommended size: from where a compaction costs less than reading the conversation again
     /// ([`crate::prompt_caches::Price::pays_from`]).
@@ -94,10 +83,9 @@ pub struct Idle {
 }
 
 impl Idle {
-    /// On at the recommended time and size, for a cache that lasts `ttl` and pays for a compaction from `pays_from` on,
-    /// with *Summarize long chats* at `threshold`.
-    pub fn recommended(threshold: Threshold, ttl: CacheTtl, pays_from: u64) -> Self {
-        Self { compaction: IdleCompaction::RECOMMENDED, threshold, ttl, pays_from }
+    /// On at the recommended time and size, for a cache that lasts `ttl` and pays for a compaction from `pays_from` on.
+    pub fn recommended(ttl: CacheTtl, pays_from: u64) -> Self {
+        Self { compaction: IdleCompaction::RECOMMENDED, ttl, pays_from }
     }
 
     /// Whether the user chose the time.
@@ -105,27 +93,20 @@ impl Idle {
         self.compaction.after().is_some()
     }
 
+    /// Whether the user chose the size.
+    pub fn own_size(&self) -> bool {
+        self.compaction.size().is_some()
+    }
+
     /// When a conversation past [`Self::size`] is compacted: at the user's time, else the recommended one.
     pub fn when(&self) -> When {
         self.compaction.after().map_or_else(|| When::recommended(self.ttl), When::Idle)
     }
 
-    /// The context use in a window of `window` tokens (0: not known yet) from which it is compacted, and whose choice
-    /// that is: the user's for this, else a *Summarize long chats* size past the recommended one, else that.
-    pub fn size(&self, window: u64) -> (u64, SizeFrom) {
-        if let Some(own) = self.compaction.size() {
-            return (Threshold::held(own, window), SizeFrom::Own);
-        }
-        let summarized = match self.threshold {
-            Threshold::Tokens(n) => Threshold::held(n, window),
-            Threshold::NearLimit => self.threshold.trigger(window).unwrap_or(0),
-            Threshold::Early | Threshold::Off => 0,
-        };
-        if summarized > self.pays_from {
-            (summarized, SizeFrom::Summarize)
-        } else {
-            (self.pays_from, SizeFrom::Recommended)
-        }
+    /// The context use in a window of `window` tokens (0: not known yet) from which it is compacted: the user's size,
+    /// else the recommended one.
+    fn size(&self, window: u64) -> u64 {
+        self.compaction.size().map_or(self.pays_from, |own| Threshold::held(own, window))
     }
 
     /// Whether `c` is compacted for its size alone now. `returning`: its user is back, their message waiting for this.
@@ -163,13 +144,8 @@ impl Idle {
     /// Whether `c` is past the size, and compacting it again would help (the loop guard). A size of the user's own can
     /// be less than a compaction leaves, so what the last one left is measured against what is in use now.
     pub fn large(&self, c: &Conversation, now: i64) -> bool {
-        let (size, from) = self.size(c.size);
-        let trigger = match (from, self.threshold) {
-            (SizeFrom::Own, _) => Some(c.used),
-            (_, Threshold::Off) => Threshold::Early.trigger(c.size),
-            (_, threshold) => threshold.trigger(c.size),
-        };
-        c.used >= size && trigger.is_some_and(|trigger| c.thrashing(trigger, now).is_none())
+        let trigger = if self.own_size() { c.used } else { Threshold::early(c.size) };
+        c.used >= self.size(c.size) && c.thrashing(trigger, now).is_none()
     }
 
     /// Whether a cold cache starts `c` over: never where the user chose when it is compacted, which a new conversation
@@ -203,7 +179,7 @@ mod tests {
     }
 
     fn idle(ttl: CacheTtl) -> Idle {
-        Idle::recommended(Threshold::Off, ttl, LARGE)
+        Idle::recommended(ttl, LARGE)
     }
 
     fn own(ttl: CacheTtl, after: Option<i64>, size: Option<u64>) -> Idle {
@@ -268,23 +244,15 @@ mod tests {
     }
 
     #[test]
-    fn the_size_is_the_users_own_then_summarize_long_chats_then_the_recommended_one() {
-        let at = |threshold: Threshold, size: Option<u64>| {
-            let compaction = IdleCompaction::On { after: None, size };
-            Idle { compaction, threshold, ..idle(HOUR) }.size(1_000_000)
-        };
-        assert_eq!(at(Threshold::Off, None), (100_000, SizeFrom::Recommended));
-        assert_eq!(at(Threshold::Early, None), (100_000, SizeFrom::Recommended));
-        assert_eq!(at(Threshold::Tokens(400_000), None), (400_000, SizeFrom::Summarize));
-        assert_eq!(at(Threshold::NearLimit, None), (960_000, SizeFrom::Summarize));
-        assert_eq!(at(Threshold::Tokens(60_000), None), (100_000, SizeFrom::Recommended), "never short of it");
-        assert_eq!(at(Threshold::Tokens(400_000), Some(150_000)), (150_000, SizeFrom::Own));
-        assert_eq!(at(Threshold::Off, Some(50_000)), (50_000, SizeFrom::Own), "smaller than recommended too");
+    fn the_size_is_the_users_own_else_the_recommended_one() {
+        assert_eq!(idle(HOUR).size(1_000_000), 100_000);
+        assert_eq!(own(HOUR, None, Some(150_000)).size(1_000_000), 150_000);
+        assert_eq!(own(HOUR, None, Some(50_000)).size(1_000_000), 50_000, "smaller than recommended too");
         let own = own(HOUR, None, Some(900_000));
-        assert_eq!(own.size(200_000), (160_000, SizeFrom::Own), "held to a smaller window");
-        assert_eq!(own.size(0), (900_000, SizeFrom::Own), "as chosen until the window is known");
+        assert_eq!(own.size(200_000), 160_000, "held to a smaller window");
+        assert_eq!(own.size(0), 900_000, "as chosen until the window is known");
         let pricey = Idle { pays_from: 130_000, ..idle(HOUR) };
-        assert_eq!(pricey.size(1_000_000), (130_000, SizeFrom::Recommended));
+        assert_eq!(pricey.size(1_000_000), 130_000);
         assert!(!after(&pricey, &large(), 56), "120k is short of it");
     }
 
@@ -295,9 +263,6 @@ mod tests {
         assert!(after(&small, &c, 56) && !after(&idle(HOUR), &c, 56));
         assert!(!after(&small, &Conversation { used: 40_000, ..c.clone() }, 56));
         assert!(!after(&own(HOUR, None, Some(200_000)), &large(), 56), "120k is short of it");
-        let summarize = Idle { threshold: Threshold::Tokens(400_000), ..idle(HOUR) };
-        assert!(!after(&summarize, &large(), 56), "nor sooner than Summarize long chats");
-        assert!(after(&Idle { compaction: small.compaction, ..summarize }, &large(), 56), "unless they chose it here");
     }
 
     #[test]

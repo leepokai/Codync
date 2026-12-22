@@ -460,9 +460,9 @@ Claude Code's own memory; the rules live in the `codync-mem` crate, and `chat/me
   reports its context use, its only place; shown read-only while a fallback runs; the bot's `compaction`, which its threads follow): Auto (`"off"`, the default: no end-of-turn compaction or rollover from the host, only the rebase of
   *Compact while idle*; the harness compacts on its
   own), Early (the rules above), Near the limit, or a size from 50k up to the window less 40k (the apps list 100k
-  steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps the rebase for size and
-  the cold rollover away until the context reaches it, unless the bot has a [chat size](#idle-time-and-chat-size) of
-  the user's own for the first. The bot's JSON carries `compaction`
+  steps and take any other size typed, rounded to 10k). A size or Near the limit also keeps the cold rollover away
+  until the context reaches it. An idle chat is compacted at [a size of its own](#idle-time-and-chat-size) instead.
+  The bot's JSON carries `compaction`
   (`null` for an agent other than Claude Code or Codex until it has reported its window on the bot's own login) and
   `compactionTokens` (`{min, max, step, presets}`, `null` until the agent has reported the window, kept per login in
   `fallback.window.<bot>.<login>`). The rules and the table are in the [design](../design/bot-memory.md#compaction).
@@ -553,16 +553,19 @@ agent's own config turned it on.
 - **The recommended ones** follow from the chat's cache and its provider's prices ([the formulas and their
   sources](../reference/prompt-caches.md)). The host sends them ready to show as `idleCompactionAdvice`, in English
   sentences the apps translate: `time` (`text`, `reason`, and `past`: from which minute on a time costs more, and why),
-  `size` (`tokens`, `reason`, and `under`: below which size a compaction doesn't pay) and `minutes` (the bounds and the
-  listed times). No client repeats a rule, and a value not saved yet shows its cost too. It is `null` where the bot
-  shows no switch.
-- **The size that counts** is the user's own idle size, else their *Summarize long chats* size (or Near the limit)
-  where that is larger than the recommended one, else the recommended one.
+  `size` (`tokens`, `reason`, and `under`: what a smaller one costs) and `minutes` (the bounds and the listed times). No
+  client repeats a rule, and a value not saved yet shows its cost too. It is `null` where the bot shows no switch.
+- **The size that counts** is the user's own idle size, else the recommended one. *Summarize long chats* has no say:
+  its size is for a chat in use, and waiting for a large one would have a chat below it paid for whole again each time
+  its cache goes.
 - **A time of the user's own** moves the compactions for size only. It works for an agent whose cache Codync can't
   time, and no cold rollover comes before it. Changes waiting to be folded in keep the cache's clock.
 - **Later than the cache lasts**, the summary reads the whole chat at full price. The menu says so before it is picked.
 - **No process waits for it.** The agent stops when idle as always and is started again for the compaction. A computer
   that slept past the moment catches up as it wakes, once.
+- **Threads and group chats have neither.** Most of a thread's idle time is a wait for work of its own in the
+  background, when its agent can't be restarted, and few finished threads are opened again
+  ([measured](../reference/prompt-caches.md#held-against-real-use)).
 - PostHog: `bot_updated` says which value was picked (or `recommended`), `rebase` whose time and size a compaction ran
   by and how it ended.
 

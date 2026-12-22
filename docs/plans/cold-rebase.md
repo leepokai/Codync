@@ -412,7 +412,7 @@ Consumers:
   a summary), `reasons` (the patch kinds folded in, plus `size` when the context was past the idle-compaction size),
   `outcome` (`done`/`failed`/`skipped`), with `skipped` `held`
   (`turn`/`queue`/`compacting`/`background`/`threads`/`adopted`), and for one its size made due whose time and size it
-  ran by (`time`, `idle_minutes`, `size_from`).
+  ran by (`time`, `idle_minutes`, `size`).
   It takes the place of `context_compacted` for every compaction Codync triggers; `context_compacted` stays for the
   agent's own, mid-turn or (`idle`) between turns.
 - `turn_finished` adds `cache` (`read`: most of the input read from cache, `cold`: written in full, `none`: no cache
@@ -548,8 +548,8 @@ UI), and are kept per bot (its threads follow the bot, as with `compaction`).
   compaction and the threshold's still rebase), and the agent doesn't wait past its idle stop for one.
 - **Its time and size** (`idleCompactionAfter` in minutes, `idleCompactionSize` in tokens; `null`: recommended) are the
   user's to choose, below the switch. The recommended ones are worked out from what the provider says of its cache
-  ([prompt caches](../reference/prompt-caches.md)); a larger *Summarize long chats* size stands in for the recommended
-  one. How they work with the rest: [idle time and chat size](../features/context-and-memory.md#idle-time-and-chat-size).
+  ([prompt caches](../reference/prompt-caches.md)), whatever *Summarize long chats* says. How they work with the rest:
+  [idle time and chat size](../features/context-and-memory.md#idle-time-and-chat-size).
 - **The compaction is always the agent's official one.** The rebase runs the agent's own compact command, so the row
   says what runs, truthfully: "On · Codync runs <agent>'s own /compact" (the command the agent lists), or "On · a new
   session with a summary" where the agent has none, or "Off". The bot carries it as `idleCompactionVia`: the command,

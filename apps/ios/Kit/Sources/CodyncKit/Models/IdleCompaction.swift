@@ -41,17 +41,12 @@ public struct IdleAdvice: Codable, Hashable, Sendable {
         public var past: [Cost]
     }
 
-    /// What a size smaller than `tokens` costs.
-    public struct Under: Codable, Hashable, Sendable {
-        public var tokens: Int
-        public var note: String
-    }
-
     public struct Size: Codable, Hashable, Sendable {
-        /// The recommended size, and why; nil while it follows a window not known yet.
-        public var tokens: Int?
+        /// The recommended size, and why.
+        public var tokens: Int
         public var reason: String
-        public var under: Under
+        /// What a smaller one costs.
+        public var under: String
     }
 
     /// The times the user may pick: the few a menu lists, and the bounds of one they type.
@@ -76,7 +71,7 @@ public struct IdleAdvice: Codable, Hashable, Sendable {
 public extension IdleAdvice {
     /// What a time, or a size, of the user's own costs, a phrase to look up; nil where nothing.
     func cost(minutes: Int) -> String? { time.past.last { minutes >= $0.minutes }?.note }
-    func cost(tokens: Int) -> String? { tokens < size.under.tokens ? size.under.note : nil }
+    func cost(tokens: Int) -> String? { tokens < size.tokens ? size.under : nil }
 
     /// `minutes` in the app's language: "90 minutes", whole hours as "2 hours".
     static func label(minutes: Int) -> String {
@@ -94,7 +89,7 @@ public extension IdleAdvice {
 
     func sizeText(_ choice: IdleChoice) -> String {
         switch choice {
-        case .recommended: size.tokens.map { Self.recommended(CompactionThreshold.size($0)) } ?? L10n.tr("Recommended")
+        case .recommended: Self.recommended(CompactionThreshold.size(size.tokens))
         case .own(let tokens): Self.own(CompactionThreshold.size(tokens), cost: cost(tokens: tokens))
         }
     }

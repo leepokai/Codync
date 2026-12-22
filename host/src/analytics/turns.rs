@@ -698,14 +698,14 @@ pub enum RebaseOutcome {
     Skipped(RebaseHeld),
 }
 
-/// Whose choice the time and the size of an idle chat's compaction were (`rebase`'s `time`, `idle_minutes` and
-/// `size_from`), so what is recommended shows against what people pick.
+/// Whether the time and the size of an idle chat's compaction were the user's own (`rebase`'s `time`, `idle_minutes`
+/// and `size`), so what is recommended shows against what people pick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct IdleBy {
     pub own_time: bool,
     /// How long the chat was to sit idle.
     pub minutes: i64,
-    pub size: codync_mem::compaction::SizeFrom,
+    pub own_size: bool,
 }
 
 /// One rebase, as `rebase` reports it: never the patches' text.
@@ -739,10 +739,11 @@ pub fn rebase(hub: &Hub, r: &Rebase<'_>) {
     if let RebaseOutcome::Skipped(held) = r.outcome {
         p["held"] = json!(held);
     }
-    if let Some(IdleBy { own_time, minutes, size }) = r.idle {
-        p["time"] = (if own_time { "own" } else { "recommended" }).into();
+    if let Some(IdleBy { own_time, minutes, own_size }) = r.idle {
+        let whose = |own: bool| if own { "own" } else { "recommended" };
+        p["time"] = whose(own_time).into();
         p["idle_minutes"] = minutes.into();
-        p["size_from"] = json!(size);
+        p["size"] = whose(own_size).into();
     }
     capture(hub, Event::Rebase, p.as_object().cloned().unwrap_or_default());
 }
@@ -1105,7 +1106,7 @@ mod tests {
     fn a_rebase_says_why_it_ran_and_what_held_one() {
         use crate::LockExt as _;
         use crate::chat::calls::context::tests::hub;
-        use codync_mem::compaction::{Cache, SizeFrom};
+        use codync_mem::compaction::Cache;
         let hub = hub();
         let patches = [crate::prompt::PatchKind::Connectors, crate::prompt::PatchKind::Settings];
         let ran = Rebase {
@@ -1115,7 +1116,7 @@ mod tests {
             via: RebaseVia::Compact,
             patches: &patches,
             size: true,
-            idle: Some(IdleBy { own_time: true, minutes: 120, size: SizeFrom::Recommended }),
+            idle: Some(IdleBy { own_time: true, minutes: 120, own_size: false }),
             outcome: RebaseOutcome::Done,
         };
         rebase(&hub, &ran);
@@ -1132,7 +1133,7 @@ mod tests {
             (&json!("message"), &json!("compact"), &json!("done"))
         );
         assert_eq!(
-            (&events[0]["time"], &events[0]["idle_minutes"], &events[0]["size_from"]),
+            (&events[0]["time"], &events[0]["idle_minutes"], &events[0]["size"]),
             (&json!("own"), &json!(120), &json!("recommended"))
         );
         assert!(events[0].get("held").is_none() && events[1].get("time").is_none());

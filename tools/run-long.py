@@ -124,7 +124,8 @@ def clean():
     """Deletes this user's run folders nobody has touched for KEEP_DAYS."""
     for old in pathlib.Path(tempfile.gettempdir()).glob(PREFIX + "*"):
         try:
-            if old.lstat().st_uid == os.getuid() and time.time() - old.lstat().st_mtime > KEEP_DAYS * 86400:
+            info = old.lstat()
+            if info.st_uid == os.getuid() and time.time() - info.st_mtime > KEEP_DAYS * 86400:
                 shutil.rmtree(old)
         except OSError:
             continue  # someone else's, or deleted meanwhile: not needed for this run
@@ -154,7 +155,7 @@ def tail(path, lines, limit):
     return "\n".join(text.splitlines()[-lines:])
 
 
-def wait(folder, budget, process=None, out=sys.stdout):
+def wait(folder, budget, process=None):
     """Waits until the command ended or `budget` seconds passed, prints the verdict and returns the exit code."""
     job = json.loads((folder / "job.json").read_text())
     supervisor = int((folder / "supervisor").read_text())
@@ -164,19 +165,19 @@ def wait(folder, budget, process=None, out=sys.stdout):
         # Our own child stays a zombie, which counts as alive, until it is asked about.
         gone = process.poll() is not None if process else not alive(supervisor)
         if gone and not end.exists():
-            print(f"RUN lost log={log}\n{tail(log, *TAIL['failed'])}", file=out)
+            print(f"RUN lost log={log}\n{tail(log, *TAIL['failed'])}")
             return 1
         if time.monotonic() >= deadline:
             again = shlex.join(["python3", str(pathlib.Path(__file__).resolve()), "--wait", str(folder)])
-            print(f'RUN running for={span(time.time() - job["started"])} log={log} rerun="{again}"', file=out)
+            print(f'RUN running for={span(time.time() - job["started"])} log={log} rerun="{again}"')
             return 2
         time.sleep(min(POLL, max(0.0, deadline - time.monotonic())))
     result = json.loads(end.read_text())
     detail = {"failed": f" exit={result['exit']}", "timed_out": f" limit={job['limit']}s"}.get(result["state"], "")
     passed = result["state"] == "passed"
-    print(f"RUN {result['state']}{detail} took={span(result['at'] - job['started'])} log={log}", file=out)
+    print(f"RUN {result['state']}{detail} took={span(result['at'] - job['started'])} log={log}")
     if text := tail(log, *TAIL["passed" if passed else "failed"]):
-        print(text, file=out)
+        print(text)
     return 0 if passed else 1
 
 

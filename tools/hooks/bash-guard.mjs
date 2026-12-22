@@ -321,13 +321,17 @@ const BASH_TIMEOUT = 120_000
 /** The seconds a call of one of the two waiting scripts holds the agent at most, or null for any other program. */
 const boundedWait = (program) => {
   const gate = scriptArgs(program, 'pr-gate.py')
-  const args = gate ? (gate.includes('--watch') ? gate : null) : scriptArgs(program, 'run-long.py')
+  if (gate && !gate.includes('--watch')) return null
+  const args = gate ?? scriptArgs(program, 'run-long.py')
   if (!args) return null
   const own = args.includes('--') ? args.slice(0, args.indexOf('--')) : args
-  const value = (flag) => Number(own.find((arg) => arg.startsWith(`${flag}=`))?.split('=')[1] ?? own[own.indexOf(flag) + 1] ?? NaN)
-  const given = (flag) => own.some((arg) => arg === flag || arg.startsWith(`${flag}=`))
-  const budget = given('--budget') ? value('--budget') : LONGEST_WAIT
-  return given('--hold') ? Math.min(budget, value('--hold')) : budget
+  // `--flag 9` or `--flag=9`, else `fallback`.
+  const seconds = (flag, fallback) => {
+    const at = own.findIndex((arg) => arg === flag || arg.startsWith(`${flag}=`))
+    if (at < 0) return fallback
+    return Number(own[at] === flag ? own[at + 1] : own[at].slice(flag.length + 1))
+  }
+  return Math.min(seconds('--budget', LONGEST_WAIT), seconds('--hold', Infinity))
 }
 
 /** Why `command` could hold the agent past LONGEST_WAIT, or be cut off in a wait of its own, or null. `background`: the
@@ -335,21 +339,22 @@ const boundedWait = (program) => {
 export const holdsTooLong = (command, { background = false, timeout } = {}) => {
   // run-long.py is for macOS and Linux only.
   if (background || process.platform === 'win32') return null
+  const given = timeout ?? BASH_TIMEOUT
   const foreground = programs(command).filter((program) => !program.background)
   const waits = foreground.map((program) => boundedWait(unwrapTimeout(program))).filter((seconds) => seconds !== null)
   if (waits.length) {
     const longest = Math.max(...waits)
     if (longest > LONGEST_WAIT) return `\`--budget ${longest}\` in the foreground waits longer than the ${LONGEST_WAIT} s a prompt cache allows.`
-    const given = timeout ?? BASH_TIMEOUT
     return longest * 1000 + CHECK_ROOM <= given ? null
       : `This waits up to ${longest} s, so the Bash tool's timeout (${given / 1000} s) would cut it off before its answer: give it 300000 and run the same command again.`
   }
   for (const { name, args } of foreground) {
-    const seconds = name === 'timeout' ? sleepSeconds(args.slice(durationAt(args)).slice(0, 1)) : 0
+    if (name !== 'timeout') continue
+    const seconds = sleepSeconds([args[durationAt(args)] ?? ''])
     if (seconds > LONGEST_WAIT) return `A foreground \`timeout ${seconds}\` may hold this turn for ${Math.round(seconds / 60)} minutes, and past 4 the prompt cache is gone: your whole context is written again.`
   }
-  if ((timeout ?? 0) > LONGEST_WAIT * 1000) {
-    return `A foreground call with a ${timeout / 1000} s timeout may hold this turn for longer than 4 minutes, and past that the prompt cache is gone: your whole context is written again. Give it 240000 at most when it is shorter than that.`
+  if (given > LONGEST_WAIT * 1000) {
+    return `A foreground call with a ${given / 1000} s timeout may hold this turn for longer than 4 minutes, and past that the prompt cache is gone: your whole context is written again. Give it 240000 at most when it is shorter than that.`
   }
   return null
 }

@@ -38,8 +38,8 @@ evidence): there is no deferring it. `unhandled` lists what's left, the worst fi
 --watch waits without waking the agent (docs/guides/clean-code.md#waiting-for-ci): it re-checks when a pull request event
 arrives (`gh event listen`; every 30 s instead when that preview feature fails) and every 5 minutes regardless (a reply,
 a resolved thread or a Greptile score edit sends no event), retries a failed GitHub call itself, and prints one line
-only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (240: a
-workflow step's prompt cache lives 5 minutes, docs/guides/clean-code.md#waiting-for-ci) run out; that line's `rerun=` is the exact command to run again on
+only once the gate settles, the head moves, fork runs need an approval or --budget SECONDS (240: a workflow
+step's prompt cache lives 5 minutes) run out; that line's `rerun=` is the exact command to run again on
 exit 2 or 3 (a wrong command line exits 64). --hold SECONDS waits at most that long, and keeps a settled verdict back until a pull
 request event (a reviewer answering a reply). The full state goes
 to gate-<pr>.json in a temp folder of this user's (codync-gate-<uid>), each failing job's log tail (its last 60 lines, 4 KB at most) to a file beside it.

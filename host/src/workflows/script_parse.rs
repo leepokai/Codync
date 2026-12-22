@@ -9,7 +9,7 @@ use crate::workflows::model::{Branch, Graph, Node, NodeKind};
 use anyhow::{Result, bail};
 use boa_ast::declaration::{Binding, Declaration, ExportDeclaration, LexicalDeclaration};
 use boa_ast::expression::access::{PropertyAccess, PropertyAccessField};
-use boa_ast::expression::literal::{Literal, ObjectLiteral, PropertyDefinition};
+use boa_ast::expression::literal::{LiteralKind, ObjectLiteral, PropertyDefinition};
 use boa_ast::expression::operator::binary::{ArithmeticOp, BinaryOp, RelationalOp};
 use boa_ast::expression::{Call, Expression, Identifier};
 use boa_ast::function::FormalParameterList;
@@ -363,7 +363,7 @@ impl Forbid<'_> {
                 bail!("This script couldn't be read");
             }
             let PropertyName::Literal(sym) = name else { bail!("This script couldn't be read") };
-            let key = self.text(*sym);
+            let key = self.text(sym.sym());
             if !PARAMS.contains(&key.as_str()) || self.text(ident.sym()) != key {
                 bail!("This script couldn't be read");
             }
@@ -376,7 +376,10 @@ impl Forbid<'_> {
         for item in items {
             match item {
                 StatementListItem::Statement(statement) => self.stmt(statement)?,
-                StatementListItem::Declaration(Declaration::Lexical(lex)) => {
+                StatementListItem::Declaration(decl) => {
+                    let Declaration::Lexical(lex) = decl.as_ref() else {
+                        bail!("This script uses \"Function\", which isn't available");
+                    };
                     let list = lex.variable_list();
                     for var in list.as_ref() {
                         if let Some(init) = var.init() {
@@ -387,7 +390,6 @@ impl Forbid<'_> {
                         }
                     }
                 }
-                StatementListItem::Declaration(_) => bail!("This script uses \"Function\", which isn't available"),
             }
         }
         Ok(())
@@ -546,7 +548,7 @@ impl Forbid<'_> {
                 Ok(())
             }
             Expression::Parenthesized(inner) => self.expr(inner.expression()),
-            Expression::This => bail!("This script uses \"globalThis\", which isn't available"),
+            Expression::This(_) => bail!("This script uses \"globalThis\", which isn't available"),
             _ => Ok(()),
         }
     }
@@ -579,7 +581,7 @@ impl Forbid<'_> {
         self.expr(simple.target())?;
         if let (Expression::Identifier(id), PropertyAccessField::Const(field)) = (simple.target(), simple.field())
             && self.text(id.sym()) == "Math"
-            && self.text(*field) == "random"
+            && self.text(field.sym()) == "random"
         {
             bail!("This script uses \"Math.random\", which isn't available");
         }
@@ -624,12 +626,9 @@ impl Forbid<'_> {
 fn meta_of(module: &boa_ast::Module, interner: &Interner) -> Result<Meta> {
     let mut found = None;
     for item in module.items().items() {
-        let ModuleItem::ExportDeclaration(ExportDeclaration::Declaration(Declaration::Lexical(
-            LexicalDeclaration::Const(list),
-        ))) = item
-        else {
-            continue;
-        };
+        let ModuleItem::ExportDeclaration(export) = item else { continue };
+        let ExportDeclaration::Declaration(decl) = export.as_ref() else { continue };
+        let Declaration::Lexical(LexicalDeclaration::Const(list)) = decl.as_ref() else { continue };
         for var in list.as_ref() {
             let Binding::Identifier(id) = var.binding() else { continue };
             if interner.resolve_expect(id.sym()).utf8() != Some("meta") {
@@ -653,7 +652,7 @@ fn read_meta(object: &ObjectLiteral, interner: &Interner) -> Result<Meta> {
             bail!("The workflow meta must be a literal");
         };
         let Some(sym) = key.literal() else { bail!("The workflow meta must be a literal") };
-        let key = interner.resolve_expect(sym).utf8().unwrap_or("");
+        let key = interner.resolve_expect(sym.sym()).utf8().unwrap_or("");
         match key {
             "name" => name = Some(expect_string(expr, interner)?),
             "description" => description = expect_string(expr, interner)?,
@@ -680,7 +679,7 @@ fn expect_phases(expr: &Expression, interner: &Interner) -> Result<Vec<String>> 
             let PropertyDefinition::Property(key, value) = prop else {
                 bail!("The workflow meta must be a literal");
             };
-            if key.literal().and_then(|sym| interner.resolve_expect(sym).utf8()) != Some("title") {
+            if key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8()) != Some("title") {
                 bail!("The workflow meta must be a literal");
             }
             title = Some(expect_string(value, interner)?);
@@ -698,14 +697,17 @@ fn expect_string(expr: &Expression, interner: &Interner) -> Result<String> {
 }
 
 fn string_lit(expr: &Expression, interner: &Interner) -> Option<String> {
-    let Expression::Literal(Literal::String(sym)) = expr else { return None };
+    let Expression::Literal(literal) = expr else { return None };
+    let LiteralKind::String(sym) = literal.kind() else { return None };
     Some(interner.resolve_expect(*sym).utf8()?.to_owned())
 }
 
 fn function_body<'a>(module: &'a boa_ast::Module, interner: &Interner) -> Result<&'a [StatementListItem]> {
     let mut found = None;
     for item in module.items().items() {
-        if let ModuleItem::ExportDeclaration(ExportDeclaration::DefaultAsyncFunctionDeclaration(fun)) = item {
+        if let ModuleItem::ExportDeclaration(export) = item
+            && let ExportDeclaration::DefaultAsyncFunctionDeclaration(fun) = export.as_ref()
+        {
             let params = fun.parameters().as_ref();
             if params.len() != 1 {
                 bail!("This script couldn't be read");
@@ -753,8 +755,9 @@ fn static_items(
 ) -> bool {
     let interner = walk.interner;
     for item in items {
-        match item {
-            StatementListItem::Declaration(Declaration::Lexical(LexicalDeclaration::Const(list))) => {
+        let statement = match item {
+            StatementListItem::Declaration(decl) => {
+                let Declaration::Lexical(LexicalDeclaration::Const(list)) = decl.as_ref() else { return false };
                 if list.as_ref().len() != 1 {
                     return false;
                 }
@@ -767,20 +770,24 @@ fn static_items(
                     return false;
                 }
                 walk.names.insert(name);
+                continue;
             }
-            StatementListItem::Statement(Statement::Expression(expr)) => {
+            StatementListItem::Statement(statement) => statement.as_ref(),
+        };
+        match statement {
+            Statement::Expression(expr) => {
                 let id_hint = walk.take_hint();
                 if !static_effect(walk, expr, id_hint, branch, gates, order) {
                     return false;
                 }
             }
-            StatementListItem::Statement(Statement::If(stmt)) => {
+            Statement::If(stmt) => {
                 if !static_if(walk, stmt, branch, gates, order) {
                     return false;
                 }
             }
-            StatementListItem::Statement(Statement::Return(_)) => return true,
-            StatementListItem::Statement(Statement::Empty) => {}
+            Statement::Return(_) => return true,
+            Statement::Empty => {}
             _ => return false,
         }
     }
@@ -1001,7 +1008,7 @@ fn is_args(expr: &Expression, interner: &Interner) -> bool {
     let Expression::PropertyAccess(PropertyAccess::Simple(access)) = expr else { return false };
     let Expression::Identifier(id) = access.target() else { return false };
     let PropertyAccessField::Const(field) = access.field() else { return false };
-    text(interner, id.sym()) == "args" && text(interner, *field) == "input"
+    text(interner, id.sym()) == "args" && text(interner, field.sym()) == "input"
 }
 
 fn label_only(expr: &Expression, interner: &Interner) -> bool {
@@ -1011,7 +1018,7 @@ fn label_only(expr: &Expression, interner: &Interner) -> bool {
         return false;
     }
     let PropertyDefinition::Property(key, _) = &props[0] else { return false };
-    key.literal().and_then(|sym| interner.resolve_expect(sym).utf8()) == Some("label")
+    key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8()) == Some("label")
 }
 
 fn static_effect(
@@ -1074,7 +1081,7 @@ fn output_spec(
     let mut text_in = None;
     for prop in object.properties() {
         let PropertyDefinition::Property(key, value) = prop else { return None };
-        let key = key.literal().and_then(|sym| interner.resolve_expect(sym).utf8())?;
+        let key = key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8())?;
         match key {
             "target" => target = string_lit(value, interner),
             "botId" => bot = string_lit(value, interner),
@@ -1163,7 +1170,7 @@ fn condition(expr: &Expression, interner: &Interner, names: &HashSet<String>) ->
         }
         let Expression::PropertyAccess(PropertyAccess::Simple(access)) = call.function() else { return None };
         if let PropertyAccessField::Const(field) = access.field()
-            && text(interner, *field) == "includes"
+            && text(interner, field.sym()) == "includes"
             && call.args().len() == 1
         {
             let probe = bound_name(access.target(), names, interner)?;
@@ -1185,7 +1192,7 @@ fn condition(expr: &Expression, interner: &Interner, names: &HashSet<String>) ->
     {
         let Expression::PropertyAccess(PropertyAccess::Simple(access)) = call.function() else { return None };
         let PropertyAccessField::Const(field) = access.field() else { return None };
-        if text(interner, *field) == "trim" && call.args().is_empty() {
+        if text(interner, field.sym()) == "trim" && call.args().is_empty() {
             let probe = bound_name(access.target(), names, interner)?;
             return Some((probe, "empty".into(), String::new()));
         }
@@ -1243,7 +1250,7 @@ fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {
     let Expression::ObjectLiteral(object) = expr else { return None };
     for prop in object.properties() {
         let PropertyDefinition::Property(key, value) = prop else { continue };
-        if key.literal().and_then(|sym| interner.resolve_expect(sym).utf8()) == Some("schema") {
+        if key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8()) == Some("schema") {
             return literal_json(value, interner);
         }
     }
@@ -1252,11 +1259,14 @@ fn object_schema(expr: &Expression, interner: &Interner) -> Option<Value> {
 
 fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
     match expr {
-        Expression::Literal(Literal::String(sym)) => Some(json!(interner.resolve_expect(*sym).utf8()?)),
-        Expression::Literal(Literal::Num(n)) => serde_json::Number::from_f64(*n).map(Value::Number),
-        Expression::Literal(Literal::Int(n)) => Some(json!(n)),
-        Expression::Literal(Literal::Bool(b)) => Some(json!(b)),
-        Expression::Literal(Literal::Null) => Some(Value::Null),
+        Expression::Literal(literal) => match literal.kind() {
+            LiteralKind::String(sym) => Some(json!(interner.resolve_expect(*sym).utf8()?)),
+            LiteralKind::Num(n) => serde_json::Number::from_f64(*n).map(Value::Number),
+            LiteralKind::Int(n) => Some(json!(n)),
+            LiteralKind::Bool(b) => Some(json!(b)),
+            LiteralKind::Null => Some(Value::Null),
+            _ => None,
+        },
         Expression::ArrayLiteral(array) => {
             let mut items = Vec::new();
             for element in array.as_ref() {
@@ -1268,7 +1278,7 @@ fn literal_json(expr: &Expression, interner: &Interner) -> Option<Value> {
             let mut map = Map::new();
             for prop in object.properties() {
                 let PropertyDefinition::Property(key, value) = prop else { return None };
-                let key = key.literal().and_then(|sym| interner.resolve_expect(sym).utf8())?.to_owned();
+                let key = key.literal().and_then(|id| interner.resolve_expect(id.sym()).utf8())?.to_owned();
                 map.insert(key, literal_json(value, interner)?);
             }
             Some(Value::Object(map))

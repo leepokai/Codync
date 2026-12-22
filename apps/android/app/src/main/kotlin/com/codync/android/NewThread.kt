@@ -152,7 +152,7 @@ private const val NEW_THREAD_DRAFT = "thread/new"
                                 if (target != null) FolderChip(bot?.bot, fallback, folder, remote,
                                     { folder = it.takeUnless { path -> path == fallback }; remote = null }) { browsing = true }
                                 if (pick == null && plain != null)
-                                    ModelChipLabel(agentRegistry(plain, login.backend), modelChipName(shown, shownStore, login, ThreadSetup.Model.of(model))) { choosingModel = true }
+                                    ModelChipLabel(agentRegistry(plain, login.backend), modelChipName(shown, shownStore, login, ThreadSetup.Model.of(model, options))) { choosingModel = true }
                                 else if (bot != null && botAgent != null && shownBotModel != null)
                                     ModelChipLabel(agentRegistry(bot.state, botAgent.backend), modelChipName(shown, shownStore, botAgent.login, shownBotModel)) { choosingModel = true }
                             }

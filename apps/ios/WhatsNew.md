@@ -41,7 +41,7 @@ a version without one gets a generic "Bug fixes and improvements" line. Delete o
 - Linux 的 GNOME 和 KDE 上，關掉「遠端螢幕」不再讓 Bot 停下；更新時如果「遠端螢幕」是關的，Codync 會先關掉那些 Bot 的「使用電腦」並在聊天裡告訴你，要用再打開。
 - Linux 的 GNOME 上，螢幕有縮放時點擊會落在正確的位置；電腦重新啟動 Codync 後，桌面記得核准的話會自己恢復分享。
 - 有好幾個 provider 的 agent（例如 OpenCode），模型清單會依 provider 分組，名稱不再被擠掉；搜尋 provider 名稱也找得到它的模型。
-- 「摘要長對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）摘要長對話，讓下一則訊息更省，選單上會寫出用的是哪個。底下可以選「閒置多久」和「對話多大」才摘要，預設用建議值，並寫出原因，例如 Claude 的快取保留 1 小時，所以建議 55 分鐘；「保持快取溫熱」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
+- 「壓縮對話」選單多了兩個開關：「閒置時壓縮」（預設開，建議）會在你離開時、快取過期前先用 agent 自己的指令（例如 Claude Code 的 /compact）壓縮長對話，讓下一則訊息更省，選單上會寫出用的是哪個。底下可以選「閒置多久」和「對話多大」才壓縮，預設用建議值，並寫出原因，例如 Claude 的快取保留 1 小時，所以建議 55 分鐘；「保持快取」（預設關，建議關）只出現在會自己送請求保溫快取的 agent（pi、oh-my-pi、OpenCode、Droid、Hermes、Devin）。你在 agent 自己設定裡設過的值會照用，顯示為「來自你的 agent 設定」。
 - Routine 的 agent 沒登入或沒安裝時，不再每次排程都自動重試又推播：routine 會暫停並只通知一次，列表顯示「等待 Claude Code 登入」，登入或安裝好後自動恢復。
 - 對話中的長訊息改在泡泡內淡出，「顯示更多」附箭頭，展開收合有動畫。
 - 電腦上的 Codync 早於 2.63.0 時，routine 的 thread 不再顯示按了一定失敗的「重新命名」。

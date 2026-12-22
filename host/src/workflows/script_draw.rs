@@ -1,7 +1,7 @@
 //! The steps and lines a script draws on the canvas. A script whose order no lines can say isn't drawn: it runs as it
 //! is written.
 
-use super::parse::{string_lit, text};
+use super::parse::{key_text, string_lit, text};
 use super::{edge, field_map, json_str, node, order_edge, side_edge, triggers_only};
 use crate::workflows::graph::loop_edges;
 use crate::workflows::model::{Branch, Edge, Graph, NodeKind, Point, default_graph, field_str, new_id};
@@ -126,23 +126,28 @@ pub fn calls(steps: &[Step]) -> usize {
 impl Draw<'_> {
     fn items(&mut self, block: &mut Block, items: &[StatementListItem]) -> Option<()> {
         for item in items {
-            match item {
-                StatementListItem::Declaration(Declaration::Lexical(name)) => self.declare(block, name)?,
-                StatementListItem::Statement(Statement::Expression(Expression::Assign(assign))) => {
-                    self.assign(block, assign)?;
+            let statement = match item {
+                StatementListItem::Statement(statement) => statement.as_ref(),
+                StatementListItem::Declaration(declaration) => {
+                    let Declaration::Lexical(name) = declaration.as_ref() else { return None };
+                    self.declare(block, name)?;
+                    continue;
                 }
-                StatementListItem::Statement(Statement::Expression(call)) => {
+            };
+            match statement {
+                Statement::Expression(Expression::Assign(assign)) => self.assign(block, assign)?,
+                Statement::Expression(call) => {
                     self.call(block, call)?;
                 }
-                StatementListItem::Statement(Statement::If(condition)) => self.condition(block, condition)?,
-                StatementListItem::Statement(Statement::Return(returned)) => {
+                Statement::If(condition) => self.condition(block, condition)?,
+                Statement::Return(returned) => {
                     if let Some(call @ Expression::Await(_)) = returned.target() {
                         self.call(block, call)?;
                     }
                     (block.after, block.handed) = (After::Sides, Vec::new());
                     return Some(());
                 }
-                StatementListItem::Statement(Statement::Empty) => {}
+                Statement::Empty => {}
                 _ => return None,
             }
         }
@@ -216,7 +221,7 @@ impl Draw<'_> {
     fn label_only(&self, options: &Expression) -> bool {
         let Expression::ObjectLiteral(options) = options else { return false };
         let [PropertyDefinition::Property(key, _)] = options.properties() else { return false };
-        key.literal().is_some_and(|key| text(self.interner, key) == "label")
+        key_text(key, self.interner) == Some("label")
     }
 
     fn output(&self, block: &Block, options: &Expression) -> Option<(Map<String, Value>, Vec<Text>)> {
@@ -225,11 +230,11 @@ impl Draw<'_> {
         let mut reads = None;
         for option in options.properties() {
             let PropertyDefinition::Property(key, value) = option else { return None };
-            let key = text(self.interner, key.literal()?);
-            match key.as_str() {
+            let key = key_text(key, self.interner)?;
+            match key {
                 "text" => reads = Some(self.named(block, value)?),
                 "target" | "botId" => {
-                    fields.insert(key, json_str(&string_lit(value, self.interner)?));
+                    fields.insert(key.to_owned(), json_str(&string_lit(value, self.interner)?));
                 }
                 _ => return None,
             }
@@ -296,7 +301,7 @@ impl Draw<'_> {
     }
 
     fn is_field(&self, access: &SimplePropertyAccess, name: &str) -> bool {
-        matches!(access.field(), PropertyAccessField::Const(field) if text(self.interner, *field) == name)
+        matches!(access.field(), PropertyAccessField::Const(field) if text(self.interner, field.sym()) == name)
     }
 
     /// Adds a condition and the steps on both its sides.

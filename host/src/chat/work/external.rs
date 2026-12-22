@@ -48,8 +48,8 @@ impl StartedBy {
     }
 
     /// Who it is to the access rules: one trust domain ([`super::level`]).
-    pub fn sender(&self) -> Option<Sender> {
-        Sender::parse(&self.from).or_else(|| {
+    pub fn sender(&self, store: &Store) -> Option<Sender> {
+        Sender::parse(store, &self.from).or_else(|| {
             let invalid = self.client.is_empty()
                 || self.client == "*"
                 || [LOCAL, CLOUD].contains(&self.client.as_str())

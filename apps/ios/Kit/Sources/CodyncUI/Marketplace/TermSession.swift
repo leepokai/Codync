@@ -75,7 +75,7 @@ final class TermSession {
             guard let client = await liveClient() else { return }
             let attempt = clock.now
             do {
-                view?.getTerminal().resetToInitialState()
+                view?.resetToInitialState()
                 recent = ""
                 // A size that didn't reach the computer while it was away goes now.
                 syncSize()
@@ -194,7 +194,7 @@ extension AnalyticsEvent.SetupTerminalFailure {
 
 // MARK: - SwiftTerm bridge
 
-final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
+final class TerminalBridge: NSObject, TerminalViewDelegate {
     let session: TermSession
     let background: SwiftUI.Color
     let open: (URL) -> Void
@@ -205,7 +205,7 @@ final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
         self.open = open
     }
 
-    @MainActor func make() -> TerminalView {
+    func make() -> TerminalView {
         let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
         view.terminalDelegate = self
         view.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
@@ -216,15 +216,15 @@ final class TerminalBridge: NSObject, @preconcurrency TerminalViewDelegate {
         return view
     }
 
-    @MainActor func focus(_ view: TerminalView) {
+    func focus(_ view: TerminalView) {
         _ = view.becomeFirstResponder()
     }
 
-    @MainActor func send(source: TerminalView, data: ArraySlice<UInt8>) { session.type(data) }
-    @MainActor func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+    func send(source: TerminalView, data: ArraySlice<UInt8>) { session.type(data) }
+    func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         session.resized(cols: newCols, rows: newRows)
     }
-    @MainActor func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+    func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
         if let url = URL(string: link), url.scheme?.hasPrefix("http") == true { open(url) }
     }
     func setTerminalTitle(source: TerminalView, title: String) {}

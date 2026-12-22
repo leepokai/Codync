@@ -265,7 +265,7 @@ async fn an_answer_from_another_computer_waits_in_the_replies() {
 }
 
 fn session(kind: AgentKind, id: &str) -> Caller {
-    Caller { kind, session: Some(id.into()), process: "1-test".into(), cwd: "/work/api".into() }
+    Caller { kind, session: Some(id.into()), process: "1-test".into(), cwd: "/work/api".into(), named: None }
 }
 
 #[tokio::test]
@@ -1025,5 +1025,88 @@ async fn deleting_the_bot_answers_what_its_threads_still_owed() {
         assert!(letter.body.contains(why), "{letter:?}");
     }
     assert_eq!(hub.assistant.running_of(&key, None).len(), 0);
+    f.shutdown().await;
+}
+
+/// A session takes another address: what the user's rules say about it, as sender and as recipient, holds as before and
+/// shows its new address, and a name a rule was made for beforehand isn't its to take.
+#[tokio::test]
+async fn a_sessions_rules_go_with_it_to_its_new_address() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, codex) = (session(AgentKind::ClaudeCode, "s1"), session(AgentKind::Codex, "t1"));
+    for caller in [&claude, &codex] {
+        local_call(hub, caller, None, "whoami", &json!({}), Shape::Result).await.unwrap();
+    }
+    let rules = json!([
+        {"from": "session:api-claude", "to": "b", "access": "deny"},
+        {"from": "session:api-claude", "to": "*", "access": "read"},
+        {"from": "session:*", "to": "api-claude", "access": "deny"},
+        {"from": "session:reviewer", "to": "*", "access": "allow"},
+    ]);
+    crate::access::api::set(hub, &rules, &Value::Null).await.unwrap();
+    let named = local_call(hub, &claude, None, "set_name", &json!({"name": "reviewer"}), Shape::Result).await.unwrap();
+    assert_eq!(named["address"], "reviewer-2", "a rule names reviewer already");
+    let named = local_call(hub, &claude, None, "set_name", &json!({"name": "tester"}), Shape::Result).await.unwrap();
+    assert_eq!(named["address"], "tester");
+
+    let refused = async |caller: &Caller, to: &str| {
+        let args = json!({"to": to, "text": "hi"});
+        local_call(hub, caller, None, SEND, &args, Shape::Result).await.unwrap_err().to_string()
+    };
+    assert!(refused(&claude, "bot:b").await.contains("isn't open to you"));
+    assert!(refused(&claude, "bot:a").await.contains("only to read"));
+    assert!(refused(&codex, "bot:tester").await.contains("isn't open to you"));
+    let shown: Vec<(String, String)> =
+        crate::access::load(&hub.store).into_iter().map(|row| (row.from, row.to)).collect();
+    let row = |from: &str, to: &str| (from.to_owned(), to.to_owned());
+    assert!(shown.contains(&row("session:tester", "b")) && shown.contains(&row("session:*", "tester")), "{shown:?}");
+    let saved = |to: &str| crate::access::api::to_mailbox(hub, to, Level::Auto);
+    assert_eq!((saved("api-claude"), saved("tester")), (Level::Deny, Level::Deny), "its mailbox under either address");
+    f.shutdown().await;
+}
+
+/// The thread a session started stays its own once it takes another address: it steers it, and what the thread comes to
+/// goes to its inbox and into the conversation they had.
+#[tokio::test]
+async fn a_sessions_threads_stay_its_own_at_its_new_address() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let first = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let talks = || crate::chat::team::conversation::of(&hub.store, "thread-mine");
+    let before = talks();
+    assert_eq!(before.len(), 1);
+
+    local_call(hub, &claude, None, "set_name", &json!({"name": "reviewer"}), Shape::Result).await.unwrap();
+    let steer = json!({"to": "thread:mine", "text": "stop at the first one", "now": true});
+    let second = local_call(hub, &claude, None, SEND, &steer, Shape::Result).await.unwrap();
+    crate::chat::work::stop(hub, "a", Some("mine")).unwrap();
+    for sent in [&first, &second] {
+        let letter = reply(hub, &claude.key(), sent["requestId"].as_str().unwrap()).expect("a letter");
+        assert_eq!(letter.status, Some(RequestStatus::Cancelled), "{letter:?}");
+    }
+    assert_eq!(talks(), before, "one conversation, under either address");
+    let talk = hub.store.bot(&before[0]).unwrap().unwrap().config;
+    assert!(talk.name.contains("reviewer (this computer)"), "{}", talk.name);
+    f.shutdown().await;
+}
+
+/// The thread a session wrote into was set aside (the host restarted), and the user takes it out of the box before it
+/// starts again: the session hears so.
+#[tokio::test]
+async fn a_thread_taken_out_while_it_waits_again_answers_what_it_still_owed() {
+    let f = Fixture::new();
+    let hub = &f.hub;
+    let (claude, _busy) = with_threads(hub).await;
+    let sent = to_thread(hub, &claude, "mine", "look", Shape::Result).await;
+    let mut tasks: Value = serde_json::from_str(&hub.store.kv_get("work.a").unwrap()).unwrap();
+    let mine = tasks.as_array_mut().unwrap().iter_mut().find(|t| t["id"] == "mine").unwrap();
+    (mine["status"], mine["thread"]) = ("waiting".into(), Value::Null);
+    hub.store.kv_set("work.a", &tasks.to_string()).unwrap();
+    crate::chat::work::drop_task(hub, "a", "mine").unwrap();
+    let letter = reply(hub, &claude.key(), sent["requestId"].as_str().unwrap()).expect("a letter");
+    assert_eq!(letter.status, Some(RequestStatus::Cancelled), "{letter:?}");
+    assert!(letter.body.contains("was stopped"), "{letter:?}");
     f.shutdown().await;
 }

@@ -71,7 +71,7 @@ fn mine<'a>(owner: &BotConfig, tasks: &'a [Task], me: &str) -> Result<&'a Task> 
 /// this computer's threads' titles, never another app's title.
 pub(super) fn sees_title(hub: &Hub, viewer: &Task, other: &Task) -> bool {
     let Some(by) = viewer.started_by.as_ref() else { return true };
-    if msg_level::same_domain(Some(by), other.started_by.as_ref()) {
+    if msg_level::same_domain(&hub.store, Some(by), other.started_by.as_ref()) {
         return true;
     }
     other.started_by.is_none() && msg_level::has_all_threads(hub, by)
@@ -93,7 +93,7 @@ pub fn seen_title(hub: &Hub, viewer: &BotConfig, other: &BotConfig) -> Option<St
 /// thread sees its own app's threads, and others only when the app has `allThreads`.
 fn lists(hub: &Hub, viewer: &Task, other: &Task) -> bool {
     let Some(by) = viewer.started_by.as_ref() else { return true };
-    msg_level::same_domain(Some(by), other.started_by.as_ref()) || msg_level::has_all_threads(hub, by)
+    msg_level::same_domain(&hub.store, Some(by), other.started_by.as_ref()) || msg_level::has_all_threads(hub, by)
 }
 
 fn status(hub: &Hub, me: &BotConfig) -> Result<Value> {

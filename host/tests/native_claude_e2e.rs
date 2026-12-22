@@ -98,15 +98,27 @@ impl Adapter {
 
     /// [`send_prompt`](Self::send_prompt) with an `initialize` whose `_meta` is `asks`.
     fn send_prompt_asking(&mut self, asks: &Value) -> (Value, u64) {
+        let session = self.open_session(asks);
+        let id =
+            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}));
+        (session, id)
+    }
+
+    /// `initialize` with `asks` as its `_meta`, then a session: the session's id.
+    fn open_session(&mut self, asks: &Value) -> Value {
         let id = self.send("initialize", &json!({"protocolVersion": 1, "clientCapabilities": {"_meta": asks}}));
         self.read_until(Duration::from_secs(10), |l| l["id"] == id);
         let cwd = std::env::temp_dir();
         let id = self.send("session/new", &json!({"cwd": cwd, "mcpServers": []}));
         let session = self.read_until(Duration::from_secs(10), |l| l["id"] == id).pop().expect("answered");
-        let session = session["result"]["sessionId"].clone();
-        let id =
-            self.send("session/prompt", &json!({"sessionId": session, "prompt": [{"type": "text", "text": "go"}]}));
-        (session, id)
+        session["result"]["sessionId"].clone()
+    }
+
+    /// `session/set_config_option` `model` = `model`: its answer.
+    fn set_model(&mut self, session: &Value, model: &str) -> Value {
+        let params = json!({"sessionId": session, "configId": "model", "value": model});
+        let id = self.send("session/set_config_option", &params);
+        self.read_until(Duration::from_secs(10), |l| l["id"] == id).pop().expect("answered")
     }
 }
 
@@ -345,4 +357,45 @@ fn a_cancel_of_a_queued_message_answers_at_the_interrupt() {
     adapter.notify("session/cancel", &json!({"sessionId": session}));
     let answer = adapter.read_until(Duration::from_secs(2), |l| l["id"] == id).pop().expect("answered");
     assert_eq!(answer["result"]["stopReason"], "cancelled", "{answer:#}");
+}
+
+/// Claude Code started on a model's full id (a settings file's `model: claude-fable-5-2`) lists that id where its
+/// alias was (Claude Code 2.1.354), yet still takes the alias: a bot set to `fable` starts on it (#1407), and a model
+/// Claude Code refuses stays a missing model.
+#[test]
+fn an_alias_claude_code_lists_by_its_full_id_is_still_selected() {
+    if common::python_missing() {
+        return;
+    }
+    let models = json!([
+        {"value": "default", "resolvedModel": "claude-opus-5-5", "displayName": "Default (recommended)"},
+        {"value": "opus", "resolvedModel": "claude-opus-5-6", "displayName": "Opus 5.6"},
+        {"value": "claude-fable-5-2", "resolvedModel": "claude-fable-5-2", "displayName": "Fable 5.2",
+         "supportedEffortLevels": ["low", "high"]},
+        {"value": "claude-fable-5-1", "resolvedModel": "claude-fable-5-1", "displayName": "Fable 5.1"},
+    ])
+    .to_string();
+    let env = [("FAKE_CLAUDE_MODELS", models.as_str()), ("FAKE_CLAUDE_ALIASES", r#"{"fable": "claude-fable-5-2"}"#)];
+    let mut adapter = Adapter::start(&capture(UNHEARD), &env);
+    let session = adapter.open_session(&json!({}));
+    let answer = adapter.set_model(&session, "fable");
+    let options = answer["result"]["configOptions"].as_array().unwrap_or_else(|| panic!("selected: {answer:#}"));
+    let model = options.iter().find(|o| o["id"] == "model").expect("a model option");
+    assert_eq!(model["currentValue"], "claude-fable-5-2", "on the listed entry Claude Code runs: {answer:#}");
+    assert!(options.iter().any(|o| o["id"] == "effort"), "with that model's efforts: {answer:#}");
+    let refused = adapter.set_model(&session, "claude-gone-1");
+    assert_eq!(refused["error"]["data"]["errorKind"], "model_not_found", "{refused:#}");
+}
+
+/// A Claude Code that quits (or hangs) at `set_model` refused nothing: its answer says so, or the host would read a
+/// model the list doesn't name as one Claude Code dropped, and clear it from the bot.
+#[test]
+fn a_claude_code_that_quits_at_set_model_refused_no_model() {
+    if common::python_missing() {
+        return;
+    }
+    let mut adapter = Adapter::start(&capture(UNHEARD), &[("FAKE_CLAUDE_QUITS_ON", "fable")]);
+    let session = adapter.open_session(&json!({}));
+    let answer = adapter.set_model(&session, "fable");
+    assert_eq!(answer["error"]["data"]["errorKind"], "no_answer", "{answer:#}");
 }

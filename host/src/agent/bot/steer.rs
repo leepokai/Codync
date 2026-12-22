@@ -82,7 +82,7 @@ impl Actor {
         if self.turn.is_some()
             && let Some(data) = entry_data.as_ref()
         {
-            let msg_hold = crate::chat::work::level::hold(thread_by.as_ref(), [data]);
+            let msg_hold = crate::chat::work::level::hold(&self.hub.store, thread_by.as_ref(), [data]);
             if !self.hub.ceilings.held(&self.cfg.id).covers(msg_hold) {
                 analytics::message_steered(&self.hub, &self.cfg.backend, Steer::Held);
                 return;
@@ -98,7 +98,7 @@ impl Actor {
         // an agent that can't take it mid-turn reads it next.
         if entry_data.as_ref().is_some_and(|data| {
             crate::chat::work::never_interrupts(data)
-                || crate::chat::work::level::is_cross_domain_mcp(thread_by.as_ref(), data)
+                || crate::chat::work::level::is_cross_domain_mcp(&self.hub.store, thread_by.as_ref(), data)
         }) {
             return;
         }

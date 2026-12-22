@@ -17,6 +17,7 @@ mod tests;
 pub use switches::{assistants_on, open_to_cloud, reset_cloud, set_assistants, set_open_to_cloud, switched};
 
 use crate::LockExt;
+use crate::network::addresses::{Addresses, session_now};
 use crate::store::{BotConfig, Store};
 use anyhow::{Result, bail, ensure};
 use codync_network::rules::ANY;
@@ -223,6 +224,33 @@ impl Row {
             && (self.to == ANY || names.iter().any(|n| self.to.eq_ignore_ascii_case(n)))
     }
 
+    /// The row with the addresses the agents here it names go by now: a session on either side, and a bot in another
+    /// computer's row (every other row names a bot by its id).
+    fn now(&self, book: &Addresses) -> Result<Self> {
+        let mut now = self.clone();
+        if self.kind() == Kind::Session
+            && let Some(address) = book.session(self.who())
+        {
+            now.from = Sender::Session(address.to_owned()).word();
+        }
+        let computer = self.kind() == Kind::Computer;
+        let to = if computer { book.now(&self.to)? } else { book.session(&self.to).map(str::to_owned) };
+        now.to = to.unwrap_or(now.to);
+        Ok(now)
+    }
+
+    /// Whether one request can match both.
+    fn meets(&self, other: &Self) -> bool {
+        // Another computer's agent has two parts, each its own or `*` (`Rule::new`).
+        let from =
+            |r: &Self| r.who().rsplit_once('@').map_or([r.who().to_owned(), ANY.into()], |(a, c)| [a.into(), c.into()]);
+        let same = |a: &str, b: &str| a == ANY || b == ANY || a.eq_ignore_ascii_case(b);
+        self.kind() == other.kind()
+            && self.network == other.network
+            && same(&self.to, &other.to)
+            && from(self).iter().zip(from(other)).all(|(a, b)| same(a, &b))
+    }
+
     /// Whether it names any sender of its kind and any agent here.
     pub fn is_catch_all(&self) -> bool {
         self.who() == ANY && self.to == ANY
@@ -281,8 +309,9 @@ impl Sender {
         format!("{}{id}", kind.prefix())
     }
 
-    /// The sender a row's `from` names, when it names one sender (not `*`, not another computer).
-    pub fn parse(word: &str) -> Option<Self> {
+    /// The sender a row's `from` or a thread's `startedBy` names, when it names one (not `*`, not another computer): a
+    /// session by the address it goes by now, so it is the same sender whatever it was called.
+    pub fn parse(store: &Store, word: &str) -> Option<Self> {
         let row = Row::new(word, ANY, Level::Deny);
         let who = row.who().to_owned();
         if who.is_empty() || who == ANY {
@@ -290,7 +319,7 @@ impl Sender {
         }
         match row.kind() {
             Kind::Cloud => Some(Self::Cloud(who)),
-            Kind::Session => Some(Self::Session(who)),
+            Kind::Session => Some(Self::Session(session_now(store, &who))),
             Kind::App => Some(Self::App(who)),
             Kind::Computer => None,
         }
@@ -344,10 +373,45 @@ pub fn load(store: &Store) -> Vec<Row> {
 /// [`load`], failing when the database does: a change never replaces a table it couldn't read.
 fn read(store: &Store) -> Result<Vec<Row>> {
     let Some(text) = store.kv_read(KV)? else { return Ok(Vec::new()) };
-    Ok(serde_json::from_str(&text).unwrap_or_else(|error| {
+    let mut rows = serde_json::from_str(&text).unwrap_or_else(|error| {
         tracing::warn!(error = format!("{error:#}"), "couldn't understand the access rules; everyone is refused");
         closed(store)
-    }))
+    });
+    follow(store, &mut rows)?;
+    Ok(rows)
+}
+
+/// Names each agent here in `rows` by the address it goes by now ([`Row::now`]), so a row stays with whom the user made
+/// it for. Of two made for one agent under different addresses that can match the same request, the looser stays
+/// behind with an earlier address: another address never frees an agent from a rule.
+fn follow(store: &Store, rows: &mut [Row]) -> Result<()> {
+    if rows.iter().all(|r| (r.kind() != Kind::Session || r.who() == ANY) && (r.to == ANY || r.to_app().is_some())) {
+        return Ok(());
+    }
+    let book = Addresses::read(store)?;
+    let made = rows.to_vec();
+    let now = made.iter().map(|r| r.now(&book)).collect::<Result<Vec<_>>>()?;
+    for (i, r) in rows.iter_mut().enumerate() {
+        // One agent on that side, by another address than here.
+        let renamed = |j: usize, side: fn(&Row) -> &str| {
+            side(&now[i]).eq_ignore_ascii_case(side(&now[j])) && !side(&made[i]).eq_ignore_ascii_case(side(&made[j]))
+        };
+        let stricter = |j: usize| {
+            made[j].access < made[i].access
+                && now[j].meets(&now[i])
+                && (renamed(j, |r| r.from.as_str()) || renamed(j, |r| r.to.as_str()))
+        };
+        if !(0..made.len()).any(stricter) {
+            r.clone_from(&now[i]);
+        }
+    }
+    Ok(())
+}
+
+/// The sessions' addresses `rows` name, on either side.
+pub fn sessions_named(rows: &[Row]) -> Vec<String> {
+    let from = rows.iter().filter(|r| r.kind() == Kind::Session).map(Row::who);
+    from.chain(rows.iter().map(|r| r.to.as_str())).filter(|name| *name != ANY).map(str::to_lowercase).collect()
 }
 
 /// Deny for every sender the table is about, in place of one that can't be read: the defaults would let in whom the

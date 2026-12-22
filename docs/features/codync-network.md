@@ -215,8 +215,11 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
 `codync-host mcp network` keys each caller by its session id (`host/src/network/sessions.rs`), from
 `codync_network::sessions`:
 
-- **Kind** from the MCP client's `clientInfo.name` (`AgentKind::of_mcp_client`), never from the environment alone:
-  an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`.
+- **Kind** from the MCP client's name (`AgentKind::of_mcp_client`), never from the environment alone:
+  an agent started from a Claude Code shell inherits that session's `CLAUDE_CODE_SESSION_ID`. The name is
+  `initialize`'s `clientInfo.name`, or, from a stateless client (MCP 2026-07-28, Claude Code from 2.1.353), which never
+  sends `initialize`, each request's `_meta["io.modelcontextprotocol/clientInfo"].name` (`mcp::client_name`). The first
+  one given counts; a client that names itself nowhere is `other`, and isn't woken.
 - **Session id**: Claude Code from the session its inbox socket is in now (`~/.claude/sessions/<pid>.json`, so a
   `/clear` moves it), else `CLAUDE_CODE_SESSION_ID`; Copilot CLI from `COPILOT_AGENT_SESSION_ID`; Grok (`grok-shell-<server>`) from `GROK_SESSION_ID`; Codex
   (`sessionId`) and Antigravity (root conversation id) from each tool call's `_meta`; opencode from
@@ -226,7 +229,9 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   reserved in the bots' address book (kv `network_handles`, owner `session:<key>`), so no bot or session ever takes
   it, also after `set_name` retires it. The same session id gets the same address and its waiting mail; the agent's
   title never changes it. A session unseen for 30 days with no mail waiting is forgotten (its address stays
-  reserved), so coming back after that gives it a new address.
+  reserved), so coming back after that gives it a new address. Under whichever address it goes by, it is the same
+  party: the [rules](#access-rules) that name it and the threads it started stay its own (`network/addresses.rs`, the
+  address book read back: whom an address was given to and what they go by now).
 - **Title and busy/idle**: read from the agent's own files, off the async workers (Claude Code's session registry,
   Codex's `session_index.jsonl`): the title on each of the session's calls, cached with it; busy/idle each time
   another session lists it, never stored. Display only.
@@ -298,7 +303,7 @@ MCP server runs; the Network page leaves it out, and it can't be offered to othe
   again until the hour's count frees up, or it reads them with `check_inbox` itself (`wake_limited` once per held letter). Never for a bot's agent (`CODYNC_BOT`). Its tier is `push` from its first wait; a tier only rises.
 - A Codync bot's agent runs with `CODYNC_BOT` set, so a user-scope `codync` server it loads refuses its calls
   (the bot has its team tools).
-- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind` ([catalog](../reference/analytics-events.md)).
+- PostHog: `network_session` with `action` (`registered`, `renamed`, `posted`, `read`, `answered`, `asked`, `ask_failed`, `expired`, `dropped`, `hooked`, `told`, `pushes`, `pushed`, `wake_limited`, `push_failed`) and `kind`, with `named` on `registered` (whether the client named itself) ([catalog](../reference/analytics-events.md)).
 - **In the apps** (`networkView`'s `sessions`, `Sessions::listed`): the sessions not temporary and seen in the last
   week or named by a rule, each with its address, title, kind and logo (`registry`), tier, last call (`seen`) and
   `state`: `working`/`idle` where its agent says (Claude Code's registry, unless the process it names is gone),
@@ -377,8 +382,8 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   and `deny` refuse when sent. It holds that turn alone: its reports and answers don't carry it on (`Hold::row`,
   [message levels](../architecture/permissions.md#message-levels)). It doesn't cover what the user writes, work a chat
   hands to its threads or tells them, a thread's report, the answer to a thread's question, or group chats.
-- **What can't be read is `deny`**: an unreadable table, network default or own row never lets anyone in further than
-  the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
+- **What can't be read is `deny`**: an unreadable table, address book, network default or own row never lets anyone in
+  further than the user set. A change on top of a table the database can't read is refused; on one it can't understand, it starts
   from `deny` for everyone, as shown.
 - **Between two apps**: a row `app:X → app:Y` says how far X's messages go in the threads Y started on this computer's
   bots (`access::between_apps`), one direction each. A pair without one goes by `app:* → app:*`, `allow` unless
@@ -390,6 +395,12 @@ rows `{from, to, access}`, the first that matches deciding, within a kind rows n
   names one app, never the same one, or both are `app:*`. `*` as `to` still means any bot, and never an app.
 - `to` is a bot's id or address, a session's address, another app (above), or `*`. Writing *to* a cloud assistant (`x@cloud`) is always
   allowed, no row (its mailbox is read from the cloud).
+- **A row stays with whom it was made for.** An address in one stands for the session or bot it was given to: the table
+  is read with the address they go by now (`access::follow`), after a session's `set_name`, its return once it was
+  forgotten, or a bot's rename, and the apps show that one. Where two rows made for one agent under different addresses
+  can match the same request (`Row::meets`), the looser stays behind with an earlier address: another address never
+  frees an agent from a rule. `network::publish` changes each network's node's rules together with what it offers.
+  `set_name` never gives a session an address a row names already: it is numbered, as on a clash.
 - **One scale**, `deny < read < ask < auto < allow`, the same on every path: `read` lists and reads (`list_bots`,
   `thread_list`, `thread_read`, `thread_wait`, `worker_capabilities`, its own mailbox) and sends nothing;
   `send_message` runs the bot's turn under the row as a [ceiling](#ceilings-auto-and-ask) (`allow`: as the bot is

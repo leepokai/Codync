@@ -202,7 +202,7 @@ impl Actor {
         }
         let by = work::external::of_thread(&self.hub.store, &self.cfg);
         let entries: Vec<Entry> = entry_ids.iter().filter_map(|id| self.hub.store.entry(id)).collect();
-        work::level::hold(by.as_ref(), entries.iter().map(|e| &e.data))
+        work::level::hold(&self.hub.store, by.as_ref(), entries.iter().map(|e| &e.data))
     }
 
     /// Whether a message of this computer's own bots or threads is among `entry_ids`, on this thread.

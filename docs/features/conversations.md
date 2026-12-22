@@ -250,7 +250,8 @@ thread decides who answers:
 
 - **Each party is its own** (decided 2026-12-22): a coding agent's session is a party, so a thread another session
   started answers from its side session too, though both count as "a session on this computer" for `thread_list` and
-  `thread_steer`.
+  `thread_steer`. It stays the same party, in the same conversation, once `set_name` gave it another address
+  (`access::Sender::parse`).
 - A side session answers only for a thread that works now. A waiting, ended or stopped one, and a plan thread, refuse,
   as between threads. An ended thread's result is in `thread_read`.
 - An ended thread whose session went on with a task that followed it (`add_task`'s `after`) takes no message,
@@ -259,9 +260,9 @@ thread decides who answers:
 - The answer is a letter in the party's inbox with `replyTo`, from `thread:<taskId>`, or ends its MCP task. When a thread
   the party started got several messages, the newest gets the result and the earlier ones point to it. Whom to answer
   is kept on the task (`Task::asked`), or on the question a side session answers, so either outlives a
-  [host restart](#restart-and-the-handoff). Deleting the bot answers whatever its threads still owed, as cancelled. A
-  message whose turn turns out to need a mode the thread's agent doesn't have (`cant_hold`, found only as the turn
-  starts) fails by itself.
+  [host restart](#restart-and-the-handoff). Deleting the bot, or taking a thread that waits again out of the box,
+  answers whatever was still owed, as cancelled. A message whose turn turns out to need a mode the thread's agent
+  doesn't have (`cant_hold`, found only as the turn starts) fails by itself.
 - The side session is held to the party's rule for the thread's bot, the rule between the two apps, the thread's own
   ceiling and the call's `accessLimit` (which holds the round it joins).
 - `thread_launch` opens the conversation, with its message as the first. The thread shows a capsule that leads there and
@@ -517,7 +518,12 @@ A link may include `data.conversationAnchor`, the ID of the message it is about 
 last of the round a conclusion came from.
 A grouped capsule opens at its first available anchor. Clients that cannot locate it in accessible history
 still open the conversation. They never use text matching or timestamps to pick a substitute.
-The header keeps the participants and access level. Long messages expand in place. A capsule resolves its
+The header keeps the participants and access level. A bot's final message longer than six lines or 600 characters
+is marked `data.foldable` (`team::conclusion::timeline`) and folds inside its own bubble: cut at 128 points with its
+last lines fading into the bubble's fill, and **Show more** with `chevron.down` at the bubble's foot (`caption`
+medium `secondary`); unfolded it reads **Show less** with `chevron.up`, and the height animates (desktop
+`views/chat/MessageFold.tsx`, iPhone `CodyncUI/Chat/MessageFold.swift`, Android `MessageFold.kt`). The terminal UI
+can't draw a fade: it shows the first lines with `o · Show more` and `o` unfolds the message. A capsule resolves its
 counterpart using the viewing lane ID, including two threads owned by the same bot. The thread's consecutive
 host relays use this same entry point. A typed user message always breaks the run.
 

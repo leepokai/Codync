@@ -522,6 +522,22 @@ pub fn agent_idle_held(hub: &Hub, agent: &str, what: IdleHold) {
     capture(hub, Event::AgentIdleHeld, obj(json!({"agent": agent, "what": what})));
 }
 
+/// Why a bot's session started without one of its projects (`project_folder_withheld`'s `reason`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectWithheld {
+    /// The agent takes no folders besides its own (`additionalDirectories`): one that holds to its workspace refuses
+    /// the project's files, the bug of #803.
+    Unsupported,
+    /// A project isn't a folder on this computer (moved or deleted).
+    Missing,
+}
+
+/// `project_folder_withheld`: a bot's `agent` session started without one of the bot's projects, and why.
+pub fn project_folder_withheld(hub: &Hub, agent: &str, reason: ProjectWithheld) {
+    capture(hub, Event::ProjectFolderWithheld, obj(json!({"agent": agent, "reason": reason})));
+}
+
 /// How a session that may begin as a fork of another began: a fork, or new and why.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -949,6 +965,21 @@ pub fn agent_tools_missing(hub: &Hub, agent: &str, why: ToolsMissing) {
 mod tests {
     use super::*;
     use codync_mem::cache_ttl::{CacheTtl, Source};
+
+    /// #803's failure event names the agent and why, never the project's path.
+    #[test]
+    fn a_withheld_project_names_the_agent_and_why_not_the_folder() {
+        let sent = crate::analytics::tests::queued(|hub| {
+            project_folder_withheld(hub, "antigravity", ProjectWithheld::Unsupported);
+            project_folder_withheld(hub, "claude", ProjectWithheld::Missing);
+        });
+        let props: Vec<_> = sent
+            .iter()
+            .filter(|e| e["event"] == "project_folder_withheld")
+            .map(|e| (e["properties"]["agent"].clone(), e["properties"]["reason"].clone()))
+            .collect();
+        assert_eq!(props, [(json!("antigravity"), json!("unsupported")), (json!("claude"), json!("missing"))]);
+    }
 
     #[test]
     fn a_failed_turn_names_its_kind_not_its_text() {

@@ -120,3 +120,8 @@ export function previewAddress(typed: string, own: string): string | null {
     return null
   }
 }
+
+/** The address a reply's link shows in a Browser tab, or null: only a link written with `http://` or `https://` (a typed
+ * address gets a scheme added, a link's `mailto:alice@x.dev` must not become `https://mailto:…`), then what
+ * `previewAddress` lets through, so never the app's own page (`own`). */
+export const linkPreview = (link: string, own: string) => (/^https?:\/\//i.test(link) ? previewAddress(link, own) : null)

@@ -1,6 +1,6 @@
 import { memo, useContext, type ReactNode } from 'react'
 import { isWebLink } from '@shared/links'
-import { previewAddress } from '@shared/panel-layout'
+import { linkPreview } from '@shared/panel-layout'
 import { parseMarkdown, type Block } from './markdown-blocks.ts'
 import { boldMarkerBesideCode, parseInline, type Inline } from './markdown-inline.ts'
 import { openLink, reportMarkdownMarker } from '../../store/analytics'
@@ -32,8 +32,8 @@ function LinkAnchor({ url, bare, children }: { url: string; bare: boolean; child
   const author = useContext(ReplyAuthor)
   const open = () => openLink(url, bare ? 'bare_url' : 'markdown')
   const items = (): MenuItem[] => [
-    // Only what the Browser tab may show: never the app's own page.
-    ...(openPreview && author && previewAddress(url, location.origin) ? [{ title: 'Open in Codync', icon: 'globe', action: () => openPreview(url, author) }] : []),
+    // Only what the Browser tab may show: a web page, never mail or the app's own page.
+    ...(openPreview && author && linkPreview(url, location.origin) ? [{ title: 'Open in Codync', icon: 'globe', action: () => openPreview(url, author) }] : []),
     { title: 'Open in browser', icon: 'safari', action: open },
     { title: 'Copy link', icon: 'link', action: () => window.codync.app.copy(url) },
   ]

@@ -75,9 +75,12 @@ open stay outside it (the GFM autolink rule): `see https://x.dev/a.` links `http
 `https://en.wikipedia.org/wiki/A_(b)` keeps its balanced `)`. Nothing in code or inside a link's
 label becomes a link. Each client uses a ready-made detector inside its inline renderer: linkify-it
 in the desktop's `bare-links.ts` (an address touching a code span, or in an unparsed `[..](..)`'s
-address, stays text), commonmark's autolink extension on Android, `NSDataDetector` over the parsed
-runs on the iPhone (`MarkdownBareLinks.swift`, without rewriting the source) and the `linkify`
-crate in the terminal (underlined, like a link label). One table of cases,
+address, stays text), commonmark's autolink extension on Android (after
+`MarkdownBareLinks.protect` escapes the `_` and `*` inside an address, which the extension would
+otherwise see split into emphasis: `https://a.dev/_x_/y`, a `__init__.py` path), Foundation's
+own GFM autolinks on the iPhone (already there before the other clients had any;
+`MarkdownBareLinks.isBare` tells a bare address from a Markdown link for analytics) and the
+`linkify` crate in the terminal (underlined, like a link label). One table of cases,
 `docs/reference/fixtures/bare-links.json`, is checked by all four. Opening one reports
 `link_opened` with `link: bare_url`.
 

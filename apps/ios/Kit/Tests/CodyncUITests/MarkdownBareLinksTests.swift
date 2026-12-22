@@ -29,12 +29,14 @@ private func links(_ text: AttributedString) -> [[String]] {
     #expect(links(MarkdownText.inline(c.text)) == c.links)
 }
 
-@MainActor @Test func aBareAddressIsMarkedBareAndAMarkdownLinkIsNot() throws {
+@Test func aBareAddressIsMarkedBareAndAMarkdownLinkIsNot() throws {
     let bare = try #require(URL(string: "https://a.dev"))
     let markdown = try #require(URL(string: "https://b.dev"))
     let source = "[docs](https://b.dev) or https://a.dev"
     #expect(MarkdownBareLinks.isBare(bare, in: source))
     #expect(!MarkdownBareLinks.isBare(markdown, in: source))
+    #expect(!MarkdownBareLinks.isBare(bare, in: "[https://a.dev](https://a.dev)"))
+    #expect(!MarkdownBareLinks.isBare(bare, in: "<https://a.dev>"))
 }
 
 @MainActor @Test func aBareAddressKeepsItsSentencePunctuationAsTextAndIsUnderlined() {

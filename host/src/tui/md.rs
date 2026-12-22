@@ -134,7 +134,7 @@ fn is_web_link(dest: &str) -> bool {
 }
 
 /// The bare `http(s)` addresses in `text`, as char ranges (`linkify`: trailing punctuation and unbalanced closing
-/// brackets stay out, as the desktop's linkify-it, Android's commonmark autolink and iOS' `NSDataDetector` leave them).
+/// brackets stay out, as the desktop's linkify-it, Android's commonmark autolink and Foundation's autolinks on iOS leave them).
 /// One touching a backtick, or in an unparsed `[..](..)`'s address, is only part of what was written there: no link.
 fn bare_links(text: &str) -> Vec<Range<usize>> {
     let mut finder = LinkFinder::new();

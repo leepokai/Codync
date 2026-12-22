@@ -11,6 +11,8 @@
     { "text": "https://en.wikipedia.org/wiki/A_(b)", "links": [["https://en.wikipedia.org/wiki/A_(b)", "https://en.wikipedia.org/wiki/A_(b)"]] },
     { "text": "(see https://en.wikipedia.org/wiki/A_(b))", "links": [["https://en.wikipedia.org/wiki/A_(b)", "https://en.wikipedia.org/wiki/A_(b)"]] },
     { "text": "**https://x.dev**", "links": [["https://x.dev", "https://x.dev"]] },
+    { "text": "see https://a.dev/_x_/y and https://github.com/o/r/blob/main/pkg/__init__.py.", "links": [["https://a.dev/_x_/y", "https://a.dev/_x_/y"], ["https://github.com/o/r/blob/main/pkg/__init__.py", "https://github.com/o/r/blob/main/pkg/__init__.py"]] },
+    { "text": "_see https://a.dev/x_ and `https://a.dev/_y_`", "links": [["https://a.dev/x", "https://a.dev/x"]] },
     { "text": "run `curl http://localhost:3000` first", "links": [] },
     { "text": "[see https://a.dev](https://b.dev)", "links": [["see https://a.dev", "https://b.dev"]] },
     { "text": "[docs](https://b.dev) or https://a.dev", "links": [["docs", "https://b.dev"], ["https://a.dev", "https://a.dev"]] },

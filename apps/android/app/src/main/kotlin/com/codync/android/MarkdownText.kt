@@ -150,7 +150,7 @@ private fun isWebLink(destination: String) =
  */
 internal fun inline(source: String, codeTint: Color, onLink: MarkdownLinks?): AnnotatedString {
     // Inline only: indentation would otherwise read as a code block.
-    val inlineSource = source.lines().joinToString("\n") { it.trimStart() }
+    val inlineSource = MarkdownBareLinks.protect(source.lines().joinToString("\n") { it.trimStart() })
     val document = inlineParser.parse(inlineSource)
     if ("**" in inlineSource) MarkdownStrong.recover(document, inlineSource)
     return buildAnnotatedString {

@@ -34,7 +34,6 @@ public struct MarkdownText: View, Equatable {
     /// Bare web addresses link too (`MarkdownBareLinks`).
     static func inline(_ s: String) -> AttributedString {
         var text = MarkdownInline.parse(s)
-        MarkdownBareLinks.link(&text)
         for run in text.runs {
             guard let link = run.link else { continue }
             if ["http", "https", "mailto"].contains(link.scheme?.lowercased()) {

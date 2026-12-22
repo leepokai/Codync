@@ -62,6 +62,13 @@ fn modes(host: &Host, bot: &str, words: &str) -> Vec<String> {
         .collect()
 }
 
+/// What the sessions of `bot` were prompted with that holds `words`, oldest first.
+#[cfg(unix)]
+fn heard(host: &Host, bot: &str, words: &str) -> Vec<String> {
+    let prompts = host.log(bot, "prompts.jsonl");
+    prompts.iter().filter_map(|p| p["text"].as_str()).filter(|t| t.contains(words)).map(str::to_owned).collect()
+}
+
 async fn set(host: &Host, level: &str) {
     let view = host.call("setAccessRules", json!({"local": level})).await;
     let groups = view["accessRules"].as_array().expect("the rules");
@@ -325,6 +332,49 @@ async fn a_crash_on_each_side_of_a_message_prompts_each_side_once() {
     for (bot, tag) in [(&a, "<bot_reply"), (&b, "<bot_request")] {
         let prompts = host.log(bot, "prompts.jsonl");
         assert_eq!(prompts.iter().filter(|p| p["text"].as_str().unwrap().contains(tag)).count(), 1);
+    }
+}
+
+/// A bot's chat asks another at Ask, and its side session only reads the answer: the chat gets it once, in its own words
+/// and framed at its level. So too when the host stops or crashes while the side reads: the turn goes on in its shim, or
+/// ends with the host and the answer comes by itself.
+#[cfg(unix)]
+#[tokio::test]
+async fn at_ask_a_chat_gets_once_the_answer_its_side_only_read() {
+    for (shims, down) in [("on", None), ("on", Some("stop")), ("on", Some("crash")), ("off", Some("stop"))] {
+        let mut host = Host::start_with(&[("CODYNC_AGENT_SHIMS", OsStr::new(shims))]).await;
+        let (mika, bo) = (bot(&host, "Mika").await, bot(&host, "Bo").await);
+        set(&host, "ask").await;
+        host.reply(&mika, &format!("MESSAGE {bo}|AWAIT:sideanswer")).await;
+        wait("its side to read the answer", async || heard(&host, &mika, "<bot_reply").pop()).await;
+        let kept = if shims == "on" {
+            Some(wait("the turn in its shim", async || side_row(&host, "Reply")).await)
+        } else {
+            None
+        };
+        if down == Some("crash") {
+            host.crash();
+        }
+        if down.is_some() {
+            host.restart(|_| {}).await;
+        }
+        release(&host, &mika, "sideanswer");
+        if let Some(turn) = kept {
+            wait("its side to finish", async || {
+                let history = host.call("history", json!({"botId": turn["group"]})).await;
+                let finished = |e: &Value| e["data"]["text"] == "Heard bot: sideanswer";
+                history["entries"].as_array()?.iter().any(finished).then_some(())
+            })
+            .await;
+        }
+        wait("the answer", async || heard(&host, &mika, "<conclusion ").pop()).await;
+        // A second one would be a turn of the chat before this one's.
+        host.reply(&mika, "hello").await;
+        let answers = heard(&host, &mika, "<conclusion ");
+        assert_eq!(answers.len(), 1, "shims {shims}, {down:?}: {answers:?}");
+        for words in ["level=\"ask\"", "Bo replied to your send_message request", "Request done:"] {
+            assert!(answers[0].contains(words), "shims {shims}, {down:?}: {}", answers[0]);
+        }
     }
 }
 

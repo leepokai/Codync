@@ -79,8 +79,11 @@ pub struct Asked {
     pub hops: u8,
     /// What this computer's rules allow the sender of the text it works on: what holds the turn.
     pub hold: Hold,
-    /// A report's turn: the report as it came, for a request that still waits when the turn says nothing.
+    /// A report's or a reply's turn: the words as they came, for the one who waits for them when the turn says or
+    /// submits nothing.
     pub fallback: Option<String>,
+    /// A report's turn: the title of its task. Its thread may show the next one's by the time the words go home.
+    pub title: Option<String>,
     /// A report's turn: its task didn't finish. The newest one's, when several came together.
     pub failed: bool,
     /// A request's turn: the request it takes up.
@@ -99,6 +102,7 @@ impl Asked {
             hops,
             hold: Hold::FREE,
             fallback: None,
+            title: None,
             failed: false,
             request: None,
             delivers: None,
@@ -274,7 +278,7 @@ async fn ask_member(
     let (reply, answer) = oneshot::channel();
     let kind = what.kind;
     let answers = if kind == TurnKind::Room { answers(&since_last_user_message(hub, lane)?) } else { Vec::new() };
-    let group_turn = GroupTurn {
+    let group_turn = Box::new(GroupTurn {
         local_conversation: group.conversation.as_ref().is_some_and(|c| c.peer.is_none())
             && (kind != TurnKind::Request || !member.is_thread()) // A sibling request is tell_thread.
             && what.delivers.as_deref().is_none_or(|id| crate::chat::team::restart::local_reply(hub, id)),
@@ -286,7 +290,7 @@ async fn ask_member(
         fresh,
         reply,
         answers,
-    };
+    });
     if hub.send_cmd(&chat, Cmd::Group(group_turn)).is_err() {
         return Ok(Answer::Unheard);
     }

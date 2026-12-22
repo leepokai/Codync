@@ -922,6 +922,11 @@ impl Actor {
     async fn shut_down(&mut self) {
         // First: what is let go below (its cards' requests) mustn't reach an agent that stays.
         let kept = self.leave_running().await;
+        if !kept {
+            // Before its conversation hears that the turn failed: a row there says that the next host goes on with it
+            // (`group::speak`).
+            self.forget_row();
+        }
         self.files.cancel();
         // What its turn held goes with it. Not once the thread runs again already: the user wrote to its thread as this
         // actor was on its way out, and the turn there by now is the next actor's.
@@ -941,9 +946,6 @@ impl Actor {
         }
         if let Some(c) = self.conn.take() {
             c.acp.kill().await;
-        }
-        if !kept {
-            self.forget_row();
         }
         // Unless the thread runs again already: the user wrote to its thread as this actor was on its way out.
         if self.cfg.is_thread() && !self.hub.has_actor(&self.cfg.id) {

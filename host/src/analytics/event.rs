@@ -251,8 +251,9 @@ pub enum Event {
     /// (`cli`/`registry`, `none` when no candidate started for a bot or one-shot) and, unless on the CLI, `fallback`
     /// (why not the CLI: [`Fallback`](codync_agent::backends::antigravity::Fallback)). Usage readings aren't counted.
     AgentServerStarted,
-    /// A Turbo-mode Antigravity launch started, failed, or was refused before prompt dispatch
-    /// (`outcome`: `started`/`failed`/`refused`; `error` or `reason`, never content or paths).
+    /// A Turbo-mode Antigravity launch, for a bot's own turns or a side question (`work`: `bot`/`side`), started,
+    /// failed, or was refused before prompt dispatch (`outcome`: `started`/`failed`/`refused`; `error` or `reason`,
+    /// never content or paths).
     TurboLaunch,
     /// Once, on the first start of a host without Codync's former Antigravity Bypass permissions
     /// (`agent::bypass_to_turbo`): how many saved bots (and their threads' setting) went on as Turbo (`turbo`) and how
@@ -294,6 +295,9 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
+    /// (`agent`, `reason`: `no_call`, `ambiguous`).
+    ApprovalUnmatched,
     DecisionAsked,
     DecisionAnswered,
     /// A choice card stopped waiting unanswered (`reason`: `chat::decision::Expiry`).
@@ -495,7 +499,7 @@ pub enum Event {
     OwnTurnUnshown,
     /// The host's request for a thread's report (`settling`): asked, and what came of it (`action`: `asked`, `hung`,
     /// `reported`, `no_report`, `ended`, `background`, `overdue`; `why`: `no_text`, `background_ended`,
-    /// `background_stopped`, `detached_ended`, `invalid`; `agent`).
+    /// `background_stopped`, `detached_ended`, `question_taken_back`, `invalid`; `agent`).
     ThreadSettled,
     /// A working task's thread was found in no phase: nothing would ever move it, a bug (`agent`, `found_by`: `idle`,
     /// `sweep`, `watchdog`).
@@ -708,6 +712,8 @@ pub enum Event {
     ThreadsHeadingMark,
     /// A desktop reply showed a `**` as it is: a bold that failed to pair up.
     MarkdownMarkerShown,
+    /// A desktop settled approval line's outcome ran past the line.
+    ApprovalOutcomeOverflow,
     BotDragRefused,
     /// The Bots list's Hidden section was folded or unfolded; a hidden bot was shown again from the list or the palette.
     HiddenSectionToggled,
@@ -932,6 +938,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",
             Self::DecisionExpired => "decision_expired",
@@ -1124,6 +1131,7 @@ impl Event {
             Self::ListLayoutChanged => "list_layout_changed",
             Self::ThreadsHeadingMark => "threads_heading_mark",
             Self::MarkdownMarkerShown => "markdown_marker_shown",
+            Self::ApprovalOutcomeOverflow => "approval_outcome_overflow",
             Self::BotDragRefused => "bot_drag_refused",
             Self::HiddenSectionToggled => "hidden_section_toggled",
             Self::BotUnhidden => "bot_unhidden",

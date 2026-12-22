@@ -157,12 +157,21 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         // Before 2.45.1 the stamp was "<app>/<host version>": the same host version has the same schema.
         val sameHostVersion = held != null && '/' in held && held.substringAfter('/') == hostVersion
         val otherStamp = held != null && held != stamp && !sameHostVersion
-        if (otherHost) reset(db) else if (otherStamp) dropConversation(db)
+        if (otherHost) reset(db, MirrorReset.OtherHost) else if (otherStamp) dropConversation(db)
         setMeta(db, "hostId", hostId)
         setMeta(db, "stamp", stamp)
         otherHost || otherStamp
     }
 
+    /**
+     * Applies a batch of the event stream and says why the mirror started over in it, if it did. The cursor then goes
+     * back to 0, whatever later events of the batch raised it to: that stream was asked from the old cursor and brings
+     * nothing below it, so the next one starts from the beginning (#1391).
+     */
+    @Synchronized internal fun applyStream(events: List<MirrorEvent>): MirrorReset? {
+        apply(events)
+        return tookReset()?.also { rewind() }
+    }
     @Synchronized fun apply(event: MirrorEvent) = apply(listOf(event))
     @Synchronized fun apply(events: List<MirrorEvent>) = transaction { db ->
         for (event in events) when (event) {
@@ -172,9 +181,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
                 decodedIcons = null
             }
             is MirrorEvent.Hello -> {
-                if (meta(db, "hostId")?.let { it != event.hostId } == true) reset(db)
+                if (meta(db, "hostId")?.let { it != event.hostId } == true) reset(db, MirrorReset.OtherHost)
                 setMeta(db, "hostId", event.hostId)
-                if (event.rev < (meta(db, "rev")?.toLong() ?: 0)) reset(db)
+                if (event.rev < (meta(db, "rev")?.toLong() ?: 0)) reset(db, MirrorReset.HostRewound)
                 streamFloors = floorsAtCursor(db)
                 setMeta(db, "usage", event.usage.toString())
                 event.screen?.let { setMeta(db, "screen", it.toString()) }
@@ -226,9 +235,9 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         copy.botThreadStatus?.let { setMeta(db, "botThreadStatus", it.toString()) } ?: db.delete("meta", "k='botThreadStatus'", null)
         copy.olderThreads?.let { setMeta(db, "olderThreads", it.encode().toString()) } ?: db.delete("meta", "k='olderThreads'", null)
     }
-    /** Whether the mirror started over (another host's database, or its rev went back) since last asked: what the state holds of it goes too. */
-    @Synchronized fun tookReset(): Boolean = startedOver.also { startedOver = false }
-    private var startedOver = false
+    /** Why the mirror started over (another host's database, or its rev went back) since last asked, if it did: what the state holds of it goes too. */
+    @Synchronized internal fun tookReset(): MirrorReset? = startedOver.also { startedOver = null }
+    private var startedOver: MirrorReset? = null
     @Synchronized fun rewind() = transaction { setMeta(it, "rev", "0") }
     @Synchronized fun save(send: PendingSend) = transaction { db ->
         writePending(db, send)
@@ -288,13 +297,14 @@ class MirrorDatabase(context: Context, directory: File, computerId: String) :
         }, SQLiteDatabase.CONFLICT_REPLACE) != -1L) { "Couldn't save the conversation update." }
         entry.clientNonce?.takeIf { entry.kind == "user" && it.isNotEmpty() }?.let { db.delete("pending", "nonce=?", arrayOf(it)) }
     }
-    private fun reset(db: SQLiteDatabase) {
-        startedOver = true
+    private fun reset(db: SQLiteDatabase, cause: MirrorReset) {
+        startedOver = cause
         decodedIcons = null
         decodedIconsRevision = null
         db.delete("bots", null, null)
         dropConversation(db)
-        db.delete("meta", "k IN ('usage','screen','icons','iconsRevision','botThreadStatus','olderThreads')", null)
+        // The roster it held is gone with it: the next hello reads it again (`rosterStale`).
+        db.delete("meta", "k IN ('usage','screen','icons','iconsRevision','botThreadStatus','olderThreads','versions')", null)
     }
     private fun dropConversation(db: SQLiteDatabase) {
         listOf("entries", "history").forEach { db.delete(it, null, null) }

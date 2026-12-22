@@ -38,6 +38,8 @@ export type Screen =
   | 'workflowEditor'
 
 /** Outbound links, by what they lead to. */
+/** Which settled approval line: one request's own, or the folded line of several that ended alike. */
+export type ApprovalRow = 'single' | 'grouped'
 export type Link = 'github' | 'docs' | 'issues' | 'discord' | 'app_store' | 'demo' | 'tailscale' | 'privacy' | 'support' | 'install_command' | 'whats_new_film' | 'pull_request' | 'markdown'
 
 /** What was done in the full-size picture viewer. */
@@ -140,7 +142,7 @@ export type AnalyticsEvent =
   | { event: 'conversation_opened'; from: 'row' | 'work'; found: boolean }
   | { event: 'panel_tabs_dragged'; action: 'reorder' | 'pan'; outcome: 'changed' | 'unchanged' | 'cancelled' }
   | { event: 'group_task_opened'; found: boolean }
-  /** A chat's `Planning · …` notice opened its plan thread: `panel` beside the chat, else (gone from the bot's work) on Threads. */
+  /** A chat's `Planning · …` notice was clicked: whether its plan thread opened in the panel beside the chat (not once it is gone). */
   | { event: 'plan_notice_opened'; panel: boolean }
   | { event: 'needs_you_opened'; target: 'thread' | 'card' | 'no_card' }
   | { event: 'voice_call_started'; engine: VoiceCallEngine }
@@ -196,6 +198,8 @@ export type AnalyticsEvent =
    * threads' status shows on its computer (`bot` with it off is the folded-heading bug, always 0 since its fix). */
   | { event: 'threads_heading_mark'; source: 'user' | 'bot'; bot_status: boolean }
   | { event: 'markdown_marker_shown' }
+  /** A settled approval line's outcome ran past the line (`row`: one request's or a folded run's), once per app session. */
+  | { event: 'approval_outcome_overflow'; row: ApprovalRow }
   /** A dragged bot was dropped on another computer's row it can't join; `grouped: false` is the merged-list bug, always 0 since its fix. */
   | { event: 'bot_drag_refused'; grouped: boolean }
   /** The Bots list's Hidden section was unfolded (`open`) or folded. */

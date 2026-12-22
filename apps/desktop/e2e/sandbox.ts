@@ -58,9 +58,10 @@ export function sandbox() {
 /** The sandbox host's bearer header, for its loopback API. */
 export const hostAuth = () => ({ Authorization: `Bearer ${readFileSync(join(sandbox().home, 'token'), 'utf8').trim()}` })
 
-/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. */
+/** Runs `run` on the sandbox host's own store (its SQLite database), opened for it alone. The running host writes there
+ * too: `run` waits its turn instead of failing with "database is locked". */
 export function hostStore<T>(run: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(join(sandbox().home, 'codync.db'))
+  const db = new DatabaseSync(join(sandbox().home, 'codync.db'), { timeout: 10_000 })
   try {
     return run(db)
   } finally {

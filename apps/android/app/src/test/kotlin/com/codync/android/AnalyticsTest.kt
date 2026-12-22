@@ -8,6 +8,10 @@ import com.codync.android.core.VoiceFailureKind
 import com.codync.android.core.VoiceStuck
 import java.io.IOException
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -210,5 +214,14 @@ class AnalyticsTest {
         var t = start
         while (t <= start + 24 * 60 * minute) { assertEquals(second, session.id(t)); t += 20 * minute }
         assert(session.id(t) != second)
+    }
+    @Test fun `a roster read is reported when it finished past the old limit or went quiet, and not otherwise`() {
+        val quiet = IOException("The computer stopped sending its bots.",
+            runBlocking { runCatching { withTimeout(1) { awaitCancellation() } }.exceptionOrNull() as TimeoutCancellationException })
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Stalled, 41), AnalyticsEvent.RosterReadSlow.of(quiet, 41_500))
+        assertEquals(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25), AnalyticsEvent.RosterReadSlow.of(null, 25_000))
+        assertEquals("""{"outcome":"finished","seconds":25}""", JsonObject(AnalyticsEvent.RosterReadSlow(RosterReadOutcome.Finished, 25).properties).toString())
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(null, 3_000))
+        assertEquals(null, AnalyticsEvent.RosterReadSlow.of(IOException("The event subscription ended."), 30_000))
     }
 }

@@ -70,7 +70,7 @@ class WidgetRefreshWorker(context: Context, parameters: WorkerParameters) : Coro
             try {
                 val current = HostClient.hello(channel, computer)
                 // The finite roster snapshot includes its authoritative custom icons.
-                val bots = HostClient.bots(channel)
+                val bots = readReportedRoster(channel)
                 val report = if (usage) UsageReport.decode(channel.call("usage", buildJsonObject { put("refresh", false) })) else null
                 return Read(current, bots, report)
             } finally { channel.close() }

@@ -85,25 +85,28 @@ async fn a_rewind_stops_the_running_turn_first() {
 }
 
 /// A thread's approval card goes with a rewind of its bot's chat, and no one can answer it any more: its call is
-/// refused, so the thread goes on and reports instead of waiting on it for good (#847).
+/// refused, or dismissed when the card offers no refusal, so the thread goes on and reports instead of waiting on it for
+/// good (#847).
 #[tokio::test]
 async fn a_rewind_that_takes_a_threads_approval_card_refuses_its_call_and_the_thread_goes_on() {
     if common::python_missing() {
         return;
     }
     let host = Host::start().await;
-    let bot = host.fixture_bot("Mika", "work_agent.py", "").await;
-    host.reply(&bot, "ADD Run the suite|PERMISSION PERM_DENY").await;
-    common::eventually("the thread's approval card waits in the chat", Duration::from_secs(30), async || {
-        chat(&host, &bot).await.iter().any(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
-    })
-    .await;
-    let added = message(&host, &bot, "ADD Run the suite").await;
-    host.call("rewind", json!({"botId": bot, "entryId": added})).await;
-    common::eventually("the thread reports without that call", Duration::from_secs(30), async || {
-        texts(&chat(&host, &bot).await).iter().any(|t| t.starts_with("Relayed: ") && t.ends_with("refused"))
-    })
-    .await;
+    for (name, brief, answer) in [("Mika", "PERMISSION PERM_DENY", "refused"), ("Nora", "PERMISSION", "dismissed")] {
+        let bot = host.fixture_bot(name, "work_agent.py", "").await;
+        host.reply(&bot, &format!("ADD Run the suite|{brief}")).await;
+        common::eventually("the thread's approval card waits in the chat", Duration::from_secs(30), async || {
+            chat(&host, &bot).await.iter().any(|e| e["kind"] == "permission" && e["data"]["status"] == "pending")
+        })
+        .await;
+        let added = message(&host, &bot, "ADD Run the suite").await;
+        host.call("rewind", json!({"botId": bot, "entryId": added})).await;
+        common::eventually("the thread reports without that call", Duration::from_secs(30), async || {
+            texts(&chat(&host, &bot).await).iter().any(|t| t.starts_with("Relayed: ") && t.ends_with(answer))
+        })
+        .await;
+    }
 }
 
 /// `bot`'s one task, as its chat's row has it.

@@ -4,7 +4,7 @@ In the chat: `ADD title|brief[|hold][|after=<title>][|folder=<path>][|place=<her
 `TELL title|words[|now]` (passes words on to a thread), `STATUS`, `MESSAGE <bot id>|<request>` (asks another bot),
 `RECALL words` (looks back at the first task `recall_task` finds with them: its status, result, thread's steps and, while it works, phase). In a thread, the brief says what it does: `HOLD:<name>`
 works until a `release-<name>` file is in its folder, `PERMISSION` asks for an approval (`PERMISSION:<name>`: once
-`release-<name>` is there; `PERM_DENY`: it can be refused, which its report says), `ASK` asks the user to
+`release-<name>` is there; `PERM_DENY`: it can be refused) and reports it `approved`, `refused` or, answered with no option, `dismissed`, `ASK` asks the user to
 choose, `SHARE` sends a file (`QUOTE`: quoting the chat message that added the task), `ARTIFACT` publishes one,
 `NEST` tries what a thread may not, `BOTQ:<bot id> <words>;` asks another bot (`send_message`, its result logged to `bot_messages.jsonl`), `CHATQ:<question>;` asks its chat (`ask_chat`, its result logged to `ask_chat.jsonl`), `REMEMBER` adds a line to `MEMORY.md` with `edit_memory` and `FORGET` tries to take
 one out (both once it is released), `REMOVE` deletes its folder once released (as a project's rules may ask of a
@@ -499,7 +499,8 @@ def ask_permission(session, text, notes):
         }})
         while not cancel.is_set() and not permission.wait(0.01):
             pass
-        notes.append("refused" if picked.get("option") == "deny" else "approved")
+        option = picked.get("option")
+        notes.append("refused" if option == "deny" else "approved" if option else "dismissed")
 
 
 def hooks():

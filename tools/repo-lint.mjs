@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PACKAGE_CHECKS_OFF } from './hooks/bash-guard.mjs'
 import { MEDIA_FIX, isMedia, mediaProblem } from './media-check.mjs'
 
 /** What a flow never waits for: notices that show for a moment (iOS `ImageViewer`'s `Copied`, the copy buttons' label). */
@@ -64,6 +65,13 @@ export const CHECKS = [
     name: 'maestro-rating-window',
     run: (src) => maestroRatingWindow(src),
     message: 'A Maestro flow that sends from the message box starts the iPhone app with the argument `"-reviewInvitationOff": true`: the App Store\'s rating window comes up after a few messages on that phone, whichever flow sent them, and covers what the flow taps next. `runFlow: subflows/bot-list.yaml` starts it so (docs/features/review-invitation.md#testing).',
+  },
+  {
+    name: 'package-checks-off',
+    pattern: PACKAGE_CHECKS_OFF,
+    // Where the names are listed and tried.
+    paths: ['.', ':(exclude)tools/hooks/bash-guard.mjs', ':(exclude)tools/hooks/bash-guard-test.mjs', ':(exclude)tools/repo-lint-test.mjs'],
+    message: 'Leave Xcode\'s and SwiftPM\'s checks on package code on: a plugin or macro runs code on the computer that builds. Read what it runs, list it in tools/swift-plugins.json, and run tools/trust-swift-plugins.py before the build (tools/xcodebuild.sh does): docs/guides/dependency-updates.md#package-plugins.',
   },
   {
     name: 'suppress-reason',

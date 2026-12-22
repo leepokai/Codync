@@ -44,13 +44,16 @@ jobs:
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Install XcodeGen
         run: command -v xcodegen >/dev/null || brew install xcodegen
+      # A plugin we didn't review stops the build (docs/guides/dependency-updates.md#package-plugins).
+      - name: Trust the reviewed package plugins
+        run: python3 tools/trust-swift-plugins.py
       # Built for the shards' simulator model (not booted here), so only its architecture is compiled; tar keeps the
       # bundle's symlinks and executable bits, which an artifact alone loses.
       - name: Build the app
         run: |
           DEVICE=$(xcrun simctl create "Codync build" "iPhone 17")
           xcodegen generate --spec apps/project.yml
-          xcodebuild build -skipPackagePluginValidation -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
+          xcodebuild build -project apps/Codync.xcodeproj -scheme "iOS Dev" -configuration DevDebug \
             -destination "id=$DEVICE" -derivedDataPath build/dd -quiet \
             COMPILER_INDEX_STORE_ENABLE=NO CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
           app=$(find build/dd/Build/Products/DevDebug-iphonesimulator -maxdepth 1 -name '*.app' | head -1)

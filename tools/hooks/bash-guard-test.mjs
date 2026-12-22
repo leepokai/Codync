@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { pollsCi, selfMatching, skipsHooks, strayXcodeBuild } from './bash-guard.mjs'
+import { pollsCi, selfMatching, skipsHooks, skipsPackageChecks, strayXcodeBuild } from './bash-guard.mjs'
 
 // An absolute build/dd counts only inside a checkout (a folder with .git).
 const checkout = mkdtempSync(join(tmpdir(), 'bash-guard-'))
@@ -93,6 +93,27 @@ for (const ok of [
   `tools/xcodebuild.sh -scheme iOS -derivedDataPath ${checkout}/build/dd build`,
   'tools/xcodebuild.sh -scheme iOS -showBuildSettings',
 ]) check(!strayXcodeBuild(ok), `allows: ${ok}`)
+
+// Xcode's check of package plugins and macros stays on.
+for (const bad of [
+  'tools/xcodebuild.sh -skipPackagePluginValidation -scheme iOS -derivedDataPath build/dd build',
+  'cd apps/ios/Kit && ../../../tools/xcodebuild.sh test -derivedDataPath ../../../build/dd -skipMacroValidation',
+  'xcodebuild -resolvePackageDependencies -packageFingerprintPolicy warn',
+  'defaults write com.apple.dt.Xcode IDESkipPackagePluginFingerprintValidatation -bool YES',
+  'swift build --disable-sandbox',
+  // As builds are started on a shared computer: under nice, a time limit or a lock.
+  'nice -n 10 tools/xcodebuild.sh build -skipPackagePluginValidation -derivedDataPath build/dd',
+  'timeout -k 5 600 tools/xcodebuild.sh build -skipMacroValidation -derivedDataPath build/dd',
+  'lockf -k -t 0 /tmp/build.lock nice -n 10 swift build --disable-sandbox',
+]) check(skipsPackageChecks(bad), `refuses: ${bad}`)
+for (const ok of [
+  'tools/xcodebuild.sh -scheme iOS -derivedDataPath build/dd build',
+  'git grep -n skipPackagePluginValidation',
+  'xcodebuild -resolvePackageDependencies -packageFingerprintPolicy strict',
+  'defaults read com.apple.dt.Xcode',
+  'swift test',
+  'nice -n 10 tools/xcodebuild.sh -scheme iOS -derivedDataPath build/dd build',
+]) check(!skipsPackageChecks(ok), `allows: ${ok}`)
 
 // CI is waited for by pr-gate.py --watch; nothing polls it from the model or sleeps in the foreground.
 for (const bad of [

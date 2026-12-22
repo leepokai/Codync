@@ -227,6 +227,19 @@ try {
   write('tools/a-test.py', 'for name in [n for n in os.environ if n.startswith("GIT_")]:\n    del os.environ[name]\nsubprocess.run(["git", "-C", repo, "init"])\n')
   check(!names().includes('tool-test-git'), `a cleared environment and a per-command identity pass: ${names()}`)
   for (const path of ['tools/a-test.mjs', 'tools/a-test.py']) rmSync(join(repo, path))
+  // A check on package code turned off, in a workflow, a script or a guide.
+  for (const [file, text] of [
+    ['.github/workflows/k.yml', 'run: xcodebuild test -skipPackagePluginValidation -scheme Kit\n'],
+    ['apps/ci_scripts/ci_post_clone.sh', 'defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES\n'],
+    ['docs/guides/x.md', 'Run `swift build -c release --disable-sandbox`.\n'],
+  ]) {
+    write(file, text)
+    check(names().includes('package-checks-off'), `flags ${text.trim()}: ${names()}`)
+    git('add', '-f', file)
+    check(names({ staged: true }).includes('package-checks-off'), `flags it staged: ${names({ staged: true })}`)
+    git('rm', '-q', '--cached', file)
+    rmSync(join(repo, file))
+  }
   // Images and videos: only in the asset folders of media-policy.json, under its size limit.
   write('docs/shot.png', 'x')
   check(names().includes('committed-media'), `flags a screenshot: ${names()}`)

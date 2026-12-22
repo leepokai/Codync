@@ -115,7 +115,8 @@ on `main` is one the `to-dev` job didn't move: move it by hand first):
 4. **Make it work there.** A major bump's migration (API changes, config renames, new lint errors) is done in the same
    pull request, as is anything that must move with it: WebRTC is pinned in both `apps/ios/Kit/Package.swift` and
    `apps/project.yml` (then `xcodegen generate --spec apps/project.yml`; `tools/check-pins.py` fails until they
-   agree), the two `rust-toolchain.toml` files move together. Another open Dependabot pull request that only works on
+   agree), a Swift package with a plugin we reviewed needs it [read again](#package-plugins), the two
+   `rust-toolchain.toml` files move together. Another open Dependabot pull request that only works on
    top of this major (tailwind-merge 3 supports only Tailwind 4) is folded into this one: its bump goes on this
    branch, the body says it supersedes that pull request, and that one is closed with a link to this one once it
    merges. Fix what the bump breaks; never pin an old version to dodge a migration.
@@ -201,15 +202,46 @@ after its day and not its version; BtbN deletes a month's last build after two y
 
 ## Package plugins
 
-A Swift package's build-tool plugin runs code on the build machine, so Xcode asks to trust each one (and again when
-it changes). SwiftTerm (`apps/ios/Kit`) has one, `SwiftTermBuildInfoPlugin`: its generator reads SwiftTerm's own
-checkout (`git branch`, `describe`, `rev-parse`, `status`, and its `swifterm-terminfo` file) and writes two Swift
-files into the plugin's work folder, with no network. Builds that can't answer the prompt skip it: `tools/xcodebuild.sh`
-and the `kit.yml` and `ios-e2e.yml` workflows pass `-skipPackagePluginValidation`, and Xcode Cloud runs
-`apps/ci_scripts/ci_post_clone.sh`, which sets `IDESkipPackagePluginFingerprintValidatation` (Apple's spelling; unverified until the first release archive after SwiftTerm 1.99.6: if the prompt still stops it, the iPhone release fails there). Every
-package is pinned to an exact version, so a plugin only changes through a bump: when one adds or changes a plugin,
-read its source (what it runs at build time, no downloads) before merging, as for SwiftTerm 1.99.6. In Xcode itself,
-trust it once when asked.
+A Swift package's build-tool plugin runs code on the computer that builds. Xcode runs one only after someone trusted
+it, and keeps the answers in `~/Library/org.swift.swiftpm/security/plugins.json`: package, plugin and the package's
+commit. Our builds can't answer its prompt, so the answers come from the repository:
+
+- **`tools/swift-plugins.json`** lists each plugin we read: package, plugin, version, commit (`fingerprint`) and what
+  it runs (`review`). Today that is SwiftTerm's `SwiftTermBuildInfoPlugin` (`apps/ios/Kit`).
+- **`tools/trust-swift-plugins.py`** adds that list to Xcode's, in front (Xcode reads only a plugin's first entry), and
+  drops nothing already trusted there. `tools/xcodebuild.sh`, `kit.yml`, `ios-e2e.yml` and Xcode Cloud
+  (`apps/ci_scripts/ci_post_clone.sh`) run it before they build.
+- **Xcode refuses the rest**: a plugin that isn't listed, or a listed one at another commit. The build fails with
+  `Validate plug-in “<plugin>” in package “<package>”` among its failed commands, before the plugin or its tools are
+  compiled. Macros have the same check, with nothing trusted: no package we build has one.
+- **`tools/check-pins.py`** fails a pull request whose `Package.resolved` holds a listed plugin's package at
+  another commit, before anything builds.
+- **The lint** (`package-checks-off` in `tools/repo-lint.mjs`, and Claude Code's `bash-guard.mjs`) refuses the options
+  that turn these checks or SwiftPM's sandbox off, anywhere in the repository.
+
+**A build or the pin check stopped at a plugin?** Read what it runs, at the commit in `Package.resolved` (the pin
+check's message links the changes): the plugin's folder under `Plugins/`, and every tool it starts, with what those
+read, write and download. It must not use the network, or write outside its work folder. A tool that comes from
+another package runs too, and Xcode ties the approval to the plugin's own package only, so name that package in
+`review` and read it at its bumps. Then add or update the entry in the same pull request. One that shouldn't run on
+our computers isn't listed, and the bump waits.
+
+**Every new version of a listed package is read again**, with an unchanged plugin too: Xcode ties the approval to the
+whole package's commit, because a plugin's tool can be built from any file in it. A package with no plugin needs
+nothing.
+
+`tools/trust-swift-plugins-xcode-test.py` checks this against the Xcode it runs on, with made-up packages: no plugin
+builds, a new plugin is refused, a reviewed one builds, a changed one is refused. The made-up plugin is trusted in a
+scratch home folder only; like any build through `tools/xcodebuild.sh`, the test adds our reviewed list to your own if
+it isn't there yet. `kit.yml` runs it before the iPhone tests.
+
+**In CI, Xcode itself checks on release pull requests into `main`, at night and by hand**, when `kit.yml` and
+`ios-e2e.yml` run. A pull request into `dev` gets the pin check and `tools/trust-swift-plugins-test.py`; a new plugin
+in a package shows only when Xcode builds it. So build a package bump on a Mac before it merges, and run the Xcode
+test there after a change to `tools/trust-swift-plugins.py`.
+
+**Unverified** until the first release archive that has it: that Xcode Cloud reads the list as Xcode here and on
+GitHub's runners does. If it doesn't, the archive stops at `Validate plug-in` and nothing is submitted.
 
 ## Peer ranges held open
 

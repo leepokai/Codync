@@ -66,6 +66,10 @@ tags:
 - waitForAnimationToEnd
 - tapOn: "Computers, .*Filter conversations"
 - tapOn: "Manage computers"
-- assertVisible: "Connection"
+# A long computer name takes several lines and pushes this row off the screen (GitHub's Macs since 2026-12-19).
+- scrollUntilVisible:
+    element: "Connection"
+    centerElement: true
+    timeout: 60000
 - assertVisible: "Wi-Fi/Tailscale only"
 - assertNotVisible: "Add to account"

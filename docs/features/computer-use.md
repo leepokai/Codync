@@ -91,7 +91,7 @@ Windows has no Codync Screen, so the host reads it with UI Automation (`codync_c
 
 - Windows has one keyboard focus, so the app must be in front: a `pid` that isn't the focused control's process is refused.
 - The app is the program's file name (`msedge`, `slack`).
-- Every UI Automation document of a browser engine (Chromium, Gecko) around the control is a page (a text editor's "document" is its text, so it doesn't count), and all of them must be the login's site (a frame from elsewhere is refused, and content that only claims to be a document can't stand in for the page around it). A document that doesn't say its address refuses the call.
+- Its pages are all the controls of a browser engine (Chromium, Gecko) between it and its window whose value is a web address, whatever role a page gives itself. A text editor's "document" has its text there, so only a browser's count, and Firefox's window has the address of the browser's own interface, so the window doesn't. All pages must be the login's site (a frame from elsewhere is refused, and content that only claims to be a document can't stand in for the page around it). A browser's document that doesn't say its address, and a control on the way up that can't be read, refuse the call. Checked with Edge 159 and Firefox 162, with and without Firefox's own UI Automation (`accessibility.uia.enable`), on Windows Server 2025.
 - A password field is one UI Automation reports as `IsPassword`.
 - The value is set on that same control (UI Automation's value pattern, replacing what's in it), not typed, so focus moving after the check can't send it elsewhere and it never reaches the driver. A control that doesn't take a value is refused.
 

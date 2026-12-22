@@ -36,6 +36,7 @@ async function expectHeaderEdge(page: Page, frame: Locator, name: string, conten
   await expect(edge, `${name}: one edge`).toHaveCount(1)
   await inBothThemes(page, frame, name, async () => {
     const [top, chrome, body] = [(await edge.boundingBox())!, (await frame.locator(':scope > .top-chrome').boundingBox())!, (await scroller.boundingBox())!]
+    expect(await frame.locator(':scope > .top-chrome').evaluate((el) => el.scrollWidth - el.clientWidth), `${name}: the header fits its page`).toBeLessThanOrEqual(0)
     expect(body.y, `${name}: the content passes under the header`).toBeLessThanOrEqual(chrome.y + 1)
     expect(top.y, `${name}: from the content's top`).toBeLessThanOrEqual(body.y + 1)
     expect(top.y + top.height, `${name}: to below the header`).toBeGreaterThanOrEqual(chrome.y + chrome.height + 32)

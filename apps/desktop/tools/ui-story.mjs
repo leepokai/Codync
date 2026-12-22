@@ -10,7 +10,7 @@ const file = resolve(root, '../../docs/reference/fixtures/ui-story.json')
 const load = async (path) => (await runnerImport(join(root, path), { root, configFile: false, logLevel: 'error', resolve: { alias: { '@shared': join(root, 'src/shared') } } })).module
 
 /** Every method a phone reads with, once per thing it can ask it about. */
-const questions = ({ bots, threads, plans, files }, { connectors, skills, workflows }) => [
+const questions = ({ bots, threads, plans, files, connectors, skills, workflows }) => [
   ...['accessRequests', 'agentGear', 'botComputers', 'cloudStatus', 'composioStatus', 'composioToolkits', 'connectors', 'credentialLogins', 'credentialStatus', 'devices', 'lastPlainThread', 'listDirs', 'marketConnectors', 'marketSkills', 'mcpClients', 'memoryImportSources', 'networkView', 'olderThreads', 'pairingRequests', 'routineSchedule', 'screenStatus', 'skills', 'usage', 'voiceStatus', 'workflows'].map((method) => [method, {}]),
   ...['claude', 'codex'].flatMap((backend) => ['agentInstall', 'agentMcp', 'agentModels'].map((method) => [method, { backend }])),
   ...bots.filter((bot) => bot.kind !== 'group').flatMap(({ id }) => [['botSandbox', { botId: id }], ['library', { botId: id }], ['memory', { botId: id }], ['routines', { botId: id }]]),
@@ -40,7 +40,7 @@ async function said(host) {
 }
 
 /** The whole file: each computer's `hello`, its events from the start, and its answers. */
-export async function story() {
+async function story() {
   const [{ FakeHost }, screens] = await Promise.all(['src/renderer/demo/fake-host.ts', 'src/renderer/demo/screens.ts'].map(load))
   const clock = Date.now
   Date.now = () => screens.NOW
@@ -50,12 +50,17 @@ export async function story() {
       const host = new FakeHost(screens.VERSION, computer, screens)
       const events = await said(host)
       const bots = events.flatMap((event) => (event.type === 'bot' ? [event.bot] : []))
-      const ids = async (method) => (await host.call(method, {}))
       const tasks = bots.flatMap((bot) => bot.work)
-      const asked = questions(
-        { bots, threads: tasks.flatMap((task) => task.thread ?? []), plans: tasks.filter((task) => task.planDoc).map((task) => task.id), files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))) },
-        { connectors: (await ids('connectors')).items.map(({ id }) => id), skills: (await ids('skills')).items.map(({ id }) => id), workflows: (await ids('workflows')).workflows.map(({ id }) => id) },
-      )
+      const ids = async (method, list = 'items') => (await host.call(method, {}))[list].map(({ id }) => id)
+      const asked = questions({
+        bots,
+        threads: tasks.flatMap((task) => task.thread ?? []),
+        plans: tasks.filter((task) => task.planDoc).map((task) => task.id),
+        files: filesOf(events.flatMap((event) => (event.type === 'entry' ? [event.entry] : []))),
+        connectors: await ids('connectors'),
+        skills: await ids('skills'),
+        workflows: await ids('workflows', 'workflows'),
+      })
       const answers = []
       for (const [method, body] of asked) answers.push({ method, body, result: await host.call(method, body) })
       // A phone is never too old for this host.

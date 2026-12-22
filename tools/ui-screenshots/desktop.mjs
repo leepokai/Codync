@@ -24,14 +24,14 @@ export function take(root, out, head) {
   const modules = join(app, 'node_modules')
   const lent = join(head, 'apps/desktop')
   const lock = (dir) => readFileSync(join(dir, 'package-lock.json'), 'utf8')
+  const samePackages = lock(app) === lock(lent)
   if (!existsSync(modules)) {
-    if (root !== head && lock(app) === lock(lent)) symlinkSync(join(lent, 'node_modules'), modules)
+    if (root !== head && samePackages) symlinkSync(join(lent, 'node_modules'), modules)
     else run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'])
   }
   if (root === head) run('npx', ['playwright', 'install', '--only-shell', 'chromium'])
   // Both sides are drawn by one browser: a newer one is no change of the app's.
-  else for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
-    if (lock(app) === lock(lent)) break
+  else if (!samePackages) for (const name of ['@playwright/test', 'playwright', 'playwright-core']) {
     rmSync(join(modules, name), { recursive: true, force: true })
     symlinkSync(join(lent, 'node_modules', name), join(modules, name))
   }

@@ -1,13 +1,12 @@
 import { existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { expect, test as base, type Page } from '@playwright/test'
+import { NOW } from '../../src/renderer/demo/screens-chats.ts'
 import type { WindowCommand } from '../../src/shared/ipc.ts'
 
 const build = resolve(__dirname, '../../out/screenshots')
 // The committed copies of the SF Symbols: making them (`npm run icons`) needs a Mac.
 const symbols = resolve(__dirname, '../../../../web/public/demo/desktop/symbols')
-/** The moment every picture is taken at: the made-up chats say "20m ago" from here. */
-const NOW = new Date('2026-06-17T09:41:00Z')
 
 /** The demo's page, with a fixed clock and fixed dice, that asks nothing of the network. */
 export const test = base.extend({

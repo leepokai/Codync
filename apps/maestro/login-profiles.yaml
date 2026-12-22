@@ -59,9 +59,11 @@ onFlowComplete:
       - tapOn: ".*· ${output.profiles.work}.*"
       - tapOn: ".*· ${output.profiles.work}"
       # The list has every agent once per login: the agent's default login may sit below the fold.
-      - scrollUntilVisible:
-          element: ".*· ${output.profiles.home}"
-          centerElement: true
+      - runFlow:
+          file: subflows/show-rows.yaml
+          env:
+            FIRST: ".*· ${output.profiles.home}"
+            LAST: ".*· ${output.profiles.home}"
       - tapOn: ".*· ${output.profiles.home}"
       - assertVisible: ".*· ${output.profiles.home}.*"
       - runScript:

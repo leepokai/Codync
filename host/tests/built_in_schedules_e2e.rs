@@ -1,5 +1,4 @@
-//! What a host starts on its own clock, with nobody asking: a test's host starts none of it, so a test never starts an
-//! agent on the user's own login.
+//! What a host starts on its own clock, with nobody asking: a test's host starts none of it unless it is told to.
 
 use common::host::Host;
 use serde_json::{Value, json};
@@ -14,9 +13,14 @@ async fn started(host: &Host, bot: &str, routine: &str) -> Vec<Value> {
     statuses.filter(|status| status != "pending" && status != "cancelled").collect()
 }
 
+/// How many of `routine`'s runs of `bot`'s succeeded.
+async fn succeeded(host: &Host, bot: &str, routine: &str) -> usize {
+    started(host, bot, routine).await.iter().filter(|status| *status == "succeeded").count()
+}
+
 async fn ran(host: &Host, bot: &str, routine: &str, times: usize) {
     common::eventually(&format!("routine {routine} ran {times} times"), Duration::from_secs(60), async || {
-        started(host, bot, routine).await.iter().filter(|status| *status == "succeeded").count() >= times
+        succeeded(host, bot, routine).await >= times
     })
     .await;
 }
@@ -60,6 +64,12 @@ async fn a_tests_host_runs_the_check_in_only_when_asked_or_told_to_keep_its_cloc
 
     host.call("runRoutine", json!({"botId": lead, "id": check_in})).await;
     ran(&host, &lead, &check_in, 1).await;
+
+    // Started again on the folder of an earlier run: the check-in is already on, and came due while the host was off.
+    let before = succeeded(&host, &lead, &own).await;
+    host.restart(|_| std::thread::sleep(Duration::from_secs(1))).await;
+    ran(&host, &lead, &own, before + 2).await;
+    assert_eq!(started(&host, &lead, &check_in).await, ["succeeded"], "only the one someone asked for");
 
     host.restart_with(&[("CODYNC_BUILT_IN_SCHEDULES", OsStr::new("on"))]).await;
     ran(&host, &lead, &check_in, 2).await;

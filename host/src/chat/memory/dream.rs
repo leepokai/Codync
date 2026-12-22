@@ -157,8 +157,9 @@ fn bookmark(store: &Store, bot: &str) -> i64 {
 /// turns, or right away when a batch of them is waiting, once a day for the time review, and when a MEMORY.md it
 /// sees changed since the last run put it in order (one a run changed but left nearly full or with lines under no heading, until a run changes nothing). A run that failed for want of a sign-in
 /// or an installed agent isn't retried until the bot finishes a turn again, which shows its agent works. On a test's
-/// host ([`Hub::built_in_schedules`]) time alone starts none: only a batch or a [`DreamEvent::Flush`] does. It also
-/// names an unnamed bot. It stops when the bot actor drops the sender; what it hasn't read waits for the next one.
+/// host ([`Hub::built_in_schedules`]) time alone starts none, not even a retry: only a batch or a
+/// [`DreamEvent::Flush`] does. It also names an unnamed bot. It stops when the bot actor drops the sender; what it
+/// hasn't read waits for the next one.
 pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<DreamEvent> {
     let (tx, mut rx) = mpsc::unbounded_channel::<DreamEvent>();
     tokio::spawn(async move {
@@ -169,6 +170,9 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
             let after = Instant::now() + if by_clock { pace.idle } else { NEVER };
             retry_at.map_or(after, |at| at.max(after))
         };
+        // A failed run holds batches back until the clock's retry goes through; where no clock retries it, only until
+        // its retry time.
+        let held = |retry_at: Option<Instant>| retry_at.is_some_and(|at| by_clock || at > Instant::now());
         let idle = tokio::time::sleep_until(quiet_until(pace, None));
         tokio::pin!(idle);
         let mut failures = failure(&hub.store, &bot_id).map_or(0, |f| f.failures);
@@ -190,7 +194,7 @@ pub fn spawn_dreamer(hub: Arc<Hub>, bot_id: String) -> mpsc::UnboundedSender<Dre
                         pace = Pace::read(&hub.store, &bot_id);
                         waiting += 1;
                         idle.as_mut().reset(quiet_until(pace, retry_at));
-                        waiting >= pace.batch && retry_at.is_none() && dreams(&hub.store, &bot_id)
+                        waiting >= pace.batch && !held(retry_at) && dreams(&hub.store, &bot_id)
                     }
                     Some(DreamEvent::Recount) => {
                         waiting = self::waiting(&hub.store, &bot_id, pace);
@@ -834,6 +838,43 @@ mod tests {
             assert!(dreamer.send(super::DreamEvent::Flush).is_ok());
             tokio::time::sleep(Duration::from_secs(1)).await;
             assert_eq!(super::bookmark(&hub.store, "b"), said);
+        }
+    }
+
+    /// The host's own clock tries a failed run again. A test's host leaves it off, so there the first batch past the
+    /// retry time does.
+    #[tokio::test(start_paused = true)]
+    async fn a_batch_tries_a_failed_run_again_where_the_clock_doesnt() {
+        use super::{DreamEvent, bookmark, failure};
+        use crate::chat::calls::context::tests::{bot, hub};
+        for by_clock in [true, false] {
+            let hub = hub();
+            if by_clock {
+                hub.run_built_in_schedules();
+            }
+            let cfg = crate::store::BotConfig { dream_batch: Some(1), ..bot("b", "Ann", "/work") };
+            hub.store.save_bot(&cfg).expect("saved");
+            let said = hub.add_entry(&crate::store::Lane::main("b"), EntryKind::User, 1, &json!({"text": "ok"}));
+            let said = said.expect("said").seq;
+            let sql = |sql: &str| hub.store.memory_read(|c| Ok(c.execute_batch(sql)?)).expect("changed");
+            sql("CREATE TRIGGER stuck BEFORE INSERT ON kv WHEN NEW.k = 'memory.dream.b'
+                 BEGIN SELECT RAISE(ABORT, 'the bookmark is stuck'); END");
+            let dreamer = super::spawn_dreamer(hub.clone(), "b".into());
+            let turn = async || {
+                let turn = crate::chat::naming::Turn { user: "ok".into(), agent: "Done".into() };
+                assert!(dreamer.send(DreamEvent::Turn(turn)).is_ok());
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            };
+            turn().await;
+            assert_eq!(failure(&hub.store, "b").expect("the run failed").failures, 1);
+            sql("DROP TRIGGER stuck");
+            turn().await;
+            assert_eq!(bookmark(&hub.store, "b"), 0, "it waits for the retry time");
+            tokio::time::sleep(Duration::from_hours(48)).await;
+            assert_eq!(bookmark(&hub.store, "b"), if by_clock { said } else { 0 }, "time alone");
+            turn().await;
+            assert_eq!(bookmark(&hub.store, "b"), said, "a batch past the retry time");
+            assert!(failure(&hub.store, "b").is_none());
         }
     }
 

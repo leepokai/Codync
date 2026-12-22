@@ -1,13 +1,24 @@
-"""What the App Store and Google Play submissions share: release notes, the release they compare
-with, and change detection. Each store's own rules stay in its script.
+#!/usr/bin/env python3
+"""What the App Store and Google Play submissions share: release notes and their length limits, the
+release they compare with, and change detection. Each store's own rules stay in its script.
 
 Imported by tools/asc-submit.py and tools/play-submit.py (run from tools/, so a plain import works).
+Run by itself it checks the notes the checked-out version would ship with, before it is released:
+too long for a store fails, on the release PR into main (.github/workflows/tool-tests.yml). PRS as
+for the submissions; without it only the WhatsNew.md sections are checked.
 """
 
 import json
 import os
 import re
 import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# Each phone app's notes file and its store's limit, in characters per language.
+NOTES = {"iPhone": ROOT / "apps/ios/WhatsNew.md", "Android": ROOT / "apps/android/WhatsNew.md"}
+LIMITS = {"iPhone": 4000, "Android": 500}
 
 # For a release with neither a WhatsNew.md section nor PR bullets.
 GENERIC_NOTES = {"en-US": "Bug fixes and improvements.", "zh-Hant": "錯誤修正與改進。"}
@@ -63,14 +74,53 @@ def pr_notes(prs, commits, platform):
     return {loc: "\n".join(lines) for loc, lines in notes.items() if lines}
 
 
-def notes_for(path, version, platform, base, tag):
-    """({locale: text}, source): the version's section in `path`, else the PRs' What's New bullets
-    for `platform` merged since `base` (PRS: `gh pr list --json body,mergeCommit` output), else none."""
-    if notes := release_notes(path, version):
-        return notes, path.name
+def notes_for(version, platform, base, tag):
+    """({locale: text}, source): the version's section in `platform`'s WhatsNew.md, else the PRs' What's
+    New bullets for it merged since `base` (PRS: `gh pr list --json body,mergeCommit` output), else none."""
+    if notes := release_notes(NOTES[platform], version):
+        return notes, NOTES[platform].name
     if os.environ.get("PRS"):
         with open(os.environ["PRS"]) as prs:
             commits = set(git("rev-list", f"{base}..{tag}" if base else tag).split())
             if notes := pr_notes(json.load(prs), commits, platform):
                 return notes, "PRs"
     return {}, None
+
+
+def fit(text, platform, locale):
+    """`text` within the store's limit, cut at its last whole line. The release PR's check keeps notes
+    from getting here too long; a cut is said out loud."""
+    limit = LIMITS[platform]
+    if len(text) <= limit:
+        return text
+    cut = text[:limit + 1].rpartition("\n")[0] or text[:limit]
+    print(f"::warning::The {platform} {locale} notes have {len(text)} characters, {limit} at most: cut to {len(cut)}")
+    return cut
+
+
+def too_long(version, base, head):
+    """An error for each platform and language whose notes for `version` its store wouldn't take whole."""
+    errors = []
+    for platform, limit in LIMITS.items():
+        notes, source = notes_for(version, platform, base, head)
+        path = NOTES[platform].relative_to(ROOT)
+        fix = f"write a shorter `## {version}` section in {path}" if source == "PRs" else f"shorten it in {path}"
+        errors += [f"{platform} {version} {locale} notes (from {source}): {len(text)} characters, {len(text) - limit} over "
+                   f"the store's {limit}; {fix}: keep what users notice most, fold small fixes into one line, "
+                   "and say the same in both languages" for locale, text in notes.items() if len(text) > limit]
+    return errors
+
+
+def main():
+    version = re.search(r'MARKETING_VERSION: "?([\d.]+)', (ROOT / "apps/project.yml").read_text())[1]
+    if git("tag", "-l", f"v{version}"):
+        print(f"{version} is already released: no notes to check")
+        return
+    # The stores' own versions need their keys: the last release stands in for them.
+    if errors := too_long(version, git("describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD"), "HEAD"):
+        sys.exit("\n".join(f"::error::{error}" for error in errors))
+    print(f"the {version} notes fit both stores")
+
+
+if __name__ == "__main__":
+    main()

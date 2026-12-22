@@ -43,7 +43,6 @@ UNSENT = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW", "DEVELOPER_REJECTED"}  #
 EDITABLE = UNSENT | {"REJECTED", "METADATA_REJECTED", "INVALID_BINARY"}
 DONE = {"READY_FOR_DISTRIBUTION", "REPLACED_WITH_NEW_VERSION", "REMOVED_FROM_SALE"}
 DRY_RUN = os.environ.get("DRY_RUN") == "1"
-NOTES = Path(__file__).resolve().parent.parent / "apps/ios/WhatsNew.md"
 EMOJI = re.compile("[\U00010000-\U0010FFFF\u2600-\u27BF\uFE0F\u200D]")
 # What looks like a tag, `<command>`: the App Store refuses What's New with markup (2.49.1's zh-Hant `/<指令>`).
 TAG = re.compile(r"<([^<>\n]*)>")
@@ -66,9 +65,9 @@ def ios_changed(base, tag):
 
 def app_store_text(text):
     """What's New as the App Store takes it: without emoji or anything that looks like a tag (it
-    rejects both) or a line their removal left repeating another, within 4000 characters."""
+    rejects both) or a line their removal left repeating another."""
     lines = [TAG.sub(r"\1", EMOJI.sub("", line)).rstrip() for line in text.splitlines()]
-    return "\n".join(line for i, line in enumerate(lines) if not line or line not in lines[:i]).strip()[:4000]
+    return "\n".join(line for i, line in enumerate(lines) if not line or line not in lines[:i]).strip()
 
 
 def token():
@@ -210,8 +209,8 @@ def main(version):
             "attributes": {"platform": "IOS", "versionString": version, "releaseType": "AFTER_APPROVAL"},
             "relationships": {"app": {"data": {"type": "apps", "id": APP_ID}}}}})["data"]["id"]
 
-    notes, source = store.notes_for(NOTES, version, "iPhone", base, tag)
-    notes = {locale: app_store_text(text) for locale, text in notes.items()}
+    notes, source = store.notes_for(version, "iPhone", base, tag)
+    notes = {locale: store.fit(app_store_text(text), "iPhone", locale) for locale, text in notes.items()}
     print(f"What's New from {source or 'nowhere, generic text'}: {sorted(notes)}")
     if version_id != "dry-run":
         for loc in call("GET", f"/appStoreVersions/{version_id}/appStoreVersionLocalizations")["data"]:

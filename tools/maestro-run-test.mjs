@@ -1,6 +1,7 @@
 // Checks tools/maestro-run.mjs: what it reads from Maestro's reports, and whole runs against stand-in phones and a
 // stand-in Maestro (phone-stand-ins.mjs), alone and beside each other: node tools/maestro-run-test.mjs
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -180,11 +181,33 @@ describe('whole runs', { skip, concurrency: 4 }, () => {
     const { child, ended } = mac.run([...FLOW, '--name', 'a', '--phones', 'ios,android'], { TAKES: '60000' })
     await mac.started(3)
     child.kill('SIGKILL')
-    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), /Ending the Maestro that a killed run left on 00000000-/)
-    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), /Ending the Maestro that a killed run left on localhost:5555/)
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), /Ending what an earlier Maestro left on 00000000-/)
+    assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'android'])), /Ending what an earlier Maestro left on localhost:5555/)
     await Promise.all([ended, passes(beside)])
     const of = (device) => mac.notes().filter((n) => n.device === device).map((n) => n.event)
     assert.deepEqual([of(mac.ios[0].serial), of('localhost:5555'), of(mac.ios[1].serial)], [['start', 'stopped', 'start', 'end'], ['start', 'stopped', 'start', 'end'], ['start', 'end']])
+  })
+
+  test('the driver session of a Maestro that was killed itself ends with all it started, and the other phone keeps its own', async () => {
+    const mac = lab(['a', 'b'])
+    // It is up once its child is; both hold its stdout.
+    writeFileSync(join(mac.home, 'bin/xcodebuild'), `#!${process.execPath}
+// sleep-ok: the stand-ins last until they are ended.
+setInterval(() => {}, 1000)
+if (!process.argv.includes('diagnose')) require('node:child_process').spawn(process.execPath, [__filename, 'diagnose'], { stdio: 'inherit' })
+else console.log('up')
+`, { mode: 0o755 })
+    const [its, others] = mac.ios.map(({ serial }) => spawn(join(mac.home, 'bin/xcodebuild'),
+      ['test-without-building', '-xctestrun', '/tmp/maestro-driver-ios-config.xctestrun', '-destination', `id=${serial}`, '-derivedDataPath', '/tmp'], { stdio: ['ignore', 'pipe', 'inherit'], detached: true }))
+    try {
+      await Promise.all([its, others].map((session) => once(session.stdout, 'data')))
+      const ended = once(its, 'close')
+      assert.match(await passes(mac.run([...FLOW, '--name', 'a', '--phones', 'ios'])), /Ending what an earlier Maestro left on 00000000-/)
+      await ended
+      assert.deepEqual([others.exitCode, others.signalCode], [null, null])
+    } finally {
+      process.kill(-others.pid)
+    }
   })
 
   test('a stopped run stops its Maestro, puts the simulator back and leaves the queue', async () => {

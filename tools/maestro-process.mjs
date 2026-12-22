@@ -69,11 +69,20 @@ export function outputFolder(sandbox, { kind }) {
   return mkdtempSync(join(tests, `${now.slice(0, 10)}_${now.slice(11, 19).replaceAll(':', '')}-${sandbox}-${kind}-`))
 }
 
-/** The pids of the Maestros on a phone (its `--device`) that run from our own folder, which only maestro-run.mjs starts. */
-function ours(device) {
-  const cache = realpathSync(maestroCache())
-  return execFileSync('ps', ['-axww', '-o', 'pid=,args='], { encoding: 'utf8', maxBuffer: 64 * 2 ** 20 }).split('\n')
-    .filter((line) => line.includes(`${cache}/`) && line.includes(` --device ${device} `)).map((line) => Number.parseInt(line, 10))
+/**
+ * The pids of what an earlier Maestro left on a phone (its `--device`), and of all they started: itself, from our own
+ * folder, which only maestro-run.mjs starts; the `xcodebuild` that holds its driver on a simulator; and its copy of the
+ * simulator's log, which grows for as long as nobody stops it.
+ */
+function left(device) {
+  const all = execFileSync('ps', ['-axww', '-o', 'pid=,ppid=,args='], { encoding: 'utf8', maxBuffer: 64 * 2 ** 20 }).split('\n')
+    .map((line) => line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean).map(([, pid, parent, args]) => ({ pid: Number(pid), parent: Number(parent), args }))
+  const cache = `${realpathSync(maestroCache())}/`
+  const its = ({ args }) => (args.includes(cache) && args.includes(` --device ${device} `))
+    || (args.includes('xcodebuild test-without-building ') && args.includes('/maestro-driver-') && args.includes(` id=${device} `))
+    || args.endsWith(`simctl spawn ${device} log stream --style syslog`)
+  const from = ({ pid }) => [pid, ...all.filter((p) => p.parent === pid).flatMap(from)]
+  return [...new Set(all.filter(its).flatMap(from))]
 }
 
 function send(pid, signal) {
@@ -86,17 +95,19 @@ function send(pid, signal) {
 }
 
 /**
- * Ends the Maestro a killed runner left on a phone, whose turn is another run's now: it would go on with its flows
- * beside that run's, and take the phone's driver away when it ends.
+ * Ends what an earlier Maestro left on a phone whose turn is this run's now. One whose runner was killed would go on with
+ * its flows beside this run's. The `xcodebuild` of one that was killed itself starts its driver again as soon as another
+ * takes that driver's place, which ends the new one ("Test crashed with signal kill", then "iOS driver not ready in
+ * time"), and one whose driver failed collects diagnostics for up to ten minutes (mobile-dev-inc/Maestro#3633).
  */
 export async function endLeftover(device) {
-  const left = ours(device)
-  if (!left.length) return
-  console.log(`Ending the Maestro that a killed run left on ${device}`)
-  for (const pid of left) send(pid, 'SIGTERM')
+  const pids = left(device)
+  if (!pids.length) return
+  console.log(`Ending what an earlier Maestro left on ${device}`)
+  for (const pid of pids) send(pid, 'SIGTERM')
   const deadline = Date.now() + GOODBYE
-  while (ours(device).length) {
-    if (Date.now() > deadline) for (const pid of ours(device)) send(pid, 'SIGKILL')
+  while (left(device).length) {
+    if (Date.now() > deadline) for (const pid of left(device)) send(pid, 'SIGKILL')
     // sleep-ok: how often it looks again; another process's end gives no event here.
     await pause(500)
   }

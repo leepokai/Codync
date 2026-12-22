@@ -111,7 +111,10 @@ async function drive({ phone, lane, mark }, files, envArgs, { sandbox, bin, retr
     console.log(`${mark}Maestro's log, report and screenshots: ${output}`)
     // The driver is gone: no report (it never came up, as after an app crash on CI: "iOS driver not ready in time" on
     // every run after it, pairing included) or one saying so. A fresh boot gives the next attempt or run a working one.
-    if (needsReboot(left, reached, text)) await bootAgain(phone)
+    if (needsReboot(left, reached, text)) {
+      await endLeftover(device)
+      await bootAgain(phone)
+    }
     if (!left) return false
     const failed = text ? failedFlows(text) : []
     const again = files.filter((file) => failed.some((name) => basename(name, '.yaml') === basename(file, '.yaml')))

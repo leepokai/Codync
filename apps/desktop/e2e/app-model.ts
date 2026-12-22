@@ -108,7 +108,7 @@ export async function showAgentAs(page: Page, id: string, fields: Partial<Backen
 /** Until the window loads again, shows this computer's host as an older one, whose `hello` lacks `keys`: a sandbox runs
  * no older host. What the host itself does stays. */
 export async function showOlderHost(page: Page, keys: (keyof Hello)[]) {
-  await exposeApp(page)
+  await exposeConnectedApp(page)
   await page.evaluate((keys) => {
     type Host = { hello: Hello | null; changed(): void }
     const host = (window as unknown as { e2eApp(): App | undefined }).e2eApp()?.local as unknown as Host | null | undefined

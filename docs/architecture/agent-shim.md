@@ -115,8 +115,9 @@ Windows the agent's job ends with the host, so there is no record.
 
 ## The actor row, written as it changes
 
-`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 4: `running` marks a row written
-while the host ran, version 1 upgrades with `running: false`, and version 2 with no limit notice held back) is written while the host runs, not
+`agent/bot/adopt.rs` `keep_row`. The actor row (`Kept`, `Durable` kind `actor`, version 6: `running` marks a row written
+while the host ran, version 1 upgrades with `running: false`, version 2 with no limit notice held back, version 3 without
+the session's model and version 4 without its sandbox) is written while the host runs, not
 only as it stops, so the next host takes the agent over however this one ended:
 
 - at every flush point (each 300 ms tick, when something changed), when a prompt is sent or a turn finishes (before the
@@ -136,7 +137,8 @@ only as it stops, so the next host takes the agent over however this one ended:
   its turn the old way if it is marked. A prompt going out clears the row first and writes it back with the prompt's id
   once sent. A Stop unmarks the turn and deletes the row before the cancel goes out, so a stopped turn never comes back
   after a crash.
-- When the agent goes (stopped, restarted, exited) the row is deleted.
+- When the agent goes (stopped, restarted, exited) the row is deleted; as the host stops, before the agent's conversation
+  hears that the turn failed (`Actor::shut_down`), since a row there says that the next host goes on with that turn.
 
 Writes: one row write per tick only while the agent says something (the shim's `ack` moves) or the actor's state
 changes, plus one per entry-making line; an idle agent that says nothing writes nothing. Each lookup is by its key.

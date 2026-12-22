@@ -163,6 +163,7 @@ Every way another party's words reach a turn, and what holds the turn for them:
 | A recap for another agent | none needed: only what an agent here already heard (`main_messages`) | – |
 | A compaction's summary | none needed: the same session's words | – |
 | News of a conversation in the bot's own chat | words from below Allow are left out (`conversation::remember`) | – |
+| A conversation's conclusion in its home, an answer the chat asked for in its own words among them | the strictest of the turns that said it and the rules now (`Conclusion::level`) | none: [framed, not held](../features/conversations.md#below-allow-framed-not-held) |
 
 ## Host tools under a ceiling
 
@@ -210,7 +211,8 @@ A thread and its bot's chat:
   [conversations](../features/conversations.md#who-talks-from-where)). There is no `answer_thread`: the chat can't
   answer or tell a thread the user or an app started anything else (`users`).
 - **Reports**: what an outside app's or the user's thread comes to is reported nowhere: it never becomes a turn of
-  the chat (`work::deliver`). A routine's run reports to the routine; the chat's own tasks report to the chat.
+  the chat (`work::deliver`). What the side session submitted on an app's thread's question does, as a
+  [conclusion](../features/conversations.md#conclusions) framed at that level. A routine's run reports to the routine; the chat's own tasks report to the chat.
 - **The chat acting for a thread**: the bot's side session takes a turn for its own tasks' reports and for threads'
   questions; one from a held turn holds that side session's turn to the same level, never the chat's.
 - **What the clients show**: a message whose turn really runs in a more careful mode for it says so (`data.held`:
@@ -270,4 +272,4 @@ path as other entries. Only the originating side receives its deliverable conclu
 
 ## Conversation submissions
 
-The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. At settlement the stricter of the turn and current levels applies.
+The host checks the side identity, live turn, conversation membership and current direction before accepting `report_conclusion`. No recipient is accepted. At settlement the strictest of the current level and the submitting turns' levels applies.

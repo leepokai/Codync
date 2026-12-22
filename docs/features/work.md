@@ -179,9 +179,9 @@ The decisions are one pure function (`dispatch::standings`), which the wire's `w
   question closes and its thread is told to go on without it (`ask_chat::unheard`). Counted in `chat_asked` and
   `chat_answered`. The answers and the report all go into the conversation: what the side session submits on a
   question waits for the report, so the bot's chat gets one [conclusion](conversations.md#conclusions) with both, not
-  one a question. When no report follows (the thread was stopped), it goes home by itself. A thread the user or an app
-  started has no report there, so its conversation hands the chat no conclusion. A message to a thread waiting on the user's card still queues its words, and its note says they
-  don't answer the card: only the user does.
+  one a question. When no report follows, it goes home by itself: the thread was stopped, or an outside app started it
+  and it reports nothing there (then as the thread's turn ends, framed at the question's level). A message to a thread
+  waiting on the user's card still queues its words, and its note says they don't answer the card: only the user does.
 - `work_status {}` → `{tasks: […]}`: every task that is working or waiting, and those ended in the last day: status, what its thread
   does now, why it waits, its [phase](#phases-and-whose-move-it-is) (`phase`, `awaiting`, `next`), seconds, result.
   A plan thread's row adds `kind: "plan"` (an open one reads `status: "open"`), `planVersion` (its latest saved plan) and `workStarted` (the tasks started

@@ -515,8 +515,7 @@ the side session's conclusion wakes the chat at the chat's own mode, marked as t
   that outlives the turn shows its card (`Ceilings::approves_by_itself`).
 - A turn under a ceiling isn't resumed after a host restart: the ceiling lives in memory, so the turn that picked it
   up would work on the sender's text as the bot is set.
-- Such a conversation's session never begins as a copy of the bot's own chat, and its prompt carries none of that
-  chat's latest lines; a copy made before the ceiling came is dropped for a new session at the next turn
+- Such a conversation's session begins as a copy of the bot's own chat, as at `allow`
   ([how a conversation's session begins](bot-collaboration.md#how-a-conversations-session-begins)).
 - `turn_finished` reports the turn's `ceiling`, and `access_rules_changed` how many rows there are of each kind and level.
 - The turn's prompt says the user's access rules hold it to a lower level because of where its text comes from, and that
@@ -525,9 +524,9 @@ the side session's conclusion wakes the chat at the chat's own mode, marked as t
   on (a Claude Code or Codex session), an answer to that session's own request included (also one past a `deny`
   rule, which would come in at `ask`): its sender gets the same refusal. The standalone daemon prints the level with a letter to its terminal
   (`← lead@cloud (ask) […]`).
-- Not covered: the turn runs in a session that goes on (a request in the bot's session for the conversation, an
-  answer in the session of the chat that asked), so it sees what was said there, and the other computer's text stays in
-  it for the user's later turns, which run as the bot is set; what the agent's own settings allow without asking (an allow list in its config) never reaches Codync; and
+- Not covered: what such a conversation came to, or an answer the chat asked for in the other computer's own words,
+  reaches the bot's chat framed, never held ([below Allow](conversations.md#below-allow-framed-not-held)), and stays in
+  its session for the user's later turns, which run as the bot is set; what the agent's own settings allow without asking (an allow list in its config) never reaches Codync; and
   work the agent goes on with past the next thing in the bot's queue is answered as the bot is set again.
   What that means for the user, and what to do about it: [risks of requests from other computers](../reference/network-request-risks.md).
   Next steps: [requests from other computers](../plans/network-request-trust.md).

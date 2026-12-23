@@ -100,10 +100,12 @@ test('a checkout without the suite is left alone', { skip }, async () => {
 
 for (const [FAIL, drawn, line] of [['build', false, /^A\.swift:2:1: error: no such thing$/m], ['screen', true, /^S\.swift:9: error: threads: nothing is called Threads$/m]]) {
   test(`a ${FAIL} that fails says why, keeps what was drawn and leaves no simulator`, { skip }, async () => {
-    const { said, ...rest } = await drawing({ env: { FAIL } }).ended
+    const run = drawing({ env: { FAIL } })
+    const { said, ...rest } = await run.ended
     assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn, left: [] })
     assert.match(said, line)
     assert.doesNotMatch(said, /never mind|Tap Threads/)
+    assert.equal(run.log().some((line) => line.startsWith('booted')), drawn, 'boots only once there is an app')
   })
 }
 

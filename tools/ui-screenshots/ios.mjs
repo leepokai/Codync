@@ -20,8 +20,10 @@ const APP = 'com.pokai.Codync.ios.dev'
 /** A clock that stands still, loaded into the app. */
 const CLOCK = join(import.meta.dirname, 'story-clock.c')
 const STEADY = {
-  // Glass is drawn from shapes kept from earlier drawings otherwise, so its edges depend on what was on screen before.
-  env: { CA_DISABLE_SDF_CACHE: '1', CA_DISABLE_SDF_INTERFRAME_CACHE: '1' },
+  env: {
+    // Glass is drawn from shapes kept from earlier drawings otherwise, so its edges depend on what was on screen before.
+    CA_DISABLE_SDF_CACHE: '1', CA_DISABLE_SDF_INTERFRAME_CACHE: '1',
+  },
   // It downloads gigabytes of iOS's data after a first boot, in no order; while it did, a line of text broke elsewhere.
   without: ['com.apple.mobileassetd'],
 }
@@ -59,9 +61,13 @@ export async function take(root, out, head) {
     }
   }
   try {
-    const [tests, udid] = await Promise.all([build(root, run), boot(simulator)])
     const clock = join(own, 'clock.dylib')
     await run('xcrun', ['--sdk', 'iphonesimulator', 'clang', '-target', 'arm64-apple-ios26.0-simulator', '-dynamiclib', '-framework', 'CoreFoundation', '-lobjc', '-o', clock, CLOCK])
+    const tests = await build(root, run)
+    // Only once there is something to draw: it is a load of its own. And made new, so nothing an earlier run or anyone
+    // else did to it is in a picture.
+    iosSimulator.remove(simulator)
+    const udid = iosSimulator.start(simulator, STEADY)
     // A call shows what it says without the microphone, instead of iOS asking for it.
     await run('xcrun', ['simctl', 'privacy', udid, 'revoke', 'microphone', APP])
     for (const setting of ['ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']) await run('xcrun', ['simctl', 'spawn', udid, 'defaults', 'write', 'com.apple.Accessibility', setting, '-bool', 'true'])
@@ -87,10 +93,4 @@ async function build(root, run) {
   for (const old of tests()) rmSync(join(products, old))
   await run('tools/xcodebuild.sh', ['build-for-testing', '-quiet', '-project', 'apps/Codync.xcodeproj', '-scheme', 'Screenshots', '-derivedDataPath', 'build/dd', '-destination', 'generic/platform=iOS Simulator', 'ARCHS=arm64', 'ONLY_ACTIVE_ARCH=YES', 'CODE_SIGN_IDENTITY=-', 'DEVELOPMENT_TEAM=', 'MARKETING_VERSION=9.0.0'])
   return join(products, tests()[0])
-}
-
-/** A new simulator, so nothing an earlier run or anyone else did to it is in a picture. */
-async function boot(simulator) {
-  iosSimulator.remove(simulator)
-  return iosSimulator.start(simulator, STEADY)
 }

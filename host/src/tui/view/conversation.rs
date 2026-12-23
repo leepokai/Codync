@@ -50,7 +50,8 @@ impl<'a> Standing<'a> {
     /// `links`: the messages of it the run tells of; `card`: whether a card in it waits for the user.
     fn of(links: &[&'a Value], conclusion: Option<&'a Value>, card: bool) -> Self {
         let says = |l: &Value, words: &[&str]| l["status"].as_str().is_some_and(|s| words.contains(&s));
-        let over = |l: &Value| says(l, &["failed", "cancelled"]);
+        let is_failed = |l: &Value| says(l, &["failed"]);
+        let is_stopped = |l: &Value| says(l, &["cancelled"]);
         let handed = links.iter().find(|l| l["lead"] == "handedOut");
         // A report that came home alone is of handed out work too.
         let work = handed.is_some() || conclusion.is_some_and(|c| c["conversation"] == "");
@@ -59,9 +60,11 @@ impl<'a> Standing<'a> {
         let waiting = open && card;
         // Handed out work stands as its task does; else one message that failed is worth a look.
         let failed = handed.map_or_else(
-            || links.iter().any(|l| over(l)) || conclusion.is_some_and(|c| c["failed"] == true),
-            |l| over(l),
+            || links.iter().any(|l| is_failed(l)) || conclusion.is_some_and(|c| c["failed"] == true),
+            |l| is_failed(l),
         );
+        let stopped = handed
+            .map_or_else(|| !failed && conclusion.is_none() && links.iter().any(|l| is_stopped(l)), |l| is_stopped(l));
         let one = links.last().filter(|_| links.len() == 1);
         let incoming = one.is_none_or(|l| l["incoming"] == true);
         let asked = one.filter(|l| l["lead"] == "asked");
@@ -80,6 +83,7 @@ impl<'a> Standing<'a> {
             () if waiting => Some("Waiting for you"),
             () if open => Some("Working"),
             () if failed => Some("Failed"),
+            () if stopped => Some("Stopped"),
             () if conclusion.is_some() => Some(if work { "Done" } else { "Settled" }),
             () if asked.is_some_and(|l| !incoming && l["status"] == "completed") => Some("Answered"),
             () => None,
@@ -315,6 +319,9 @@ mod tests {
         let failed = render(&app, "failed");
         assert_eq!(line(&failed), " × Messaged Owen · Failed ›");
         assert_eq!(failed.lines[0].spans[0].style, theme().red);
+        let stopped = render(&app, "cancelled");
+        assert_eq!(line(&stopped), " · Messaged Owen · Stopped ›");
+        assert_eq!(stopped.lines[0].spans[0].style, theme().secondary);
 
         let mut asked = link_entry("completed");
         asked.data["conversation"]["incoming"] = true.into();
@@ -415,6 +422,8 @@ mod tests {
         assert_eq!(drawn(&app, &[&handed, &said], 80), [" · O Owen · Done  Ask ›"]);
         handed.data["conversation"]["status"] = "failed".into();
         assert_eq!(drawn(&app, &[&handed, &said], 80), [" × O Owen · Failed  Ask ›"]);
+        handed.data["conversation"]["status"] = "cancelled".into();
+        assert_eq!(drawn(&app, &[&handed, &said], 80), [" · O Owen · Stopped  Ask ›"]);
         conclusion["failed"] = json!(true);
         let failed = settled(&conclusion);
         assert_eq!(drawn(&app, &[&failed], 80), [" × O Owen · Failed  Ask ›"]);

@@ -170,9 +170,10 @@ const ISLAND_LINE = 56
 /** Whether a request says more than its title on one short line does: a longer command, a file's change, arguments. */
 export function saysMore(d: EntryData): boolean {
   const title = d.tool?.title ?? d.title ?? ''
-  const lines = [title, d.command ?? ''].some((text) => text.length > ISLAND_LINE || text.includes('\n'))
+  const lines = [title, d.command ?? ''].some((line) => line.length > ISLAND_LINE || line.includes('\n'))
   const other = !!d.command && d.command.trim() !== requestName(title).name
-  return lines || other || !!d.diffs?.length || paramRows(d.arguments ?? d.input) !== null || requestText(d) !== null
+  const { params, text } = requestSays(d)
+  return lines || other || !!d.diffs?.length || params !== null || text !== null
 }
 
 /**
@@ -193,12 +194,6 @@ export function requestDetail(text?: string): string | null {
   return bare === '' || bare === '{}' || bare === '[]' ? null : bare
 }
 
-/** What a request's own text says beside the agent's note, which its card or line shows already. */
-export function requestText(d: EntryData): string | null {
-  const text = requestDetail(d.detail)
-  return d.summary?.kind === 'note' && d.summary.text === text ? null : text
-}
-
 /** A request's arguments as name and value rows, when its detail is a JSON object; null otherwise. */
 export function requestParams(detail: string | null): [string, string][] | null {
   if (!detail?.startsWith('{')) return null
@@ -207,6 +202,19 @@ export function requestParams(detail: string | null): [string, string][] | null 
   } catch {
     return null
   }
+}
+
+/**
+ * What a request says beside its command and changes: its arguments as rows, then those its own text adds (each once),
+ * and that text as it is when it is no JSON object, unless it is the agent's note, which the card or the line shows.
+ */
+export function requestSays(d: EntryData): { params: [string, string][] | null; text: string | null } {
+  const detail = requestDetail(d.detail)
+  const own = requestParams(detail)
+  const rows = paramRows(d.arguments ?? d.input) ?? []
+  const added = (own ?? []).filter(([name, value]) => !rows.some(([n, v]) => n === name && v === value))
+  const params = [...rows, ...added]
+  return { params: params.length ? params : null, text: own || (d.summary?.kind === 'note' && d.summary.text === detail) ? null : detail }
 }
 
 /** An object's fields as name and value rows, or `null` for anything else or an empty one. */

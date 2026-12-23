@@ -4,7 +4,7 @@ import type { Entry, EntryData } from '@shared/models'
 import { translate } from '../../../shared/l10n.ts'
 import {
   grantOptionLabel, isGrantRequest, isNetworkRequest, isSettledRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestEnding,
-  requestIcon, requestLine, requestName, requestParams, requestState, requestText, runWords, saysMore,
+  requestIcon, requestLine, requestName, requestParams, requestSays, requestState, runWords, saysMore,
 } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
@@ -100,10 +100,10 @@ test('a request shows its detail without the fence, and nothing for no arguments
 })
 
 test("a request's own text that is the agent's note shows once", () => {
-  const summary = { kind: 'note', text: 'Run the tests' } as const
-  assert.equal(requestText({ detail: 'Run the tests', summary }), null)
-  assert.equal(requestText({ detail: 'It needs the network', summary }), 'It needs the network')
-  assert.equal(requestText({ detail: 'npm test', summary: { kind: 'code', text: 'npm test' } }), 'npm test')
+  const says = (detail: string, kind: 'note' | 'code') => requestSays({ detail, summary: { kind, text: 'Run the tests' } }).text
+  assert.equal(says('Run the tests', 'note'), null)
+  assert.equal(says('It needs the network', 'note'), 'It needs the network')
+  assert.equal(says('Run the tests', 'code'), 'Run the tests')
 })
 
 test("a request's JSON object reads as name and value rows; anything else stays a block", () => {
@@ -136,6 +136,17 @@ test('an approval option reads as the agent named it; a blank name falls back to
   const missing = [{ optionId: 'a1', name: null, kind: 'allow_once' }] as unknown as typeof options
   assert.equal(permissionOptionLabel(missing[0], tr), '«Allow once»')
   assert.equal(permissionOutcomeLabel('answered', 'a1', missing, tr), '«Allowed once»')
+})
+
+test("a card shows what the request's own text says beside its arguments, each thing once", () => {
+  const more = '{"mode": "replace", "files": ["a.txt"]}'
+  const both = { params: [['mode', 'replace'], ['files', '["a.txt"]']], text: null }
+  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: more }), both, 'a labeled call')
+  assert.deepEqual(requestSays({ arguments: {}, detail: more }), both, 'an unlabeled one, whose text says it all')
+  assert.deepEqual(requestSays({ arguments: { timeout: 5 }, detail: '```json\n{"files": ["a.txt"]}\n```' }), { params: [['timeout', '5'], ['files', '["a.txt"]']], text: null })
+  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: '{"mode": "append"}' }).params, [['mode', 'replace'], ['mode', 'append']])
+  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: 'Needs the network' }), { params: [['mode', 'replace']], text: 'Needs the network' })
+  assert.deepEqual(requestSays({ arguments: {}, detail: '' }), { params: null, text: null })
 })
 
 test("a grant request's card (Codync's approval_card for a remoteGrant action) answers Allow or Decline", () => {

@@ -10,15 +10,15 @@ import { useTr } from '../../lib/use-language'
 import { trNow } from '../../lib/tr-now.ts'
 import { fill } from '@shared/fill'
 import {
-  STATE_WORDS, grantOptionLabel, isGrantRequest, isNetworkRequest, permissionOptionLabel, requestEnding, requestIcon, requestLine, requestName, requestParams,
-  requestState, requestText, runWords, type RequestState,
+  STATE_WORDS, grantOptionLabel, isGrantRequest, isNetworkRequest, permissionOptionLabel, requestEnding, requestIcon, requestLine, requestName, requestSays,
+  requestState, runWords, type RequestState,
 } from './requests'
 import type { ApprovalRow } from '@shared/analytics'
 import { analytics } from '../../store/analytics'
 import { relativeTime } from './chat-items'
 import { OptionBadge } from './DecisionCard'
 import { ToolMark } from './ToolMark'
-import { runMark, toolComputer, toolParams } from './tool-labels'
+import { runMark, toolComputer } from './tool-labels'
 import { useRequestLineOverflow } from './use-request-line-overflow'
 
 /** What the agent wants, from the tool's kind (also the notch island's headline). */
@@ -71,20 +71,19 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
   const tr = useTr()
   const d = entry.data
   const pending = d.status === 'pending'
-  const detail = requestText(d)
+  const { params, text } = requestSays(d)
   const options = sortedOptions(d.options ?? [])
   const cwd = d.cwd ? ` · ${d.cwd.split('/').filter(Boolean).pop() ?? d.cwd}` : ''
   // A remote tool runs on the computer it names, not this one.
   const remote = toolComputer(d)
   const where = fill(tr('Runs on {name}{path}'), remote ? { name: remote, path: '' } : { name: hostName, path: cwd })
-  if (!pending) return <SettledRequest entry={entry} hostName={remote ?? hostName} result={result} />
+  if (!pending) return <SettledRequest entry={entry} hostName={hostName} result={result} />
   if (isGrantRequest(d)) return <GrantCard entry={entry} answering={answering} respond={respond} />
   if (isNetworkRequest(d)) return <NetworkCard entry={entry} network={d.network} hostName={hostName} answering={answering} respond={respond} />
   // The agent's own title: its sentence for what it asks (`summary`) is a note under the request itself.
   const own = requestName(d.title ?? '')
   const name = d.tool ? tr(d.tool.title) : own.name
   const { source, literal } = d.tool ? { source: null, literal: false } : own
-  const params = toolParams(d) ?? requestParams(detail)
   const command = d.command || null
   return (
     <div className="agent-inset">
@@ -107,7 +106,7 @@ export function PermissionCard({ entry, hostName, answering, respond, result }: 
           {command ? <CodeBox text={command} /> : null}
           {(d.diffs ?? []).map((diff, i) => <DiffView key={i} diff={diff} />)}
           {params ? <WholeBox><ParamRows params={params} /></WholeBox> : null}
-          {detail && !requestParams(detail) ? <CodeBox text={detail} /> : null}
+          {text ? <CodeBox text={text} /> : null}
           {d.summary?.kind === 'note' ? <Text as="div" size="caption" tone="secondary" className="selectable">{fill(tr('Agent’s note: {note}'), { note: d.summary.text })}</Text> : null}
         </VStack>
         {/* The answers as the choice card's numbered rows: allow before deny, once before always. */}
@@ -200,8 +199,8 @@ function AnswerRows({ options, answering, respond, label }: {
 export function ParamRows({ params }: { params: [string, string][] }) {
   return (
     <dl className="param-rows">
-      {params.map(([k, v]) => (
-        <div key={k} className="param-row">
+      {params.map(([k, v], i) => (
+        <div key={i} className="param-row">
           <Text as="div" size="caption" tone="tertiary" truncate className="param-row-name">{k}</Text>
           <Text as="div" size="caption" mono tone="secondary" className="selectable param-row-value">{v}</Text>
         </div>
@@ -309,9 +308,7 @@ function SettledRequest({ entry, hostName, result }: { entry: Entry; hostName: s
   const d = entry.data
   const line = requestLine(d, tr)
   const state = requestState(d)
-  const detail = requestText(d)
-  const params = toolParams(d) ?? requestParams(detail)
-  const text = detail && !requestParams(detail) ? detail : null
+  const { params, text } = requestSays(d)
   const diffs = d.diffs ?? []
   // With no command and no change, its arguments are the request.
   const bare = !d.command && !diffs.length

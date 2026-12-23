@@ -176,8 +176,8 @@ pub fn conclude(hub: &Arc<Hub>, thread: &BotConfig, shown: &str, told: &str, car
 }
 
 /// The user's choice on thread `thread`'s open `request_decision` card (`data`, their message) goes to it as its next
-/// message, under its box's lock as words passed on do: at its next step, or as a turn of its own when its turn ended
-/// waiting for it. Refused once its task ended.
+/// message, under its box's lock as words passed on do: its actor hands it to the turn that runs, or starts one when that
+/// ended waiting for it (`agent::bot::answers`). Refused once its task ended.
 pub fn tell_choice(hub: &Arc<Hub>, thread: &BotConfig, data: Value) -> Result<()> {
     tasks::change(hub, thread.owner(), |tasks| {
         let task = tasks::of_thread(tasks, &thread.id);

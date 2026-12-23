@@ -1,8 +1,8 @@
-import type { Entry } from '../../../shared/models.ts'
+import { isQueued, isShown, type Entry } from '../../../shared/models.ts'
 import { isTold } from '../../../shared/threads.ts'
 
 /** One of the user's messages queued behind the bot's work. */
-const waits = (e: Entry) => e.kind === 'user' && e.data.status === 'queued'
+const waits = (e: Entry) => isQueued(e) && isShown(e)
 
 /**
  * The user's messages waiting while the bot works, oldest first: the queue above the composer shows them instead of

@@ -273,6 +273,20 @@ impl Store {
         logged("entry by nonce", row.optional()).flatten()
     }
 
+    /// The user's newest message in `chat` that answers choice card `card` (`chat::decision`), not one taken back.
+    pub fn answer_to(&self, chat: &str, card: &Entry) -> Option<Entry> {
+        let c = self.db.locked();
+        let row = c.query_row(
+            &format!(
+                "SELECT {ENTRY_COLS} FROM entries WHERE bot_id = ?1 AND seq > ?2 AND kind = 'user'
+                   AND json_extract(data, '$.decisionId') = ?3 AND {NOT_REMOVED} ORDER BY seq DESC LIMIT 1"
+            ),
+            params![chat, card.seq, card.id],
+            row_entry,
+        );
+        logged("a card's answer", row.optional()).flatten()
+    }
+
     /// The messages brought back to a message box (`recallQueued`) before `cutoff`, whose files may be left over.
     pub fn recalled_before(&self, cutoff: i64) -> Vec<Entry> {
         let c = self.db.locked();

@@ -74,14 +74,16 @@ While the bot works anywhere (its own chat, a room, a routine), the user's queue
 wait above the box, oldest first, one line each: the desktop's tray tucked under the composer's top edge
 (`views/chat/QueuedMessages.tsx`), the phones' card over the box (`Chat/QueuedMessages.swift`,
 `QueuedMessages.kt`), the terminal's band over its input (`view/queue.rs`). An idle bot takes the next message at once,
-so the chat keeps showing that one.
+so the chat keeps showing that one. An option pressed on a choice card that waits for the turn is in none of these lists
+(`isShown` on the desktop, iPhone and Android, `Entry::hidden` in the terminal): its card says that it waits and has its
+*Send now* ([choice cards](../features/chat-messages.md#choice-cards)).
 
 A long queue stays bounded, so the chat keeps its room. The desktop's tray stops at about four and a half rows and the
 phones' card at 190 pt/dp, and they scroll, staying where they are with the oldest row (next to go) in view, except
 that a message sent from that device scrolls to its new row. The terminal shows at most three rows and counts the rest.
 
 Each row has icon-only Edit (`pencil`), Send now (`arrow.turn.down.right`) and Remove (`trash`); the terminal has `S`
-(send the oldest now), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
+(send the oldest now, or with none the answer a choice card waits with), `D` (take back the newest) and `Y` (edit the newest; `E` on a thread's page). On the terminal a host older than
 2.39.0 has none of them, so the rows only show (the desktop, iPhone and Android, whose `minHost` is 2.58.1, only wait for the host's
 `hello`); one older than 2.59.1 has no Edit, on every client. Remove hides the message at once and
 brings it back if the host refuses. While Send now waits on the agent (the entry's `steering`), the desktop, iPhone

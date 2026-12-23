@@ -446,10 +446,14 @@ fn save(hub: &Hub, cfg: &BotConfig) -> Result<()> {
     Ok(())
 }
 
-/// `bot` was renamed: the conversations it is in go by its new name.
+/// `bot` was renamed: the conversations it is in go by its new name, and by its threads' tasks as before.
 pub fn renamed(hub: &Hub, bot: &str) {
     for mut conversation in all(&hub.store).into_iter().filter(|c| c.members.iter().any(|m| m == bot)) {
-        let mut names: Vec<String> = conversation.members.iter().map(|m| hub.bot_name(m)).collect();
+        let named = |id: &String| {
+            let side = side_of(&hub.store, id);
+            side.map_or_else(|| hub.bot_name(id), |side| side_title(&hub.store, &conversation, &side))
+        };
+        let mut names: Vec<String> = conversation.members.iter().map(named).collect();
         names.extend(conversation.conversation.as_ref().and_then(|c| c.peer.as_ref()).map(|p| p.name.clone()));
         let [first, second] = names.as_slice() else { continue };
         conversation.name = title(first, second);
@@ -640,6 +644,25 @@ mod tests {
 
         hub.update_bot(&json!({"id": "b", "name": "Bea"})).expect("renamed");
         assert_eq!(get(&hub.store, &first.id).expect("there").name, "Ada ⇄ Bea");
+    }
+
+    /// A thread's row carries its bot's name, but its conversations go by its task.
+    #[tokio::test]
+    async fn a_renamed_bots_threads_keep_their_names() {
+        let hub = hub();
+        // A rename checks the folder, which has to exist on Windows too.
+        let dir = std::env::temp_dir().to_string_lossy().into_owned();
+        let thread = BotConfig { thread_of: Some("a".into()), ..bot("thread-1", "Ada", &dir) };
+        for cfg in [&bot("a", "Ada", &dir), &thread] {
+            hub.store.save_bot(cfg).expect("saved");
+        }
+        let task = json!({"id": "t1", "title": "Fix login", "brief": "x", "status": "working", "order": 1,
+            "createdAt": 0, "thread": "thread-1"});
+        hub.store.kv_set("work.a", &json!([task]).to_string()).expect("saved");
+        let talk = handed(&hub, "a", "thread-1", "t1").expect("made");
+        assert_eq!(talk.name, "Ada ⇄ Fix login");
+        hub.update_bot(&json!({"id": "a", "name": "Eve"})).expect("renamed");
+        assert_eq!(get(&hub.store, &talk.id).expect("there").name, "Eve ⇄ Fix login");
     }
 
     /// Two clients of the cloud assistant write through one computer, under one address: each has its own conversation,

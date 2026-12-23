@@ -18,10 +18,11 @@ use crate::store::{BotConfig, EntryKind, Lane, PeerRule};
 use anyhow::{Result, anyhow};
 use codync_agent::acp::truncate;
 use codync_network::{Access, AgentKind};
-use codync_network::{Address, Letter, Message, Node, Sent};
+use codync_network::{Address, Letter, Message, Node, Refused, Sent, Went};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 /// Requests this computer's bots sent to other computers or to a session's mailbox here, by
@@ -63,6 +64,8 @@ struct Waiter {
 
 /// How long a request to an agent that isn't a Codync bot waits for its answer.
 const SESSION_WAIT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+/// How often an answer that waits for its asker's computer is looked after ([`follow`]).
+const FOLLOWED_EVERY: Duration = Duration::from_secs(5);
 
 /// Where an answer goes.
 enum ReplyTo {
@@ -189,7 +192,7 @@ enum Answer {
 /// Ends requests whose wait ran out, every hour, so one to a session that never answers doesn't
 /// wait on in the asker's chat until the next request comes.
 pub(crate) async fn expire_loop(hub: Arc<Hub>) {
-    let mut timer = tokio::time::interval(std::time::Duration::from_hours(1));
+    let mut timer = tokio::time::interval(Duration::from_hours(1));
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         timer.tick().await;
@@ -765,16 +768,13 @@ fn failed_back(hub: &Arc<Hub>, to: &Return, why: String, hops: u8) {
 }
 
 /// The letter back, whose words carry `level` ([`Letter::level`]). A computer whose Codync can't read one that does never
-/// takes it, one with nothing to hold that agent to it refuses it, and nothing ends the request there: its agent hears
-/// why, and none of the words.
+/// takes it, one that can't hold that agent to it refuses it, and nothing ends the request there: its agent hears why,
+/// and none of the words.
 fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatus, level: Access, hops: u8) {
     let Ok(slot) = hub.network.slot(Some(&to.network)) else { return };
-    let computer = &to.to.computer;
-    if level.is_ceiling() && !slot.node.reads_levels(computer) {
-        let why = format!(
-            "the Codync on {computer} is too old to take those. Once Codync is updated on {computer}, ask again."
-        );
-        return kept_back(hub, to, &why, hops);
+    let held = level.is_ceiling();
+    if held && !slot.node.reads_levels(&to.to.computer) {
+        return kept_back(hub, to, &too_old(&to.to.computer), hops);
     }
     if body.trim().is_empty() {
         body = "(no reply)".into();
@@ -784,23 +784,62 @@ fn send_back(hub: &Arc<Hub>, to: &Return, mut body: String, status: RequestStatu
         .hops(hops)
         .meta(json!({"codync": status}))
         .level(level);
+    let id = letter.id.clone();
     let (node, hub, to) = (slot.node, hub.clone(), to.clone());
     tokio::spawn(async move {
-        let Err(error) = node.send(letter).await else { return };
-        tracing::warn!(error = format!("{error:#}"), "couldn't send a reply to another computer");
-        if level.is_ceiling() {
-            kept_back(&hub, &to, &format!("{error:#}"), hops);
-        } else {
-            crate::analytics::network_failed(&hub, NetworkStage::Reply);
+        let sent = node.send(letter).await;
+        drop(node);
+        match sent {
+            Ok(Sent::Queued) if held => {
+                let host = Arc::downgrade(&hub);
+                drop(hub);
+                follow(host, to, id, hops).await;
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = format!("{error:#}"), "couldn't send a reply to another computer");
+                match error.downcast_ref::<Refused>() {
+                    Some(refused) if held => kept_back(&hub, &to, &refused.to_string(), hops),
+                    _ => crate::analytics::network_failed(&hub, NetworkStage::Reply),
+                }
+            }
         }
     });
 }
 
-/// An answer can't go at the level its words carry, as `why` says: its asker hears that much, which carries none.
+/// Answer `id`, which carries a level, waits for its asker's computer, away or still starting: that one may yet refuse
+/// it, or turn out too old to read it, and then its agent hears why as at once. The host and its network aren't kept
+/// going for it.
+async fn follow(hub: Weak<Hub>, to: Return, id: String, hops: u8) {
+    let computer = &to.to.computer;
+    let since = Instant::now();
+    while since.elapsed() < codync_network::LETTER_WAITS {
+        tokio::time::sleep(FOLLOWED_EVERY).await;
+        let Some(hub) = hub.upgrade() else { return };
+        let Ok(slot) = hub.network.slot(Some(&to.network)) else { return };
+        let why = match slot.node.went(&id) {
+            Some(Went::Refused(reason)) => Refused { computer: computer.clone(), reason }.to_string(),
+            Some(Went::Taken | Went::Expired) => return,
+            // Taken back here, unless it went just now.
+            None if !slot.node.reads_levels(computer) && slot.node.forget(&id) => too_old(computer),
+            None => continue,
+        };
+        return kept_back(&hub, &to, &why, hops);
+    }
+}
+
+/// Why an answer that carries a level doesn't go to `computer` ([`Node::reads_levels`]).
+fn too_old(computer: &str) -> String {
+    format!(
+        "it holds words the user's access rules keep at a lower level, and the Codync on {computer} is too old to take \
+         those. Once Codync is updated on {computer}, ask again."
+    )
+}
+
+/// An answer didn't go at the level its words carry, as `why` says: its asker hears that much, which carries none.
 fn kept_back(hub: &Arc<Hub>, to: &Return, why: &str, hops: u8) {
     crate::analytics::network_failed(hub, NetworkStage::LevelUnread);
-    let held = "Couldn't pass the answer on: it holds words the user's access rules keep at a lower level, and";
-    failed_back(hub, to, format!("{held} {why}"), hops);
+    failed_back(hub, to, format!("Couldn't pass the answer on: {why}"), hops);
 }
 
 /// The outcome of a request this computer's bot sent: it ends and the sender gets a reply turn where it asked, also

@@ -60,6 +60,10 @@ async fn serve(
     mut recv: RecvStream,
 ) -> Result<()> {
     let request: Request = wire::read(&mut recv).await?;
+    #[cfg(any(test, feature = "test-support"))]
+    if matches!(request, Request::DeliverHeld { .. }) && inner.older.load(Ordering::Relaxed) {
+        bail!("an older version knows no such request");
+    }
     if matches!(request, Request::Call { .. }) {
         return inner.take_call(peer, conn, request, send).await;
     }
@@ -228,7 +232,7 @@ impl Inner {
         let welcome = Response::Welcome { roster: roster.clone() };
         self.save(roster)?;
         drop(guard);
-        self.saw(peer, Some(wire::Offer { agents: Vec::new(), edition: None }));
+        self.joined(peer);
         tracing::info!(peer = %peer.fmt_short(), "a computer joined the network");
         self.clone().hello_all();
         Ok(welcome)

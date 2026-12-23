@@ -203,6 +203,21 @@ pub struct Peer {
     pub agents: Vec<Agent>,
 }
 
+/// The computer a letter was for won't take it ([`Node::send`](crate::Node::send)), now or later.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Refused {
+    pub computer: String,
+    pub reason: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} refused it: {}", self.computer, self.reason)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sent {
     /// It reached the agent: the app took it, or the agent's own harness did.

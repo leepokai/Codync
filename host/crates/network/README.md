@@ -44,7 +44,8 @@ standalone crate, and it reaches [coding agents' sessions](#coding-agents) too.
   minutes, and the same words twice within 10 minutes are refused. A chain's handoffs (A asks B, B's answer makes A
   ask C, …) are counted (`Letter::hops`), never capped: the receiving app holds its own brake on them. A sender's retry of a letter already taken is acknowledged, not delivered again.
 - **Letters wait.** A letter for a computer that is asleep waits in the sender's outbox for up to a day and goes
-  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes.
+  out when that computer answers again, in the order they were sent; `Node::forget` takes one back before it goes, and
+  `Node::went` says later how one went. One the other computer won't take fails to send as `Refused`.
 - **Calls, for the app's own code.** Beside letters, one computer can ask another to do something and wait for the
   answer (`Node::call`, answered from `Node::calls`): the request and its answer, of any size, travel on a stream of
   their own as frames within 1 MiB, checked by a SHA-256 at the end. A call to a computer that is away fails after one

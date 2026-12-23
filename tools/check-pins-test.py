@@ -1,7 +1,8 @@
-"""Self-check for check-swift-pins.py: python3 tools/check-swift-pins-test.py"""
+"""Self-check for check-pins.py: python3 tools/check-pins-test.py"""
 
 import contextlib
 import datetime
+import http.client
 import importlib.util
 import io
 import json
@@ -11,7 +12,7 @@ import urllib.error
 
 sys.dont_write_bytecode = True
 
-spec = importlib.util.spec_from_file_location("pins", pathlib.Path(__file__).with_name("check-swift-pins.py"))
+spec = importlib.util.spec_from_file_location("pins", pathlib.Path(__file__).with_name("check-pins.py"))
 pins = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pins)
 
@@ -197,17 +198,35 @@ assert len(found) == 2 and "159.0.0 is out" in found[1][1], found
 assert quiet(lambda: pins.updates(yml[1:2], fetch=lambda o, r: [release("153.0.0", 90)], now=NOW)) == []
 # A network or API error (rate limit) is a warning, never an exception.
 for error in (urllib.error.URLError("offline"), urllib.error.HTTPError("u", 403, "rate limited", {}, None),
-              TimeoutError("timed out")):
+              TimeoutError("timed out"), http.client.IncompleteRead(b"")):
     def fail(owner, repo, error=error):
         raise error
     found = pins.updates(yml[:1], fetch=fail, now=NOW)
     assert len(found) == 1 and "couldn't check" in found[0][1] and "not a failure" in found[0][1], found
+# With no stable release past the cooldown among the last ones, nothing is claimed.
+found = quiet(lambda: pins.updates(yml[:1], fetch=lambda o, r: [release("9.0.0", 1), release("2.0.0-beta", 30)], now=NOW))
+assert len(found) == 1 and "check it by hand" in found[0][1], found
 # A package not on GitHub is reported, not fetched.
 other = pins.Pin("https://gitlab.com/a/b", "exact 1.0.0", "apps/project.yml", 1)
 assert "by hand" in pins.updates([other], fetch=None, now=NOW)[0][1]
 
-# The repository's own pins agree (what CI and the pre-commit hook run).
+# A tool's version is read where its file has it, and its releases by the tag it gives them: another tool of the same
+# repository, or a tag of another shape, isn't a release of it.
+tool = pins.Tool("a/tool", "ci.yml", r"\btool==([\d.]+)", "cli-")
+(pin,) = pins.tool_pins({"ci.yml": "steps:\n  - run: pipx install tool==2.1.0\n"}.get, [tool])
+assert (pin.url, pin.requirement, pin.file, pin.line) == ("https://github.com/a/tool", "exact 2.1.0", "ci.yml", 2), pin
+releases = [release("cli-2.14.0", 8), release("cli-2.15.0", 6), release("9.9.9", 30), release("sdk-3.0.0", 30)]
+found = quiet(lambda: pins.updates([pin], fetch=lambda o, r: releases, now=NOW))
+assert len(found) == 1 and "2.14.0 is out (pinned exact 2.1.0); upgrade its version there" in found[0][1], found
+# One that moved stops the check, naming the list to correct.
+try:
+    pins.tool_pins({"ci.yml": "steps:\n"}.get, [tool])
+    raise AssertionError("a tool whose version isn't found should stop the check")
+except SystemExit as stop:
+    assert "no version of a/tool found; correct TOOLS" in str(stop)
+
+# The repository's own pins agree and its tools are found (what CI and the pre-commit hook run).
 assert quiet(lambda: pins.main(["--offline"])) == 0
 assert quiet(lambda: pins.main(["--offline", "--staged"])) == 0
 
-print("check-swift-pins: ok")
+print("check-pins: ok")

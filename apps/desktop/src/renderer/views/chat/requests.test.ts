@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@shared/models'
-import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, settledAs } from './requests.ts'
+import { grantOptionLabel, isGrantRequest, isNetworkRequest, networkTitle, permissionOptionLabel, permissionOutcomeLabel, requestDetail, requestIcon, requestName, requestParams, requestSays, saysMore, settledAs } from './requests.ts'
 
 test('an MCP tool reads as its name in words and its server', () => {
   assert.deepEqual(requestName('memory-read_memory: read_memory'), { name: 'Read memory', source: 'memory', literal: false })
@@ -25,6 +25,16 @@ test('a card asked again after a restart does not fold with a plainly expired on
   const expired = (askedAgain?: boolean) => ({ kind: 'permission', data: { status: 'expired', askedAgain } }) as unknown as Entry
   assert.notEqual(settledAs(expired(true)), settledAs(expired()))
   assert.equal(settledAs(expired(true)), settledAs(expired(true)))
+})
+
+test('a request that says more than its title on the island opens its chat', () => {
+  assert.equal(saysMore({ title: 'ls', command: 'ls' }), false)
+  assert.equal(saysMore({ title: '`ls`', command: 'ls' }), false)
+  assert.equal(saysMore({ title: 'ls\nrm notes.txt', command: 'ls\nrm notes.txt' }), true)
+  assert.equal(saysMore({ title: 'Tidy up', command: 'rm notes.txt' }), true)
+  assert.equal(saysMore({ title: 'Edit a.txt', diffs: [{ path: 'a.txt', added: 1, removed: 0, isNew: false, startLine: 1, patch: '+x' }] }), true)
+  assert.equal(saysMore({ title: 'Create issue', input: { title: 'Fix' } }), true)
+  assert.equal(saysMore({ title: 'Do it', detail: 'It needs the network' }), true)
 })
 
 test('a request of no kind takes its symbol from its verb', () => {
@@ -82,6 +92,17 @@ test('settled approvals fold together only when they ended in the same named opt
   assert.equal(settledAs(entry('session')), settledAs(entry('session')))
   assert.notEqual(settledAs(entry('session')), settledAs(entry('forever')))
   assert.equal(settledAs(entry('session', 'pending')), null)
+})
+
+test("a card shows what the request's own text says beside its arguments, each thing once", () => {
+  const more = '{"mode": "replace", "files": ["a.txt"]}'
+  const both = { params: [['mode', 'replace'], ['files', '["a.txt"]']], text: null }
+  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: more }), both, 'a labeled call')
+  assert.deepEqual(requestSays({ arguments: {}, detail: more }), both, 'an unlabeled one, whose text says it all')
+  assert.deepEqual(requestSays({ arguments: { timeout: 5 }, detail: '```json\n{"files": ["a.txt"]}\n```' }), { params: [['timeout', '5'], ['files', '["a.txt"]']], text: null })
+  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: '{"mode": "append"}' }).params, [['mode', 'replace'], ['mode', 'append']])
+  assert.deepEqual(requestSays({ arguments: { mode: 'replace' }, detail: 'Needs the network' }), { params: [['mode', 'replace']], text: 'Needs the network' })
+  assert.deepEqual(requestSays({ arguments: {}, detail: '' }), { params: null, text: null })
 })
 
 test("a grant request's card (Codync's approval_card for a remoteGrant action) answers Allow or Decline", () => {

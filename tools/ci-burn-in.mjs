@@ -14,7 +14,7 @@ import { appendFileSync, readFileSync, readdirSync, realpathSync } from 'node:fs
 import { basename, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { readFlow } from './maestro-run.mjs'
+import { readFlow } from './maestro-flows.mjs'
 
 /** What a test file may be called: the names go into the runner's arguments. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_-]*(\.spec\.ts|\.yaml)$/

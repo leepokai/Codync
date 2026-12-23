@@ -7,7 +7,7 @@
 # Android reports the switch's state on its row, not on the row's label, and matches only `checked: true` there,
 # hence the per-platform checks.
 # One flow for iPhone and Android (docs/guides/test-stack.md):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags settings apps/maestro
+#   node tools/maestro-run.mjs --flows agent-logos.yaml
 # maestro-run: not in CI: needs a signed-in phone.
 appId: com.pokai.Codync.ios.dev
 tags:

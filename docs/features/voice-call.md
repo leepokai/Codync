@@ -95,8 +95,9 @@ on-device (its window doesn't reach the host).
   `DictationEngineMenu.tsx`): on-device speech is the speech helper, macOS only. Linux and Windows
   show the mic too, for a provider; **On device** is hidden and old dictation selections use OpenAI. An
   unpackaged `npm run dev` has on-device speech once the helper is built
-  (`swift build --package-path apps/desktop/native/speech-macos`), on macOS 26 only: before it, macOS stops the helper
-  because the dev Electron has no speech usage description, so test it in a packaged build (`dist:mac:dev`), like calls.
+  (`swift build -c release --package-path apps/desktop/native/speech-macos`), on macOS 26 only: before it, macOS stops the
+  helper because the dev Electron has no speech usage description, so test dictation and calls in a packaged build there
+  (`dist:mac:dev`).
 - Desktop: the speech helper serves one window at a time. When another window starts it (the
   island while the chat window dictates or calls, or the other way round), `main/speech.ts` tells
   the window that lost it (`stopped`) and ignores that window's stop.

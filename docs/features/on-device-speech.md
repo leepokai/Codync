@@ -30,7 +30,7 @@ iPhone 18 Pro Max and a Mac on macOS 27.2 had the same 68 languages: 45 with `Sp
 
 ## The language's model
 
-The system downloads a language's model for the first dictation or call in it (7 to 13 s here), shares it between apps
+The system downloads a language's model for the first dictation or call in it (7 to 40 s here), shares it between apps
 and updates it; it doesn't count toward the app's size. Until it is here nothing can be heard, so nothing looks like
 listening. The recording pill has an X and reads "Getting ready… 42%"; the iPhone's, whose row is short, reads "42%", and
 the empty message box "Getting ready…". A call's bar says "Getting English (United States) speech ready… 42%". The X, or

@@ -1,9 +1,9 @@
-//! The user's messages waiting behind a running turn: `S` sends the next one now (`steer`), `D` takes back the last
-//! one (`unqueue`), `Y` (`E` on a thread's page, ↑ in an empty box) brings the last one back to the box to edit
-//! (`recallQueued`). Right after a Stop, ↑ in the empty box brings back the message the Stop interrupted
-//! (`recallStopped`).
+//! The user's messages waiting behind a running turn: `S` sends the next one now (`steer`), or with none the answer a
+//! choice card waits with, `D` takes back the last one (`unqueue`), `Y` (`E` on a thread's page, ↑ in an empty box)
+//! brings the last one back to the box to edit (`recallQueued`). Right after a Stop, ↑ in the empty box brings back the
+//! message the Stop interrupted (`recallStopped`).
 
-use super::{After, App, Entry, Kind};
+use super::{After, App, Entry, Kind, card_to_answer};
 use serde_json::{Value, json};
 
 /// What `S` and `D` do to a waiting message.
@@ -56,10 +56,17 @@ impl App {
         crate::compat::at_least(&self.host_version, STEER_SINCE)
     }
 
-    /// `S`: the next queued message goes out now, into the running turn when the agent can take it.
+    /// What `S` sends now in `bot`'s chat: the next queued message, else the card whose answer waits (the picked one, or
+    /// the newest).
+    pub fn next_out(&self, bot: &str) -> Option<&Entry> {
+        let cards = || self.lane(bot).into_iter().filter(|e| e.answer_waits());
+        self.queued(bot).first().copied().or_else(|| card_to_answer(cards(), self.pick.as_ref()))
+    }
+
+    /// `S`: it goes out now ([`App::next_out`]), into the running turn when the agent can take it.
     pub(super) fn steer_next(&mut self) {
         let Some(bot) = self.selected.clone() else { return };
-        let next = self.queued(&bot).first().map(|e| e.id.clone());
+        let next = self.next_out(&bot).map(|e| e.id.clone());
         self.on_queued(Queued::SendNow, json!({"botId": bot}), next);
     }
 
@@ -209,6 +216,25 @@ mod tests {
         assert_eq!(ids, ["first", "second"]);
         let chat: Vec<&str> = app.chat("a").iter().map(|e| e.id.as_str()).collect();
         assert_eq!(chat, ["sent"], "the chat has neither the waiting messages nor a removed one");
+    }
+
+    /// The option pressed on a card waits with that card: `S` sends it once no message of the user's goes first.
+    #[test]
+    fn a_pressed_option_is_no_queued_message_and_goes_out_by_its_card() {
+        let mut app = test_app();
+        app.on_msg(Msg::Event(json!({"type": "bot", "bot": {"id": "a", "name": "A"}})));
+        let card = json!({"id": "card", "botId": "a", "seq": 1, "kind": "notice", "turn": 1,
+            "data": {"decision": true, "status": "answered", "selected": "B", "answerWaits": "agent"}});
+        app.on_msg(Msg::Event(json!({"type": "entry", "entry": card})));
+        entry(&mut app, "press", 2, &json!({"text": "B", "status": "queued", "from": "decision"}));
+        assert!(app.queued("a").is_empty(), "no row over the composer");
+        assert_eq!(app.chat("a").iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["card"], "nor in the chat");
+        let next = |app: &super::App| app.next_out("a").map(|e| e.id.clone());
+        assert_eq!(next(&app).as_deref(), Some("card"));
+        entry(&mut app, "typed", 3, &json!({"text": "and the docs", "status": "queued"}));
+        assert_eq!(next(&app).as_deref(), Some("typed"), "a message goes first");
+        entry(&mut app, "press", 2, &json!({"text": "B", "status": "sent", "from": "decision"}));
+        assert!(app.chat("a").iter().any(|e| e.id == "press"), "the chat shows it once the agent has it");
     }
 
     #[test]

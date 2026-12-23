@@ -97,6 +97,16 @@ class QueuedMessagesTest {
         assertEquals(emptyList<Entry>(), withRemovals(listOf(removed), emptyMap()))
     }
 
+    @Test fun `an option pressed on a card enters the chat once the agent read it, an answer typed at once`() {
+        fun answer(status: String, from: String?) = Entry("answer", 1, "bot", 1, "user", 1, buildJsonObject {
+            put("text", "Ship"); put("status", status); put("decisionId", "card")
+            if (from != null) put("from", from)
+        })
+        assertEquals(emptyList<Entry>(), withRemovals(listOf(answer("queued", "decision")), emptyMap()))
+        assertEquals(listOf(answer("sent", "decision")), withRemovals(listOf(answer("sent", "decision")), emptyMap()))
+        assertEquals(listOf(answer("queued", null)), withRemovals(listOf(answer("queued", null)), emptyMap()))
+    }
+
     @Test fun `a row is brought into view by its id or its message's entry id, and none when nothing asks`() {
         val items = chatItems(listOf(user("first", 1), user("second", 2, nonce = "n")), emptyList(), busy = false)
         assertTrue(items.first() is ChatItem.Separator)

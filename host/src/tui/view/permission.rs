@@ -153,7 +153,8 @@ fn card_foot(out: &mut Built, bw: usize) {
     ]));
 }
 
-/// A choice card's line once it is decided: what the user picked, or that it went before they did.
+/// A choice card's line once it is decided: what the user picked, or that it went before they did. Under it, while the
+/// agent hasn't read the answer, that it will, with the key that hands it over now when `S` does (`Built::sends_now`).
 pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
     let t = theme();
     let question = e.data["question"].as_str().unwrap_or_default();
@@ -171,6 +172,12 @@ pub(super) fn chosen_line(out: &mut Built, e: &Entry) {
         Span::styled(format!(" · {}", truncate(question, 60)), t.dim),
         Span::styled(format!(" · {}", clock(e.created_at)), t.dim),
     ]));
+    if e.answer_waits() {
+        let sends = out.sends_now.as_ref() == Some(&e.id);
+        let key = if sends { format!(" · {}", tr("S sends now")) } else { String::new() };
+        let waits = format!("   ↳ {}{key}", tr("The bot reads it once this turn ends"));
+        out.lines.push(Line::from(Span::styled(waits, t.dim)));
+    }
 }
 
 /// Where what a background thread posts in the chat (a card, a file, an artifact) comes from: `Work ·
@@ -417,6 +424,25 @@ mod tests {
         };
         assert!(line(json!({"forUser": {"message": "m1"}})).contains("B · Answered for you"));
         assert!(!line(json!({})).contains("Answered for you"));
+    }
+
+    #[test]
+    fn a_card_whose_answer_waits_says_so_and_names_the_key_that_sends_it() {
+        use serde_json::json;
+        let lines = |more: serde_json::Value, sends_now: Option<&str>| {
+            let mut data = json!({"decision": true, "status": "answered", "question": "Pick one", "selected": "B"});
+            data.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+            let entry = json!({"id": "d", "botId": "a", "seq": 1, "kind": "notice", "data": data});
+            let (_, e) = Entry::parse(&entry).expect("an entry parses");
+            let mut out = Built { sends_now: sends_now.map(str::to_owned), ..Built::default() };
+            chosen_line(&mut out, &e);
+            out.lines.iter().map(ToString::to_string).collect::<Vec<_>>()
+        };
+        assert_eq!(lines(json!({}), Some("d")).len(), 1, "the agent has it");
+        let waits = lines(json!({"answerWaits": "agent"}), Some("d"));
+        assert_eq!(waits[1], "   ↳ The bot reads it once this turn ends · S sends now");
+        let behind = lines(json!({"answerWaits": "agent"}), Some("a queued message"));
+        assert_eq!(behind[1], "   ↳ The bot reads it once this turn ends", "S sends that message first");
     }
 
     /// The last host's card, whose request the agent sent again after a restart, points to its new card.

@@ -434,18 +434,19 @@ fn detail_lines(
         out.push(Line::from(Span::styled(format!(" {error} · {}", tr("r retries")), t.red)));
     }
     let bot = app.bots.get(&s.bot);
+    let sends_now = app.next_out_of(s);
     let mut picked = None;
     for item in items {
         // As the chat draws them: what it put there, its conversations, and a plan thread's own card.
         let (e, lines) = match item {
-            ThreadItem::Shared(e, b) => (*e, shared_entry_lines(app, b, e, width)),
+            ThreadItem::Shared(e, b) => (*e, shared_entry_lines(app, b, e, sends_now.as_deref(), width)),
             ThreadItem::Conversation(run) => (run[0], thread_capsule_lines(app, &s.thread, &s.bot, run, width)),
             ThreadItem::Own(e, depth) => {
                 let Some(b) = bot.filter(|_| e.kind == Kind::Decision) else {
                     own_lines(&mut out, app, s, e, *depth, width);
                     continue;
                 };
-                (*e, shared_entry_lines(app, b, e, width))
+                (*e, shared_entry_lines(app, b, e, sends_now.as_deref(), width))
             }
         };
         if !out.is_empty() {
@@ -946,6 +947,43 @@ mod tests {
         );
         let lines = draw(&app, &ThreadSheet::new("a".into(), "i".into(), "thread-1".into()));
         assert!(at(&lines, "Background · probe, Sleep").is_some(), "several, by name: {lines:?}");
+    }
+
+    /// The option pressed on a thread's card shows there until the thread reads it: no message waits, no step says so.
+    #[tokio::test]
+    async fn a_pressed_option_waits_on_its_card_on_the_threads_page() {
+        let mut app = test_app();
+        bot(
+            &mut app,
+            &json!([{"id": "i", "title": "Fix login", "status": "working", "thread": "thread-1", "talk": true}]),
+        );
+        let card = |waits: serde_json::Value| {
+            json!({"type": "entry", "entry": {"id": "card", "botId": "a", "seq": 1, "kind": "notice", "turn": 1, "data": {
+                "decision": true, "question": "How?", "status": "answered", "selected": "Squash", "answerWaits": waits,
+                "thread": {"id": "thread-1", "title": "Fix login"}}}})
+        };
+        let press = |rev: i64, status: &str| {
+            json!({"type": "threadEntry", "rev": rev, "thread": "thread-1", "entry": {"id": "press", "botId": "thread-1",
+                "seq": 1, "rev": rev, "kind": "user", "turn": 2, "createdAt": 1,
+                "data": {"text": "Squash", "from": "decision", "status": status}}})
+        };
+        let sheet = ThreadSheet::new("a".into(), "i".into(), "thread-1".into());
+        let area = Rect::new(0, 0, 100, 24);
+        let said = |app: &App| {
+            let lines = screen(area, |buf| thread_details(buf, area, app, &sheet));
+            let said = lines.iter().map(|line| line.trim().trim_matches('│').trim().to_owned());
+            said.filter(|line| line.contains("Squash") || line.contains("reads it")).collect::<Vec<_>>()
+        };
+        app.on_msg(Msg::Event(card(json!("agent"))));
+        app.on_msg(Msg::Event(press(1, "queued")));
+        let waiting = said(&app);
+        assert_eq!(waiting.len(), 2, "{waiting:?}");
+        assert!(waiting[0].starts_with("✓ Squash · How?"), "{waiting:?}");
+        assert_eq!(waiting[1], "↳ The bot reads it once this turn ends · S sends now");
+        app.on_msg(Msg::Event(card(serde_json::Value::Null)));
+        app.on_msg(Msg::Event(press(2, "sent")));
+        let read = said(&app);
+        assert!(read.len() == 2 && !read.concat().contains("reads it"), "the card, and what the thread read: {read:?}");
     }
 
     #[tokio::test]

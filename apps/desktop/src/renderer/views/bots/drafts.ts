@@ -5,6 +5,7 @@ import { AUTO_MODE } from '@shared/agent-mode'
 import { draftOf, type Bot, type BotDraft } from '@shared/models'
 import { AVATAR_COLORS, AVATAR_SHAPES } from '../../lib/theme'
 import type { BotStore } from '../../store/bot-store'
+import { analytics } from '../../store/analytics'
 
 /** An installed connector (host `connectors`). */
 export interface InstalledConnector {
@@ -114,7 +115,7 @@ export function useAutosavedDraft(store: BotStore, botId: string) {
   // Only a different bot reloads the form; a change made elsewhere moves the fields not edited here.
   useEffect(() => {
     const bot = store.bots.get(botId)
-    form.current = bot ? new AutosavedDraft(draftOf(bot)) : null
+    form.current = bot ? new AutosavedDraft(draftOf(bot), () => analytics.track({ event: 'settings_undo_preserved' })) : null
     show()
   }, [botId])
   const bot = store.bots.get(botId)

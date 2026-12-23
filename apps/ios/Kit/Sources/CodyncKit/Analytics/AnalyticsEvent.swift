@@ -119,6 +119,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
     case reviewLinkOpened
     /// The What's new window is on screen after an update (docs/features/whats-new.md).
     case whatsNewShown
+    case settingsUndoPreserved
     /// A dev server opened, or its address copied; the host reports what it does itself.
     case devServerAction(DevServerUse)
     /// A voice note started from its beginning, or which step broke (`nil`: it played); never which note.
@@ -525,6 +526,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
         case .reviewRequested: "review_requested"
         case .reviewLinkOpened: "review_link_opened"
         case .whatsNewShown: "whats_new_shown"
+        case .settingsUndoPreserved: "settings_undo_preserved"
         case .devServerAction: "dev_server_action"
         case .voiceNotePlayed: "voice_note_played"
         case .dictationSoundLate: "dictation_sound_late"
@@ -567,7 +569,7 @@ public enum AnalyticsEvent: Equatable, Sendable {
             p["cause"] = cause.map { .string($0.rawValue) }
             return p
         case .signedOut, .accessRequested, .continuedWithoutAccount, .computerFoundOnNetwork, .addToAccountAsked,
-             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .conversationFindOpened, .openChatBotDeleted,
+             .addToAccountCompleted, .imagePreviewOpened, .whatsNewShown, .settingsUndoPreserved, .conversationFindOpened, .openChatBotDeleted,
              .detailsPageOutOfView, .composerCameraOpened: return [:]
         case let .conversationFindSearched(found), let .quoteOpened(found), let .groupTaskOpened(found),
              let .conversationOpened(found): return ["found": .bool(found)]

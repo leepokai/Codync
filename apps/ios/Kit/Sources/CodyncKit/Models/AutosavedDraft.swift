@@ -18,6 +18,9 @@ import Observation
     public func follow(_ bot: Bot) {
         let fresh = BotDraft(bot)
         let followed = draft.rebased(from: known, onto: fresh, sent: sent)
+        if sent != nil, followed != draft.rebased(from: known, onto: fresh) {
+            Analytics.shared.capture(.settingsUndoPreserved)
+        }
         known = fresh
         if followed != draft { draft = followed }
     }

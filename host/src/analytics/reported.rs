@@ -318,6 +318,8 @@ pub enum Reported {
         confirmed: bool,
     },
     WhatsNewShown,
+    /// A save would have overwritten an edit undone while that save was in flight.
+    SettingsUndoPreserved,
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop copied the text selected in it or the whole message
     /// (`selection` is new in 2.57.3: before #758's fix, Copy ignored the selection).
@@ -1580,6 +1582,7 @@ mod tests {
                 Event::MemoryBothOnAnswered,
             ),
             (json!({"event": "whats_new_shown", "app": "tui"}), Event::WhatsNewShown),
+            (json!({"event": "settings_undo_preserved", "app": "desktop"}), Event::SettingsUndoPreserved),
             (json!({"event": "island_composition_reset", "app": "desktop"}), Event::IslandCompositionReset),
             (json!({"event": "message_copied", "app": "desktop", "part": "selection"}), Event::MessageCopied),
             (

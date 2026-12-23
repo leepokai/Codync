@@ -716,6 +716,8 @@ pub enum Event {
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
+    /// A save would have overwritten an edit undone while that save was in flight.
+    SettingsUndoPreserved,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
@@ -1154,6 +1156,7 @@ impl Event {
             Self::KofiInviteAnswered => "kofi_invite_answered",
             Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
+            Self::SettingsUndoPreserved => "settings_undo_preserved",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",

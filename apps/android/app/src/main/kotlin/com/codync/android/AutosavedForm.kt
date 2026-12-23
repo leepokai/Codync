@@ -15,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+private fun recordUndo() { Analytics.capture(AnalyticsEvent.SettingsUndoPreserved) }
+
 /** A settings form that saves as you edit: its draft, and what that is weighed against ([AutosavedDraft]). */
 internal class AutosavedForm(saved: BotDraft) {
     var form by mutableStateOf(AutosavedDraft(saved))
@@ -32,7 +34,7 @@ internal class AutosavedForm(saved: BotDraft) {
     val form = remember(bot.id) { AutosavedForm(saved) }
     val online = state.actualConnection is LinkState.Ready
     val answer by rememberUpdatedState(done)
-    LaunchedEffect(saved) { form.form = form.form.followed(saved) }
+    LaunchedEffect(saved) { form.form = form.form.followed(saved, ::recordUndo) }
     LaunchedEffect(form.draft, online) {
         if (!online) return@LaunchedEffect
         delay(600)
@@ -50,7 +52,7 @@ private fun AppStore.autosave(form: AutosavedForm, done: (String?) -> Unit) = co
         val next = saved()?.takeIf { form.draft.isValid }?.let { form.form.sending(it) } ?: return@launch
         form.form = next
         val started = saveSettings(next.draft) { error ->
-            form.form = form.form.landed(if (error == null) saved() else null)
+            form.form = form.form.landed(if (error == null) saved() else null, ::recordUndo)
             done(error)
         }
         // Another form's save took the turn: wait for it too.

@@ -11,14 +11,19 @@ export class AutosavedDraft {
   private known: BotDraft
   private sent: BotDraft | null = null
 
-  constructor(bot: BotDraft) {
+  private readonly onUndo?: () => void
+
+  constructor(bot: BotDraft, onUndo?: () => void) {
+    this.onUndo = onUndo
     this.draft = bot
     this.known = bot
   }
 
   /** The host has `fresh` now: each field not edited here takes it. */
   follow(fresh: BotDraft) {
-    this.draft = rebase(this.draft, this.known, fresh, this.sent ?? this.known)
+    const followed = rebase(this.draft, this.known, fresh, this.sent ?? this.known)
+    if (this.sent && !same(followed, rebase(this.draft, this.known, fresh))) this.onUndo?.()
+    this.draft = followed
     this.known = fresh
   }
 

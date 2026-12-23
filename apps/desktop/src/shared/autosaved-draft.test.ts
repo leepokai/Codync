@@ -6,7 +6,8 @@ import type { BotDraft } from './models.ts'
 const bot: BotDraft = { id: 'b', name: 'Lead', description: '', avatarColor: 'red', avatarShape: 'blob', backend: 'claude', cwd: '', mode: 'auto', model: 'sonnet', notify: null }
 
 test('a setting changed back while its save is out stays, and is sent once that save lands', () => {
-  const form = new AutosavedDraft(bot)
+  let undos = 0
+  const form = new AutosavedDraft(bot, () => { undos++ })
   form.draft = { ...bot, notify: true }
   assert.deepEqual(form.send(bot), { ...bot, notify: true })
   form.draft = { ...form.draft, notify: null }
@@ -17,6 +18,7 @@ test('a setting changed back while its save is out stays, and is sent once that 
   assert.deepEqual(form.send({ ...bot, notify: true }), bot)
   form.landed(bot)
   assert.equal(form.send(bot), null, 'nothing left to save')
+  assert.equal(undos, 1, 'the echo and the answer report one preserved undo')
 })
 
 test('a change made elsewhere while a save is out shows, and is not saved over', () => {

@@ -107,7 +107,7 @@ export function saysMore(d: EntryData): boolean {
   const title = d.tool?.title ?? d.title ?? ''
   const lines = [title, d.command ?? ''].some((text) => text.length > ISLAND_LINE || text.includes('\n'))
   const other = !!d.command && d.command.trim() !== requestName(title).name
-  return lines || other || !!d.diffs?.length || paramRows(d.input) !== null || requestDetail(d.detail) !== null
+  return lines || other || !!d.diffs?.length || paramRows(d.arguments ?? d.input) !== null || requestDetail(d.detail) !== null
 }
 
 /**

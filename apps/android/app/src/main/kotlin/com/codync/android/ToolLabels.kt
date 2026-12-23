@@ -53,10 +53,11 @@ internal val JsonObject.remoteComputer: String?
         return (input["computer"] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.trim()?.takeIf(String::isNotEmpty)
     }
 
-/** The call's arguments as name and value rows (secrets already hidden by the host), or null when it kept none. */
+/** The call's arguments as name and value rows (secrets already hidden by the host), or null when it kept none: an
+ *  approval card's whole `arguments` (host 2.65.0+), else `input`. */
 internal val JsonObject.toolParams: List<Pair<String, String>>?
     get() {
-        val input = this["input"] as? JsonObject ?: return null
+        val input = (this["arguments"] ?: this["input"]) as? JsonObject ?: return null
         return input.map { (k, v) -> k to ((v as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull ?: v.toString()) }.ifEmpty { null }
     }
 

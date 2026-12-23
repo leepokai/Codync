@@ -284,7 +284,8 @@ to a symbol; a call without `tool` (a command, a file, an older host) keeps its 
   output; an approval card shows them instead of the raw request.
 - **An approval card shows the whole request** while it waits: the command, each file's patch and the arguments, with
   credentials hidden as above but nothing else shortened (`agent/bot/approval_request.rs`; a part the agent put only on
-  the running call is taken from there). The one limit is 64 KB a part (`MAX_CARD`); past it the part ends in how many
+  the running call is taken from there). The card keeps them as `arguments`, without what its command and changes
+  already say; `input` stays the shortened one a step has, for older apps. The one limit is 64 KB a part (`MAX_CARD`); past it the part ends in how many
   lines or characters are left out, and `approval_cut` is sent. A step's own output and patches stay cut at 6,000 bytes,
   and say so. Clients cut nothing: a part taller than 320 points scrolls inside the card with a note under it, and the
   terminal draws the card in full, with a line over the answers that counts what is above.

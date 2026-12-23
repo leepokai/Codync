@@ -363,6 +363,10 @@ Right-click still copies a selection. The phones keep Copy in the long-press men
   `ChatPictures.kt`). With neither, the first time a chat shows it the row still grows, counted as `chat_picture_moved`.
 - Rows on the iPhone can't be selected in place: selectable text made each long message slow to come in. Select Text in the
   long-press menu opens a message's whole text ([replying to a part](groups-and-replies.md)).
+- On the phones an open chat is drawn again only for its own rows: another bot's reply, or a step under the working line,
+  changes nothing on the page. iPhone views read one bot or chat through `BotStore.bot(_:)`, `chat(_:)`, `messages(_:)` and
+  `transcript(_:)` (`ObservedByKey`), never `bots` or `entries` themselves; Android pages are handed the part of
+  `AppState` they show, kept as the same object until it differs (`PageState.kt`).
 - The terminal UI lists the same messages; its steps line goes under the turn's last message.
 
 - Electron keeps the activity row mounted during its 0.42 s exit and animates its height,

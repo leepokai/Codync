@@ -300,6 +300,8 @@ pub enum Event {
     /// `reason`), `folder` (`kept` / `restored` / `unavailable` / `failed`), `removed` entries, `stopped` a turn.
     ChatRewound,
     PermissionAnswered,
+    /// A request was too big for its approval card, which says how much it leaves out (`agent`).
+    ApprovalCut,
     /// An approval card stands alone: its agent didn't say which call it is about, and none could be told apart
     /// (`agent`, `reason`: `no_call`, `ambiguous`).
     ApprovalUnmatched,
@@ -987,6 +989,7 @@ impl Event {
             Self::SessionReset => "session_reset",
             Self::ChatRewound => "chat_rewound",
             Self::PermissionAnswered => "permission_answered",
+            Self::ApprovalCut => "approval_cut",
             Self::ApprovalUnmatched => "approval_unmatched",
             Self::DecisionAsked => "decision_asked",
             Self::DecisionAnswered => "decision_answered",

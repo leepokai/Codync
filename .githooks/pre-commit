@@ -12,7 +12,7 @@ node "$repo/tools/repo-lint.mjs" --staged
 # they build (offline, milliseconds). Read from the staged copies, so unstaged edits neither hide nor add a mismatch;
 # the check for newer releases runs in CI only.
 if git diff --cached --name-only | grep -qE '^apps/project\.yml$|(^|/)Package\.(swift|resolved)$|^tools/swift-plugins\.json$'; then
-    python3 "$repo/tools/check-swift-pins.py" --offline --staged
+    python3 "$repo/tools/check-pins.py" --offline --staged
 fi
 
 # Checks the files as they are on disk, unstaged edits included.

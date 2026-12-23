@@ -1745,6 +1745,8 @@
   "Routine": "例行任務",
   "Running": "執行中",
   "Running on {name}. Links open on this device.": "在 {name} 上執行。連結在此裝置上開啟。",
+  "Scroll to see all of it": "捲動可看到全部內容",
+  "{count} lines above: scroll up to see all of it": "上方還有 {count} 行，往上捲可看到全部",
   "Runs on {name}{path}": "執行於 {name}{path}",
   "SSH alias or hostname": "SSH 別名或主機名稱",
   "SSH port": "SSH 連接埠",

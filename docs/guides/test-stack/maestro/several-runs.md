@@ -1,14 +1,19 @@
 ---
-description: Read to run Maestro flows on two Android sandboxes, or two iPhone ones, of a worktree.
+description: Read when a Maestro run waits for its turn, or before you start several, limit one or split a suite.
 ---
-# Several Maestro runs
+# Several runs at once
 
-**Two local Android sandboxes.** On Apple Silicon with Maestro 2.13.0, [prepare two named sandboxes](../../dev-app.md#worktree-sandboxes) in this worktree. Run this from the repository root. Two iPhone sandboxes run one batch after the other: `--name a --phones ios`, then the same with `b`.
+Start `tools/maestro-run.mjs` when you need it, from any worktree and on either phone. There is no lock to look for and nobody to wait for first: a run takes its place in this computer's queue (`tools/maestro-queue.mjs`, a file in `~/.cache/codync-maestro`) and says what it waits for. Runs start in the order they came, once
 
-```sh
-node tools/maestro-run.mjs --android-sandboxes a,b --tags onboarding
-```
+- no other run is on their phones or their sandbox's host. Two phones of one sandbox go in one run (`--phones ios,android`), which gives a flow marked `alone` the host to itself; sandboxes [of their own](../../dev-app.md#worktree-sandboxes) go side by side.
+- there is room for their phones: one for every 3 cores and 8 GB of memory (`phoneLimit` in `tools/maestro-queue.mjs`), which is three on a Mac with 10 cores and 32 GB, and one on GitHub's Mac runners (3 cores, 7 GB), where a second simulator took the runner offline. `CODYNC_MAX_PHONES=<n>` sets another number.
 
-The runner checks both hosts with authenticated `hello`, looks up each matching AVD and sends alternating selected flows to each sandbox. Use at least two flows. Pair each phone to its own host first for flows that need sign-in. The runner checks serials again before each attempt, assigns driver host ports 27351 and 27352, and prints each attempt's private directory under the sandbox home for its JVM home, logs, screenshots and JUnit report. The batch fails if either side fails. An ADB disconnect can still fail a run. Check the serial and retry after Android is ready.
+The iPhone's [pictures](../../ui-screenshots.md) take their place in the same queue while their simulator runs, as one phone.
 
-Keep flows marked `alone` or `setup`, explicit devices, CI results, other versions, iOS and mixed platforms on the ordinary exclusive runner. Maestro 2.1.0 shared Android port 7001 and same-second log directories. The hidden `--driver-host-port` flag was tested here only on 2.13.0. Never launch independent Maestro processes alongside the runner.
+`--minutes <n>` ends a run that long after its turn came. Give that rather than a `timeout` around the command, which would count the wait. An agent starts it [through `run-long.py`](../../clean-code.md#waiting-for-anything-else), whose `--limit` counts the wait too: leave room for both.
+
+A run that is stopped takes Maestro's driver off the phone, puts the simulator's settings back and leaves the queue. One that was killed outright can't: its place is free as soon as another run looks, and the next run on its phone first ends what it left there: its Maestro, or, when that was killed too, the `xcodebuild` that would start the old iPhone driver again in the middle of the new one's start.
+
+To split a suite over two sandboxes, start two runs, `--name a --shard 1/2` and `--name b --shard 2/2`.
+
+What two Maestro processes would share: [kept apart](kept-apart.md).

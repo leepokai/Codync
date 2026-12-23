@@ -1745,6 +1745,8 @@
   "Routine": "ルーチン",
   "Running": "実行中",
   "Running on {name}. Links open on this device.": "{name} で実行中。リンクはこの端末で開きます。",
+  "Scroll to see all of it": "スクロールするとすべて表示されます",
+  "{count} lines above: scroll up to see all of it": "上に{count}行あります。上にスクロールするとすべて表示されます",
   "Runs on {name}{path}": "{name}{path} で実行",
   "SSH alias or hostname": "SSH エイリアスまたはホスト名",
   "SSH port": "SSH ポート",

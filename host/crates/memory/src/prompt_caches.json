@@ -22,7 +22,14 @@
           "quote": "Unless you choose a TTL yourself, Claude Code requests the one-hour TTL only on a Claude subscription within your plan's included usage."
         },
         { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" },
-        { "url": "https://platform.claude.com/docs/en/about-claude/pricing" }
+        {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "quote": "Minimum prompt length | Models | 512 tokens | Claude Fable 5.2, Claude Fable 5.1, Claude Fable 5, Claude Mythos 5.2, Claude Mythos 5.1, Claude Mythos 5, Claude Opus 5.6"
+        },
+        {
+          "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+          "quote": "1-hour cache write | 2x base input price | Cache valid for 1 hour"
+        }
       ],
       "checked": "2026-12-23",
       "note": "Claude Code on a Claude plan, within its included usage. Counted from the start of the last request that used it. Older models need a longer prompt than 512 tokens (up to 4,096)."
@@ -64,7 +71,11 @@
           "url": "https://vercel.com/docs/ai-gateway/models-and-providers/automatic-caching",
           "quote": "Anthropic cache entries expire after five minutes by default."
         },
-        { "url": "https://opencode.ai/docs/zen", "quote": "Claude Opus 5.6 $4.00 $20.00 $0.20 $5.00" }
+        { "url": "https://opencode.ai/docs/zen", "quote": "Claude Opus 5.6 $4.00 $20.00 $0.20 $5.00" },
+        {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "quote": "Minimum prompt length | Models | 512 tokens | Claude Fable 5.2, Claude Fable 5.1, Claude Fable 5, Claude Mythos 5.2, Claude Mythos 5.1, Claude Mythos 5, Claude Opus 5.6"
+        }
       ],
       "checked": "2026-12-23",
       "note": "What a request gets that asks for no time: an API key, usage credits past a plan's limit, and gateways that pass requests on (OpenRouter, Vercel, OpenCode Zen, whose write price is the five-minute one). OpenRouter passes the split on only on its Anthropic Messages endpoint, Vercel's gateway not at all."
@@ -92,6 +103,10 @@
         {
           "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
           "quote": "If no cache hits occur within the TTL window, your cache expires."
+        },
+        {
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
+          "quote": "Minimums currently range from 512 to 4,096 tokens per cache checkpoint."
         }
       ],
       "checked": "2026-12-23",
@@ -113,7 +128,11 @@
           "url": "https://docs.cloud.google.com/gemini/platform/models/partner-models/claude/prompt-caching",
           "quote": "By default, the cache has a five-minute lifetime or time to live (TTL)."
         },
-        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" }
+        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" },
+        {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "quote": "These minimums apply wherever the model is available on the Claude API, Claude Platform on AWS, Claude Models on Google Cloud (Google managed), and Claude in Microsoft Foundry: Minimum prompt length | Models | 512 tokens | Claude Fable 5.2, Claude Fable 5.1, Claude Fable 5, Claude Mythos 5.2, Claude Mythos 5.1, Claude Mythos 5, Claude Opus 5.6"
+        }
       ],
       "checked": "2026-12-23",
       "note": "An hour can be asked for."
@@ -134,7 +153,11 @@
           "url": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/claude-models",
           "quote": "Extended 1-hour cache duration for less frequently accessed but important context, complementing the standard 5-minute cache."
         },
-        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" }
+        { "url": "https://code.claude.com/docs/en/prompt-caching", "quote": "Once that time passes, the cache has expired" },
+        {
+          "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+          "quote": "These minimums apply wherever the model is available on the Claude API, Claude Platform on AWS, Claude Models on Google Cloud (Google managed), and Claude in Microsoft Foundry: Minimum prompt length | Models | 512 tokens | Claude Fable 5.2, Claude Fable 5.1, Claude Fable 5, Claude Mythos 5.2, Claude Mythos 5.1, Claude Mythos 5, Claude Opus 5.6"
+        }
       ],
       "checked": "2026-12-23",
       "note": "An hour can be asked for."
@@ -163,6 +186,10 @@
         {
           "url": "https://openrouter.ai/docs/guides/best-practices/prompt-caching",
           "quote": "Cached prefixes have a minimum 30-minute TTL by default"
+        },
+        {
+          "url": "https://developers.openai.com/api/docs/guides/prompt-caching",
+          "quote": "The minimum cacheable prompt length is 1,024 tokens for GPT-5.6 and later and varies by request settings for earlier models."
         }
       ],
       "checked": "2026-12-23",
@@ -246,6 +273,14 @@
           "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
           "quote": "A cached prefix remains eligible for reuse for at least the selected TTL, but the service might retain it longer."
         },
+        {
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
+          "quote": "The default is 30m; supported Responses API and Decisions API deployments also accept 12h"
+        },
+        {
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
+          "quote": "a request must meet both of these requirements: A minimum of 1,024 tokens in length."
+        },
         { "url": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses?view=rest-microsoft-foundry-v1" }
       ],
       "checked": "2026-12-23",
@@ -266,6 +301,10 @@
         {
           "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
           "quote": "The system typically clears caches within 5 to 10 minutes of inactivity and always removes them within one hour of the cache's last use."
+        },
+        {
+          "url": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/prompt-caching",
+          "quote": "a request must meet both of these requirements: A minimum of 1,024 tokens in length."
         },
         { "url": "https://learn.microsoft.com/en-us/rest/api/microsoft-foundry/azureopenai/responses?view=rest-microsoft-foundry-v1" }
       ],
@@ -288,6 +327,10 @@
           "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
           "quote": "Cached prefixes remain available for reuse for at least 30 minutes, long enough to cover the burst of calls a single agent run generates."
         },
+        {
+          "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/prompt-caching.html",
+          "quote": "Minimum prefix length — 1,024 tokens per breakpoint."
+        },
         { "url": "https://docs.aws.amazon.com/bedrock/latest/userguide/inference-responses-api.html" }
       ],
       "checked": "2026-12-23",
@@ -300,7 +343,7 @@
       "atLeastMinutes": 30,
       "atMostMinutes": null,
       "readExtends": true,
-      "minTokens": 1024,
+      "minTokens": null,
       "price": null,
       "evidence": "documented",
       "reports": null,
@@ -328,6 +371,10 @@
           "url": "https://ai.google.dev/gemini-api/docs/caching",
           "quote": "Implicit cache entries remain isolated to your project, with a best-effort time to live (TTL) of up to 24 hours in memory (RAM)."
         },
+        {
+          "url": "https://ai.google.dev/gemini-api/docs/caching",
+          "quote": "Gemini 4 requires at least 4,096 input tokens before implicit caching activates."
+        },
         { "url": "https://aistudio.google.com/api-reference/generate-content/generate-content" }
       ],
       "checked": "2026-12-23",
@@ -348,6 +395,10 @@
         {
           "url": "https://docs.cloud.google.com/gemini/platform/resources/zero-data-retention",
           "quote": "It's deleted no later than 24 hours after it's written."
+        },
+        {
+          "url": "https://docs.cloud.google.com/gemini/platform/models/capabilities/context-caching",
+          "quote": "Gemini 3 models (with exceptions) and Gemini Argon and later models (implicit caching only): 4,096 tokens"
         },
         { "url": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/GenerateContentResponse" }
       ],
@@ -480,6 +531,10 @@
         {
           "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
           "quote": "if not hit within 5 minutes, the system automatically clears the cache block"
+        },
+        {
+          "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
+          "quote": "The minimum cacheable prompt length is 1024 tokens."
         }
       ],
       "checked": "2026-12-23",
@@ -500,6 +555,10 @@
         {
           "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
           "quote": "Automatically managed by the system with no fixed validity period; the system periodically clears cache data that has not been used for a long time."
+        },
+        {
+          "url": "https://www.alibabacloud.com/help/en/model-studio/context-cache",
+          "quote": "when there is a common prefix of at least 1024 tokens between requests, that common prefix meets the technical conditions for implicit cache writes and hits"
         },
         { "url": "https://www.alibabacloud.com/help/en/model-studio/coding-plan" },
         { "url": "https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions" }
@@ -579,6 +638,7 @@
       "reports": null,
       "sources": [
         { "url": "https://docs.volcengine.com/docs/82379/1398933?lang=zh", "quote": "缓存容量、淘汰策略、分布式路由、前缀稳定性和模型门槛都会影响实际命中，系统无法保证每次命中。" },
+        { "url": "https://docs.volcengine.com/docs/82379/1398933?lang=zh", "quote": "默认门槛：至少 1024 Tokens。" },
         { "url": "https://docs.volcengine.com/docs/ark/create-model-responses-api?lang=zh" }
       ],
       "checked": "2026-12-23",
@@ -617,6 +677,10 @@
         {
           "url": "https://docs.mistral.ai/llms/inference/conversations/advanced/prompt-caching/llms.txt",
           "quote": "`prompt_cache_key` increases the chance of a cache hit, but it doesn't guarantee one."
+        },
+        {
+          "url": "https://docs.mistral.ai/llms/inference/conversations/advanced/prompt-caching/llms.txt",
+          "quote": "Prompts with fewer than 64 tokens don't have cache hits."
         },
         { "url": "https://docs.mistral.ai/api/endpoint/responses" }
       ],

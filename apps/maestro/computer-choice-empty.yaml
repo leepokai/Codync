@@ -3,7 +3,7 @@
 # computer (`npm run dev` without `--cloud`, docs/guides/dev-app.md), so it keeps the app's state: run it apart from
 # `smoke`, whose welcome flow clears that state.
 # One flow for iPhone and Android (docs/guides/test-stack.md):
-#   maestro --device "<simulator udid>,<adb serial>" test --shard-all 2 --include-tags computer-choice-empty apps/maestro
+#   node tools/maestro-run.mjs --flows computer-choice-empty.yaml
 # maestro-run: not in CI: needs a phone signed in to an account; tools/ci-e2e-account.sh runs it.
 appId: com.pokai.Codync.ios.dev
 tags:

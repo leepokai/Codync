@@ -252,15 +252,43 @@ try {
   check(names().includes('maestro-short-wait') && !names().includes('maestro-transient-text'), `flags a 5 s wait for something to show: ${names()}`)
   write('apps/maestro/a.yaml', '- extendedWaitUntil: # the menu\n    visible: "Menu"\n    timeout: 5000\n')
   check(names().includes('maestro-short-wait'), `a comment without wait-ok: excuses nothing: ${names()}`)
+  // Maestro counts a wait from the last action: the second of two shares the first one's time.
+  const waits = (between, second) => `- tapOn: "Menu"\n- extendedWaitUntil:\n    visible: "One"\n    timeout: 30000\n${between}- extendedWaitUntil:\n    visible: "Two"\n    timeout: ${second}\n`
+  for (const [between, second, flagged] of [['', 30000, true], ['- assertVisible: "Three"\n- takeScreenshot: one\n', 35000, true], ['', 40000, false], ['- tapOn: "One"\n', 30000, false]]) {
+    write('apps/maestro/a.yaml', waits(between, second))
+    check(names().includes('maestro-short-wait') === flagged, `a ${second} ms wait after one of 30000 ms${between ? ' and more' : ''}: ${names()}`)
+  }
+  // A tap on a bot the flow made, right after the app started, has only Maestro's own 17 seconds.
+  const start = '- runFlow:\n    when:\n      platform: iOS\n    commands:\n      - launchApp:\n          appId: x\n          arguments:\n            "-a": true\n'
+  const bot = '- tapOn: ${output.bot.name}\n'
+  for (const [flow, flagged] of [[start + bot, true], [`- launchApp\n- runScript: x.js\n${bot}`, true], [`- runFlow: subflows/bot-list.yaml\n${bot}`, false],
+    [`${start}- extendedWaitUntil:\n    visible: \${output.bot.name}\n    timeout: 60000\n${bot}`, false], [`${start}- runFlow:\n    file: subflows/open.yaml\n${bot}`, false], [`${start}- tapOn: "Settings"\n${bot}`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-first-tap') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
+  // The rating window comes up after a few sends on the phone, so a flow that sends keeps it away when it starts the app.
+  const app = (platform, more = '') => `      - launchApp:\n          appId: com.pokai.Codync.${platform}.dev\n${more}`
+  const off = '          arguments:\n            "-reviewInvitationOff": true\n'
+  for (const [flow, flagged] of [[`${app('ios')}- tapOn: "Send"\n`, true], [`- launchApp\n- tapOn: Send # it\n`, true], [`${app('ios')}${app('ios', off)}- tapOn:\n    text: "Send"\n`, true],
+    [`${app('ios', off)}${app('android')}- tapOn: "Send"\n`, false], [`${app('ios')}- tapOn: "Send feedback"\n`, false]]) {
+    write('apps/maestro/a.yaml', flow)
+    check(names().includes('maestro-rating-window') === flagged, `${flagged ? 'flags' : 'lets pass'} ${JSON.stringify(flow)}: ${names()}`)
+  }
   write('apps/maestro/a.yaml', [
     '- extendedWaitUntil:\n    visible: "Enjoying .*"\n    timeout: 4000\n    optional: true',
     '# wait-ok: the toast must still be up\n- extendedWaitUntil:\n    visible: "Saved"\n    timeout: 3000',
     '- extendedWaitUntil:\n    notVisible: "Close"\n    timeout: 5000',
     '- extendedWaitUntil: # wait-ok: the sheet closes itself\n    visible: "Gone"\n    timeout: 2000',
     '- assertVisible: ".*Copy path.*"',
-    '- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
+    '- tapOn: "Copy path"\n- extendedWaitUntil:\n    visible: "Done"\n    timeout: 10000\n- tapOn: "Close"\n',
   ].join('\n'))
   check(!names().some((name) => name.startsWith('maestro-')), `lets probes, reasoned and long waits pass: ${names()}`)
+  for (const byHand of ['maestro --device "<udid>" test --include-tags tasks apps/maestro', 'X=1 maestro test apps/maestro']) {
+    write('apps/maestro/a.yaml', `# Runs it:\n#   ${byHand}\nappId: x\n`)
+    check(names().includes('maestro-by-hand'), `flags a header with ${byHand}: ${names()}`)
+  }
+  write('apps/maestro/a.yaml', '# Runs it:\n#   node tools/maestro-run.mjs --flows a.yaml --phones ios\n# maestro-run: alone. It tests what it says.\nappId: x\n')
+  check(!names().includes('maestro-by-hand'), `lets the runner's command pass: ${names()}`)
   rmSync(join(repo, 'apps/maestro/a.yaml'))
   // A tool test's git with the caller's GIT_* variables (a hook's point at the real repository), or an identity written
   // into a git config, fails; a cleared environment and a per-command identity pass.

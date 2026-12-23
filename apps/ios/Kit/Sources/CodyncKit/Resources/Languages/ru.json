@@ -1745,6 +1745,8 @@
   "Routine": "Рутина",
   "Running": "Выполняется",
   "Running on {name}. Links open on this device.": "Работает на {name}. Ссылки открываются на этом устройстве.",
+  "Scroll to see all of it": "Прокрутите, чтобы увидеть всё",
+  "{count} lines above: scroll up to see all of it": "Строк выше: {count}. Прокрутите вверх, чтобы увидеть всё",
   "Runs on {name}{path}": "Работает на {name}{path}",
   "SSH alias or hostname": "Псевдоним SSH или имя хоста",
   "SSH port": "Порт SSH",

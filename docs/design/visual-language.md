@@ -158,8 +158,8 @@ two cards next to each other read as one family:
 
 1. **Question**: `headline`, what is asked, in words a person uses.
 2. **Context line**: `caption` `tertiary`, where and from what (a computer, a folder, a background task); its one
-   action (**Details**, **Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
-3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well.
+   action (**Show more**) sits at the end of this line, `caption` medium `secondary` with a chevron.
+3. **Quoted material**, when there is any: the request, the command, the option's preview, in a well ([an approval's](../features/chat-messages/approval-cards.md) is never cut).
 4. **Answers**: one row per answer, 36 px tall, a 22 px badge (`field` fill, its number or key in `secondary`
    semibold) and the label in `body` `text`; the row fills with `field` on hover or press. No filled buttons, no red,
    the first answer the safe one. The terminal draws the same rows with its own keys.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Tests what happens around the iPhone's pictures (ios.mjs): the simulator is made for the run and gone after it however
-// it ends, no other is touched nor runs beside a Maestro batch, and nothing is said but what went wrong or is waited for.
+// it ends, no other is touched, it waits its turn beside the Maestro runs, and nothing is said but what went wrong or is waited for.
 // `xcrun` and `xcodebuild` are stand-ins that keep their simulators in a file, so it runs on Linux too:
 //
 //   node tools/ui-screenshots/ios-test.mjs
@@ -9,7 +9,9 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { after, test } from 'node:test'
+import { takeTurn } from '../maestro-queue.mjs'
 import { until } from '../until.mjs'
 
 const skip = process.platform === 'win32' && 'the stand-ins are scripts'
@@ -73,8 +75,19 @@ if (process.env.FAIL === 'never') {
 }
 `
 
-/** Has the tool draw a checkout called `Some work`, beside a simulator of its name that a killed run left and another; `batch`: while a Maestro batch runs. */
-function drawing({ suite = true, batch = false, env = {} } = {}) {
+/** The runs in the queue at `file`, by their labels. */
+function inQueue(file) {
+  if (!existsSync(file)) return []
+  const db = new DatabaseSync(file)
+  try {
+    return db.prepare('SELECT label FROM runs ORDER BY id').all().map(({ label }) => label)
+  } finally {
+    db.close()
+  }
+}
+
+/** Has the tool draw a checkout called `Some work`, beside a simulator of its name that a killed run left and another; `batch`: while a Maestro run has the one phone there is room for. */
+async function drawing({ suite = true, batch = false, env = {} } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ui-screenshots-ios-test-'))
   homes.push(home)
   const write = (path, text) => {
@@ -92,16 +105,14 @@ function drawing({ suite = true, batch = false, env = {} } = {}) {
   const take = `const { take } = await import(${JSON.stringify(join(import.meta.dirname, 'ios.mjs'))}); const running = new AbortController()
     process.on('SIGTERM', () => { process.exitCode = 143; running.abort() })
     try { await take(process.env.WORK, process.env.OUT, process.env.WORK, { signal: running.signal, resetTimeout: process.env.FAIL === 'reset' ? 100 : 60000 }) } catch (error) { if (!running.signal.aborted) throw error }`
-  const lock = join(home, 'maestro.lock')
-  if (batch) {
-    mkdirSync(lock)
-    writeFileSync(join(lock, 'pid'), String(process.pid))
-  }
-  const child = spawn(process.execPath, ['--input-type=module', '-e', take], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), MAESTRO_LOCK_ROOT: home, WORK: join(home, 'Some work'), OUT: join(home, 'out'), ...env } })
+  const file = join(home, '.cache/codync-maestro/queue.db')
+  const other = batch && await takeTurn({ sandbox: 'other', phones: ['PHONE'], label: 'other (ios)' }, { file })
+  // Node 22 says on every start that the queue's SQLite is experimental.
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--input-type=module', '-e', take], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), CODYNC_MAX_PHONES: '1', WORK: join(home, 'Some work'), OUT: join(home, 'out'), ...env } })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { said += data })
   return {
-    child, lock,
+    child, other, file,
     said: () => said,
     log: () => readFileSync(join(home, 'log'), 'utf8').trim().split('\n').filter(Boolean),
     ended: new Promise((done) => {
@@ -109,14 +120,14 @@ function drawing({ suite = true, batch = false, env = {} } = {}) {
         status, signal, said,
         simulators: JSON.parse(readFileSync(join(home, 'simulators.json'), 'utf8')).map(({ udid }) => udid),
         drawn: existsSync(join(home, 'out/light/bots.png')),
-        left: [...readdirSync(join(home, 'tmp')).filter((name) => name !== '.keep'), ...(existsSync(lock) ? ['the lock'] : [])],
+        left: [...readdirSync(join(home, 'tmp')).filter((name) => name !== '.keep'), ...inQueue(file)],
       }))
     }),
   }
 }
 
 test('a run draws in a simulator of its own, with steady glass and no downloads, and leaves none', { skip }, async () => {
-  const run = drawing()
+  const run = await drawing()
   assert.deepEqual(await run.ended, { status: 0, signal: null, said: '', simulators: ['WALK'], drawn: true, left: [] })
   assert.deepEqual(run.log(), [
     'deleted OLD',
@@ -127,56 +138,58 @@ test('a run draws in a simulator of its own, with steady glass and no downloads,
 })
 
 test('a checkout without the suite is left alone', { skip }, async () => {
-  const run = drawing({ suite: false })
+  const run = await drawing({ suite: false })
   assert.deepEqual(await run.ended, { status: 0, signal: null, said: '', simulators: ['WALK', 'OLD'], drawn: false, left: [] })
 })
 
 test('a build that fails says why, and touches no simulator', { skip }, async () => {
-  const run = drawing({ batch: true, env: { FAIL: 'build' } })
+  const run = await drawing({ batch: true, env: { FAIL: 'build' } })
   const { said, ...rest } = await run.ended
-  assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
+  assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['other (ios)'] })
+  run.other.leave()
   assert.match(said, /^A\.swift:2:1: error: no such thing$/m)
   assert.doesNotMatch(said, /never mind/)
 })
 
 test('a screen that fails says why, keeps what was drawn and leaves no simulator', { skip }, async () => {
-  const { said, ...rest } = await drawing({ env: { FAIL: 'screen' } }).ended
+  const { said, ...rest } = await (await drawing({ env: { FAIL: 'screen' } })).ended
   assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn: true, left: [] })
   assert.match(said, /^S\.swift:9: error: threads: nothing is called Threads$/m)
   assert.doesNotMatch(said, /Tap Threads/)
 })
 
 test('a run that is stopped leaves no simulator either', { skip }, async () => {
-  const run = drawing({ env: { FAIL: 'never' } })
+  const run = await drawing({ env: { FAIL: 'never' } })
   await until(() => run.log().includes('drawing'), { timeout: 60_000 })
-  assert.ok(existsSync(run.lock), 'no other run drives a phone meanwhile')
+  assert.deepEqual(inQueue(run.file), ['Codync Some-work-pictures (pictures)'], 'it has its place meanwhile')
   run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
   assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK'], drawn: true, left: [] })
   assert.deepEqual(run.log().slice(-2), ['stopped', 'deleted NEW'])
 })
 
-test('a run waits for the Maestro batch that is going on, and says so', { skip }, async () => {
-  const run = drawing({ batch: true })
-  await until(() => run.said().includes('wait for it'), { timeout: 60_000 })
+test('a run waits for a Maestro run when there is no room beside it, and says so', { skip }, async () => {
+  const run = await drawing({ batch: true })
+  await until(() => run.said().includes('Waiting for'), { timeout: 60_000 })
   assert.deepEqual(run.log(), [], 'no simulator yet')
-  rmSync(run.lock, { recursive: true })
+  run.other.leave()
   const { said, ...rest } = await run.ended
   assert.deepEqual(rest, { status: 0, signal: null, simulators: ['WALK'], drawn: true, left: [] })
   assert.equal(said.trim().split('\n').length, 1)
 })
 
-test('a run that is stopped while it waits leaves the batch alone', { skip }, async () => {
-  const run = drawing({ batch: true })
-  await until(() => run.said().includes('wait for it'), { timeout: 60_000 })
+test('a run that is stopped while it waits gives up its place and leaves the other run alone', { skip }, async () => {
+  const run = await drawing({ batch: true })
+  await until(() => run.said().includes('Waiting for'), { timeout: 60_000 })
   run.child.kill('SIGTERM')
   const { said: _, ...rest } = await run.ended
-  assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['the lock'] })
+  assert.deepEqual(rest, { status: 143, signal: null, simulators: ['WALK', 'OLD'], drawn: false, left: ['other (ios)'] })
+  run.other.leave()
 })
 
 for (const key of ['AXSDidResetD22Preferences', 'ReduceMotionEnabled', 'PrefersNonBlinkingCursorIndicator']) {
   test(`a missing ${key} stops drawing and releases the simulator`, { skip }, async () => {
-    const { said, ...rest } = await drawing({ env: { FAIL: key.startsWith('AXS') ? 'reset' : key } }).ended
+    const { said, ...rest } = await (await drawing({ env: { FAIL: key.startsWith('AXS') ? 'reset' : key } })).ended
     assert.deepEqual(rest, { status: 1, signal: null, simulators: ['WALK'], drawn: false, left: [] })
     assert.ok(said.includes(key), said)
   })

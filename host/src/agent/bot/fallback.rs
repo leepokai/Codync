@@ -92,9 +92,11 @@ pub(super) struct Relay {
     signed_out: Vec<Login>,
     /// The next `start_turn` is this turn again, on the next agent.
     retrying: bool,
-    /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice, and only in the
-    /// session it had.
-    pub(super) restarted: bool,
+    /// This turn's agent was already started again for it (`retry_refused_as_busy`): never twice.
+    restarted: bool,
+    /// The session that agent has to reopen: without it the message fails, where any other session that can't be
+    /// reopened gives way to a new one.
+    pub(super) must_reopen: Option<String>,
     /// The agents that failed this turn, in order: why, and what each had done.
     failed: Vec<carry::Failed>,
     /// Why the agent just left stopped and when it comes back, for the chat line.
@@ -242,6 +244,7 @@ impl Actor {
             self.relay.stopped = None;
             self.relay.held = None;
             self.relay.restarted = false;
+            self.relay.must_reopen = None;
         }
         self.relay.new_attempt();
         self.relay.line = None;
@@ -748,6 +751,7 @@ impl Actor {
             return false;
         }
         tracing::warn!(bot = %self.cfg.id, error = format!("{error:#}"), "the agent refused a message as busy; starting it again");
+        self.relay.must_reopen.clone_from(&self.turn_session);
         self.close_attempt(true);
         self.retire(Retired::PromptRefused).await;
         self.relay.retrying = true;

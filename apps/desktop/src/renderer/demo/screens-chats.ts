@@ -125,5 +125,5 @@ export const files: Record<string, string> = {
 }
 
 /** The artifact's page, and its SHA-256, which the app checks. */
-export const REPORT_SHA = '033eef621bc0ef3d8c163e08d008841d7e0f51235b261b0f2f3f6e8ab0bfbec9'
+export const REPORT_SHA = '0674543c814117d21154afef1cbcb86230f2dd32a2ecb2199cf357df1c75d611'
 export const report = '<!doctype html><title>Weekly pace report</title><body style="margin:0;font:16px sans-serif;color-scheme:light dark;background:Canvas;color:CanvasText"><main style="padding:32px"><h1 style="margin:0 0 12px;font-size:28px">Weekly pace report</h1><p>42.1 km in week 23, 38.6 km in week 24.</p><div style="display:flex;gap:12px;align-items:flex-end;height:120px"><i style="background:#2f6fed;width:48px;height:90px"></i><i style="background:#2f6fed;width:48px;height:112px"></i><i style="background:#2f6fed;width:48px;height:100px"></i></div></main></body>'

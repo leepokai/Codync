@@ -191,7 +191,7 @@ const twice = compared({ 'light/chat': drawn(400, 400) }, { 'light/chat': drawn(
   const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@invalid', ...args], { encoding: 'utf8' }).trim()
   git('init', '--quiet')
   const tools = join(repo, 'tools/ui-screenshots')
-  for (const file of ['compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
+  for (const file of ['changed.mjs', 'compare.mjs', 'png.mjs', 'report.mjs', 'run.mjs', 'package.json', 'package-lock.json', '.gitignore', 'node_modules']) cpSync(join(import.meta.dirname, file), join(tools, file), { recursive: true })
   // A platform whose one screen is the file app/screen, and which notes where it drew.
   write(join(tools, 'desktop.mjs'), `
 import { execFileSync } from 'node:child_process'
@@ -211,6 +211,7 @@ export function take(root, out, head) {
   writeFileSync(out + '/light/screen.png', PNG.sync.write(png))
 }
 `)
+  for (const phone of ['android', 'ios']) write(join(tools, `${phone}.mjs`), `export const sources = ['app', '${phone}']\nexport const except = ['app/screen', '**/*.test']`)
   const commit = (text) => {
     write(join(repo, 'app/screen'), text)
     git('add', '.')
@@ -226,6 +227,24 @@ export function take(root, out, head) {
     return { status, stdout, stderr, taken: existsSync(taken) ? readFileSync(taken, 'utf8').trim().split('\n') : [], report: existsSync(output) ? JSON.parse(readFileSync(output, 'utf8').slice('report='.length)) : null }
   }
   const first = commit('one')
+  // What CI starts a job for: the platforms a changed file can show on, one not in git yet included.
+  const changed = (base) => {
+    const output = join(scratch, 'platforms')
+    rmSync(output, { force: true })
+    const { status, stdout, stderr } = spawnSync(process.execPath, [join(tools, 'changed.mjs'), '--base', base], { encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: output } })
+    assert.equal(status, 0, stderr)
+    assert.equal(readFileSync(output, 'utf8'), `platforms=${stdout}`)
+    return JSON.parse(stdout)
+  }
+  assert.deepEqual(changed(first), [])
+  write(join(repo, 'ios/deep/unit.test'), 'x')
+  write(join(repo, 'android/Screen.kt'), 'x')
+  assert.deepEqual(changed(first), ['android'])
+  write(join(repo, 'app/screen'), 'two')
+  assert.deepEqual(changed(first), ['desktop', 'android'])
+  rmSync(join(repo, 'android'), { recursive: true })
+  write(join(repo, 'app/screen'), 'one')
+
   write(join(repo, 'app/unit.test'), 'x')
   write(join(repo, 'docs'), 'x')
   assert.deepEqual(take(first), { status: 0, stdout: 'Desktop screens: nothing changed that a picture can show\n', stderr: '', taken: [], report: null })

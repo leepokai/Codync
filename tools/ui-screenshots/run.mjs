@@ -8,23 +8,23 @@
 // out beside it, unless --base names another commit. Both are drawn on this computer: pictures of two computers differ.
 // A base's pictures are kept in the user's cache folder by what they were drawn from, so the next run needn't take
 // them again. Prints the report's place; in GitHub Actions also the job's summary and the output `report` (its JSON).
-import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs'
 import { homedir, release, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { drawnFrom, git, touched } from './changed.mjs'
 import { compare, page } from './compare.mjs'
 import { headline, markdown, platforms } from './report.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
-const git = (...args) => execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim()
 /** How many bases of a platform the cache keeps. */
 const KEPT = 6
 
 const { positionals: [platform], values } = parseArgs({ allowPositionals: true, options: { base: { type: 'string' } } })
 if (!Object.hasOwn(platforms, platform)) throw new Error('run.mjs needs a platform: desktop, android or ios')
-const { sources, except = [], take, drawnBy = () => '' } = await import(`./${platform}.mjs`)
+const app = await import(`./${platform}.mjs`)
+const { take, drawnBy = () => '' } = app
 const out = join(import.meta.dirname, 'out', platform)
 const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'codync-ui-screenshots', platform)
 const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'HEAD', 'origin/dev')}^{commit}`)
@@ -34,8 +34,7 @@ const base = git('rev-parse', '--verify', `${values.base ?? git('merge-base', 'H
  * must not hold the change that repairs it, so what it did draw is compared and the report says so.
  */
 async function basePictures(fresh) {
-  const files = git('ls-tree', '-r', base, '--', ...sources)
-  const key = createHash('sha256').update(JSON.stringify([files, process.platform, release(), process.arch, drawnBy(root)])).digest('hex').slice(0, 24)
+  const key = createHash('sha256').update(JSON.stringify([drawnFrom(app, base), process.platform, release(), process.arch, drawnBy(root)])).digest('hex').slice(0, 24)
   const kept = join(cache, key)
   if (existsSync(kept)) {
     utimesSync(kept, new Date(), new Date())
@@ -65,8 +64,7 @@ async function basePictures(fresh) {
 
 // The last run's report says nothing about this one, which may end without drawing.
 rmSync(out, { recursive: true, force: true })
-const paths = [...sources, ...except.map((path) => `:(exclude,glob)${path}`)]
-if (!git('diff', '--name-only', base, '--', ...paths) && !git('ls-files', '--others', '--exclude-standard', '--', ...paths)) {
+if (!touched(app, base)) {
   console.log(`${platforms[platform]} screens: nothing changed that a picture can show`)
   process.exit()
 }
@@ -74,7 +72,9 @@ mkdirSync(cache, { recursive: true })
 const [after, fresh] = ['.after-', '.before-'].map((side) => mkdtempSync(join(cache, side)))
 try {
   await take(root, after, root)
-  const report = compare({ ...(await basePictures(fresh)), after, out, platform, commits: { before: base, after: git('rev-parse', 'HEAD') } })
+  // Whether the report still holds for a pull request (post.mjs): not with uncommitted changes in it.
+  const from = touched(app, 'HEAD') ? null : drawnFrom(app, 'HEAD')
+  const report = compare({ ...(await basePictures(fresh)), after, out, platform, commits: { before: base, after: git('rev-parse', 'HEAD'), from } })
   console.log(`${headline(report)}. ${page(out, platform)}`)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown(report))
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `report=${JSON.stringify(report)}\n`)

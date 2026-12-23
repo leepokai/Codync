@@ -51,8 +51,7 @@ export function markdown(report, link) {
 
 const opening = (explained) => `<!-- ui-screenshots${explained ? '-explained' : ''}`
 /** The first line of a comment about changed screens: which changes it lists or, `explained`, says the reason of. tools/pr-gate.py reads both. */
-export const marker = (reports, explained = false) =>
-  `${opening(explained)}${reports.filter(different).map(({ platform, digest }) => ` ${platform}:${digest}`).join('')} -->`
+export const marker = (reports, explained = false) => `${opening(explained)}${reports.map(({ platform, digest }) => ` ${platform}:${digest}`).join('')} -->`
 /** Whether a comment starts with that line. */
 export const marked = (body, explained = false) => body.startsWith(opening(explained))
 

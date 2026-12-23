@@ -11,7 +11,7 @@ const steps = [
   {
     title: "Put a few in a room",
     body: "In a group chat every member answers in its own session. They read each other, disagree and hand work back. Mention one with @ to ask just that bot.",
-    visual: <Phone src="/screens/group.webp" alt="Ship room group chat: Reviewer flags two issues and asks Scout, who adds a guard" />,
+    visual: <Phone src="/screens/group.webp" alt="Ship room group chat: Scout adds a date check and explains the time zone choice" />,
   },
   {
     title: "Approve from your phone",

@@ -14,7 +14,7 @@ node tools/ui-screenshots/run.mjs ios                   # and the iPhone app, on
 It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
 
 - **Allow about half a minute per desktop build and several minutes per phone build** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), separately by app, source files and drawing environment, so the next run draws only the change.
-- **Android needs an OpenJDK build** (CI has Temurin 21; `JAVA_HOME` picks one). On Oracle's JDK 21 the made-up computers never connect, so most screens fail with "No bots yet" or "offline".
+- **Android needs an OpenJDK build** (`JAVA_HOME`; CI has Temurin 21): on Oracle's JDK 21 most screens fail with "No bots yet".
 - **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in each platform module under `tools/ui-screenshots/`).
 - **Both sides are drawn here, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
 

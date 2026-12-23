@@ -373,7 +373,7 @@ phrase with `{to}`, `{own}` and `{time}` slots, translated before the names go i
 traveling" stays whole; a rest line holds only a time, so the apps translate the filled line through the catalog's
 `{time}` templates, and the terminal fills its phrase the way it fills the banner):
 
-- **Settings → Agent card** (the Settings page of the bot's details; the desktop's, the phones' [differ](#on-the-phones)): while on a fallback, a first row worded as the
+- **Settings → Agent card** (the Settings page of the bot's details; the desktop's, the phones' [differ](agent-fallback/phones.md)): while on a fallback, a first row worded as the
   whole sentence the message box's status row reads on hover, "Using Codex: Claude Code reached its usage limit, resets 3:00 PM" (only a usage limit gives
   a reset time: another rest names its reason as the chat does, "Using Codex while Claude Code is signed out", none says
   "… can't answer", and once its own agent rests no more, "Claude Code has recovered; your next message goes back to
@@ -407,18 +407,7 @@ traveling" stays whole; a rest line holds only a time, so the apps translate the
   Permissions, Standard / Fast and Summarize long chats, [Thread settings](work.md#thread-settings)) and **Threads' fallbacks** (rows as above, with no
   **In use** chip, its caption naming the threads' agent). No sheet opens: every change goes into the form, which saves
   like the rest of it. The bot's own Agent row says when it resets.
-  <a id="on-the-phones"></a>**On the phones** every agent of the settings (the bot's own, a fallback, the threads', dreaming's) is one
-  row, `AgentRow` on iOS and Android: its logo (dimmed while its login rests), its name, "login · model · effort" under it,
-  **In use**, "Resets 3:00 PM" or why it rests ("Signed out") at the right, and a chevron. A tap opens the message box's
-  model panel (`ModelPanel`) on that agent: its title's menu picks the agent and login (a login whose model list hasn't
-  come can't be picked and says so), a model another step runs on the login says "Already in this list", a custom agent's
-  command is typed above the list, and a fallback's ends on **Remove fallback**, apart from the settings card so the
-  effort's slider and it aren't mixed up; the row goes once the panel has closed. `AgentSettingsRows` adds the
-  **Permissions** row under the bot's own and the threads' agent, and under the bot's own, while a fallback runs, the
-  status row's short words ("Usage limit"; "Using Codex" too when no row is marked In use) with **Switch back**: the
-  whole sentence is its accessibility label. **Fallbacks**, **Threads** (the Thread settings switch and the threads'
-  agent) and **Threads' fallbacks** are cards of their own. `agent_panel_opened` (`place`) and `fallback_removed` report
-  the panel and the button.
+  **On the phones**: [rows, panel and cards](agent-fallback/phones.md).
 - **Chat**: the same divider as a manual handoff, with each agent's logo and name ("Claude Code → Codex
   (Usage limit · Resets Tue 3:00 PM)"). A return reads "Switched back". The terminal uses ↪ and the names.
   Each phone keeps the logo with its name and wraps long labels. Older notices without display names keep the

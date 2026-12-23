@@ -74,8 +74,11 @@ fun AppStore.saveBot(draft: BotDraft, onSaved: () -> Unit) = action("editor") {
 /** The bot [draft] edits as the host has it; null for a new one. */
 private fun AppStore.saved(draft: BotDraft): Bot? = draft.id?.let { id -> state.value.bots.firstOrNull { it.id == id } }
 
+/** What [AppStore.action] is busy with while a bot's settings are saved. */
+internal fun settingsKey(botId: String?) = "settings:$botId"
+
 /** A saved bot's settings from its details, saved as they're edited; [done] gets the error, or null once it took. */
-fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action("settings:" + draft.id) {
+fun AppStore.saveSettings(draft: BotDraft, done: (String?) -> Unit) = action(settingsKey(draft.id)) {
     try {
         receiveReply(callHost("updateBot", draft.body(saved(draft))))
         done(null)

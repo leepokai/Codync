@@ -34,9 +34,24 @@ class ThreadChatItemsTest {
         val sends = listOf(PendingSend("n1", "b", "Also the tests", 40), PendingSend("n2", "b", "Later", 50))
         val entries = listOf(told, tool, thought, reply, mine)
         // While it works, the user's waiting message sits over the composer; its send already arrived as that message.
-        assertEquals(listOf("told", "card", "reply", "n2"), rows(threadChatItems(entries, listOf(card, chatOnly), "thread-1", sends, live = true)))
-        assertEquals(listOf("told", "card", "reply", "mine", "n2"), rows(threadChatItems(entries, listOf(card, chatOnly), "thread-1", sends, live = false)))
+        assertEquals(listOf("told", "card", "reply", "n2"), rows(threadChatItems(entries, listOf(card, chatOnly), "thread-1", sends, live = true, cardId = null)))
+        assertEquals(listOf("told", "card", "reply", "mine", "n2"), rows(threadChatItems(entries, listOf(card, chatOnly), "thread-1", sends, live = false, cardId = null)))
         // A task no thread has taken has nothing of the chat's.
-        assertEquals(listOf("told", "reply", "mine"), rows(threadChatItems(entries, listOf(card), null, emptyList(), live = false)))
+        assertEquals(listOf("told", "reply", "mine"), rows(threadChatItems(entries, listOf(card), null, emptyList(), live = false, cardId = null)))
+    }
+
+    @Test fun `the card a thread waits on is its last row, however much it wrote after asking`() {
+        val tool = entry("tool", 10, "tool")
+        val reply = entry("reply", 30, "agent", data = buildJsonObject { put("text", "Asked; going on"); put("final", true) })
+        fun card(status: String) = entry("card", 20, "notice", botId = "b", data = buildJsonObject {
+            put("decision", true); put("status", status); putJsonObject("thread") { put("id", "thread-1") }
+        })
+        val waiting = listOf(card("pending"))
+        assertEquals(listOf("reply", "card"), rows(threadChatItems(listOf(tool, reply), waiting, "thread-1", emptyList(), live = false, cardId = "card")))
+        // An answered card stays where it came.
+        assertEquals(listOf("card", "reply"), rows(threadChatItems(listOf(tool, reply), listOf(card("answered")), "thread-1", emptyList(), live = false, cardId = "card")))
+        // A plan thread's own card, with no task card.
+        val own = entry("own", 20, "notice", data = buildJsonObject { put("decision", true); put("status", "pending") })
+        assertEquals(listOf("reply", "own"), rows(threadChatItems(listOf(own, reply), emptyList(), "thread-1", emptyList(), live = false, cardId = null)))
     }
 }

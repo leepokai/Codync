@@ -32,17 +32,10 @@ import java.io.IOException
 @Composable internal fun ModelChip(bot: Bot, state: AppState, store: AppStore) {
     var open by remember { mutableStateOf(false) }
     val online = state.actualConnection is LinkState.Ready
-    val saved = BotDraft.from(bot)
-    var draft by rememberBotDraft(saved, state)
     var saveError by remember(bot.id) { mutableStateOf<String?>(null) }
     val showError: (String) -> Unit = { error -> if (open) saveError = error else store.showError(IOException(error)) }
-    // Keyed on the saved bot too (`BotDetailsView`): an edit made while the previous save was still out (and so skipped)
-    // is sent once that save lands.
-    LaunchedEffect(draft, online, saved) {
-        if (!online || !draft.isValid || draft == saved) return@LaunchedEffect
-        delay(600)
-        store.saveSettings(draft) { error -> if (error == null) saveError = null else showError(error) }
-    }
+    val form = rememberAutosavedForm(bot, state, store) { error -> if (error == null) saveError = null else showError(error) }
+    var draft by form::draft
     // What the chat runs on now, and the pick being made: sent as `ThreadModelChip` sends a thread's.
     val running = bot.chatPick
     var pick by remember(bot.id) { mutableStateOf(running) }

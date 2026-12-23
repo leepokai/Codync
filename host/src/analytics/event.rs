@@ -331,6 +331,9 @@ pub enum Event {
     /// A routine waiting for its agent runs again (`via`: `signed_in`, `answered`, `user`, `installed`,
     /// `agent_changed`), after `hours`, having skipped `skipped` scheduled fires.
     RoutineSetupResumed,
+    /// A run's outcome couldn't be reported in its bot's chat (`error`: `chat_deleted`, settled with nothing posted; else
+    /// `errors::cause`, tried again), once per run as it starts failing.
+    RoutineReportFailed,
     /// The host paused a routine at start because croner can no longer read its stored cron (`error`:
     /// `illegal_characters`, `component`, `no_occurrence`, `time_zone`, `other`).
     RoutineScheduleUnreadable,
@@ -547,6 +550,8 @@ pub enum Event {
     ThreadOverlapNoticed,
     /// Looking for threads whose changes conflict failed for a thread (`stage`), once a host run.
     ThreadOverlapFailed,
+    /// A `send` named a thread by its own id, not its bot and task (`taskId`): refused as an unknown bot.
+    ThreadMessageMisrouted,
     /// A thread's `ask_chat` returned (`outcome`): the question went to its bot's chat, or was refused.
     ChatAsked,
     /// A thread's open `ask_chat` question closed (`outcome`): its bot's side session's answer reached it, or no answer
@@ -723,6 +728,8 @@ pub enum Event {
     /// An important release's highlights were on screen (docs/features/whats-new.md; desktop and terminal UI here,
     /// phones send their own).
     WhatsNewShown,
+    /// A save would have overwritten an edit undone while that save was in flight.
+    SettingsUndoPreserved,
     /// The desktop's notch message field lost an IME composition to a stale re-render (#761).
     IslandCompositionReset,
     /// A message's right-click or hover Copy on the desktop: the selected text or the whole message (#758).
@@ -988,6 +995,7 @@ impl Event {
             Self::RoutineRetried => "routine_retried",
             Self::RoutineWebhookRefused => "routine_webhook_refused",
             Self::RoutineWaitingForSetup => "routine_waiting_for_setup",
+            Self::RoutineReportFailed => "routine_report_failed",
             Self::RoutineScheduleUnreadable => "routine_schedule_unreadable",
             Self::RoutineSetupResumed => "routine_setup_resumed",
             Self::WorkflowScriptFailed => "workflow_script_failed",
@@ -1072,6 +1080,7 @@ impl Event {
             Self::CrossDomainMessage => "cross_domain_message",
             Self::ThreadOverlapNoticed => "thread_overlap_noticed",
             Self::ThreadOverlapFailed => "thread_overlap_failed",
+            Self::ThreadMessageMisrouted => "thread_message_misrouted",
             Self::ChatAsked => "chat_asked",
             Self::ChatAnswered => "chat_answered",
             Self::RunReplied => "run_replied",
@@ -1163,6 +1172,7 @@ impl Event {
             Self::KofiInviteAnswered => "kofi_invite_answered",
             Self::MemoryBothOnAnswered => "memory_both_on_answered",
             Self::WhatsNewShown => "whats_new_shown",
+            Self::SettingsUndoPreserved => "settings_undo_preserved",
             Self::IslandCompositionReset => "island_composition_reset",
             Self::MessageCopied => "message_copied",
             Self::PanelSplit => "panel_split",

@@ -1,10 +1,8 @@
 //! A thread page's rows: its own transcript, what it put in its bot's chat where that came, and the messages in a row
 //! in one conversation as that conversation's capsule.
 
-use std::collections::HashMap;
-
 use super::chat_items::joins;
-use super::{App, Bot, Entry, Kind, nested};
+use super::{App, Bot, Entry, Kind, nested, waiting_card};
 
 /// One row of a thread's page.
 #[derive(Debug)]
@@ -37,25 +35,22 @@ impl App {
     /// The page of `bot`'s thread `thread`, oldest first. What draws nothing there is left out: the user's messages
     /// that wait for their turn (over the composer), and kinds this app doesn't know.
     pub fn thread_items(&self, bot: &str, thread: &str) -> Vec<ThreadItem<'_>> {
-        let own = self.thread_entries.of(thread).filter(|e| (!e.queued() || e.told()) && e.kind != Kind::Other);
+        let own: Vec<&Entry> =
+            self.thread_entries.of(thread).filter(|e| (!e.queued() || e.told()) && e.kind != Kind::Other).collect();
         // Drawn with the bot whose chat they are in; a bot just removed leaves none.
         let chat = self.bots.get(bot);
-        let shared = chat.into_iter().flat_map(|b| self.shared(bot, thread).into_iter().map(move |e| (e, Some(b))));
-        let mut entries: Vec<(&Entry, Option<&Bot>)> = own.map(|e| (e, None)).chain(shared).collect();
-        // The thread's own choice cards still waiting go after the rest of their turn (the desktop's `cardsLast`): the
-        // agent may go on after `request_decision`, and the card the user answers belongs at the bottom.
-        let mut turn_end: HashMap<i64, i64> = HashMap::new();
-        for (e, chat) in &entries {
-            if chat.is_none() {
-                let end = turn_end.entry(e.turn).or_insert(e.created_at);
-                *end = (*end).max(e.created_at);
-            }
-        }
+        let shared = if chat.is_some() { self.shared(bot, thread) } else { vec![] };
+        // The card the thread waits on is last (`waiting_card`): the agent may go on after `request_decision`, and the
+        // card the user answers belongs at the bottom.
+        let card = chat
+            .and_then(|b| b.work.iter().find(|t| t.thread.as_deref() == Some(thread)))
+            .and_then(|t| t.card.as_ref())
+            .map(|c| c.id.as_str());
+        let waiting = waiting_card(&own, &shared, card);
+        let mut entries: Vec<(&Entry, Option<&Bot>)> =
+            own.into_iter().map(|e| (e, None)).chain(shared.into_iter().map(|e| (e, chat))).collect();
         // Stable: at the same moment the thread's own entry comes first.
-        entries.sort_by_key(|(e, chat)| match chat {
-            None if e.kind == Kind::Decision && e.pending() => (turn_end[&e.turn], true),
-            _ => (e.created_at, false),
-        });
+        entries.sort_by_key(|(e, _)| (waiting.is_some_and(|w| std::ptr::eq(w, *e)), e.created_at));
         let mut items = vec![];
         for ((e, chat), depth) in nested(&entries, |(e, _)| e) {
             match (chat, items.last_mut()) {

@@ -103,7 +103,7 @@ const elementScreenshot = {
 }
 
 export default defineConfig([
-  { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**'] },
+  { ignores: ['out/**', 'dist/**', 'release/**', 'node_modules/**', 'test-results/**'] },
   {
     plugins: { local },
     rules: { 'local/disable-reason': 'error' },

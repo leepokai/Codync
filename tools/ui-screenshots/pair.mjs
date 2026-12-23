@@ -1,5 +1,5 @@
 // One picture of a changed screen for a pull request: before and after beside each other, cut to what changed.
-import { onCanvas } from './compare.mjs'
+import { sameSize } from './compare.mjs'
 import { PNG } from './png.mjs'
 
 /** The clear strip between the two, and the least room around what changed. */
@@ -15,9 +15,9 @@ function stretch(at, size, side) {
 
 /** `before` and `after` side by side around `box`. */
 export function pair(before, after, box) {
-  const [width, height] = [Math.max(before.width, after.width), Math.max(before.height, after.height)]
-  const [[x, w], [y, h]] = [stretch(box.x, box.width, width), stretch(box.y, box.height, height)]
+  const sides = sameSize(before, after)
+  const [[x, w], [y, h]] = [stretch(box.x, box.width, sides[0].width), stretch(box.y, box.height, sides[0].height)]
   const both = new PNG({ width: w * 2 + GAP, height: h })
-  ;[before, after].forEach((png, i) => PNG.bitblt(onCanvas(png, width, height), both, x, y, w, h, i * (w + GAP), 0))
+  sides.forEach((png, i) => PNG.bitblt(png, both, x, y, w, h, i * (w + GAP), 0))
   return both
 }

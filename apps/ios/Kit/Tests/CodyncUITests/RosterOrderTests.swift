@@ -220,6 +220,19 @@ private func rosterBot(_ id: String, pinned: Bool = false, lead: Bool = false, h
     #expect(store.lastError != nil)
 }
 
+@MainActor @Test func aPressedOptionEntersTheChatOnceTheAgentReadIt() throws {
+    let (store, done) = rosterStore([])
+    defer { done() }
+    let answer = { (status: String) in
+        let data = try JSONDecoder().decode(EntryData.self, from: Data(#"{"text":"Ship","status":"\#(status)","from":"decision"}"#.utf8))
+        return Entry(id: "a", seq: 1, botId: "b", rev: 1, kind: "user", turn: 1, data: data, createdAt: 1, updatedAt: 1)
+    }
+    store.entries["b"] = [try answer("queued")]
+    #expect(store.chat("b").isEmpty)
+    store.entries["b"] = [try answer("sent")]
+    #expect(store.chat("b").map(\.id) == ["a"])
+}
+
 @MainActor @Test func sectionChangesShowAtOnceAndUndoWhenRefused() async throws {
     let (store, done) = try rosterStore([rosterBot("a"), rosterBot("b", section: "Work"), rosterBot("c", section: "Home")])
     defer { done() }

@@ -30,8 +30,10 @@ import kotlinx.serialization.json.JsonObject
 /** Selection and expiry come from the host, including answers made on another device.
  *  The last row sends the user's own words as an ordinary message, which the host takes as the answer. A thread's card
  *  says which task it comes from and has no row for own words: a typed message goes to the bot in the chat, and only
- *  a press answers the thread. */
-@Composable internal fun DecisionCard(entry: Entry, answering: Boolean, respond: (String) -> Unit, reply: (String) -> Unit) {
+ *  a press answers the thread. An answer that waits for the running turn to end says so here ([Entry.answerWaits]), and a
+ *  press on an option is in no queue: [sendNow] hands it over, off while it does ([sending]). */
+@Composable internal fun DecisionCard(entry: Entry, answering: Boolean, respond: (String) -> Unit, reply: (String) -> Unit,
+    sending: Boolean, sendNow: () -> Unit) {
     val d = entry.data
     val pending = entry.decisionStatus == DecisionStatus.Pending
     val choices = entry.choices
@@ -71,8 +73,16 @@ import kotlinx.serialization.json.JsonObject
                 }
             }
             if (entry.takesOwnWords) OwnAnswer(enabled = !answering, reply)
-        } else Text(entry.decisionOutcome,
-            Modifier.padding(horizontal = 8.dp).testTag("decision-outcome"), style = Type.caption.medium, color = Palette.secondary)
+        } else Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(entry.decisionOutcome, Modifier.testTag("decision-outcome"), style = Type.caption.medium, color = Palette.secondary)
+                if (entry.answerWaits) Text(tr("The bot reads it once this turn ends"), Modifier.testTag("decision-waits"),
+                    style = Type.caption, color = Palette.tertiary)
+            }
+            if (entry.answerWaits) IconButton("Send now", "arrow.turn.down.right", Modifier.testTag("decision-send-now"),
+                enabled = !sending, action = sendNow)
+        }
         // Last on the card, under the answers or the outcome, as on the iPhone.
         WorkThreadLine(entry, Modifier.padding(horizontal = 8.dp))
     }

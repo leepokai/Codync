@@ -34,7 +34,7 @@
     "@noble/ciphers": "^2.5.0",
     "@noble/post-quantum": "^0.8.0",
     "@playwright/test": "1.66.0",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

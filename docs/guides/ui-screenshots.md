@@ -11,7 +11,7 @@ node tools/ui-screenshots/run.mjs desktop --base HEAD   # against the last commi
 
 It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and where the report is: one page with both sides of every changed screen. A click opens a picture large, another swaps before and after in place, and *What differs, lit up* shows only the pixels that changed.
 
-- **Half a minute a side** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), so the next run draws only the change.
+- **Half a minute a side** on a Mac. The base's pictures are kept (`~/Library/Caches/codync-ui-screenshots`, `~/.cache` on Linux), apart for each installed Playwright, so the next run draws only the change.
 - **Nothing is drawn** when no file changed that a picture can show (`sources` and `except` in `tools/ui-screenshots/desktop.mjs`).
 - **Both sides are drawn here, one after the other.** Fonts and graphics differ from one computer to another, so a picture is only ever compared with one from the same computer. That is also why no picture is committed: the base's come from its own code, checked out in a temporary folder.
 
@@ -21,7 +21,7 @@ It says how many screens differ (`Desktop screens: 88 changed, 48 the same`) and
 |---|---|---|
 | Desktop | The real renderer on made-up data, in Playwright's Chromium: the website demo's build (`apps/desktop/vite.demo.config.ts`, `--mode screenshots`), with more to show in `src/renderer/demo/screens.ts` and `screens-chats.ts` | `apps/desktop/e2e/screenshots/screens.spec.ts`, 68 screens in both themes |
 
-Not pictured: what the system draws (menus, window frames, the tray), the terminal and the remote screen, the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
+Not pictured: what the system draws (menus, window frames, the tray), the terminal and the remote screen, the page inside an artifact's card (only Electron serves it, so the card stays white), the island, *What's new* (it plays clips) and the pairing sheet (a QR code).
 
 **The pictures are public.** They go on pull requests, so everything in them is made up: names, folders, addresses at `example.com`. Never put a real account, computer name, code or key in the demo's data.
 
@@ -44,14 +44,15 @@ The same code gives the same pixels, so a difference always comes from the chang
 - Motion is reduced, and every CSS animation is taken out except those scrolling drives: text on a layer an animation left behind is drawn slightly differently.
 - An icon has a file name of its own for each size it is drawn at. Chromium scales an icon from the closest size it has already decoded, so its pixels would depend on what was on screen before.
 - The browser draws a tile whole instead of patching what changed, on one thread, without subpixel text, and in sRGB.
+- A screen's steps start once the window, and a page opened from the rail, is full (`visit`, `rail`): a click on a page that still fills can miss, or scroll to where things no longer are.
 - A picture is taken once everything due within a second has happened (the page's timers are run ahead), nothing has moved for five frames and two shots in a row are the same.
 
-A screen that differs with no change behind it (`--base HEAD` on a clean checkout says so) is a fault of the suite: find what moves and hold it still.
+A screen that differs with no change behind it is a fault of the suite: find what moves and hold it still. To check them all, add a space to a comment in a stylesheet and run with `--base HEAD`: it must say `none changed` (on a clean checkout nothing is drawn).
 
 ## In CI
 
 `.github/workflows/ui-screenshots.yml` runs on every push of a pull request into `dev` that touches what a picture can show. One job draws both sides, the base being the merge commit's first parent, and uploads the report's page (open for 30 days; GitHub asks you to sign in). A second job keeps one comment on the pull request up to date: which screens changed and how much of each, with a link to the page. While nothing has changed there is no comment.
 
 - **It fails** only when a screen of the change can't be drawn. A base that can't be drawn whole holds nothing, or the change that repairs it could never merge: the screens it lacks count as new, and the report says so.
-- **The branch's code runs with a token that only reads and with no secret**, so a fork's pull request runs it too. The job that writes the comment runs only its own script (no package) and reads the report as data. A fork's pull request gets no comment: its report is on the run's page.
+- **The branch's code runs with a token that only reads and with no secret**, so a fork's pull request runs it too. The job that writes the comment runs only its own script (no package), and reads the report and the address of its page as data. A fork's pull request gets no comment: its report is on the run's page.
 - **The pictures themselves are posted by whoever runs the pull request** (`tools/ui-screenshots/post.mjs`). GitHub takes a picture for a comment from a person's login, not from a workflow's token ([cli/cli#14309](https://github.com/cli/cli/issues/14309)).

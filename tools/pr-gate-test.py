@@ -105,6 +105,27 @@ assert gate.ci([gone, prove_run(second, "SKIPPED", "37:37", name="other")], {sec
 for conclusion in sorted(gate.FAILED - {"CANCELLED"}):
     assert gate.ci([prove_run(first, conclusion, "37:09", name="proven"), skip], {second}) == ("fail", ["proven"]), conclusion
 
+# PR validation reads the title and description its event carried (#1503: failed, the description fixed, passed, and the
+# gate stayed red until the next push): its newest run on the head is the answer, also over an older one rerun after it.
+def validation(run, conclusion, done, name="validation"):
+    return prove_run(run, conclusion, done, name=name, workflow="PR validation")
+
+
+for conclusion in sorted(gate.FAILED):
+    old = validation(51187048687, conclusion, "31:20")
+    assert gate.ci([old]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    assert gate.ci([{**old, "completedAt": "2026-12-15T04:59:00Z"}, validation(51189042537, "SUCCESS", "53:10")]) == ("pass", []), conclusion
+    # A newer run that failed is red, whatever an older one said; one still going is waited for.
+    assert gate.ci([validation(51187048687, "SUCCESS", "31:20"), validation(51189042537, conclusion, "53:10")]) == ("fail", ["validation"]), conclusion
+    assert gate.ci([old, validation(51189042537, "", "53:10")])[0] == "pending", conclusion
+    # Another job's success says nothing about this one.
+    assert gate.ci([old, validation(51189042537, "SUCCESS", "53:10", name="outside-files")]) == ("fail", ["validation"]), conclusion
+# The newest run's three jobs after a cancelled one: `to-dev` is skipped on every pull request but Dependabot's into main.
+jobs = ("validation", "outside-files", "to-dev")
+assert gate.ci([validation(1, "CANCELLED", "31:20", name=n) for n in jobs]
+               + [validation(2, "SKIPPED" if n == "to-dev" else "SUCCESS", "31:40", name=n) for n in jobs], {2}) == ("pass", [])
+
 # A release pull request needs the iPhone's macOS checks and the upstream agent check passed; one into dev never waits for them.
 kit = {"__typename": "CheckRun", "workflowName": "iOS Kit", "name": "test", "status": "COMPLETED", "conclusion": "SUCCESS"}
 shards = [{**kit, "workflowName": "iOS e2e", "name": f"iPhone simulator · {i} of 3"} for i in (1, 2, 3)]
@@ -245,7 +266,7 @@ for path in (".github/workflows/host.yml", "host/crates/agent/.github/workflows/
              "apps/ios/Kit/Sources/CodyncKit/Client/RelayCrypto.swift", "host/src/agent/auth/proxied.rs",
              "host/crates/agent/src/acp/auth.rs", "host/src/market/oauth/device.rs", "host/src/market/vault.rs",
              "tools/pr-gate.py", "tools/untrusted-vm.py", "tools/pr-security-scan.py", "docs/guides/security-check.md",
-             "tools/security-scan.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
+             "tools/security-scan.py", "tools/swift-plugins.json", "tools/trust-swift-plugins.py", "tools/semgrep/capabilities.yml", ".semgrepignore", ".gitleaks.toml",
              ".env.production.example", "apps/ios/NotificationService/NotificationService.swift", ".greptile/config.json", "REVIEW.md",
              "apps/android/core/src/main/kotlin/com/codync/android/core/EncryptedChannel.kt"):
     assert gate.sensitive([path]) == [path], path
@@ -597,7 +618,7 @@ assert gate.head_since(dated, "fix/x", ["2026-12-20T14:30:00Z"]) == "2026-12-20T
 assert gate.head_since(dated[:2], "fix/x", ["2026-12-20T14:30:00Z"]) is None
 
 
-def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=()):
+def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notice,), status="COMPLETED", checks=(), workflows=("CI",)):
     """state() of a green pull request against a fake GitHub; `repository` is every comment in it, or an error."""
     def answer(*args):
         path = next((a for a in args if a == "graphql" or a.startswith("repos/")), "")
@@ -607,7 +628,8 @@ def gated(base="dev", paths=("host/src/hub.rs",), comments=(), repository=(notic
         if "/collaborators/" in path:
             return {"permission": "admin"}
         if "/actions/runs?" in path:
-            return [{"id": 1, "name": "CI", "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}]
+            return [{"id": i, "name": name, "status": "completed", "conclusion": "success", "run_attempt": 1, **started(HEAD_AT, branch="feat/x")}
+                    for i, name in enumerate(workflows, 1)]
         if "/issues/comments?" in path:
             assert status == "COMPLETED", "read the repository while checks still run"
             if isinstance(repository, Exception):
@@ -629,8 +651,11 @@ s = gated()
 assert s["ready"] and s["greptile"]["out_of_credits"] == {
     "reason": "credits_used_up", "url": notice["html_url"], "since": notice["created_at"]}, s
 assert s["greptile"]["note"].startswith("Merging aaaaaaa without a Greptile score: its credits are used up") and notice["html_url"] in s["greptile"]["note"]
-s = gated(comments=[comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)])
+changed_screens = [comment("<!-- ui-screenshots desktop:0123456789ab -->", CI_USER)]
+s = gated(comments=changed_screens, workflows=("CI", "UI screenshots"))
 assert s["ready"] and s["pictures"] == ["desktop"]
+# Every change a picture can show taken back: CI draws nothing on this head, so nobody could explain the older list.
+assert gated(comments=changed_screens)["pictures"] == []
 # A sensitive path may merge too, and `sensitive` still names it (after-code-change's local reviewer reads it then).
 s = gated(paths=("tools/pr-gate.py",))
 assert s["ready"] and s["sensitive"] == ["tools/pr-gate.py"] and s["min_score"] == 5
@@ -847,6 +872,8 @@ with tempfile.TemporaryDirectory() as scratch:
         assert "no time left" in (gate.DETAILS / "t-job1.log").read_text() and len(calls) == 2
     finally:
         gate.subprocess.run, gate.STOP = saved_run, None
+# A last check that hangs until STOP still leaves time to print the verdict inside the shell call's 5 minutes.
+assert gate.BUDGET + gate.LOG_ROOM <= 300 - 15, (gate.BUDGET, gate.LOG_ROOM)
 # Quotes in a check name can't close the field.
 assert gate.quoted('a "b"\nc') == "\"a 'b' c\""
 

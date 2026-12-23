@@ -163,11 +163,11 @@ async fn desk() -> Host {
     desk
 }
 
-/// The desk holds the helper of any computer to Ask and lets everyone else there work freely.
-async fn hold_the_helper(desk: &Host) {
+/// The desk holds the agent called `who` of any computer to Ask and lets everyone else there work freely.
+async fn hold(desk: &Host, who: &str) {
     let rule =
         |from: &str, access: &str| json!({"fromComputer": "*", "fromAgent": from, "toAgent": "*", "access": access});
-    desk.call("setNetworkRules", json!({"rules": [rule("helper", "ask"), rule("*", "allow")]})).await;
+    desk.call("setNetworkRules", json!({"rules": [rule(who, "ask"), rule("*", "allow")]})).await;
 }
 
 /// Every turn on `host` is over.
@@ -189,11 +189,11 @@ async fn said_in(host: &Host, of: impl Fn(&Value) -> bool) -> Vec<Vec<Value>> {
     pages
 }
 
-/// The desk's conversation with the laptop's lead says `text`.
-async fn says(desk: &Host, text: &str) {
+/// The desk's conversation with `peer` says `text`, for the `n`th time.
+async fn says(desk: &Host, peer: &str, text: &str, n: usize) {
     common::eventually(text, Duration::from_secs(40), async || {
-        let pages = said_in(desk, |b| b["conversation"]["peer"]["id"] == "lead@laptop").await;
-        pages.iter().flatten().any(|e| e["data"]["text"] == text)
+        let pages = said_in(desk, |b| b["conversation"]["peer"]["id"] == peer).await;
+        pages.iter().flatten().filter(|e| e["data"]["text"] == text).count() == n
     })
     .await;
 }
@@ -211,7 +211,7 @@ async fn a_computer_too_old_for_a_level_hears_why_no_answer_comes() {
     laptop.ask("lead", "first").await;
     assert_eq!(laptop.answer().await, answered("lead", "allow", "reply: first"));
 
-    hold_the_helper(&desk).await;
+    hold(&desk, "helper").await;
     laptop.ask("lead", "DELEGATE helper@laptop hi").await;
     let asked = laptop.asked("helper").await;
     at_rest(&desk).await;
@@ -227,7 +227,7 @@ async fn an_agent_that_cant_be_held_to_a_level_hears_why_no_answer_comes() {
     let desk = desk().await;
     let agents = [("lead", Reach::Mailbox { session: "s1".into() }), ("helper", Reach::App)];
     let mut laptop = Computer::join(&desk, "laptop", agents).await;
-    hold_the_helper(&desk).await;
+    hold(&desk, "helper").await;
     laptop.ask("lead", "DELEGATE helper@laptop hi").await;
     let asked = laptop.asked("helper").await;
     at_rest(&desk).await;
@@ -247,15 +247,15 @@ async fn an_answer_that_waited_for_a_computer_that_cant_take_it_says_why() {
     let desk = desk().await;
     let mut server = Computer::join(&desk, "server", [("helper", Reach::App)]).await;
     let mut laptop = Computer::join(&desk, "laptop", [("lead", Reach::Mailbox { session: "s1".into() })]).await;
-    hold_the_helper(&desk).await;
+    hold(&desk, "helper").await;
     let (refuses, too_old) = ("lead can't be held to asking its user", "Once Codync is updated on laptop");
-    for says_why in [refuses, too_old] {
+    for (round, says_why) in [refuses, too_old].into_iter().enumerate() {
         laptop.ask("lead", &format!("DELEGATE helper@server hi until {says_why}")).await;
         let asked = server.asked("helper").await;
         at_rest(&desk).await;
         laptop.off().await;
         server.answers(asked).await;
-        says(&desk, "Relayed: the helper's words").await;
+        says(&desk, "lead@laptop", "Relayed: the helper's words", round + 1).await;
         at_rest(&desk).await;
 
         laptop.back().await;
@@ -276,12 +276,12 @@ async fn an_answer_carries_what_others_said_in_an_earlier_turn() {
     let desk = desk().await;
     let agents = ["lead", "helper", "scout"].map(|id| (id, Reach::App));
     let mut laptop = Computer::join(&desk, "laptop", agents).await;
-    hold_the_helper(&desk).await;
+    hold(&desk, "helper").await;
     laptop.ask("lead", "DELEGATE_EACH helper@laptop,scout@laptop hi").await;
     let (helper, scout) = (laptop.asked("helper").await, laptop.asked("scout").await);
     at_rest(&desk).await;
     laptop.answers(helper).await;
-    says(&desk, "Relayed: the helper's words").await;
+    says(&desk, "lead@laptop", "Relayed: the helper's words", 1).await;
     at_rest(&desk).await;
     laptop.answers(scout).await;
     assert_eq!(laptop.answer().await, answered("lead", "ask", "Relayed: the scout's words"));
@@ -294,7 +294,7 @@ async fn an_answer_carries_what_others_said_in_an_earlier_turn() {
 /// A bot the desk's reviewer asks on the way to an answer: one of the desk's own, or of another computer's.
 struct Helper<'a> {
     on: &'a Host,
-    dir: PathBuf,
+    bot: String,
     /// What the reviewer calls it.
     id: String,
 }
@@ -302,8 +302,8 @@ struct Helper<'a> {
 impl<'a> Helper<'a> {
     /// The desk's own Writer.
     async fn on_the_desk(desk: &'a Host) -> Self {
-        let id = able(desk, "Writer").await;
-        Self { on: desk, dir: desk.workspace(&id), id }
+        let bot = able(desk, "Writer").await;
+        Self { on: desk, id: bot.clone(), bot }
     }
 
     /// The Helper of `laptop`, whose words the desk takes freely.
@@ -315,7 +315,7 @@ impl<'a> Helper<'a> {
         hears_of(laptop, &["reviewer"]).await;
         let free = json!({"fromComputer": "laptop", "fromAgent": "*", "toAgent": "*", "access": "allow"});
         desk.call("setNetworkRules", json!({"rules": [free]})).await;
-        Self { on: laptop, dir: laptop.workspace(&bot), id: "helper@laptop".into() }
+        Self { on: laptop, bot, id: "helper@laptop".into() }
     }
 
     /// Asks the reviewer to ask it `message`.
@@ -327,15 +327,21 @@ impl<'a> Helper<'a> {
     async fn has_open(&self, n: usize) {
         common::eventually("it has the requests", Duration::from_secs(20), async || {
             let open = |e: &&Value| ["queued", "sent"].iter().any(|s| e["data"]["request"]["status"] == *s);
-            said_in(self.on, |_| true).await.iter().any(|page| page.iter().filter(open).count() == n)
+            let its = |talk: &Value| talk["members"].as_array().expect("members").contains(&json!(self.bot));
+            said_in(self.on, its).await.iter().any(|page| page.iter().filter(open).count() == n)
         })
         .await;
+    }
+
+    /// It may answer what it was told to `BLOCK` on.
+    fn may_answer(&self) {
+        std::fs::write(self.on.workspace(&self.bot).join("release"), "").expect("let the helper answer");
     }
 }
 
 /// A phone whose agents ask the desk, which holds each at Auto, as by default.
 async fn phone(desk: &Host) -> Computer {
-    Computer::join(desk, "phone", ["lead", "scout", "guest"].map(|id| (id, Reach::App))).await
+    Computer::join(desk, "phone", ["lead", "scout", "guest", "critic"].map(|id| (id, Reach::App))).await
 }
 
 /// Two agents of the phone have the reviewer ask one `helper`, the second while the first still waits: the helper reads
@@ -355,7 +361,7 @@ async fn asked_for_two_at_once(phone: &mut Computer, helper: &Helper<'_>) {
         phone.ask_at("helper@laptop", "guest", "DELEGATE reviewer@desk hi").await;
         assert_eq!(phone.answer().await, answered("guest", "auto", "Relayed: reply: hi"));
     }
-    std::fs::write(helper.dir.join("release"), "").expect("let the helper answer");
+    helper.may_answer();
     let mut answers = [phone.answer().await, phone.answer().await];
     answers.sort();
     let to_lead = answered("lead", "auto", "Relayed: reply: meanwhile");
@@ -379,6 +385,41 @@ async fn an_answer_carries_what_another_asked_a_bot_of_another_computer_meanwhil
     let mut phone = phone(&desk).await;
     let laptop = Host::start().await;
     asked_for_two_at_once(&mut phone, &Helper::on_the_laptop(&laptop, &desk).await).await;
+}
+
+/// A guest held to asking the user told the reviewer something before the scout had it ask the `helper`, in a turn the
+/// guest's words no longer hold: the answer the lead gets of that same helper meanwhile may repeat them all the same.
+async fn asked_after_a_guest_spoke(desk: &Host, phone: &mut Computer, helper: &Helper<'_>) {
+    hold(desk, "guest").await;
+    // The critic's answer never comes, so the scout's exchange goes on.
+    phone.ask("scout", "DELEGATE_EACH guest@phone,critic@phone hi").await;
+    let (guest, _critic) = (phone.asked("guest").await, phone.asked("critic").await);
+    at_rest(desk).await;
+    phone.answers(guest).await;
+    says(desk, "scout@phone", "Relayed: the guest's words", 1).await;
+    at_rest(desk).await;
+
+    phone.ask("scout", &helper.told("BLOCK")).await;
+    helper.has_open(1).await;
+    phone.ask("lead", &helper.told("meanwhile")).await;
+    helper.has_open(2).await;
+    helper.may_answer();
+    assert_eq!(phone.answer().await, answered("lead", "ask", "Relayed: reply: meanwhile"));
+}
+
+#[tokio::test]
+async fn an_answer_carries_what_others_had_said_to_who_else_asked_a_bot_of_the_same_computer() {
+    let desk = desk().await;
+    let mut phone = phone(&desk).await;
+    asked_after_a_guest_spoke(&desk, &mut phone, &Helper::on_the_desk(&desk).await).await;
+}
+
+#[tokio::test]
+async fn an_answer_carries_what_others_had_said_to_who_else_asked_a_bot_of_another_computer() {
+    let desk = desk().await;
+    let mut phone = phone(&desk).await;
+    let laptop = Host::start().await;
+    asked_after_a_guest_spoke(&desk, &mut phone, &Helper::on_the_laptop(&laptop, &desk).await).await;
 }
 
 /// What another agent asked before, and was answered, is over for a helper on another computer too: later answers carry

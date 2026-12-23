@@ -407,13 +407,15 @@ async fn send(
     }))
 }
 
-/// `letter` with where it was asked `from` (a conversation here, or a thread), while it carries a level: the computer it
-/// goes to has one conversation for all that this bot asks its bot at that level, and says with an answer when that may
-/// repeat what another asked (`conversation::others_in_answer`). `entry`: its message here.
+/// `letter` with where it was asked `from` (a conversation here, or a thread) and the level of what others had said there,
+/// while either it or that holds anything: the computer it goes to has one conversation for all that this bot asks its
+/// bot at that level, and says with an answer when that may repeat what another asked (`conversation::others_in_answer`).
+/// `entry`: its message here.
 fn asked_in(hub: &Hub, letter: Letter, entry: &str, from: Option<String>) -> Letter {
-    let Some(from) = from.filter(|_| letter.level.is_ceiling()) else { return letter };
+    let others = super::conversation::record(hub, entry).and_then(|request| request.others).unwrap_or(Access::Allow);
+    let Some(from) = from.filter(|_| letter.level.is_ceiling() || others.is_ceiling()) else { return letter };
     let here = hub.store.entry(entry).is_some_and(|asked| asked.bot_id == from);
-    letter.meta(json!({"askedIn": if here { HERE } else { &from }}))
+    letter.meta(json!({"askedIn": if here { HERE } else { &from }, "others": others}))
 }
 
 /// Where a request to another computer was asked from: the running turn, the conversation, the thread.
@@ -453,6 +455,7 @@ fn open_request(hub: &Hub, asked: Asked<'_>, session: Option<(&Session, String)>
         text: body,
         hops,
         origin: origin.as_deref(),
+        others: None,
         asker: asker.as_ref(),
     };
     let entry = super::conversation::open(hub, &conversation.id, &new)?;
@@ -716,7 +719,8 @@ fn requested(
     // The level the sender's turn was held to is the conversation's floor: every turn of the side session here is
     // held to the stricter of it and the rule as it is now.
     let conversation = super::conversation::between(hub, target, other, m.level)?;
-    let asked_in = m.meta.as_ref().and_then(|meta| meta["askedIn"].as_str());
+    let meta = |key: &str| m.meta.as_ref().and_then(|meta| meta.get(key));
+    let asked_in = meta("askedIn").and_then(Value::as_str);
     let new = super::conversation::New {
         id: &m.id,
         from: other,
@@ -724,6 +728,7 @@ fn requested(
         text: &m.body,
         hops: m.hops,
         origin: asked_in.map(|from| if from == HERE { conversation.id.as_str() } else { from }),
+        others: meta("others").map(super::conversation::level_of_others),
         asker: None,
     };
     lifetime.entry = Some(super::conversation::open(hub, &conversation.id, &new)?);

@@ -1114,6 +1114,7 @@ async fn an_answer_goes_back_only_as_far_as_the_row_that_way_lets_it() {
         text: "what will you change?",
         hops: 0,
         origin: None,
+        others: None,
         asker: None,
     };
     let entry = conversation::open(&f.hub, &talk.id, &asked).unwrap();

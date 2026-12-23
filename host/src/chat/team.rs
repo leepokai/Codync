@@ -948,6 +948,7 @@ fn ask_bot(hub: &Arc<Hub>, source: &BotConfig, turn: &str, to: &str, message: &s
         text: message,
         hops,
         origin: origin.as_deref(),
+        others: None,
         asker: asker.as_ref(),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);
@@ -998,6 +999,7 @@ pub(crate) fn query_thread(hub: &Arc<Hub>, caller: &str, target: &BotConfig, tex
         text,
         hops,
         origin: Some(&origin),
+        others: None,
         asker: None,
     };
     lifetime.entry = Some(conversation::open(hub, &talk.id, &new)?);
@@ -1046,6 +1048,7 @@ pub fn tell_thread(
         text: told.text,
         hops,
         origin: None,
+        others: None,
         asker: Some(&asker),
     };
     lifetime.entry = Some(conversation::open(hub, &conversation.id, &new)?);

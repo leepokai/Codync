@@ -586,7 +586,9 @@ class WorkTest {
         val removed = entry("e4", "user", """{"text":"Never mind","status":"cancelled","removed":true}""")
         // What the host told it later (a session that starts again) stays in its place.
         val again = entry("e5", "user", """{"text":"Pick it up again","from":"host"}""")
-        assertEquals(ThreadTranscript(told, listOf(tool, mine, again)), threadTranscript(listOf(told, tool, mine, removed, again)))
+        // An option pressed on its card waits on that card, not in the thread.
+        val pressed = entry("e6", "user", """{"text":"Ship","status":"queued","from":"decision"}""")
+        assertEquals(ThreadTranscript(told, listOf(tool, mine, again)), threadTranscript(listOf(told, tool, mine, removed, again, pressed)))
         assertEquals(listOf(true, false, false, true), listOf(told, tool, mine, again).map { it.isToldToThread })
         assertEquals(ThreadTranscript(null, listOf(tool)), threadTranscript(listOf(tool)))
         assertEquals(ThreadTranscript(null, emptyList()), threadTranscript(emptyList()))

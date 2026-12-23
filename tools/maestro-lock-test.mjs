@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path'
 import { after, beforeEach, mock, test } from 'node:test'
 
 const home = mkdtempSync(join(tmpdir(), 'maestro-lock-test-'))
-const LOCK = process.env.MAESTRO_LOCK = join(home, 'made/maestro.lock')
+process.env.MAESTRO_LOCK_ROOT = join(home, 'made')
+const LOCK = join(process.env.MAESTRO_LOCK_ROOT, 'maestro.lock')
 after(() => rmSync(home, { recursive: true }))
 const { lock, lockInTurn } = await import('./maestro-lock.mjs')
 
@@ -82,4 +83,10 @@ test('a run that is stopped waits no longer', async () => {
   await assert.rejects(turn, { name: 'AbortError' })
   assert.equal(pid(), String(process.ppid))
   mock.restoreAll()
+})
+
+test('a stale lock cannot take unrelated files with it', () => {
+  another({ pid: gone, keep: 'unrelated' })
+  assert.throws(lock, { code: 'ENOTEMPTY' })
+  assert.equal(readFileSync(join(LOCK, 'keep'), 'utf8'), 'unrelated')
 })

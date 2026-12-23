@@ -71,7 +71,7 @@ function drawing({ suite = true, batch = false, env = {} } = {}) {
     mkdirSync(lock)
     writeFileSync(join(lock, 'pid'), String(process.pid))
   }
-  const child = spawn(process.execPath, ['--input-type=module', '-e', take], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), MAESTRO_LOCK: lock, WORK: join(home, 'Some work'), OUT: join(home, 'out'), ...env } })
+  const child = spawn(process.execPath, ['--input-type=module', '-e', take], { env: { PATH: `${home}/bin:/bin`, HOME: home, TMPDIR: join(home, 'tmp'), MAESTRO_LOCK_ROOT: home, WORK: join(home, 'Some work'), OUT: join(home, 'out'), ...env } })
   let said = ''
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { said += data })
   return {

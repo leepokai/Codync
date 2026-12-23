@@ -1,12 +1,12 @@
 // One run at a time drives phones on a Mac: a Maestro batch (maestro-run.mjs) and the iPhone's pictures
 // (ui-screenshots/ios.mjs) hold this lock meanwhile (docs/guides/test-stack.md#phones-maestro).
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, lstatSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { until } from './until.mjs'
 
 /** The Mac's, or a test's own. */
-const LOCK = process.env.MAESTRO_LOCK ?? `${process.platform === 'darwin' ? '/private/tmp' : '/tmp'}/claude-${userInfo().uid}/maestro.lock`
+const LOCK = join(process.env.MAESTRO_LOCK_ROOT ?? `${process.platform === 'darwin' ? '/private/tmp' : '/tmp'}/claude-${userInfo().uid}`, 'maestro.lock')
 /** How long one waits for its turn: longer than any batch takes. */
 const TURN = 3_600_000
 
@@ -35,11 +35,19 @@ function running(pid) {
  * `timeout` never reaches its `finally`), or, with no `pid`, after an hour.
  */
 function found() {
-  const made = statSync(LOCK, { throwIfNoEntry: false })?.mtimeMs
+  const entry = lstatSync(LOCK, { throwIfNoEntry: false })
+  if (entry && !entry.isDirectory()) throw new Error(`Expected a directory at ${LOCK}`)
+  const made = entry?.mtimeMs
   if (made === undefined) return null
   const [owner, pid] = [read('owner'), Number(read('pid'))]
   const alive = pid > 0 ? running(pid) : Date.now() - made <= 3_600_000
   return { owner, stale: !alive || (owner !== '' && !existsSync(owner)) }
+}
+
+/** Only the files a driver writes. Leave unexpected contents alone. */
+function removeLock() {
+  for (const name of ['owner', 'pid']) rmSync(join(LOCK, name), { force: true })
+  rmdirSync(LOCK)
 }
 
 /**
@@ -49,13 +57,13 @@ function found() {
 export function lock() {
   const other = found()
   if (other && !other.stale) throw Object.assign(new Error(`Another run drives this computer's phones (${other.owner || 'no owner'}, ${LOCK}): wait for it.`), { code: 'EEXIST' })
-  if (other) rmSync(LOCK, { recursive: true, force: true })
+  if (other) removeLock()
   mkdirSync(dirname(LOCK), { recursive: true })
   mkdirSync(LOCK)
   writeFileSync(join(LOCK, 'owner'), resolve(import.meta.dirname, '..'))
   writeFileSync(join(LOCK, 'pid'), String(process.pid))
   return () => {
-    if (read('pid') === String(process.pid)) rmSync(LOCK, { recursive: true, force: true })
+    if (read('pid') === String(process.pid)) removeLock()
   }
 }
 

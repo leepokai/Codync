@@ -820,7 +820,7 @@ impl Actor {
         let done = codync_agent::pi::turn_result(done, self.agent_error.take());
         let done = done.map_err(|e| acp::provider_auth::prompt_error(e, &self.cfg.backend, self.session_model()));
         if let Err(error) = &done
-            && self.fall_back(error, done_tx).await
+            && (self.fall_back(error, done_tx).await || self.retry_refused_as_busy(error, done_tx).await)
         {
             return;
         }

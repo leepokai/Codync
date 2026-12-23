@@ -317,9 +317,10 @@ private enum class Trailing { Interrupt, Stop, Call, Send }
 
 /**
  * The message box, or in its place the camera card ([camera], + → Camera), which grows out of the box's + and shrinks back
- * into it; its photo goes to draft [draftKey].
+ * into it, also with Back; its photo goes to draft [draftKey].
  */
 @Composable private fun BoxOrCamera(camera: Boolean, store: AppStore, draftKey: String, close: () -> Unit, box: @Composable () -> Unit) {
+    BackHandler(camera, close)
     val corner = TransformOrigin(0f, 1f)
     AnimatedContent(camera, transitionSpec = {
         if (targetState) (fadeIn(Motion.fade()) + scaleIn(Motion.layout(), 0.6f, corner)) togetherWith fadeOut(Motion.fade())

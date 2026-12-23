@@ -164,7 +164,7 @@ const pickSpecs = (runtime, tier, specs, history) => {
   return { whole, specs: whole ? [] : [...named].filter((s) => specs.includes(s)).sort(), unmapped }
 }
 
-/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack.md says. */
+/** Maestro tags: smoke plus the areas the change names, as docs/guides/test-stack/e2e-checks/by-tool.md says. */
 const pickTags = (runtime, tier, flows, history) => {
   const tags = new Set()
   const phoneKinds = runtime.filter((k) => k.phones !== 'none')
@@ -203,7 +203,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
   const { tier, asked, reasons, areas, lines } = pickTier(runtime, changed, { force, atLeast })
   const desktop = pickSpecs(runtime, tier, specs, history)
   // Linux too for platform code, packaging and the main process, or when someone asked for the full tier (Windows runs
-  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack.md#windows-in-ci).
+  // in CI: desktop-e2e.yml's Windows job, docs/guides/test-stack/desktop-in-ci/windows.md).
   const platforms = tier === 'full' && (asked === 'full' || runtime.some((k) => k.platforms === 'all')) ? 'all' : 'this'
   return {
     tier,
@@ -218,7 +218,7 @@ export const plan = ({ files, specs, flows, history = [], force, atLeast, os = p
       // A caller that asks for more than light gets a walk of the flows its change names, even with no test picked.
       walk: (asked !== null && asked !== 'light') || runtime.some((k) => k.specs !== 'none' || k.phones !== 'none'),
       platforms,
-      // The phone and desktop this computer walks (docs/guides/test-stack.md#minimal-e2e-by-the-computers-os): a Mac the
+      // The phone and desktop this computer walks (docs/guides/test-stack/e2e-checks.md#minimal-e2e-by-the-computers-os): a Mac the
       // iPhone simulator and the macOS app, Linux and Windows the Android emulator and their own app. CI covers the
       // other phone: Android on every pull request, the iPhone on the release pull request into main.
       phone: localPhone(os),

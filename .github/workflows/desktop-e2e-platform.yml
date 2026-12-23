@@ -1,7 +1,7 @@
 name: Desktop e2e on one OS
 
 # The desktop Playwright suite on one OS, called by desktop-e2e.yml (which says when each OS runs:
-# docs/guides/test-stack.md#in-ci): the host this commit builds, built once and handed to every shard, each shard
+# docs/guides/test-stack/desktop-in-ci.md): the host this commit builds, built once and handed to every shard, each shard
 # with its own headless sandbox, as `after-code-change` runs it. On Windows, also the host replacement no sandbox can
 # reach (e2e/own-host/).
 on:
@@ -16,7 +16,7 @@ on:
         type: number
         required: true
       burn-in:
-        description: Also burn in the specs the pull request changed (docs/guides/test-stack.md#burn-in).
+        description: Also burn in the specs the pull request changed (docs/guides/test-stack/burn-in.md).
         type: boolean
         default: false
       own-host:
@@ -93,7 +93,7 @@ jobs:
           retention-days: 7
 
   # The specs split by file across the shards; each shard runs its own sandbox, as a worktree does. A burn-in job
-  # (docs/guides/test-stack.md#burn-in) is one more, which runs only the specs the pull request changed.
+  # (docs/guides/test-stack/burn-in.md) is one more, which runs only the specs the pull request changed.
   e2e:
     # "Desktop Linux · 1 of 2", "Desktop Windows · 2 of 3" or "Desktop Linux · burn-in 1 of 1" on the checks page.
     name: Desktop ${{ needs.host.outputs.os }} · ${{ matrix.name }}

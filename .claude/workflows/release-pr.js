@@ -136,7 +136,7 @@ const bumpStep = bumps
     : `the version ${facts.version} is already ahead of ${facts.latest_tag}: leave it.`
 // The agents run in CI, never here: agent-upstream.yml runs every one (aimock; Cursor one real turn) on each push of the
 // release branch, and tools/pr-gate.py's RELEASE_CHECKS holds the release until those runs passed on the head
-// (docs/guides/test-stack.md#real-agents).
+// (docs/guides/test-stack/real-agents.md).
 const supersede = fromDev.length
   ? ` Then close each release PR opened straight from dev (${fromDev.map((p) => '#' + p.number).join(', ')}) with \`gh pr close <n> --repo ${REPO} --comment "Superseded by #<this PR>"\`.`
   : ''

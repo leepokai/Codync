@@ -185,7 +185,7 @@ npm run typecheck && npm run lint && npm test
 ```
 
 UI checks: `CODYNC_HEADLESS=1` keeps every window off the screen (what `npm run dev -- --cdp` sets:
-[headless by default](../guides/test-stack.md#headless-by-default)), `CODYNC_SHOW_INACTIVE=1` opens the window without taking focus,
+[headless by default](../guides/test-stack/headless.md)), `CODYNC_SHOW_INACTIVE=1` opens the window without taking focus,
 `CODYNC_DEBUG_OPEN=newBot|newGroup|plugins|computers|<bot name>` opens a screen, and
 `CODYNC_REMOTE_DEBUG=<port>` lets a script drive the renderer over the DevTools protocol.
 Each packaging script names its environment:

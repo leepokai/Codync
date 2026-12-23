@@ -1,3 +1,7 @@
+---
+description: Read before you check that the listed connectors still work, or when you ask what the last check covered.
+---
+
 # Connector live verification
 
 Run from the repository root on macOS:
@@ -18,6 +22,13 @@ Without flags the deterministic checks still use real host processes, HTTP,
 SQLite, Keychain and MCP subprocesses. `--network` additionally exercises live
 providers. `--slow` waits for the production 90-second handshake timeout.
 Failures produce a nonzero exit code; live provider failures are not skipped.
+
+## Contents
+
+- [Editing a custom remote connector](#editing-a-custom-remote-connector)
+- [Recorded result: 2026-10-05, macOS](#recorded-result-2026-10-05-macos)
+- [Coverage](#coverage)
+- [Limits and known gaps](#limits-and-known-gaps)
 
 ## Editing a custom remote connector
 

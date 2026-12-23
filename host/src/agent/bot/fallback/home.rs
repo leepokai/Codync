@@ -8,7 +8,7 @@ use super::{fallback, park, window};
 use crate::agent::fallback::carry::{self, Change};
 use crate::agent::login_profiles::Login;
 use crate::analytics::Carried;
-use crate::hub::{BotStatus, Hub};
+use crate::hub::Hub;
 use crate::prompt::{NoteKind, note};
 use crate::store::{BotConfig, EntryKind, Lane};
 
@@ -68,12 +68,15 @@ impl Actor {
         Some(text)
     }
 
-    /// The last progress note of the turn `home` is in the middle of, which no message of its chat holds yet.
+    /// The last progress note of the turn that runs in `home` now, which no message of its chat holds yet. A turn that
+    /// was stopped, or answered through `send_message`, leaves its own behind: what it was doing is over.
     fn home_note(&self, home: &str) -> Option<String> {
-        if self.hub.runtime(home).status == BotStatus::Idle {
+        let running = self.hub.runtime(home);
+        let started = running.started_at.filter(|_| running.turn_runs() && !running.turn_ended())?;
+        let last = self.hub.store.last_of_kind(&Lane::main(home), EntryKind::Agent, self.fresh(home))?;
+        if last.created_at < started || last.data["final"] == true {
             return None;
         }
-        let last = self.hub.store.last_of_kind(&Lane::main(home), EntryKind::Agent, self.fresh(home))?;
-        if last.data["final"] == true { None } else { last.data["text"].as_str().map(str::to_owned) }
+        last.data["text"].as_str().map(str::to_owned)
     }
 }
